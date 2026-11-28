@@ -145,16 +145,20 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 	}
 
 	extra := readTrackTags(tags)
+	// The name and folder fallbacks fill a blank or 0 tag only; one that cannot
+	// be read (a vinyl side's "A1") stays unread.
+	trackUnreadable := false
 	if tags.Track != "" {
 		index, total, parseErr := helpers.ParseSlashNumbers(tags.Track)
 		if parseErr == nil {
 			params.TrackIndex = index
 			extra.trackTotal = max(total, 0)
 		} else {
+			trackUnreadable = true
 			s.logTagParse(file.Path, "track", tags.Track, parseErr)
 		}
 	}
-	if params.TrackIndex == 0 && stemNumbered {
+	if params.TrackIndex == 0 && stemNumbered && !trackUnreadable {
 		params.TrackIndex = stemIndex
 	}
 	// Vorbis comments keep the totals in keys of their own.
@@ -164,19 +168,21 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 
 	params.BitRate = helpers.ParseBitRate(info.Format.BitRate)
 
+	discUnreadable := false
 	if tags.Disc != "" {
 		disc, total, parseErr := helpers.ParseSlashNumbers(tags.Disc)
 		if parseErr == nil {
 			params.Disc = disc
 			extra.discTotal = max(total, 0)
 		} else {
+			discUnreadable = true
 			s.logTagParse(file.Path, "disc", tags.Disc, parseErr)
 		}
 	}
 	if extra.discTotal == 0 {
 		extra.discTotal = tagTotal(tags.DiscTotal)
 	}
-	if params.Disc == 0 {
+	if params.Disc == 0 && !discUnreadable {
 		disc, numbered := discNumberFromFolder(filepath.Base(filepath.Dir(file.Path)))
 		if numbered {
 			params.Disc = disc

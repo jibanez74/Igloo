@@ -88,6 +88,7 @@ func TestScanResolvesAlbumStructureFromFlagsFoldersAndNames(t *testing.T) {
 		"Compilations/Pure Dance/02 Singer Beta - Hit Two.mp3":   {Title: "Hit Two", Artist: "Singer Beta", Album: "Pure Dance", Track: "2/3", Compilation: "1"},
 		"Bruce Springsteen/The River/Disc 1/01 Song 1-1.mp3":     {Title: "Song 1-1", Artist: "Bruce Springsteen", Album: "The River", Track: "1"},
 		"Bruce Springsteen/The River/Disc 2/01 Song 2-1.mp3":     {Title: "Song 2-1", Artist: "Bruce Springsteen", Album: "The River", Track: "1"},
+		"Bruce Springsteen/Vinyl/Disc 1/02 Side A.mp3":           {Title: "Side A", Artist: "Bruce Springsteen", Album: "Vinyl", Track: "A1", Disc: "Side A"},
 		"Dido/No Angel (1999)/01 - Here With Me.mp3":             {},
 		"Dido/No Angel (1999)/02 - Hunter.mp3":                   {},
 		"Norah Jones - Don't Know Why.mp3":                       {},
@@ -106,6 +107,7 @@ func TestScanResolvesAlbumStructureFromFlagsFoldersAndNames(t *testing.T) {
 		"Compilations/Pure Dance/02 Singer Beta - Hit Two.mp3":   {title: "Hit Two", album: "Pure Dance", albumArtist: variousArtists, albumType: "compilation", index: 2, credits: "Singer Beta"},
 		"Bruce Springsteen/The River/Disc 1/01 Song 1-1.mp3":     {title: "Song 1-1", album: "The River", albumArtist: "Bruce Springsteen", disc: 1, index: 1, credits: "Bruce Springsteen"},
 		"Bruce Springsteen/The River/Disc 2/01 Song 2-1.mp3":     {title: "Song 2-1", album: "The River", albumArtist: "Bruce Springsteen", disc: 2, index: 1, credits: "Bruce Springsteen"},
+		"Bruce Springsteen/Vinyl/Disc 1/02 Side A.mp3":           {title: "Side A", album: "Vinyl", albumArtist: "Bruce Springsteen", credits: "Bruce Springsteen"},
 		"Dido/No Angel (1999)/01 - Here With Me.mp3":             {title: "Here With Me", album: "No Angel", albumArtist: "Dido", index: 1, year: sql.NullInt64{Int64: 1999, Valid: true}, credits: "Dido"},
 		"Dido/No Angel (1999)/02 - Hunter.mp3":                   {title: "Hunter", album: "No Angel", albumArtist: "Dido", index: 2, year: sql.NullInt64{Int64: 1999, Valid: true}, credits: "Dido"},
 		"Norah Jones - Don't Know Why.mp3":                       {title: "Don't Know Why", credits: "Norah Jones"},
@@ -128,8 +130,8 @@ func TestScanResolvesAlbumStructureFromFlagsFoldersAndNames(t *testing.T) {
 		}
 	}
 	albums := scannertest.CountRows(t, s.tx.DB, "SELECT COUNT(*) FROM albums")
-	if albums != 5 {
-		t.Fatalf("albums = %d, want 5: Pure Dance, The River, No Angel, Summer, Mi Sangre", albums)
+	if albums != 6 {
+		t.Fatalf("albums = %d, want 6: Pure Dance, The River, Vinyl, No Angel, Summer, Mi Sangre", albums)
 	}
 	var primary string
 	err := s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id=t.musician_id WHERE t.title='No Siento Penas'").Scan(&primary)
