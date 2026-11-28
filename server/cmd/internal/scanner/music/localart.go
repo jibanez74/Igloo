@@ -736,28 +736,25 @@ func localCoverMissing(staticDir, value string) bool {
 	return err == nil && !info.Mode().IsRegular()
 }
 
-// removeUnder removes rel and everything in it through a handle on
-// staticDir, so a folder on the way swapped for a symlink since it was
-// checked cannot lead the removal out of the static directory.
+// removeUnder removes rel and everything in it through handles opened by
+// openManagedDir, so a folder on the way swapped for a symlink since it was
+// checked, even one leading elsewhere in the static directory, cannot lead
+// the removal out of the managed folders. rel itself, when it is a link, is
+// removed as one, not followed.
 func removeUnder(staticDir, rel string) error {
-	root, err := os.OpenRoot(staticDir)
+	parent, err := openManagedDir(staticDir, filepath.Dir(rel))
 	if err != nil {
 		return err
 	}
-	defer root.Close()
-	return root.RemoveAll(rel)
+	defer parent.Close()
+	return parent.RemoveAll(filepath.Base(rel))
 }
 
 // removeOtherFiles removes every file in staticDir's folder rel except keep:
 // earlier copies, or the temporary file of an interrupted one. Like
-// removeUnder it removes only inside staticDir.
+// removeUnder it removes only inside the managed folder.
 func removeOtherFiles(staticDir, rel, keep string) {
-	root, err := os.OpenRoot(staticDir)
-	if err != nil {
-		return
-	}
-	defer root.Close()
-	dir, err := root.OpenRoot(rel)
+	dir, err := openManagedDir(staticDir, rel)
 	if err != nil {
 		return
 	}
@@ -777,4 +774,54 @@ func removeOtherFiles(staticDir, rel, keep string) {
 		}
 		_ = dir.Remove(entry.Name())
 	}
+}
+
+// openManagedDir opens staticDir's folder rel one folder at a time. Each
+// handle must be the very directory its parent names, not one reached
+// through a symlink: os.Root alone follows a link that stays inside its
+// root, so a folder swapped for a link to a library elsewhere in the static
+// directory would pass.
+func openManagedDir(staticDir, rel string) (*os.Root, error) {
+	current, err := os.OpenRoot(staticDir)
+	if err != nil {
+		return nil, err
+	}
+	if rel == "." {
+		return current, nil
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		next, err := openRealDir(current, part)
+		_ = current.Close()
+		if err != nil {
+			return nil, err
+		}
+		current = next
+	}
+	return current, nil
+}
+
+// openRealDir opens parent's folder name, refusing it unless the directory
+// opened is the one parent's entry names: a real directory, and the same
+// one, so a swap between the check and the open is caught.
+func openRealDir(parent *os.Root, name string) (*os.Root, error) {
+	entry, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !entry.IsDir() {
+		return nil, fmt.Errorf("%w: %s", errLinkedLocalCoverDir, name)
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := child.Stat(".")
+	if err == nil && !os.SameFile(entry, opened) {
+		err = fmt.Errorf("%w: %s", errLinkedLocalCoverDir, name)
+	}
+	if err != nil {
+		_ = child.Close()
+		return nil, err
+	}
+	return child, nil
 }

@@ -691,6 +691,16 @@ func TestLocalArtPassStoppedBySettingsStartsOver(t *testing.T) {
 	if !rest.full || rest.after != 0 {
 		t.Fatalf("handed back %+v, want a full pass from the first album", rest)
 	}
+	f.s.runLookups(context.Background(), rest)
+	first := f.album(t, "First")
+	if !first.coverLocal.Valid {
+		t.Fatal("the next pass did not copy the first album again")
+	}
+	rel := strings.TrimPrefix(strings.SplitN(first.coverLocal.String, "?", 2)[0], helpers.STATIC_URL_PREFIX)
+	_, err = os.Stat(filepath.Join(other, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatalf("the first album's copy is not in the directory the link leads to now: %v", err)
+	}
 }
 
 func TestRemoveUnderStaysInTheStaticDirectory(t *testing.T) {
@@ -710,6 +720,53 @@ func TestRemoveUnderStaysInTheStaticDirectory(t *testing.T) {
 	_, err = os.Stat(media)
 	if err != nil {
 		t.Fatalf("a removal reached through a swapped folder: %v", err)
+	}
+}
+
+// os.Root follows a link that stays inside the static directory, so the
+// managed folders are opened one by one and a linked one is refused.
+func TestRemovalsRefuseALinkInsideTheStaticDirectory(t *testing.T) {
+	staticDir := t.TempDir()
+	media := scannertest.WriteFile(t, filepath.Join(staticDir, "media", "5", "01.flac"), "audio")
+	albums := filepath.Join(staticDir, localCoverDir)
+	err := os.MkdirAll(albums, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.Symlink(filepath.Join("..", "..", "media", "5"), filepath.Join(albums, "5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	removeOtherFiles(staticDir, filepath.Join(localCoverDir, "5"), "keep.jpg")
+	_, err = os.Stat(media)
+	if err != nil {
+		t.Fatalf("stale-copy cleanup followed a link inside the static directory: %v", err)
+	}
+	err = removeUnder(staticDir, filepath.Join(localCoverDir, "5"))
+	if err != nil {
+		t.Fatalf("removeUnder: %v", err)
+	}
+	_, err = os.Stat(media)
+	if err != nil {
+		t.Fatalf("removeUnder followed a link inside the static directory: %v", err)
+	}
+	_, err = os.Lstat(filepath.Join(albums, "5"))
+	if !os.IsNotExist(err) {
+		t.Fatalf("the link itself was not removed: %v", err)
+	}
+
+	// A real managed folder is still cleaned.
+	stale := scannertest.WriteFile(t, filepath.Join(albums, "6", "cover-old.jpg"), "old")
+	kept := scannertest.WriteFile(t, filepath.Join(albums, "6", "keep.jpg"), "new")
+	removeOtherFiles(staticDir, filepath.Join(localCoverDir, "6"), "keep.jpg")
+	_, err = os.Stat(stale)
+	if !os.IsNotExist(err) {
+		t.Fatalf("the stale copy survived: %v", err)
+	}
+	_, err = os.Stat(kept)
+	if err != nil {
+		t.Fatalf("the kept copy was removed: %v", err)
 	}
 }
 
