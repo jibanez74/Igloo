@@ -439,6 +439,8 @@ func TestFeaturedClausesKeepTheTagOrder(t *testing.T) {
 		"Simon & Garfunkel":         false,
 		// "ring" must not be found inside the marker.
 		"Lead Artist (featuring Guest Artist), Ring": true,
+		// Nothing split: a credit that keeps its marker is never moved.
+		"(feat. B) C": false,
 	}
 	for tag, want := range moved {
 		if featuredCreditsMoved(tag) != want {
