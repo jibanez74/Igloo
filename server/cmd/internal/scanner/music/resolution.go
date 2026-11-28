@@ -111,7 +111,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 	if stemTitle == "" {
 		stemTitle = fileName
 	}
-	fillTagsFromPath(&tags, root, file.Path, stemTitle)
+	stemNumbered := fillTagsFromPath(&tags, root, file.Path, stemTitle)
 	titled := !blankTag(tags.Title)
 	if titled {
 		params.Title = tags.Title
@@ -150,7 +150,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 			s.logTagParse(file.Path, "track", tags.Track, parseErr)
 		}
 	}
-	if params.TrackIndex == 0 {
+	if params.TrackIndex == 0 && stemNumbered {
 		params.TrackIndex = stemIndex
 	}
 	// Vorbis comments keep the totals in keys of their own.
@@ -611,6 +611,9 @@ func (s *Scanner) resolveAlbum(ctx context.Context, scan *musicScanContext, quer
 			}
 		}
 	}()
+	// The album's credits for matching are its main artists; featured artists
+	// are guests on it.
+	albumLead, _ := splitFeatured(albumArtist)
 	artistID, err := s.knownArtistSpotifyID(ctx, scan, albumArtist)
 	if err != nil {
 		return nil, err
@@ -618,7 +621,7 @@ func (s *Scanner) resolveAlbum(ctx context.Context, scan *musicScanContext, quer
 	albumDetails, searchErr := s.spotify.MatchAlbum(ctx, spotifyapi.AlbumQuery{
 		Title:         title,
 		Artist:        albumArtist,
-		ArtistCredits: compoundCredits(albumArtist).parts,
+		ArtistCredits: compoundCredits(albumLead).parts,
 		ArtistID:      artistID,
 		Year:          query.year,
 		TotalTracks:   query.totalTracks,

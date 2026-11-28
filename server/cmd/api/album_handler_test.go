@@ -76,8 +76,9 @@ func setProviderAlbumType(t *testing.T, app *Application, albumID int64, albumTy
 	}
 }
 
-// spotify_url is derived from the stored id, and album_type is whatever the
-// Spotify match reported; both are null for an unmatched album.
+// spotify_url is derived from the stored id, and album_type is the album's
+// stored type (its provider's here, unless its tracks' compilation flag
+// decides); both are null for an unmatched album without the flag.
 func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)

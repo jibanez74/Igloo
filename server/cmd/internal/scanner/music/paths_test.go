@@ -1,6 +1,8 @@
 package music
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"igloo/cmd/internal/ffprobe"
@@ -158,6 +160,10 @@ func TestFillTagsFromPathFillsOnlyUntaggedFiles(t *testing.T) {
 			ffprobe.FormatTags{Compilation: "0"}, ffprobe.FormatTags{Title: "Hit Two", Artist: "Singer Beta", AlbumArtist: variousArtists, Album: "Pure Dance", Compilation: "0"}},
 		{"a root file names artist and title", "/music/Norah Jones - Don't Know Why.mp3", "Norah Jones - Don't Know Why",
 			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "Don't Know Why", Artist: "Norah Jones"}},
+		{"a root file's name may start with a number", "/music/50 Cent - In da Club.mp3", "Cent - In da Club",
+			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "In da Club", Artist: "50 Cent"}},
+		{"a root file's lone number is its track number", "/music/01 - Norah Jones - Don't Know Why.mp3", "Norah Jones - Don't Know Why",
+			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "Don't Know Why", Artist: "Norah Jones"}},
 		{"a root file without a credit", "/music/Untitled.mp3", "Untitled",
 			ffprobe.FormatTags{}, ffprobe.FormatTags{}},
 		{"one folder names no artist", "/music/No Angel/01 Song.mp3", "Song",
@@ -185,5 +191,24 @@ func TestFillTagsFromPathFillsOnlyUntaggedFiles(t *testing.T) {
 				t.Fatalf("fillTagsFromPath() = %+v, want %+v", tags, tc.want)
 			}
 		})
+	}
+}
+
+func TestFillTagsFromPathKeepsTheNumberOfARootFilesName(t *testing.T) {
+	cases := map[string]bool{
+		"/music/50 Cent - In da Club.mp3":                   false,
+		"/music/01 - Norah Jones - Don't Know Why.mp3":      true,
+		"/music/01 Untitled.mp3":                            true,
+		"/music/Dido/No Angel/01 - Here With Me.mp3":        true,
+		"/music/Compilations/Hits/50 Cent - In da Club.mp3": true,
+	}
+	for path, want := range cases {
+		stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		_, title := stemTrack(stem)
+		tags := ffprobe.FormatTags{}
+		got := fillTagsFromPath(&tags, "/music", path, title)
+		if got != want {
+			t.Errorf("fillTagsFromPath(%q) numbered = %v, want %v", path, got, want)
+		}
 	}
 }

@@ -278,3 +278,25 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 		t.Fatalf("owner album type = %#v, want the redundant album's single", albumType)
 	}
 }
+
+// A featured part is split by the compound rules only, so a second marker in
+// it keeps its artist as part of a credit rather than dropping it.
+func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "track.mp3")
+	s := setupMusicScanner(t)
+	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead feat. Gamma Delta, Epsilon Zeta feat. Omega Psi"}),
+	})
+	resolved, err := s.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	names := make([]string, 0, len(resolved.musicians))
+	for _, musician := range resolved.musicians {
+		names = append(names, musician.name)
+	}
+	want := []string{"Lead", "Gamma Delta", "Epsilon Zeta feat. Omega Psi"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("credits = %q, want %q", names, want)
+	}
+}

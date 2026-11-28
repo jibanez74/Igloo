@@ -111,39 +111,48 @@ func splitCreditTitle(value string) (string, string, bool) {
 // Unknown Album; an artist folder named Compilations or
 // Various Artists makes a compilation whose files are "Artist - Title"; and a
 // file in root itself, "Artist - Title", gets its artist and title. title is
-// the file stem past its track number. Tagged values are never replaced.
-func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
+// the file stem past its track number. Tagged values are never replaced. It
+// reports whether the stem's leading number is a track number: a root file
+// has no album to number, so there a name such as "50 Cent - In da Club"
+// keeps it, and only a number alone before the dash ("01 - Title") is one.
+func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) bool {
 	untagged := blankTag(tags.Album) && blankTag(tags.Artist) && blankTag(tags.Artists) && blankTag(tags.AlbumArtist)
 	if !untagged {
-		return
+		return true
 	}
 	relative, err := filepath.Rel(filepath.Clean(root), filepath.Dir(filepath.Clean(path)))
 	outside := err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator))
 	if outside {
-		return
+		return true
 	}
 	if relative == "." {
-		artist, creditTitle, split := splitCreditTitle(title)
+		name := filepath.Base(path)
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		artist, creditTitle, split := splitCreditTitle(stem)
+		numbered := !split || strings.Trim(artist, "0123456789") == ""
+		if numbered {
+			artist, creditTitle, split = splitCreditTitle(title)
+		}
 		if split {
 			tags.Artist = artist
 			fillBlankTag(&tags.Title, creditTitle)
 		}
-		return
+		return numbered
 	}
 	folders := strings.Split(relative, string(filepath.Separator))
-	_, numbered := discNumberFromFolder(folders[len(folders)-1])
-	if numbered {
+	_, discFolder := discNumberFromFolder(folders[len(folders)-1])
+	if discFolder {
 		folders = folders[:len(folders)-1]
 	}
 	// The album folder needs the artist's above it, disc folder or not.
 	if len(folders) < 2 {
-		return
+		return true
 	}
 	album, year := splitAlbumYear(folders[len(folders)-1])
 	artist := folders[len(folders)-2]
 	unknown := unknownFolders[strings.ToLower(strings.TrimSpace(album))] || unknownFolders[strings.ToLower(strings.TrimSpace(artist))]
 	if unknown {
-		return
+		return true
 	}
 	tags.Album = album
 	if year > 0 {
@@ -152,7 +161,7 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
 	compilation := variousArtistsFolders[strings.ToLower(strings.TrimSpace(artist))]
 	if !compilation {
 		tags.Artist = artist
-		return
+		return true
 	}
 	tags.AlbumArtist = variousArtists
 	fillBlankTag(&tags.Compilation, "1")
@@ -161,6 +170,7 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
 		tags.Artist = credit
 		fillBlankTag(&tags.Title, creditTitle)
 	}
+	return true
 }
 
 func blankTag(value string) bool {

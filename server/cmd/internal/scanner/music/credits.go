@@ -147,12 +147,12 @@ func knownArtistName(value string) bool {
 	return knownArtistNames[scanner.NormalizedScanCacheKey(value)]
 }
 
-// compoundCredits is parseCompoundArtistCredits of a credit's main part, with
-// featured artists left off, and with each known name in it, whole or beside
-// other credits ("Guest, Simon & Garfunkel"), kept as one credit.
-func compoundCredits(artistTag string) compoundArtistCredits {
-	main, _ := splitFeatured(artistTag)
-	protected, names := protectKnownNames(strings.TrimSpace(main))
+// compoundCredits is parseCompoundArtistCredits of one credit text, a main
+// part or the artists it features as splitFeatured separated them, with each
+// known name in it, whole or beside other credits ("Guest, Simon &
+// Garfunkel"), kept as one credit.
+func compoundCredits(credit string) compoundArtistCredits {
+	protected, names := protectKnownNames(strings.TrimSpace(credit))
 	credits := parseCompoundArtistCredits(protected)
 	if len(names) == 0 {
 		return credits

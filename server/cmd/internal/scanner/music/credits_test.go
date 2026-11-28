@@ -425,9 +425,8 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 	cases := map[string][]string{
 		"Earth, Wind & Fire":                {"Earth, Wind & Fire"},
 		"simon & garfunkel":                 {"simon & garfunkel"},
-		"Simon & Garfunkel feat. Art Guest": {"Simon & Garfunkel"},
-		"Artist One & Artist Two feat. C":   {"Artist One", "Artist Two"},
-		"Juanes feat. Nelly Furtado":        {"Juanes"},
+		"Artist One & Artist Two":           {"Artist One", "Artist Two"},
+		"Gamma Delta, Epsilon Zeta feat. O": {"Gamma Delta", "Epsilon Zeta feat. O"},
 		"Guest, Simon & Garfunkel":          {"Guest", "Simon & Garfunkel"},
 		"Earth, Wind & Fire & Guest Star":   {"Earth, Wind & Fire", "Guest Star"},
 		"Artist One, Earth, Wind & Fire":    {"Artist One", "Earth, Wind & Fire"},
