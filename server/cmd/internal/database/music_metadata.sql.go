@@ -942,6 +942,33 @@ func (q *Queries) MusicAppleAlbumCandidatesIn(ctx context.Context, ids []int64) 
 	return items, nil
 }
 
+const musicArtistIdentityKeys = `-- name: MusicArtistIdentityKeys :many
+SELECT identity_key FROM music_artist_identity WHERE musician_id=?
+`
+
+func (q *Queries) MusicArtistIdentityKeys(ctx context.Context, musicianID int64) ([]string, error) {
+	rows, err := q.query(ctx, q.musicArtistIdentityKeysStmt, musicArtistIdentityKeys, musicianID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var identity_key string
+		if err := rows.Scan(&identity_key); err != nil {
+			return nil, err
+		}
+		items = append(items, identity_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const musicArtistRetryCandidates = `-- name: MusicArtistRetryCandidates :many
 SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
 WHERE e.id>?1 AND (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))

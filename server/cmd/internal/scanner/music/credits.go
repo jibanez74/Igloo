@@ -56,8 +56,10 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 var featuredPattern = regexp.MustCompile(`(?i)(?:[ ]+[(\[]?|[(\[])[ ]*(?:featuring|feat\.|ft\.)[ ]+`)
 
 // splitFeatured splits an artist credit into its main part and the artists it
-// features, "" when it features none. A name the scanner knows to hold a
-// separator is never split.
+// features, "" when it features none. A bracketed clause ends at the bracket
+// that closes it, counting brackets inside it ("A (feat. B (UK))"), and what
+// follows it stays with the main part ("A (feat. B) & C" is "A & C" featuring
+// B). A name the scanner knows to hold a separator is never split.
 func splitFeatured(value string) (string, string) {
 	value = strings.TrimSpace(value)
 	if knownArtistName(value) {
@@ -70,18 +72,50 @@ func splitFeatured(value string) (string, string) {
 	main := strings.TrimSpace(value[:location[0]])
 	featured := value[location[1]:]
 	marker := strings.TrimSpace(value[location[0]:location[1]])
-	parenthesized := strings.HasPrefix(marker, "(")
-	bracketed := strings.HasPrefix(marker, "[")
-	if parenthesized {
-		featured, _, _ = strings.Cut(featured, ")")
-	} else if bracketed {
-		featured, _, _ = strings.Cut(featured, "]")
+	opener := marker[0]
+	var closer byte
+	switch opener {
+	case '(':
+		closer = ')'
+	case '[':
+		closer = ']'
+	}
+	bracketed := closer != 0
+	if bracketed {
+		end := closingBracket(featured, opener, closer)
+		rest := strings.TrimSpace(featured[end:])
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, string(closer)))
+		featured = featured[:end]
+		listed := strings.HasPrefix(rest, ",")
+		if listed {
+			main += rest
+		} else if rest != "" {
+			main += " " + rest
+		}
 	}
 	featured = strings.TrimSpace(featured)
 	if main == "" || featured == "" {
 		return value, ""
 	}
 	return main, featured
+}
+
+// closingBracket is the index in text of the closer that ends a clause its
+// opener began before text, or len(text) when none does.
+func closingBracket(text string, opener, closer byte) int {
+	depth := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case opener:
+			depth++
+		case closer:
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return len(text)
 }
 
 // knownArtistNames are names, as NormalizedScanCacheKey keys them, that hold

@@ -737,6 +737,7 @@ type Querier interface {
 	// MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
 	// changes touched.
 	MusicAppleAlbumCandidatesIn(ctx context.Context, ids []int64) ([]MusicAppleAlbumCandidatesInRow, error)
+	MusicArtistIdentityKeys(ctx context.Context, musicianID int64) ([]string, error)
 	MusicArtistRetryCandidates(ctx context.Context, afterID int64) ([]MusicArtistRetryCandidatesRow, error)
 	// MusicArtistRetryCandidates limited to the artists a run of watcher-detected
 	// changes touched; the set is small, so it is one unpaged query.

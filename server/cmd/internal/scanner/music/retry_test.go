@@ -118,6 +118,52 @@ func TestReconcilePendingCompoundCreditsSplitsACompoundFeaturedPart(t *testing.T
 	}
 }
 
+// A candidate is reconciled only through the credit text it stands for: the
+// compound featured part of a track does not bring its unsplit main artist
+// back on every scan.
+func TestReconcilePendingCompoundCreditsSkipsTracksWhoseOtherPartIsCompound(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "Alpha Beta feat. Gamma Delta, Epsilon Zeta"})
+	// A later track holds the highest credit rowids, so a rewrite of the first
+	// one's credits gets new ones.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "two"), 1, ffprobe.FormatTags{Title: "Two", Artist: "Omega Psi"})
+	want := []string{"Alpha Beta", "Epsilon Zeta", "Gamma Delta", "Omega Psi"}
+	credits := trackCreditNames(t, s)
+	if !slices.Equal(credits, want) {
+		t.Fatalf("scanned credits = %q, want %q", credits, want)
+	}
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'Alpha Beta'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A rewrite replaces the track's credit rows, so their rowids move.
+	creditRows := func() string {
+		t.Helper()
+		var rowids string
+		err := s.tx.DB.QueryRow("SELECT group_concat(rowid) FROM (SELECT rowid FROM music_credit_metadata ORDER BY rowid)").Scan(&rowids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rowids
+	}
+	before := creditRows()
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := creditRows()
+	if after != before {
+		t.Fatalf("reconciliation rewrote the track's credits (rows %s -> %s), want it left alone", before, after)
+	}
+	credits = trackCreditNames(t, s)
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+}
+
 // trackCreditNames lists every track credit's artist name, sorted.
 func trackCreditNames(t *testing.T, s *Scanner) []string {
 	t.Helper()

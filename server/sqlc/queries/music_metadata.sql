@@ -229,6 +229,9 @@ WHERE tm.musician_id=? AND tm.track_id>sqlc.arg(after_id) ORDER BY tm.track_id L
 -- Guarded so an unchanged primary artist does not fire the search triggers.
 UPDATE tracks SET musician_id = sqlc.arg(musician_id) WHERE id = sqlc.arg(id) AND musician_id IS NOT sqlc.arg(musician_id);
 
+-- name: MusicArtistIdentityKeys :many
+SELECT identity_key FROM music_artist_identity WHERE musician_id=?;
+
 -- name: MusicArtistTrackIDs :many
 SELECT track_id FROM track_musicians WHERE musician_id=?;
 

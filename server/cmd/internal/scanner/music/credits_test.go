@@ -407,6 +407,11 @@ func TestSplitFeaturedFindsEveryMarker(t *testing.T) {
 		{"feat. Nobody", "feat. Nobody", ""},
 		{"Juanes feat. ", "Juanes feat.", ""},
 		{"Earth, Wind & Fire", "Earth, Wind & Fire", ""},
+		{"Lead (feat. Guest (UK))", "Lead", "Guest (UK)"},
+		{"A (feat. B) & C", "A & C", "B"},
+		{"A (feat. B), C", "A, C", "B"},
+		{"A [ft. B] C", "A C", "B"},
+		{"A (feat. B", "A", "B"},
 	}
 	for _, tc := range cases {
 		main, featured := splitFeatured(tc.value)

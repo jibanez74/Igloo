@@ -39,9 +39,10 @@ func discNumberFromFolder(name string) (int64, bool) {
 
 // stemTrackPattern is a file name that starts with its track number: "01 -
 // Title", "1-Title", "03. Title", "04_Title", two digits and a space ("01
-// Title"), or iTunes' disc and track ("2-01 Title"). Two digits keep a title
-// such as "7 Rings" whole; a stem of digits alone ("1999") is a title.
-var stemTrackPattern = regexp.MustCompile(`^(?:[0-9]-([0-9]{2})[ ]+|([0-9]{1,3})[ ]*(?:-|_|\.[ ])[ ]*|([0-9]{2})[ ]+)(\S.*)$`)
+// Title"), or iTunes' disc and track ("2-01 Title", "10-01 Title"). Two digits
+// keep a title such as "7 Rings" whole; a stem of digits alone ("1999") is a
+// title.
+var stemTrackPattern = regexp.MustCompile(`^(?:[0-9]{1,2}-([0-9]{2})[ ]+|([0-9]{1,3})[ ]*(?:-|_|\.[ ])[ ]*|([0-9]{2})[ ]+)(\S.*)$`)
 
 // stemTrack splits a file stem into its leading track number, 0 when it has
 // none, and the title that follows.
@@ -131,10 +132,10 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
 	}
 	folders := strings.Split(relative, string(filepath.Separator))
 	_, numbered := discNumberFromFolder(folders[len(folders)-1])
-	inDisc := len(folders) >= 3 && numbered
-	if inDisc {
+	if numbered {
 		folders = folders[:len(folders)-1]
 	}
+	// The album folder needs the artist's above it, disc folder or not.
 	if len(folders) < 2 {
 		return
 	}

@@ -1047,6 +1047,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.musicAppleAlbumCandidatesInStmt, err = db.PrepareContext(ctx, musicAppleAlbumCandidatesIn); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicAppleAlbumCandidatesIn: %w", err)
 	}
+	if q.musicArtistIdentityKeysStmt, err = db.PrepareContext(ctx, musicArtistIdentityKeys); err != nil {
+		return nil, fmt.Errorf("error preparing query MusicArtistIdentityKeys: %w", err)
+	}
 	if q.musicArtistRetryCandidatesStmt, err = db.PrepareContext(ctx, musicArtistRetryCandidates); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicArtistRetryCandidates: %w", err)
 	}
@@ -3099,6 +3102,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing musicAppleAlbumCandidatesInStmt: %w", cerr)
 		}
 	}
+	if q.musicArtistIdentityKeysStmt != nil {
+		if cerr := q.musicArtistIdentityKeysStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing musicArtistIdentityKeysStmt: %w", cerr)
+		}
+	}
 	if q.musicArtistRetryCandidatesStmt != nil {
 		if cerr := q.musicArtistRetryCandidatesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing musicArtistRetryCandidatesStmt: %w", cerr)
@@ -4049,6 +4057,7 @@ type Queries struct {
 	musicAlbumTracksToPairAppleStmt             *sql.Stmt
 	musicAppleAlbumCandidatesStmt               *sql.Stmt
 	musicAppleAlbumCandidatesInStmt             *sql.Stmt
+	musicArtistIdentityKeysStmt                 *sql.Stmt
 	musicArtistRetryCandidatesStmt              *sql.Stmt
 	musicArtistRetryCandidatesInStmt            *sql.Stmt
 	musicArtistTrackIDsStmt                     *sql.Stmt
@@ -4510,6 +4519,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		musicAlbumTracksToPairAppleStmt:             q.musicAlbumTracksToPairAppleStmt,
 		musicAppleAlbumCandidatesStmt:               q.musicAppleAlbumCandidatesStmt,
 		musicAppleAlbumCandidatesInStmt:             q.musicAppleAlbumCandidatesInStmt,
+		musicArtistIdentityKeysStmt:                 q.musicArtistIdentityKeysStmt,
 		musicArtistRetryCandidatesStmt:              q.musicArtistRetryCandidatesStmt,
 		musicArtistRetryCandidatesInStmt:            q.musicArtistRetryCandidatesInStmt,
 		musicArtistTrackIDsStmt:                     q.musicArtistTrackIDsStmt,
