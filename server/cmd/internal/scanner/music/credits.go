@@ -56,11 +56,69 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 var featuredPattern = regexp.MustCompile(`(?i)(?:[ ]+[(\[]?|[(\[])[ ]*(?:featuring|feat\.|ft\.)[ ]+`)
 
 // splitFeatured splits an artist credit into its main part and the artists it
-// features, "" when it features none. A bracketed clause ends at the bracket
-// that closes it, counting brackets inside it ("A (feat. B (UK))"), and what
-// follows it stays with the main part ("A (feat. B) & C" is "A & C" featuring
-// B). A name the scanner knows to hold a separator is never split.
+// features, "" when it features none; the clauses of several markers are
+// joined by " & ".
 func splitFeatured(value string) (string, string) {
+	main, clauses := featuredClauses(value)
+	return main, strings.Join(clauses, " & ")
+}
+
+// featuredClauses splits an artist credit into its main part and the clause
+// of artists each of its markers features, in the tag's order ("A (feat. B) &
+// C (feat. D)" is "A & C" featuring B, then D). A bracketed clause ends at the
+// bracket that closes it, counting brackets inside it ("A (feat. B (UK))"),
+// and what follows it stays with the main part ("A (feat. B) & C" is "A & C"
+// featuring B). A name the scanner knows to hold a separator is never split.
+func featuredClauses(value string) (string, []string) {
+	main := strings.TrimSpace(value)
+	var clauses []string
+	for {
+		rest, featured := cutFeatured(main)
+		if featured == "" {
+			return main, clauses
+		}
+		// A bare marker takes the rest of the credit, which may hold a
+		// bracketed clause of its own ("A feat. B (feat. C)").
+		guest, inner := featuredClauses(featured)
+		clauses = append(clauses, guest)
+		clauses = append(clauses, inner...)
+		main = rest
+	}
+}
+
+// featuredCreditsMoved reports whether featuredClauses puts the credits of
+// artistTag out of the tag's order, main credits first, as when main credits
+// follow a clause ("A (feat. B), C" credits A, C, then B).
+func featuredCreditsMoved(artistTag string) bool {
+	main, clauses := featuredClauses(artistTag)
+	if len(clauses) == 0 {
+		return false
+	}
+	names := compoundCredits(main).occurrences
+	for _, clause := range clauses {
+		names = append(names, compoundCredits(clause).occurrences...)
+	}
+	return !inTagOrder(artistTag, names)
+}
+
+// inTagOrder reports whether names appear in tag one after another, in their
+// order, ignoring case.
+func inTagOrder(tag string, names []string) bool {
+	rest := strings.ToLower(tag)
+	for _, name := range names {
+		lower := strings.ToLower(name)
+		i := strings.Index(rest, lower)
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+len(lower):]
+	}
+	return true
+}
+
+// cutFeatured splits off the first marker's clause of value: the main part
+// with what followed the clause, and the clause, "" when there is none.
+func cutFeatured(value string) (string, string) {
 	value = strings.TrimSpace(value)
 	if knownArtistName(value) {
 		return value, ""

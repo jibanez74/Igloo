@@ -99,6 +99,26 @@ func TestTagTotalReadsOnlyNonnegativeNumbers(t *testing.T) {
 	}
 }
 
+func TestPairableArtistIDsKeepTheTagOrderOfFeaturedCredits(t *testing.T) {
+	ids := []string{"cc197bad-dc9c-440d-a5b5-d52ba2e14234", "1f9df192-a621-4f54-8850-2c5373b7eac9", "4d5447d7-c61c-4120-ba1b-d7f471d385b9"}
+	// Credits as resolveTrackMusicians orders them: main credits, then guests.
+	credits := []resolvedMusician{{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}}
+	got := pairableArtistIDs(trackTags{artistIDs: ids}, "flac", "Alpha One (feat. Beta Two), Gamma Three", credits)
+	if got != nil {
+		t.Fatalf("ids paired crosswise with credits out of the tag order: %v", got)
+	}
+	inOrder := []resolvedMusician{{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}}
+	got = pairableArtistIDs(trackTags{artistIDs: ids}, "flac", "Alpha One & Gamma Three (feat. Beta Two)", inOrder)
+	if !slices.Equal(got, ids) {
+		t.Fatalf("credits in the tag order = %v, want the ids", got)
+	}
+	listed := trackTags{artistIDs: ids, artists: []string{"Alpha One", "Beta Two", "Gamma Three"}}
+	got = pairableArtistIDs(listed, "flac", "Alpha One (feat. Beta Two), Gamma Three", []resolvedMusician{{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}})
+	if !slices.Equal(got, ids) {
+		t.Fatalf("credits an ARTISTS tag lists = %v, want the ids", got)
+	}
+}
+
 func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 	const a = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
 	const b = "1f9df192-a621-4f54-8850-2c5373b7eac9"
@@ -132,7 +152,7 @@ func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := pairableArtistIDs(tc.tags, tc.container, tc.credits)
+			got := pairableArtistIDs(tc.tags, tc.container, "", tc.credits)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("pairableArtistIDs() = %v, want %v", got, tc.want)
 			}

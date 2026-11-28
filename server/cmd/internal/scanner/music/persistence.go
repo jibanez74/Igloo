@@ -147,7 +147,7 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 	if err != nil {
 		return 0, err
 	}
-	err = saveCreditMetadata(ctx, qtx, trackID, resolved.musicians, musicianIDs, pairableArtistIDs(tags, params.Container, resolved.musicians))
+	err = saveCreditMetadata(ctx, qtx, trackID, resolved.musicians, musicianIDs, pairableArtistIDs(tags, params.Container, resolved.artistTag, resolved.musicians))
 	if err != nil {
 		return 0, err
 	}

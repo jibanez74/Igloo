@@ -467,7 +467,7 @@ func (s *Scanner) reconcileCompoundCredits(ctx context.Context, scan *musicScanC
 					return syncErr
 				}
 				stored := trackTags{artistIDs: musicBrainzIDs(row.MbArtistIds.String), soleArtist: soleArtist}
-				syncErr = saveCreditMetadata(ctx, qtx, row.TrackID, credits, ids, pairableArtistIDs(stored, row.Container, credits))
+				syncErr = saveCreditMetadata(ctx, qtx, row.TrackID, credits, ids, pairableArtistIDs(stored, row.Container, row.ArtistTag, credits))
 				if syncErr != nil {
 					return syncErr
 				}

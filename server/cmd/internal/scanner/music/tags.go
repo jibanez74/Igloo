@@ -84,9 +84,15 @@ func storedArtists(value string) ([]string, string) {
 // first id (a Vorbis comment list stays whole), so in those containers one id
 // beside one credit that reads as several names ("A & B") may be only the
 // first artist's. container is the track's.
-func pairableArtistIDs(tags trackTags, container string, credits []resolvedMusician) []string {
+func pairableArtistIDs(tags trackTags, container, artistTag string, credits []resolvedMusician) []string {
 	aligned := len(tags.artistIDs) == len(credits) && len(credits) > 0
 	if !aligned {
+		return nil
+	}
+	// The ids follow the tag's order; credits read from the artist tag put a
+	// featured clause after every main credit, so they pair only when that
+	// keeps the tag's order.
+	if len(tags.artists) == 0 && featuredCreditsMoved(artistTag) {
 		return nil
 	}
 	// The first id is the lead's, so a lead the ARTISTS tag names must be the

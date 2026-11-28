@@ -308,32 +308,72 @@ func (s *Scanner) resolveTrackMusicians(ctx context.Context, scan *musicScanCont
 	if len(listed) > 0 {
 		return s.resolveCreditOccurrences(ctx, scan, listed, sortArtist)
 	}
-	main, featured := splitFeatured(artistTag)
-	if featured == "" {
+	main, clauses := featuredClauses(artistTag)
+	if len(clauses) == 0 {
 		return s.resolveCredit(ctx, scan, main, sortArtist)
 	}
-	sortMain, sortFeatured := splitFeatured(sortArtist)
+	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses)
 	musicians, err := s.resolveCredit(ctx, scan, main, sortMain)
 	if err != nil {
 		return nil, err
 	}
-	guests, err := s.resolveCredit(ctx, scan, featured, sortFeatured)
-	if err != nil {
-		return nil, err
-	}
-	credited := make(map[string]bool, len(musicians)+len(guests))
+	credited := make(map[string]bool, len(musicians))
 	for _, musician := range musicians {
 		credited[scanner.NormalizedScanCacheKey(musician.name)] = true
 	}
-	for _, guest := range guests {
-		key := scanner.NormalizedScanCacheKey(guest.name)
-		if credited[key] {
-			continue
+	for i, clause := range clauses {
+		guests, err := s.resolveCredit(ctx, scan, clause, sortClauses[i])
+		if err != nil {
+			return nil, err
 		}
-		credited[key] = true
-		musicians = append(musicians, guest)
+		for _, guest := range guests {
+			key := scanner.NormalizedScanCacheKey(guest.name)
+			if credited[key] {
+				continue
+			}
+			credited[key] = true
+			musicians = append(musicians, guest)
+		}
 	}
 	return musicians, nil
+}
+
+// featuredSorts splits sortArtist as featuredClauses split artistTag into
+// main and clauses. A sort tag with markers of its own gives the main part its
+// main part and each clause its counterpart when the clause counts match. One
+// without markers whose " & "-separated values are one per credit, with the
+// credits in the tag's order, is shared out by position; any other sort tag
+// goes to the main part whole, as it would to a credit without guests.
+func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
+	sorts := make([]string, len(clauses))
+	sortMain, sortClauses := featuredClauses(sortArtist)
+	if len(sortClauses) > 0 {
+		if len(sortClauses) == len(clauses) {
+			copy(sorts, sortClauses)
+		}
+		return sortMain, sorts
+	}
+	counts := []int{len(compoundCredits(main).occurrences)}
+	total := counts[0]
+	for _, clause := range clauses {
+		count := len(compoundCredits(clause).occurrences)
+		counts = append(counts, count)
+		total += count
+	}
+	values := strings.Split(" "+sortArtist+" ", " & ")
+	if len(values) != total || featuredCreditsMoved(artistTag) {
+		return sortArtist, sorts
+	}
+	for i := range values {
+		values[i] = strings.TrimSpace(values[i])
+	}
+	at := counts[0]
+	sortMain = strings.Join(values[:at], " & ")
+	for i := range clauses {
+		sorts[i] = strings.Join(values[at:at+counts[i+1]], " & ")
+		at += counts[i+1]
+	}
+	return sortMain, sorts
 }
 
 // resolveCredit resolves one credit text, a track's artist tag or the

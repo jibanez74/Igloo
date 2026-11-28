@@ -412,12 +412,60 @@ func TestSplitFeaturedFindsEveryMarker(t *testing.T) {
 		{"A (feat. B), C", "A, C", "B"},
 		{"A [ft. B] C", "A C", "B"},
 		{"A (feat. B", "A", "B"},
+		{"A (feat. B) & C (feat. D)", "A & C", "B & D"},
+		{"A (feat. B) (feat. C)", "A", "B & C"},
+		{"A feat. B (feat. C)", "A", "B & C"},
 	}
 	for _, tc := range cases {
 		main, featured := splitFeatured(tc.value)
 		if main != tc.main || featured != tc.featured {
 			t.Errorf("splitFeatured(%q) = %q, %q, want %q, %q", tc.value, main, featured, tc.main, tc.featured)
 		}
+	}
+}
+
+func TestFeaturedClausesKeepTheTagOrder(t *testing.T) {
+	main, clauses := featuredClauses("A (feat. B) & C [ft. D, E]")
+	if main != "A & C" || !slices.Equal(clauses, []string{"B", "D, E"}) {
+		t.Fatalf("featuredClauses = %q, %q", main, clauses)
+	}
+	moved := map[string]bool{
+		"A feat. B":                 false,
+		"A & C (feat. B)":           false,
+		"A (feat. B) (feat. C)":     false,
+		"A (feat. B), C":            true,
+		"A (feat. B) & C (feat. D)": true,
+		"Simon & Garfunkel":         false,
+	}
+	for tag, want := range moved {
+		if featuredCreditsMoved(tag) != want {
+			t.Errorf("featuredCreditsMoved(%q) = %v, want %v", tag, !want, want)
+		}
+	}
+}
+
+func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
+	cases := []struct {
+		name, sort, tag string
+		main            string
+		clauses         []string
+		wantMain        string
+		wantClauses     []string
+	}{
+		{"markers of its own", "One, Alpha feat. Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
+		{"one value per credit", "One, Alpha & Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
+		{"several mains and guests", "a & b & c & d", "A & B feat. C & D", "A & B", []string{"C & D"}, "a & b", []string{"c & d"}},
+		{"a sort of the main part only", "One, Alpha", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{""}},
+		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "a & b & c", []string{""}},
+		{"a clause count that differs", "a feat. b", "A (feat. B) (feat. C)", "A", []string{"B", "C"}, "a", []string{"", ""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses)
+			if main != tc.wantMain || !slices.Equal(clauses, tc.wantClauses) {
+				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
+			}
+		})
 	}
 }
 

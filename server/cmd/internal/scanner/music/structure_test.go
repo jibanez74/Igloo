@@ -287,8 +287,8 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 	}
 }
 
-// A featured part is split by the compound rules only, so a second marker in
-// it keeps its artist as part of a credit rather than dropping it.
+// A second marker in a featured part features an artist of its own, so no
+// name is dropped or left inside another credit.
 func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "track.mp3")
 	s := setupMusicScanner(t)
@@ -303,7 +303,7 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	for _, musician := range resolved.musicians {
 		names = append(names, musician.name)
 	}
-	want := []string{"Lead", "Gamma Delta", "Epsilon Zeta feat. Omega Psi"}
+	want := []string{"Lead", "Gamma Delta", "Epsilon Zeta", "Omega Psi"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("credits = %q, want %q", names, want)
 	}
