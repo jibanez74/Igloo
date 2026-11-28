@@ -743,6 +743,10 @@ func localCoverMissing(staticDir, value string) bool {
 // removed as one, not followed.
 func removeUnder(staticDir, rel string) error {
 	parent, err := openManagedDir(staticDir, filepath.Dir(rel))
+	// A folder already gone holds nothing to remove, as os.RemoveAll says.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -756,6 +756,11 @@ func TestRemovalsRefuseALinkInsideTheStaticDirectory(t *testing.T) {
 		t.Fatalf("the link itself was not removed: %v", err)
 	}
 
+	err = removeUnder(t.TempDir(), filepath.Join(localCoverDir, "7"))
+	if err != nil {
+		t.Fatalf("removeUnder of a folder already gone: %v", err)
+	}
+
 	// A real managed folder is still cleaned.
 	stale := scannertest.WriteFile(t, filepath.Join(albums, "6", "cover-old.jpg"), "old")
 	kept := scannertest.WriteFile(t, filepath.Join(albums, "6", "keep.jpg"), "new")
