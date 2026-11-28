@@ -640,11 +640,56 @@ func TestLocalArtStopsWhenTheStaticDirectoryLinkIsRetargeted(t *testing.T) {
 		})
 	}
 	rest := f.s.runLookups(context.Background(), lookupRequest{full: true})
-	if !rest.full {
-		t.Fatalf("a pass stopped by a retargeted static directory handed back %+v, want a full pass", rest)
+	if !rest.full || rest.after != 0 {
+		t.Fatalf("a pass stopped by a retargeted static directory handed back %+v, want a full pass from the first album", rest)
 	}
 	if f.album(t, "First").coverLocal.Valid {
 		t.Fatal("a pass published a copy after the static directory link moved")
+	}
+}
+
+// A pass stopped by a settings change starts over: the albums it read
+// before the stop hold copies in the directory it checked, which a
+// retargeted static_dir link no longer serves.
+func TestLocalArtPassStoppedBySettingsStartsOver(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "One/First/01.flac", "First", picture(1, ""))
+	f.track(t, "Two/Second/01.flac", "Second", picture(1, ""))
+	f.s.staticDir = func() string { return "" }
+	f.scan(t)
+
+	link := filepath.Join(t.TempDir(), "static")
+	err := os.Symlink(f.staticDir, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.staticDir = func() string { return link }
+	other := t.TempDir()
+	calls := 0
+	var mu sync.Mutex
+	f.pictures.hook = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		// The second album's extraction: the first album already has its
+		// copy in the directory the pass checked.
+		if calls != 2 {
+			return
+		}
+		err := os.Remove(link)
+		if err == nil {
+			err = os.Symlink(other, link)
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	rest := f.s.runLookups(context.Background(), lookupRequest{full: true})
+	if !f.album(t, "First").coverLocal.Valid {
+		t.Fatal("the first album was not copied before the link moved")
+	}
+	if !rest.full || rest.after != 0 {
+		t.Fatalf("handed back %+v, want a full pass from the first album", rest)
 	}
 }
 

@@ -244,6 +244,13 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 	if !stopped {
 		return lookupRequest{}
 	}
+	if errors.Is(err, errSettingsChanged) {
+		// The albums read before the change keep copies in the directory
+		// the pass checked. A static_dir symlink retargeted on disk serves
+		// another one and, unlike a settings save, asks for no new pass:
+		// start over from the first album.
+		return lookupRequest{full: true}
+	}
 	if request.full {
 		// The ids are sorted, so every album up to the last one read is
 		// done; the rest, requested or not, is above it.
