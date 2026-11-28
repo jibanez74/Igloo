@@ -3,6 +3,7 @@ package music
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"igloo/cmd/internal/scanner"
@@ -49,9 +50,10 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 }
 
 // featuredPattern finds where an artist credit names its featured artists:
-// "feat.", "feat", "ft." or "featuring" as a word of its own, bare or opening
-// a bracket ("A feat. B", "A (ft. B)", "A [featuring B]").
-var featuredPattern = regexp.MustCompile(`(?i)(?:[ ]+[(\[]?|[(\[])[ ]*(?:featuring|feat\.|feat|ft\.)[ ]+`)
+// "feat.", "ft." or "featuring" as a word of its own, bare or opening a
+// bracket ("A feat. B", "A (ft. B)", "A [featuring B]"). "feat" without its
+// period is a word of names such as Little Feat.
+var featuredPattern = regexp.MustCompile(`(?i)(?:[ ]+[(\[]?|[(\[])[ ]*(?:featuring|feat\.|ft\.)[ ]+`)
 
 // splitFeatured splits an artist credit into its main part and the artists it
 // features, "" when it features none. A name the scanner knows to hold a
@@ -112,14 +114,72 @@ func knownArtistName(value string) bool {
 }
 
 // compoundCredits is parseCompoundArtistCredits of a credit's main part, with
-// featured artists left off; a known name is one credit.
+// featured artists left off, and with each known name in it, whole or beside
+// other credits ("Guest, Simon & Garfunkel"), kept as one credit.
 func compoundCredits(artistTag string) compoundArtistCredits {
 	main, _ := splitFeatured(artistTag)
-	if knownArtistName(main) {
-		name := strings.TrimSpace(main)
-		return compoundArtistCredits{parts: []string{name}, occurrences: []string{name}}
+	protected, names := protectKnownNames(strings.TrimSpace(main))
+	credits := parseCompoundArtistCredits(protected)
+	if len(names) == 0 {
+		return credits
 	}
-	return parseCompoundArtistCredits(main)
+	pairs := make([]string, 0, 2*len(names))
+	for i, name := range names {
+		pairs = append(pairs, knownNamePlaceholder(i), name)
+	}
+	restore := strings.NewReplacer(pairs...)
+	for i := range credits.parts {
+		credits.parts[i] = restore.Replace(credits.parts[i])
+	}
+	for i := range credits.occurrences {
+		credits.occurrences[i] = restore.Replace(credits.occurrences[i])
+	}
+	return credits
+}
+
+// creditSeparatorPattern is what the compound rules split credits on.
+var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*|[ ]+&[ ]+`)
+
+// protectKnownNames replaces each known name in value that spans credit
+// separators, from separator to separator, with a placeholder no rule splits,
+// longest first; names holds them in placeholder order.
+func protectKnownNames(value string) (string, []string) {
+	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
+	if len(separators) == 0 {
+		return value, nil
+	}
+	starts := []int{0}
+	ends := make([]int, 0, len(separators)+1)
+	for _, separator := range separators {
+		ends = append(ends, separator[0])
+		starts = append(starts, separator[1])
+	}
+	ends = append(ends, len(value))
+
+	var protected strings.Builder
+	var names []string
+	written := 0
+	for i := 0; i < len(starts); i++ {
+		for j := len(starts) - 1; j > i; j-- {
+			candidate := value[starts[i]:ends[j]]
+			known := knownArtistName(candidate)
+			if !known {
+				continue
+			}
+			protected.WriteString(value[written:starts[i]])
+			protected.WriteString(knownNamePlaceholder(len(names)))
+			names = append(names, candidate)
+			written = ends[j]
+			i = j
+			break
+		}
+	}
+	protected.WriteString(value[written:])
+	return protected.String(), names
+}
+
+func knownNamePlaceholder(index int) string {
+	return "\x00" + strconv.Itoa(index) + "\x00"
 }
 
 func shouldSplitCompoundArtistCreditsLocally(credits compoundArtistCredits) bool {

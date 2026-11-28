@@ -17,10 +17,10 @@ SELECT e.id FROM genres e JOIN music_genre_identity i ON i.genre_id=e.id WHERE i
 INSERT INTO music_genre_identity(identity_key, genre_id) VALUES (?, ?) ON CONFLICT DO NOTHING;
 
 -- name: SaveMusicTrackMetadata :exec
-INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,artist_sort,album_sort,apple_track_id,apple_album_id,
+INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,featured_key,artist_sort,album_sort,apple_track_id,apple_album_id,
 artists_tag,mb_recording_id,mb_release_id,mb_release_group_id,mb_artist_ids,mb_album_artist_ids,isrc,label,compilation,track_total,disc_total,picture_stream)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_key=excluded.artist_key,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_key=excluded.artist_key,featured_key=excluded.featured_key,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
 apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,artists_tag=excluded.artists_tag,
 mb_recording_id=excluded.mb_recording_id,mb_release_id=excluded.mb_release_id,mb_release_group_id=excluded.mb_release_group_id,
 mb_artist_ids=excluded.mb_artist_ids,mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
@@ -302,7 +302,7 @@ WHERE e.id>sqlc.arg(after_id)
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
 AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
-JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key=local.artist_key
+JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
 WHERE tm.musician_id=e.id AND (instr(local.artist_tag,' & ')>0 OR instr(local.artist_tag,',')>0))
 ORDER BY e.id LIMIT 100;
 
@@ -314,7 +314,7 @@ WHERE e.id IN (sqlc.slice(ids))
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
 AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
-JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key=local.artist_key
+JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
 WHERE tm.musician_id=e.id AND (instr(local.artist_tag,' & ')>0 OR instr(local.artist_tag,',')>0))
 ORDER BY e.id;
 

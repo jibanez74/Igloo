@@ -95,6 +95,7 @@ func TestScanResolvesAlbumStructureFromFlagsFoldersAndNames(t *testing.T) {
 		"Juanes/Mi Sangre/01 La Camisa Negra.flac":               {Title: "La Camisa Negra", Artist: "Juanes", Album: "Mi Sangre"},
 		"Juanes/Mi Sangre/04 No Siento Penas.flac":               {Title: "No Siento Penas", Artist: "Juanes feat. Nelly Furtado", Album: "Mi Sangre"},
 		"Juanes/Mi Sangre/05 Twice.flac":                         {Title: "Twice", Artist: "Juanes (feat. Juanes)", Album: "Mi Sangre", Track: "5"},
+		"Juanes/Mi Sangre/06 Blank Title.flac":                   {Title: "  ", Artist: "Juanes", Album: "Mi Sangre"},
 	})
 
 	got := structureTracks(t, s, root)
@@ -110,6 +111,7 @@ func TestScanResolvesAlbumStructureFromFlagsFoldersAndNames(t *testing.T) {
 		"Juanes/Mi Sangre/01 La Camisa Negra.flac":               {title: "La Camisa Negra", album: "Mi Sangre", albumArtist: "Juanes", index: 1, credits: "Juanes"},
 		"Juanes/Mi Sangre/04 No Siento Penas.flac":               {title: "No Siento Penas", album: "Mi Sangre", albumArtist: "Juanes", index: 4, credits: "Juanes|Nelly Furtado"},
 		"Juanes/Mi Sangre/05 Twice.flac":                         {title: "Twice", album: "Mi Sangre", albumArtist: "Juanes", index: 5, credits: "Juanes"},
+		"Juanes/Mi Sangre/06 Blank Title.flac":                   {title: "Blank Title", album: "Mi Sangre", albumArtist: "Juanes", index: 6, credits: "Juanes"},
 	}
 	for path, wantTrack := range want {
 		gotTrack, ok := got[path]

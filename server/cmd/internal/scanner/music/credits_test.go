@@ -389,7 +389,9 @@ func TestSplitFeaturedFindsEveryMarker(t *testing.T) {
 		value, main, featured string
 	}{
 		{"Juanes feat. Nelly Furtado", "Juanes", "Nelly Furtado"},
-		{"Juanes Feat Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes Feat. Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes feat Nelly Furtado", "Juanes feat Nelly Furtado", ""},
+		{"Little Feat & Friends", "Little Feat & Friends", ""},
 		{"Juanes ft. Nelly Furtado", "Juanes", "Nelly Furtado"},
 		{"Juanes featuring Nelly Furtado", "Juanes", "Nelly Furtado"},
 		{"Juanes FEATURING Nelly Furtado", "Juanes", "Nelly Furtado"},
@@ -421,6 +423,11 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 		"Simon & Garfunkel feat. Art Guest": {"Simon & Garfunkel"},
 		"Artist One & Artist Two feat. C":   {"Artist One", "Artist Two"},
 		"Juanes feat. Nelly Furtado":        {"Juanes"},
+		"Guest, Simon & Garfunkel":          {"Guest", "Simon & Garfunkel"},
+		"Earth, Wind & Fire & Guest Star":   {"Earth, Wind & Fire", "Guest Star"},
+		"Artist One, Earth, Wind & Fire":    {"Artist One", "Earth, Wind & Fire"},
+		"Simon & Garfunkel, Hall & Oates":   {"Simon & Garfunkel", "Hall & Oates"},
+		"Earth, Wind":                       {"Earth", "Wind"},
 	}
 	for value, want := range cases {
 		got := compoundCredits(value).parts

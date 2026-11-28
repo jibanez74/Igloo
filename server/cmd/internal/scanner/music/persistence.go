@@ -134,11 +134,10 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 	if tags.soleArtist != "" {
 		artistNames = []string{tags.soleArtist}
 	}
-	// The key is the main credit's, the musician compound reconciliation
-	// looks the track up by; featured artists are credits of their own.
-	mainArtist, _ := splitFeatured(resolved.artistTag)
+	// Compound reconciliation finds the track by either credit text's key.
+	mainArtist, featuredArtists := splitFeatured(resolved.artistTag)
 	err = qtx.SaveMusicTrackMetadata(ctx, database.SaveMusicTrackMetadataParams{
-		TrackID: trackID, ArtistTag: resolved.artistTag, ArtistKey: scanner.NormalizedScanCacheKey(mainArtist), ArtistSort: resolved.artistSort, AlbumSort: resolved.albumSort,
+		TrackID: trackID, ArtistTag: resolved.artistTag, ArtistKey: scanner.NormalizedScanCacheKey(mainArtist), FeaturedKey: scanner.NormalizedScanCacheKey(featuredArtists), ArtistSort: resolved.artistSort, AlbumSort: resolved.albumSort,
 		AppleTrackID: helpers.NullInt64(resolved.catalog.Track), AppleAlbumID: helpers.NullInt64(resolved.catalog.Album),
 		ArtistsTag: joinTagList(artistNames), MbRecordingID: helpers.NullString(tags.recordingID), MbReleaseID: helpers.NullString(tags.releaseID),
 		MbReleaseGroupID: helpers.NullString(tags.releaseGroupID), MbArtistIds: helpers.NullString(joinTagList(tags.artistIDs)),

@@ -66,9 +66,14 @@ const variousArtists = "Various Artists"
 // compilations.
 var variousArtistsFolders = map[string]bool{"compilations": true, "various artists": true}
 
+// unknownFolders are the folders, lowercased, iTunes files untagged tracks
+// under; they name no artist or album.
+var unknownFolders = map[string]bool{"unknown artist": true, "unknown album": true}
+
 // albumYearPattern reads a year an album folder carries after its name, "No
-// Angel (1999)" or "[1999]", or before it, "1999 - No Angel".
-var albumYearPattern = regexp.MustCompile(`^(?:(.+?)[ ]*[(\[]([0-9]{4})[)\]]|([0-9]{4})[ ]*-[ ]*(.+))$`)
+// Angel (1999)" or "[1999]", or before it, "1999 - No Angel"; the spaced dash
+// keeps a span of years such as "1962-1966" a title.
+var albumYearPattern = regexp.MustCompile(`^(?:(.+?)[ ]*[(\[]([0-9]{4})[)\]]|([0-9]{4})[ ]+-[ ]+(.+))$`)
 
 // splitAlbumYear splits an album folder name into the album and its year, 0
 // when the name carries none.
@@ -101,7 +106,8 @@ func splitCreditTitle(value string) (string, string, bool) {
 
 // fillTagsFromPath fills the tags of a file that names neither its album nor
 // its artist from where it sits under root: <Artist>/<Album (Year)>/[Disc N/]
-// gives artist, album and year; an artist folder named Compilations or
+// gives artist, album and year, unless either is iTunes' Unknown Artist or
+// Unknown Album; an artist folder named Compilations or
 // Various Artists makes a compilation whose files are "Artist - Title"; and a
 // file in root itself, "Artist - Title", gets its artist and title. title is
 // the file stem past its track number. Tagged values are never replaced.
@@ -124,7 +130,8 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
 		return
 	}
 	folders := strings.Split(relative, string(filepath.Separator))
-	inDisc := len(folders) >= 3 && isDiscFolder(folders[len(folders)-1])
+	_, numbered := discNumberFromFolder(folders[len(folders)-1])
+	inDisc := len(folders) >= 3 && numbered
 	if inDisc {
 		folders = folders[:len(folders)-1]
 	}
@@ -133,6 +140,10 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
 	}
 	album, year := splitAlbumYear(folders[len(folders)-1])
 	artist := folders[len(folders)-2]
+	unknown := unknownFolders[strings.ToLower(strings.TrimSpace(album))] || unknownFolders[strings.ToLower(strings.TrimSpace(artist))]
+	if unknown {
+		return
+	}
 	tags.Album = album
 	if year > 0 {
 		fillBlankTag(&tags.Date, strconv.FormatInt(year, 10))
@@ -143,7 +154,7 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) {
 		return
 	}
 	tags.AlbumArtist = variousArtists
-	tags.Compilation = "1"
+	fillBlankTag(&tags.Compilation, "1")
 	credit, creditTitle, split := splitCreditTitle(title)
 	if split {
 		tags.Artist = credit

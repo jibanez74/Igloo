@@ -316,8 +316,9 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 
 -- Original tags support enrichment retries and credit reconciliation
 -- without probing files again. artist_tag is the artist the scan used, from
--- the tag or the file's path, and artist_key keys its main credit, featured
--- artists left off. The Apple ids are the catalog ids an iTunes
+-- the tag or the file's path; artist_key keys its main credit and
+-- featured_key the artists it features ('' for none), the two credit texts
+-- compound reconciliation splits. The Apple ids are the catalog ids an iTunes
 -- Store purchase carries; NULL when the file has none. artists_tag is the
 -- ARTISTS tag's names joined with ';': two or more are the track's credits,
 -- and a single one names only its lead artist. The MusicBrainz ids are the ones the
@@ -329,6 +330,7 @@ CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
   artist_tag TEXT NOT NULL,
   artist_key TEXT NOT NULL,
+  featured_key TEXT NOT NULL DEFAULT '',
   artist_sort TEXT NOT NULL,
   album_sort TEXT NOT NULL,
   apple_track_id INTEGER,

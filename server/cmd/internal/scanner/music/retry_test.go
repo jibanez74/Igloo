@@ -81,6 +81,46 @@ func TestReconcilePendingCompoundCreditsSplitsTheMainPartOfAFeaturedCredit(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	credits := trackCreditNames(t, s)
+	want := []string{"One", "Three", "Two"}
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+}
+
+// The same holds for a compound featured part, which the walk kept whole
+// until its search missed.
+func TestReconcilePendingCompoundCreditsSplitsACompoundFeaturedPart(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "Lead feat. One & Two"})
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'One & Two'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credits := trackCreditNames(t, s)
+	want := []string{"Lead", "One", "Two"}
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+	var primary string
+	err = s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id = t.musician_id").Scan(&primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if primary != "Lead" {
+		t.Fatalf("primary artist = %q, want the main credit Lead", primary)
+	}
+}
+
+// trackCreditNames lists every track credit's artist name, sorted.
+func trackCreditNames(t *testing.T, s *Scanner) []string {
+	t.Helper()
 	rows, err := s.tx.DB.Query("SELECT m.name FROM track_musicians tm JOIN musicians m ON m.id = tm.musician_id ORDER BY m.name")
 	if err != nil {
 		t.Fatal(err)
@@ -95,10 +135,11 @@ func TestReconcilePendingCompoundCreditsSplitsTheMainPartOfAFeaturedCredit(t *te
 		}
 		credits = append(credits, name)
 	}
-	want := []string{"One", "Three", "Two"}
-	if !slices.Equal(credits, want) {
-		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	err = rows.Err()
+	if err != nil {
+		t.Fatal(err)
 	}
+	return credits
 }
 
 func spotifyTrack(id, name string, disc, number, durationMs int, explicit bool) spotifyapi.SimpleTrack {

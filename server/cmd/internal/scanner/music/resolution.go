@@ -112,7 +112,8 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 		stemTitle = fileName
 	}
 	fillTagsFromPath(&tags, root, file.Path, stemTitle)
-	if tags.Title != "" {
+	titled := !blankTag(tags.Title)
+	if titled {
 		params.Title = tags.Title
 	} else {
 		params.Title = stemTitle

@@ -428,8 +428,9 @@ func (s *Scanner) reconcileCompoundCredits(ctx context.Context, scan *musicScanC
 			if listed {
 				continue
 			}
-			parsed := compoundCredits(row.ArtistTag)
-			if len(parsed.parts) < 2 {
+			main, featured := splitFeatured(row.ArtistTag)
+			compound := len(compoundCredits(main).parts) >= 2 || len(compoundCredits(featured).parts) >= 2
+			if !compound {
 				continue
 			}
 			credits, err := s.resolveTrackMusicians(ctx, scan, row.ArtistTag, row.ArtistSort, nil)
