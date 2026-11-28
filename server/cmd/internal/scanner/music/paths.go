@@ -44,6 +44,13 @@ func discNumberFromFolder(name string) (int64, bool) {
 // title.
 var stemTrackPattern = regexp.MustCompile(`^(?:[0-9]{1,2}-([0-9]{2})[ ]+|([0-9]{1,3})[ ]*(?:-|_|\.[ ])[ ]*|([0-9]{2})[ ]+)(\S.*)$`)
 
+// spacedStemNumber reports whether stem's leading number is the two digits
+// and a space form ("01 Title"), the only one a name may also start with.
+func spacedStemNumber(stem string) bool {
+	match := stemTrackPattern.FindStringSubmatch(strings.TrimSpace(stem))
+	return match != nil && match[3] != ""
+}
+
 // stemTrack splits a file stem into its leading track number, 0 when it has
 // none, and the title that follows.
 func stemTrack(stem string) (int64, string) {
@@ -112,14 +119,13 @@ func splitCreditTitle(value string) (string, string, bool) {
 // Various Artists makes a compilation whose files are "Artist - Title"; and a
 // file in root itself, "Artist - Title", gets its artist and title. title is
 // the file stem past its track number. Tagged values are never replaced. It
-// reports whether the stem's leading number is a track number: a root file
-// has no album to number, so there a name such as "50 Cent - In da Club"
-// keeps it, and only a number alone before the dash ("01 - Title") is one.
+// reports whether the stem's leading number is a track number, which it is
+// everywhere but in a root file, tagged or not, named "NN Name - Title": there
+// is no album to number there, so two digits and a space start the artist's
+// name ("50 Cent - In da Club"), while "01 - Title" or "01. Name - Title" is
+// still a track number.
 func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) bool {
 	untagged := blankTag(tags.Album) && blankTag(tags.Artist) && blankTag(tags.Artists) && blankTag(tags.AlbumArtist)
-	if !untagged {
-		return true
-	}
 	relative, err := filepath.Rel(filepath.Clean(root), filepath.Dir(filepath.Clean(path)))
 	outside := err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator))
 	if outside {
@@ -129,15 +135,18 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) bool {
 		name := filepath.Base(path)
 		stem := strings.TrimSuffix(name, filepath.Ext(name))
 		artist, creditTitle, split := splitCreditTitle(stem)
-		numbered := !split || strings.Trim(artist, "0123456789") == ""
-		if numbered {
+		named := split && spacedStemNumber(stem)
+		if !named {
 			artist, creditTitle, split = splitCreditTitle(title)
 		}
-		if split {
+		if untagged && split {
 			tags.Artist = artist
 			fillBlankTag(&tags.Title, creditTitle)
 		}
-		return numbered
+		return !named
+	}
+	if !untagged {
+		return true
 	}
 	folders := strings.Split(relative, string(filepath.Separator))
 	_, discFolder := discNumberFromFolder(folders[len(folders)-1])

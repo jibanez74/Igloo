@@ -118,6 +118,28 @@ func TestReconcilePendingCompoundCreditsSplitsACompoundFeaturedPart(t *testing.T
 	}
 }
 
+// The candidate filter reads the parsed credit, so a compound main part
+// written without spaces around the bracket is still found.
+func TestReconcilePendingCompoundCreditsFindsACompoundMainPartAfterABracket(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "Lead (feat. Guest)& Partner"})
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'Lead & Partner'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credits := trackCreditNames(t, s)
+	want := []string{"Guest", "Lead", "Partner"}
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+}
+
 // A candidate is reconciled only through the credit text it stands for: the
 // compound featured part of a track does not bring its unsplit main artist
 // back on every scan.

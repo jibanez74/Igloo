@@ -162,6 +162,10 @@ func TestFillTagsFromPathFillsOnlyUntaggedFiles(t *testing.T) {
 			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "Don't Know Why", Artist: "Norah Jones"}},
 		{"a root file's name may start with a number", "/music/50 Cent - In da Club.mp3", "Cent - In da Club",
 			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "In da Club", Artist: "50 Cent"}},
+		{"a root file's separated number is its track number", "/music/01. Norah Jones - Don't Know Why.mp3", "Norah Jones - Don't Know Why",
+			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "Don't Know Why", Artist: "Norah Jones"}},
+		{"a tagged root file keeps its tags", "/music/50 Cent - In da Club.mp3", "Cent - In da Club",
+			ffprobe.FormatTags{Artist: "Tagged"}, ffprobe.FormatTags{Artist: "Tagged"}},
 		{"a root file's lone number is its track number", "/music/01 - Norah Jones - Don't Know Why.mp3", "Norah Jones - Don't Know Why",
 			ffprobe.FormatTags{}, ffprobe.FormatTags{Title: "Don't Know Why", Artist: "Norah Jones"}},
 		{"a root file without a credit", "/music/Untitled.mp3", "Untitled",
@@ -199,6 +203,9 @@ func TestFillTagsFromPathKeepsTheNumberOfARootFilesName(t *testing.T) {
 		"/music/50 Cent - In da Club.mp3":                   false,
 		"/music/01 - Norah Jones - Don't Know Why.mp3":      true,
 		"/music/01 Untitled.mp3":                            true,
+		"/music/01. Norah Jones - Don't Know Why.mp3":       true,
+		"/music/2-01 Norah Jones - Don't Know Why.mp3":      true,
+		"/music/21 Savage - Bank Account.mp3":               false,
 		"/music/Dido/No Angel/01 - Here With Me.mp3":        true,
 		"/music/Compilations/Hits/50 Cent - In da Club.mp3": true,
 	}
@@ -210,5 +217,18 @@ func TestFillTagsFromPathKeepsTheNumberOfARootFilesName(t *testing.T) {
 		if got != want {
 			t.Errorf("fillTagsFromPath(%q) numbered = %v, want %v", path, got, want)
 		}
+	}
+}
+
+// A tagged root file named after its artist takes no track number from its
+// name either.
+func TestFillTagsFromPathKeepsTheNumberOfATaggedRootFilesName(t *testing.T) {
+	tags := ffprobe.FormatTags{Title: "In da Club", Artist: "50 Cent"}
+	numbered := fillTagsFromPath(&tags, "/music", "/music/50 Cent - In da Club.mp3", "Cent - In da Club")
+	if numbered {
+		t.Fatal("numbered = true, want the name's number left alone")
+	}
+	if tags != (ffprobe.FormatTags{Title: "In da Club", Artist: "50 Cent"}) {
+		t.Fatalf("tags = %+v, want them unchanged", tags)
 	}
 }

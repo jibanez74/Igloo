@@ -107,11 +107,15 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 	if streamTagged {
 		tags = info.AudioTags()
 	}
-	stemIndex, stemTitle := stemTrack(strings.TrimSuffix(fileName, filepath.Ext(fileName)))
+	stem := strings.TrimSuffix(fileName, filepath.Ext(fileName))
+	stemIndex, stemTitle := stemTrack(stem)
 	if stemTitle == "" {
 		stemTitle = fileName
 	}
 	stemNumbered := fillTagsFromPath(&tags, root, file.Path, stemTitle)
+	if !stemNumbered {
+		stemTitle = strings.TrimSpace(stem)
+	}
 	titled := !blankTag(tags.Title)
 	if titled {
 		params.Title = tags.Title
