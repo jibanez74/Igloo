@@ -119,7 +119,7 @@ func closingBracket(text string, opener, closer byte) int {
 }
 
 // knownArtistNames are names, as NormalizedScanCacheKey keys them, that hold
-// a credit separator but name one act, so no rule splits them.
+// a credit separator ("," or " & ") but name one act, so no rule splits them.
 var knownArtistNames = map[string]bool{
 	"earth, wind & fire":           true,
 	"simon & garfunkel":            true,
@@ -135,12 +135,9 @@ var knownArtistNames = map[string]bool{
 	"ike & tina turner":            true,
 	"kool & the gang":              true,
 	"mumford & sons":               true,
-	"florence + the machine":       true,
-	"of monsters and men":          true,
 	"lambert, hendricks & ross":    true,
 	"brooks & dunn":                true,
 	"big & rich":                   true,
-	"dan + shay":                   true,
 }
 
 func knownArtistName(value string) bool {

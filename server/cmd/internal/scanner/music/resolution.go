@@ -158,7 +158,10 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 			s.logTagParse(file.Path, "track", tags.Track, parseErr)
 		}
 	}
-	if params.TrackIndex == 0 && stemNumbered && !trackUnreadable {
+	// A title tag that is the whole file stem ("99 Luftballons") holds the
+	// number as part of the title.
+	titleIsStem := strings.TrimSpace(tags.Title) == strings.TrimSpace(stem)
+	if params.TrackIndex == 0 && stemNumbered && !trackUnreadable && !titleIsStem {
 		params.TrackIndex = stemIndex
 	}
 	// Vorbis comments keep the totals in keys of their own.
