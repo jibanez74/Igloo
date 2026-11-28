@@ -102,9 +102,12 @@ func featuredCreditsMoved(artistTag string) bool {
 }
 
 // inTagOrder reports whether names appear in tag one after another, in their
-// order, ignoring case.
+// order, ignoring case. The markers are masked first, so a name is never
+// found inside one ("Ring" in "featuring").
 func inTagOrder(tag string, names []string) bool {
-	rest := strings.ToLower(tag)
+	rest := featuredPattern.ReplaceAllStringFunc(strings.ToLower(tag), func(marker string) string {
+		return strings.Repeat("\x00", len(marker))
+	})
 	for _, name := range names {
 		lower := strings.ToLower(name)
 		i := strings.Index(rest, lower)
@@ -129,6 +132,10 @@ func cutFeatured(value string) (string, string) {
 	}
 	main := strings.TrimSpace(value[:location[0]])
 	featured := value[location[1]:]
+	// A credit that opens with a marker names no main artist.
+	if main == "" {
+		return value, ""
+	}
 	marker := strings.TrimSpace(value[location[0]:location[1]])
 	opener := marker[0]
 	var closer byte

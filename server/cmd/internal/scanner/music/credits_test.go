@@ -415,6 +415,7 @@ func TestSplitFeaturedFindsEveryMarker(t *testing.T) {
 		{"A (feat. B) & C (feat. D)", "A & C", "B & D"},
 		{"A (feat. B) (feat. C)", "A", "B & C"},
 		{"A feat. B (feat. C)", "A", "B & C"},
+		{"(feat. B) C", "(feat. B) C", ""},
 	}
 	for _, tc := range cases {
 		main, featured := splitFeatured(tc.value)
@@ -436,6 +437,8 @@ func TestFeaturedClausesKeepTheTagOrder(t *testing.T) {
 		"A (feat. B), C":            true,
 		"A (feat. B) & C (feat. D)": true,
 		"Simon & Garfunkel":         false,
+		// "ring" must not be found inside the marker.
+		"Lead Artist (featuring Guest Artist), Ring": true,
 	}
 	for tag, want := range moved {
 		if featuredCreditsMoved(tag) != want {
