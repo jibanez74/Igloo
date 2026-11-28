@@ -213,7 +213,7 @@ func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64
 		// be the static directory's, not a library's.
 		rel, _ := filepath.Rel(art.staticDir, copied.dir)
 		if art.check() == nil && checkLocalCoverDir(art.staticDir, rel) == nil {
-			removeOtherFiles(copied.dir, copied.name)
+			removeOtherFiles(art.staticDir, rel, copied.name)
 		}
 		return artFound, changed, nil
 	}
@@ -622,7 +622,7 @@ func (s *Scanner) clearAlbumArt(ctx context.Context, art *localArt, albumID int6
 	}
 	rel := filepath.Join(localCoverDir, strconv.FormatInt(albumID, 10))
 	if art.check() == nil && checkLocalCoverDir(art.staticDir, rel) == nil {
-		_ = os.RemoveAll(filepath.Join(art.staticDir, rel))
+		_ = removeUnder(art.staticDir, rel)
 	}
 	return changed, nil
 }
@@ -670,7 +670,7 @@ func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, err
 		if err != nil {
 			return removed, err
 		}
-		err = os.RemoveAll(filepath.Join(art.staticDir, localCoverDir, name))
+		err = removeUnder(art.staticDir, filepath.Join(localCoverDir, name))
 		if err != nil {
 			return removed, err
 		}
@@ -736,10 +736,38 @@ func localCoverMissing(staticDir, value string) bool {
 	return err == nil && !info.Mode().IsRegular()
 }
 
-// removeOtherFiles removes every file in dir except keep: earlier copies, or
-// the temporary file of an interrupted one.
-func removeOtherFiles(dir, keep string) {
-	entries, err := os.ReadDir(dir)
+// removeUnder removes rel and everything in it through a handle on
+// staticDir, so a folder on the way swapped for a symlink since it was
+// checked cannot lead the removal out of the static directory.
+func removeUnder(staticDir, rel string) error {
+	root, err := os.OpenRoot(staticDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.RemoveAll(rel)
+}
+
+// removeOtherFiles removes every file in staticDir's folder rel except keep:
+// earlier copies, or the temporary file of an interrupted one. Like
+// removeUnder it removes only inside staticDir.
+func removeOtherFiles(staticDir, rel, keep string) {
+	root, err := os.OpenRoot(staticDir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	dir, err := root.OpenRoot(rel)
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	file, err := dir.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := file.ReadDir(-1)
+	_ = file.Close()
 	if err != nil {
 		return
 	}
@@ -747,6 +775,6 @@ func removeOtherFiles(dir, keep string) {
 		if entry.Name() == keep || entry.IsDir() {
 			continue
 		}
-		_ = os.Remove(filepath.Join(dir, entry.Name()))
+		_ = dir.Remove(entry.Name())
 	}
 }

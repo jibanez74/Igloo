@@ -614,6 +614,60 @@ func TestLocalArtStopsWhenTheLibraryRootsChange(t *testing.T) {
 	}
 }
 
+func TestLocalArtStopsWhenTheStaticDirectoryLinkIsRetargeted(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "One/First/01.flac", "First", picture(1, ""))
+	f.s.staticDir = func() string { return "" }
+	f.scan(t)
+
+	link := filepath.Join(t.TempDir(), "static")
+	err := os.Symlink(f.staticDir, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.staticDir = func() string { return link }
+	other := t.TempDir()
+	var once sync.Once
+	f.pictures.hook = func() {
+		once.Do(func() {
+			err := os.Remove(link)
+			if err == nil {
+				err = os.Symlink(other, link)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	rest := f.s.runLookups(context.Background(), lookupRequest{full: true})
+	if !rest.full {
+		t.Fatalf("a pass stopped by a retargeted static directory handed back %+v, want a full pass", rest)
+	}
+	if f.album(t, "First").coverLocal.Valid {
+		t.Fatal("a pass published a copy after the static directory link moved")
+	}
+}
+
+func TestRemoveUnderStaysInTheStaticDirectory(t *testing.T) {
+	staticDir := t.TempDir()
+	elsewhere := t.TempDir()
+	media := scannertest.WriteFile(t, filepath.Join(elsewhere, "albums", "5", "01.flac"), "audio")
+	err := os.Symlink(elsewhere, filepath.Join(staticDir, "local"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = removeUnder(staticDir, filepath.Join(localCoverDir, "5"))
+	if err == nil {
+		t.Fatal("removeUnder followed a symlink out of the static directory")
+	}
+	removeOtherFiles(staticDir, filepath.Join(localCoverDir, "5"), "keep.jpg")
+	_, err = os.Stat(media)
+	if err != nil {
+		t.Fatalf("a removal reached through a swapped folder: %v", err)
+	}
+}
+
 func TestLocalArtTreatsALoneDiscLikeFolderAsTheAlbum(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "Sabbath/Vol. 4/01.flac", "Vol. 4")

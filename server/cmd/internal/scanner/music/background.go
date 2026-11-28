@@ -351,8 +351,16 @@ func (s *Scanner) localArtStage(ctx context.Context, full bool, ids []int64) (in
 	art := &localArt{
 		staticDir: staticDir,
 		roots:     roots,
-		current:   func() bool { return s.staticDir() == configured && slices.Equal(s.libraryDirs(), roots) },
-		owners:    make(map[string]int64),
+		current: func() bool {
+			if s.staticDir() != configured || !slices.Equal(s.libraryDirs(), roots) {
+				return false
+			}
+			// The setting may be a symlink retargeted since: the copies
+			// saved here would then not be the ones the static route serves.
+			resolved, err := helpers.ResolvedPath(configured)
+			return err == nil && resolved == staticDir
+		},
+		owners: make(map[string]int64),
 	}
 	changed, sinceRequest := 0, 0
 	lastRequest := s.now()
