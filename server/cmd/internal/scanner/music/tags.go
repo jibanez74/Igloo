@@ -92,7 +92,7 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 	// The ids follow the tag's order; credits read from the artist tag put a
 	// featured clause after every main credit, so they pair only when that
 	// keeps the tag's order.
-	if len(tags.artists) == 0 && resolvedCreditsMoved(artistTag) {
+	if len(tags.artists) == 0 && featuredCreditsMoved(artistTag) {
 		return nil
 	}
 	// The first id is the lead's, so a lead the ARTISTS tag names must be the

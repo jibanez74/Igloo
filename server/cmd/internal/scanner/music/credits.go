@@ -89,37 +89,17 @@ func featuredClauses(value string) (string, []string) {
 // featuredCreditsMoved reports whether featuredClauses puts the credits of
 // artistTag out of the tag's order, main credits first, as when main credits
 // follow a clause ("A (feat. B), C" credits A, C, then B). Every name counts,
-// as a sort tag shared out by position has a value for each.
+// a guest the main part repeats too: a sort tag shared out by position has a
+// value for each, and an id list holds each artist once, at a place that
+// cannot be told apart from where the repeat stands.
 func featuredCreditsMoved(artistTag string) bool {
-	return featuredOrderMoved(artistTag, false)
-}
-
-// resolvedCreditsMoved is featuredCreditsMoved of the credits
-// resolveTrackMusicians keeps, which leaves off a guest the main part or an
-// earlier clause already credits ("A (feat. B), B & C" credits A, B, C).
-func resolvedCreditsMoved(artistTag string) bool {
-	return featuredOrderMoved(artistTag, true)
-}
-
-func featuredOrderMoved(artistTag string, dropCredited bool) bool {
 	main, clauses := featuredClauses(artistTag)
 	if len(clauses) == 0 {
 		return false
 	}
 	names := compoundCredits(main).occurrences
-	credited := make(map[string]bool, len(names))
-	for _, name := range names {
-		credited[scanner.NormalizedScanCacheKey(name)] = true
-	}
 	for _, clause := range clauses {
-		for _, name := range compoundCredits(clause).occurrences {
-			key := scanner.NormalizedScanCacheKey(name)
-			if dropCredited && credited[key] {
-				continue
-			}
-			credited[key] = true
-			names = append(names, name)
-		}
+		names = append(names, compoundCredits(clause).occurrences...)
 	}
 	return !inTagOrder(artistTag, names)
 }
