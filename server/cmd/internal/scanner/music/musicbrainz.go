@@ -69,13 +69,13 @@ func musicBrainzBasis(row database.GetMusicAlbumMusicBrainzLookupRow) string {
 // one whose wait has passed, or one whose tags now name another id than the
 // lookup started from.
 func needsMusicBrainz(row database.GetMusicAlbumMusicBrainzLookupRow, now time.Time) bool {
-	switch row.Status.String {
-	case "":
+	switch {
+	case !row.Status.Valid, musicBrainzBasis(row) != row.Candidate.String:
 		return true
-	case musicStatusFailed:
+	case row.Status.String == musicStatusFailed:
 		return !row.RetryAfter.Valid || !now.Before(time.Unix(row.RetryAfter.Int64, 0))
 	}
-	return musicBrainzBasis(row) != row.Candidate.String
+	return false
 }
 
 // musicBrainzStage looks up the albums in ids that need it. It reports how
@@ -160,7 +160,8 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error
 			}
 			return album.index, err
 		}
-		if match.release != nil {
+		// A miss clears the release an earlier match stored.
+		if match.release != nil || (match.outcome.status == musicStatusUnmatched && album.row.MatchedReleaseID.Valid) {
 			changed++
 			s.noteLookupChange()
 		}
@@ -199,7 +200,10 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 		Tracks:    int(row.TrackCount),
 		Year:      int(row.Year.Int64),
 	}
-	if row.TotalTracks.Valid && row.TotalTracks.Int64 > 0 {
+	// The stored count, unless it is the earlier match's: the tags may name
+	// another release now.
+	storedIsMatched := row.MatchedTotalTracks.Valid && row.TotalTracks == row.MatchedTotalTracks
+	if row.TotalTracks.Valid && row.TotalTracks.Int64 > 0 && !storedIsMatched {
 		album.Tracks = int(row.TotalTracks.Int64)
 	}
 

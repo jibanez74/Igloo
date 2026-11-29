@@ -276,3 +276,27 @@ func TestReleaseURL(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRetryAfterOf(t *testing.T) {
+	if got := retryAfterOf("7"); got != 7*time.Second {
+		t.Fatalf("seconds = %v", got)
+	}
+	date := time.Now().Add(90 * time.Second).UTC().Format(http.TimeFormat)
+	if got := retryAfterOf(date); got < 80*time.Second || got > 90*time.Second {
+		t.Fatalf("date = %v, want about 90s", got)
+	}
+	for _, value := range []string{"", "soon", "-3", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)} {
+		if got := retryAfterOf(value); got != 0 {
+			t.Fatalf("%q = %v, want 0", value, got)
+		}
+	}
+}
+
+// A refusal's wait counts from when it arrived, however long the request took.
+func TestRefusalWaitCountsFromTheRefusal(t *testing.T) {
+	p := &pacer{lastSent: time.Now().Add(-time.Hour)}
+	p.refused(0, New())
+	if time.Since(p.lastSent) > time.Second {
+		t.Fatalf("lastSent = %v ago", time.Since(p.lastSent))
+	}
+}

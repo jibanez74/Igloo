@@ -228,6 +228,11 @@ func TestMusicBrainzStageLooksAnAlbumUpAgainWhenItsTagsNameAnotherRelease(t *tes
 	if needsMusicBrainz(row, now) || !needsMusicBrainz(row, time.Unix(2_000, 0)) {
 		t.Fatal("a failed lookup waits for its retry time")
 	}
+	row.TagReleaseID = "r2"
+	if !needsMusicBrainz(row, now) {
+		t.Fatal("a failure waits only for the id it was looking up")
+	}
+	row.TagReleaseID = ""
 	row.RetryAfter = sql.NullInt64{}
 	if !needsMusicBrainz(row, now) {
 		t.Fatal("a first failure is retried on the next pass")
@@ -593,5 +598,31 @@ func TestMusicBrainzTrackCountFollowsTheRelease(t *testing.T) {
 	f.wait(t)
 	if album := f.mbAlbum(t, "21"); album.totalTracks.Int64 != 12 || album.fallbackRelease.String != "a0b1c2d3-0000-4000-8000-000000000001" {
 		t.Fatalf("total = %v release %v, want Apple's 12 and the new release", album.totalTracks, album.fallbackRelease)
+	}
+}
+
+// Retagged with another release group, the album is scored by its own tracks,
+// not by the count the earlier match stored.
+func TestMusicBrainzNewGroupIgnoresTheEarlierMatchsCount(t *testing.T) {
+	f := newMBFixture(t)
+	const g1, g2 = "a0b1c2d3-0000-4000-8000-0000000000a1", "a0b1c2d3-0000-4000-8000-0000000000a2"
+	f.tracks(t, "21", "Adele", 2, ffprobe.FormatTags{MusicBrainzReleaseGroupID: g1})
+	f.mb.groups = map[string][]musicbrainz.Release{
+		g1: {{ID: "eleven", Title: "21", GroupID: g1, TrackCount: 11}},
+		g2: {{ID: "g2-eleven", Title: "21", GroupID: g2, TrackCount: 11}, {ID: "g2-two", Title: "21", GroupID: g2, TrackCount: 2}},
+	}
+	f.scan(t)
+	if album := f.mbAlbum(t, "21"); album.totalTracks.Int64 != 11 {
+		t.Fatalf("total = %v", album.totalTracks)
+	}
+
+	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_group_id = ?`, g2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.RequestLookups()
+	f.wait(t)
+	if album := f.mbAlbum(t, "21"); album.fallbackRelease.String != "g2-two" {
+		t.Fatalf("release = %v, want the group's 2-track edition", album.fallbackRelease)
 	}
 }

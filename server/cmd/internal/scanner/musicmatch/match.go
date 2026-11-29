@@ -84,12 +84,11 @@ var (
 // in the core.
 func ParseTitle(title string) Title {
 	parsed := Title{}
-	core := strings.TrimSpace(title)
+	core := bonusSuffix.ReplaceAllString(strings.TrimSpace(title), "")
 	if singleSuffix.MatchString(core) {
 		parsed.Single = true
 		core = singleSuffix.ReplaceAllString(core, "")
 	}
-	core = bonusSuffix.ReplaceAllString(core, "")
 	for {
 		match := trailingBracket.FindStringSubmatchIndex(core)
 		if match == nil || match[0] == 0 {

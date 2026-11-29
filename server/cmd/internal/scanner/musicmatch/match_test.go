@@ -18,6 +18,7 @@ func TestParseTitleCutsTheEvaluationMisses(t *testing.T) {
 		{"Despacito (feat. Daddy Yankee) - Single", "Despacito", true, false, false},
 		{"Cheap Thrills (feat. Sean Paul) - Single", "Cheap Thrills", true, false, false},
 		{"Pictures - Single", "Pictures", true, false, false},
+		{"Pictures - Single [+ Digital Booklet]", "Pictures", true, false, false},
 		{"World On Fire (feat. Myles Kennedy & The Conspirators)", "World On Fire", false, false, false},
 		{"The Marshall Mathers LP2 (Deluxe)", "The Marshall Mathers LP2", false, false, false},
 		{"El Concierto Acústico (Edición 20 Aniversario)", "El Concierto Acústico", false, false, false},

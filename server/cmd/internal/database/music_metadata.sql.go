@@ -254,7 +254,8 @@ WHERE t.album_id=a.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_releas
 CAST(COALESCE((SELECT m.mb_album_artist_ids FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_album_artist_ids IS NOT NULL GROUP BY m.mb_album_artist_ids ORDER BY COUNT(*) DESC,m.mb_album_artist_ids LIMIT 1),'') AS TEXT) AS tag_album_artist_ids,
 o.status, o.candidate, o.retry_after,
-md.musicbrainz_release_id AS matched_release_id, md.musicbrainz_release_group_id AS matched_release_group_id
+md.musicbrainz_release_id AS matched_release_id, md.musicbrainz_release_group_id AS matched_release_group_id,
+md.musicbrainz_total_tracks AS matched_total_tracks
 FROM albums a
 LEFT JOIN music_provider_matches o ON o.entity_type='album' AND o.entity_id=a.id AND o.provider='musicbrainz'
 LEFT JOIN music_album_metadata md ON md.album_id=a.id
@@ -276,6 +277,7 @@ type GetMusicAlbumMusicBrainzLookupRow struct {
 	RetryAfter            sql.NullInt64  `json:"retry_after"`
 	MatchedReleaseID      sql.NullString `json:"matched_release_id"`
 	MatchedReleaseGroupID sql.NullString `json:"matched_release_group_id"`
+	MatchedTotalTracks    sql.NullInt64  `json:"matched_total_tracks"`
 }
 
 // What the MusicBrainz stage reads for one album: its title, artist, year and
@@ -300,6 +302,7 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 		&i.RetryAfter,
 		&i.MatchedReleaseID,
 		&i.MatchedReleaseGroupID,
+		&i.MatchedTotalTracks,
 	)
 	return i, err
 }

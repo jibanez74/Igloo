@@ -272,13 +272,19 @@ func decode(resp *http.Response, path string, out any) error {
 	return nil
 }
 
-// retryAfterOf reads a Retry-After header's seconds; a date or nothing is 0.
+// retryAfterOf reads a Retry-After header, seconds or an HTTP date; a past
+// date or nothing is 0.
 func retryAfterOf(value string) time.Duration {
-	seconds, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil || seconds <= 0 {
+	value = strings.TrimSpace(value)
+	seconds, err := strconv.Atoi(value)
+	if err == nil {
+		return time.Duration(max(seconds, 0)) * time.Second
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
 		return 0
 	}
-	return time.Duration(seconds) * time.Second
+	return max(time.Until(date), 0)
 }
 
 // pacer spaces one host's requests: by its spacing, and after a refusal by a
@@ -318,6 +324,8 @@ func (p *pacer) refused(retryAfter time.Duration, c *Client) {
 		next = min(2*p.penalty, c.refusalWaitMax)
 	}
 	p.penalty = max(next, min(retryAfter, c.retryAfterMax))
+	// The wait counts from the refusal, not from when the request left.
+	p.lastSent = time.Now()
 }
 
 // answered shrinks the wait refusals built up, so the pace recovers
