@@ -18,9 +18,8 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Service, *Client) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	client := New()
-	client.refusalWaitStart = time.Millisecond
-	client.refusalWaitMax = 4 * time.Millisecond
-	client.retryAfterMax = 20 * time.Millisecond
+	client.retryWaitMin = time.Millisecond
+	client.retryWaitMax = 20 * time.Millisecond
 	return client.Service(server.URL + "/"), client
 }
 
@@ -139,15 +138,16 @@ func TestNotFoundAndErrors(t *testing.T) {
 	}
 }
 
-func TestRefusedRequestsAreRetriedThenGiveUp(t *testing.T) {
+func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 	var calls atomic.Int32
 	refuse := atomic.Int32{}
-	refuse.Store(3)
+	refuse.Store(MaxRetries)
+	statuses := []int{http.StatusServiceUnavailable, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusGatewayTimeout}
 	service, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		calls.Add(1)
+		n := calls.Add(1)
 		if refuse.Add(-1) >= 0 {
 			w.Header().Set("Retry-After", "0")
-			w.WriteHeader(http.StatusServiceUnavailable)
+			w.WriteHeader(statuses[int(n-1)%len(statuses)])
 			return
 		}
 		serveFile(t, w, "release.json")
@@ -155,56 +155,60 @@ func TestRefusedRequestsAreRetriedThenGiveUp(t *testing.T) {
 
 	_, err := service.Release(context.Background(), "x")
 	if err != nil {
-		t.Fatalf("err after 3 refusals = %v", err)
+		t.Fatalf("err after %d refusals = %v", MaxRetries, err)
 	}
-	if calls.Load() != 4 {
-		t.Fatalf("calls = %d, want 4", calls.Load())
+	if calls.Load() != MaxRetries+1 {
+		t.Fatalf("calls = %d, want %d", calls.Load(), MaxRetries+1)
 	}
 
-	calls.Store(0)
-	refuse.Store(1000)
-	_, err = service.Release(context.Background(), "x")
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("err = %v, want ErrUnavailable", err)
-	}
-	if calls.Load() != MaxRefusals {
-		t.Fatalf("calls = %d, want %d", calls.Load(), MaxRefusals)
+	for _, status := range statuses {
+		calls.Store(0)
+		refuse.Store(1000)
+		statuses = []int{status}
+		_, err = service.Release(context.Background(), "x")
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%d: err = %v, want ErrUnavailable", status, err)
+		}
+		if calls.Load() != MaxRetries+1 {
+			t.Fatalf("%d: calls = %d, want %d", status, calls.Load(), MaxRetries+1)
+		}
 	}
 }
 
-func TestPacerBackoff(t *testing.T) {
-	client := New()
-	p := &pacer{spacing: time.Second}
+// A retry waits what the refusal's Retry-After asks, held between the
+// minimum and the maximum.
+func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
+	var sent []time.Time
+	retryAfter := "1"
+	service, client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		sent = append(sent, time.Now())
+		if len(sent) == 1 {
+			w.Header().Set("Retry-After", retryAfter)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		serveFile(t, w, "release.json")
+	})
+	client.retryWaitMin = 40 * time.Millisecond
+	client.retryWaitMax = 120 * time.Millisecond
 
-	p.refused(0, client)
-	if p.penalty != refusalWaitStart {
-		t.Fatalf("first refusal = %v", p.penalty)
-	}
-	for range 10 {
-		p.refused(0, client)
-	}
-	if p.penalty != refusalWaitMax {
-		t.Fatalf("after many refusals = %v, want the cap", p.penalty)
-	}
-	p.refused(2*time.Minute, client)
-	if p.penalty != 2*time.Minute {
-		t.Fatalf("Retry-After = %v, want 2m honored", p.penalty)
-	}
-	p.refused(time.Hour, client)
-	if p.penalty != retryAfterMax {
-		t.Fatalf("long Retry-After = %v, want %v", p.penalty, retryAfterMax)
-	}
-
-	p.penalty = 8 * time.Second
-	p.answered()
-	if p.penalty != 4*time.Second {
-		t.Fatalf("answered = %v, want halved", p.penalty)
-	}
-	p.answered()
-	p.answered()
-	p.answered()
-	if p.penalty != 0 {
-		t.Fatalf("answered below the spacing = %v, want 0", p.penalty)
+	for _, tc := range []struct {
+		header       string
+		least, under time.Duration
+	}{
+		{"0", 40 * time.Millisecond, 110 * time.Millisecond},
+		{"", 40 * time.Millisecond, 110 * time.Millisecond},
+		{"3600", 120 * time.Millisecond, time.Second},
+	} {
+		sent, retryAfter = nil, tc.header
+		_, err := service.Release(context.Background(), "x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		gap := sent[1].Sub(sent[0])
+		if gap < tc.least || gap >= tc.under {
+			t.Fatalf("Retry-After %q: retry after %v, want at least %v and under %v", tc.header, gap, tc.least, tc.under)
+		}
 	}
 }
 
@@ -238,7 +242,7 @@ func TestPacerSpacesRequests(t *testing.T) {
 		t.Fatalf("3 requests took %v, want at least 2 spacings", elapsed)
 	}
 
-	p.penalty = time.Hour
+	p.retryAfter(time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := p.wait(ctx)
@@ -292,11 +296,11 @@ func TestRetryAfterOf(t *testing.T) {
 	}
 }
 
-// A refusal's wait counts from when it arrived, however long the request took.
-func TestRefusalWaitCountsFromTheRefusal(t *testing.T) {
+// A retry's wait counts from the refusal, however long the request took.
+func TestRetryWaitCountsFromTheRefusal(t *testing.T) {
 	p := &pacer{lastSent: time.Now().Add(-time.Hour)}
-	p.refused(0, New())
-	if time.Since(p.lastSent) > time.Second {
-		t.Fatalf("lastSent = %v ago", time.Since(p.lastSent))
+	p.retryAfter(time.Minute)
+	if until := time.Until(p.notBefore); until < 59*time.Second {
+		t.Fatalf("retry allowed in %v, want a minute from now", until)
 	}
 }

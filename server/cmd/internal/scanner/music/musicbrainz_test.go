@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -332,30 +333,118 @@ func TestMusicBrainzStageOffOrWithoutAClientSendsNothing(t *testing.T) {
 	}
 }
 
-func TestMusicBrainzStageStopsWhenTheServiceKeepsRefusing(t *testing.T) {
+// retryQueued is the albums waiting for the retry pass, by title.
+func (f *mbFixture) retryQueued(t *testing.T, titles ...string) {
+	t.Helper()
+	f.s.retryMu.Lock()
+	defer f.s.retryMu.Unlock()
+	want := map[int64]bool{}
+	for _, title := range titles {
+		want[f.mbAlbum(t, title).id] = true
+	}
+	if !maps.Equal(f.s.retryAlbums, want) || (len(want) > 0) != (f.s.retryTimer != nil) {
+		t.Fatalf("retry albums = %v timer %v, want %v", f.s.retryAlbums, f.s.retryTimer != nil, want)
+	}
+}
+
+// An album the service keeps refusing is skipped with nothing recorded, the
+// pass goes on to the next, and the skipped ones get a pass of their own.
+func TestMusicBrainzStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 	f := newMBFixture(t)
+	f.s.musicBrainzRetryDelay = time.Hour
 	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{})
 	f.tracks(t, "25", "Adele", 1, ffprobe.FormatTags{})
 	f.mb.err = musicbrainz.ErrUnavailable
 
 	f.scan(t)
 
-	if calls := f.mb.requests(); len(calls) != 1 {
-		t.Fatalf("requests = %v, want the stage stopped after the first", calls)
+	if calls := f.mb.requests(); len(calls) != 2 {
+		t.Fatalf("requests = %v, want one refused search per album", calls)
 	}
 	for _, title := range []string{"21", "25"} {
 		if album := f.mbAlbum(t, title); album.status.Valid {
 			t.Fatalf("%s recorded %v: a refusal is not the album's fault", title, album.status)
 		}
 	}
+	if status := f.s.Status().Lookups; status.Processed != 2 || status.Failed != 2 {
+		t.Fatalf("lookups = %+v, want both counted as failed", status)
+	}
+	f.retryQueued(t, "21", "25")
 
-	// The next pass looks them up.
+	// The retry pass looks them up.
 	f.mb.err = nil
 	f.mb.reset()
-	f.s.RequestLookups()
+	f.s.retryMusicBrainz()
 	f.wait(t)
 	if calls := f.mb.requests(); len(calls) != 4 {
 		t.Fatalf("requests = %v, want both albums searched", calls)
+	}
+	f.retryQueued(t)
+}
+
+// A refusal does not count toward an outage: the service answered.
+func TestMusicBrainzRefusalsDoNotStopTheStage(t *testing.T) {
+	f := newMBFixture(t)
+	f.s.musicBrainzRetryDelay = time.Hour
+	titles := []string{"A1", "A2", "A3", "A4", "A5"}
+	for _, title := range titles {
+		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{})
+	}
+	f.mb.err = musicbrainz.ErrUnavailable
+
+	f.scan(t)
+
+	if calls := f.mb.requests(); len(calls) != len(titles) {
+		t.Fatalf("requests = %v, want every album tried", calls)
+	}
+	f.retryQueued(t, titles...)
+}
+
+// An outage stops the stage; the albums it did not reach are retried later.
+func TestMusicBrainzOutageRetriesTheAlbumsLeft(t *testing.T) {
+	f := newMBFixture(t)
+	f.s.musicBrainzRetryDelay = time.Hour
+	for _, title := range []string{"A1", "A2", "A3", "A4"} {
+		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{})
+	}
+	f.mb.err = errors.New("connection reset")
+
+	f.scan(t)
+
+	// A1 and A2 failed with outcomes of their own; A3 stopped the stage.
+	f.retryQueued(t, "A3", "A4")
+}
+
+// The retry waits its delay, then asks the worker for a pass over the albums
+// left, gathered from every stage that left some meanwhile.
+func TestMusicBrainzRetryAsksForAPassAfterItsDelay(t *testing.T) {
+	s := setupMusicScanner(t)
+	s.musicBrainzRetryDelay = 30 * time.Millisecond
+	passes := make(chan lookupRequest, 1)
+	s.lookups.run = func(_ context.Context, request lookupRequest) lookupRequest {
+		passes <- request
+		return lookupRequest{}
+	}
+
+	started := time.Now()
+	s.retryMusicBrainzLater([]int64{3, 1})
+	s.retryMusicBrainzLater([]int64{2})
+	select {
+	case request := <-passes:
+		if elapsed := time.Since(started); elapsed < 30*time.Millisecond {
+			t.Fatalf("the pass came after %v, before the delay", elapsed)
+		}
+		if request.full || !maps.Equal(request.albums, map[int64]bool{1: true, 2: true, 3: true}) {
+			t.Fatalf("request = %+v, want albums 1, 2 and 3", request)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no pass after the retry delay")
+	}
+	scannertest.WaitForGroup(t, s.launcher.Wait, 5*time.Second, "retry pass")
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	if s.retryAlbums != nil || s.retryTimer != nil {
+		t.Fatal("the retry stayed armed after its pass")
 	}
 }
 
