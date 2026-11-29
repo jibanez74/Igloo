@@ -66,6 +66,150 @@ func TestReconcilePendingCompoundCreditsSplitsCommittedMisses(t *testing.T) {
 	}
 }
 
+// A featured artist is a credit of its own, so the track's compound main
+// part is still found and split once its search misses.
+func TestReconcilePendingCompoundCreditsSplitsTheMainPartOfAFeaturedCredit(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "One & Two feat. Three"})
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'One & Two'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credits := trackCreditNames(t, s)
+	want := []string{"One", "Three", "Two"}
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+}
+
+// The same holds for a compound featured part, which the walk kept whole
+// until its search missed.
+func TestReconcilePendingCompoundCreditsSplitsACompoundFeaturedPart(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "Lead feat. One & Two"})
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'One & Two'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credits := trackCreditNames(t, s)
+	want := []string{"Lead", "One", "Two"}
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+	var primary string
+	err = s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id = t.musician_id").Scan(&primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if primary != "Lead" {
+		t.Fatalf("primary artist = %q, want the main credit Lead", primary)
+	}
+}
+
+// The candidate filter reads the parsed credit, so a compound main part
+// written without spaces around the bracket is still found.
+func TestReconcilePendingCompoundCreditsFindsACompoundMainPartAfterABracket(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "Lead (feat. Guest)& Partner"})
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'Lead & Partner'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credits := trackCreditNames(t, s)
+	want := []string{"Guest", "Lead", "Partner"}
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+}
+
+// A candidate is reconciled only through the credit text it stands for: the
+// compound featured part of a track does not bring its unsplit main artist
+// back on every scan.
+func TestReconcilePendingCompoundCreditsSkipsTracksWhoseOtherPartIsCompound(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{Title: "One", Artist: "Alpha Beta feat. Gamma Delta, Epsilon Zeta"})
+	// A later track holds the highest credit rowids, so a rewrite of the first
+	// one's credits gets new ones.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "two"), 1, ffprobe.FormatTags{Title: "Two", Artist: "Omega Psi"})
+	want := []string{"Alpha Beta", "Epsilon Zeta", "Gamma Delta", "Omega Psi"}
+	credits := trackCreditNames(t, s)
+	if !slices.Equal(credits, want) {
+		t.Fatalf("scanned credits = %q, want %q", credits, want)
+	}
+	_, err := s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) SELECT 'spotify', 'musician', id, 'unmatched', 'no_results' FROM musicians WHERE name = 'Alpha Beta'")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A rewrite replaces the track's credit rows, so their rowids move.
+	creditRows := func() string {
+		t.Helper()
+		var rowids string
+		err := s.tx.DB.QueryRow("SELECT group_concat(rowid) FROM (SELECT rowid FROM music_credit_metadata ORDER BY rowid)").Scan(&rowids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rowids
+	}
+	before := creditRows()
+
+	err = s.reconcilePendingCompoundCredits(ctx, newMusicScanContext(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := creditRows()
+	if after != before {
+		t.Fatalf("reconciliation rewrote the track's credits (rows %s -> %s), want it left alone", before, after)
+	}
+	credits = trackCreditNames(t, s)
+	if !slices.Equal(credits, want) {
+		t.Fatalf("credits after reconciliation = %q, want %q", credits, want)
+	}
+}
+
+// trackCreditNames lists every track credit's artist name, sorted.
+func trackCreditNames(t *testing.T, s *Scanner) []string {
+	t.Helper()
+	rows, err := s.tx.DB.Query("SELECT m.name FROM track_musicians tm JOIN musicians m ON m.id = tm.musician_id ORDER BY m.name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var credits []string
+	for rows.Next() {
+		var name string
+		err = rows.Scan(&name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		credits = append(credits, name)
+	}
+	err = rows.Err()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return credits
+}
+
 func spotifyTrack(id, name string, disc, number, durationMs int, explicit bool) spotifyapi.SimpleTrack {
 	return spotifyapi.SimpleTrack{ID: spotifyapi.ID(id), Name: name, DiscNumber: spotifyapi.Numeric(disc), TrackNumber: spotifyapi.Numeric(number), Duration: spotifyapi.Numeric(durationMs), Explicit: explicit}
 }

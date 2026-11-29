@@ -12,22 +12,23 @@ import (
 )
 
 const clearMusicAlbumSpotify = `-- name: ClearMusicAlbumSpotify :exec
-UPDATE albums SET spotify_id=NULL, cover_source=NULL, album_type=NULL, total_tracks=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?
+UPDATE albums SET spotify_id=NULL, cover_source=NULL, total_tracks=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?
 `
 
 // Drops what a match its tracks contradicted stored on the album; the next
-// three statements drop its date and its tracks' pairings and outcomes.
+// three statements drop its date and type and its tracks' pairings and
+// outcomes, and reconciling the album then rebuilds both from its tracks.
 func (q *Queries) ClearMusicAlbumSpotify(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.clearMusicAlbumSpotifyStmt, clearMusicAlbumSpotify, id)
 	return err
 }
 
-const clearMusicAlbumSpotifyDate = `-- name: ClearMusicAlbumSpotifyDate :exec
-UPDATE music_album_metadata SET spotify_date=NULL WHERE album_id=?
+const clearMusicAlbumSpotifyFallback = `-- name: ClearMusicAlbumSpotifyFallback :exec
+UPDATE music_album_metadata SET spotify_date=NULL, provider_album_type=NULL WHERE album_id=?
 `
 
-func (q *Queries) ClearMusicAlbumSpotifyDate(ctx context.Context, albumID int64) error {
-	_, err := q.exec(ctx, q.clearMusicAlbumSpotifyDateStmt, clearMusicAlbumSpotifyDate, albumID)
+func (q *Queries) ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID int64) error {
+	_, err := q.exec(ctx, q.clearMusicAlbumSpotifyFallbackStmt, clearMusicAlbumSpotifyFallback, albumID)
 	return err
 }
 
@@ -416,9 +417,10 @@ func (q *Queries) MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumA
 }
 
 const moveMusicAlbumFallback = `-- name: MoveMusicAlbumFallback :exec
-INSERT INTO music_album_metadata(album_id,spotify_date)
-SELECT ?1,spotify_date FROM music_album_metadata WHERE music_album_metadata.album_id=?2
-ON CONFLICT(album_id) DO UPDATE SET spotify_date=COALESCE(music_album_metadata.spotify_date, excluded.spotify_date)
+INSERT INTO music_album_metadata(album_id,spotify_date,provider_album_type)
+SELECT ?1,spotify_date,provider_album_type FROM music_album_metadata WHERE music_album_metadata.album_id=?2
+ON CONFLICT(album_id) DO UPDATE SET spotify_date=COALESCE(music_album_metadata.spotify_date, excluded.spotify_date),
+provider_album_type=COALESCE(music_album_metadata.provider_album_type, excluded.provider_album_type)
 `
 
 type MoveMusicAlbumFallbackParams struct {
@@ -426,8 +428,8 @@ type MoveMusicAlbumFallbackParams struct {
 	Redundant int64 `json:"redundant"`
 }
 
-// The owner's own date wins; a row it holds only for its local cover still
-// takes the redundant album's.
+// The owner's own date and type win; a row it holds only for its local cover
+// still takes the redundant album's.
 func (q *Queries) MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error {
 	_, err := q.exec(ctx, q.moveMusicAlbumFallbackStmt, moveMusicAlbumFallback, arg.Owner, arg.Redundant)
 	return err
@@ -940,6 +942,33 @@ func (q *Queries) MusicAppleAlbumCandidatesIn(ctx context.Context, ids []int64) 
 	return items, nil
 }
 
+const musicArtistIdentityKeys = `-- name: MusicArtistIdentityKeys :many
+SELECT identity_key FROM music_artist_identity WHERE musician_id=?
+`
+
+func (q *Queries) MusicArtistIdentityKeys(ctx context.Context, musicianID int64) ([]string, error) {
+	rows, err := q.query(ctx, q.musicArtistIdentityKeysStmt, musicArtistIdentityKeys, musicianID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var identity_key string
+		if err := rows.Scan(&identity_key); err != nil {
+			return nil, err
+		}
+		items = append(items, identity_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const musicArtistRetryCandidates = `-- name: MusicArtistRetryCandidates :many
 SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
 WHERE e.id>?1 AND (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
@@ -1116,8 +1145,8 @@ WHERE e.id>?1
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
 AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
-JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key=local.artist_key
-WHERE tm.musician_id=e.id AND (instr(local.artist_tag,' & ')>0 OR instr(local.artist_tag,',')>0))
+JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
+WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
 ORDER BY e.id LIMIT 100
 `
 
@@ -1153,8 +1182,8 @@ WHERE e.id IN (/*SLICE:ids*/?)
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
 AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
-JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key=local.artist_key
-WHERE tm.musician_id=e.id AND (instr(local.artist_tag,' & ')>0 OR instr(local.artist_tag,',')>0))
+JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
+WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
 ORDER BY e.id
 `
 
@@ -1378,6 +1407,20 @@ func (q *Queries) ReconcileMusicAlbumSort(ctx context.Context, id int64) error {
 	return err
 }
 
+const reconcileMusicAlbumType = `-- name: ReconcileMusicAlbumType :exec
+UPDATE albums SET album_type=CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT provider_album_type FROM music_album_metadata WHERE album_id=albums.id) END, updated_at = CURRENT_TIMESTAMP
+WHERE albums.id=? AND album_type IS NOT CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT provider_album_type FROM music_album_metadata WHERE album_id=albums.id) END
+`
+
+// Local wins: an album most of whose tracks carry the compilation flag is a
+// compilation whatever its provider says; any other takes the provider's type.
+func (q *Queries) ReconcileMusicAlbumType(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.reconcileMusicAlbumTypeStmt, reconcileMusicAlbumType, id)
+	return err
+}
+
 const reconcileMusicAlbumYear = `-- name: ReconcileMusicAlbumYear :exec
 UPDATE albums SET year=CAST(substr(release_date,1,4) AS INTEGER), updated_at = CURRENT_TIMESTAMP WHERE id=? AND year IS NOT CAST(substr(release_date,1,4) AS INTEGER)
 `
@@ -1460,6 +1503,23 @@ func (q *Queries) SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg S
 	return err
 }
 
+const saveMusicAlbumProviderType = `-- name: SaveMusicAlbumProviderType :exec
+INSERT INTO music_album_metadata(album_id,provider_album_type) VALUES(?1,?2)
+ON CONFLICT(album_id) DO UPDATE SET provider_album_type=COALESCE(excluded.provider_album_type, music_album_metadata.provider_album_type)
+`
+
+type SaveMusicAlbumProviderTypeParams struct {
+	AlbumID           int64          `json:"album_id"`
+	ProviderAlbumType sql.NullString `json:"provider_album_type"`
+}
+
+// An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
+// its counts.
+func (q *Queries) SaveMusicAlbumProviderType(ctx context.Context, arg SaveMusicAlbumProviderTypeParams) error {
+	_, err := q.exec(ctx, q.saveMusicAlbumProviderTypeStmt, saveMusicAlbumProviderType, arg.AlbumID, arg.ProviderAlbumType)
+	return err
+}
+
 const saveMusicArtistIdentity = `-- name: SaveMusicArtistIdentity :exec
 INSERT INTO music_artist_identity(identity_key, musician_id) VALUES (?, ?) ON CONFLICT DO NOTHING
 `
@@ -1534,10 +1594,10 @@ func (q *Queries) SaveMusicSpotifyAdoption(ctx context.Context, arg SaveMusicSpo
 }
 
 const saveMusicTrackMetadata = `-- name: SaveMusicTrackMetadata :exec
-INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,artist_sort,album_sort,apple_track_id,apple_album_id,
+INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,featured_key,artist_sort,album_sort,apple_track_id,apple_album_id,
 artists_tag,mb_recording_id,mb_release_id,mb_release_group_id,mb_artist_ids,mb_album_artist_ids,isrc,label,compilation,track_total,disc_total,picture_stream)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_key=excluded.artist_key,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_key=excluded.artist_key,featured_key=excluded.featured_key,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
 apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,artists_tag=excluded.artists_tag,
 mb_recording_id=excluded.mb_recording_id,mb_release_id=excluded.mb_release_id,mb_release_group_id=excluded.mb_release_group_id,
 mb_artist_ids=excluded.mb_artist_ids,mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
@@ -1548,6 +1608,7 @@ type SaveMusicTrackMetadataParams struct {
 	TrackID          int64          `json:"track_id"`
 	ArtistTag        string         `json:"artist_tag"`
 	ArtistKey        string         `json:"artist_key"`
+	FeaturedKey      string         `json:"featured_key"`
 	ArtistSort       string         `json:"artist_sort"`
 	AlbumSort        string         `json:"album_sort"`
 	AppleTrackID     sql.NullInt64  `json:"apple_track_id"`
@@ -1571,6 +1632,7 @@ func (q *Queries) SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrack
 		arg.TrackID,
 		arg.ArtistTag,
 		arg.ArtistKey,
+		arg.FeaturedKey,
 		arg.ArtistSort,
 		arg.AlbumSort,
 		arg.AppleTrackID,
@@ -1655,22 +1717,20 @@ func (q *Queries) SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtis
 const updateMusicAlbumEnrichment = `-- name: UpdateMusicAlbumEnrichment :exec
 UPDATE albums SET
  total_tracks = COALESCE(?1, total_tracks),
- album_type = COALESCE(?2, album_type),
  updated_at = CURRENT_TIMESTAMP
-WHERE id = ?3
+WHERE id = ?2
 `
 
 type UpdateMusicAlbumEnrichmentParams struct {
-	TotalTracks sql.NullInt64  `json:"total_tracks"`
-	AlbumType   sql.NullString `json:"album_type"`
-	ID          int64          `json:"id"`
+	TotalTracks sql.NullInt64 `json:"total_tracks"`
+	ID          int64         `json:"id"`
 }
 
-// COALESCE like UpsertAlbum: the scanner maps a zero track count and an
-// unknown album type to NULL, so an unguarded SET would erase values a
-// previous match stored.
+// COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
+// an unguarded SET would erase the count a previous match stored. The album
+// type goes through SaveMusicAlbumProviderType and ReconcileMusicAlbumType.
 func (q *Queries) UpdateMusicAlbumEnrichment(ctx context.Context, arg UpdateMusicAlbumEnrichmentParams) error {
-	_, err := q.exec(ctx, q.updateMusicAlbumEnrichmentStmt, updateMusicAlbumEnrichment, arg.TotalTracks, arg.AlbumType, arg.ID)
+	_, err := q.exec(ctx, q.updateMusicAlbumEnrichmentStmt, updateMusicAlbumEnrichment, arg.TotalTracks, arg.ID)
 	return err
 }
 

@@ -99,6 +99,40 @@ func TestTagTotalReadsOnlyNonnegativeNumbers(t *testing.T) {
 	}
 }
 
+func TestPairableArtistIDsKeepTheTagOrderOfFeaturedCredits(t *testing.T) {
+	ids := []string{"cc197bad-dc9c-440d-a5b5-d52ba2e14234", "1f9df192-a621-4f54-8850-2c5373b7eac9", "4d5447d7-c61c-4120-ba1b-d7f471d385b9"}
+	// Credits as resolveTrackMusicians orders them: main credits, then guests.
+	credits := []resolvedMusician{{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}}
+	got := pairableArtistIDs(trackTags{artistIDs: ids}, "flac", "Alpha One (feat. Beta Two), Gamma Three", credits)
+	if got != nil {
+		t.Fatalf("ids paired crosswise with credits out of the tag order: %v", got)
+	}
+	inOrder := []resolvedMusician{{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}}
+	got = pairableArtistIDs(trackTags{artistIDs: ids}, "flac", "Alpha One & Gamma Three (feat. Beta Two)", inOrder)
+	if !slices.Equal(got, ids) {
+		t.Fatalf("credits in the tag order = %v, want the ids", got)
+	}
+	// A guest repeated elsewhere in the tag pairs nothing: the list holds
+	// that artist's id once, and which occurrence it stands for, so which
+	// order the credits keep, cannot be told.
+	repeated := map[string][]resolvedMusician{
+		"Alpha One (feat. Beta Two), Beta Two & Gamma Three":        {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
+		"Alpha One (feat. Beta Two) & Gamma Three (feat. Beta Two)": {{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}},
+		"Alpha One (feat. Gamma Three), Beta Two & Gamma Three":     {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
+	}
+	for tag, kept := range repeated {
+		got = pairableArtistIDs(trackTags{artistIDs: ids}, "flac", tag, kept)
+		if got != nil {
+			t.Fatalf("ids of %q paired with a repeated guest: %v", tag, got)
+		}
+	}
+	listed := trackTags{artistIDs: ids, artists: []string{"Alpha One", "Beta Two", "Gamma Three"}}
+	got = pairableArtistIDs(listed, "flac", "Alpha One (feat. Beta Two), Gamma Three", []resolvedMusician{{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}})
+	if !slices.Equal(got, ids) {
+		t.Fatalf("credits an ARTISTS tag lists = %v, want the ids", got)
+	}
+}
+
 func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 	const a = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
 	const b = "1f9df192-a621-4f54-8850-2c5373b7eac9"
@@ -119,8 +153,9 @@ func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 		{"one id per credit", trackTags{artistIDs: []string{a, b}}, "mp3", credit("A", "B"), []string{a, b}},
 		{"a count mismatch pairs nothing", trackTags{artistIDs: []string{a, b}}, "flac", credit("A"), nil},
 		{"a lone plain credit keeps its id", trackTags{artistIDs: []string{a}}, "m4a", credit("Adele"), []string{a}},
-		{"a cut list beside a compound credit", trackTags{artistIDs: []string{a}}, "mp3", credit("Simon & Garfunkel"), nil},
-		{"a whole Vorbis list beside a compound credit", trackTags{artistIDs: []string{a}}, "flac", credit("Simon & Garfunkel"), []string{a}},
+		{"a cut list beside a compound credit", trackTags{artistIDs: []string{a}}, "mp3", credit("Sonny Rollins & Coleman Hawkins"), nil},
+		{"a cut list beside a known act keeps its id", trackTags{artistIDs: []string{a}}, "m4a", credit("Simon & Garfunkel"), []string{a}},
+		{"a whole Vorbis list beside a compound credit", trackTags{artistIDs: []string{a}}, "flac", credit("Sonny Rollins & Coleman Hawkins"), []string{a}},
 		{"the cut ARTISTS lead names someone else", trackTags{artistIDs: []string{a}, soleArtist: "A"}, "mp3", credit("A x B"), nil},
 		{"the cut ARTISTS lead is the credit", trackTags{artistIDs: []string{a}, soleArtist: " adele "}, "m4a", credit("Adele"), []string{a}},
 		{"a lead naming someone else withholds the id in a Vorbis list too", trackTags{artistIDs: []string{a}, soleArtist: "A"}, "flac", credit("A x B"), nil},
@@ -131,7 +166,7 @@ func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := pairableArtistIDs(tc.tags, tc.container, tc.credits)
+			got := pairableArtistIDs(tc.tags, tc.container, "", tc.credits)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("pairableArtistIDs() = %v, want %v", got, tc.want)
 			}

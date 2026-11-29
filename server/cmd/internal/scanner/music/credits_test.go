@@ -383,3 +383,129 @@ func TestArtistSortCreditPositions(t *testing.T) {
 		t.Fatalf("occurrences lost: %+v", credits)
 	}
 }
+
+func TestSplitFeaturedFindsEveryMarker(t *testing.T) {
+	cases := []struct {
+		value, main, featured string
+	}{
+		{"Juanes feat. Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes Feat. Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes feat Nelly Furtado", "Juanes feat Nelly Furtado", ""},
+		{"Little Feat & Friends", "Little Feat & Friends", ""},
+		{"Juanes ft. Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes featuring Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes FEATURING Nelly Furtado", "Juanes", "Nelly Furtado"},
+		{"Juanes (feat. Nelly Furtado)", "Juanes", "Nelly Furtado"},
+		{"Juanes [ft. Nelly Furtado]", "Juanes", "Nelly Furtado"},
+		{"Juanes(feat. Nelly Furtado)", "Juanes", "Nelly Furtado"},
+		{"A & B feat. C, D", "A & B", "C, D"},
+		{"Featherstone", "Featherstone", ""},
+		{"The Featherstones feat", "The Featherstones feat", ""},
+		{"Soft Cell", "Soft Cell", ""},
+		{"Left Boy", "Left Boy", ""},
+		{"Craft Spells", "Craft Spells", ""},
+		{"feat. Nobody", "feat. Nobody", ""},
+		{"Juanes feat. ", "Juanes feat.", ""},
+		{"Earth, Wind & Fire", "Earth, Wind & Fire", ""},
+		{"Lead (feat. Guest (UK))", "Lead", "Guest (UK)"},
+		{"A (feat. B) & C", "A & C", "B"},
+		{"A (feat. B), C", "A, C", "B"},
+		{"A [ft. B] C", "A C", "B"},
+		{"A (feat. B", "A", "B"},
+		{"A (feat. B) & C (feat. D)", "A & C", "B & D"},
+		{"A (feat. B) (feat. C)", "A", "B & C"},
+		{"A feat. B (feat. C)", "A", "B & C"},
+		{"(feat. B) C", "(feat. B) C", ""},
+	}
+	for _, tc := range cases {
+		main, featured := splitFeatured(tc.value)
+		if main != tc.main || featured != tc.featured {
+			t.Errorf("splitFeatured(%q) = %q, %q, want %q, %q", tc.value, main, featured, tc.main, tc.featured)
+		}
+	}
+}
+
+func TestFeaturedClausesKeepTheTagOrder(t *testing.T) {
+	main, clauses := featuredClauses("A (feat. B) & C [ft. D, E]")
+	if main != "A & C" || !slices.Equal(clauses, []string{"B", "D, E"}) {
+		t.Fatalf("featuredClauses = %q, %q", main, clauses)
+	}
+	moved := map[string]bool{
+		"A feat. B":                 false,
+		"A & C (feat. B)":           false,
+		"A (feat. B) (feat. C)":     false,
+		"A (feat. B), C":            true,
+		"A (feat. B) & C (feat. D)": true,
+		"Simon & Garfunkel":         false,
+		// "ring" must not be found inside the marker.
+		"Lead Artist (featuring Guest Artist), Ring": true,
+		// Nothing split: a credit that keeps its marker is never moved.
+		"(feat. B) C": false,
+	}
+	for tag, want := range moved {
+		if featuredCreditsMoved(tag) != want {
+			t.Errorf("featuredCreditsMoved(%q) = %v, want %v", tag, !want, want)
+		}
+	}
+}
+
+func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
+	cases := []struct {
+		name, sort, tag string
+		main            string
+		clauses         []string
+		wantMain        string
+		wantClauses     []string
+	}{
+		{"markers of its own", "One, Alpha feat. Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
+		{"one value per credit", "One, Alpha & Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
+		{"several mains and guests", "a & b & c & d", "A & B feat. C & D", "A & B", []string{"C & D"}, "a & b", []string{"c & d"}},
+		{"a sort of the main part only", "One, Alpha", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{""}},
+		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "a & b & c", []string{""}},
+		{"a clause count that differs", "a feat. b", "A (feat. B) (feat. C)", "A", []string{"B", "C"}, "a", []string{"", ""}},
+		// A value for each name: the repeated guest comes before the main
+		// credits it repeats, so sharing by position would shift them.
+		{"a guest repeated before the main credits", "a & b & b & c", "A (feat. B), B & C", "A, B & C", []string{"B"}, "a & b & b & c", []string{""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses)
+			if main != tc.wantMain || !slices.Equal(clauses, tc.wantClauses) {
+				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
+			}
+		})
+	}
+}
+
+func TestCompoundCreditsFindAKnownNameRepeated(t *testing.T) {
+	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel")
+	if !slices.Equal(credits.parts, []string{"Simon & Garfunkel", "Guest"}) || !credits.hasDuplicate {
+		t.Fatalf("parts = %q, duplicate = %v, want one Simon & Garfunkel and a duplicate", credits.parts, credits.hasDuplicate)
+	}
+	if len(credits.occurrences) != 3 {
+		t.Fatalf("occurrences = %q, want all three in the tag's order", credits.occurrences)
+	}
+	if !shouldSplitCompoundArtistCreditsLocally(credits) {
+		t.Fatal("a repeated known name does not split locally, unlike any other repeated credit")
+	}
+}
+
+func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
+	cases := map[string][]string{
+		"Earth, Wind & Fire":                {"Earth, Wind & Fire"},
+		"simon & garfunkel":                 {"simon & garfunkel"},
+		"Artist One & Artist Two":           {"Artist One", "Artist Two"},
+		"Gamma Delta, Epsilon Zeta feat. O": {"Gamma Delta", "Epsilon Zeta feat. O"},
+		"Guest, Simon & Garfunkel":          {"Guest", "Simon & Garfunkel"},
+		"Earth, Wind & Fire & Guest Star":   {"Earth, Wind & Fire", "Guest Star"},
+		"Artist One, Earth, Wind & Fire":    {"Artist One", "Earth, Wind & Fire"},
+		"Simon & Garfunkel, Hall & Oates":   {"Simon & Garfunkel", "Hall & Oates"},
+		"Earth, Wind":                       {"Earth", "Wind"},
+	}
+	for value, want := range cases {
+		got := compoundCredits(value).parts
+		if !slices.Equal(got, want) {
+			t.Errorf("compoundCredits(%q).parts = %q, want %q", value, got, want)
+		}
+	}
+}

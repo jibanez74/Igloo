@@ -81,7 +81,10 @@ func resolvedAlbumMatch(resolved *resolvedAlbum) *resolvedMatch {
 	return resolved.spotifyMatch
 }
 
-func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, file scanner.ScanFile, catalog itunes.CatalogIDs) (*resolvedTrack, error) {
+// resolveTrackFile reads a file's tags, filling the ones it leaves blank from
+// its name and from where it sits under root (see fillTagsFromPath), and
+// resolves its credits and album.
+func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, root string, file scanner.ScanFile, catalog itunes.CatalogIDs) (*resolvedTrack, error) {
 	info, err := s.ffprobe.GetAudioMetadata(ctx, file.Path)
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe failed: %w", err)
@@ -104,10 +107,20 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 	if streamTagged {
 		tags = info.AudioTags()
 	}
-	if tags.Title != "" {
+	stem := strings.TrimSuffix(fileName, filepath.Ext(fileName))
+	stemIndex, stemTitle := stemTrack(stem)
+	if stemTitle == "" {
+		stemTitle = fileName
+	}
+	stemNumbered := fillTagsFromPath(&tags, root, file.Path, stemTitle)
+	if !stemNumbered {
+		stemTitle = strings.TrimSpace(stem)
+	}
+	titled := !blankTag(tags.Title)
+	if titled {
 		params.Title = tags.Title
 	} else {
-		params.Title = fileName
+		params.Title = stemTitle
 	}
 
 	if tags.SortName != "" {
@@ -132,14 +145,24 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 	}
 
 	extra := readTrackTags(tags)
+	// The name and folder fallbacks fill a blank or 0 tag only; one that cannot
+	// be read (a vinyl side's "A1") stays unread.
+	trackUnreadable := false
 	if tags.Track != "" {
 		index, total, parseErr := helpers.ParseSlashNumbers(tags.Track)
 		if parseErr == nil {
 			params.TrackIndex = index
 			extra.trackTotal = max(total, 0)
 		} else {
+			trackUnreadable = true
 			s.logTagParse(file.Path, "track", tags.Track, parseErr)
 		}
+	}
+	// A title tag that is the whole file stem ("99 Luftballons") holds the
+	// number as part of the title.
+	titleIsStem := strings.TrimSpace(tags.Title) == strings.TrimSpace(stem)
+	if params.TrackIndex == 0 && stemNumbered && !trackUnreadable && !titleIsStem {
+		params.TrackIndex = stemIndex
 	}
 	// Vorbis comments keep the totals in keys of their own.
 	if extra.trackTotal == 0 {
@@ -148,17 +171,25 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 
 	params.BitRate = helpers.ParseBitRate(info.Format.BitRate)
 
+	discUnreadable := false
 	if tags.Disc != "" {
 		disc, total, parseErr := helpers.ParseSlashNumbers(tags.Disc)
 		if parseErr == nil {
 			params.Disc = disc
 			extra.discTotal = max(total, 0)
 		} else {
+			discUnreadable = true
 			s.logTagParse(file.Path, "disc", tags.Disc, parseErr)
 		}
 	}
 	if extra.discTotal == 0 {
 		extra.discTotal = tagTotal(tags.DiscTotal)
+	}
+	if params.Disc == 0 && !discUnreadable {
+		disc, numbered := discNumberFromFolder(filepath.Base(filepath.Dir(file.Path)))
+		if numbered {
+			params.Disc = disc
+		}
 	}
 
 	params.Copyright = helpers.NullString(tags.Copyright)
@@ -234,9 +265,15 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 			sortAlbum = tags.Album
 		}
 
+		// Without an album artist tag a compilation is Various Artists' and any
+		// other album its track artist's, featured artists left off, so a track
+		// with a guest stays on the album.
 		effectiveAlbumArtist := strings.TrimSpace(tags.AlbumArtist)
+		if effectiveAlbumArtist == "" && extra.compilation {
+			effectiveAlbumArtist = variousArtists
+		}
 		if effectiveAlbumArtist == "" {
-			effectiveAlbumArtist = artistTag
+			effectiveAlbumArtist, _ = splitFeatured(artistTag)
 		}
 
 		query := albumQuery{title: tags.Album, sortTitle: sortAlbum, artist: effectiveAlbumArtist, totalTracks: int(extra.trackTotal), appleAlbumID: catalog.Album}
@@ -263,17 +300,90 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, scan *musicScanContext, 
 }
 
 // resolveTrackMusicians resolves a track's credits. listed, the values of a
-// multi-value ARTISTS tag, names them outright; otherwise artistTag is split
-// by the compound credit rules.
+// multi-value ARTISTS tag, names them outright; otherwise artistTag's main
+// part and then the artists it features are each split by the compound
+// credit rules, and a featured artist the main part already credits is left
+// off.
 func (s *Scanner) resolveTrackMusicians(ctx context.Context, scan *musicScanContext, artistTag, sortArtist string, listed []string) ([]resolvedMusician, error) {
-	credits := parseCompoundArtistCredits(artistTag)
-	splitLocally := shouldSplitCompoundArtistCreditsLocally(credits)
 	if len(listed) > 0 {
-		credits = compoundArtistCredits{occurrences: listed}
-		splitLocally = true
+		return s.resolveCreditOccurrences(ctx, scan, listed, sortArtist)
 	}
+	main, clauses := featuredClauses(artistTag)
+	if len(clauses) == 0 {
+		return s.resolveCredit(ctx, scan, main, sortArtist)
+	}
+	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses)
+	musicians, err := s.resolveCredit(ctx, scan, main, sortMain)
+	if err != nil {
+		return nil, err
+	}
+	credited := make(map[string]bool, len(musicians))
+	for _, musician := range musicians {
+		credited[scanner.NormalizedScanCacheKey(musician.name)] = true
+	}
+	for i, clause := range clauses {
+		guests, err := s.resolveCredit(ctx, scan, clause, sortClauses[i])
+		if err != nil {
+			return nil, err
+		}
+		for _, guest := range guests {
+			key := scanner.NormalizedScanCacheKey(guest.name)
+			if credited[key] {
+				continue
+			}
+			credited[key] = true
+			musicians = append(musicians, guest)
+		}
+	}
+	return musicians, nil
+}
+
+// featuredSorts splits sortArtist as featuredClauses split artistTag into
+// main and clauses. A sort tag with markers of its own gives the main part its
+// main part and each clause its counterpart when the clause counts match. One
+// without markers whose " & "-separated values are one per credit, with the
+// credits in the tag's order, is shared out by position; any other sort tag
+// goes to the main part whole, as it would to a credit without guests.
+func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
+	sorts := make([]string, len(clauses))
+	sortMain, sortClauses := featuredClauses(sortArtist)
+	if len(sortClauses) > 0 {
+		if len(sortClauses) == len(clauses) {
+			copy(sorts, sortClauses)
+		}
+		return sortMain, sorts
+	}
+	counts := []int{len(compoundCredits(main).occurrences)}
+	total := counts[0]
+	for _, clause := range clauses {
+		count := len(compoundCredits(clause).occurrences)
+		counts = append(counts, count)
+		total += count
+	}
+	values := strings.Split(" "+sortArtist+" ", " & ")
+	if len(values) != total || featuredCreditsMoved(artistTag) {
+		return sortArtist, sorts
+	}
+	for i := range values {
+		values[i] = strings.TrimSpace(values[i])
+	}
+	at := counts[0]
+	sortMain = strings.Join(values[:at], " & ")
+	for i := range clauses {
+		sorts[i] = strings.Join(values[at:at+counts[i+1]], " & ")
+		at += counts[i+1]
+	}
+	return sortMain, sorts
+}
+
+// resolveCredit resolves one credit text, a track's artist tag or the
+// artists it features: whole, unless the compound rules split it locally or
+// its Spotify search says it names several artists.
+func (s *Scanner) resolveCredit(ctx context.Context, scan *musicScanContext, value, sortValue string) ([]resolvedMusician, error) {
+	credits := compoundCredits(value)
+	splitLocally := shouldSplitCompoundArtistCreditsLocally(credits)
 	if !splitLocally {
-		musician, err := s.resolveMusician(ctx, scan, artistTag, sortArtist)
+		musician, err := s.resolveMusician(ctx, scan, value, sortValue)
 		if err != nil {
 			return nil, fmt.Errorf("musician failed: %w", err)
 		}
@@ -282,12 +392,17 @@ func (s *Scanner) resolveTrackMusicians(ctx context.Context, scan *musicScanCont
 			return []resolvedMusician{*musician}, nil
 		}
 	}
+	return s.resolveCreditOccurrences(ctx, scan, credits.occurrences, sortValue)
+}
 
-	musicians := make([]resolvedMusician, 0, len(credits.occurrences))
-	sortCredits := parseArtistSortCredits(sortArtist, len(credits.occurrences))
-	for i, part := range credits.occurrences {
+// resolveCreditOccurrences resolves each credit of a split, pairing it with
+// sortValue's credit at the same position when the counts agree.
+func (s *Scanner) resolveCreditOccurrences(ctx context.Context, scan *musicScanContext, occurrences []string, sortValue string) ([]resolvedMusician, error) {
+	musicians := make([]resolvedMusician, 0, len(occurrences))
+	sortCredits := parseArtistSortCredits(sortValue, len(occurrences))
+	for i, part := range occurrences {
 		explicitSort := ""
-		if len(sortCredits) == len(credits.occurrences) {
+		if len(sortCredits) == len(occurrences) {
 			explicitSort = sortCredits[i]
 		}
 		musician, err := s.resolveMusician(ctx, scan, part, explicitSort)
@@ -549,6 +664,9 @@ func (s *Scanner) resolveAlbum(ctx context.Context, scan *musicScanContext, quer
 			}
 		}
 	}()
+	// The album's credits for matching are its main artists; featured artists
+	// are guests on it.
+	albumLead, _ := splitFeatured(albumArtist)
 	artistID, err := s.knownArtistSpotifyID(ctx, scan, albumArtist)
 	if err != nil {
 		return nil, err
@@ -556,7 +674,7 @@ func (s *Scanner) resolveAlbum(ctx context.Context, scan *musicScanContext, quer
 	albumDetails, searchErr := s.spotify.MatchAlbum(ctx, spotifyapi.AlbumQuery{
 		Title:         title,
 		Artist:        albumArtist,
-		ArtistCredits: parseCompoundArtistCredits(albumArtist).parts,
+		ArtistCredits: compoundCredits(albumLead).parts,
 		ArtistID:      artistID,
 		Year:          query.year,
 		TotalTracks:   query.totalTracks,

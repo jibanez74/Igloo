@@ -318,7 +318,7 @@ func dropAlbumMatch(ctx context.Context, qtx *database.Queries, txScan *musicSca
 	if err != nil {
 		return err
 	}
-	err = qtx.ClearMusicAlbumSpotifyDate(ctx, albumID)
+	err = qtx.ClearMusicAlbumSpotifyFallback(ctx, albumID)
 	if err != nil {
 		return err
 	}
@@ -407,6 +407,14 @@ func (s *Scanner) albumTracksFor(ctx context.Context, scan *musicScanContext, ca
 }
 
 func (s *Scanner) reconcileCompoundCredits(ctx context.Context, scan *musicScanContext, musicianID int64) error {
+	keys, err := s.queries.MusicArtistIdentityKeys(ctx, musicianID)
+	if err != nil {
+		return err
+	}
+	aliases := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		aliases[key] = true
+	}
 	var after int64
 	for {
 		rows, err := s.queries.MusicArtistTrackMetadata(ctx, database.MusicArtistTrackMetadataParams{MusicianID: musicianID, AfterID: after})
@@ -428,8 +436,12 @@ func (s *Scanner) reconcileCompoundCredits(ctx context.Context, scan *musicScanC
 			if listed {
 				continue
 			}
-			parsed := parseCompoundArtistCredits(row.ArtistTag)
-			if len(parsed.parts) < 2 {
+			// Only the credit text the musician stands for, the track's main
+			// part or the artists it features, can split into it.
+			main, featured := splitFeatured(row.ArtistTag)
+			mainSplits := aliases[scanner.NormalizedScanCacheKey(main)] && len(compoundCredits(main).parts) >= 2
+			featuredSplits := aliases[scanner.NormalizedScanCacheKey(featured)] && len(compoundCredits(featured).parts) >= 2
+			if !mainSplits && !featuredSplits {
 				continue
 			}
 			credits, err := s.resolveTrackMusicians(ctx, scan, row.ArtistTag, row.ArtistSort, nil)
@@ -455,7 +467,7 @@ func (s *Scanner) reconcileCompoundCredits(ctx context.Context, scan *musicScanC
 					return syncErr
 				}
 				stored := trackTags{artistIDs: musicBrainzIDs(row.MbArtistIds.String), soleArtist: soleArtist}
-				syncErr = saveCreditMetadata(ctx, qtx, row.TrackID, credits, ids, pairableArtistIDs(stored, row.Container, credits))
+				syncErr = saveCreditMetadata(ctx, qtx, row.TrackID, credits, ids, pairableArtistIDs(stored, row.Container, row.ArtistTag, credits))
 				if syncErr != nil {
 					return syncErr
 				}

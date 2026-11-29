@@ -17,10 +17,10 @@ SELECT e.id FROM genres e JOIN music_genre_identity i ON i.genre_id=e.id WHERE i
 INSERT INTO music_genre_identity(identity_key, genre_id) VALUES (?, ?) ON CONFLICT DO NOTHING;
 
 -- name: SaveMusicTrackMetadata :exec
-INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,artist_sort,album_sort,apple_track_id,apple_album_id,
+INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,featured_key,artist_sort,album_sort,apple_track_id,apple_album_id,
 artists_tag,mb_recording_id,mb_release_id,mb_release_group_id,mb_artist_ids,mb_album_artist_ids,isrc,label,compilation,track_total,disc_total,picture_stream)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_key=excluded.artist_key,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_key=excluded.artist_key,featured_key=excluded.featured_key,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
 apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,artists_tag=excluded.artists_tag,
 mb_recording_id=excluded.mb_recording_id,mb_release_id=excluded.mb_release_id,mb_release_group_id=excluded.mb_release_group_id,
 mb_artist_ids=excluded.mb_artist_ids,mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
@@ -80,6 +80,20 @@ UPDATE albums SET musicbrainz_release_group_id=(SELECT m.mb_release_group_id FRO
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1), updated_at = CURRENT_TIMESTAMP
 WHERE albums.id=? AND musicbrainz_release_group_id IS NOT (SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1);
+
+-- name: SaveMusicAlbumProviderType :exec
+-- An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
+-- its counts.
+INSERT INTO music_album_metadata(album_id,provider_album_type) VALUES(sqlc.arg(album_id),sqlc.narg(provider_album_type))
+ON CONFLICT(album_id) DO UPDATE SET provider_album_type=COALESCE(excluded.provider_album_type, music_album_metadata.provider_album_type);
+
+-- name: ReconcileMusicAlbumType :exec
+-- Local wins: an album most of whose tracks carry the compilation flag is a
+-- compilation whatever its provider says; any other takes the provider's type.
+UPDATE albums SET album_type=CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT provider_album_type FROM music_album_metadata WHERE album_id=albums.id) END, updated_at = CURRENT_TIMESTAMP
+WHERE albums.id=? AND album_type IS NOT CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT provider_album_type FROM music_album_metadata WHERE album_id=albums.id) END;
 
 -- name: ReconcileMusicAlbumYear :exec
 UPDATE albums SET year=CAST(substr(release_date,1,4) AS INTEGER), updated_at = CURRENT_TIMESTAMP WHERE id=? AND year IS NOT CAST(substr(release_date,1,4) AS INTEGER);
@@ -198,11 +212,12 @@ INSERT OR IGNORE INTO music_credit_ids(track_id,musician_id,musicbrainz_id)
 SELECT track_id,sqlc.arg(owner),musicbrainz_id FROM music_credit_ids WHERE music_credit_ids.musician_id=sqlc.arg(redundant);
 
 -- name: MoveMusicAlbumFallback :exec
--- The owner's own date wins; a row it holds only for its local cover still
--- takes the redundant album's.
-INSERT INTO music_album_metadata(album_id,spotify_date)
-SELECT sqlc.arg(owner),spotify_date FROM music_album_metadata WHERE music_album_metadata.album_id=sqlc.arg(redundant)
-ON CONFLICT(album_id) DO UPDATE SET spotify_date=COALESCE(music_album_metadata.spotify_date, excluded.spotify_date);
+-- The owner's own date and type win; a row it holds only for its local cover
+-- still takes the redundant album's.
+INSERT INTO music_album_metadata(album_id,spotify_date,provider_album_type)
+SELECT sqlc.arg(owner),spotify_date,provider_album_type FROM music_album_metadata WHERE music_album_metadata.album_id=sqlc.arg(redundant)
+ON CONFLICT(album_id) DO UPDATE SET spotify_date=COALESCE(music_album_metadata.spotify_date, excluded.spotify_date),
+provider_album_type=COALESCE(music_album_metadata.provider_album_type, excluded.provider_album_type);
 
 -- name: MusicArtistTrackMetadata :many
 -- The range and order ride idx_track_musicians_musician_track, so keep them on tm.
@@ -214,6 +229,9 @@ WHERE tm.musician_id=? AND tm.track_id>sqlc.arg(after_id) ORDER BY tm.track_id L
 -- Guarded so an unchanged primary artist does not fire the search triggers.
 UPDATE tracks SET musician_id = sqlc.arg(musician_id) WHERE id = sqlc.arg(id) AND musician_id IS NOT sqlc.arg(musician_id);
 
+-- name: MusicArtistIdentityKeys :many
+SELECT identity_key FROM music_artist_identity WHERE musician_id=?;
+
 -- name: MusicArtistTrackIDs :many
 SELECT track_id FROM track_musicians WHERE musician_id=?;
 
@@ -221,12 +239,11 @@ SELECT track_id FROM track_musicians WHERE musician_id=?;
 SELECT id FROM tracks WHERE album_id=?;
 
 -- name: UpdateMusicAlbumEnrichment :exec
--- COALESCE like UpsertAlbum: the scanner maps a zero track count and an
--- unknown album type to NULL, so an unguarded SET would erase values a
--- previous match stored.
+-- COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
+-- an unguarded SET would erase the count a previous match stored. The album
+-- type goes through SaveMusicAlbumProviderType and ReconcileMusicAlbumType.
 UPDATE albums SET
  total_tracks = COALESCE(sqlc.narg(total_tracks), total_tracks),
- album_type = COALESCE(sqlc.narg(album_type), album_type),
  updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id);
 
@@ -265,11 +282,12 @@ ORDER BY t.disc, t.track_index, t.id;
 
 -- name: ClearMusicAlbumSpotify :exec
 -- Drops what a match its tracks contradicted stored on the album; the next
--- three statements drop its date and its tracks' pairings and outcomes.
-UPDATE albums SET spotify_id=NULL, cover_source=NULL, album_type=NULL, total_tracks=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?;
+-- three statements drop its date and type and its tracks' pairings and
+-- outcomes, and reconciling the album then rebuilds both from its tracks.
+UPDATE albums SET spotify_id=NULL, cover_source=NULL, total_tracks=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?;
 
--- name: ClearMusicAlbumSpotifyDate :exec
-UPDATE music_album_metadata SET spotify_date=NULL WHERE album_id=?;
+-- name: ClearMusicAlbumSpotifyFallback :exec
+UPDATE music_album_metadata SET spotify_date=NULL, provider_album_type=NULL WHERE album_id=?;
 
 -- name: ClearMusicAlbumTrackLinks :exec
 UPDATE tracks SET spotify_id=NULL, explicit=false, updated_at=CURRENT_TIMESTAMP
@@ -287,8 +305,8 @@ WHERE e.id>sqlc.arg(after_id)
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
 AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
-JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key=local.artist_key
-WHERE tm.musician_id=e.id AND (instr(local.artist_tag,' & ')>0 OR instr(local.artist_tag,',')>0))
+JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
+WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
 ORDER BY e.id LIMIT 100;
 
 -- name: MusicCompoundReconciliationCandidatesIn :many
@@ -299,8 +317,8 @@ WHERE e.id IN (sqlc.slice(ids))
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
 AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
-JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key=local.artist_key
-WHERE tm.musician_id=e.id AND (instr(local.artist_tag,' & ')>0 OR instr(local.artist_tag,',')>0))
+JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
+WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
 ORDER BY e.id;
 
 -- name: SetMusicArtistSpotifyID :exec
