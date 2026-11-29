@@ -463,6 +463,9 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 		{"a sort of the main part only", "One, Alpha", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{""}},
 		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "a & b & c", []string{""}},
 		{"a clause count that differs", "a feat. b", "A (feat. B) (feat. C)", "A", []string{"B", "C"}, "a", []string{"", ""}},
+		// A value for each name: the repeated guest comes before the main
+		// credits it repeats, so sharing by position would shift them.
+		{"a guest repeated before the main credits", "a & b & b & c", "A (feat. B), B & C", "A, B & C", []string{"B"}, "a & b & b & c", []string{""}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -471,6 +474,19 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
 			}
 		})
+	}
+}
+
+func TestCompoundCreditsFindAKnownNameRepeated(t *testing.T) {
+	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel")
+	if !slices.Equal(credits.parts, []string{"Simon & Garfunkel", "Guest"}) || !credits.hasDuplicate {
+		t.Fatalf("parts = %q, duplicate = %v, want one Simon & Garfunkel and a duplicate", credits.parts, credits.hasDuplicate)
+	}
+	if len(credits.occurrences) != 3 {
+		t.Fatalf("occurrences = %q, want all three in the tag's order", credits.occurrences)
+	}
+	if !shouldSplitCompoundArtistCreditsLocally(credits) {
+		t.Fatal("a repeated known name does not split locally, unlike any other repeated credit")
 	}
 }
 

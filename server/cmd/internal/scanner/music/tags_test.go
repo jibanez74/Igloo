@@ -112,6 +112,13 @@ func TestPairableArtistIDsKeepTheTagOrderOfFeaturedCredits(t *testing.T) {
 	if !slices.Equal(got, ids) {
 		t.Fatalf("credits in the tag order = %v, want the ids", got)
 	}
+	// A guest the main part credits too is left off, so the credits keep
+	// the tag's order.
+	repeated := []resolvedMusician{{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}}
+	got = pairableArtistIDs(trackTags{artistIDs: ids}, "flac", "Alpha One (feat. Beta Two), Beta Two & Gamma Three", repeated)
+	if !slices.Equal(got, ids) {
+		t.Fatalf("credits with a guest the main part credits = %v, want the ids", got)
+	}
 	listed := trackTags{artistIDs: ids, artists: []string{"Alpha One", "Beta Two", "Gamma Three"}}
 	got = pairableArtistIDs(listed, "flac", "Alpha One (feat. Beta Two), Gamma Three", []resolvedMusician{{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}})
 	if !slices.Equal(got, ids) {

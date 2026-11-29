@@ -88,15 +88,38 @@ func featuredClauses(value string) (string, []string) {
 
 // featuredCreditsMoved reports whether featuredClauses puts the credits of
 // artistTag out of the tag's order, main credits first, as when main credits
-// follow a clause ("A (feat. B), C" credits A, C, then B).
+// follow a clause ("A (feat. B), C" credits A, C, then B). Every name counts,
+// as a sort tag shared out by position has a value for each.
 func featuredCreditsMoved(artistTag string) bool {
+	return featuredOrderMoved(artistTag, false)
+}
+
+// resolvedCreditsMoved is featuredCreditsMoved of the credits
+// resolveTrackMusicians keeps, which leaves off a guest the main part or an
+// earlier clause already credits ("A (feat. B), B & C" credits A, B, C).
+func resolvedCreditsMoved(artistTag string) bool {
+	return featuredOrderMoved(artistTag, true)
+}
+
+func featuredOrderMoved(artistTag string, dropCredited bool) bool {
 	main, clauses := featuredClauses(artistTag)
 	if len(clauses) == 0 {
 		return false
 	}
 	names := compoundCredits(main).occurrences
+	credited := make(map[string]bool, len(names))
+	for _, name := range names {
+		credited[scanner.NormalizedScanCacheKey(name)] = true
+	}
 	for _, clause := range clauses {
-		names = append(names, compoundCredits(clause).occurrences...)
+		for _, name := range compoundCredits(clause).occurrences {
+			key := scanner.NormalizedScanCacheKey(name)
+			if dropCredited && credited[key] {
+				continue
+			}
+			credited[key] = true
+			names = append(names, name)
+		}
 	}
 	return !inTagOrder(artistTag, names)
 }
@@ -224,11 +247,21 @@ func compoundCredits(credit string) compoundArtistCredits {
 		pairs = append(pairs, knownNamePlaceholder(i), name)
 	}
 	restore := strings.NewReplacer(pairs...)
-	for i := range credits.parts {
-		credits.parts[i] = restore.Replace(credits.parts[i])
-	}
 	for i := range credits.occurrences {
 		credits.occurrences[i] = restore.Replace(credits.occurrences[i])
+	}
+	// Each occurrence of a known name got a placeholder of its own, so the
+	// parts and their duplicates are found again from the restored names.
+	credits.parts, credits.hasDuplicate = nil, false
+	seen := make(map[string]bool, len(credits.occurrences))
+	for _, occurrence := range credits.occurrences {
+		key := scanner.NormalizedScanCacheKey(occurrence)
+		if seen[key] {
+			credits.hasDuplicate = true
+			continue
+		}
+		seen[key] = true
+		credits.parts = append(credits.parts, occurrence)
 	}
 	return credits
 }
