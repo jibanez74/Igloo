@@ -471,7 +471,7 @@ SELECT id FROM albums WHERE cover_local IS NOT NULL;
 -- track count, the release, release group and album artist ids most of its
 -- tracks carry, its MusicBrainz outcome, and the release and group that
 -- outcome stored.
-SELECT a.id, a.title, a.musician, a.year, a.total_tracks,
+SELECT a.id, a.title, a.musician, a.year, a.total_tracks, a.apple_id, a.spotify_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,

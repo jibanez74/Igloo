@@ -245,7 +245,7 @@ func (q *Queries) GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMus
 }
 
 const getMusicAlbumMusicBrainzLookup = `-- name: GetMusicAlbumMusicBrainzLookup :one
-SELECT a.id, a.title, a.musician, a.year, a.total_tracks,
+SELECT a.id, a.title, a.musician, a.year, a.total_tracks, a.apple_id, a.spotify_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
@@ -268,6 +268,8 @@ type GetMusicAlbumMusicBrainzLookupRow struct {
 	Musician              sql.NullString `json:"musician"`
 	Year                  sql.NullInt64  `json:"year"`
 	TotalTracks           sql.NullInt64  `json:"total_tracks"`
+	AppleID               sql.NullInt64  `json:"apple_id"`
+	SpotifyID             sql.NullString `json:"spotify_id"`
 	TrackCount            int64          `json:"track_count"`
 	TagReleaseID          string         `json:"tag_release_id"`
 	TagReleaseGroupID     string         `json:"tag_release_group_id"`
@@ -293,6 +295,8 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 		&i.Musician,
 		&i.Year,
 		&i.TotalTracks,
+		&i.AppleID,
+		&i.SpotifyID,
 		&i.TrackCount,
 		&i.TagReleaseID,
 		&i.TagReleaseGroupID,
