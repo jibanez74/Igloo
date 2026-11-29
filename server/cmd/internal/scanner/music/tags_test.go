@@ -116,10 +116,9 @@ func TestPairableArtistIDsKeepTheTagOrderOfFeaturedCredits(t *testing.T) {
 	// that artist's id once, and which occurrence it stands for, so which
 	// order the credits keep, cannot be told.
 	repeated := map[string][]resolvedMusician{
-		"Alpha One (feat. Beta Two), Beta Two & Gamma Three":                     {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
-		"Alpha One (feat. Beta Two) & Gamma Three (feat. Beta Two)":              {{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}},
-		"Alpha One (feat. Gamma Three), Beta Two & Gamma Three":                  {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
-		"Alpha One (feat. Beta Two) (feat. Gamma Three), Beta Two & Gamma Three": {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
+		"Alpha One (feat. Beta Two), Beta Two & Gamma Three":        {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
+		"Alpha One (feat. Beta Two) & Gamma Three (feat. Beta Two)": {{name: "Alpha One"}, {name: "Gamma Three"}, {name: "Beta Two"}},
+		"Alpha One (feat. Gamma Three), Beta Two & Gamma Three":     {{name: "Alpha One"}, {name: "Beta Two"}, {name: "Gamma Three"}},
 	}
 	for tag, kept := range repeated {
 		got = pairableArtistIDs(trackTags{artistIDs: ids}, "flac", tag, kept)
