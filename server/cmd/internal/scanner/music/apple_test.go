@@ -187,8 +187,13 @@ func TestAppleHandsUnlistedAlbumToSpotify(t *testing.T) {
 	s.scan(dir)
 
 	album := appleAlbumFor(t, s, "Test Album")
-	if album.appleID.Valid || album.spotifyID.String != "album" || album.provider.String != musicProviderSpotify || album.status.String != musicStatusMatched {
+	if album.appleID.Valid || album.spotifyID.String != "album" {
 		t.Fatalf("album = %+v, want the Spotify match", album)
+	}
+	wantOutcomes := []string{"apple:unmatched:not_listed", "spotify:matched:"}
+	outcomes := albumOutcomes(t, s, "Test Album")
+	if !slices.Equal(outcomes, wantOutcomes) {
+		t.Fatalf("album outcomes = %v, want Apple's handover kept beside Spotify's match %v", outcomes, wantOutcomes)
 	}
 	track := appleTrackFor(t, s, path)
 	if track.appleID.Valid || track.spotifyID.String != "t1" || !track.explicit || track.provider.String != musicProviderSpotify {
@@ -202,6 +207,78 @@ func TestAppleHandsUnlistedAlbumToSpotify(t *testing.T) {
 		t.Fatalf("tallies matched=%d unmatched=%d, want the album counted once, as matched", status.Enriched, status.EnrichmentUnmatched)
 	}
 	assertEnrichmentComplete(t, status)
+
+	// Spotify's own outcome settles the handover: the next scan searches
+	// nothing, though the Apple outcome is still not_listed.
+	s.scan(dir)
+
+	if len(apple.lookups) != 1 || spotify.albumCalls != 1 {
+		t.Fatalf("after a rescan Apple lookups=%v Spotify album searches=%d, want no new lookup", apple.lookups, spotify.albumCalls)
+	}
+	outcomes = albumOutcomes(t, s, "Test Album")
+	if !slices.Equal(outcomes, wantOutcomes) {
+		t.Fatalf("album outcomes after a rescan = %v, want %v", outcomes, wantOutcomes)
+	}
+	assertAlbumCandidates(t, s, "both outcomes", 0, 0)
+
+	// Each provider reads its own outcome: Apple's handover alone leaves the
+	// album to Spotify, and Spotify's outcome alone keeps it from Apple.
+	_, err := s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album' AND provider = 'spotify'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAlbumCandidates(t, s, "the handover alone", 1, 0)
+	_, err = s.tx.DB.Exec(`UPDATE music_provider_matches SET provider = 'spotify', status = 'matched', reason = NULL WHERE entity_type = 'album'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAlbumCandidates(t, s, "Spotify's outcome alone", 0, 0)
+}
+
+// assertAlbumCandidates checks how many albums the Spotify retry pass and the
+// Apple pass would look up, with Apple lookups on.
+func assertAlbumCandidates(t *testing.T, s *Scanner, state string, spotify, apple int64) {
+	t.Helper()
+	ctx := t.Context()
+	gotSpotify, err := s.queries.CountMusicAlbumRetryCandidates(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotApple, err := s.queries.CountMusicAppleAlbumCandidates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSpotify != spotify || gotApple != apple {
+		t.Fatalf("with %s: Spotify candidates=%d Apple candidates=%d, want %d and %d", state, gotSpotify, gotApple, spotify, apple)
+	}
+}
+
+// albumOutcomes lists the album's provider outcomes as provider:status:reason,
+// in provider order.
+func albumOutcomes(t *testing.T, s *Scanner, title string) []string {
+	t.Helper()
+	rows, err := s.tx.DB.Query(`
+		SELECT m.provider || ':' || m.status || ':' || coalesce(m.reason, '')
+		FROM albums a JOIN music_provider_matches m ON m.entity_type = 'album' AND m.entity_id = a.id
+		WHERE a.title = ? ORDER BY m.provider`, title)
+	if err != nil {
+		t.Fatalf("album %s outcomes: %v", title, err)
+	}
+	defer rows.Close()
+	var outcomes []string
+	for rows.Next() {
+		var outcome string
+		err = rows.Scan(&outcome)
+		if err != nil {
+			t.Fatalf("album %s outcome: %v", title, err)
+		}
+		outcomes = append(outcomes, outcome)
+	}
+	err = rows.Err()
+	if err != nil {
+		t.Fatalf("album %s outcomes: %v", title, err)
+	}
+	return outcomes
 }
 
 func TestAppleLookupFailureLeavesAlbumForNextScan(t *testing.T) {

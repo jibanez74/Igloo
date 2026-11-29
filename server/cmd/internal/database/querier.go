@@ -111,7 +111,8 @@ type Querier interface {
 	DeleteMusicAlbumTrackMatches(ctx context.Context, albumID sql.NullInt64) error
 	DeleteMusicCreditIDs(ctx context.Context, trackID int64) error
 	DeleteMusicCreditMetadata(ctx context.Context, trackID int64) error
-	DeleteMusicProviderMatch(ctx context.Context, arg DeleteMusicProviderMatchParams) error
+	// Every provider's outcome for the entity.
+	DeleteMusicProviderMatches(ctx context.Context, arg DeleteMusicProviderMatchesParams) error
 	DeleteMusicSpotifyAdoption(ctx context.Context, musicianID int64) error
 	DeleteNotificationForUser(ctx context.Context, notificationID int64) (int64, error)
 	DeletePlaylist(ctx context.Context, arg DeletePlaylistParams) error
@@ -308,8 +309,8 @@ type Querier interface {
 	// The music stats endpoint needs all three; one round trip instead of three.
 	GetMusicLibraryCounts(ctx context.Context) (GetMusicLibraryCountsRow, error)
 	GetMusicProviderMatch(ctx context.Context, arg GetMusicProviderMatchParams) (GetMusicProviderMatchRow, error)
-	// The failure bookkeeping of an entity whose stored outcome is failed; no row
-	// otherwise.
+	// The failure bookkeeping of the provider's failed outcome for the entity; no
+	// row otherwise.
 	GetMusicProviderMatchFailure(ctx context.Context, arg GetMusicProviderMatchFailureParams) (GetMusicProviderMatchFailureRow, error)
 	GetMusicSpotifyAdoption(ctx context.Context, musicianID int64) (string, error)
 	GetMusicianByID(ctx context.Context, id int64) (Musician, error)
@@ -714,9 +715,10 @@ type Querier interface {
 	MusicAlbumHasAppleHint(ctx context.Context, albumID sql.NullInt64) (bool, error)
 	MusicAlbumIdentityKeys(ctx context.Context, albumID int64) ([]MusicAlbumIdentityKeysRow, error)
 	// Albums for Spotify to search: a failed search, an album Apple handed over
-	// because it no longer lists it, or one nothing has settled yet, unless that
-	// one waits for Apple: lookups are on and one of its files carries an Apple
-	// collection id.
+	// because it no longer lists it that Spotify has not searched since, or one
+	// neither provider has settled yet, unless that one waits for Apple: lookups
+	// are on and one of its files carries an Apple collection id. Each provider
+	// holds at most one outcome per album, so the two joins add no rows.
 	MusicAlbumRetryCandidates(ctx context.Context, arg MusicAlbumRetryCandidatesParams) ([]MusicAlbumRetryCandidatesRow, error)
 	// MusicAlbumRetryCandidates limited to the albums a run of watcher-detected
 	// changes touched. The ids arrive as a JSON array rather than sqlc.slice():
@@ -724,15 +726,15 @@ type Querier interface {
 	// anonymous placeholders before it, so ?2 would bind the second album id.
 	MusicAlbumRetryCandidatesIn(ctx context.Context, arg MusicAlbumRetryCandidatesInParams) ([]MusicAlbumRetryCandidatesInRow, error)
 	MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64) ([]int64, error)
-	// Every track of the album with its outcome: one without an outcome, or with
+	// Every track of the album with its Spotify outcome: one without an outcome, or with
 	// a failed one, is paired; a matched one holds its Spotify track.
 	MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToLinkRow, error)
-	// The album's tracks without an outcome, with the Apple track id each file
+	// The album's tracks without an Apple outcome, with the Apple track id each file
 	// carries.
 	MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToPairAppleRow, error)
-	// Albums for the Apple pass: one nothing has settled whose files carry an
-	// Apple collection id, and an Apple-matched one with tracks still to pair
-	// (files added or changed since it matched).
+	// Albums for the Apple pass: one neither Apple nor Spotify has settled whose
+	// files carry an Apple collection id, and an Apple-matched one with tracks
+	// Apple has still to pair (files added or changed since it matched).
 	MusicAppleAlbumCandidates(ctx context.Context, afterID int64) ([]MusicAppleAlbumCandidatesRow, error)
 	// MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
 	// changes touched.
@@ -757,7 +759,7 @@ type Querier interface {
 	// single row with a NULL musician_id means no artists; no rows means no track.
 	MusicTrackAffected(ctx context.Context, filePath string) ([]MusicTrackAffectedRow, error)
 	// Matched albums with a track still to pair with Spotify's track list: no
-	// 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
+	// Spotify 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
 	// album whose extras are not on Spotify drops out once they are recorded.
 	MusicTrackLinkAlbumCandidates(ctx context.Context, afterID int64) ([]MusicTrackLinkAlbumCandidatesRow, error)
 	// MusicTrackLinkAlbumCandidates limited to the albums a run of

@@ -10,8 +10,10 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// Each entity keeps one provider outcome in music_provider_matches: the
-// provider that settled it, and how.
+// Each entity keeps one outcome per provider in music_provider_matches: how
+// that provider's lookups settled it. Apple and Spotify are the identity
+// providers; an album Apple no longer lists keeps that Apple outcome beside the
+// one Spotify's search records.
 const (
 	musicEntityAlbum     = "album"
 	musicEntityMusician  = "musician"
@@ -54,6 +56,7 @@ func saveMusicMatch(ctx context.Context, qtx *database.Queries, scan *musicScanC
 		previous, err := qtx.GetMusicProviderMatchFailure(ctx, database.GetMusicProviderMatchFailureParams{
 			EntityType: entityType,
 			EntityID:   entityID,
+			Provider:   provider,
 		})
 		hasPrevious := err == nil
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -93,6 +96,7 @@ func (s *Scanner) musicianFailureWaiting(ctx context.Context, musicianID int64) 
 	failure, err := s.queries.GetMusicProviderMatchFailure(ctx, database.GetMusicProviderMatchFailureParams{
 		EntityType: musicEntityMusician,
 		EntityID:   musicianID,
+		Provider:   musicProviderSpotify,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -101,6 +105,26 @@ func (s *Scanner) musicianFailureWaiting(ctx context.Context, musicianID int64) 
 		return false, err
 	}
 	return failure.RetryAfter.Valid && time.Now().Before(time.Unix(failure.RetryAfter.Int64, 0)), nil
+}
+
+// albumIdentityOutcome is the album's latest identity outcome: Spotify's,
+// which Spotify records only for an album Apple never settled or handed over,
+// else Apple's.
+func (s *Scanner) albumIdentityOutcome(ctx context.Context, albumID int64) (database.GetMusicProviderMatchRow, bool, error) {
+	for _, provider := range []string{musicProviderSpotify, musicProviderApple} {
+		match, err := s.queries.GetMusicProviderMatch(ctx, database.GetMusicProviderMatchParams{
+			EntityType: musicEntityAlbum,
+			EntityID:   albumID,
+			Provider:   provider,
+		})
+		if err == nil {
+			return match, true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return database.GetMusicProviderMatchRow{}, false, err
+		}
+	}
+	return database.GetMusicProviderMatchRow{}, false, nil
 }
 
 // musicMatchIsFinal reports a settled outcome that no provider looks up

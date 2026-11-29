@@ -119,7 +119,8 @@ SELECT sqlc.arg(owner),genre_id,source FROM musician_genres WHERE musician_genre
 DELETE FROM musicians WHERE id=?;
 
 -- name: MusicArtistRetryCandidates :many
-SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
+SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m
+ON m.entity_type='musician' AND m.entity_id=e.id AND m.provider='spotify'
 WHERE e.id>sqlc.arg(after_id) AND (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
 AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())
 AND (EXISTS(SELECT 1 FROM track_musicians t WHERE t.musician_id=e.id)
@@ -132,7 +133,8 @@ ORDER BY e.id LIMIT 100;
 -- name: MusicArtistRetryCandidatesIn :many
 -- MusicArtistRetryCandidates limited to the artists a run of watcher-detected
 -- changes touched; the set is small, so it is one unpaged query.
-SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
+SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m
+ON m.entity_type='musician' AND m.entity_id=e.id AND m.provider='spotify'
 WHERE e.id IN (sqlc.slice(ids)) AND (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
 AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())
 AND (EXISTS(SELECT 1 FROM track_musicians t WHERE t.musician_id=e.id)
@@ -143,7 +145,8 @@ OR EXISTS(SELECT 1 FROM music_spotify_adoptions p
 ORDER BY e.id;
 
 -- name: CountMusicArtistRetryCandidates :one
-SELECT COUNT(*) FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
+SELECT COUNT(*) FROM musicians e LEFT JOIN music_provider_matches m
+ON m.entity_type='musician' AND m.entity_id=e.id AND m.provider='spotify'
 WHERE (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
 AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())
 AND (EXISTS(SELECT 1 FROM track_musicians t WHERE t.musician_id=e.id)
@@ -167,13 +170,15 @@ DELETE FROM albums WHERE id=?;
 
 -- name: MusicAlbumRetryCandidates :many
 -- Albums for Spotify to search: a failed search, an album Apple handed over
--- because it no longer lists it, or one nothing has settled yet, unless that
--- one waits for Apple: lookups are on and one of its files carries an Apple
--- collection id.
-SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='album'
+-- because it no longer lists it that Spotify has not searched since, or one
+-- neither provider has settled yet, unless that one waits for Apple: lookups
+-- are on and one of its files carries an Apple collection id. Each provider
+-- holds at most one outcome per album, so the two joins add no rows.
+SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='spotify'
+LEFT JOIN music_provider_matches a ON a.entity_type='album' AND a.entity_id=e.id AND a.provider='apple'
 WHERE e.id>sqlc.arg(after_id)
-AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.provider='apple' AND m.reason='not_listed')
-OR (m.status IS NULL AND NOT (CAST(sqlc.arg(apple_enabled) AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
+AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.status IS NULL AND a.reason='not_listed')
+OR (m.status IS NULL AND a.status IS NULL AND NOT (CAST(sqlc.arg(apple_enabled) AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
     JOIN music_track_metadata h ON h.track_id=t.id WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))))
 AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=e.id)
 ORDER BY e.id LIMIT 100;
@@ -183,18 +188,20 @@ ORDER BY e.id LIMIT 100;
 -- changes touched. The ids arrive as a JSON array rather than sqlc.slice():
 -- sqlc numbers apple_enabled ?2, and an expanded slice renumbers the
 -- anonymous placeholders before it, so ?2 would bind the second album id.
-SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='album'
+SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='spotify'
+LEFT JOIN music_provider_matches a ON a.entity_type='album' AND a.entity_id=e.id AND a.provider='apple'
 WHERE e.id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)))
-AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.provider='apple' AND m.reason='not_listed')
-OR (m.status IS NULL AND NOT (CAST(sqlc.arg(apple_enabled) AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
+AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.status IS NULL AND a.reason='not_listed')
+OR (m.status IS NULL AND a.status IS NULL AND NOT (CAST(sqlc.arg(apple_enabled) AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
     JOIN music_track_metadata h ON h.track_id=t.id WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))))
 AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=e.id)
 ORDER BY e.id;
 
 -- name: CountMusicAlbumRetryCandidates :one
-SELECT COUNT(*) FROM albums e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='album'
-WHERE ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.provider='apple' AND m.reason='not_listed')
-OR (m.status IS NULL AND NOT (CAST(sqlc.arg(apple_enabled) AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
+SELECT COUNT(*) FROM albums e LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='spotify'
+LEFT JOIN music_provider_matches a ON a.entity_type='album' AND a.entity_id=e.id AND a.provider='apple'
+WHERE ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.status IS NULL AND a.reason='not_listed')
+OR (m.status IS NULL AND a.status IS NULL AND NOT (CAST(sqlc.arg(apple_enabled) AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
     JOIN music_track_metadata h ON h.track_id=t.id WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))))
 AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=e.id);
 
@@ -249,11 +256,11 @@ WHERE id = sqlc.arg(id);
 
 -- name: MusicTrackLinkAlbumCandidates :many
 -- Matched albums with a track still to pair with Spotify's track list: no
--- 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
+-- Spotify 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
 -- album whose extras are not on Spotify drops out once they are recorded.
 SELECT e.id, e.title, e.musician, e.spotify_id FROM albums e
 WHERE e.id>sqlc.arg(after_id) AND e.spotify_id IS NOT NULL
-AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=e.id AND (m.status IS NULL OR (m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch()))))
 ORDER BY e.id LIMIT 100;
 
@@ -262,21 +269,21 @@ ORDER BY e.id LIMIT 100;
 -- watcher-detected changes touched.
 SELECT e.id, e.title, e.musician, e.spotify_id FROM albums e
 WHERE e.id IN (sqlc.slice(ids)) AND e.spotify_id IS NOT NULL
-AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=e.id AND (m.status IS NULL OR (m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch()))))
 ORDER BY e.id;
 
 -- name: CountMusicTrackLinkAlbumCandidates :one
 SELECT COUNT(*) FROM albums e
 WHERE e.spotify_id IS NOT NULL
-AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=e.id AND (m.status IS NULL OR (m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch()))));
 
 -- name: MusicAlbumTracksToLink :many
--- Every track of the album with its outcome: one without an outcome, or with
+-- Every track of the album with its Spotify outcome: one without an outcome, or with
 -- a failed one, is paired; a matched one holds its Spotify track.
 SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status FROM tracks t
-LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=?
 ORDER BY t.disc, t.track_index, t.id;
 
@@ -294,7 +301,7 @@ UPDATE tracks SET spotify_id=NULL, explicit=false, updated_at=CURRENT_TIMESTAMP
 WHERE album_id=? AND (spotify_id IS NOT NULL OR explicit);
 
 -- name: DeleteMusicAlbumTrackMatches :exec
-DELETE FROM music_provider_matches WHERE entity_type='track' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?);
+DELETE FROM music_provider_matches WHERE entity_type='track' AND provider='spotify' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?);
 
 -- name: MusicCompoundReconciliationCandidates :many
 -- Driven from musicians so the keyset cursor rides the primary key, like
@@ -303,7 +310,7 @@ DELETE FROM music_provider_matches WHERE entity_type='track' AND entity_id IN (S
 SELECT e.id FROM musicians e
 WHERE e.id>sqlc.arg(after_id)
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
-AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
+AND m.provider='spotify' AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
 JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
 WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
@@ -315,7 +322,7 @@ ORDER BY e.id LIMIT 100;
 SELECT e.id FROM musicians e
 WHERE e.id IN (sqlc.slice(ids))
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
-AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
+AND m.provider='spotify' AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
 JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
 WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
@@ -341,37 +348,40 @@ DELETE FROM music_spotify_adoptions WHERE musician_id=?;
 SELECT title_key, artist_key FROM music_album_identity WHERE album_id=?;
 
 -- name: MusicAppleAlbumCandidates :many
--- Albums for the Apple pass: one nothing has settled whose files carry an
--- Apple collection id, and an Apple-matched one with tracks still to pair
--- (files added or changed since it matched).
+-- Albums for the Apple pass: one neither Apple nor Spotify has settled whose
+-- files carry an Apple collection id, and an Apple-matched one with tracks
+-- Apple has still to pair (files added or changed since it matched).
 SELECT e.id, e.apple_id FROM albums e
-LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id
 WHERE e.id>sqlc.arg(after_id)
-AND ((m.entity_id IS NULL AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
+    AND m.provider IN ('apple','spotify'))
+    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
-    ON tm.entity_type='track' AND tm.entity_id=t.id WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
+    ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id LIMIT 100;
 
 -- name: MusicAppleAlbumCandidatesIn :many
 -- MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
 -- changes touched.
 SELECT e.id, e.apple_id FROM albums e
-LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id
 WHERE e.id IN (sqlc.slice(ids))
-AND ((m.entity_id IS NULL AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
+    AND m.provider IN ('apple','spotify'))
+    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
-    ON tm.entity_type='track' AND tm.entity_id=t.id WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
+    ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id;
 
 -- name: CountMusicAppleAlbumCandidates :one
 SELECT COUNT(*) FROM albums e
-LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id
-WHERE (m.entity_id IS NULL AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+WHERE (NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
+    AND m.provider IN ('apple','spotify'))
+    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
-    ON tm.entity_type='track' AND tm.entity_id=t.id WHERE t.album_id=e.id AND tm.entity_id IS NULL));
+    ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL));
 
 -- name: MusicAlbumAppleCollections :many
 -- The album's Apple collection ids, the one most of its tracks carry first.
@@ -384,11 +394,11 @@ SELECT EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t
 WHERE t.album_id=? AND h.apple_album_id IS NOT NULL);
 
 -- name: MusicAlbumTracksToPairApple :many
--- The album's tracks without an outcome, with the Apple track id each file
+-- The album's tracks without an Apple outcome, with the Apple track id each file
 -- carries.
 SELECT t.id, h.apple_track_id FROM tracks t
 LEFT JOIN music_track_metadata h ON h.track_id=t.id
-LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='apple'
 WHERE t.album_id=? AND m.entity_id IS NULL ORDER BY t.id;
 
 -- name: GetAlbumByAppleID :one

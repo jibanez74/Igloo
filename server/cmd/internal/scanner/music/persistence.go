@@ -92,10 +92,10 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 	}
 
 	// The Apple pass or the link pass pairs a new or changed file with the rest
-	// of its album, so a stale outcome goes.
-	err = qtx.DeleteMusicProviderMatch(ctx, database.DeleteMusicProviderMatchParams{EntityType: musicEntityTrack, EntityID: trackID})
+	// of its album, so every provider's stale outcome goes.
+	err = qtx.DeleteMusicProviderMatches(ctx, database.DeleteMusicProviderMatchesParams{EntityType: musicEntityTrack, EntityID: trackID})
 	if err != nil {
-		return 0, fmt.Errorf("track spotify match failed: %w", err)
+		return 0, fmt.Errorf("track provider matches failed: %w", err)
 	}
 
 	err = s.syncTrackMusicians(ctx, qtx, trackID, musicianIDs)
