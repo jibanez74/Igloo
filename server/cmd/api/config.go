@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/musicbrainz"
 )
 
 // Defaults for the bootstrap administrator created when no admin exists.
@@ -56,6 +57,8 @@ const (
 	envSpotifyClientID            = "SPOTIFY_CLIENT_ID"
 	envSpotifyClientSecret        = "SPOTIFY_CLIENT_SECRET"
 	envEnableAppleLookups         = "ENABLE_APPLE_LOOKUPS"
+	envEnableMusicBrainz          = "ENABLE_MUSICBRAINZ"
+	envMusicBrainzURL             = "MUSICBRAINZ_URL"
 	envHardwareAccelerationDevice = "HARDWARE_ACCELERATION_DEVICE"
 	envEnableWatcher              = "ENABLE_WATCHER"
 	envDownloadImages             = "DOWNLOAD_IMAGES"
@@ -81,6 +84,8 @@ type RuntimeConfig struct {
 	SpotifyClientID            string
 	SpotifyClientSecret        string
 	EnableAppleLookups         bool
+	EnableMusicBrainz          bool
+	MusicBrainzURL             string
 	HardwareAccelerationDevice string
 	EnableWatcher              bool
 	DownloadImages             bool
@@ -143,6 +148,8 @@ func NewRuntimeConfig() (RuntimeConfig, error) {
 		SpotifyClientID:            strings.TrimSpace(os.Getenv(envSpotifyClientID)),
 		SpotifyClientSecret:        strings.TrimSpace(os.Getenv(envSpotifyClientSecret)),
 		EnableAppleLookups:         envBool(envEnableAppleLookups, true),
+		EnableMusicBrainz:          envBool(envEnableMusicBrainz, true),
+		MusicBrainzURL:             envString(envMusicBrainzURL, musicbrainz.DefaultURL),
 		HardwareAccelerationDevice: envString(envHardwareAccelerationDevice, helpers.HARDWARE_ACCELERATION_DEVICE_CPU),
 		EnableWatcher:              envBool(envEnableWatcher, false),
 		DownloadImages:             envBool(envDownloadImages, false),

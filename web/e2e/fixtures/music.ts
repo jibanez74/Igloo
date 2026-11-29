@@ -66,6 +66,7 @@ export const glacierSessions: AlbumDetails = {
     apple_id: nullableInt64(),
     apple_url: null,
     spotify_url: "https://open.spotify.com/album/spotify-glacier",
+    musicbrainz_url: "https://musicbrainz.org/release/0f0c2a6e-6c1e-4e0a-9d5e-2a7b1f5c9e11",
     album_type: nullableString("album"),
     release_date: nullableString("2026-02-14"),
     year: nullableInt64(2026),

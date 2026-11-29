@@ -87,14 +87,19 @@ const SHOW_COPY: LibraryCopy<ShowScanStatus["phase"]> = {
 // The music library's background lookups run after each scan, so their line
 // shows whatever the scan's state; it is not announced, since it changes on
 // every poll for minutes at a time.
-const LOOKUP_STAGES: Record<NonNullable<MusicScanStatus["lookups"]["stage"]>, string> = {
-  "local-art": "Album art",
+// Each stage names its line and what its counters count.
+const LOOKUP_STAGES: Record<
+  NonNullable<MusicScanStatus["lookups"]["stage"]>,
+  { label: string; matched: string; unmatched: string }
+> = {
+  "local-art": { label: "Album art", matched: "found", unmatched: "without art" },
+  musicbrainz: { label: "MusicBrainz", matched: "matched", unmatched: "not found" },
 };
 
 const lookupsLine = (lookups: MusicScanStatus["lookups"]) => {
-  const label = lookups.stage === null ? "Album art" : LOOKUP_STAGES[lookups.stage];
+  const stage = LOOKUP_STAGES[lookups.stage ?? "local-art"];
   const paused = lookups.state === "paused" ? " · paused until the scan finishes" : "";
-  return `${label}: ${lookups.processed} of ${lookups.total} albums checked · ${lookups.matched} found · ${lookups.failed} failed · ${lookups.unmatched} without art${paused}`;
+  return `${stage.label}: ${lookups.processed} of ${lookups.total} albums checked · ${lookups.matched} ${stage.matched} · ${lookups.failed} failed · ${lookups.unmatched} ${stage.unmatched}${paused}`;
 };
 
 // A pass with no album to read, or none yet, has nothing to show.

@@ -14,6 +14,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	applogger "igloo/cmd/internal/logger"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/sqlc"
 
 	"github.com/alexedwards/scs/sqlite3store"
@@ -232,11 +233,24 @@ func (app *Application) InitSettings(ctx context.Context) error {
 		device = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 	}
 
+	// Like the device, the URL seed never passes the Settings validation.
+	musicBrainzURL, err := musicbrainz.NormalizeBaseURL(app.Config.MusicBrainzURL)
+	if strings.TrimSpace(app.Config.MusicBrainzURL) == "" {
+		musicBrainzURL = musicbrainz.DefaultURL
+	} else if err != nil {
+		app.Logger.Warn("MUSICBRAINZ_URL is not an http or https address; seeding the official service",
+			"value", app.Config.MusicBrainzURL,
+		)
+		musicBrainzURL = musicbrainz.DefaultURL
+	}
+
 	params := database.CreateSettingsParams{
 		TmdbKey:                    helpers.NullString(app.Config.TmdbAPIKey),
 		SpotifyClientID:            helpers.NullString(app.Config.SpotifyClientID),
 		SpotifyClientSecret:        helpers.NullString(app.Config.SpotifyClientSecret),
 		EnableAppleLookups:         app.Config.EnableAppleLookups,
+		EnableMusicbrainz:          app.Config.EnableMusicBrainz,
+		MusicbrainzUrl:             musicBrainzURL,
 		HardwareAccelerationDevice: helpers.NullString(device),
 		EnableWatcher:              app.Config.EnableWatcher,
 		DownloadImages:             app.Config.DownloadImages,

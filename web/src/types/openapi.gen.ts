@@ -2977,6 +2977,13 @@ export interface components {
             spotify_client_secret: string | null;
             /** @description Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart. */
             enable_apple_lookups: boolean;
+            /** @description Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one. */
+            enable_musicbrainz: boolean;
+            /**
+             * Format: uri
+             * @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.
+             */
+            musicbrainz_url: string;
             /** @description When true, the server watches the configured movie, show and music directories and applies each media file that is created, rewritten, moved or deleted through the scanner within seconds, without a library scan: inotify on local Linux filesystems, a directory poll every few minutes on network shares, FUSE mounts and macOS. Turning it on walks each library once; turning it off stops all watching before the response is sent. A library whose directory, or a mount inside it, disappears is paused rather than emptied. The ENABLE_WATCHER environment value seeds this only for a new database. */
             enable_watcher: boolean;
             /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
@@ -2993,6 +3000,10 @@ export interface components {
             spotify_client_secret: string;
             /** @description Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart. */
             enable_apple_lookups: boolean;
+            /** @description Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one. */
+            enable_musicbrainz: boolean;
+            /** @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400. */
+            musicbrainz_url: string;
             /** @description When true, the server watches the configured movie, show and music directories and applies each media file that is created, rewritten, moved or deleted through the scanner within seconds, without a library scan: inotify on local Linux filesystems, a directory poll every few minutes on network shares, FUSE mounts and macOS. Turning it on walks each library once; turning it off stops all watching before the response is sent. A library whose directory, or a mount inside it, disappears is paused rather than emptied. The ENABLE_WATCHER environment value seeds this only for a new database. */
             enable_watcher: boolean;
             /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
@@ -4125,7 +4136,7 @@ export interface components {
             musician: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
         };
-        /** @description Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify as fallback; year follows that date. */
+        /** @description Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify, then the MusicBrainz release, as fallbacks; year follows that date. An album the background lookups matched on MusicBrainz takes its track count from the release while it has no Apple Music or Spotify match, and its type when neither Apple Music nor Spotify did. */
         Album: {
             /** Format: int64 */
             id: number;
@@ -4139,6 +4150,8 @@ export interface components {
             apple_url: string | null;
             /** @description The album's page on Spotify, built from spotify_id; null until a Spotify match. */
             spotify_url: string | null;
+            /** @description The album's release page on musicbrainz.org, built from the release most of its tracks name in their tags, else the one the background MusicBrainz lookup matched; null without either. It points at the official site even when lookups read a mirror. */
+            musicbrainz_url: string | null;
             /** @description The matched provider's album type: album, single or compilation. Valid is false until a match reports one. */
             album_type: components["schemas"]["SqlNullString"];
             musician: components["schemas"]["SqlNullString"];
@@ -5146,7 +5159,7 @@ export interface components {
             catalog_revision: number;
             lookups: components["schemas"]["MusicLookupStatusData"];
         };
-        /** @description The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. The counters describe the current or latest pass and count albums; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count. */
+        /** @description The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count. */
         MusicLookupStatusData: {
             /**
              * @description running: a pass is reading albums; paused: a music scan is running and the pass resumes after it; idle: no pass is waiting.
@@ -5154,19 +5167,19 @@ export interface components {
              */
             state: "idle" | "running" | "paused";
             /**
-             * @description The stage the running pass is in; null between passes. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks.
+             * @description The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on.
              * @enum {string|null}
              */
-            stage: "local-art" | null;
+            stage: "local-art" | "musicbrainz" | null;
             /** @description Albums the pass has read so far. */
             processed: number;
             /** @description Albums the pass reads. */
             total: number;
-            /** @description Albums that show art of their own. */
+            /** @description local-art: albums that show art of their own. musicbrainz: albums whose release was found. */
             matched: number;
-            /** @description Albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. */
+            /** @description local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz: albums whose lookup failed; each is tried again on a later pass, after a wait from its second failure in a row. */
             failed: number;
-            /** @description Albums with no art of their own. */
+            /** @description local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. */
             unmatched: number;
         };
         /** @description One episode's catalog metadata (TMDB fields only). */

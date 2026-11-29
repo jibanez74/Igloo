@@ -191,6 +191,7 @@ function AlbumDetailsContent({
   const albumTypeLabel = albumType ? ALBUM_TYPE_LABELS.get(albumType) : undefined;
   const spotifyUrl = album.spotify_url;
   const appleUrl = album.apple_url;
+  const musicBrainzUrl = album.musicbrainz_url;
 
   // The album artist links to the musician page when it matches one of the
   // album's artists (which are musician rows server-side). A non-match (e.g.
@@ -660,6 +661,16 @@ function AlbumDetailsContent({
                   </dt>
                   <dd className="mt-1 text-foreground">
                     <CatalogLink provider="spotify" href={spotifyUrl} name={album.title} />
+                  </dd>
+                </div>
+              )}
+              {musicBrainzUrl && (
+                <div>
+                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
+                    MusicBrainz
+                  </dt>
+                  <dd className="mt-1 text-foreground">
+                    <CatalogLink provider="musicBrainz" href={musicBrainzUrl} name={album.title} />
                   </dd>
                 </div>
               )}

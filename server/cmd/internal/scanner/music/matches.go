@@ -46,6 +46,12 @@ type resolvedMatch struct {
 // a later file, merge or adoption resolves the entity from the scan's cache.
 // The count lives in the row, so a rolled-back transaction takes it back too.
 func saveMusicMatch(ctx context.Context, qtx *database.Queries, scan *musicScanContext, provider, entityType string, entityID int64, match *resolvedMatch) error {
+	return saveProviderOutcome(ctx, qtx, scan.startedAt.UnixMilli(), provider, entityType, entityID, match)
+}
+
+// saveProviderOutcome is saveMusicMatch for any run that counts a failure
+// once, a scan or a pass of the background worker, which runID names.
+func saveProviderOutcome(ctx context.Context, qtx *database.Queries, runID int64, provider, entityType string, entityID int64, match *resolvedMatch) error {
 	if match == nil {
 		return nil
 	}
@@ -62,8 +68,7 @@ func saveMusicMatch(ctx context.Context, qtx *database.Queries, scan *musicScanC
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		scanID := scan.startedAt.UnixMilli()
-		countedThisScan := hasPrevious && previous.FailedAt.Valid && previous.FailedAt.Int64 == scanID
+		countedThisScan := hasPrevious && previous.FailedAt.Valid && previous.FailedAt.Int64 == runID
 		if countedThisScan {
 			attempts, failedAt, retryAfter = previous.Attempts, previous.FailedAt, previous.RetryAfter
 		} else {
@@ -71,7 +76,7 @@ func saveMusicMatch(ctx context.Context, qtx *database.Queries, scan *musicScanC
 				attempts = previous.Attempts
 			}
 			attempts++
-			failedAt = sql.NullInt64{Int64: scanID, Valid: true}
+			failedAt = sql.NullInt64{Int64: runID, Valid: true}
 			retryAfter = scanner.MissRetryAfter(attempts, time.Now())
 		}
 	}

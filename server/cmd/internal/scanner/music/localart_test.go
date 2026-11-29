@@ -222,7 +222,7 @@ func TestLocalArtCopiesTheBestNamedFolderImage(t *testing.T) {
 		t.Fatal("a folder image was found, yet a picture was extracted")
 	}
 	status := f.s.Status().Lookups
-	if status.State != LookupIdle || status.Stage != nil || status.Total != 1 || status.Processed != 1 || status.Matched != 1 {
+	if status.State != LookupIdle || status.Stage == nil || *status.Stage != StageLocalArt || status.Total != 1 || status.Processed != 1 || status.Matched != 1 {
 		t.Fatalf("lookups = %+v, want one matched album and idle", status)
 	}
 }

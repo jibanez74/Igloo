@@ -17,8 +17,9 @@ import (
 )
 
 // The background worker runs the slow music lookups the scan run leaves out,
-// one pass at a time on a goroutine of its own: today the album art stage,
-// which copies each album's own art. A scan pauses it before it starts and
+// one pass at a time on a goroutine of its own, in stages: local art, which
+// copies each album's own art, then MusicBrainz, which finds each album's
+// release there (musicbrainz.go). A scan pauses it before it starts and
 // resumes it when it ends, so the worker never writes beside a scan and a
 // long first pass never holds a scan or a watcher run back.
 
@@ -47,9 +48,11 @@ type LookupStage string
 
 const StageLocalArt LookupStage = "local-art"
 
-// LookupStatus is the current or latest pass of the background worker. Its
-// counters count albums: matched found art of their own, unmatched have
-// none, and failed had art that could not be copied.
+// LookupStatus is the current or latest stage of the background worker,
+// which Stage names. Its counters count albums: in the local-art stage,
+// matched found art of their own, unmatched have none, and failed had art
+// that could not be copied; in the MusicBrainz stage, matched found their
+// release, unmatched did not, and failed could not be looked up.
 type LookupStatus struct {
 	State     LookupState  `json:"state"`
 	Stage     *LookupStage `json:"stage"`
@@ -229,11 +232,12 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 		return lookupRequest{}
 	}
 
+	// The status keeps the last stage's counters, and its name, after the
+	// pass ends.
 	stage := StageLocalArt
 	s.setLookups(func(status *LookupStatus) {
 		*status = LookupStatus{Stage: &stage, Total: len(ids)}
 	})
-	defer s.setLookups(func(status *LookupStatus) { status.Stage = nil })
 
 	done, changed, removed, err := s.localArtStage(ctx, target, request.full, ids)
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errSettingsChanged) {
@@ -255,7 +259,33 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 
 	stopped := ctx.Err() != nil || errors.Is(err, errSettingsChanged)
 	if !stopped {
-		return lookupRequest{}
+		// A full pass looks every album up on MusicBrainz, including those
+		// whose art an earlier pass got through before a scan stopped it:
+		// the stage skips the albums it settled.
+		mbIDs := ids
+		if request.full {
+			mbIDs, err = s.lookupAlbums(ctx, lookupRequest{full: true})
+		}
+		mbDone := 0
+		if err == nil {
+			mbDone, err = s.musicBrainzStage(ctx, mbIDs)
+		}
+		if err != nil && ctx.Err() == nil {
+			s.logger.Error("music MusicBrainz stage failed", "error", err)
+		}
+		if ctx.Err() == nil {
+			return lookupRequest{}
+		}
+		if request.full {
+			// The art of every album up to the last one read is done; the
+			// next full pass looks every album up again.
+			rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
+			if len(ids) > 0 {
+				rest.after = max(rest.after, ids[len(ids)-1])
+			}
+			return rest
+		}
+		return albumsRequest(mbIDs[mbDone:])
 	}
 	if errors.Is(err, errSettingsChanged) {
 		// The albums read before the change keep copies in the directory
@@ -264,21 +294,24 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 		// start over from the first album.
 		return lookupRequest{full: true}
 	}
-	if request.full {
-		// The ids are sorted, so every album up to the last one read is
-		// done; the rest, requested or not, is above it.
-		rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
-		if done > 0 {
-			rest.after = max(rest.after, ids[done-1])
-		}
-		for _, id := range ids[done:] {
-			if id <= rest.after {
-				rest.merge(albumsRequest([]int64{id}))
-			}
-		}
-		return rest
+	if !request.full {
+		// The albums whose art the stage got through have still to be
+		// looked up on MusicBrainz; their art is checked again, cheaply.
+		return albumsRequest(ids)
 	}
-	return albumsRequest(ids[done:])
+	// The ids are sorted, so every album up to the last one read is done;
+	// the rest, requested or not, is above it. The MusicBrainz stage of the
+	// resumed full pass reads every album.
+	rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
+	if done > 0 {
+		rest.after = max(rest.after, ids[done-1])
+	}
+	for _, id := range ids[done:] {
+		if id <= rest.after {
+			rest.merge(albumsRequest([]int64{id}))
+		}
+	}
+	return rest
 }
 
 // lookupAlbums lists the albums a pass reads, by id.

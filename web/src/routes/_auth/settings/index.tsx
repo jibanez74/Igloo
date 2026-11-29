@@ -19,6 +19,7 @@ import {
   EyeOff,
   FolderCog,
   Gauge,
+  Globe,
   HardDrive,
   KeyRound,
 } from "lucide-react";
@@ -75,6 +76,8 @@ function formFromSettings(
     spotify_client_id: settings.spotify_client_id ?? "",
     spotify_client_secret: settings.spotify_client_secret ?? "",
     enable_apple_lookups: settings.enable_apple_lookups,
+    enable_musicbrainz: settings.enable_musicbrainz,
+    musicbrainz_url: settings.musicbrainz_url,
     enable_watcher: settings.enable_watcher,
     download_images: settings.download_images,
     static_dir: settings.static_dir,
@@ -82,7 +85,7 @@ function formFromSettings(
   };
 }
 
-type DirectoryField = "static_dir" | "transcode_dir";
+type ValidatedField = "static_dir" | "transcode_dir" | "musicbrainz_url";
 
 /**
  * A save the server refused. The form that sent it may have unmounted while
@@ -93,7 +96,7 @@ type DirectoryField = "static_dir" | "transcode_dir";
 type RefusedSave = {
   id: number;
   message: string;
-  field: DirectoryField | null;
+  field: ValidatedField | null;
   /** Whether the rollback changed the cached settings at all. */
   rollsBack: boolean;
 };
@@ -110,8 +113,9 @@ const refusedSaveQueryOpts = () =>
     staleTime: Infinity,
   });
 
-function fieldFromSettingsError(message: string): DirectoryField | null {
+function fieldFromSettingsError(message: string): ValidatedField | null {
   const normalized = message.toLowerCase();
+  if (normalized.includes("musicbrainz url")) return "musicbrainz_url";
   if (normalized.includes("static directory")) return "static_dir";
   if (normalized.includes("transcode directory")) return "transcode_dir";
   return null;
@@ -127,6 +131,8 @@ function formsMatchSettings(
     form.spotify_client_id === settingsForm.spotify_client_id &&
     form.spotify_client_secret === settingsForm.spotify_client_secret &&
     form.enable_apple_lookups === settingsForm.enable_apple_lookups &&
+    form.enable_musicbrainz === settingsForm.enable_musicbrainz &&
+    form.musicbrainz_url === settingsForm.musicbrainz_url &&
     form.enable_watcher === settingsForm.enable_watcher &&
     form.download_images === settingsForm.download_images &&
     form.static_dir === settingsForm.static_dir &&
@@ -171,6 +177,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const spotifyClientIdId = useId();
   const spotifyClientSecretId = useId();
   const appleLookupsId = useId();
+  const musicBrainzId = useId();
+  const musicBrainzUrlId = useId();
   const staticDirId = useId();
   const transcodeDirId = useId();
   const enableWatcherId = useId();
@@ -268,6 +276,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
                     nextSettings.spotify_client_secret,
                   ),
                   enable_apple_lookups: nextSettings.enable_apple_lookups,
+                  enable_musicbrainz: nextSettings.enable_musicbrainz,
+                  musicbrainz_url: nextSettings.musicbrainz_url,
                   enable_watcher: nextSettings.enable_watcher,
                   download_images: nextSettings.download_images,
                   static_dir: nextSettings.static_dir,
@@ -338,7 +348,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   };
 
   const handleTextChange = (
-    field: "static_dir" | "transcode_dir",
+    field: ValidatedField,
     value: string,
   ) => {
     setForm(current => ({ ...current, [field]: value }));
@@ -346,7 +356,11 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   };
 
   const handleToggleChange = (
-    field: "enable_watcher" | "download_images" | "enable_apple_lookups",
+    field:
+      | "enable_watcher"
+      | "download_images"
+      | "enable_apple_lookups"
+      | "enable_musicbrainz",
     value: boolean,
   ) => {
     startTransition(() => {
@@ -372,6 +386,13 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
       };
     }
 
+    if (!isHttpAddress(form.musicbrainz_url.trim())) {
+      return {
+        field: "musicbrainz_url",
+        message: "MusicBrainz URL must be an http or https address.",
+      };
+    }
+
     return { field: null, message: "" };
   };
 
@@ -382,6 +403,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         tmdb_key: form.tmdb_key.trim(),
         spotify_client_id: form.spotify_client_id.trim(),
         spotify_client_secret: form.spotify_client_secret.trim(),
+        musicbrainz_url: form.musicbrainz_url.trim(),
         static_dir: form.static_dir.trim(),
         transcode_dir: form.transcode_dir.trim(),
       },
@@ -535,6 +557,33 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               disabled={savePending}
             />
           </ServiceSection>
+          <ServiceSection title="MusicBrainz">
+            <SwitchField
+              id={musicBrainzId}
+              label="MusicBrainz lookups"
+              description="Find each album's release on MusicBrainz after music scans, at most one request a second. No account needed."
+              checked={form.enable_musicbrainz}
+              onCheckedChange={checked =>
+                handleToggleChange("enable_musicbrainz", checked)
+              }
+              icon={<Disc3 className="size-5 text-primary" aria-hidden="true" />}
+              disabled={savePending}
+            />
+            <TextInput
+              id={musicBrainzUrlId}
+              name="musicbrainz_url"
+              label="MusicBrainz server"
+              hint="Advanced: the address of a MusicBrainz mirror to read instead of https://musicbrainz.org. A mirror is read without the one-second spacing."
+              value={form.musicbrainz_url}
+              onChange={value => handleTextChange("musicbrainz_url", value)}
+              disabled={savePending}
+              icon={<Globe className="size-4" aria-hidden="true" />}
+              inputMode="url"
+              required
+              invalid={validationField === "musicbrainz_url"}
+              statusId={statusId}
+            />
+          </ServiceSection>
           <ServiceSection title="Spotify">
             <SecretInput
               id={spotifyClientIdId}
@@ -668,41 +717,56 @@ function SecretInput({
   );
 }
 
-type PathInputProps = {
+type TextInputProps = {
   id: string;
   name: string;
   label: string;
+  /** What the field takes, read out with it. */
+  hint: string;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
   icon: ReactNode;
+  inputMode?: "text" | "url";
   required?: boolean;
   invalid?: boolean;
   /** The Save bar's status line, which holds this field's error message. */
   statusId: string;
 };
 
-function PathInput({
+type PathInputProps = Omit<TextInputProps, "hint" | "inputMode">;
+
+/** A directory the server writes to. */
+function PathInput(props: PathInputProps) {
+  return (
+    <TextInput
+      {...props}
+      hint="The server must be able to write to this directory."
+    />
+  );
+}
+
+function TextInput({
   id,
   name,
   label,
+  hint,
   value,
   onChange,
   disabled,
   icon,
+  inputMode = "text",
   required = false,
   invalid = false,
   statusId,
-}: PathInputProps) {
+}: TextInputProps) {
   const descriptionId = `${id}-description`;
 
   return (
     <div className="grid gap-2">
       <div>
         <Label htmlFor={id}>{label}</Label>
-        <FieldHint id={descriptionId}>
-          The server must be able to write to this directory.
-        </FieldHint>
+        <FieldHint id={descriptionId}>{hint}</FieldHint>
       </div>
       <div className="relative">
         <span className="absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground">
@@ -712,6 +776,9 @@ function PathInput({
           id={id}
           name={name}
           type="text"
+          inputMode={inputMode}
+          spellCheck={inputMode === "url" ? false : undefined}
+          autoComplete={inputMode === "url" ? "off" : undefined}
           value={value}
           onChange={event => onChange(event.target.value)}
           // Busy while the form saves, as in SecretInput.
@@ -727,5 +794,12 @@ function PathInput({
       </div>
     </div>
   );
+}
+
+/** Whether value is an absolute http or https address, as the server requires. */
+function isHttpAddress(value: string) {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (url.protocol === "http:" || url.protocol === "https:") && url.host !== "" && url.search === "" && url.hash === "" && url.username === "" && url.password === "";
 }
 

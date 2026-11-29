@@ -11,6 +11,8 @@ INSERT INTO settings (
   spotify_client_id,
   spotify_client_secret,
   enable_apple_lookups,
+  enable_musicbrainz,
+  musicbrainz_url,
   hardware_acceleration_device,
   enable_watcher,
   download_images,
@@ -21,7 +23,7 @@ INSERT INTO settings (
   transcode_dir
 )
 VALUES
-  (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateGeneralSettings :one
@@ -31,6 +33,8 @@ SET
   spotify_client_id = ?,
   spotify_client_secret = ?,
   enable_apple_lookups = ?,
+  enable_musicbrainz = ?,
+  musicbrainz_url = ?,
   enable_watcher = ?,
   download_images = ?,
   static_dir = ?,

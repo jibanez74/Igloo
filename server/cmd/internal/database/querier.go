@@ -23,7 +23,8 @@ type Querier interface {
 	ClearMovieTmdbRetry(ctx context.Context, movieID int64) error
 	// Drops what a match its tracks contradicted stored on the album; the next
 	// three statements drop its date and type and its tracks' pairings and
-	// outcomes, and reconciling the album then rebuilds both from its tracks.
+	// outcomes, and reconciling the album then rebuilds both from its tracks and
+	// its MusicBrainz match, whose track count it takes back here.
 	ClearMusicAlbumSpotify(ctx context.Context, id int64) error
 	ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID int64) error
 	ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.NullInt64) error
@@ -306,6 +307,11 @@ type Querier interface {
 	// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when titles match).
 	GetMoviesLibraryDesc(ctx context.Context, arg GetMoviesLibraryDescParams) ([]GetMoviesLibraryDescRow, error)
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
+	// What the MusicBrainz stage reads for one album: its title, artist, year and
+	// track count, the release, release group and album artist ids most of its
+	// tracks carry, its MusicBrainz outcome, and the release and group that
+	// outcome stored.
+	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
 	// The music stats endpoint needs all three; one round trip instead of three.
 	GetMusicLibraryCounts(ctx context.Context) (GetMusicLibraryCountsRow, error)
 	GetMusicProviderMatch(ctx context.Context, arg GetMusicProviderMatchParams) (GetMusicProviderMatchRow, error)
@@ -684,7 +690,8 @@ type Querier interface {
 	MoveMovieFile(ctx context.Context, arg MoveMovieFileParams) (int64, error)
 	MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumAliasesParams) error
 	// The owner's own date and type win; a row it holds only for its local cover
-	// still takes the redundant album's.
+	// still takes the redundant album's. The MusicBrainz values move together,
+	// from one match.
 	MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error
 	MoveMusicAlbumGenres(ctx context.Context, arg MoveMusicAlbumGenresParams) error
 	MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTracksParams) error
@@ -772,10 +779,14 @@ type Querier interface {
 	PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) error
 	ReconcileMusicAlbumDate(ctx context.Context, id int64) error
 	ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int64) error
+	// The release most of the album's tracks carry, ties to the lowest, else the
+	// one the MusicBrainz lookup matched; ReconcileMusicAlbumReleaseGroupID is the
+	// same for the release group.
 	ReconcileMusicAlbumReleaseID(ctx context.Context, id int64) error
 	ReconcileMusicAlbumSort(ctx context.Context, id int64) error
 	// Local wins: an album most of whose tracks carry the compilation flag is a
-	// compilation whatever its provider says; any other takes the provider's type.
+	// compilation whatever its provider says; any other takes the type Apple or
+	// Spotify gives, else the MusicBrainz one.
 	ReconcileMusicAlbumType(ctx context.Context, id int64) error
 	ReconcileMusicAlbumYear(ctx context.Context, id int64) error
 	// The id most of the artist's credits carry, ties to the lowest.
@@ -806,6 +817,9 @@ type Querier interface {
 	SaveMusicAlbumDate(ctx context.Context, arg SaveMusicAlbumDateParams) error
 	SaveMusicAlbumIdentity(ctx context.Context, arg SaveMusicAlbumIdentityParams) error
 	SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg SaveMusicAlbumLocalCoverFingerprintParams) error
+	// The release a MusicBrainz lookup matched, or none; nothing for an album
+	// deleted since it was read.
+	SaveMusicAlbumMusicBrainz(ctx context.Context, arg SaveMusicAlbumMusicBrainzParams) error
 	// An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
 	// its counts.
 	SaveMusicAlbumProviderType(ctx context.Context, arg SaveMusicAlbumProviderTypeParams) error
@@ -827,6 +841,10 @@ type Querier interface {
 	SetMusicAlbumAppleID(ctx context.Context, arg SetMusicAlbumAppleIDParams) error
 	// Writes nothing for an album deleted since it was read.
 	SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbumLocalCoverParams) (int64, error)
+	// The track count of the album's MusicBrainz release, or none, for an album
+	// neither Apple nor Spotify matched: their counts win, and theirs are the only
+	// other source.
+	SetMusicAlbumMusicBrainzTotal(ctx context.Context, arg SetMusicAlbumMusicBrainzTotalParams) error
 	SetMusicAlbumSpotifyID(ctx context.Context, arg SetMusicAlbumSpotifyIDParams) error
 	SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error
 	SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error)

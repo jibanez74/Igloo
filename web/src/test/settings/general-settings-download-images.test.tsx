@@ -17,6 +17,8 @@ const savedSettings = {
   spotify_client_id: null,
   spotify_client_secret: null,
   enable_apple_lookups: true,
+  enable_musicbrainz: true,
+  musicbrainz_url: "https://musicbrainz.org",
   enable_watcher: false,
   download_images: true,
   static_dir: "/var/lib/igloo/static",

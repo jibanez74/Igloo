@@ -72,7 +72,7 @@ The system is implemented with:
   loading screen in a `bg-muted` orb tinted `text-primary`. Never stand in a
   lucide glyph or a letter for the logo — one mark everywhere, as the
   streaming apps do. The second is **third-party service marks** (Spotify,
-  Apple Music): their paths come verbatim from Simple Icons (CC0) at a
+  Apple Music, MusicBrainz): their paths come verbatim from Simple Icons (CC0) at a
   pinned version noted beside each, they are `aria-hidden`, and they only
   ever sit beside the service's visible name.
 
@@ -147,9 +147,9 @@ Rules:
   `dark:`-variant, literal white/slate in light and `background`-token in dark.
 - One deliberate brand exception exists: the `SPOTIFY_BRAND_*` constants in
   `lib/constants.ts` (Spotify green, documented there, carried past the lint
-  ban with inline `eslint-disable` comments). The Apple Music mark takes no
-  brand colour: it is drawn in `text-foreground`, like Apple's monochrome
-  badges, so no second brand colour enters the palette.
+  ban with inline `eslint-disable` comments). The Apple Music and MusicBrainz
+  marks take no brand colour: they are drawn in `text-foreground`, like
+  Apple's monochrome badges, so no second brand colour enters the palette.
 - **A border is a quiet line.** It separates two surfaces and never outranks
   what they hold: against the canvas and against a card it sits between
   1.2:1 and 1.55:1 in both themes, and `contrast.test.ts` pins both ends, so
@@ -1550,16 +1550,18 @@ load and a missing payload each render `MediaNotFound` with a link back to the
 owning tab, never a bare heading or a lone spinner.
 
 A catalog match shows up in three places, each absent when there is no
-match. An album is matched on Apple Music or on Spotify, never both; a
-musician only ever on Spotify. `CatalogLink` ("Open on Spotify" with the
-`SpotifyGlyph` in the brand green, or "Open in Apple Music" with the Apple
-Music mark in `text-foreground`, beside underlined primary text) opens the
-matched album's or artist's page in a new tab and, like the people page's
-external links, carries the destination and new-tab behaviour in its
-accessible name ("Blue Record on Spotify (opens in a new tab)", "Blue Record
-on Apple Music (opens in a new tab)"); the album page keeps it as an "Apple
-Music" or "Spotify" row in the Album Details list, the musician page under
-its stat pills. A single or compilation, as whichever catalog matched the
+match. An album is matched on Apple Music or on Spotify, never both, and may
+also have a MusicBrainz release, which identifies it rather than matching it
+and so sits beside either; a musician is only ever on Spotify. `CatalogLink`
+("Open on Spotify" with the `SpotifyGlyph` in the brand green, or "Open in
+Apple Music" or "Open on MusicBrainz" with that service's mark in
+`text-foreground`, beside underlined primary text) opens the matched album's
+or artist's page in a new tab and, like the people page's external links,
+carries the destination and new-tab behaviour in its accessible name ("Blue
+Record on Spotify (opens in a new tab)", "Blue Record on Apple Music (opens
+in a new tab)", "Blue Record on MusicBrainz (opens in a new tab)"); the album
+page keeps each as an "Apple Music", "Spotify" or "MusicBrainz" row in the
+Album Details list, in that order, the musician page under its stat pills. A single or compilation, as whichever catalog matched the
 album reports it, earns one more `MusicStatChip` ("Single", "Compilation") at
 the head of the album's stat pills; a plain album gets no label. An explicit
 track, flagged by the catalog that matched its album, wears a small outline
@@ -2122,7 +2124,7 @@ require the full playback test pass.
 - **Settings copy is sentence case**: card titles, sub-headings, labels,
   buttons and dialog titles ("Application behavior", "Current password",
   "Save settings", "Add user"). Names keep their capitals (Quick Connect,
-  Apple Music, TMDB, Spotify, PIN). A description is a sentence and ends with
+  Apple Music, MusicBrainz, TMDB, Spotify, PIN). A description is a sentence and ends with
   a period.
 - **The Save bar (`SettingsSaveBar`) is opaque, always there, and sticky only
   while dirty.** It renders at the end of every server-saved form on a solid
@@ -2153,11 +2155,13 @@ require the full playback test pass.
   Episodes from `GET /api/shows/stats`: library totals, distinct from the scan
   panel's per-run "local episodes" figure.
 - **The music scan panel adds one line for the background lookups**, after
-  the scan's own lines and outside its live region: "Album art: 12 of 209
-  albums checked · 10 found · 1 failed · 1 without art", with "· paused until
-  the scan finishes" while a scan holds the pass. It shows whatever the
-  scan's state, since the pass runs after the scan ends, and keeps the last
-  pass's tallies until the next one; it is hidden while the pass has no
+  the scan's own lines and outside its live region, named for the stage its
+  counts describe: "Album art: 12 of 209 albums checked · 10 found · 1 failed
+  · 1 without art", or "MusicBrainz: 40 of 209 albums checked · 31 matched ·
+  2 failed · 7 not found", with "· paused until the scan finishes" while a
+  scan holds the pass. It shows whatever the scan's state, since the pass
+  runs after the scan ends, and keeps the latest stage's tallies until the
+  next one; it is hidden while the pass has no
   album to read, including a request still waiting behind the first scan. It
   is not announced: it changes at every poll for minutes at a time, and the
   scan's own status line already announces the scan.
@@ -2216,10 +2220,15 @@ require the full playback test pass.
   reads against it: `bg-accent` is near-white in light and hid the thumb.
 - **A service that needs no credentials gets a switch, not an empty
   section.** In General → External Services each provider has a
-  `ServiceSection`; one without credentials (Apple Music) holds a
+  `ServiceSection`; one without credentials (Apple Music, MusicBrainz) holds a
   `SwitchField` instead of secret inputs, saved by the card's Save bar like
   the fields around it. Its description says that no account is needed and
-  when the change applies ("applies from the next scan").
+  when the change applies ("applies from the next scan", "after music
+  scans"). An advanced value such as the MusicBrainz server stays in the
+  section as a plain labelled text field below the switch, its hint opening
+  with "Advanced:" and saying when to change it; the form refuses an address
+  that is not http or https in the Save bar's status line, and the server's
+  refusal marks the same field.
 - **A setting the server may not honor says what is in force.** Under the
   Server card's hardware acceleration select, a notice read from the saved
   settings (not the form) names the device transcodes actually run on:

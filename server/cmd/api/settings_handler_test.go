@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,6 +32,8 @@ func generalSettingsBodyWithWatcher(staticDir string, watcher bool) string {
 		"spotify_client_id": "spotify-id",
 		"spotify_client_secret": "spotify-secret",
 		"enable_apple_lookups": false,
+		"enable_musicbrainz": false,
+		"musicbrainz_url": "https://mirror.example/mb/",
 		"enable_watcher": %t,
 		"download_images": true,
 		"static_dir": %q,
@@ -127,6 +130,65 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 		if music.lookups.Load() != step.wantLookups {
 			t.Fatalf("%s: music lookup passes = %d, want %d", step.name, music.lookups.Load(), step.wantLookups)
 		}
+	}
+}
+
+// MusicBrainz turned on, or moved to another service while on, asks the music
+// worker for a pass; the URL is stored normalized and anything but an http or
+// https address is refused.
+func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
+	app := setupSessionTestApp(t)
+	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
+	app.Artwork = &artworkRequests{}
+	music := &musicLookupRequests{musicStartFunc: func() scanner.StartResult { return scanner.StartResult{} }}
+	app.MusicScanner = music
+	staticDir := filepath.Join(t.TempDir(), "static")
+	body := func(enabled bool, url string) string {
+		value := strings.Replace(generalSettingsBody(staticDir), `"enable_musicbrainz": false`, fmt.Sprintf(`"enable_musicbrainz": %t`, enabled), 1)
+		return strings.Replace(value, `"https://mirror.example/mb/"`, strconv.Quote(url), 1)
+	}
+
+	steps := []struct {
+		name        string
+		body        string
+		wantURL     string
+		wantEnabled bool
+		wantLookups int32
+	}{
+		// The first save also moves the static directory, which asks for one.
+		{"off, on a mirror", body(false, " https://mirror.example/mb/ "), "https://mirror.example/mb", false, 1},
+		{"turning it on", body(true, "https://mirror.example/mb"), "https://mirror.example/mb", true, 2},
+		{"saving the same values", body(true, "https://mirror.example/mb/"), "https://mirror.example/mb", true, 2},
+		{"moving to the official service", body(true, "https://musicbrainz.org"), "https://musicbrainz.org", true, 3},
+		{"turning it off", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 3},
+		{"moving while off", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 3},
+	}
+	for _, step := range steps {
+		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", step.body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", step.name, w.Code, w.Body.String())
+		}
+		stored := app.CurrentSettings()
+		if stored.MusicbrainzUrl != step.wantURL || stored.EnableMusicbrainz != step.wantEnabled {
+			t.Fatalf("%s: stored %q enabled %v, want %q %v", step.name, stored.MusicbrainzUrl, stored.EnableMusicbrainz, step.wantURL, step.wantEnabled)
+		}
+		if !strings.Contains(w.Body.String(), `"musicbrainz_url":"`+step.wantURL+`"`) {
+			t.Fatalf("%s: response = %s", step.name, w.Body.String())
+		}
+		if music.lookups.Load() != step.wantLookups {
+			t.Fatalf("%s: music lookup passes = %d, want %d", step.name, music.lookups.Load(), step.wantLookups)
+		}
+	}
+
+	before := *app.CurrentSettings()
+	for _, url := range []string{"", "musicbrainz.org", "ftp://musicbrainz.org", "https://musicbrainz.org/?x=1"} {
+		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body(true, url))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "MusicBrainz URL") {
+			t.Fatalf("url %q: status %d: %s", url, w.Code, w.Body.String())
+		}
+	}
+	if *app.CurrentSettings() != before {
+		t.Fatal("a refused URL changed the settings")
 	}
 }
 
@@ -232,6 +294,8 @@ func TestUpdateGeneralSettings_ClearsOptionalStringSettings(t *testing.T) {
 		"spotify_client_id": "",
 		"spotify_client_secret": "",
 		"enable_apple_lookups": true,
+		"enable_musicbrainz": false,
+		"musicbrainz_url": "https://musicbrainz.org",
 		"enable_watcher": false,
 		"download_images": false,
 		"static_dir": %q,

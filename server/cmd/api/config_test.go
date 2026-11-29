@@ -26,6 +26,8 @@ func clearRuntimeConfigEnv(t *testing.T) {
 		envSpotifyClientID,
 		envSpotifyClientSecret,
 		envEnableAppleLookups,
+		envEnableMusicBrainz,
+		envMusicBrainzURL,
 		envHardwareAccelerationDevice,
 		envEnableWatcher,
 		envDownloadImages,

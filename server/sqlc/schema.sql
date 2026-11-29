@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS settings (
   -- Apple lookups need no credentials; this turns them off. Read at each music
   -- scan start.
   enable_apple_lookups BOOLEAN NOT NULL DEFAULT true,
+  -- MusicBrainz lookups need no credentials either; the music background
+  -- worker reads both at each pass. The URL may name a mirror.
+  enable_musicbrainz BOOLEAN NOT NULL DEFAULT true,
+  musicbrainz_url TEXT NOT NULL DEFAULT 'https://musicbrainz.org',
   hardware_acceleration_device TEXT CHECK (
     hardware_acceleration_device IN ('cpu', 'apple', 'nvidia', 'intel')
   ),
@@ -377,7 +381,10 @@ CREATE TABLE IF NOT EXISTS music_credit_ids (
 -- The id vote reads one artist's rows.
 CREATE INDEX IF NOT EXISTS music_credit_ids_votes ON music_credit_ids (musician_id, musicbrainz_id);
 
--- Spotify dates are a fallback when no valid local track date remains.
+-- Provider values are fallbacks for what the album's tracks leave out: the
+-- Spotify date first, then the MusicBrainz one, when no valid local track date
+-- remains; the release and release group MusicBrainz matched when no track
+-- carries one; and its type and track count.
 -- local_cover_fingerprint hashes the static directory albums.cover_local's
 -- copy is in and every source up to the one it was copied from (path, size,
 -- modification time and, for a folder image, its permissions), so an unchanged choice is not copied again.
@@ -387,7 +394,13 @@ CREATE TABLE IF NOT EXISTS music_album_metadata (
   -- The album type the matching provider gives; albums.album_type takes it
   -- unless most of the album's tracks carry the compilation flag.
   provider_album_type TEXT CHECK (provider_album_type IN ('album', 'single', 'compilation')),
-  local_cover_fingerprint TEXT
+  local_cover_fingerprint TEXT,
+  musicbrainz_release_id TEXT,
+  musicbrainz_release_group_id TEXT,
+  musicbrainz_date TEXT,
+  -- Apple's or Spotify's type wins over this one.
+  musicbrainz_album_type TEXT CHECK (musicbrainz_album_type IN ('album', 'single', 'compilation')),
+  musicbrainz_total_tracks INTEGER
 );
 
 -- Album-credit adoption targets survive provider failures and scan interruption.
@@ -399,8 +412,9 @@ CREATE TABLE IF NOT EXISTS music_spotify_adoptions (
 -- Cached provider outcomes survive rescans, one per entity and provider, so
 -- each provider's lookups keep their own status, reason and backoff. Apple and
 -- Spotify are the identity providers: an album Apple no longer lists is handed
--- to Spotify, and keeps its Apple row beside Spotify's own. Entity type
--- determines the owner; maintenance triggers remove entries when that owner is
+-- to Spotify, and keeps its Apple row beside Spotify's own. MusicBrainz, which
+-- the background worker looks albums up on, never decides what an album is.
+-- Entity type determines the owner; maintenance triggers remove entries when that owner is
 -- deleted. A miss keeps the best
 -- candidate's name and score so it can be explained. attempts counts the scans
 -- in a row whose lookup failed, failed_at is the start (unix milliseconds) of
@@ -410,7 +424,7 @@ CREATE TABLE IF NOT EXISTS music_spotify_adoptions (
 CREATE TABLE IF NOT EXISTS music_provider_matches (
   entity_type TEXT NOT NULL CHECK (entity_type IN ('album', 'musician', 'track')),
   entity_id INTEGER NOT NULL,
-  provider TEXT NOT NULL CHECK (provider IN ('spotify', 'apple')),
+  provider TEXT NOT NULL CHECK (provider IN ('spotify', 'apple', 'musicbrainz')),
   status TEXT NOT NULL CHECK (status IN ('matched', 'failed', 'unmatched')),
   reason TEXT,
   candidate TEXT,

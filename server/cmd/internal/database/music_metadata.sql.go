@@ -12,12 +12,14 @@ import (
 )
 
 const clearMusicAlbumSpotify = `-- name: ClearMusicAlbumSpotify :exec
-UPDATE albums SET spotify_id=NULL, cover_source=NULL, total_tracks=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?
+UPDATE albums SET spotify_id=NULL, cover_source=NULL,
+total_tracks=(SELECT musicbrainz_total_tracks FROM music_album_metadata WHERE album_id=albums.id), updated_at=CURRENT_TIMESTAMP WHERE id=?
 `
 
 // Drops what a match its tracks contradicted stored on the album; the next
 // three statements drop its date and type and its tracks' pairings and
-// outcomes, and reconciling the album then rebuilds both from its tracks.
+// outcomes, and reconciling the album then rebuilds both from its tracks and
+// its MusicBrainz match, whose track count it takes back here.
 func (q *Queries) ClearMusicAlbumSpotify(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.clearMusicAlbumSpotifyStmt, clearMusicAlbumSpotify, id)
 	return err
@@ -242,6 +244,73 @@ func (q *Queries) GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMus
 	return i, err
 }
 
+const getMusicAlbumMusicBrainzLookup = `-- name: GetMusicAlbumMusicBrainzLookup :one
+SELECT a.id, a.title, a.musician, a.year, a.total_tracks, a.apple_id, a.spotify_id,
+CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
+CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
+CAST(COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),'') AS TEXT) AS tag_release_group_id,
+CAST(COALESCE((SELECT m.mb_album_artist_ids FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id AND m.mb_album_artist_ids IS NOT NULL GROUP BY m.mb_album_artist_ids ORDER BY COUNT(*) DESC,m.mb_album_artist_ids LIMIT 1),'') AS TEXT) AS tag_album_artist_ids,
+o.status, o.candidate, o.retry_after,
+md.musicbrainz_release_id AS matched_release_id, md.musicbrainz_release_group_id AS matched_release_group_id,
+md.musicbrainz_total_tracks AS matched_total_tracks
+FROM albums a
+LEFT JOIN music_provider_matches o ON o.entity_type='album' AND o.entity_id=a.id AND o.provider='musicbrainz'
+LEFT JOIN music_album_metadata md ON md.album_id=a.id
+WHERE a.id=?
+`
+
+type GetMusicAlbumMusicBrainzLookupRow struct {
+	ID                    int64          `json:"id"`
+	Title                 string         `json:"title"`
+	Musician              sql.NullString `json:"musician"`
+	Year                  sql.NullInt64  `json:"year"`
+	TotalTracks           sql.NullInt64  `json:"total_tracks"`
+	AppleID               sql.NullInt64  `json:"apple_id"`
+	SpotifyID             sql.NullString `json:"spotify_id"`
+	TrackCount            int64          `json:"track_count"`
+	TagReleaseID          string         `json:"tag_release_id"`
+	TagReleaseGroupID     string         `json:"tag_release_group_id"`
+	TagAlbumArtistIds     string         `json:"tag_album_artist_ids"`
+	Status                sql.NullString `json:"status"`
+	Candidate             sql.NullString `json:"candidate"`
+	RetryAfter            sql.NullInt64  `json:"retry_after"`
+	MatchedReleaseID      sql.NullString `json:"matched_release_id"`
+	MatchedReleaseGroupID sql.NullString `json:"matched_release_group_id"`
+	MatchedTotalTracks    sql.NullInt64  `json:"matched_total_tracks"`
+}
+
+// What the MusicBrainz stage reads for one album: its title, artist, year and
+// track count, the release, release group and album artist ids most of its
+// tracks carry, its MusicBrainz outcome, and the release and group that
+// outcome stored.
+func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error) {
+	row := q.queryRow(ctx, q.getMusicAlbumMusicBrainzLookupStmt, getMusicAlbumMusicBrainzLookup, id)
+	var i GetMusicAlbumMusicBrainzLookupRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Musician,
+		&i.Year,
+		&i.TotalTracks,
+		&i.AppleID,
+		&i.SpotifyID,
+		&i.TrackCount,
+		&i.TagReleaseID,
+		&i.TagReleaseGroupID,
+		&i.TagAlbumArtistIds,
+		&i.Status,
+		&i.Candidate,
+		&i.RetryAfter,
+		&i.MatchedReleaseID,
+		&i.MatchedReleaseGroupID,
+		&i.MatchedTotalTracks,
+	)
+	return i, err
+}
+
 const getMusicSpotifyAdoption = `-- name: GetMusicSpotifyAdoption :one
 SELECT spotify_id FROM music_spotify_adoptions WHERE musician_id=?
 `
@@ -420,10 +489,21 @@ func (q *Queries) MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumA
 }
 
 const moveMusicAlbumFallback = `-- name: MoveMusicAlbumFallback :exec
-INSERT INTO music_album_metadata(album_id,spotify_date,provider_album_type)
-SELECT ?1,spotify_date,provider_album_type FROM music_album_metadata WHERE music_album_metadata.album_id=?2
+INSERT INTO music_album_metadata(album_id,spotify_date,provider_album_type,musicbrainz_release_id,musicbrainz_release_group_id,
+musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
+SELECT ?1,spotify_date,provider_album_type,musicbrainz_release_id,musicbrainz_release_group_id,
+musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks FROM music_album_metadata WHERE music_album_metadata.album_id=?2
 ON CONFLICT(album_id) DO UPDATE SET spotify_date=COALESCE(music_album_metadata.spotify_date, excluded.spotify_date),
-provider_album_type=COALESCE(music_album_metadata.provider_album_type, excluded.provider_album_type)
+provider_album_type=COALESCE(music_album_metadata.provider_album_type, excluded.provider_album_type),
+musicbrainz_release_id=COALESCE(music_album_metadata.musicbrainz_release_id, excluded.musicbrainz_release_id),
+musicbrainz_release_group_id=CASE WHEN music_album_metadata.musicbrainz_release_id IS NULL
+  THEN excluded.musicbrainz_release_group_id ELSE music_album_metadata.musicbrainz_release_group_id END,
+musicbrainz_date=CASE WHEN music_album_metadata.musicbrainz_release_id IS NULL
+  THEN excluded.musicbrainz_date ELSE music_album_metadata.musicbrainz_date END,
+musicbrainz_album_type=CASE WHEN music_album_metadata.musicbrainz_release_id IS NULL
+  THEN excluded.musicbrainz_album_type ELSE music_album_metadata.musicbrainz_album_type END,
+musicbrainz_total_tracks=CASE WHEN music_album_metadata.musicbrainz_release_id IS NULL
+  THEN excluded.musicbrainz_total_tracks ELSE music_album_metadata.musicbrainz_total_tracks END
 `
 
 type MoveMusicAlbumFallbackParams struct {
@@ -432,7 +512,8 @@ type MoveMusicAlbumFallbackParams struct {
 }
 
 // The owner's own date and type win; a row it holds only for its local cover
-// still takes the redundant album's.
+// still takes the redundant album's. The MusicBrainz values move together,
+// from one match.
 func (q *Queries) MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error {
 	_, err := q.exec(ctx, q.moveMusicAlbumFallbackStmt, moveMusicAlbumFallback, arg.Owner, arg.Redundant)
 	return err
@@ -1371,9 +1452,9 @@ func (q *Queries) MusicTrackLinkAlbumCandidatesIn(ctx context.Context, ids []int
 
 const reconcileMusicAlbumDate = `-- name: ReconcileMusicAlbumDate :exec
 UPDATE albums SET release_date=COALESCE((SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
-GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT spotify_date FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
+GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(spotify_date,musicbrainz_date) FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
 WHERE albums.id=? AND release_date IS NOT COALESCE((SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
-GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT spotify_date FROM music_album_metadata WHERE album_id=albums.id))
+GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(spotify_date,musicbrainz_date) FROM music_album_metadata WHERE album_id=albums.id))
 `
 
 func (q *Queries) ReconcileMusicAlbumDate(ctx context.Context, id int64) error {
@@ -1382,10 +1463,10 @@ func (q *Queries) ReconcileMusicAlbumDate(ctx context.Context, id int64) error {
 }
 
 const reconcileMusicAlbumReleaseGroupID = `-- name: ReconcileMusicAlbumReleaseGroupID :exec
-UPDATE albums SET musicbrainz_release_group_id=(SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND musicbrainz_release_group_id IS NOT (SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1)
+UPDATE albums SET musicbrainz_release_group_id=COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
+WHERE albums.id=? AND musicbrainz_release_group_id IS NOT COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id))
 `
 
 func (q *Queries) ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int64) error {
@@ -1394,12 +1475,15 @@ func (q *Queries) ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int6
 }
 
 const reconcileMusicAlbumReleaseID = `-- name: ReconcileMusicAlbumReleaseID :exec
-UPDATE albums SET musicbrainz_release_id=(SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND musicbrainz_release_id IS NOT (SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1)
+UPDATE albums SET musicbrainz_release_id=COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),(SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
+WHERE albums.id=? AND musicbrainz_release_id IS NOT COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),(SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id))
 `
 
+// The release most of the album's tracks carry, ties to the lowest, else the
+// one the MusicBrainz lookup matched; ReconcileMusicAlbumReleaseGroupID is the
+// same for the release group.
 func (q *Queries) ReconcileMusicAlbumReleaseID(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumReleaseIDStmt, reconcileMusicAlbumReleaseID, id)
 	return err
@@ -1419,13 +1503,14 @@ func (q *Queries) ReconcileMusicAlbumSort(ctx context.Context, id int64) error {
 
 const reconcileMusicAlbumType = `-- name: ReconcileMusicAlbumType :exec
 UPDATE albums SET album_type=CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
-WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT provider_album_type FROM music_album_metadata WHERE album_id=albums.id) END, updated_at = CURRENT_TIMESTAMP
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(provider_album_type,musicbrainz_album_type) FROM music_album_metadata WHERE album_id=albums.id) END, updated_at = CURRENT_TIMESTAMP
 WHERE albums.id=? AND album_type IS NOT CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
-WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT provider_album_type FROM music_album_metadata WHERE album_id=albums.id) END
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(provider_album_type,musicbrainz_album_type) FROM music_album_metadata WHERE album_id=albums.id) END
 `
 
 // Local wins: an album most of whose tracks carry the compilation flag is a
-// compilation whatever its provider says; any other takes the provider's type.
+// compilation whatever its provider says; any other takes the type Apple or
+// Spotify gives, else the MusicBrainz one.
 func (q *Queries) ReconcileMusicAlbumType(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumTypeStmt, reconcileMusicAlbumType, id)
 	return err
@@ -1510,6 +1595,38 @@ type SaveMusicAlbumLocalCoverFingerprintParams struct {
 
 func (q *Queries) SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg SaveMusicAlbumLocalCoverFingerprintParams) error {
 	_, err := q.exec(ctx, q.saveMusicAlbumLocalCoverFingerprintStmt, saveMusicAlbumLocalCoverFingerprint, arg.AlbumID, arg.Fingerprint)
+	return err
+}
+
+const saveMusicAlbumMusicBrainz = `-- name: SaveMusicAlbumMusicBrainz :exec
+INSERT INTO music_album_metadata(album_id,musicbrainz_release_id,musicbrainz_release_group_id,musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
+SELECT ?1,?2,?3,?4,?5,?6
+WHERE EXISTS (SELECT 1 FROM albums WHERE id=?1)
+ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id=excluded.musicbrainz_release_id,
+musicbrainz_release_group_id=excluded.musicbrainz_release_group_id, musicbrainz_date=excluded.musicbrainz_date,
+musicbrainz_album_type=excluded.musicbrainz_album_type, musicbrainz_total_tracks=excluded.musicbrainz_total_tracks
+`
+
+type SaveMusicAlbumMusicBrainzParams struct {
+	AlbumID        int64          `json:"album_id"`
+	ReleaseID      sql.NullString `json:"release_id"`
+	ReleaseGroupID sql.NullString `json:"release_group_id"`
+	ReleaseDate    sql.NullString `json:"release_date"`
+	AlbumType      sql.NullString `json:"album_type"`
+	TotalTracks    sql.NullInt64  `json:"total_tracks"`
+}
+
+// The release a MusicBrainz lookup matched, or none; nothing for an album
+// deleted since it was read.
+func (q *Queries) SaveMusicAlbumMusicBrainz(ctx context.Context, arg SaveMusicAlbumMusicBrainzParams) error {
+	_, err := q.exec(ctx, q.saveMusicAlbumMusicBrainzStmt, saveMusicAlbumMusicBrainz,
+		arg.AlbumID,
+		arg.ReleaseID,
+		arg.ReleaseGroupID,
+		arg.ReleaseDate,
+		arg.AlbumType,
+		arg.TotalTracks,
+	)
 	return err
 }
 
@@ -1694,6 +1811,24 @@ func (q *Queries) SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbum
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setMusicAlbumMusicBrainzTotal = `-- name: SetMusicAlbumMusicBrainzTotal :exec
+UPDATE albums SET total_tracks=?1, updated_at=CURRENT_TIMESTAMP
+WHERE id=?2 AND apple_id IS NULL AND spotify_id IS NULL AND total_tracks IS NOT ?1
+`
+
+type SetMusicAlbumMusicBrainzTotalParams struct {
+	TotalTracks sql.NullInt64 `json:"total_tracks"`
+	ID          int64         `json:"id"`
+}
+
+// The track count of the album's MusicBrainz release, or none, for an album
+// neither Apple nor Spotify matched: their counts win, and theirs are the only
+// other source.
+func (q *Queries) SetMusicAlbumMusicBrainzTotal(ctx context.Context, arg SetMusicAlbumMusicBrainzTotalParams) error {
+	_, err := q.exec(ctx, q.setMusicAlbumMusicBrainzTotalStmt, setMusicAlbumMusicBrainzTotal, arg.TotalTracks, arg.ID)
+	return err
 }
 
 const setMusicAlbumSpotifyID = `-- name: SetMusicAlbumSpotifyID :exec
