@@ -1,9 +1,9 @@
 package music
 
 import (
-	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -305,8 +305,10 @@ func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID in
 		if !track.PictureStream.Valid {
 			continue
 		}
+		// The content digest the scan stored counts too: a tag editor can
+		// replace the picture and keep the file's size and times.
 		fingerprint := "embedded:" + track.FilePath + ":" + strconv.FormatInt(track.PictureStream.Int64, 10) + ":" +
-			strconv.FormatInt(track.Size, 10) + ":" + strconv.FormatInt(track.MtimeNs.Int64, 10)
+			strconv.FormatInt(track.Size, 10) + ":" + strconv.FormatInt(track.MtimeNs.Int64, 10) + ":" + hex.EncodeToString(track.Sha256)
 		sources = append(sources, artSource{path: track.FilePath, stream: int(track.PictureStream.Int64), embedded: true, fingerprint: fingerprint})
 	}
 	// No art and tracks that are not there, as in a folder that is the
@@ -448,8 +450,12 @@ func folderImages(folder string) (sources []artSource, skipped, err error) {
 			continue
 		}
 		// The mode counts too: an image that could not be opened is copied
-		// once its permissions let it be.
-		fingerprint := "file:" + path + ":" + strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + info.Mode().String()
+		// once its permissions let it be. So do the file's identity and
+		// change time: an image replaced by one of the same size and
+		// modification time is another file, or was rewritten.
+		file := scanner.FingerprintOf(info)
+		fingerprint := "file:" + path + ":" + strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + info.Mode().String() +
+			":" + file.Device + ":" + file.Inode + ":" + strconv.FormatInt(file.CtimeNS, 10)
 		found = append(found, ranked{source: artSource{path: path, fingerprint: fingerprint}, rank: nameRank*len(coverExtensions) + extRank})
 	}
 	slices.SortStableFunc(found, func(a, b ranked) int { return cmp.Compare(a.rank, b.rank) })
@@ -493,25 +499,18 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	if err != nil {
 		return localCopy{}, err
 	}
-	_, err = helpers.GetOrCreateDir(dir)
-	if err != nil {
-		return localCopy{}, err
-	}
 
 	path := source.path
 	if source.embedded {
-		// A name of its own, created here, so nothing already at a known
-		// name is written through.
-		temp, err := os.CreateTemp(dir, helpers.TEMP_FILE_PREFIX+"embedded-*")
+		// FFmpeg writes by path, so it writes into a folder of its own, away
+		// from the managed folders: one swapped for a link meanwhile cannot
+		// send its output elsewhere.
+		staging, err := os.MkdirTemp("", helpers.TEMP_FILE_PREFIX+"embedded-*")
 		if err != nil {
 			return localCopy{}, err
 		}
-		extracted := temp.Name()
-		defer os.Remove(extracted)
-		err = temp.Close()
-		if err != nil {
-			return localCopy{}, err
-		}
+		defer os.RemoveAll(staging)
+		extracted := filepath.Join(staging, "picture")
 		err = s.pictures.ExtractAttachedPicture(ctx, source.path, source.stream, extracted)
 		if err != nil {
 			return localCopy{}, err
@@ -537,33 +536,85 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	if err != nil {
 		return localCopy{}, err
 	}
-	// The same bytes copied before keep their file: it may be the one the
-	// column points at, which is never rewritten.
-	stem := localCoverStem + "-" + version
-	saved := existingCopy(dir, stem)
-	if saved == "" {
-		saved, err = helpers.SaveImage(dir, stem, bytes.NewReader(content), maxLocalCoverSize)
-	}
+	name, err := saveManagedCopy(art.staticDir, rel, localCoverStem+"-"+version, content)
 	if err != nil {
 		return localCopy{}, fmt.Errorf("copy %s: %w", filepath.Base(source.path), err)
 	}
-
-	name := filepath.Base(saved)
 	url := helpers.STATIC_URL_PREFIX + filepath.ToSlash(filepath.Join(rel, name)) + "?v=" + version
 	return localCopy{dir: dir, name: name, url: url}, nil
 }
 
-// existingCopy returns the path of a regular file named stem plus an image
-// extension in dir, or "" when there is none.
-func existingCopy(dir, stem string) string {
-	for _, ext := range []string{".jpg", ".png", ".gif", ".webp"} {
-		path := filepath.Join(dir, stem+ext)
-		info, err := os.Lstat(path)
+// saveManagedCopy saves content as stem plus the extension of the type it
+// sniffs as in staticDir's folder rel, creating the folders on the way, and
+// returns the file's name. It writes through a handle createManagedDir
+// verified, so a folder swapped for a link after its check cannot lead the
+// write elsewhere, and the same bytes copied before keep their file: it may
+// be the one the column points at, which is never rewritten.
+func saveManagedCopy(staticDir, rel, stem string, content []byte) (string, error) {
+	ext, err := helpers.ImageExtension(content[:min(len(content), 512)])
+	if err != nil {
+		return "", err
+	}
+	dir, err := createManagedDir(staticDir, rel)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	for _, known := range []string{".jpg", ".png", ".gif", ".webp"} {
+		info, err := dir.Lstat(stem + known)
 		if err == nil && info.Mode().IsRegular() {
-			return path
+			return stem + known, nil
 		}
 	}
-	return ""
+
+	var random [8]byte
+	_, err = rand.Read(random[:])
+	if err != nil {
+		return "", err
+	}
+	temp := helpers.TEMP_FILE_PREFIX + hex.EncodeToString(random[:])
+	file, err := dir.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = file.Write(content)
+	closeErr := file.Close()
+	err = cmp.Or(err, closeErr)
+	if err == nil {
+		err = dir.Rename(temp, stem+ext)
+	}
+	if err != nil {
+		_ = dir.Remove(temp)
+		return "", err
+	}
+	return stem + ext, nil
+}
+
+// createManagedDir opens staticDir's folder rel as openManagedDir does,
+// creating each folder on the way that does not exist yet.
+func createManagedDir(staticDir, rel string) (*os.Root, error) {
+	_, err := helpers.GetOrCreateDir(staticDir)
+	if err != nil {
+		return nil, err
+	}
+	current, err := os.OpenRoot(staticDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		err := current.Mkdir(part, 0o755)
+		if err != nil && !errors.Is(err, fs.ErrExist) {
+			_ = current.Close()
+			return nil, err
+		}
+		next, err := openRealDir(current, part)
+		_ = current.Close()
+		if err != nil {
+			return nil, err
+		}
+		current = next
+	}
+	return current, nil
 }
 
 // readCapped reads the file at path, failing with helpers.ErrImageTooLarge
@@ -629,7 +680,8 @@ func (s *Scanner) clearAlbumArt(ctx context.Context, art *localArt, albumID int6
 
 // pruneLocalCovers removes the folders of albums that no longer point at a
 // copy: deleted albums, and albums whose art went away while a write failed.
-// It reports how many it removed.
+// It reports how many it removed. A folder it cannot remove is reported once
+// it has tried the others, so one never holds the rest back.
 func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, error) {
 	// The roots may lead elsewhere by now, through a symlink the settings
 	// do not show: check the overlap again before deleting anything.
@@ -657,6 +709,7 @@ func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, err
 		kept[strconv.FormatInt(id, 10)] = true
 	}
 	removed := 0
+	var failed error
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return removed, ctx.Err()
@@ -672,11 +725,12 @@ func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, err
 		}
 		err = removeUnder(art.staticDir, filepath.Join(localCoverDir, name))
 		if err != nil {
-			return removed, err
+			failed = errors.Join(failed, err)
+			continue
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, failed
 }
 
 // errLinkedLocalCoverDir refuses a folder on the way to a copy that is a

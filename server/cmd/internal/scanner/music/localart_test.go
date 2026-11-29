@@ -1128,6 +1128,11 @@ func TestLocalArtDoesNotRewriteTheCopyItKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A filesystem may round the time set; compare with what it kept.
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// The retried pass copies the same fallback bytes again.
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
@@ -1135,10 +1140,231 @@ func TestLocalArtDoesNotRewriteTheCopyItKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.ModTime().Equal(past) {
+	if !info.ModTime().Equal(before.ModTime()) {
 		t.Fatal("the file behind the album's URL was written again")
 	}
 	if f.album(t, "Album") != art {
 		t.Fatal("the album changed though its copy did not")
+	}
+}
+
+// A full pass paused before a static_dir link moved starts over: the albums
+// up to its cursor hold copies in the directory the link led to before.
+func TestLocalArtResumedPassStartsOverWhenTheStaticDirectoryMoved(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		t.Run(strconv.FormatBool(moved), func(t *testing.T) {
+			f := newArtFixture(t)
+			for _, album := range []string{"A", "B"} {
+				f.track(t, "Band/"+album+"/01.flac", album, picture(1, ""))
+			}
+			f.s.staticDir = func() string { return "" }
+			f.scan(t)
+			f.s.staticDir = func() string { return f.staticDir }
+
+			dir, err := helpers.ResolvedPath(f.staticDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if moved {
+				dir = t.TempDir()
+			}
+			f.s.runLookups(context.Background(), lookupRequest{full: true, after: f.album(t, "A").id, dir: dir})
+			if got := f.album(t, "A").coverLocal.Valid; got != moved {
+				t.Fatalf("album A below the cursor copied = %v, want %v", got, moved)
+			}
+			if !f.album(t, "B").coverLocal.Valid {
+				t.Fatal("album B above the cursor was not copied")
+			}
+		})
+	}
+}
+
+// A static_dir link moved after the last album's check, which an unchanged
+// album never reaches, still stops the pass before it reports success.
+func TestLocalArtPassChecksTheStaticDirectoryBeforeItEnds(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		t.Run(strconv.FormatBool(full), func(t *testing.T) {
+			f := newArtFixture(t)
+			f.track(t, "Band/Album/01.flac", "Album")
+			f.image(t, "Band/Album/cover.jpg", jpegBytes)
+			link := filepath.Join(t.TempDir(), "static")
+			err := os.Symlink(f.staticDir, link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.s.staticDir = func() string { return link }
+			f.scan(t)
+			art := f.album(t, "Album")
+			if !art.coverLocal.Valid {
+				t.Fatal("the album was not copied")
+			}
+
+			// Moved once the stage has resolved the link and read the roots.
+			var once sync.Once
+			f.s.libraryDirs = func() []string {
+				once.Do(func() {
+					err := os.Remove(link)
+					if err == nil {
+						err = os.Symlink(t.TempDir(), link)
+					}
+					if err != nil {
+						t.Error(err)
+					}
+				})
+				return []string{f.musicDir}
+			}
+			request := albumsRequest([]int64{art.id})
+			if full {
+				request = lookupRequest{full: true}
+			}
+			rest := f.s.runLookups(context.Background(), request)
+			if !rest.full || rest.after != 0 {
+				t.Fatalf("a pass whose static directory moved handed back %+v, want a full pass from the first album", rest)
+			}
+		})
+	}
+}
+
+func TestLocalArtPruneTriesEveryOrphanFolder(t *testing.T) {
+	skipIfRoot(t)
+	f := newArtFixture(t)
+	f.track(t, "Band/Album/01.flac", "Album")
+	f.image(t, "Band/Album/cover.jpg", jpegBytes)
+	f.scan(t)
+	albums := filepath.Join(f.staticDir, localCoverDir)
+	// Folder 2 cannot be emptied; folder 3, after it, can.
+	stuck := scannertest.WriteFile(t, filepath.Join(albums, "2", "inner", "cover-old.jpg"), "old")
+	scannertest.WriteFile(t, filepath.Join(albums, "3", "cover-old.jpg"), "old")
+	err := os.Chmod(filepath.Dir(stuck), 0o500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(stuck), 0o755) })
+
+	art := &localArt{staticDir: f.staticDir, roots: []string{f.musicDir}, current: func() bool { return true }, owners: map[string]int64{}}
+	removed, err := f.s.pruneLocalCovers(context.Background(), art)
+	if err == nil {
+		t.Fatal("a folder that could not be removed was not reported")
+	}
+	if removed != 1 {
+		t.Fatalf("removed %d folders, want 1", removed)
+	}
+	_, err = os.Stat(filepath.Join(albums, "3"))
+	if !os.IsNotExist(err) {
+		t.Fatalf("the folder after the stuck one was not removed: %v", err)
+	}
+}
+
+// A tag editor can replace a track's picture and keep its size and times;
+// the content digest the scan stored still tells the copy is stale.
+func TestLocalArtFollowsAnEmbeddedPictureReplacedInPlace(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "Band/Album/01.flac", "Album", picture(1, ""))
+	f.scan(t)
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), pngBytes) {
+		t.Fatal("the embedded picture was not copied")
+	}
+
+	f.pictures.picture = jpegBytes
+	f.s.runLookups(context.Background(), lookupRequest{full: true})
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), pngBytes) {
+		t.Fatal("a track the scan found unchanged was extracted again")
+	}
+	_, err := f.s.tx.DB.Exec(`UPDATE track_file_fingerprints SET sha256 = randomblob(32)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.runLookups(context.Background(), lookupRequest{full: true})
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
+		t.Fatal("a track whose content changed kept the old picture's copy")
+	}
+}
+
+func TestLocalArtFollowsAFolderImageReplacedWithTheSameSizeAndTime(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "Band/Album/01.flac", "Album")
+	image := f.image(t, "Band/Album/cover.jpg", jpegBytes)
+	f.scan(t)
+	info, err := os.Stat(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	replacement := bytes.Clone(jpegBytes)
+	replacement[len(replacement)-1] ^= 0xff
+	staged := f.image(t, "Band/Album/staged", replacement)
+	err = os.Chtimes(staged, info.ModTime(), info.ModTime())
+	if err == nil {
+		err = os.Rename(staged, image)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.runLookups(context.Background(), lookupRequest{full: true})
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), replacement) {
+		t.Fatal("an image replaced with the same size and modification time kept the old copy")
+	}
+}
+
+func TestLocalArtExtractsOutsideTheStaticDirectory(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "Band/Album/01.flac", "Album", picture(1, ""))
+	var dest string
+	f.s.pictures = extractorFunc(func(ctx context.Context, source string, index int, path string) error {
+		dest = path
+		return f.pictures.ExtractAttachedPicture(ctx, source, index, path)
+	})
+	f.scan(t)
+	if !f.album(t, "Album").coverLocal.Valid {
+		t.Fatal("the embedded picture was not copied")
+	}
+	rel, err := filepath.Rel(f.staticDir, dest)
+	if err != nil || !strings.HasPrefix(rel, "..") {
+		t.Fatalf("FFmpeg wrote to %s, inside the static directory", dest)
+	}
+	_, err = os.Stat(filepath.Dir(dest))
+	if !os.IsNotExist(err) {
+		t.Fatalf("the staging folder %s was left behind: %v", filepath.Dir(dest), err)
+	}
+}
+
+type extractorFunc func(ctx context.Context, source string, index int, dest string) error
+
+func (f extractorFunc) ExtractAttachedPicture(ctx context.Context, source string, index int, dest string) error {
+	return f(ctx, source, index, dest)
+}
+
+// A managed folder swapped for a link, even one to a folder elsewhere in the
+// static directory, takes no write.
+func TestSaveManagedCopyRefusesALinkInsideTheStaticDirectory(t *testing.T) {
+	staticDir := t.TempDir()
+	media := filepath.Join(staticDir, "media", "5")
+	err := os.MkdirAll(media, 0o755)
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(staticDir, localCoverDir), 0o755)
+	}
+	if err == nil {
+		err = os.Symlink(filepath.Join("..", "..", "media", "5"), filepath.Join(staticDir, localCoverDir, "5"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = saveManagedCopy(staticDir, filepath.Join(localCoverDir, "5"), "cover-1", jpegBytes)
+	if !errors.Is(err, errLinkedLocalCoverDir) {
+		t.Fatalf("saveManagedCopy through a link: %v, want errLinkedLocalCoverDir", err)
+	}
+	entries, _ := os.ReadDir(media)
+	if len(entries) != 0 {
+		t.Fatalf("a write followed the link: %v", entries)
+	}
+
+	name, err := saveManagedCopy(staticDir, filepath.Join(localCoverDir, "6"), "cover-1", jpegBytes)
+	if err != nil || name != "cover-1.jpg" {
+		t.Fatalf("saveManagedCopy into a new folder = %q, %v", name, err)
+	}
+	entries, _ = os.ReadDir(filepath.Join(staticDir, localCoverDir, "6"))
+	if len(entries) != 1 {
+		t.Fatalf("the folder holds %v, want only the copy", entries)
 	}
 }

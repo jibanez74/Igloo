@@ -250,7 +250,7 @@ func (q *Queries) GetMusicSpotifyAdoption(ctx context.Context, musicianID int64)
 }
 
 const listMusicAlbumArtTracks = `-- name: ListMusicAlbumArtTracks :many
-SELECT t.id, t.file_path, t.size, f.mtime_ns, m.picture_stream
+SELECT t.id, t.file_path, t.size, f.mtime_ns, f.sha256, m.picture_stream
 FROM tracks t
 LEFT JOIN music_track_metadata m ON m.track_id = t.id
 LEFT JOIN track_file_fingerprints f ON f.track_id = t.id
@@ -263,11 +263,13 @@ type ListMusicAlbumArtTracksRow struct {
 	FilePath      string        `json:"file_path"`
 	Size          int64         `json:"size"`
 	MtimeNs       sql.NullInt64 `json:"mtime_ns"`
+	Sha256        []byte        `json:"sha256"`
 	PictureStream sql.NullInt64 `json:"picture_stream"`
 }
 
 // An album's tracks in play order, with the picture each embeds and the
-// fingerprint that tells when the file changed.
+// fingerprint that tells when the file changed: its modification time and
+// content digest.
 func (q *Queries) ListMusicAlbumArtTracks(ctx context.Context, albumID sql.NullInt64) ([]ListMusicAlbumArtTracksRow, error) {
 	rows, err := q.query(ctx, q.listMusicAlbumArtTracksStmt, listMusicAlbumArtTracks, albumID)
 	if err != nil {
@@ -282,6 +284,7 @@ func (q *Queries) ListMusicAlbumArtTracks(ctx context.Context, albumID sql.NullI
 			&i.FilePath,
 			&i.Size,
 			&i.MtimeNs,
+			&i.Sha256,
 			&i.PictureStream,
 		); err != nil {
 			return nil, err

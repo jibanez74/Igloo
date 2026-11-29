@@ -385,8 +385,9 @@ SELECT id FROM albums WHERE id > sqlc.arg(after_id) ORDER BY id LIMIT sqlc.arg(p
 
 -- name: ListMusicAlbumArtTracks :many
 -- An album's tracks in play order, with the picture each embeds and the
--- fingerprint that tells when the file changed.
-SELECT t.id, t.file_path, t.size, f.mtime_ns, m.picture_stream
+-- fingerprint that tells when the file changed: its modification time and
+-- content digest.
+SELECT t.id, t.file_path, t.size, f.mtime_ns, f.sha256, m.picture_stream
 FROM tracks t
 LEFT JOIN music_track_metadata m ON m.track_id = t.id
 LEFT JOIN track_file_fingerprints f ON f.track_id = t.id

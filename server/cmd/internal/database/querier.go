@@ -611,7 +611,8 @@ type Querier interface {
 	ListMovieArtwork(ctx context.Context, arg ListMovieArtworkParams) ([]ListMovieArtworkRow, error)
 	ListMovieArtworkInFolders(ctx context.Context, keys string) ([]ListMovieArtworkInFoldersRow, error)
 	// An album's tracks in play order, with the picture each embeds and the
-	// fingerprint that tells when the file changed.
+	// fingerprint that tells when the file changed: its modification time and
+	// content digest.
 	ListMusicAlbumArtTracks(ctx context.Context, albumID sql.NullInt64) ([]ListMusicAlbumArtTracksRow, error)
 	// One page of the albums a full local-art pass reads.
 	ListMusicAlbumIDs(ctx context.Context, arg ListMusicAlbumIDsParams) ([]int64, error)

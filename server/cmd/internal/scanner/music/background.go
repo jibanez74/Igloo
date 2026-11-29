@@ -64,19 +64,25 @@ type LookupStatus struct {
 // when full, and the albums in albums. A full pass a scan interrupted resumes
 // above the last album it read, so runs of watcher-detected changes, each of
 // which pauses the worker, never send it back to the first album; a new full
-// request starts it over.
+// request starts it over. dir is the static directory, resolved, the albums
+// up to after were copied into: one that leads elsewhere by the time the
+// pass resumes, as a symlink retargeted during the pause does, starts it
+// over too.
 type lookupRequest struct {
 	full   bool
 	after  int64
+	dir    string
 	albums map[int64]bool
 }
 
 func (r *lookupRequest) merge(other lookupRequest) {
 	switch {
 	case r.full && other.full:
-		r.after = min(r.after, other.after)
+		if other.after < r.after {
+			r.after, r.dir = other.after, other.dir
+		}
 	case other.full:
-		r.full, r.after = true, other.after
+		r.full, r.after, r.dir = true, other.after, other.dir
 	}
 	if len(other.albums) == 0 {
 		return
@@ -207,6 +213,12 @@ func (s *Scanner) RequestLookups() {
 // asks again.
 func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupRequest {
 	started := s.now()
+	// The stage resolves the static directory again and stops if it moves
+	// during the pass; this is the one a resumed cursor is checked against.
+	dir, _ := helpers.ResolvedPath(s.staticDir())
+	if request.full && request.after > 0 && (dir == "" || dir != request.dir) {
+		request.after = 0
+	}
 	ids, err := s.lookupAlbums(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -254,7 +266,7 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 	if request.full {
 		// The ids are sorted, so every album up to the last one read is
 		// done; the rest, requested or not, is above it.
-		rest := lookupRequest{full: true, after: request.after}
+		rest := lookupRequest{full: true, after: request.after, dir: dir}
 		if done > 0 {
 			rest.after = max(rest.after, ids[done-1])
 		}
@@ -410,11 +422,14 @@ func (s *Scanner) localArtStage(ctx context.Context, full bool, ids []int64) (in
 		}
 	}
 
+	// The static directory may have moved after the last album's check, as
+	// a symlink retargeted on disk can: albums found unchanged then keep
+	// copies the static route no longer serves.
 	if !full {
-		return len(ids), changed, 0, nil
+		return len(ids), changed, 0, art.check()
 	}
 	removed, err := s.pruneLocalCovers(ctx, art)
-	return len(ids), changed, removed, err
+	return len(ids), changed, removed, cmp.Or(err, art.check())
 }
 
 // setLookups changes the published lookup status.

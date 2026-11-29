@@ -76,7 +76,7 @@ A track's embedded picture is the attached picture whose comment says `Cover (fr
 ffmpeg -hide_banner -nostdin -v error -y -i <track> -map 0:<index> -c copy -frames:v 1 -f image2 -update 1 <temporary file>
 ```
 
-A stream copy of the one packet needs no encoder, and `image2` (allowlisted in Igloo's build) writes its JPEG or PNG bytes unchanged; `-update 1` names one file rather than a sequence. Each run has 60 seconds and inherits the worker's cancellation. The temporary file sits in the album's copy folder under a `.tmp-` name and is sniffed and size-checked like a downloaded image before it becomes the copy.
+A stream copy of the one packet needs no encoder, and `image2` (allowlisted in Igloo's build) writes its JPEG or PNG bytes unchanged; `-update 1` names one file rather than a sequence. Each run has 60 seconds and inherits the worker's cancellation. The temporary file sits in a `.tmp-embedded-` folder of its own in the system's temporary directory, away from the static directory's managed folders, which FFmpeg, writing by path, could otherwise be led out of; it is sniffed and size-checked like a downloaded image before its bytes become the copy, and the folder is removed after each run.
 
 ## Media identity and requests
 
