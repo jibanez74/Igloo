@@ -339,9 +339,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteWatchRoomStmt, err = db.PrepareContext(ctx, deleteWatchRoom); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteWatchRoom: %w", err)
 	}
-	if q.fillMusicAlbumTotalTracksStmt, err = db.PrepareContext(ctx, fillMusicAlbumTotalTracks); err != nil {
-		return nil, fmt.Errorf("error preparing query FillMusicAlbumTotalTracks: %w", err)
-	}
 	if q.findMusicAlbumIdentityStmt, err = db.PrepareContext(ctx, findMusicAlbumIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query FindMusicAlbumIdentity: %w", err)
 	}
@@ -1224,6 +1221,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.setMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, setMusicAlbumLocalCover); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicAlbumLocalCover: %w", err)
 	}
+	if q.setMusicAlbumMusicBrainzTotalStmt, err = db.PrepareContext(ctx, setMusicAlbumMusicBrainzTotal); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicAlbumMusicBrainzTotal: %w", err)
+	}
 	if q.setMusicAlbumSpotifyIDStmt, err = db.PrepareContext(ctx, setMusicAlbumSpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicAlbumSpotifyID: %w", err)
 	}
@@ -1929,11 +1929,6 @@ func (q *Queries) Close() error {
 	if q.deleteWatchRoomStmt != nil {
 		if cerr := q.deleteWatchRoomStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteWatchRoomStmt: %w", cerr)
-		}
-	}
-	if q.fillMusicAlbumTotalTracksStmt != nil {
-		if cerr := q.fillMusicAlbumTotalTracksStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing fillMusicAlbumTotalTracksStmt: %w", cerr)
 		}
 	}
 	if q.findMusicAlbumIdentityStmt != nil {
@@ -3406,6 +3401,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing setMusicAlbumLocalCoverStmt: %w", cerr)
 		}
 	}
+	if q.setMusicAlbumMusicBrainzTotalStmt != nil {
+		if cerr := q.setMusicAlbumMusicBrainzTotalStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicAlbumMusicBrainzTotalStmt: %w", cerr)
+		}
+	}
 	if q.setMusicAlbumSpotifyIDStmt != nil {
 		if cerr := q.setMusicAlbumSpotifyIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setMusicAlbumSpotifyIDStmt: %w", cerr)
@@ -3845,7 +3845,6 @@ type Queries struct {
 	deleteTrackMusiciansExceptStmt              *sql.Stmt
 	deleteUserStmt                              *sql.Stmt
 	deleteWatchRoomStmt                         *sql.Stmt
-	fillMusicAlbumTotalTracksStmt               *sql.Stmt
 	findMusicAlbumIdentityStmt                  *sql.Stmt
 	findMusicArtistIdentityStmt                 *sql.Stmt
 	findMusicGenreIdentityStmt                  *sql.Stmt
@@ -4140,6 +4139,7 @@ type Queries struct {
 	setMoviePosterArtworkStmt                   *sql.Stmt
 	setMusicAlbumAppleIDStmt                    *sql.Stmt
 	setMusicAlbumLocalCoverStmt                 *sql.Stmt
+	setMusicAlbumMusicBrainzTotalStmt           *sql.Stmt
 	setMusicAlbumSpotifyIDStmt                  *sql.Stmt
 	setMusicArtistSpotifyIDStmt                 *sql.Stmt
 	setMusicianThumbArtworkStmt                 *sql.Stmt
@@ -4310,7 +4310,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteTrackMusiciansExceptStmt:              q.deleteTrackMusiciansExceptStmt,
 		deleteUserStmt:                              q.deleteUserStmt,
 		deleteWatchRoomStmt:                         q.deleteWatchRoomStmt,
-		fillMusicAlbumTotalTracksStmt:               q.fillMusicAlbumTotalTracksStmt,
 		findMusicAlbumIdentityStmt:                  q.findMusicAlbumIdentityStmt,
 		findMusicArtistIdentityStmt:                 q.findMusicArtistIdentityStmt,
 		findMusicGenreIdentityStmt:                  q.findMusicGenreIdentityStmt,
@@ -4605,6 +4604,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		setMoviePosterArtworkStmt:                   q.setMoviePosterArtworkStmt,
 		setMusicAlbumAppleIDStmt:                    q.setMusicAlbumAppleIDStmt,
 		setMusicAlbumLocalCoverStmt:                 q.setMusicAlbumLocalCoverStmt,
+		setMusicAlbumMusicBrainzTotalStmt:           q.setMusicAlbumMusicBrainzTotalStmt,
 		setMusicAlbumSpotifyIDStmt:                  q.setMusicAlbumSpotifyIDStmt,
 		setMusicArtistSpotifyIDStmt:                 q.setMusicArtistSpotifyIDStmt,
 		setMusicianThumbArtworkStmt:                 q.setMusicianThumbArtworkStmt,

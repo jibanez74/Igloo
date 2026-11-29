@@ -4136,7 +4136,7 @@ export interface components {
             musician: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
         };
-        /** @description Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify, then the MusicBrainz release, as fallbacks; year follows that date. An album the background lookups matched on MusicBrainz takes its track count from the release when no other provider gave one, and its type when neither Apple Music nor Spotify did. */
+        /** @description Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify, then the MusicBrainz release, as fallbacks; year follows that date. An album the background lookups matched on MusicBrainz takes its track count from the release while it has no Apple Music or Spotify match, and its type when neither Apple Music nor Spotify did. */
         Album: {
             /** Format: int64 */
             id: number;

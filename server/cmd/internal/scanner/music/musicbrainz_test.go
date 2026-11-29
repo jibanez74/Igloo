@@ -531,3 +531,67 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 		t.Fatalf("owner = %v %v %v, want its own release and no group", release, group, err)
 	}
 }
+
+// A full pass a scan stopped after the art of some albums resumes above them,
+// yet its MusicBrainz stage still looks them up.
+func TestMusicBrainzStageOfAResumedFullPassReadsEveryAlbum(t *testing.T) {
+	f := newMBFixture(t)
+	f.settings.Enabled = false
+	f.tracks(t, "A1", "Band", 1, ffprobe.FormatTags{})
+	f.tracks(t, "A2", "Band", 1, ffprobe.FormatTags{})
+	f.scan(t)
+	f.settings.Enabled = true
+	last := f.mbAlbum(t, "A2").id
+
+	rest := f.s.runLookups(context.Background(), lookupRequest{full: true, after: last, dir: f.s.resolveStaticDir().resolved})
+
+	if !rest.empty() {
+		t.Fatalf("rest = %+v", rest)
+	}
+	if calls := f.mb.requests(); len(calls) != 4 {
+		t.Fatalf("requests = %v, want both albums searched", calls)
+	}
+	for _, title := range []string{"A1", "A2"} {
+		if album := f.mbAlbum(t, title); album.status.String != musicStatusUnmatched {
+			t.Fatalf("%s = %v", title, album.status)
+		}
+	}
+}
+
+// The count follows the album's MusicBrainz release while no other provider
+// matched it, and theirs stays.
+func TestMusicBrainzTrackCountFollowsTheRelease(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{MusicBrainzReleaseID: "a0b1c2d3-0000-4000-8000-000000000001"})
+	f.mb.releases = map[string]musicbrainz.Release{
+		"a0b1c2d3-0000-4000-8000-000000000001": adeleRelease("a0b1c2d3-0000-4000-8000-000000000001", 11, "2011"),
+		"a0b1c2d3-0000-4000-8000-000000000002": adeleRelease("a0b1c2d3-0000-4000-8000-000000000002", 15, "2011"),
+	}
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+	if album.totalTracks.Int64 != 11 {
+		t.Fatalf("total = %v", album.totalTracks)
+	}
+
+	// Retagged with another release, the album takes that one's count.
+	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_id = 'a0b1c2d3-0000-4000-8000-000000000002'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.RequestLookups()
+	f.wait(t)
+	if album := f.mbAlbum(t, "21"); album.totalTracks.Int64 != 15 {
+		t.Fatalf("total after the retag = %v, want 15", album.totalTracks)
+	}
+
+	// An Apple match's count wins.
+	_, err = f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5, total_tracks = 12; UPDATE music_track_metadata SET mb_release_id = 'a0b1c2d3-0000-4000-8000-000000000001'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.RequestLookups()
+	f.wait(t)
+	if album := f.mbAlbum(t, "21"); album.totalTracks.Int64 != 12 || album.fallbackRelease.String != "a0b1c2d3-0000-4000-8000-000000000001" {
+		t.Fatalf("total = %v release %v, want Apple's 12 and the new release", album.totalTracks, album.fallbackRelease)
+	}
+}

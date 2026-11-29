@@ -496,7 +496,9 @@ ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id=excluded.musicbrainz_
 musicbrainz_release_group_id=excluded.musicbrainz_release_group_id, musicbrainz_date=excluded.musicbrainz_date,
 musicbrainz_album_type=excluded.musicbrainz_album_type, musicbrainz_total_tracks=excluded.musicbrainz_total_tracks;
 
--- name: FillMusicAlbumTotalTracks :exec
--- The MusicBrainz track count fills an album no other provider counted.
-UPDATE albums SET total_tracks=sqlc.arg(total_tracks), updated_at=CURRENT_TIMESTAMP
-WHERE id=sqlc.arg(id) AND total_tracks IS NULL;
+-- name: SetMusicAlbumMusicBrainzTotal :exec
+-- The track count of the album's MusicBrainz release, or none, for an album
+-- neither Apple nor Spotify matched: their counts win, and theirs are the only
+-- other source.
+UPDATE albums SET total_tracks=sqlc.narg(total_tracks), updated_at=CURRENT_TIMESTAMP
+WHERE id=sqlc.arg(id) AND apple_id IS NULL AND spotify_id IS NULL AND total_tracks IS NOT sqlc.narg(total_tracks);

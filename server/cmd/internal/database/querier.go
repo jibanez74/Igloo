@@ -144,8 +144,6 @@ type Querier interface {
 	DeleteTrackMusiciansExcept(ctx context.Context, arg DeleteTrackMusiciansExceptParams) error
 	DeleteUser(ctx context.Context, id int64) error
 	DeleteWatchRoom(ctx context.Context, id int64) error
-	// The MusicBrainz track count fills an album no other provider counted.
-	FillMusicAlbumTotalTracks(ctx context.Context, arg FillMusicAlbumTotalTracksParams) error
 	FindMusicAlbumIdentity(ctx context.Context, arg FindMusicAlbumIdentityParams) (FindMusicAlbumIdentityRow, error)
 	FindMusicArtistIdentity(ctx context.Context, identityKey string) (FindMusicArtistIdentityRow, error)
 	FindMusicGenreIdentity(ctx context.Context, identityKey string) (int64, error)
@@ -843,6 +841,10 @@ type Querier interface {
 	SetMusicAlbumAppleID(ctx context.Context, arg SetMusicAlbumAppleIDParams) error
 	// Writes nothing for an album deleted since it was read.
 	SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbumLocalCoverParams) (int64, error)
+	// The track count of the album's MusicBrainz release, or none, for an album
+	// neither Apple nor Spotify matched: their counts win, and theirs are the only
+	// other source.
+	SetMusicAlbumMusicBrainzTotal(ctx context.Context, arg SetMusicAlbumMusicBrainzTotalParams) error
 	SetMusicAlbumSpotifyID(ctx context.Context, arg SetMusicAlbumSpotifyIDParams) error
 	SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error
 	SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error)

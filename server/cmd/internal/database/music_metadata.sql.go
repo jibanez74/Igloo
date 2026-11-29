@@ -164,22 +164,6 @@ func (q *Queries) DeleteMusicSpotifyAdoption(ctx context.Context, musicianID int
 	return err
 }
 
-const fillMusicAlbumTotalTracks = `-- name: FillMusicAlbumTotalTracks :exec
-UPDATE albums SET total_tracks=?1, updated_at=CURRENT_TIMESTAMP
-WHERE id=?2 AND total_tracks IS NULL
-`
-
-type FillMusicAlbumTotalTracksParams struct {
-	TotalTracks sql.NullInt64 `json:"total_tracks"`
-	ID          int64         `json:"id"`
-}
-
-// The MusicBrainz track count fills an album no other provider counted.
-func (q *Queries) FillMusicAlbumTotalTracks(ctx context.Context, arg FillMusicAlbumTotalTracksParams) error {
-	_, err := q.exec(ctx, q.fillMusicAlbumTotalTracksStmt, fillMusicAlbumTotalTracks, arg.TotalTracks, arg.ID)
-	return err
-}
-
 const findMusicAlbumIdentity = `-- name: FindMusicAlbumIdentity :one
 SELECT e.id, e.spotify_id, e.cover_source FROM albums e JOIN music_album_identity i ON i.album_id=e.id WHERE i.title_key = ? AND i.artist_key = ?
 `
@@ -1820,6 +1804,24 @@ func (q *Queries) SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbum
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setMusicAlbumMusicBrainzTotal = `-- name: SetMusicAlbumMusicBrainzTotal :exec
+UPDATE albums SET total_tracks=?1, updated_at=CURRENT_TIMESTAMP
+WHERE id=?2 AND apple_id IS NULL AND spotify_id IS NULL AND total_tracks IS NOT ?1
+`
+
+type SetMusicAlbumMusicBrainzTotalParams struct {
+	TotalTracks sql.NullInt64 `json:"total_tracks"`
+	ID          int64         `json:"id"`
+}
+
+// The track count of the album's MusicBrainz release, or none, for an album
+// neither Apple nor Spotify matched: their counts win, and theirs are the only
+// other source.
+func (q *Queries) SetMusicAlbumMusicBrainzTotal(ctx context.Context, arg SetMusicAlbumMusicBrainzTotalParams) error {
+	_, err := q.exec(ctx, q.setMusicAlbumMusicBrainzTotalStmt, setMusicAlbumMusicBrainzTotal, arg.TotalTracks, arg.ID)
+	return err
 }
 
 const setMusicAlbumSpotifyID = `-- name: SetMusicAlbumSpotifyID :exec

@@ -369,11 +369,9 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 			if err != nil {
 				return err
 			}
-			if params.TotalTracks.Valid {
-				err = q.FillMusicAlbumTotalTracks(ctx, database.FillMusicAlbumTotalTracksParams{ID: row.ID, TotalTracks: params.TotalTracks})
-				if err != nil {
-					return err
-				}
+			err = q.SetMusicAlbumMusicBrainzTotal(ctx, database.SetMusicAlbumMusicBrainzTotalParams{ID: row.ID, TotalTracks: params.TotalTracks})
+			if err != nil {
+				return err
 			}
 			err = reconcileAlbum(ctx, q, row.ID)
 			if err != nil {

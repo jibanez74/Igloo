@@ -259,15 +259,33 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 
 	stopped := ctx.Err() != nil || errors.Is(err, errSettingsChanged)
 	if !stopped {
-		// Every album has had its art looked at: a pause during the
-		// MusicBrainz stage resumes above the last album it looked up.
-		done, err = s.musicBrainzStage(ctx, ids)
+		// A full pass looks every album up on MusicBrainz, including those
+		// whose art an earlier pass got through before a scan stopped it:
+		// the stage skips the albums it settled.
+		mbIDs := ids
+		if request.full {
+			mbIDs, err = s.lookupAlbums(ctx, lookupRequest{full: true})
+		}
+		mbDone := 0
+		if err == nil {
+			mbDone, err = s.musicBrainzStage(ctx, mbIDs)
+		}
 		if err != nil && ctx.Err() == nil {
 			s.logger.Error("music MusicBrainz stage failed", "error", err)
 		}
 		if ctx.Err() == nil {
 			return lookupRequest{}
 		}
+		if request.full {
+			// The art of every album up to the last one read is done; the
+			// next full pass looks every album up again.
+			rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
+			if len(ids) > 0 {
+				rest.after = max(rest.after, ids[len(ids)-1])
+			}
+			return rest
+		}
+		return albumsRequest(mbIDs[mbDone:])
 	}
 	if errors.Is(err, errSettingsChanged) {
 		// The albums read before the change keep copies in the directory
@@ -276,21 +294,24 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 		// start over from the first album.
 		return lookupRequest{full: true}
 	}
-	if request.full {
-		// The ids are sorted, so every album up to the last one read is
-		// done; the rest, requested or not, is above it.
-		rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
-		if done > 0 {
-			rest.after = max(rest.after, ids[done-1])
-		}
-		for _, id := range ids[done:] {
-			if id <= rest.after {
-				rest.merge(albumsRequest([]int64{id}))
-			}
-		}
-		return rest
+	if !request.full {
+		// The albums whose art the stage got through have still to be
+		// looked up on MusicBrainz; their art is checked again, cheaply.
+		return albumsRequest(ids)
 	}
-	return albumsRequest(ids[done:])
+	// The ids are sorted, so every album up to the last one read is done;
+	// the rest, requested or not, is above it. The MusicBrainz stage of the
+	// resumed full pass reads every album.
+	rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
+	if done > 0 {
+		rest.after = max(rest.after, ids[done-1])
+	}
+	for _, id := range ids[done:] {
+		if id <= rest.after {
+			rest.merge(albumsRequest([]int64{id}))
+		}
+	}
+	return rest
 }
 
 // lookupAlbums lists the albums a pass reads, by id.
