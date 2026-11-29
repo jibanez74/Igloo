@@ -43,9 +43,10 @@ func (q *Queries) ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.Nul
 }
 
 const countMusicAlbumRetryCandidates = `-- name: CountMusicAlbumRetryCandidates :one
-SELECT COUNT(*) FROM albums e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='album'
-WHERE ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.provider='apple' AND m.reason='not_listed')
-OR (m.status IS NULL AND NOT (CAST(?1 AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
+SELECT COUNT(*) FROM albums e LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='spotify'
+LEFT JOIN music_provider_matches a ON a.entity_type='album' AND a.entity_id=e.id AND a.provider='apple'
+WHERE ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.status IS NULL AND a.reason='not_listed')
+OR (m.status IS NULL AND a.status IS NULL AND NOT (CAST(?1 AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
     JOIN music_track_metadata h ON h.track_id=t.id WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))))
 AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=e.id)
 `
@@ -59,11 +60,12 @@ func (q *Queries) CountMusicAlbumRetryCandidates(ctx context.Context, appleEnabl
 
 const countMusicAppleAlbumCandidates = `-- name: CountMusicAppleAlbumCandidates :one
 SELECT COUNT(*) FROM albums e
-LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id
-WHERE (m.entity_id IS NULL AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+WHERE (NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
+    AND m.provider IN ('apple','spotify'))
+    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
-    ON tm.entity_type='track' AND tm.entity_id=t.id WHERE t.album_id=e.id AND tm.entity_id IS NULL))
+    ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL))
 `
 
 func (q *Queries) CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error) {
@@ -74,7 +76,8 @@ func (q *Queries) CountMusicAppleAlbumCandidates(ctx context.Context) (int64, er
 }
 
 const countMusicArtistRetryCandidates = `-- name: CountMusicArtistRetryCandidates :one
-SELECT COUNT(*) FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
+SELECT COUNT(*) FROM musicians e LEFT JOIN music_provider_matches m
+ON m.entity_type='musician' AND m.entity_id=e.id AND m.provider='spotify'
 WHERE (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
 AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())
 AND (EXISTS(SELECT 1 FROM track_musicians t WHERE t.musician_id=e.id)
@@ -94,7 +97,7 @@ func (q *Queries) CountMusicArtistRetryCandidates(ctx context.Context) (int64, e
 const countMusicTrackLinkAlbumCandidates = `-- name: CountMusicTrackLinkAlbumCandidates :one
 SELECT COUNT(*) FROM albums e
 WHERE e.spotify_id IS NOT NULL
-AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=e.id AND (m.status IS NULL OR (m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch()))))
 `
 
@@ -124,7 +127,7 @@ func (q *Queries) DeleteMergedMusicArtist(ctx context.Context, id int64) error {
 }
 
 const deleteMusicAlbumTrackMatches = `-- name: DeleteMusicAlbumTrackMatches :exec
-DELETE FROM music_provider_matches WHERE entity_type='track' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?)
+DELETE FROM music_provider_matches WHERE entity_type='track' AND provider='spotify' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?)
 `
 
 func (q *Queries) DeleteMusicAlbumTrackMatches(ctx context.Context, albumID sql.NullInt64) error {
@@ -628,10 +631,11 @@ func (q *Queries) MusicAlbumIdentityKeys(ctx context.Context, albumID int64) ([]
 }
 
 const musicAlbumRetryCandidates = `-- name: MusicAlbumRetryCandidates :many
-SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='album'
+SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='spotify'
+LEFT JOIN music_provider_matches a ON a.entity_type='album' AND a.entity_id=e.id AND a.provider='apple'
 WHERE e.id>?1
-AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.provider='apple' AND m.reason='not_listed')
-OR (m.status IS NULL AND NOT (CAST(?2 AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
+AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.status IS NULL AND a.reason='not_listed')
+OR (m.status IS NULL AND a.status IS NULL AND NOT (CAST(?2 AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
     JOIN music_track_metadata h ON h.track_id=t.id WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))))
 AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=e.id)
 ORDER BY e.id LIMIT 100
@@ -650,9 +654,10 @@ type MusicAlbumRetryCandidatesRow struct {
 }
 
 // Albums for Spotify to search: a failed search, an album Apple handed over
-// because it no longer lists it, or one nothing has settled yet, unless that
-// one waits for Apple: lookups are on and one of its files carries an Apple
-// collection id.
+// because it no longer lists it that Spotify has not searched since, or one
+// neither provider has settled yet, unless that one waits for Apple: lookups
+// are on and one of its files carries an Apple collection id. Each provider
+// holds at most one outcome per album, so the two joins add no rows.
 func (q *Queries) MusicAlbumRetryCandidates(ctx context.Context, arg MusicAlbumRetryCandidatesParams) ([]MusicAlbumRetryCandidatesRow, error) {
 	rows, err := q.query(ctx, q.musicAlbumRetryCandidatesStmt, musicAlbumRetryCandidates, arg.AfterID, arg.AppleEnabled)
 	if err != nil {
@@ -682,10 +687,11 @@ func (q *Queries) MusicAlbumRetryCandidates(ctx context.Context, arg MusicAlbumR
 }
 
 const musicAlbumRetryCandidatesIn = `-- name: MusicAlbumRetryCandidatesIn :many
-SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='album'
+SELECT e.id, e.title, e.musician, e.year FROM albums e LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='spotify'
+LEFT JOIN music_provider_matches a ON a.entity_type='album' AND a.entity_id=e.id AND a.provider='apple'
 WHERE e.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.provider='apple' AND m.reason='not_listed')
-OR (m.status IS NULL AND NOT (CAST(?2 AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
+AND ((m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())) OR (m.status IS NULL AND a.reason='not_listed')
+OR (m.status IS NULL AND a.status IS NULL AND NOT (CAST(?2 AS BOOLEAN) AND EXISTS(SELECT 1 FROM tracks t
     JOIN music_track_metadata h ON h.track_id=t.id WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))))
 AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=e.id)
 ORDER BY e.id
@@ -764,7 +770,7 @@ func (q *Queries) MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64)
 
 const musicAlbumTracksToLink = `-- name: MusicAlbumTracksToLink :many
 SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status FROM tracks t
-LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=?
 ORDER BY t.disc, t.track_index, t.id
 `
@@ -779,7 +785,7 @@ type MusicAlbumTracksToLinkRow struct {
 	Status     sql.NullString `json:"status"`
 }
 
-// Every track of the album with its outcome: one without an outcome, or with
+// Every track of the album with its Spotify outcome: one without an outcome, or with
 // a failed one, is paired; a matched one holds its Spotify track.
 func (q *Queries) MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToLinkRow, error) {
 	rows, err := q.query(ctx, q.musicAlbumTracksToLinkStmt, musicAlbumTracksToLink, albumID)
@@ -815,7 +821,7 @@ func (q *Queries) MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullIn
 const musicAlbumTracksToPairApple = `-- name: MusicAlbumTracksToPairApple :many
 SELECT t.id, h.apple_track_id FROM tracks t
 LEFT JOIN music_track_metadata h ON h.track_id=t.id
-LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='apple'
 WHERE t.album_id=? AND m.entity_id IS NULL ORDER BY t.id
 `
 
@@ -824,7 +830,7 @@ type MusicAlbumTracksToPairAppleRow struct {
 	AppleTrackID sql.NullInt64 `json:"apple_track_id"`
 }
 
-// The album's tracks without an outcome, with the Apple track id each file
+// The album's tracks without an Apple outcome, with the Apple track id each file
 // carries.
 func (q *Queries) MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToPairAppleRow, error) {
 	rows, err := q.query(ctx, q.musicAlbumTracksToPairAppleStmt, musicAlbumTracksToPairApple, albumID)
@@ -851,12 +857,13 @@ func (q *Queries) MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.N
 
 const musicAppleAlbumCandidates = `-- name: MusicAppleAlbumCandidates :many
 SELECT e.id, e.apple_id FROM albums e
-LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id
 WHERE e.id>?1
-AND ((m.entity_id IS NULL AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
+    AND m.provider IN ('apple','spotify'))
+    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
-    ON tm.entity_type='track' AND tm.entity_id=t.id WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
+    ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id LIMIT 100
 `
 
@@ -865,9 +872,9 @@ type MusicAppleAlbumCandidatesRow struct {
 	AppleID sql.NullInt64 `json:"apple_id"`
 }
 
-// Albums for the Apple pass: one nothing has settled whose files carry an
-// Apple collection id, and an Apple-matched one with tracks still to pair
-// (files added or changed since it matched).
+// Albums for the Apple pass: one neither Apple nor Spotify has settled whose
+// files carry an Apple collection id, and an Apple-matched one with tracks
+// Apple has still to pair (files added or changed since it matched).
 func (q *Queries) MusicAppleAlbumCandidates(ctx context.Context, afterID int64) ([]MusicAppleAlbumCandidatesRow, error) {
 	rows, err := q.query(ctx, q.musicAppleAlbumCandidatesStmt, musicAppleAlbumCandidates, afterID)
 	if err != nil {
@@ -893,12 +900,13 @@ func (q *Queries) MusicAppleAlbumCandidates(ctx context.Context, afterID int64) 
 
 const musicAppleAlbumCandidatesIn = `-- name: MusicAppleAlbumCandidatesIn :many
 SELECT e.id, e.apple_id FROM albums e
-LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id
 WHERE e.id IN (/*SLICE:ids*/?)
-AND ((m.entity_id IS NULL AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
+    AND m.provider IN ('apple','spotify'))
+    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
-    ON tm.entity_type='track' AND tm.entity_id=t.id WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
+    ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id
 `
 
@@ -970,7 +978,8 @@ func (q *Queries) MusicArtistIdentityKeys(ctx context.Context, musicianID int64)
 }
 
 const musicArtistRetryCandidates = `-- name: MusicArtistRetryCandidates :many
-SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
+SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m
+ON m.entity_type='musician' AND m.entity_id=e.id AND m.provider='spotify'
 WHERE e.id>?1 AND (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
 AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())
 AND (EXISTS(SELECT 1 FROM track_musicians t WHERE t.musician_id=e.id)
@@ -1010,7 +1019,8 @@ func (q *Queries) MusicArtistRetryCandidates(ctx context.Context, afterID int64)
 }
 
 const musicArtistRetryCandidatesIn = `-- name: MusicArtistRetryCandidatesIn :many
-SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m ON m.entity_id=e.id AND m.entity_type='musician'
+SELECT e.id, e.name FROM musicians e LEFT JOIN music_provider_matches m
+ON m.entity_type='musician' AND m.entity_id=e.id AND m.provider='spotify'
 WHERE e.id IN (/*SLICE:ids*/?) AND (m.status IS NULL OR m.status='failed' OR EXISTS(SELECT 1 FROM music_spotify_adoptions p WHERE p.musician_id=e.id))
 AND (m.retry_after IS NULL OR m.retry_after<=unixepoch())
 AND (EXISTS(SELECT 1 FROM track_musicians t WHERE t.musician_id=e.id)
@@ -1143,7 +1153,7 @@ const musicCompoundReconciliationCandidates = `-- name: MusicCompoundReconciliat
 SELECT e.id FROM musicians e
 WHERE e.id>?1
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
-AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
+AND m.provider='spotify' AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
 JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
 WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
@@ -1180,7 +1190,7 @@ const musicCompoundReconciliationCandidatesIn = `-- name: MusicCompoundReconcili
 SELECT e.id FROM musicians e
 WHERE e.id IN (/*SLICE:ids*/?)
 AND EXISTS (SELECT 1 FROM music_provider_matches m WHERE m.entity_type='musician' AND m.entity_id=e.id
-AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
+AND m.provider='spotify' AND m.status='unmatched' AND m.reason IN ('no_results','score_below_threshold'))
 AND EXISTS (SELECT 1 FROM track_musicians tm JOIN music_track_metadata local ON local.track_id=tm.track_id
 JOIN music_artist_identity i ON i.musician_id=tm.musician_id AND i.identity_key IN (local.artist_key, local.featured_key)
 WHERE tm.musician_id=e.id AND (instr(i.identity_key,' & ')>0 OR instr(i.identity_key,',')>0))
@@ -1261,7 +1271,7 @@ func (q *Queries) MusicTrackAffected(ctx context.Context, filePath string) ([]Mu
 const musicTrackLinkAlbumCandidates = `-- name: MusicTrackLinkAlbumCandidates :many
 SELECT e.id, e.title, e.musician, e.spotify_id FROM albums e
 WHERE e.id>?1 AND e.spotify_id IS NOT NULL
-AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=e.id AND (m.status IS NULL OR (m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch()))))
 ORDER BY e.id LIMIT 100
 `
@@ -1274,7 +1284,7 @@ type MusicTrackLinkAlbumCandidatesRow struct {
 }
 
 // Matched albums with a track still to pair with Spotify's track list: no
-// 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
+// Spotify 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
 // album whose extras are not on Spotify drops out once they are recorded.
 func (q *Queries) MusicTrackLinkAlbumCandidates(ctx context.Context, afterID int64) ([]MusicTrackLinkAlbumCandidatesRow, error) {
 	rows, err := q.query(ctx, q.musicTrackLinkAlbumCandidatesStmt, musicTrackLinkAlbumCandidates, afterID)
@@ -1307,7 +1317,7 @@ func (q *Queries) MusicTrackLinkAlbumCandidates(ctx context.Context, afterID int
 const musicTrackLinkAlbumCandidatesIn = `-- name: MusicTrackLinkAlbumCandidatesIn :many
 SELECT e.id, e.title, e.musician, e.spotify_id FROM albums e
 WHERE e.id IN (/*SLICE:ids*/?) AND e.spotify_id IS NOT NULL
-AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id
+AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=e.id AND (m.status IS NULL OR (m.status='failed' AND (m.retry_after IS NULL OR m.retry_after<=unixepoch()))))
 ORDER BY e.id
 `

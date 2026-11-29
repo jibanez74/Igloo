@@ -10,30 +10,31 @@ import (
 	"database/sql"
 )
 
-const deleteMusicProviderMatch = `-- name: DeleteMusicProviderMatch :exec
+const deleteMusicProviderMatches = `-- name: DeleteMusicProviderMatches :exec
 DELETE FROM music_provider_matches WHERE entity_type = ? AND entity_id = ?
 `
 
-type DeleteMusicProviderMatchParams struct {
+type DeleteMusicProviderMatchesParams struct {
 	EntityType string `json:"entity_type"`
 	EntityID   int64  `json:"entity_id"`
 }
 
-func (q *Queries) DeleteMusicProviderMatch(ctx context.Context, arg DeleteMusicProviderMatchParams) error {
-	_, err := q.exec(ctx, q.deleteMusicProviderMatchStmt, deleteMusicProviderMatch, arg.EntityType, arg.EntityID)
+// Every provider's outcome for the entity.
+func (q *Queries) DeleteMusicProviderMatches(ctx context.Context, arg DeleteMusicProviderMatchesParams) error {
+	_, err := q.exec(ctx, q.deleteMusicProviderMatchesStmt, deleteMusicProviderMatches, arg.EntityType, arg.EntityID)
 	return err
 }
 
 const getMusicProviderMatch = `-- name: GetMusicProviderMatch :one
 SELECT provider, status, reason
 FROM music_provider_matches
-WHERE entity_type = ? AND entity_id = ?
-LIMIT 1
+WHERE entity_type = ? AND entity_id = ? AND provider = ?
 `
 
 type GetMusicProviderMatchParams struct {
 	EntityType string `json:"entity_type"`
 	EntityID   int64  `json:"entity_id"`
+	Provider   string `json:"provider"`
 }
 
 type GetMusicProviderMatchRow struct {
@@ -43,7 +44,7 @@ type GetMusicProviderMatchRow struct {
 }
 
 func (q *Queries) GetMusicProviderMatch(ctx context.Context, arg GetMusicProviderMatchParams) (GetMusicProviderMatchRow, error) {
-	row := q.queryRow(ctx, q.getMusicProviderMatchStmt, getMusicProviderMatch, arg.EntityType, arg.EntityID)
+	row := q.queryRow(ctx, q.getMusicProviderMatchStmt, getMusicProviderMatch, arg.EntityType, arg.EntityID, arg.Provider)
 	var i GetMusicProviderMatchRow
 	err := row.Scan(&i.Provider, &i.Status, &i.Reason)
 	return i, err
@@ -52,12 +53,13 @@ func (q *Queries) GetMusicProviderMatch(ctx context.Context, arg GetMusicProvide
 const getMusicProviderMatchFailure = `-- name: GetMusicProviderMatchFailure :one
 SELECT attempts, failed_at, retry_after
 FROM music_provider_matches
-WHERE entity_type = ? AND entity_id = ? AND status = 'failed'
+WHERE entity_type = ? AND entity_id = ? AND provider = ? AND status = 'failed'
 `
 
 type GetMusicProviderMatchFailureParams struct {
 	EntityType string `json:"entity_type"`
 	EntityID   int64  `json:"entity_id"`
+	Provider   string `json:"provider"`
 }
 
 type GetMusicProviderMatchFailureRow struct {
@@ -66,10 +68,10 @@ type GetMusicProviderMatchFailureRow struct {
 	RetryAfter sql.NullInt64 `json:"retry_after"`
 }
 
-// The failure bookkeeping of an entity whose stored outcome is failed; no row
-// otherwise.
+// The failure bookkeeping of the provider's failed outcome for the entity; no
+// row otherwise.
 func (q *Queries) GetMusicProviderMatchFailure(ctx context.Context, arg GetMusicProviderMatchFailureParams) (GetMusicProviderMatchFailureRow, error) {
-	row := q.queryRow(ctx, q.getMusicProviderMatchFailureStmt, getMusicProviderMatchFailure, arg.EntityType, arg.EntityID)
+	row := q.queryRow(ctx, q.getMusicProviderMatchFailureStmt, getMusicProviderMatchFailure, arg.EntityType, arg.EntityID, arg.Provider)
 	var i GetMusicProviderMatchFailureRow
 	err := row.Scan(&i.Attempts, &i.FailedAt, &i.RetryAfter)
 	return i, err
@@ -78,8 +80,8 @@ func (q *Queries) GetMusicProviderMatchFailure(ctx context.Context, arg GetMusic
 const upsertMusicProviderMatch = `-- name: UpsertMusicProviderMatch :exec
 INSERT INTO music_provider_matches (entity_type, entity_id, provider, status, reason, candidate, score, attempts, failed_at, retry_after)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (entity_type, entity_id) DO UPDATE
-SET provider = excluded.provider, status = excluded.status, reason = excluded.reason, candidate = excluded.candidate, score = excluded.score,
+ON CONFLICT (entity_type, entity_id, provider) DO UPDATE
+SET status = excluded.status, reason = excluded.reason, candidate = excluded.candidate, score = excluded.score,
   attempts = excluded.attempts, failed_at = excluded.failed_at, retry_after = excluded.retry_after
 `
 

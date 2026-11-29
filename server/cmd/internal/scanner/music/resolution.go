@@ -479,6 +479,7 @@ func (s *Scanner) resolveMusician(ctx context.Context, scan *musicScanContext, n
 		persisted, matchErr := s.queries.GetMusicProviderMatch(ctx, database.GetMusicProviderMatchParams{
 			EntityType: musicEntityMusician,
 			EntityID:   existing.ID,
+			Provider:   musicProviderSpotify,
 		})
 		if matchErr == nil {
 			isFinal := musicMatchIsFinal(persisted)
@@ -614,22 +615,14 @@ func (s *Scanner) resolveAlbum(ctx context.Context, scan *musicScanContext, quer
 		resolved.hasExistingID = true
 		resolved.existing = &existing
 
-		persisted, matchErr := s.queries.GetMusicProviderMatch(ctx, database.GetMusicProviderMatchParams{
-			EntityType: musicEntityAlbum,
-			EntityID:   existing.ID,
-		})
-		if matchErr == nil {
-			hasOutcome = true
-			isFinal := musicMatchIsFinal(persisted)
-			if isFinal {
-				scan.albumIDs.Set(cacheKey, existing.ID)
-				return resolved, nil
-			}
-		} else {
-			notFound := errors.Is(matchErr, sql.ErrNoRows)
-			if !notFound {
-				return nil, matchErr
-			}
+		persisted, found, matchErr := s.albumIdentityOutcome(ctx, existing.ID)
+		if matchErr != nil {
+			return nil, matchErr
+		}
+		hasOutcome = found
+		if found && musicMatchIsFinal(persisted) {
+			scan.albumIDs.Set(cacheKey, existing.ID)
+			return resolved, nil
 		}
 
 		byID, seen := scan.albumAttemptsByID[existing.ID]

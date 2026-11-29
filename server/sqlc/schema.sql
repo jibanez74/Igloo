@@ -396,9 +396,12 @@ CREATE TABLE IF NOT EXISTS music_spotify_adoptions (
   spotify_id TEXT NOT NULL CHECK (spotify_id <> '')
 );
 
--- Cached provider outcomes survive rescans, one per entity: provider names the
--- catalog that settled it. Entity type determines the owner; maintenance
--- triggers remove entries when that owner is deleted. A miss keeps the best
+-- Cached provider outcomes survive rescans, one per entity and provider, so
+-- each provider's lookups keep their own status, reason and backoff. Apple and
+-- Spotify are the identity providers: an album Apple no longer lists is handed
+-- to Spotify, and keeps its Apple row beside Spotify's own. Entity type
+-- determines the owner; maintenance triggers remove entries when that owner is
+-- deleted. A miss keeps the best
 -- candidate's name and score so it can be explained. attempts counts the scans
 -- in a row whose lookup failed, failed_at is the start (unix milliseconds) of
 -- the latest of them, so one scan counts once, and from the second,
@@ -415,7 +418,7 @@ CREATE TABLE IF NOT EXISTS music_provider_matches (
   attempts INTEGER NOT NULL DEFAULT 0,
   failed_at INTEGER,
   retry_after INTEGER,
-  PRIMARY KEY (entity_type, entity_id)
+  PRIMARY KEY (entity_type, entity_id, provider)
 );
 
 -- Successful scanner baselines; size remains on the catalog row. Filesystem
