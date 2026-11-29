@@ -62,6 +62,11 @@ type Dependencies struct {
 	// LookupsChanged runs when the background worker changed album covers,
 	// to download the provider covers it handed back.
 	LookupsChanged func()
+	// MusicBrainz returns the client bound to a service URL, and
+	// MusicBrainzSettings reads whether the worker's MusicBrainz stage runs
+	// and on which URL; without either the stage never runs.
+	MusicBrainz         func(baseURL string) MusicBrainzService
+	MusicBrainzSettings func() MusicBrainzSettings
 }
 
 // Scanner scans and persists the configured music library.
@@ -84,6 +89,8 @@ type Scanner struct {
 	staticDir                func() string
 	libraryDirs              func() []string
 	lookupsChanged           func()
+	musicBrainz              func(baseURL string) MusicBrainzService
+	musicBrainzSettings      func() MusicBrainzSettings
 	lookups                  *lookups
 	statusMu                 sync.RWMutex
 	status                   Status
@@ -123,6 +130,9 @@ func New(deps Dependencies) *Scanner {
 	if deps.LookupsChanged == nil {
 		deps.LookupsChanged = func() {}
 	}
+	if deps.MusicBrainzSettings == nil {
+		deps.MusicBrainzSettings = func() MusicBrainzSettings { return MusicBrainzSettings{} }
+	}
 	s := &Scanner{
 		now:     deps.Now,
 		queries: deps.Queries, logger: deps.Logger, ffprobe: deps.Ffprobe,
@@ -136,6 +146,8 @@ func New(deps Dependencies) *Scanner {
 		staticDir:                deps.StaticDir,
 		libraryDirs:              deps.LibraryDirs,
 		lookupsChanged:           deps.LookupsChanged,
+		musicBrainz:              deps.MusicBrainz,
+		musicBrainzSettings:      deps.MusicBrainzSettings,
 	}
 	s.lookups = &lookups{ctx: func() context.Context { return s.scanContext }, wait: deps.Wait, run: s.runLookups}
 	return s

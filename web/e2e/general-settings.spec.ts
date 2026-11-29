@@ -19,6 +19,8 @@ function requestFromSettings(
     spotify_client_id: settings.spotify_client_id ?? "",
     spotify_client_secret: settings.spotify_client_secret ?? "",
     enable_apple_lookups: settings.enable_apple_lookups,
+    enable_musicbrainz: settings.enable_musicbrainz,
+    musicbrainz_url: settings.musicbrainz_url,
     enable_watcher: settings.enable_watcher,
     download_images: settings.download_images,
     static_dir: settings.static_dir,
@@ -98,6 +100,8 @@ async function expectKeyboardFlow(page: Page) {
   for (const control of [
     page.getByRole("button", { name: "Show TMDB API key" }),
     page.getByRole("switch", { name: "Apple Music lookups" }),
+    page.getByRole("switch", { name: "MusicBrainz lookups" }),
+    page.getByRole("textbox", { name: "MusicBrainz server" }),
     page.getByRole("textbox", { name: "Spotify client ID" }),
     page.getByRole("button", { name: "Show Spotify client ID" }),
     page.getByRole("textbox", { name: "Spotify client secret" }),
@@ -201,6 +205,9 @@ test.describe("General settings", () => {
       spotify_client_id: `playwright-spotify-id-${stamp}`,
       spotify_client_secret: `playwright-spotify-secret-${stamp}`,
       enable_apple_lookups: !baselineRequest.enable_apple_lookups,
+      // Off, so a real instance starts no lookups against the made-up mirror.
+      enable_musicbrainz: false,
+      musicbrainz_url: "https://mirror.example/mb/",
     };
 
     const delayed = {
@@ -220,6 +227,12 @@ test.describe("General settings", () => {
         "aria-checked",
         String(nextSettings.enable_apple_lookups),
       );
+      const musicBrainz = page.getByRole("switch", { name: "MusicBrainz lookups" });
+      if (baselineRequest.enable_musicbrainz) {
+        await musicBrainz.click();
+      }
+      await expect(musicBrainz).toHaveAttribute("aria-checked", "false");
+      await page.getByRole("textbox", { name: "MusicBrainz server" }).fill(nextSettings.musicbrainz_url);
       // The blank static directory was rejected before the mutation: nothing was sent.
       expect(settingsPutCount).toBe(0);
 
@@ -243,6 +256,8 @@ test.describe("General settings", () => {
         spotify_client_id: nextSettings.spotify_client_id,
         spotify_client_secret: nextSettings.spotify_client_secret,
         enable_apple_lookups: nextSettings.enable_apple_lookups,
+        enable_musicbrainz: false,
+        musicbrainz_url: nextSettings.musicbrainz_url,
       });
 
       // Each tab fades out before it navigates: a second click during the
@@ -287,6 +302,9 @@ test.describe("General settings", () => {
       expect(savedSettings.enable_apple_lookups).toBe(
         nextSettings.enable_apple_lookups,
       );
+      // Stored without the trailing slash.
+      expect(savedSettings.musicbrainz_url).toBe("https://mirror.example/mb");
+      expect(savedSettings.enable_musicbrainz).toBe(false);
     } finally {
       const routeToContinue = delayed.route;
       if (routeToContinue !== null) {

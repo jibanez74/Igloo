@@ -1,0 +1,533 @@
+package music
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/scanner/scannertest"
+)
+
+// fakeMusicBrainz answers from maps and records every request.
+type fakeMusicBrainz struct {
+	mu       sync.Mutex
+	releases map[string]musicbrainz.Release
+	groups   map[string][]musicbrainz.Release
+	// search answers by title and artist; an absent key finds nothing.
+	search map[[2]string][]musicbrainz.Release
+	// err, when set, answers every request.
+	err   error
+	calls []string
+}
+
+func (f *fakeMusicBrainz) record(call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+	return f.err
+}
+
+func (f *fakeMusicBrainz) Release(_ context.Context, id string) (musicbrainz.Release, error) {
+	err := f.record("release " + id)
+	if err != nil {
+		return musicbrainz.Release{}, err
+	}
+	release, ok := f.releases[id]
+	if !ok {
+		return musicbrainz.Release{}, musicbrainz.ErrNotFound
+	}
+	return release, nil
+}
+
+func (f *fakeMusicBrainz) GroupReleases(_ context.Context, groupID string) ([]musicbrainz.Release, error) {
+	err := f.record("group " + groupID)
+	if err != nil {
+		return nil, err
+	}
+	return f.groups[groupID], nil
+}
+
+func (f *fakeMusicBrainz) SearchReleases(_ context.Context, title, artist string) ([]musicbrainz.Release, error) {
+	err := f.record(fmt.Sprintf("search %q %q", title, artist))
+	if err != nil {
+		return nil, err
+	}
+	return f.search[[2]string{title, artist}], nil
+}
+
+func (f *fakeMusicBrainz) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
+
+func (f *fakeMusicBrainz) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+}
+
+type mbFixture struct {
+	*artFixture
+	mb       *fakeMusicBrainz
+	settings MusicBrainzSettings
+	baseURLs []string
+	mu       sync.Mutex
+}
+
+func newMBFixture(t *testing.T) *mbFixture {
+	t.Helper()
+	f := &mbFixture{artFixture: newArtFixture(t), mb: &fakeMusicBrainz{}, settings: MusicBrainzSettings{Enabled: true, URL: "https://musicbrainz.org"}}
+	f.s.musicBrainz = func(baseURL string) MusicBrainzService {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.baseURLs = append(f.baseURLs, baseURL)
+		return f.mb
+	}
+	f.s.musicBrainzSettings = func() MusicBrainzSettings {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.settings
+	}
+	return f
+}
+
+// tracks writes count tracks of album by artist, each tagged by tags.
+func (f *mbFixture) tracks(t *testing.T, album, artist string, count int, tags ffprobe.FormatTags) {
+	t.Helper()
+	for i := 1; i <= count; i++ {
+		rel := filepath.Join(artist, album, fmt.Sprintf("%02d.m4a", i))
+		path := filepath.Join(f.musicDir, rel)
+		scannertest.WriteFile(t, path, "audio "+rel)
+		trackTags := tags
+		trackTags.Title, trackTags.Artist, trackTags.AlbumArtist, trackTags.Album = fmt.Sprintf("Song %d", i), artist, artist, album
+		trackTags.Track = fmt.Sprint(i)
+		f.probes[path] = testMusicMetadataWithTags(trackTags)
+	}
+}
+
+type mbAlbum struct {
+	id                            int64
+	releaseID, groupID            sql.NullString
+	releaseDate                   sql.NullString
+	year, totalTracks             sql.NullInt64
+	albumType                     sql.NullString
+	status, reason, candidate     sql.NullString
+	attempts                      int64
+	fallbackRelease, fallbackType sql.NullString
+}
+
+func (f *mbFixture) mbAlbum(t *testing.T, title string) mbAlbum {
+	t.Helper()
+	var a mbAlbum
+	err := f.s.tx.DB.QueryRow(`SELECT a.id, a.musicbrainz_release_id, a.musicbrainz_release_group_id, a.release_date, a.year,
+		a.total_tracks, a.album_type, o.status, o.reason, o.candidate, COALESCE(o.attempts, 0), md.musicbrainz_release_id, md.musicbrainz_album_type
+		FROM albums a
+		LEFT JOIN music_provider_matches o ON o.entity_type = 'album' AND o.entity_id = a.id AND o.provider = 'musicbrainz'
+		LEFT JOIN music_album_metadata md ON md.album_id = a.id
+		WHERE a.title = ?`, title).Scan(&a.id, &a.releaseID, &a.groupID, &a.releaseDate, &a.year, &a.totalTracks, &a.albumType,
+		&a.status, &a.reason, &a.candidate, &a.attempts, &a.fallbackRelease, &a.fallbackType)
+	if err != nil {
+		t.Fatalf("read album %q: %v", title, err)
+	}
+	return a
+}
+
+func adeleRelease(id string, tracks int, date string) musicbrainz.Release {
+	return musicbrainz.Release{
+		ID: id, Title: "21", Status: "Official", Date: date, GroupID: "group-21", PrimaryType: "Album",
+		Credits:    []musicbrainz.Credit{{Name: "Adele", ArtistID: "adele-id"}},
+		TrackCount: tracks, Score: 100,
+	}
+}
+
+func TestMusicBrainzStageMatchesASearchAndStoresTheFallbacks(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21 (Deluxe Edition)", "Adele", 3, ffprobe.FormatTags{})
+	f.mb.search = map[[2]string][]musicbrainz.Release{
+		{"21", "Adele"}: {adeleRelease("bonus", 15, "2011-02-22"), adeleRelease("three", 3, "2011-01-19")},
+	}
+
+	f.scan(t)
+
+	album := f.mbAlbum(t, "21 (Deluxe Edition)")
+	if album.status.String != musicStatusMatched || album.reason.String != musicBrainzReasonSearch || album.candidate.Valid {
+		t.Fatalf("outcome = %v %v candidate %v", album.status, album.reason, album.candidate)
+	}
+	if album.releaseID.String != "three" || album.groupID.String != "group-21" {
+		t.Fatalf("release = %v group %v, want the 3-track release", album.releaseID, album.groupID)
+	}
+	if album.releaseDate.String != "2011-01-19" || album.year.Int64 != 2011 {
+		t.Fatalf("date = %v year %v, want the release's as fallback", album.releaseDate, album.year)
+	}
+	if album.albumType.String != "album" || album.totalTracks.Int64 != 3 {
+		t.Fatalf("type = %v tracks %v", album.albumType, album.totalTracks)
+	}
+	status := f.s.Status().Lookups
+	if status.Stage == nil || *status.Stage != StageMusicBrainz || status.Total != 1 || status.Processed != 1 || status.Matched != 1 {
+		t.Fatalf("lookups = %+v", status)
+	}
+	if len(f.baseURLs) != 1 || f.baseURLs[0] != "https://musicbrainz.org" {
+		t.Fatalf("service urls = %v", f.baseURLs)
+	}
+
+	// A settled album is not looked up again.
+	f.mb.reset()
+	f.scan(t)
+	if calls := f.mb.requests(); len(calls) != 0 {
+		t.Fatalf("second pass sent %v", calls)
+	}
+}
+
+func TestMusicBrainzStageKeepsWhatTheTagsSay(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 2, ffprobe.FormatTags{Date: "2011-01-24", MusicBrainzReleaseID: "f1c6b4cb-0b33-4a1e-a6a0-cf6b4a0d7a2e"})
+	f.mb.releases = map[string]musicbrainz.Release{"f1c6b4cb-0b33-4a1e-a6a0-cf6b4a0d7a2e": adeleRelease("f1c6b4cb-0b33-4a1e-a6a0-cf6b4a0d7a2e", 11, "2013-03-07")}
+
+	f.scan(t)
+
+	if calls := f.mb.requests(); len(calls) != 1 || calls[0] != "release f1c6b4cb-0b33-4a1e-a6a0-cf6b4a0d7a2e" {
+		t.Fatalf("requests = %v, want the tag release only", calls)
+	}
+	album := f.mbAlbum(t, "21")
+	if album.reason.String != musicBrainzReasonRelease || album.candidate.String != "f1c6b4cb-0b33-4a1e-a6a0-cf6b4a0d7a2e" {
+		t.Fatalf("outcome = %v candidate %v", album.reason, album.candidate)
+	}
+	if album.releaseDate.String != "2011-01-24" || album.groupID.String != "group-21" {
+		t.Fatalf("date = %v group %v, want the tag date and the release's group", album.releaseDate, album.groupID)
+	}
+}
+
+func TestMusicBrainzStageLooksAnAlbumUpAgainWhenItsTagsNameAnotherRelease(t *testing.T) {
+	row := database.GetMusicAlbumMusicBrainzLookupRow{Status: sql.NullString{String: musicStatusMatched, Valid: true}}
+	now := time.Unix(1_000, 0)
+	if needsMusicBrainz(row, now) {
+		t.Fatal("a searched match with no tag id is final")
+	}
+	row.TagReleaseGroupID = "g"
+	if !needsMusicBrainz(row, now) {
+		t.Fatal("a tag group the lookup did not start from must be looked up")
+	}
+	row.Candidate = sql.NullString{String: "g", Valid: true}
+	if needsMusicBrainz(row, now) {
+		t.Fatal("the group the lookup started from is settled")
+	}
+	row.TagReleaseID = "r"
+	if !needsMusicBrainz(row, now) {
+		t.Fatal("a tag release wins over the group the lookup started from")
+	}
+	row = database.GetMusicAlbumMusicBrainzLookupRow{Status: sql.NullString{String: musicStatusFailed, Valid: true}, RetryAfter: sql.NullInt64{Int64: 2_000, Valid: true}}
+	if needsMusicBrainz(row, now) || !needsMusicBrainz(row, time.Unix(2_000, 0)) {
+		t.Fatal("a failed lookup waits for its retry time")
+	}
+	row.RetryAfter = sql.NullInt64{}
+	if !needsMusicBrainz(row, now) {
+		t.Fatal("a first failure is retried on the next pass")
+	}
+}
+
+func TestMusicBrainzStagePicksTheGroupsClosestRelease(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Own the Night", "Lady A", 2, ffprobe.FormatTags{MusicBrainzReleaseGroupID: "a0b1c2d3-0000-4000-8000-000000000001"})
+	f.mb.groups = map[string][]musicbrainz.Release{"a0b1c2d3-0000-4000-8000-000000000001": {
+		{ID: "deluxe", Title: "Own the Night (Deluxe)", GroupID: "a0b1c2d3-0000-4000-8000-000000000001", TrackCount: 15, PrimaryType: "Album"},
+		{ID: "two", Title: "Own the Night", GroupID: "a0b1c2d3-0000-4000-8000-000000000001", TrackCount: 2, PrimaryType: "Album"},
+	}}
+
+	f.scan(t)
+
+	album := f.mbAlbum(t, "Own the Night")
+	if album.releaseID.String != "two" || album.reason.String != musicBrainzReasonGroup {
+		t.Fatalf("release = %v reason %v", album.releaseID, album.reason)
+	}
+	if calls := f.mb.requests(); len(calls) != 1 {
+		t.Fatalf("requests = %v, want the group browse only", calls)
+	}
+}
+
+func TestMusicBrainzStageFallsThroughAnUnknownTagID(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{MusicBrainzReleaseID: "00000000-0000-4000-8000-000000000000"})
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"21", "Adele"}: {adeleRelease("one", 1, "2011")}}
+
+	f.scan(t)
+
+	album := f.mbAlbum(t, "21")
+	// The tag id still wins over the match it fell through to.
+	if album.reason.String != musicBrainzReasonSearch || album.fallbackRelease.String != "one" || album.releaseID.String != "00000000-0000-4000-8000-000000000000" {
+		t.Fatalf("reason %v fallback %v release %v", album.reason, album.fallbackRelease, album.releaseID)
+	}
+	f.mb.reset()
+	f.scan(t)
+	if calls := f.mb.requests(); len(calls) != 0 {
+		t.Fatalf("the settled tag id was looked up again: %v", calls)
+	}
+}
+
+func TestMusicBrainzStageComparesTheBestMatchWithItsGroup(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 2, ffprobe.FormatTags{})
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"21", "Adele"}: {adeleRelease("eleven", 11, "2011")}}
+	f.mb.groups = map[string][]musicbrainz.Release{"group-21": {adeleRelease("eleven", 11, "2011"), adeleRelease("two", 2, "2011")}}
+
+	f.scan(t)
+
+	if album := f.mbAlbum(t, "21"); album.releaseID.String != "two" {
+		t.Fatalf("release = %v, want the group's 2-track edition", album.releaseID)
+	}
+}
+
+func TestMusicBrainzStageRecordsAMissAndSearchesByTitleAlone(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Lost Tapes", "Nobody Known", 1, ffprobe.FormatTags{})
+
+	f.scan(t)
+
+	calls := f.mb.requests()
+	want := []string{`search "Lost Tapes" "Nobody Known"`, `search "Lost Tapes" ""`}
+	if fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Fatalf("requests = %v, want %v", calls, want)
+	}
+	album := f.mbAlbum(t, "Lost Tapes")
+	if album.status.String != musicStatusUnmatched || album.reason.String != musicBrainzReasonNoMatch || album.releaseID.Valid || album.albumType.Valid {
+		t.Fatalf("album = %+v", album)
+	}
+	if status := f.s.Status().Lookups; status.Unmatched != 1 {
+		t.Fatalf("lookups = %+v", status)
+	}
+}
+
+func TestMusicBrainzStageOffOrWithoutAClientSendsNothing(t *testing.T) {
+	f := newMBFixture(t)
+	f.settings.Enabled = false
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{})
+
+	f.scan(t)
+
+	if calls := f.mb.requests(); len(calls) != 0 {
+		t.Fatalf("requests = %v", calls)
+	}
+	if status := f.s.Status().Lookups; status.Stage == nil || *status.Stage != StageLocalArt {
+		t.Fatalf("lookups = %+v, want the local-art line kept", status)
+	}
+	f.settings.Enabled = true
+	f.s.musicBrainz = nil
+	f.s.RequestLookups()
+	f.wait(t)
+	if calls := f.mb.requests(); len(calls) != 0 {
+		t.Fatalf("requests without a client = %v", calls)
+	}
+}
+
+func TestMusicBrainzStageStopsWhenTheServiceKeepsRefusing(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{})
+	f.tracks(t, "25", "Adele", 1, ffprobe.FormatTags{})
+	f.mb.err = musicbrainz.ErrUnavailable
+
+	f.scan(t)
+
+	if calls := f.mb.requests(); len(calls) != 1 {
+		t.Fatalf("requests = %v, want the stage stopped after the first", calls)
+	}
+	for _, title := range []string{"21", "25"} {
+		if album := f.mbAlbum(t, title); album.status.Valid {
+			t.Fatalf("%s recorded %v: a refusal is not the album's fault", title, album.status)
+		}
+	}
+
+	// The next pass looks them up.
+	f.mb.err = nil
+	f.mb.reset()
+	f.s.RequestLookups()
+	f.wait(t)
+	if calls := f.mb.requests(); len(calls) != 4 {
+		t.Fatalf("requests = %v, want both albums searched", calls)
+	}
+}
+
+func TestMusicBrainzStageCountsFailuresAndStopsAfterARun(t *testing.T) {
+	f := newMBFixture(t)
+	for _, title := range []string{"A1", "A2", "A3", "A4"} {
+		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{})
+	}
+	f.mb.err = errors.New("connection reset")
+
+	f.scan(t)
+
+	failed := 0
+	for _, title := range []string{"A1", "A2", "A3", "A4"} {
+		album := f.mbAlbum(t, title)
+		if album.status.String == musicStatusFailed {
+			failed++
+			if album.attempts != 1 {
+				t.Fatalf("%s attempts = %d", title, album.attempts)
+			}
+		}
+	}
+	// The third failure in a row stops the stage before its outcome.
+	if failed != 2 {
+		t.Fatalf("failed outcomes = %d, want 2", failed)
+	}
+	if status := f.s.Status().Lookups; status.Failed != 2 || status.Total != 4 {
+		t.Fatalf("lookups = %+v", status)
+	}
+}
+
+func TestMusicBrainzStageStopsForASettingsChange(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "A1", "Band", 1, ffprobe.FormatTags{})
+	f.tracks(t, "A2", "Band", 1, ffprobe.FormatTags{})
+	searched := 0
+	f.s.musicBrainz = func(string) MusicBrainzService {
+		return searchHook{fake: f.mb, after: func() {
+			searched++
+			f.mu.Lock()
+			f.settings.URL = "http://mirror.lan:5000"
+			f.mu.Unlock()
+		}}
+	}
+
+	f.scan(t)
+
+	if searched != 2 {
+		t.Fatalf("searches = %d, want the first album's two, then a stop", searched)
+	}
+	if album := f.mbAlbum(t, "A2"); album.status.Valid {
+		t.Fatalf("A2 was looked up on the old service: %v", album.status)
+	}
+}
+
+type searchHook struct {
+	fake  *fakeMusicBrainz
+	after func()
+}
+
+func (h searchHook) Release(ctx context.Context, id string) (musicbrainz.Release, error) {
+	return h.fake.Release(ctx, id)
+}
+
+func (h searchHook) GroupReleases(ctx context.Context, id string) ([]musicbrainz.Release, error) {
+	return h.fake.GroupReleases(ctx, id)
+}
+
+func (h searchHook) SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error) {
+	defer h.after()
+	return h.fake.SearchReleases(ctx, title, artist)
+}
+
+func TestMusicBrainzAlbumType(t *testing.T) {
+	for _, tc := range []struct {
+		primary   string
+		secondary []string
+		want      string
+	}{
+		{"Album", nil, "album"},
+		{"Single", nil, "single"},
+		{"EP", nil, "single"},
+		{"Album", []string{"Compilation"}, "compilation"},
+		{"Broadcast", nil, ""},
+		{"", nil, ""},
+	} {
+		got := musicBrainzAlbumType(musicbrainz.Release{PrimaryType: tc.primary, SecondaryTypes: tc.secondary})
+		if got != tc.want {
+			t.Errorf("%s %v = %q, want %q", tc.primary, tc.secondary, got, tc.want)
+		}
+	}
+}
+
+// Apple's or Spotify's type wins over the MusicBrainz one, and the tracks'
+// compilation flag over both.
+func TestMusicBrainzTypeIsTheLastFallback(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{})
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"21", "Adele"}: {{ID: "x", Title: "21", Credits: []musicbrainz.Credit{{Name: "Adele"}}, PrimaryType: "Single", TrackCount: 1}}}
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+	if album.albumType.String != "single" || album.fallbackType.String != "single" {
+		t.Fatalf("type = %v", album.albumType)
+	}
+
+	ctx := context.Background()
+	err := saveProviderAlbumType(ctx, f.s.queries, album.id, "album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if album := f.mbAlbum(t, "21"); album.albumType.String != "album" {
+		t.Fatalf("type = %v, want the provider's", album.albumType)
+	}
+}
+
+// A dropped Spotify match takes the album's track count back to the one its
+// MusicBrainz release gave, and a merge carries the MusicBrainz values over
+// to an owner that has none, all from one release.
+func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	db := s.tx.DB
+	_, err := db.Exec(`INSERT INTO albums (id, title, sort_title, spotify_id, total_tracks) VALUES (1, 'A', 'A', 'sp', 20), (2, 'B', 'B', NULL, NULL), (3, 'C', 'C', NULL, NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, params := range []database.SaveMusicAlbumMusicBrainzParams{
+		{AlbumID: 1, ReleaseID: sql.NullString{String: "r1", Valid: true}, TotalTracks: sql.NullInt64{Int64: 12, Valid: true}},
+		{AlbumID: 2, ReleaseID: sql.NullString{String: "r2", Valid: true}, ReleaseGroupID: sql.NullString{String: "g2", Valid: true}, ReleaseDate: sql.NullString{String: "1999-01-02", Valid: true}},
+		{AlbumID: 9},
+	} {
+		err = s.queries.SaveMusicAlbumMusicBrainz(ctx, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows int
+	err = db.QueryRow(`SELECT COUNT(*) FROM music_album_metadata WHERE album_id = 9`).Scan(&rows)
+	if err != nil || rows != 0 {
+		t.Fatalf("a missing album got a row: %d %v", rows, err)
+	}
+
+	err = s.queries.ClearMusicAlbumSpotify(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total sql.NullInt64
+	err = db.QueryRow(`SELECT total_tracks FROM albums WHERE id = 1`).Scan(&total)
+	if err != nil || total.Int64 != 12 {
+		t.Fatalf("total after the drop = %v %v, want the release's 12", total, err)
+	}
+
+	// 3 has a row of its own, for its local cover only.
+	_, err = db.Exec(`INSERT INTO music_album_metadata (album_id, local_cover_fingerprint) VALUES (3, 'f')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = reconcileAlbum(ctx, s.queries, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var release, group, date sql.NullString
+	err = db.QueryRow(`SELECT musicbrainz_release_id, musicbrainz_release_group_id, release_date FROM albums WHERE id = 3`).Scan(&release, &group, &date)
+	if err != nil || release.String != "r2" || group.String != "g2" || date.String != "1999-01-02" {
+		t.Fatalf("owner = %v %v %v %v, want the redundant album's release", release, group, date, err)
+	}
+	// An owner with a release of its own keeps all of its values.
+	err = s.queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.QueryRow(`SELECT musicbrainz_release_id, musicbrainz_release_group_id FROM music_album_metadata WHERE album_id = 1`).Scan(&release, &group)
+	if err != nil || release.String != "r1" || group.Valid {
+		t.Fatalf("owner = %v %v %v, want its own release and no group", release, group, err)
+	}
+}

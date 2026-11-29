@@ -17,8 +17,9 @@ import (
 )
 
 // The background worker runs the slow music lookups the scan run leaves out,
-// one pass at a time on a goroutine of its own: today the album art stage,
-// which copies each album's own art. A scan pauses it before it starts and
+// one pass at a time on a goroutine of its own, in stages: local art, which
+// copies each album's own art, then MusicBrainz, which finds each album's
+// release there (musicbrainz.go). A scan pauses it before it starts and
 // resumes it when it ends, so the worker never writes beside a scan and a
 // long first pass never holds a scan or a watcher run back.
 
@@ -47,9 +48,11 @@ type LookupStage string
 
 const StageLocalArt LookupStage = "local-art"
 
-// LookupStatus is the current or latest pass of the background worker. Its
-// counters count albums: matched found art of their own, unmatched have
-// none, and failed had art that could not be copied.
+// LookupStatus is the current or latest stage of the background worker,
+// which Stage names. Its counters count albums: in the local-art stage,
+// matched found art of their own, unmatched have none, and failed had art
+// that could not be copied; in the MusicBrainz stage, matched found their
+// release, unmatched did not, and failed could not be looked up.
 type LookupStatus struct {
 	State     LookupState  `json:"state"`
 	Stage     *LookupStage `json:"stage"`
@@ -229,11 +232,12 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 		return lookupRequest{}
 	}
 
+	// The status keeps the last stage's counters, and its name, after the
+	// pass ends.
 	stage := StageLocalArt
 	s.setLookups(func(status *LookupStatus) {
 		*status = LookupStatus{Stage: &stage, Total: len(ids)}
 	})
-	defer s.setLookups(func(status *LookupStatus) { status.Stage = nil })
 
 	done, changed, removed, err := s.localArtStage(ctx, target, request.full, ids)
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errSettingsChanged) {
@@ -255,7 +259,15 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 
 	stopped := ctx.Err() != nil || errors.Is(err, errSettingsChanged)
 	if !stopped {
-		return lookupRequest{}
+		// Every album has had its art looked at: a pause during the
+		// MusicBrainz stage resumes above the last album it looked up.
+		done, err = s.musicBrainzStage(ctx, ids)
+		if err != nil && ctx.Err() == nil {
+			s.logger.Error("music MusicBrainz stage failed", "error", err)
+		}
+		if ctx.Err() == nil {
+			return lookupRequest{}
+		}
 	}
 	if errors.Is(err, errSettingsChanged) {
 		// The albums read before the change keep copies in the directory

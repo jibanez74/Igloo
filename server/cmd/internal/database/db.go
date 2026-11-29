@@ -339,6 +339,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteWatchRoomStmt, err = db.PrepareContext(ctx, deleteWatchRoom); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteWatchRoom: %w", err)
 	}
+	if q.fillMusicAlbumTotalTracksStmt, err = db.PrepareContext(ctx, fillMusicAlbumTotalTracks); err != nil {
+		return nil, fmt.Errorf("error preparing query FillMusicAlbumTotalTracks: %w", err)
+	}
 	if q.findMusicAlbumIdentityStmt, err = db.PrepareContext(ctx, findMusicAlbumIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query FindMusicAlbumIdentity: %w", err)
 	}
@@ -506,6 +509,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, getMusicAlbumLocalCover); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicAlbumLocalCover: %w", err)
+	}
+	if q.getMusicAlbumMusicBrainzLookupStmt, err = db.PrepareContext(ctx, getMusicAlbumMusicBrainzLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumMusicBrainzLookup: %w", err)
 	}
 	if q.getMusicLibraryCountsStmt, err = db.PrepareContext(ctx, getMusicLibraryCounts); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicLibraryCounts: %w", err)
@@ -1172,6 +1178,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.saveMusicAlbumLocalCoverFingerprintStmt, err = db.PrepareContext(ctx, saveMusicAlbumLocalCoverFingerprint); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicAlbumLocalCoverFingerprint: %w", err)
+	}
+	if q.saveMusicAlbumMusicBrainzStmt, err = db.PrepareContext(ctx, saveMusicAlbumMusicBrainz); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumMusicBrainz: %w", err)
 	}
 	if q.saveMusicAlbumProviderTypeStmt, err = db.PrepareContext(ctx, saveMusicAlbumProviderType); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicAlbumProviderType: %w", err)
@@ -1922,6 +1931,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteWatchRoomStmt: %w", cerr)
 		}
 	}
+	if q.fillMusicAlbumTotalTracksStmt != nil {
+		if cerr := q.fillMusicAlbumTotalTracksStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing fillMusicAlbumTotalTracksStmt: %w", cerr)
+		}
+	}
 	if q.findMusicAlbumIdentityStmt != nil {
 		if cerr := q.findMusicAlbumIdentityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing findMusicAlbumIdentityStmt: %w", cerr)
@@ -2200,6 +2214,11 @@ func (q *Queries) Close() error {
 	if q.getMusicAlbumLocalCoverStmt != nil {
 		if cerr := q.getMusicAlbumLocalCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusicAlbumLocalCoverStmt: %w", cerr)
+		}
+	}
+	if q.getMusicAlbumMusicBrainzLookupStmt != nil {
+		if cerr := q.getMusicAlbumMusicBrainzLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumMusicBrainzLookupStmt: %w", cerr)
 		}
 	}
 	if q.getMusicLibraryCountsStmt != nil {
@@ -3312,6 +3331,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing saveMusicAlbumLocalCoverFingerprintStmt: %w", cerr)
 		}
 	}
+	if q.saveMusicAlbumMusicBrainzStmt != nil {
+		if cerr := q.saveMusicAlbumMusicBrainzStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumMusicBrainzStmt: %w", cerr)
+		}
+	}
 	if q.saveMusicAlbumProviderTypeStmt != nil {
 		if cerr := q.saveMusicAlbumProviderTypeStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing saveMusicAlbumProviderTypeStmt: %w", cerr)
@@ -3821,6 +3845,7 @@ type Queries struct {
 	deleteTrackMusiciansExceptStmt              *sql.Stmt
 	deleteUserStmt                              *sql.Stmt
 	deleteWatchRoomStmt                         *sql.Stmt
+	fillMusicAlbumTotalTracksStmt               *sql.Stmt
 	findMusicAlbumIdentityStmt                  *sql.Stmt
 	findMusicArtistIdentityStmt                 *sql.Stmt
 	findMusicGenreIdentityStmt                  *sql.Stmt
@@ -3877,6 +3902,7 @@ type Queries struct {
 	getMoviesLibraryAscStmt                     *sql.Stmt
 	getMoviesLibraryDescStmt                    *sql.Stmt
 	getMusicAlbumLocalCoverStmt                 *sql.Stmt
+	getMusicAlbumMusicBrainzLookupStmt          *sql.Stmt
 	getMusicLibraryCountsStmt                   *sql.Stmt
 	getMusicProviderMatchStmt                   *sql.Stmt
 	getMusicProviderMatchFailureStmt            *sql.Stmt
@@ -4099,6 +4125,7 @@ type Queries struct {
 	saveMusicAlbumDateStmt                      *sql.Stmt
 	saveMusicAlbumIdentityStmt                  *sql.Stmt
 	saveMusicAlbumLocalCoverFingerprintStmt     *sql.Stmt
+	saveMusicAlbumMusicBrainzStmt               *sql.Stmt
 	saveMusicAlbumProviderTypeStmt              *sql.Stmt
 	saveMusicArtistIdentityStmt                 *sql.Stmt
 	saveMusicCreditIDStmt                       *sql.Stmt
@@ -4283,6 +4310,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteTrackMusiciansExceptStmt:              q.deleteTrackMusiciansExceptStmt,
 		deleteUserStmt:                              q.deleteUserStmt,
 		deleteWatchRoomStmt:                         q.deleteWatchRoomStmt,
+		fillMusicAlbumTotalTracksStmt:               q.fillMusicAlbumTotalTracksStmt,
 		findMusicAlbumIdentityStmt:                  q.findMusicAlbumIdentityStmt,
 		findMusicArtistIdentityStmt:                 q.findMusicArtistIdentityStmt,
 		findMusicGenreIdentityStmt:                  q.findMusicGenreIdentityStmt,
@@ -4339,6 +4367,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getMoviesLibraryAscStmt:                     q.getMoviesLibraryAscStmt,
 		getMoviesLibraryDescStmt:                    q.getMoviesLibraryDescStmt,
 		getMusicAlbumLocalCoverStmt:                 q.getMusicAlbumLocalCoverStmt,
+		getMusicAlbumMusicBrainzLookupStmt:          q.getMusicAlbumMusicBrainzLookupStmt,
 		getMusicLibraryCountsStmt:                   q.getMusicLibraryCountsStmt,
 		getMusicProviderMatchStmt:                   q.getMusicProviderMatchStmt,
 		getMusicProviderMatchFailureStmt:            q.getMusicProviderMatchFailureStmt,
@@ -4561,6 +4590,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		saveMusicAlbumDateStmt:                      q.saveMusicAlbumDateStmt,
 		saveMusicAlbumIdentityStmt:                  q.saveMusicAlbumIdentityStmt,
 		saveMusicAlbumLocalCoverFingerprintStmt:     q.saveMusicAlbumLocalCoverFingerprintStmt,
+		saveMusicAlbumMusicBrainzStmt:               q.saveMusicAlbumMusicBrainzStmt,
 		saveMusicAlbumProviderTypeStmt:              q.saveMusicAlbumProviderTypeStmt,
 		saveMusicArtistIdentityStmt:                 q.saveMusicArtistIdentityStmt,
 		saveMusicCreditIDStmt:                       q.saveMusicCreditIDStmt,

@@ -16,6 +16,7 @@ import (
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
 	applogger "igloo/cmd/internal/logger"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/preroll"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/movie"
@@ -49,15 +50,18 @@ type Application struct {
 	// FrontendAssets is the filesystem ServeFrontend serves the SPA from:
 	// the embedded webdist in production, a test filesystem in tests. The
 	// decoded assets are cached per application on first use.
-	FrontendAssets          fs.FS
-	frontendAssetsOnce      sync.Once
-	frontendAssets          map[string]*frontendAsset
-	Logger                  applogger.LoggerInterface
-	LoggerCloser            func() error
-	Ffprobe                 ffprobe.FfprobeInterface
-	FFmpeg                  ffmpeg.FFmpegInterface
-	Spotify                 spotifySearcher
-	Tmdb                    tmdb.TmdbInterface
+	FrontendAssets     fs.FS
+	frontendAssetsOnce sync.Once
+	frontendAssets     map[string]*frontendAsset
+	Logger             applogger.LoggerInterface
+	LoggerCloser       func() error
+	Ffprobe            ffprobe.FfprobeInterface
+	FFmpeg             ffmpeg.FFmpegInterface
+	Spotify            spotifySearcher
+	Tmdb               tmdb.TmdbInterface
+	// MusicBrainz is long-lived so the pacing its hosts built up outlasts a
+	// pass; the settings pick the service URL at each one.
+	MusicBrainz             *musicbrainz.Client
 	PrerollTheaters         *preroll.TheatersPool
 	TmdbImageBaseURL        string
 	TmdbImageHTTPClient     *http.Client
@@ -311,6 +315,9 @@ func InitApp() (initializedApp *Application, err error) {
 // scanners capture those dependencies at construction, so swapping one
 // afterwards means calling this again.
 func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicApple music.AppleProvider) {
+	if app.MusicBrainz == nil {
+		app.MusicBrainz = musicbrainz.New()
+	}
 	app.MusicScanner = music.New(music.Dependencies{
 		DB:      app.DB,
 		Queries: app.Queries,
@@ -340,6 +347,13 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 		// The worker hands covers back to their provider when an album's own
 		// art goes away; the artwork pass downloads those.
 		LookupsChanged: func() { app.syncArtworkAfterScan(true) },
+		MusicBrainz: func(baseURL string) music.MusicBrainzService {
+			return app.MusicBrainz.Service(baseURL)
+		},
+		MusicBrainzSettings: func() music.MusicBrainzSettings {
+			settings := app.CurrentSettings()
+			return music.MusicBrainzSettings{Enabled: settings.EnableMusicbrainz, URL: settings.MusicbrainzUrl}
+		},
 	})
 
 	app.ShowScanner = show.New(show.Dependencies{

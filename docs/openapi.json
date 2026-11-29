@@ -9907,6 +9907,8 @@
           "spotify_client_id",
           "spotify_client_secret",
           "enable_apple_lookups",
+          "enable_musicbrainz",
+          "musicbrainz_url",
           "enable_watcher",
           "download_images",
           "static_dir",
@@ -9937,6 +9939,15 @@
           "enable_apple_lookups": {
             "type": "boolean",
             "description": "Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart."
+          },
+          "enable_musicbrainz": {
+            "type": "boolean",
+            "description": "Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one."
+          },
+          "musicbrainz_url": {
+            "type": "string",
+            "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.",
+            "format": "uri"
           },
           "enable_watcher": {
             "type": "boolean",
@@ -9964,6 +9975,8 @@
           "spotify_client_id",
           "spotify_client_secret",
           "enable_apple_lookups",
+          "enable_musicbrainz",
+          "musicbrainz_url",
           "enable_watcher",
           "download_images",
           "static_dir",
@@ -9982,6 +9995,14 @@
           "enable_apple_lookups": {
             "type": "boolean",
             "description": "Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart."
+          },
+          "enable_musicbrainz": {
+            "type": "boolean",
+            "description": "Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one."
+          },
+          "musicbrainz_url": {
+            "type": "string",
+            "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400."
           },
           "enable_watcher": {
             "type": "boolean",
@@ -14273,7 +14294,7 @@
       },
       "Album": {
         "type": "object",
-        "description": "Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify as fallback; year follows that date.",
+        "description": "Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify, then the MusicBrainz release, as fallbacks; year follows that date. An album the background lookups matched on MusicBrainz takes its track count from the release when no other provider gave one, and its type when neither Apple Music nor Spotify did.",
         "required": [
           "id",
           "title",
@@ -14289,7 +14310,8 @@
           "spotify_url",
           "album_type",
           "apple_id",
-          "apple_url"
+          "apple_url",
+          "musicbrainz_url"
         ],
         "properties": {
           "id": {
@@ -14323,6 +14345,13 @@
               "null"
             ],
             "description": "The album's page on Spotify, built from spotify_id; null until a Spotify match."
+          },
+          "musicbrainz_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The album's release page on musicbrainz.org, built from the release most of its tracks name in their tags, else the one the background MusicBrainz lookup matched; null without either. It points at the official site even when lookups read a mirror."
           },
           "album_type": {
             "$ref": "#/components/schemas/SqlNullString",
@@ -17861,7 +17890,7 @@
       },
       "MusicLookupStatusData": {
         "type": "object",
-        "description": "The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. The counters describe the current or latest pass and count albums; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count.",
+        "description": "The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count.",
         "required": [
           "state",
           "stage",
@@ -17888,9 +17917,10 @@
             ],
             "enum": [
               "local-art",
+              "musicbrainz",
               null
             ],
-            "description": "The stage the running pass is in; null between passes. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks."
+            "description": "The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on."
           },
           "processed": {
             "type": "integer",
@@ -17905,17 +17935,17 @@
           "matched": {
             "type": "integer",
             "minimum": 0,
-            "description": "Albums that show art of their own."
+            "description": "local-art: albums that show art of their own. musicbrainz: albums whose release was found."
           },
           "failed": {
             "type": "integer",
             "minimum": 0,
-            "description": "Albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise."
+            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz: albums whose lookup failed; each is tried again on a later pass, after a wait from its second failure in a row."
           },
           "unmatched": {
             "type": "integer",
             "minimum": 0,
-            "description": "Albums with no art of their own."
+            "description": "local-art: albums with no art of their own. musicbrainz: albums with no release that agrees."
           }
         },
         "additionalProperties": false

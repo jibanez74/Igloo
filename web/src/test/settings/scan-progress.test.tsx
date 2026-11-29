@@ -258,10 +258,20 @@ describe("music lookups", () => {
     rerender(<ScanProgress library="music" status={musicScanStatus({ lookups: { ...running, state: "paused", stage: null, processed: 0, total: 0, matched: 0, failed: 0, unmatched: 0 } })} unavailable={false} />);
     expect(screen.queryByText(/Album art/)).not.toBeInTheDocument();
 
-    // After the pass, its last tallies stay, and an idle scan still shows them.
-    const finished = { ...running, state: "idle", stage: null, processed: 209, matched: 163, unmatched: 45 } as const;
+    // After the pass, its last stage's tallies stay, and an idle scan still
+    // shows them.
+    const finished = { ...running, state: "idle", processed: 209, matched: 163, unmatched: 45 } as const;
     rerender(<ScanProgress library="music" status={musicScanStatus({ ...IDLE_SCAN, lookups: finished })} unavailable={false} />);
     expect(screen.getByText("Album art: 209 of 209 albums checked · 163 found · 1 failed · 45 without art")).toBeInTheDocument();
+  });
+
+  it("names the MusicBrainz stage and what it counts", () => {
+    const lookups = { state: "running", stage: "musicbrainz", processed: 40, total: 209, matched: 31, failed: 2, unmatched: 7 } as const;
+    const { rerender } = render(<ScanProgress library="music" status={musicScanStatus({ ...completed, lookups })} unavailable={false} />);
+    expect(screen.getByText("MusicBrainz: 40 of 209 albums checked · 31 matched · 2 failed · 7 not found")).toBeInTheDocument();
+
+    rerender(<ScanProgress library="music" status={musicScanStatus({ ...IDLE_SCAN, lookups: { ...lookups, state: "idle", processed: 209 } })} unavailable={false} />);
+    expect(screen.getByText("MusicBrainz: 209 of 209 albums checked · 31 matched · 2 failed · 7 not found")).toBeInTheDocument();
   });
 
   it("refreshes the music lists as the pass changes covers after the scan", async () => {
