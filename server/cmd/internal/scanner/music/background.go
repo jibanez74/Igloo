@@ -213,10 +213,11 @@ func (s *Scanner) RequestLookups() {
 // asks again.
 func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupRequest {
 	started := s.now()
-	// The stage resolves the static directory again and stops if it moves
-	// during the pass; this is the one a resumed cursor is checked against.
-	dir, _ := helpers.ResolvedPath(s.staticDir())
-	if request.full && request.after > 0 && (dir == "" || dir != request.dir) {
+	// One resolution of the static directory serves the whole pass: the
+	// cursor a resumed pass keeps is checked against the directory its
+	// stage then writes to, and recorded with it when the pass stops.
+	target := s.resolveStaticDir()
+	if request.full && request.after > 0 && (target.resolved == "" || target.resolved != request.dir) {
 		request.after = 0
 	}
 	ids, err := s.lookupAlbums(ctx, request)
@@ -234,7 +235,7 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 	})
 	defer s.setLookups(func(status *LookupStatus) { status.Stage = nil })
 
-	done, changed, removed, err := s.localArtStage(ctx, request.full, ids)
+	done, changed, removed, err := s.localArtStage(ctx, target, request.full, ids)
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errSettingsChanged) {
 		s.logger.Error("music album art stage failed", "error", err)
 	}
@@ -266,7 +267,7 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 	if request.full {
 		// The ids are sorted, so every album up to the last one read is
 		// done; the rest, requested or not, is above it.
-		rest := lookupRequest{full: true, after: request.after, dir: dir}
+		rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
 		if done > 0 {
 			rest.after = max(rest.after, ids[done-1])
 		}
@@ -337,27 +338,43 @@ func (s *Scanner) withNeighborAlbums(ctx context.Context, ids []int64) ([]int64,
 	return slices.Compact(all), nil
 }
 
+// staticTarget is the static directory a pass works in: the setting, and
+// where its symlinks led when the pass started, or why they could not be
+// followed.
+type staticTarget struct {
+	configured, resolved string
+	err                  error
+}
+
+func (s *Scanner) resolveStaticDir() staticTarget {
+	target := staticTarget{configured: s.staticDir()}
+	if target.configured != "" {
+		target.resolved, target.err = helpers.ResolvedPath(target.configured)
+	}
+	return target
+}
+
 // localArtStage gives each album in ids the art of its own, then, after a
 // full pass, removes the folders no album points at. It reports how many
 // albums it got through, how many changed and how many folders it removed.
 // The static directory must be set and must not overlap a library: the stage
 // never writes into one.
-func (s *Scanner) localArtStage(ctx context.Context, full bool, ids []int64) (int, int, int, error) {
+func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full bool, ids []int64) (int, int, int, error) {
 	// A stage that cannot run reads no album, so its line shows none.
 	skip := func() (int, int, int, error) {
 		s.setLookups(func(status *LookupStatus) { status.Total = 0 })
 		return len(ids), 0, 0, nil
 	}
-	configured := s.staticDir()
+	configured := target.configured
 	if configured == "" {
 		return skip()
 	}
-	// The pass writes to the directory the setting leads to now, so a
-	// symlink retargeted meanwhile cannot send its writes or removals
+	// The pass writes to the directory the setting led to when it started,
+	// so a symlink retargeted meanwhile cannot send its writes or removals
 	// somewhere it did not check.
-	staticDir, err := helpers.ResolvedPath(configured)
-	if err != nil {
-		s.logger.Error("not copying album art: the static directory cannot be resolved", "static_dir", configured, "error", err)
+	staticDir := target.resolved
+	if target.err != nil {
+		s.logger.Error("not copying album art: the static directory cannot be resolved", "static_dir", configured, "error", target.err)
 		return skip()
 	}
 	roots := s.libraryDirs()
@@ -429,7 +446,9 @@ func (s *Scanner) localArtStage(ctx context.Context, full bool, ids []int64) (in
 		return len(ids), changed, 0, art.check()
 	}
 	removed, err := s.pruneLocalCovers(ctx, art)
-	return len(ids), changed, removed, cmp.Or(err, art.check())
+	// A move wins over a folder prune could not remove: it restarts the
+	// pass, whose prune tries that folder again.
+	return len(ids), changed, removed, cmp.Or(art.check(), err)
 }
 
 // setLookups changes the published lookup status.

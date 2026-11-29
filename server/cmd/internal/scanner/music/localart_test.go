@@ -1368,3 +1368,58 @@ func TestSaveManagedCopyRefusesALinkInsideTheStaticDirectory(t *testing.T) {
 		t.Fatalf("the folder holds %v, want only the copy", entries)
 	}
 }
+
+// The cursor of a resumed pass is checked against the directory its stage
+// works in: a link moved between the two cannot skip the albums below it.
+func TestLocalArtResumedPassChecksTheDirectoryItWritesTo(t *testing.T) {
+	f := newArtFixture(t)
+	for _, album := range []string{"A", "B"} {
+		f.track(t, "Band/"+album+"/01.flac", album, picture(1, ""))
+	}
+	f.s.staticDir = func() string { return "" }
+	f.scan(t)
+
+	link := filepath.Join(t.TempDir(), "static")
+	err := os.Symlink(f.staticDir, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := helpers.ResolvedPath(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	calls := 0
+	var mu sync.Mutex
+	// The link moves on the second read of the setting, after the first
+	// one was resolved.
+	f.s.staticDir = func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if calls == 2 {
+			err := os.Remove(link)
+			if err == nil {
+				err = os.Symlink(other, link)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		return link
+	}
+	rest := f.s.runLookups(context.Background(), lookupRequest{full: true, after: f.album(t, "A").id, dir: dir})
+	if !rest.full || rest.after != 0 {
+		t.Fatalf("a pass whose link moved under it handed back %+v, want a full pass from the first album", rest)
+	}
+	f.s.runLookups(context.Background(), rest)
+	first := f.album(t, "A")
+	if !first.coverLocal.Valid {
+		t.Fatal("album A below the cursor was never copied")
+	}
+	rel := strings.TrimPrefix(strings.SplitN(first.coverLocal.String, "?", 2)[0], helpers.STATIC_URL_PREFIX)
+	_, err = os.Stat(filepath.Join(other, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatalf("album A's copy is not in the directory the link leads to now: %v", err)
+	}
+}
