@@ -78,6 +78,39 @@ func (q *Queries) ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.Nul
 	return err
 }
 
+const clearMusicArtistSpotify = `-- name: ClearMusicArtistSpotify :exec
+UPDATE musicians SET spotify_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND spotify_id IS NOT NULL
+`
+
+// Drops an artist's Spotify match: its id and the photo it gave.
+func (q *Queries) ClearMusicArtistSpotify(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.clearMusicArtistSpotifyStmt, clearMusicArtistSpotify, id)
+	return err
+}
+
+const clearMusicTrackSpotify = `-- name: ClearMusicTrackSpotify :exec
+UPDATE tracks SET spotify_id=NULL, explicit=CASE WHEN apple_id IS NULL THEN false ELSE explicit END, updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND spotify_id IS NOT NULL
+`
+
+// Drops one track's Spotify pairing; a track Apple paired keeps the explicit
+// flag Apple gave it.
+func (q *Queries) ClearMusicTrackSpotify(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.clearMusicTrackSpotifyStmt, clearMusicTrackSpotify, id)
+	return err
+}
+
+const countMusicAlbumTracks = `-- name: CountMusicAlbumTracks :one
+SELECT COUNT(*) FROM tracks WHERE album_id=?
+`
+
+func (q *Queries) CountMusicAlbumTracks(ctx context.Context, albumID sql.NullInt64) (int64, error) {
+	row := q.queryRow(ctx, q.countMusicAlbumTracksStmt, countMusicAlbumTracks, albumID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countMusicAppleAlbumCandidates = `-- name: CountMusicAppleAlbumCandidates :one
 SELECT COUNT(*) FROM albums e
 WHERE (NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
@@ -1095,6 +1128,17 @@ func (q *Queries) MusicTrackAffected(ctx context.Context, filePath string) ([]Mu
 		return nil, err
 	}
 	return items, nil
+}
+
+const musicianIsCredited = `-- name: MusicianIsCredited :one
+SELECT EXISTS(SELECT 1 FROM track_musicians WHERE musician_id=?)
+`
+
+func (q *Queries) MusicianIsCredited(ctx context.Context, musicianID int64) (bool, error) {
+	row := q.queryRow(ctx, q.musicianIsCreditedStmt, musicianIsCredited, musicianID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const reconcileMusicAlbumDate = `-- name: ReconcileMusicAlbumDate :exec

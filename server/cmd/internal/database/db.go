@@ -60,6 +60,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.clearMusicAlbumTrackLinksStmt, err = db.PrepareContext(ctx, clearMusicAlbumTrackLinks); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearMusicAlbumTrackLinks: %w", err)
 	}
+	if q.clearMusicArtistSpotifyStmt, err = db.PrepareContext(ctx, clearMusicArtistSpotify); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicArtistSpotify: %w", err)
+	}
+	if q.clearMusicTrackSpotifyStmt, err = db.PrepareContext(ctx, clearMusicTrackSpotify); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicTrackSpotify: %w", err)
+	}
 	if q.clearShowEpisodeRetryStmt, err = db.PrepareContext(ctx, clearShowEpisodeRetry); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearShowEpisodeRetry: %w", err)
 	}
@@ -77,6 +83,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.countMoviesPendingEnrichmentStmt, err = db.PrepareContext(ctx, countMoviesPendingEnrichment); err != nil {
 		return nil, fmt.Errorf("error preparing query CountMoviesPendingEnrichment: %w", err)
+	}
+	if q.countMusicAlbumTracksStmt, err = db.PrepareContext(ctx, countMusicAlbumTracks); err != nil {
+		return nil, fmt.Errorf("error preparing query CountMusicAlbumTracks: %w", err)
 	}
 	if q.countMusicAppleAlbumCandidatesStmt, err = db.PrepareContext(ctx, countMusicAppleAlbumCandidates); err != nil {
 		return nil, fmt.Errorf("error preparing query CountMusicAppleAlbumCandidates: %w", err)
@@ -1032,6 +1041,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.musicTrackAffectedStmt, err = db.PrepareContext(ctx, musicTrackAffected); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicTrackAffected: %w", err)
 	}
+	if q.musicianIsCreditedStmt, err = db.PrepareContext(ctx, musicianIsCredited); err != nil {
+		return nil, fmt.Errorf("error preparing query MusicianIsCredited: %w", err)
+	}
 	if q.pruneShowStmt, err = db.PrepareContext(ctx, pruneShow); err != nil {
 		return nil, fmt.Errorf("error preparing query PruneShow: %w", err)
 	}
@@ -1436,6 +1448,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing clearMusicAlbumTrackLinksStmt: %w", cerr)
 		}
 	}
+	if q.clearMusicArtistSpotifyStmt != nil {
+		if cerr := q.clearMusicArtistSpotifyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicArtistSpotifyStmt: %w", cerr)
+		}
+	}
+	if q.clearMusicTrackSpotifyStmt != nil {
+		if cerr := q.clearMusicTrackSpotifyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicTrackSpotifyStmt: %w", cerr)
+		}
+	}
 	if q.clearShowEpisodeRetryStmt != nil {
 		if cerr := q.clearShowEpisodeRetryStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearShowEpisodeRetryStmt: %w", cerr)
@@ -1464,6 +1486,11 @@ func (q *Queries) Close() error {
 	if q.countMoviesPendingEnrichmentStmt != nil {
 		if cerr := q.countMoviesPendingEnrichmentStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countMoviesPendingEnrichmentStmt: %w", cerr)
+		}
+	}
+	if q.countMusicAlbumTracksStmt != nil {
+		if cerr := q.countMusicAlbumTracksStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countMusicAlbumTracksStmt: %w", cerr)
 		}
 	}
 	if q.countMusicAppleAlbumCandidatesStmt != nil {
@@ -3056,6 +3083,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing musicTrackAffectedStmt: %w", cerr)
 		}
 	}
+	if q.musicianIsCreditedStmt != nil {
+		if cerr := q.musicianIsCreditedStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing musicianIsCreditedStmt: %w", cerr)
+		}
+	}
 	if q.pruneShowStmt != nil {
 		if cerr := q.pruneShowStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing pruneShowStmt: %w", cerr)
@@ -3672,12 +3704,15 @@ type Queries struct {
 	clearMusicAlbumSpotifyStmt                  *sql.Stmt
 	clearMusicAlbumSpotifyFallbackStmt          *sql.Stmt
 	clearMusicAlbumTrackLinksStmt               *sql.Stmt
+	clearMusicArtistSpotifyStmt                 *sql.Stmt
+	clearMusicTrackSpotifyStmt                  *sql.Stmt
 	clearShowEpisodeRetryStmt                   *sql.Stmt
 	clearShowRetryStmt                          *sql.Stmt
 	clearShowSeasonRetryStmt                    *sql.Stmt
 	countAdminsStmt                             *sql.Stmt
 	countMoviesForGenreStmt                     *sql.Stmt
 	countMoviesPendingEnrichmentStmt            *sql.Stmt
+	countMusicAlbumTracksStmt                   *sql.Stmt
 	countMusicAppleAlbumCandidatesStmt          *sql.Stmt
 	countPlaylistMoviesStmt                     *sql.Stmt
 	countPlaylistTracksStmt                     *sql.Stmt
@@ -3996,6 +4031,7 @@ type Queries struct {
 	musicAppleAlbumCandidatesStmt               *sql.Stmt
 	musicAppleAlbumCandidatesInStmt             *sql.Stmt
 	musicTrackAffectedStmt                      *sql.Stmt
+	musicianIsCreditedStmt                      *sql.Stmt
 	pruneShowStmt                               *sql.Stmt
 	pruneShowSeasonStmt                         *sql.Stmt
 	pruneShowSeasonEpisodesStmt                 *sql.Stmt
@@ -4127,12 +4163,15 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		clearMusicAlbumSpotifyStmt:                  q.clearMusicAlbumSpotifyStmt,
 		clearMusicAlbumSpotifyFallbackStmt:          q.clearMusicAlbumSpotifyFallbackStmt,
 		clearMusicAlbumTrackLinksStmt:               q.clearMusicAlbumTrackLinksStmt,
+		clearMusicArtistSpotifyStmt:                 q.clearMusicArtistSpotifyStmt,
+		clearMusicTrackSpotifyStmt:                  q.clearMusicTrackSpotifyStmt,
 		clearShowEpisodeRetryStmt:                   q.clearShowEpisodeRetryStmt,
 		clearShowRetryStmt:                          q.clearShowRetryStmt,
 		clearShowSeasonRetryStmt:                    q.clearShowSeasonRetryStmt,
 		countAdminsStmt:                             q.countAdminsStmt,
 		countMoviesForGenreStmt:                     q.countMoviesForGenreStmt,
 		countMoviesPendingEnrichmentStmt:            q.countMoviesPendingEnrichmentStmt,
+		countMusicAlbumTracksStmt:                   q.countMusicAlbumTracksStmt,
 		countMusicAppleAlbumCandidatesStmt:          q.countMusicAppleAlbumCandidatesStmt,
 		countPlaylistMoviesStmt:                     q.countPlaylistMoviesStmt,
 		countPlaylistTracksStmt:                     q.countPlaylistTracksStmt,
@@ -4451,6 +4490,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		musicAppleAlbumCandidatesStmt:               q.musicAppleAlbumCandidatesStmt,
 		musicAppleAlbumCandidatesInStmt:             q.musicAppleAlbumCandidatesInStmt,
 		musicTrackAffectedStmt:                      q.musicTrackAffectedStmt,
+		musicianIsCreditedStmt:                      q.musicianIsCreditedStmt,
 		pruneShowStmt:                               q.pruneShowStmt,
 		pruneShowSeasonStmt:                         q.pruneShowSeasonStmt,
 		pruneShowSeasonEpisodesStmt:                 q.pruneShowSeasonEpisodesStmt,

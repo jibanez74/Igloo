@@ -1030,29 +1030,35 @@ func TestSpotifyStageSkipsAnAlbumWithNoTracks(t *testing.T) {
 	}
 }
 
-// A failed track still waiting is neither failed again nor counted against
-// the match when another file brings its album back.
-func TestPairAlbumTracksLeavesAWaitingTrackAlone(t *testing.T) {
+// A failed track's wait holds back only the fetch: with a list in hand the
+// track pairs like any other, while a 404's empty list leaves it waiting and
+// out of the tracks that judge the match. A paired track whose Spotify track
+// the list no longer has pairs again.
+func TestPairAlbumTracksAndWaitingTracks(t *testing.T) {
 	now := scannertest.SettledNow()
 	later := sql.NullInt64{Int64: now.Add(time.Hour).Unix(), Valid: true}
 	failed := sql.NullString{String: musicStatusFailed, Valid: true}
 	matched := sql.NullString{String: musicStatusMatched, Valid: true}
 	rows := []database.MusicAlbumTracksToLinkRow{
 		{ID: 1, Title: "A", Disc: 1, TrackIndex: 1, Duration: 1000, SpotifyID: sql.NullString{String: "x1", Valid: true}, Status: matched},
-		{ID: 2, Title: "Waiting", Disc: 1, TrackIndex: 2, Duration: 1000, Status: failed, RetryAfter: later},
-		{ID: 3, Title: "Waiting Too", Disc: 1, TrackIndex: 3, Duration: 1000, Status: failed, RetryAfter: later},
+		{ID: 2, Title: "B", Disc: 1, TrackIndex: 2, Duration: 1000, Status: failed, RetryAfter: later},
+		{ID: 3, Title: "Waiting", Disc: 1, TrackIndex: 3, Duration: 1000, Status: failed, RetryAfter: later},
 		{ID: 4, Title: "C", Disc: 1, TrackIndex: 4, Duration: 1000},
 	}
-	tracks := []spotifyapi.SimpleTrack{spotifyTrack("x1", "A", 1, 1, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
+	tracks := []spotifyapi.SimpleTrack{spotifyTrack("x1", "A", 1, 1, 1000, false), spotifyTrack("x2", "B", 1, 2, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
 	pairing := pairAlbumTracks(rows, tracks, now)
-	if len(pairing.pending) != 1 || pairing.pending[0].ID != 4 || pairing.contradicted {
-		t.Fatalf("pending = %+v contradicted = %v, want only the new file and the match kept", pairing.pending, pairing.contradicted)
+	if len(pairing.pending) != 3 || pairing.pairings[0].Track == nil || pairing.pairings[0].Track.ID != "x2" || pairing.contradicted {
+		t.Fatalf("pending = %+v pairings = %+v contradicted = %v, want the waiting tracks paired from the list in hand", pairing.pending, pairing.pairings, pairing.contradicted)
 	}
 
-	// A paired track whose Spotify track the list no longer has pairs again.
+	pairing = pairAlbumTracks(rows, nil, now)
+	if len(pairing.pending) != 1 || pairing.pending[0].ID != 4 {
+		t.Fatalf("pending after a 404 = %+v, want only the new file", pairing.pending)
+	}
+
 	tracks = []spotifyapi.SimpleTrack{spotifyTrack("y1", "A", 1, 1, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
 	pairing = pairAlbumTracks(rows, tracks, now)
-	if len(pairing.pending) != 2 || pairing.pending[0].ID != 1 || pairing.pairings[0].Track == nil || pairing.pairings[0].Track.ID != "y1" || pairing.contradicted {
+	if pairing.pending[0].ID != 1 || pairing.pairings[0].Track == nil || pairing.pairings[0].Track.ID != "y1" {
 		t.Fatalf("pending = %+v pairings = %+v, want the re-listed track paired again", pairing.pending, pairing.pairings)
 	}
 }
@@ -1170,5 +1176,62 @@ func TestAlbumContradictedCountsOnlyHeldTracksTheListHas(t *testing.T) {
 	held = []spotifyapi.HeldTrack{{ID: "x1"}, {ID: "x2"}}
 	if albumContradicted(3, held, pairings, tracks) {
 		t.Fatal("two listed tracks of three did not keep the match")
+	}
+}
+
+// An album its last track left, or an artist no track credits, lets go of
+// its Spotify id for the one that took its place, so neither stays claimed.
+func TestSpotifyStageTakesTheIDAnEmptyHolderKept(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.spotify.artists["test artist"] = spotifyArtist("artist", "Test Artist", "https://i.scdn.co/image/artist")
+	_, err := f.s.tx.DB.Exec(`
+		INSERT INTO albums (id, title, sort_title, musician, spotify_id) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album');
+		INSERT INTO music_album_metadata (album_id, spotify_cover) VALUES (90, 'https://i.scdn.co/image/album');
+		INSERT INTO musicians (id, name, sort_name, spotify_id) VALUES (90, 'Old Artist', 'Old Artist', 'artist');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.String != "album" || got.status.String != musicStatusMatched {
+		t.Fatalf("album = %+v, want the id the empty album kept", got)
+	}
+	if got := spotifyArtistFor(t, f.s, "Test Artist"); got.spotifyID.String != "artist" {
+		t.Fatalf("artist = %+v, want the id the uncredited artist kept", got)
+	}
+	var albumID, artistID, cover sql.NullString
+	err = f.s.tx.DB.QueryRow(`SELECT a.spotify_id, md.spotify_cover, m.spotify_id FROM albums a JOIN music_album_metadata md ON md.album_id = a.id, musicians m WHERE a.id = 90 AND m.id = 90`).Scan(&albumID, &cover, &artistID)
+	if err != nil || albumID.Valid || cover.Valid || artistID.Valid {
+		t.Fatalf("empty holders = album %v cover %v artist %v (%v), want their Spotify values gone", albumID, cover, artistID, err)
+	}
+}
+
+// A paired track whose re-pairing finds nothing loses the stale link.
+func TestSpotifyStageDropsALinkTheListNoLongerHas(t *testing.T) {
+	f := newSpotifyFixture(t)
+	album := testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, true),
+		spotifyTrack("t2", "Second Song", 1, 2, 180250, false),
+		spotifyTrack("t3", "Third Song", 1, 3, 180250, false),
+	)
+	f.spotify.add(album)
+	first := f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.song(t, "a/02.m4a", "Second Song", "2")
+	f.song(t, "a/03.m4a", "Third Song", "3")
+	f.scan(t)
+	assertLinked(t, trackLinkFor(t, f.s, first), "t1", true, 1)
+
+	// Spotify re-lists the album without the first track; a new file brings
+	// the album back.
+	album.Tracks = append([]spotifyapi.SimpleTrack{spotifyTrack("t9", "Something Else", 1, 9, 400000, false)}, album.Tracks[1:]...)
+	f.song(t, "a/04.m4a", "Fourth Song", "4")
+	f.scan(t)
+
+	row := trackLinkFor(t, f.s, first)
+	if row.spotifyID.Valid || row.explicit || row.status.String != musicStatusUnmatched {
+		t.Fatalf("first track = %+v, want its link and explicit flag gone and an unmatched outcome", row)
 	}
 }

@@ -37,6 +37,11 @@ type Querier interface {
 	// Drops the album's Spotify track pairings; a track Apple paired keeps the
 	// explicit flag Apple gave it.
 	ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.NullInt64) error
+	// Drops an artist's Spotify match: its id and the photo it gave.
+	ClearMusicArtistSpotify(ctx context.Context, id int64) error
+	// Drops one track's Spotify pairing; a track Apple paired keeps the explicit
+	// flag Apple gave it.
+	ClearMusicTrackSpotify(ctx context.Context, id int64) error
 	ClearShowEpisodeRetry(ctx context.Context, episodeID int64) error
 	ClearShowRetry(ctx context.Context, showID int64) error
 	ClearShowSeasonRetry(ctx context.Context, seasonID int64) error
@@ -45,6 +50,7 @@ type Querier interface {
 	// The pending_enrichment a scan reports when it reads only part of the index:
 	// a movie with no TMDB match or a queued retry.
 	CountMoviesPendingEnrichment(ctx context.Context) (int64, error)
+	CountMusicAlbumTracks(ctx context.Context, albumID sql.NullInt64) (int64, error)
 	CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error)
 	CountPlaylistMovies(ctx context.Context, playlistID int64) (int64, error)
 	CountPlaylistTracks(ctx context.Context, playlistID int64) (int64, error)
@@ -759,6 +765,7 @@ type Querier interface {
 	// so both sides can be reconciled. One row per artist (album_id repeats); a
 	// single row with a NULL musician_id means no artists; no rows means no track.
 	MusicTrackAffected(ctx context.Context, filePath string) ([]MusicTrackAffectedRow, error)
+	MusicianIsCredited(ctx context.Context, musicianID int64) (bool, error)
 	PruneShow(ctx context.Context, id int64) error
 	PruneShowSeason(ctx context.Context, id int64) (int64, error)
 	// Pruning is scoped to the season a file change touched: cascades leave the

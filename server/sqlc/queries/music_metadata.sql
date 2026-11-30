@@ -176,6 +176,22 @@ WHERE album_id=?;
 UPDATE tracks SET spotify_id=NULL, explicit=CASE WHEN apple_id IS NULL THEN false ELSE explicit END, updated_at=CURRENT_TIMESTAMP
 WHERE album_id=? AND (spotify_id IS NOT NULL OR (explicit AND apple_id IS NULL));
 
+-- name: ClearMusicTrackSpotify :exec
+-- Drops one track's Spotify pairing; a track Apple paired keeps the explicit
+-- flag Apple gave it.
+UPDATE tracks SET spotify_id=NULL, explicit=CASE WHEN apple_id IS NULL THEN false ELSE explicit END, updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND spotify_id IS NOT NULL;
+
+-- name: ClearMusicArtistSpotify :exec
+-- Drops an artist's Spotify match: its id and the photo it gave.
+UPDATE musicians SET spotify_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND spotify_id IS NOT NULL;
+
+-- name: CountMusicAlbumTracks :one
+SELECT COUNT(*) FROM tracks WHERE album_id=?;
+
+-- name: MusicianIsCredited :one
+SELECT EXISTS(SELECT 1 FROM track_musicians WHERE musician_id=?);
+
 -- name: DeleteMusicAlbumTrackMatches :exec
 DELETE FROM music_provider_matches WHERE entity_type='track' AND provider='spotify' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?);
 
