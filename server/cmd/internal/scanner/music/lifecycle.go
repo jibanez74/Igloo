@@ -170,6 +170,11 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	// The worker's pass after the run reads the albums the Apple pass merged
 	// touched ones into, also when the pass stopped after a merge.
 	refreshErr := s.refreshScope(ctx, scan)
+	if refreshErr != nil {
+		// The scope may name albums a merge deleted: the worker resumes
+		// with every album instead.
+		scan.scope = nil
+	}
 	if err != nil {
 		fail(err, "Apple Music lookups stopped after an error; remaining albums are retried on the next scan.")
 		return
