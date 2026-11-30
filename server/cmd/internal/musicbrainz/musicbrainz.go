@@ -8,38 +8,30 @@ package musicbrainz
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/providerhttp"
 )
 
 const (
 	// DefaultURL is the official service; a mirror takes its place through
 	// the musicbrainz_url setting.
 	DefaultURL = "https://musicbrainz.org"
-	// The service asks every client to name itself and give a contact.
-	userAgent = "Igloo/0.1.0 ( https://github.com/jibanez74/Igloo )"
-	// MaxRetries is how many times a refused request (429, 502, 503 or 504)
-	// is sent again before it gives up with ErrUnavailable.
-	MaxRetries = 2
 	// officialSpacing is the official service's limit of one request a
 	// second; a mirror sets its own, so requests to one are not spaced.
 	officialSpacing = time.Second
-	// A retry waits as long as the refusal's Retry-After asks, held between
-	// retryWaitMin and retryWaitMax.
-	retryWaitMin = time.Second
-	retryWaitMax = 15 * time.Second
 	// searchLimit is how many releases a search returns; the edition the
 	// library holds is often not the first.
 	searchLimit = 25
+	// artistSearchLimit is how many artists a search returns: enough to see
+	// whether another artist shares the name.
+	artistSearchLimit = 5
 	// groupReleaseLimit is the most releases of a group one browse reads,
 	// the service's cap for a page.
 	groupReleaseLimit = 100
@@ -48,34 +40,29 @@ const (
 
 var (
 	// ErrNotFound is the service's answer for an id it does not know.
-	ErrNotFound = errors.New("musicbrainz: not found")
+	ErrNotFound = providerhttp.ErrNotFound
 	// ErrUnavailable is a request the service still refused after
-	// MaxRetries retries: it is overloaded or limits this client. It says
-	// nothing about what was asked, which a later request may get.
-	ErrUnavailable = errors.New("musicbrainz: the service keeps refusing requests")
+	// providerhttp.MaxRetries retries.
+	ErrUnavailable = providerhttp.ErrUnavailable
 )
 
 // Client paces requests to each host it is given. It is long-lived, so a
 // host's pace outlasts one pass; it is safe for concurrent use.
 type Client struct {
-	httpClient *http.Client
-	userAgent  string
-	// The durations are fields so tests can shorten them.
-	officialSpacing, retryWaitMin, retryWaitMax time.Duration
+	http *providerhttp.Client
+	// officialSpacing is a field so tests can shorten it.
+	officialSpacing time.Duration
 
 	mu     sync.Mutex
-	pacers map[string]*pacer
+	pacers map[string]*providerhttp.Pacer
 }
 
 // New returns a client with the service's limits.
 func New() *Client {
 	return &Client{
-		httpClient:      &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT},
-		userAgent:       userAgent,
+		http:            providerhttp.New(),
 		officialSpacing: officialSpacing,
-		retryWaitMin:    retryWaitMin,
-		retryWaitMax:    retryWaitMax,
-		pacers:          make(map[string]*pacer),
+		pacers:          make(map[string]*providerhttp.Pacer),
 	}
 }
 
@@ -91,9 +78,9 @@ func (c *Client) Service(baseURL string) *Service {
 	defer c.mu.Unlock()
 	p := c.pacers[host]
 	if p == nil {
-		p = &pacer{}
+		p = &providerhttp.Pacer{}
 		if host == "musicbrainz.org" || strings.HasSuffix(host, ".musicbrainz.org") {
-			p.spacing = c.officialSpacing
+			p.Spacing = c.officialSpacing
 		}
 		c.pacers[host] = p
 	}
@@ -119,6 +106,11 @@ func NormalizeBaseURL(raw string) (string, error) {
 // library reads from.
 func ReleaseURL(id string) string {
 	return DefaultURL + "/release/" + id
+}
+
+// ArtistURL is the artist's page on the official site.
+func ArtistURL(id string) string {
+	return DefaultURL + "/artist/" + id
 }
 
 // Release is one release, with the release group and artists it belongs to.
@@ -157,7 +149,7 @@ func (r Release) CreditName() string {
 type Service struct {
 	client *Client
 	base   string
-	pacer  *pacer
+	pacer  *providerhttp.Pacer
 }
 
 // Release looks a release up by id.
@@ -201,6 +193,44 @@ func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]R
 	return body.list(), nil
 }
 
+// Artist is one artist a search found.
+type Artist struct {
+	ID   string
+	Name string
+	// Aliases are the other names the artist is known by.
+	Aliases []string
+	// Score is the search's own relevance, 0 to 100.
+	Score int
+}
+
+// SearchArtists finds the artists named name, or known by it.
+func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, error) {
+	query := url.Values{"query": {`artist:"` + Escape(name) + `"`}, "limit": {strconv.Itoa(artistSearchLimit)}}
+	var body struct {
+		Artists []struct {
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Score   int    `json:"score"`
+			Aliases []struct {
+				Name string `json:"name"`
+			} `json:"aliases"`
+		} `json:"artists"`
+	}
+	err := s.get(ctx, "artist", query, &body)
+	if err != nil {
+		return nil, err
+	}
+	artists := make([]Artist, 0, len(body.Artists))
+	for _, found := range body.Artists {
+		artist := Artist{ID: found.ID, Name: found.Name, Score: found.Score}
+		for _, alias := range found.Aliases {
+			artist.Aliases = append(artist.Aliases, alias.Name)
+		}
+		artists = append(artists, artist)
+	}
+	return artists, nil
+}
+
 // luceneSpecial is every character the search syntax gives a meaning.
 const luceneSpecial = `+-&|!(){}[]^"~*?:\/`
 
@@ -216,120 +246,10 @@ func Escape(s string) string {
 	return escaped.String()
 }
 
-// get sends one request, again up to MaxRetries times while the service
-// refuses it, and decodes the answer into out.
+// get sends one request and decodes the answer into out.
 func (s *Service) get(ctx context.Context, path string, query url.Values, out any) error {
 	query.Set("fmt", "json")
-	endpoint := s.base + path + "?" + query.Encode()
-	for retries := 0; ; retries++ {
-		err := s.pacer.wait(ctx)
-		if err != nil {
-			return err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("User-Agent", s.client.userAgent)
-		req.Header.Set("Accept", "application/json")
-		resp, err := s.client.httpClient.Do(req)
-		if err != nil {
-			return fmt.Errorf("musicbrainz %s: %w", path, err)
-		}
-		if refused(resp.StatusCode) {
-			retryAfter := retryAfterOf(resp.Header.Get("Retry-After"))
-			resp.Body.Close()
-			if retries == MaxRetries {
-				return ErrUnavailable
-			}
-			s.pacer.retryAfter(min(max(retryAfter, s.client.retryWaitMin), s.client.retryWaitMax))
-			continue
-		}
-		err = decode(resp, path, out)
-		resp.Body.Close()
-		return err
-	}
-}
-
-// refused reports an answer that says to try again later: a rate limit, or a
-// gateway the overloaded service did not answer in time.
-func refused(status int) bool {
-	switch status {
-	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return true
-	}
-	return false
-}
-
-func decode(resp *http.Response, path string, out any) error {
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return ErrNotFound
-	default:
-		return fmt.Errorf("musicbrainz %s: status %d", path, resp.StatusCode)
-	}
-	err := json.NewDecoder(resp.Body).Decode(out)
-	if err != nil {
-		return fmt.Errorf("musicbrainz %s: decode response: %w", path, err)
-	}
-	return nil
-}
-
-// retryAfterOf reads a Retry-After header, seconds or an HTTP date; a past
-// date or nothing is 0.
-func retryAfterOf(value string) time.Duration {
-	value = strings.TrimSpace(value)
-	seconds, err := strconv.Atoi(value)
-	if err == nil {
-		return time.Duration(max(seconds, 0)) * time.Second
-	}
-	date, err := http.ParseTime(value)
-	if err != nil {
-		return 0
-	}
-	return max(time.Until(date), 0)
-}
-
-// pacer spaces one host's requests by its spacing, and holds the retry of a
-// refused one until the wait the refusal asked for has passed.
-type pacer struct {
-	spacing time.Duration
-
-	mu        sync.Mutex
-	lastSent  time.Time
-	notBefore time.Time
-}
-
-// wait holds a request until the spacing since the previous one and any
-// retry wait have passed. Requests to the host go one at a time.
-func (p *pacer) wait(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	next := p.lastSent.Add(p.spacing)
-	if p.notBefore.After(next) {
-		next = p.notBefore
-	}
-	delay := time.Until(next)
-	if delay > 0 {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-		}
-	}
-	p.lastSent = time.Now()
-	return nil
-}
-
-// retryAfter holds the next request for wait, counted from the refusal
-// rather than from when the refused request left.
-func (p *pacer) retryAfter(wait time.Duration) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.notBefore = time.Now().Add(wait)
+	return s.client.http.GetJSON(ctx, s.pacer, "musicbrainz "+path, s.base+path+"?"+query.Encode(), out)
 }
 
 type releaseListJSON struct {

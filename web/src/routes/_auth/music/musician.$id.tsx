@@ -24,6 +24,7 @@ import MusicStatList, {
 import MusicDetailBackNav from "@/components/music/MusicDetailBackNav";
 import MusicDetailSkeleton from "@/components/music/MusicDetailSkeleton";
 import CatalogLink from "@/components/music/CatalogLink";
+import MusicianBio from "@/components/music/MusicianBio";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import TrackItem from "@/components/music/TrackItem";
@@ -135,8 +136,12 @@ function MusicianDetailsContent({
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   const thumbUrl = getMediaImageUrl(unwrapString(musician.thumb)) ?? "";
+  // The band behind the hero prefers the wide background image to the photo,
+  // which the round art beside the name already shows.
+  const fanartUrl = getMediaImageUrl(unwrapString(musician.fanart)) ?? "";
   const summary = unwrapString(musician.summary);
   const spotifyUrl = musician.spotify_url;
+  const musicBrainzUrl = musician.musicbrainz_url;
 
   // A musician's tracks span every album they appear on, so each row carries its
   // own album title and cover. Keep them as PlayableTrackData and hand them to
@@ -222,7 +227,7 @@ function MusicianDetailsContent({
       />
 
       <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS)}>
-        <MusicDetailBackdrop imageUrl={thumbUrl} />
+        <MusicDetailBackdrop imageUrl={fanartUrl || thumbUrl} />
       </div>
 
       <div className={MUSIC_DETAIL_SHELL_CLASS}>
@@ -255,12 +260,7 @@ function MusicianDetailsContent({
                 {musician.name}
               </h1>
 
-              {/* Summary */}
-              {summary && (
-                <p className="mt-3 text-sm text-muted-foreground sm:text-base lg:max-w-2xl">
-                  {summary}
-                </p>
-              )}
+              {summary && <MusicianBio text={summary} />}
 
               <MusicGenreList genres={genres} />
 
@@ -287,9 +287,14 @@ function MusicianDetailsContent({
                 </div>
               )}
 
-              {spotifyUrl && (
-                <div className="mt-4 flex justify-center lg:justify-start">
-                  <CatalogLink provider="spotify" href={spotifyUrl} name={musician.name} />
+              {(spotifyUrl || musicBrainzUrl) && (
+                <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 lg:justify-start">
+                  {spotifyUrl && (
+                    <CatalogLink provider="spotify" href={spotifyUrl} name={musician.name} />
+                  )}
+                  {musicBrainzUrl && (
+                    <CatalogLink provider="musicBrainz" href={musicBrainzUrl} name={musician.name} />
+                  )}
                 </div>
               )}
 

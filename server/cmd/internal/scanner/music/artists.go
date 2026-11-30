@@ -1,0 +1,372 @@
+package music
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/providerhttp"
+	"igloo/cmd/internal/scanner/musicmatch"
+	"igloo/cmd/internal/theaudiodb"
+)
+
+// The artist stages of the background worker find each artist's MusicBrainz
+// id, then its photo, background and biography. An artist's id is the one
+// most of its tagged credits carry, else the one a matched release credits
+// under its name (saved by the MusicBrainz album stage), else the one artist
+// a search by its name finds. TheAudioDB then gives the photo, background and
+// English biography, and fanart.tv, with a key, the photo or background
+// TheAudioDB lacks. A photo a scan's provider set wins.
+
+const (
+	// StageArtists and StageArtistArt mirror the lookups stage enum in
+	// docs/openapi.json.
+	StageArtists   LookupStage = "artists"
+	StageArtistArt LookupStage = "artist-art"
+
+	musicProviderAudioDB = "theaudiodb"
+	// The reasons of an artist search's outcome: why no artist was taken.
+	artistReasonNoMatch   = "no_match"
+	artistReasonAmbiguous = "ambiguous"
+	// artistReasonUnknown is the reason of an id TheAudioDB does not know.
+	artistReasonUnknown = "not_listed"
+)
+
+// AudioDBService is the part of the TheAudioDB client the worker uses.
+type AudioDBService interface {
+	Artist(ctx context.Context, mbid string) (theaudiodb.Artist, error)
+}
+
+// lookupMusicians lists the artists a pass reads: every artist in a full
+// pass, else those credited on its albums.
+func (s *Scanner) lookupMusicians(ctx context.Context, full bool, albumIDs []int64) ([]int64, error) {
+	if full {
+		return s.queries.ListMusicianIDs(ctx)
+	}
+	if len(albumIDs) == 0 {
+		return nil, nil
+	}
+	ids, err := json.Marshal(albumIDs)
+	if err != nil {
+		return nil, err
+	}
+	return s.queries.ListMusicAlbumsMusicianIDs(ctx, string(ids))
+}
+
+// musicianAlbums lists the albums whose retry pass looks the artist up
+// again.
+func (s *Scanner) musicianAlbums(ctx context.Context, row database.GetMusicianLookupRow) ([]int64, error) {
+	return s.queries.ListMusicianAlbumIDs(ctx, row.ID)
+}
+
+func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
+
+// readMusicians reads the artists in ids that need, reports, a lookup.
+func (s *Scanner) readMusicians(ctx context.Context, ids []int64, needs func(database.GetMusicianLookupRow) bool) ([]database.GetMusicianLookupRow, error) {
+	var rows []database.GetMusicianLookupRow
+	for _, id := range ids {
+		row, err := s.queries.GetMusicianLookup(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if needs(row) {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+
+// saveCreditArtistIDs gives the artists of the album whose names a matched
+// release credits that credit's MusicBrainz id, unless their tags name one.
+func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64, credits []musicbrainz.Credit) error {
+	musicians, err := q.ListMusicAlbumMusicians(ctx, albumID)
+	if err != nil {
+		return err
+	}
+	saved := make(map[int64]bool)
+	for _, credit := range credits {
+		if credit.ArtistID == "" || musicmatch.IsVariousArtists(credit.Name) {
+			continue
+		}
+		key := musicmatch.Key(credit.Name)
+		for _, musician := range musicians {
+			if saved[musician.ID] || musicmatch.Key(musician.Name) != key {
+				continue
+			}
+			saved[musician.ID] = true
+			err = q.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: musician.ID, MusicbrainzID: sql.NullString{String: credit.ArtistID, Valid: true}})
+			if err != nil {
+				return err
+			}
+			err = q.ReconcileMusicArtistMusicBrainzID(ctx, musician.ID)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// artistsStage searches MusicBrainz for the artists in ids that have no id.
+func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
+	settings := s.lookupSettings()
+	if !settings.Enabled || s.musicBrainz == nil {
+		return nil
+	}
+	now := s.now()
+	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
+		return !row.MusicbrainzID.Valid && !musicmatch.IsVariousArtists(row.Name) &&
+			outcomeDue(row.MbStatus, row.MbCandidate, row.MbRetryAfter, row.Name, now)
+	})
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	service := s.musicBrainz(settings.MusicBrainzURL)
+	runID := now.UnixMilli()
+	return runLookupStage(ctx, s, lookupStage[database.GetMusicianLookupRow, []musicbrainz.Artist]{
+		name: StageArtists, label: "MusicBrainz artist", settings: settings, items: rows,
+		id: musicianRowID, albums: s.musicianAlbums,
+		look: func(ctx context.Context, row database.GetMusicianLookupRow) ([]musicbrainz.Artist, error) {
+			return service.SearchArtists(ctx, row.Name)
+		},
+		save: func(ctx context.Context, row database.GetMusicianLookupRow, found []musicbrainz.Artist, lookupErr error) (string, bool, error) {
+			return s.saveArtistSearch(ctx, runID, row, found, lookupErr)
+		},
+	})
+}
+
+// pickArtist is the artist of found whose name, or one of whose other names,
+// is the artist's: the only one, or the first when the search rates it above
+// every other. Several such artists the search rates alike leave the artist
+// without an id, as a wrong one would give it another artist's photo.
+func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, string) {
+	key := musicmatch.Key(name)
+	var named []musicbrainz.Artist
+	for _, artist := range found {
+		names := append([]string{artist.Name}, artist.Aliases...)
+		for _, other := range names {
+			if musicmatch.Key(other) == key {
+				named = append(named, artist)
+				break
+			}
+		}
+	}
+	switch {
+	case len(named) == 0:
+		return musicbrainz.Artist{}, artistReasonNoMatch
+	case len(named) > 1 && named[1].Score >= named[0].Score:
+		return musicbrainz.Artist{}, artistReasonAmbiguous
+	}
+	return named[0], ""
+}
+
+// saveArtistSearch stores the artist a search found and the outcome. It
+// writes nothing for an artist deleted since it was read.
+func (s *Scanner) saveArtistSearch(ctx context.Context, runID int64, row database.GetMusicianLookupRow, found []musicbrainz.Artist, lookupErr error) (string, bool, error) {
+	match := &resolvedMatch{status: musicStatusFailed, candidate: sql.NullString{String: row.Name, Valid: true}}
+	var artist musicbrainz.Artist
+	if lookupErr == nil {
+		var reason string
+		artist, reason = pickArtist(row.Name, found)
+		match.status = musicStatusMatched
+		if reason != "" {
+			match.status, match.reason = musicStatusUnmatched, sql.NullString{String: reason, Valid: true}
+		}
+	}
+	changed := false
+	err := s.tx.Run(ctx, func(q *database.Queries) error {
+		current, err := q.GetMusicianLookup(ctx, row.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if artist.ID != "" {
+			err = q.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: row.ID, MusicbrainzID: sql.NullString{String: artist.ID, Valid: true}})
+			if err != nil {
+				return err
+			}
+			err = q.ReconcileMusicArtistMusicBrainzID(ctx, row.ID)
+			if err != nil {
+				return err
+			}
+			saved, err := q.GetMusicianLookup(ctx, row.ID)
+			if err != nil {
+				return err
+			}
+			changed = saved.MusicbrainzID != current.MusicbrainzID
+		}
+		return saveProviderOutcome(ctx, q, runID, musicProviderMusicBrainz, musicEntityMusician, row.ID, match)
+	}, nil)
+	return match.status, changed, err
+}
+
+// artistArt is what one artist's lookup asked and found; a provider it did
+// not ask is nil.
+type artistArt struct {
+	audioDB *theaudiodb.Artist
+	// audioDBFailed and fanartFailed mark the provider whose lookup failed.
+	audioDBFailed, fanartFailed bool
+	fanartLooked                bool
+	fanartThumb, fanartFanart   string
+}
+
+// artistArtStage looks up the photos, backgrounds and biographies of the
+// artists in ids that have a MusicBrainz id.
+func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
+	settings := s.lookupSettings()
+	if !settings.Enabled || s.audioDB == nil {
+		return nil
+	}
+	audioDB := s.audioDB(settings.AudioDBKey)
+	var fanart FanartService
+	if settings.FanartKey != "" && s.fanart != nil {
+		fanart = s.fanart(settings.FanartKey)
+	}
+	now := s.now()
+	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
+		id := row.MusicbrainzID.String
+		if id == "" {
+			return false
+		}
+		if outcomeDue(row.AudiodbStatus, row.AudiodbCandidate, row.AudiodbRetryAfter, id, now) {
+			return true
+		}
+		lacksArt := !row.AudiodbThumb.Valid || !row.AudiodbFanart.Valid
+		return fanart != nil && lacksArt && outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, id, now)
+	})
+	if err != nil {
+		return err
+	}
+	runID := now.UnixMilli()
+	return runLookupStage(ctx, s, lookupStage[database.GetMusicianLookupRow, artistArt]{
+		name: StageArtistArt, label: "artist art", settings: settings, items: rows, art: true,
+		id: musicianRowID, albums: s.musicianAlbums,
+		look: func(ctx context.Context, row database.GetMusicianLookupRow) (artistArt, error) {
+			return lookUpArtistArt(ctx, audioDB, fanart, row, now)
+		},
+		save: func(ctx context.Context, row database.GetMusicianLookupRow, found artistArt, _ error) (string, bool, error) {
+			return s.saveArtistArt(ctx, runID, row, found)
+		},
+	})
+}
+
+// lookUpArtistArt asks TheAudioDB when its outcome is due, then fanart.tv
+// when TheAudioDB lacks the photo or the background.
+func lookUpArtistArt(ctx context.Context, audioDB AudioDBService, fanart FanartService, row database.GetMusicianLookupRow, now time.Time) (artistArt, error) {
+	id := row.MusicbrainzID.String
+	var found artistArt
+	thumb, background := row.AudiodbThumb.String, row.AudiodbFanart.String
+	if outcomeDue(row.AudiodbStatus, row.AudiodbCandidate, row.AudiodbRetryAfter, id, now) {
+		artist, err := audioDB.Artist(ctx, id)
+		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
+			found.audioDBFailed = true
+			return found, err
+		}
+		if err == nil {
+			found.audioDB = &artist
+		} else {
+			found.audioDB = &theaudiodb.Artist{}
+		}
+		thumb, background = artist.Thumb, artist.Fanart
+	}
+	lacksArt := thumb == "" || background == ""
+	if fanart == nil || !lacksArt || !outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, id, now) {
+		return found, nil
+	}
+	found.fanartLooked = true
+	artist, err := fanart.Artist(ctx, id)
+	if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
+		found.fanartFailed = true
+		return found, err
+	}
+	found.fanartThumb, found.fanartFanart = artist.Thumb, artist.Background
+	return found, nil
+}
+
+// saveArtistArt stores what the lookups found and their outcomes, and gives
+// the artist its photo, background and biography. It writes nothing for an
+// artist deleted since it was read.
+func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.GetMusicianLookupRow, found artistArt) (string, bool, error) {
+	id := row.MusicbrainzID.String
+	status, changed := musicStatusUnmatched, false
+	err := s.tx.Run(ctx, func(q *database.Queries) error {
+		current, err := q.GetMusicianLookup(ctx, row.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if found.audioDBFailed {
+			err = saveProviderOutcome(ctx, q, runID, musicProviderAudioDB, musicEntityMusician, row.ID, &resolvedMatch{status: musicStatusFailed, candidate: sql.NullString{String: id, Valid: true}})
+			if err != nil {
+				return err
+			}
+		}
+		if found.audioDB != nil {
+			artist := found.audioDB
+			err = q.SaveMusicianAudioDB(ctx, database.SaveMusicianAudioDBParams{MusicianID: row.ID, Thumb: nullIfEmpty(artist.Thumb), Fanart: nullIfEmpty(artist.Fanart)})
+			if err != nil {
+				return err
+			}
+			err = q.SetMusicianSummary(ctx, database.SetMusicianSummaryParams{ID: row.ID, Summary: nullIfEmpty(artist.Biography)})
+			if err != nil {
+				return err
+			}
+			match := &resolvedMatch{status: musicStatusMatched, candidate: sql.NullString{String: id, Valid: true}}
+			if *artist == (theaudiodb.Artist{}) {
+				match.status, match.reason = musicStatusUnmatched, sql.NullString{String: artistReasonUnknown, Valid: true}
+			}
+			err = saveProviderOutcome(ctx, q, runID, musicProviderAudioDB, musicEntityMusician, row.ID, match)
+			if err != nil {
+				return err
+			}
+		}
+		if found.fanartLooked {
+			looked := lookedUp{url: found.fanartThumb + found.fanartFanart, failed: found.fanartFailed}
+			if !found.fanartFailed {
+				err = q.SaveMusicianFanartTV(ctx, database.SaveMusicianFanartTVParams{MusicianID: row.ID, Thumb: nullIfEmpty(found.fanartThumb), Fanart: nullIfEmpty(found.fanartFanart)})
+				if err != nil {
+					return err
+				}
+			}
+			err = saveProviderOutcome(ctx, q, runID, musicProviderFanart, musicEntityMusician, row.ID, looked.outcome(id, artReasonNone))
+			if err != nil {
+				return err
+			}
+		}
+		err = q.ApplyMusicianArt(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		err = q.SetMusicianArtThumb(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		saved, err := q.GetMusicianLookup(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		changed = saved.ThumbSource != current.ThumbSource || saved.FanartSource != current.FanartSource || saved.Summary != current.Summary
+		switch {
+		case firstValid(saved.AudiodbThumb, saved.AudiodbFanart, saved.FanarttvThumb, saved.FanarttvFanart).Valid:
+			status = musicStatusMatched
+		case found.audioDBFailed || found.fanartFailed:
+			status = musicStatusFailed
+		}
+		return nil
+	}, nil)
+	return status, changed, err
+}

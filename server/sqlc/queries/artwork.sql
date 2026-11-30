@@ -227,63 +227,76 @@ UPDATE networks SET logo = sqlc.narg(value) WHERE id = sqlc.arg(id) AND logo_sou
 UPDATE networks SET logo = logo_source WHERE logo LIKE '/api/static/%';
 
 -- name: ListAlbumArtwork :many
--- An album is matched by Spotify or by Apple, never both; the ID of the one
--- that matched it names its folder. An album with art of its own shows that,
--- so the syncer leaves it out.
-SELECT id, spotify_id, apple_id, title, cover, cover_source
+-- The ID of the provider that matched an album names its folder: Spotify's,
+-- else Apple's, else its MusicBrainz release group. An album with art of its
+-- own shows that, so the syncer leaves it out.
+SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums
 WHERE id > sqlc.arg(after_id) AND (cover IS NOT NULL OR cover_source IS NOT NULL) AND cover_local IS NULL
 ORDER BY id
 LIMIT sqlc.arg(page_size);
 
 -- name: ListPendingAlbumArtwork :many
-SELECT id, spotify_id, apple_id, title, cover, cover_source
+SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums INDEXED BY idx_albums_artwork_pending
 WHERE id > sqlc.arg(after_id) AND cover_source IS NOT NULL AND cover IS cover_source AND cover_local IS NULL
 ORDER BY id
 LIMIT sqlc.arg(page_size);
 
 -- name: ListAlbumArtworkInFolders :many
--- Either ID may name a folder, so both are matched; the syncer keeps the
+-- Any of the IDs may name a folder, so all are matched; the syncer keeps the
 -- albums whose own folder it asked for.
-SELECT id, spotify_id, apple_id, title, cover, cover_source
+SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums
 WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
-    OR apple_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT))))
+    OR apple_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
+    OR musicbrainz_release_group_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT))))
   AND (cover IS NOT NULL OR cover_source IS NOT NULL) AND cover_local IS NULL
 ORDER BY id;
 
 -- name: SetAlbumCoverArtwork :execrows
 UPDATE albums SET cover = sqlc.narg(value) WHERE id = sqlc.arg(id) AND cover_source IS sqlc.narg(source) AND cover_local IS NULL
-  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR CAST(apple_id AS TEXT) IS CAST(sqlc.arg(key) AS TEXT));
+  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR CAST(apple_id AS TEXT) IS CAST(sqlc.arg(key) AS TEXT)
+    OR musicbrainz_release_group_id IS CAST(sqlc.arg(key) AS TEXT));
 
 -- name: RevertAlbumCoverArtwork :execrows
 UPDATE albums SET cover = cover_source WHERE cover LIKE '/api/static/%' AND cover_local IS NULL;
 
 -- name: ListMusicianArtwork :many
-SELECT id, spotify_id, name, thumb, thumb_source
+-- A musician's folder is its Spotify ID, else its MusicBrainz artist.
+SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians
-WHERE id > sqlc.arg(after_id) AND (thumb IS NOT NULL OR thumb_source IS NOT NULL)
+WHERE id > sqlc.arg(after_id) AND (thumb IS NOT NULL OR thumb_source IS NOT NULL OR fanart IS NOT NULL OR fanart_source IS NOT NULL)
 ORDER BY id
 LIMIT sqlc.arg(page_size);
 
 -- name: ListPendingMusicianArtwork :many
-SELECT id, spotify_id, name, thumb, thumb_source
+SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians INDEXED BY idx_musicians_artwork_pending
-WHERE id > sqlc.arg(after_id) AND thumb_source IS NOT NULL AND thumb IS thumb_source
+WHERE id > sqlc.arg(after_id)
+  AND ((thumb_source IS NOT NULL AND thumb IS thumb_source)
+   OR (fanart_source IS NOT NULL AND fanart IS fanart_source))
 ORDER BY id
 LIMIT sqlc.arg(page_size);
 
 -- name: ListMusicianArtworkInFolders :many
-SELECT id, spotify_id, name, thumb, thumb_source
+SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians
-WHERE spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
-  AND (thumb IS NOT NULL OR thumb_source IS NOT NULL)
+WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
+    OR musicbrainz_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT))))
+  AND (thumb IS NOT NULL OR thumb_source IS NOT NULL OR fanart IS NOT NULL OR fanart_source IS NOT NULL)
 ORDER BY id;
 
 -- name: SetMusicianThumbArtwork :execrows
 UPDATE musicians SET thumb = sqlc.narg(value) WHERE id = sqlc.arg(id) AND thumb_source IS sqlc.narg(source)
-  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT));
+  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR musicbrainz_id IS CAST(sqlc.arg(key) AS TEXT));
 
 -- name: RevertMusicianThumbArtwork :execrows
 UPDATE musicians SET thumb = thumb_source WHERE thumb LIKE '/api/static/%';
+
+-- name: SetMusicianFanartArtwork :execrows
+UPDATE musicians SET fanart = sqlc.narg(value) WHERE id = sqlc.arg(id) AND fanart_source IS sqlc.narg(source)
+  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR musicbrainz_id IS CAST(sqlc.arg(key) AS TEXT));
+
+-- name: RevertMusicianFanartArtwork :execrows
+UPDATE musicians SET fanart = fanart_source WHERE fanart LIKE '/api/static/%';

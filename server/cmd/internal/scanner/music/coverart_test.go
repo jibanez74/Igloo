@@ -1,0 +1,370 @@
+package music
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fanarttv"
+	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/providerhttp"
+	"igloo/cmd/internal/theaudiodb"
+)
+
+// fakeArtProviders answers the Cover Art Archive, fanart.tv and TheAudioDB
+// from maps and records every request.
+type fakeArtProviders struct {
+	mu sync.Mutex
+	// caa and fanartCovers answer by release group; fanartArtists and
+	// audioDB by artist id. An absent key is not found.
+	caa           map[string]string
+	fanartCovers  map[string]string
+	fanartArtists map[string]fanarttv.Artist
+	audioDB       map[string]theaudiodb.Artist
+	// err, when set, answers every request.
+	err   error
+	calls []string
+}
+
+func (f *fakeArtProviders) record(call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+	return f.err
+}
+
+func (f *fakeArtProviders) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeArtProviders) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+}
+
+func found[T any](values map[string]T, key string) (T, error) {
+	value, ok := values[key]
+	if !ok {
+		return value, providerhttp.ErrNotFound
+	}
+	return value, nil
+}
+
+func (f *fakeArtProviders) GroupFront(_ context.Context, group string) (string, error) {
+	err := f.record("caa " + group)
+	if err != nil {
+		return "", err
+	}
+	return found(f.caa, group)
+}
+
+func (f *fakeArtProviders) AlbumCover(_ context.Context, group string) (string, error) {
+	err := f.record("fanart album " + group)
+	if err != nil {
+		return "", err
+	}
+	cover := f.fanartCovers[group]
+	return cover, nil
+}
+
+func (f *fakeArtProviders) Artist(_ context.Context, id string) (fanarttv.Artist, error) {
+	err := f.record("fanart artist " + id)
+	if err != nil {
+		return fanarttv.Artist{}, err
+	}
+	return found(f.fanartArtists, id)
+}
+
+// audioDBService is the fake's TheAudioDB side, whose Artist method differs
+// from fanart.tv's.
+type audioDBService struct{ fake *fakeArtProviders }
+
+func (a audioDBService) Artist(_ context.Context, id string) (theaudiodb.Artist, error) {
+	err := a.fake.record("audiodb " + id)
+	if err != nil {
+		return theaudiodb.Artist{}, err
+	}
+	return found(a.fake.audioDB, id)
+}
+
+type providerFixture struct {
+	*mbFixture
+	art *fakeArtProviders
+	// keys are the keys the services were asked for.
+	keys []string
+}
+
+// newCoverArtFixture leaves TheAudioDB out, so the cover-art stage's line is
+// the latest.
+func newCoverArtFixture(t *testing.T) *providerFixture {
+	t.Helper()
+	f := newProviderFixture(t)
+	f.s.audioDB = nil
+	return f
+}
+
+func newProviderFixture(t *testing.T) *providerFixture {
+	t.Helper()
+	f := &providerFixture{mbFixture: newMBFixture(t), art: &fakeArtProviders{}}
+	f.s.coverArt = f.art
+	f.s.fanart = func(key string) FanartService {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.keys = append(f.keys, "fanart "+key)
+		return f.art
+	}
+	f.s.audioDB = func(key string) AudioDBService {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.keys = append(f.keys, "audiodb "+key)
+		return audioDBService{fake: f.art}
+	}
+	return f
+}
+
+func (f *providerFixture) setSettings(change func(*LookupSettings)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(&f.settings)
+}
+
+type coverArtAlbum struct {
+	id                         int64
+	cover, coverSource, art    sql.NullString
+	caaStatus, caaCandidate    sql.NullString
+	fanartStatus, fanartReason sql.NullString
+	caaCover, fanartCover      sql.NullString
+}
+
+func (f *providerFixture) coverArtAlbum(t *testing.T, title string) coverArtAlbum {
+	t.Helper()
+	var a coverArtAlbum
+	err := f.s.tx.DB.QueryRow(`SELECT a.id, a.cover, a.cover_source, md.art_cover, caa.status, caa.candidate,
+		ftv.status, ftv.reason, md.caa_cover, md.fanarttv_cover
+		FROM albums a
+		LEFT JOIN music_album_metadata md ON md.album_id = a.id
+		LEFT JOIN music_provider_matches caa ON caa.entity_type = 'album' AND caa.entity_id = a.id AND caa.provider = 'coverartarchive'
+		LEFT JOIN music_provider_matches ftv ON ftv.entity_type = 'album' AND ftv.entity_id = a.id AND ftv.provider = 'fanarttv'
+		WHERE a.title = ?`, title).Scan(&a.id, &a.cover, &a.coverSource, &a.art, &a.caaStatus, &a.caaCandidate,
+		&a.fanartStatus, &a.fanartReason, &a.caaCover, &a.fanartCover)
+	if err != nil {
+		t.Fatalf("read album %q: %v", title, err)
+	}
+	return a
+}
+
+const (
+	testGroup      = "0f6c4b5e-1a2b-4c3d-8e9f-000000000001"
+	testOtherGroup = "0f6c4b5e-1a2b-4c3d-8e9f-000000000002"
+	caaFront       = "https://coverartarchive.org/release/r1/1-500.jpg"
+)
+
+func TestCoverArtStageGivesAnAlbumWithNoCoverItsGroupsFront(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.tracks(t, "Album", "Band", 2, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	f.art.caa = map[string]string{testGroup: caaFront}
+
+	f.scan(t)
+
+	album := f.coverArtAlbum(t, "Album")
+	if album.cover.String != caaFront || album.coverSource.String != caaFront || album.art.String != caaFront {
+		t.Fatalf("cover = %v source %v art %v", album.cover, album.coverSource, album.art)
+	}
+	if album.caaStatus.String != musicStatusMatched || album.caaCandidate.String != testGroup {
+		t.Fatalf("outcome = %v candidate %v", album.caaStatus, album.caaCandidate)
+	}
+	if album.fanartStatus.Valid {
+		t.Fatalf("fanart.tv looked up without a key: %v", album.fanartStatus)
+	}
+	status := f.s.Status().Lookups
+	if status.Stage == nil || *status.Stage != StageCoverArt || status.Matched != 1 || status.Total != 1 {
+		t.Fatalf("lookups = %+v", status)
+	}
+
+	// A settled album is not looked up again.
+	f.art.reset()
+	f.scan(t)
+	if calls := f.art.requests(); len(calls) != 0 {
+		t.Fatalf("requests = %v", calls)
+	}
+}
+
+// An album with a cover of its own, or one a scan's provider gave it, keeps
+// it and asks the archive nothing.
+func TestCoverArtStageLeavesOtherCoversAlone(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.tracks(t, "Provider", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	f.tracks(t, "Own", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testOtherGroup})
+	f.image(t, "Band/Own/cover.jpg", jpegBytes)
+	f.art.caa = map[string]string{testGroup: caaFront, testOtherGroup: caaFront}
+	f.scan(t)
+	provider := f.coverArtAlbum(t, "Provider")
+	if provider.cover.String != caaFront {
+		t.Fatalf("cover = %v", provider.cover)
+	}
+	if own := f.coverArtAlbum(t, "Own"); own.caaStatus.Valid || own.cover.String == caaFront {
+		t.Fatalf("album with its own art looked up: %v cover %v", own.caaStatus, own.cover)
+	}
+
+	// Apple matches the album later; its cover stays, even when the album's
+	// release group changes.
+	apple := "https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg"
+	_, err := f.s.tx.DB.Exec(`UPDATE albums SET cover_source = ?, musicbrainz_release_group_id = ? WHERE id = ?`, apple, testOtherGroup, provider.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.art.reset()
+	err = f.s.coverArtStage(context.Background(), []int64{provider.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := f.art.requests(); len(calls) != 0 {
+		t.Fatalf("requests = %v", calls)
+	}
+	if got := f.coverArtAlbum(t, "Provider"); got.cover.String != apple {
+		t.Fatalf("cover = %v, want Apple's", got.cover)
+	}
+
+	// Its own cover lost, the album gets its group's again.
+	_, err = f.s.tx.DB.Exec(`UPDATE albums SET cover_source = NULL WHERE id = ?`, provider.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.coverArtStage(context.Background(), []int64{provider.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.coverArtAlbum(t, "Provider"); got.cover.String != caaFront || got.caaCandidate.String != testOtherGroup {
+		t.Fatalf("cover = %v candidate %v", got.cover, got.caaCandidate)
+	}
+}
+
+func TestCoverArtStageAsksFanartTVForWhatTheArchiveLacks(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	fanartCover := "https://assets.fanart.tv/fanart/music/x/albumcover/a.jpg"
+	f.art.fanartCovers = map[string]string{testGroup: fanartCover}
+
+	f.scan(t)
+
+	album := f.coverArtAlbum(t, "Album")
+	if album.cover.String != fanartCover || album.caaStatus.String != musicStatusUnmatched || album.fanartStatus.String != musicStatusMatched {
+		t.Fatalf("cover = %v caa %v fanart %v", album.cover, album.caaStatus, album.fanartStatus)
+	}
+	if !slices.Contains(f.keys, "fanart key") {
+		t.Fatalf("keys = %v", f.keys)
+	}
+
+	// The archive's cover, once it has one, wins.
+	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE provider = 'coverartarchive'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.art.caa = map[string]string{testGroup: caaFront}
+	f.art.reset()
+	f.scan(t)
+	if album = f.coverArtAlbum(t, "Album"); album.cover.String != caaFront || album.fanartCover.String != fanartCover {
+		t.Fatalf("cover = %v fanart %v", album.cover, album.fanartCover)
+	}
+	if calls := f.art.requests(); !slices.Equal(calls, []string{"caa " + testGroup}) {
+		t.Fatalf("requests = %v", calls)
+	}
+}
+
+// An album whose group's art goes away loses the cover the stage gave it.
+func TestCoverArtStageTakesBackACoverTheGroupLost(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	f.art.caa = map[string]string{testGroup: caaFront}
+	f.scan(t)
+
+	f.art.caa = nil
+	album := f.coverArtAlbum(t, "Album")
+	_, err := f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, testOtherGroup, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.coverArtStage(context.Background(), []int64{album.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	album = f.coverArtAlbum(t, "Album")
+	if album.cover.Valid || album.art.Valid || album.caaStatus.String != musicStatusUnmatched {
+		t.Fatalf("cover = %v art %v outcome %v", album.cover, album.art, album.caaStatus)
+	}
+}
+
+// An album the archive keeps refusing is skipped with nothing recorded and
+// waits for the retry pass.
+func TestCoverArtStageSkipsWhatTheArchiveKeepsRefusing(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.s.lookupRetryDelay = time.Hour
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	f.art.err = providerhttp.ErrUnavailable
+
+	f.scan(t)
+
+	if album := f.coverArtAlbum(t, "Album"); album.caaStatus.Valid || album.cover.Valid {
+		t.Fatalf("outcome = %v cover %v", album.caaStatus, album.cover)
+	}
+	if status := f.s.Status().Lookups; *status.Stage != StageCoverArt || status.Failed != 1 {
+		t.Fatalf("lookups = %+v", status)
+	}
+	f.retryQueued(t, "Album")
+}
+
+type coverArtRow = database.GetMusicAlbumCoverArtLookupRow
+
+func TestNeedsCoverArt(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	valid := func(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
+	settled := func() coverArtRow {
+		return coverArtRow{
+			MusicbrainzReleaseGroupID: valid(testGroup), CoverSource: valid(caaFront), ArtCover: valid(caaFront), CaaCover: valid(caaFront),
+			CaaStatus: valid(musicStatusMatched), CaaCandidate: valid(testGroup),
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func(*coverArtRow)
+		fanart bool
+		want   bool
+	}{
+		"settled":               {change: func(*coverArtRow) {}},
+		"no group":              {change: func(r *coverArtRow) { r.MusicbrainzReleaseGroupID = sql.NullString{} }},
+		"own art":               {change: func(r *coverArtRow) { r.CoverLocal = valid("/api/static/local/x"); r.CaaStatus = sql.NullString{} }},
+		"provider cover":        {change: func(r *coverArtRow) { r.CoverSource = valid("https://apple"); r.CaaStatus = sql.NullString{} }},
+		"never looked up":       {change: func(r *coverArtRow) { r.CaaStatus = sql.NullString{} }, want: true},
+		"another group":         {change: func(r *coverArtRow) { r.CaaCandidate = valid(testOtherGroup) }, want: true},
+		"cover taken by a scan": {change: func(r *coverArtRow) { r.CoverSource = sql.NullString{} }, want: true},
+		"failed, wait passed": {change: func(r *coverArtRow) {
+			r.CaaStatus = valid(musicStatusFailed)
+			r.CaaRetryAfter = sql.NullInt64{Int64: 999, Valid: true}
+		}, want: true},
+		"failed, waiting": {change: func(r *coverArtRow) {
+			r.CaaStatus = valid(musicStatusFailed)
+			r.CaaRetryAfter = sql.NullInt64{Int64: 2_000, Valid: true}
+		}},
+		"archive none, fanart due": {change: func(r *coverArtRow) {
+			r.CaaCover = sql.NullString{}
+			r.CoverSource, r.ArtCover = sql.NullString{}, sql.NullString{}
+		}, fanart: true, want: true},
+		"archive none, no key": {change: func(r *coverArtRow) {
+			r.CaaCover = sql.NullString{}
+			r.CoverSource, r.ArtCover = sql.NullString{}, sql.NullString{}
+		}},
+	} {
+		row := settled()
+		tc.change(&row)
+		if got := needsCoverArt(row, tc.fanart, now); got != tc.want {
+			t.Errorf("%s: needsCoverArt = %v, want %v", name, got, tc.want)
+		}
+	}
+}

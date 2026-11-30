@@ -40,6 +40,8 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: "musicians.thumb_source"
             go_struct_tag: 'json:"-"'
+          - column: "musicians.fanart_source"
+            go_struct_tag: 'json:"-"'
           # Catalog ids from tags; the API exposes catalog links, not raw ids.
           - column: "albums.musicbrainz_release_id"
             go_struct_tag: 'json:"-"'

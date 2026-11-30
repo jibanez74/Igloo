@@ -12,6 +12,8 @@ const savedSettings = {
   enable_apple_lookups: true,
   enable_musicbrainz: true,
   musicbrainz_url: "https://musicbrainz.org",
+  theaudiodb_key: null,
+  fanarttv_key: null,
   enable_watcher: false,
   download_images: false,
   static_dir: "/var/lib/igloo/static",
@@ -85,6 +87,31 @@ describe("general settings: MusicBrainz", () => {
     // The form follows the settings the server stored, without the slash.
     await waitFor(() => expect(screen.getByLabelText("MusicBrainz server")).toHaveValue("http://mirror.lan:5000"));
     expect(screen.getByRole("switch", { name: "MusicBrainz lookups" })).not.toBeChecked();
+  });
+
+  it("saves the TheAudioDB and fanart.tv keys trimmed, each saying what blank means", async () => {
+    const saves = mockGeneralSettings();
+    const user = userEvent.setup();
+    await renderRoute("/settings");
+
+    const audioDB = await screen.findByLabelText("TheAudioDB API key");
+    const fanart = screen.getByLabelText("fanart.tv API key");
+    expect(audioDB).toHaveAttribute("type", "password");
+    expect(audioDB).toHaveAccessibleDescription(
+      "Optional: a personal key allows more lookups a minute. Leave blank to use the free public key.",
+    );
+    expect(fanart).toHaveAccessibleDescription(
+      "Optional: adds the album covers, artist photos and backgrounds the free services lack. Leave blank to skip fanart.tv.",
+    );
+    // The other secrets keep theirs.
+    expect(screen.getByLabelText("TMDB API key")).toHaveAccessibleDescription("Leave blank to clear this value.");
+
+    await user.type(audioDB, " personal ");
+    await user.type(fanart, "fanart-key");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ theaudiodb_key: "personal", fanarttv_key: "fanart-key" });
   });
 
   it("refuses an address that is not http or https before saving", async () => {

@@ -765,6 +765,12 @@ func TestPass_DownloadsAlbumCoversAndMusicianPhotos(t *testing.T) {
 	// A cover without a provider match has no folder.
 	h.exec(`INSERT INTO albums (id, title, sort_title, cover_source) VALUES (3, 'Untagged', 'untagged', ?)`, h.upstreamURL+"/image/untagged")
 	h.exec(`INSERT INTO musicians (id, name, sort_name, spotify_id, thumb_source) VALUES (1, 'Aurora', 'aurora', '1WgXqy2Dd70QQOU7Ay074N', ?)`, h.upstreamURL+"/image/aurora")
+	// Albums and musicians matched on MusicBrainz alone are kept under its
+	// ids; a musician's background shares its photo's folder.
+	group, artist := "9796da06-2d59-3176-8598-2105f31ee54a", "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493"
+	h.exec(`INSERT INTO albums (id, title, sort_title, musicbrainz_release_group_id, cover_source) VALUES (4, 'Nineteen', 'nineteen', ?, ?)`, group, h.upstreamURL+"/image/caa")
+	h.exec(`INSERT INTO musicians (id, name, sort_name, musicbrainz_id, thumb_source, fanart_source) VALUES (2, 'Adele', 'adele', ?, ?, ?)`,
+		artist, h.upstreamURL+"/image/adele", h.upstreamURL+"/image/adele-fanart")
 
 	h.pass()
 
@@ -776,6 +782,9 @@ func TestPass_DownloadsAlbumCoversAndMusicianPhotos(t *testing.T) {
 		{"albums", "cover", 1, "albums/4aawyAB9vmqN3uQ7FjRGTy/daylight_cover.png", spotifyCover},
 		{"albums", "cover", 2, "albums/1440833098/night_songs_cover.png", appleCover},
 		{"musicians", "thumb", 1, "musicians/1WgXqy2Dd70QQOU7Ay074N/aurora_thumb.png", h.upstreamURL + "/image/aurora"},
+		{"albums", "cover", 4, "albums/" + group + "/nineteen_cover.png", h.upstreamURL + "/image/caa"},
+		{"musicians", "thumb", 2, "musicians/" + artist + "/adele_thumb.png", h.upstreamURL + "/image/adele"},
+		{"musicians", "fanart", 2, "musicians/" + artist + "/adele_fanart.png", h.upstreamURL + "/image/adele-fanart"},
 	}
 	for _, w := range want {
 		got := h.value(w.table, w.column, w.id).String
@@ -792,6 +801,18 @@ func TestPass_DownloadsAlbumCoversAndMusicianPhotos(t *testing.T) {
 	if h.value("albums", "cover", 3).String != h.upstreamURL+"/image/untagged" || h.upstream.requests("/image/untagged") != 0 {
 		t.Error("a cover without a provider match did not stay remote")
 	}
+
+	// A new MusicBrainz id returns the copies' sources, as a new Spotify ID
+	// does.
+	h.exec(`UPDATE musicians SET musicbrainz_id = 'b1a9c0e9-0000-4000-8000-000000000000' WHERE id = 2`)
+	if h.value("musicians", "thumb", 2).String != h.upstreamURL+"/image/adele" || h.value("musicians", "fanart", 2).String != h.upstreamURL+"/image/adele-fanart" {
+		t.Error("a new MusicBrainz id kept the copies of the old folder")
+	}
+	h.exec(`UPDATE albums SET musicbrainz_release_group_id = 'b1a9c0e9-0000-4000-8000-000000000001' WHERE id = 4`)
+	if h.value("albums", "cover", 4).String != h.upstreamURL+"/image/caa" {
+		t.Error("a new release group kept the copy of the old folder")
+	}
+	h.pass()
 
 	h.enabled = false
 	h.pass()

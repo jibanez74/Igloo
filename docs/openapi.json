@@ -3,7 +3,7 @@
   "info": {
     "title": "Igloo API",
     "version": "0.1.0",
-    "description": "HTTP API for the Igloo self-hosted media center. Most JSON endpoints return a shared envelope with error, optional message, and optional data fields. Except for the optional movie-deletion body, JSON request bodies must contain a single value without unknown fields and are limited to 1 MiB; malformed or oversized bodies return 400. The shared decoder applies a 15-second read deadline when the response transport supports it. Device bearer tokens issued via Quick Connect or device login (Authorization: Bearer igd_...) are accepted on most routes that accept cookieAuth, except routes behind the admin middleware (user management, general settings, settings changes and scans, and the admin movie edits and the movie and album deletions), device-management, Quick Connect lookup/approval, PIN retrieval, account deletion, and email and password changes, which require a cookie session. See each operation's security block for route-specific requirements. Authentication and session middleware failures return sanitized JSON error envelopes even on media, static-file, subtitle, image-proxy, HLS, and WebSocket routes. HEAD responses never include a body, including errors; their Content-Type describes the corresponding GET representation. Movie, show, season and episode images, cast and crew photos, and network logos hold TMDB image paths such as /abc.jpg, which clients request through /api/tmdb/images/{size}/{file}; album covers and musician photos hold the Spotify or Apple image URL. While the download_images setting is on, the server downloads these images into the static directory, and a field whose image it has downloaded holds that copy's URL under /api/static/ instead, with a ?v= version; clients request it as it is, with the same authentication as the API. JSON responses, HLS playlists, and WebVTT subtitles of 1,400 bytes or more are compressed with gzip when the request's Accept-Encoding accepts it: the response then carries Content-Encoding: gzip, and a response of that size carries Vary: Accept-Encoding whether or not it was compressed. Media streams, HLS segments, Matroska subtitle streams, images, and static files are never compressed."
+    "description": "HTTP API for the Igloo self-hosted media center. Most JSON endpoints return a shared envelope with error, optional message, and optional data fields. Except for the optional movie-deletion body, JSON request bodies must contain a single value without unknown fields and are limited to 1 MiB; malformed or oversized bodies return 400. The shared decoder applies a 15-second read deadline when the response transport supports it. Device bearer tokens issued via Quick Connect or device login (Authorization: Bearer igd_...) are accepted on most routes that accept cookieAuth, except routes behind the admin middleware (user management, general settings, settings changes and scans, and the admin movie edits and the movie and album deletions), device-management, Quick Connect lookup/approval, PIN retrieval, account deletion, and email and password changes, which require a cookie session. See each operation's security block for route-specific requirements. Authentication and session middleware failures return sanitized JSON error envelopes even on media, static-file, subtitle, image-proxy, HLS, and WebSocket routes. HEAD responses never include a body, including errors; their Content-Type describes the corresponding GET representation. Movie, show, season and episode images, cast and crew photos, and network logos hold TMDB image paths such as /abc.jpg, which clients request through /api/tmdb/images/{size}/{file}; album covers and musician photos and backgrounds hold the image URL their provider gave: Spotify, Apple, the Cover Art Archive, TheAudioDB or fanart.tv. While the download_images setting is on, the server downloads these images into the static directory, and a field whose image it has downloaded holds that copy's URL under /api/static/ instead, with a ?v= version; clients request it as it is, with the same authentication as the API. JSON responses, HLS playlists, and WebVTT subtitles of 1,400 bytes or more are compressed with gzip when the request's Accept-Encoding accepts it: the response then carries Content-Encoding: gzip, and a response of that size carries Vary: Accept-Encoding whether or not it was compressed. Media streams, HLS segments, Matroska subtitle streams, images, and static files are never compressed."
   },
   "servers": [
     {
@@ -9909,6 +9909,8 @@
           "enable_apple_lookups",
           "enable_musicbrainz",
           "musicbrainz_url",
+          "theaudiodb_key",
+          "fanarttv_key",
           "enable_watcher",
           "download_images",
           "static_dir",
@@ -9942,12 +9944,26 @@
           },
           "enable_musicbrainz": {
             "type": "boolean",
-            "description": "Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one."
+            "description": "Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one."
           },
           "musicbrainz_url": {
             "type": "string",
             "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.",
             "format": "uri"
+          },
+          "theaudiodb_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "TheAudioDB's personal API key, which raises its limit from 30 requests a minute to 100; null reads it with the public key. Read at each background pass, and changing it while lookups are on starts one."
+          },
+          "fanarttv_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fanart.tv API key; null leaves fanart.tv out. With it, the lookups take from fanart.tv the album covers the Cover Art Archive lacks and the artist photos and backgrounds TheAudioDB lacks. Read at each background pass, and changing it while lookups are on starts one."
           },
           "enable_watcher": {
             "type": "boolean",
@@ -9955,7 +9971,7 @@
           },
           "download_images": {
             "type": "boolean",
-            "description": "While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory."
+            "description": "While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos and backgrounds into static_dir and returns the downloaded copies in place of the TMDB paths and music provider URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory."
           },
           "static_dir": {
             "type": "string",
@@ -9977,6 +9993,8 @@
           "enable_apple_lookups",
           "enable_musicbrainz",
           "musicbrainz_url",
+          "theaudiodb_key",
+          "fanarttv_key",
           "enable_watcher",
           "download_images",
           "static_dir",
@@ -9998,11 +10016,19 @@
           },
           "enable_musicbrainz": {
             "type": "boolean",
-            "description": "Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one."
+            "description": "Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one."
           },
           "musicbrainz_url": {
             "type": "string",
             "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400."
+          },
+          "theaudiodb_key": {
+            "type": "string",
+            "description": "TheAudioDB's personal API key; blank, after trimming, stores null, which reads it with the public key."
+          },
+          "fanarttv_key": {
+            "type": "string",
+            "description": "The fanart.tv API key; blank, after trimming, stores null, which leaves fanart.tv out."
           },
           "enable_watcher": {
             "type": "boolean",
@@ -10010,7 +10036,7 @@
           },
           "download_images": {
             "type": "boolean",
-            "description": "While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory."
+            "description": "While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos and backgrounds into static_dir and returns the downloaded copies in place of the TMDB paths and music provider URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory."
           },
           "static_dir": {
             "type": "string",
@@ -14281,7 +14307,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -14552,7 +14578,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -14582,7 +14608,7 @@
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "album_count": {
             "type": "integer",
@@ -14723,7 +14749,7 @@
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           }
         },
         "additionalProperties": false
@@ -14873,9 +14899,11 @@
           "summary",
           "spotify_id",
           "thumb",
+          "fanart",
           "created_at",
           "updated_at",
-          "spotify_url"
+          "spotify_url",
+          "musicbrainz_url"
         ],
         "properties": {
           "id": {
@@ -14890,7 +14918,7 @@
           },
           "summary": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "No longer written: it was built from popularity and follower figures Spotify stopped reporting to this app in 2026, so Valid is false."
+            "description": "The artist's English biography from TheAudioDB, which the music background lookups fill once they know the artist's MusicBrainz id; Valid is false without one."
           },
           "spotify_id": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -14902,9 +14930,20 @@
             ],
             "description": "The artist's page on Spotify, built from spotify_id; null until a Spotify match."
           },
+          "musicbrainz_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The artist's page on musicbrainz.org, built from the MusicBrainz id its tags carry, else the one a matched release credits under its name, else the one artist a search by its name found; null without one."
+          },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+          },
+          "fanart": {
+            "$ref": "#/components/schemas/SqlNullString",
+            "description": "A wide background image of the artist: a TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "created_at": {
             "type": "string"
@@ -14935,7 +14974,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "year": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -14992,7 +15031,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           }
         },
         "additionalProperties": false
@@ -15438,7 +15477,7 @@
             "maxItems": 4,
             "items": {
               "type": "string",
-              "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+              "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
             },
             "description": "Up to four different album covers from the playlist's first 24 tracks, in playlist order, for the card's collage. Empty when none of those tracks has a cover."
           },
@@ -15512,7 +15551,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_name": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -15746,7 +15785,7 @@
             "maxItems": 4,
             "items": {
               "type": "string",
-              "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+              "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
             },
             "description": "Up to four different album covers from the playlist's first 24 tracks, in playlist order, for the header's collage when the playlist has no cover_image. Empty when none of those tracks has a cover."
           },
@@ -16069,7 +16108,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -16123,7 +16162,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -16194,7 +16233,7 @@
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "total_play_count": {
             "$ref": "#/components/schemas/SqlNullFloat64"
@@ -16338,7 +16377,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -17890,7 +17929,7 @@
       },
       "MusicLookupStatusData": {
         "type": "object",
-        "description": "The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count.",
+        "description": "The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums, or artists in the artist stages; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count.",
         "required": [
           "state",
           "stage",
@@ -17918,34 +17957,37 @@
             "enum": [
               "local-art",
               "musicbrainz",
+              "cover-art",
+              "artists",
+              "artist-art",
               null
             ],
-            "description": "The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on."
+            "description": "The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on. cover-art gives an album with no cover of its own and none from Apple or Spotify the front cover of its MusicBrainz release group from the Cover Art Archive, else from fanart.tv when fanarttv_key is set. artists finds the MusicBrainz id of each artist whose tags name none and no matched release credits, by a search for its name; an artist several found artists share the name of stays without one. artist-art gives each artist with a MusicBrainz id its photo, background and English biography from TheAudioDB, and the photo or background TheAudioDB lacks from fanart.tv when fanarttv_key is set; a photo Spotify gave stays. The stages after local-art run only while enable_musicbrainz is on, and read only what is not looked up yet, a failed lookup once its wait has passed, and one whose release group or artist id changed."
           },
           "processed": {
             "type": "integer",
             "minimum": 0,
-            "description": "Albums the pass has read so far."
+            "description": "Albums, or artists, the stage has read so far."
           },
           "total": {
             "type": "integer",
             "minimum": 0,
-            "description": "Albums the pass reads."
+            "description": "Albums, or artists, the stage reads."
           },
           "matched": {
             "type": "integer",
             "minimum": 0,
-            "description": "local-art: albums that show art of their own. musicbrainz: albums whose release was found."
+            "description": "local-art: albums that show art of their own. musicbrainz: albums whose release was found. cover-art: albums that show the cover found. artists: artists whose MusicBrainz id was found. artist-art: artists with a photo or background found."
           },
           "failed": {
             "type": "integer",
             "minimum": 0,
-            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz: albums whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums the service kept refusing, which record nothing and get a pass of their own twelve hours later unless a scan's pass reaches them first."
+            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first."
           },
           "unmatched": {
             "type": "integer",
             "minimum": 0,
-            "description": "local-art: albums with no art of their own. musicbrainz: albums with no release that agrees."
+            "description": "local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. cover-art: albums whose release group has no cover. artists: artists no search found, or found several of. artist-art: artists neither TheAudioDB nor fanart.tv has a photo or background for."
           }
         },
         "additionalProperties": false

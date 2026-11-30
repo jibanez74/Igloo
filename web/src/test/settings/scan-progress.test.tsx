@@ -274,6 +274,16 @@ describe("music lookups", () => {
     expect(screen.getByText("MusicBrainz: 209 of 209 albums checked · 31 matched · 2 failed · 7 not found")).toBeInTheDocument();
   });
 
+  it.each([
+    ["cover-art", "Cover art: 40 of 46 albums checked · 31 found · 2 failed · 7 without a cover"],
+    ["artists", "MusicBrainz artists: 40 of 46 artists checked · 31 matched · 2 failed · 7 not found"],
+    ["artist-art", "Artist photos: 40 of 46 artists checked · 31 found · 2 failed · 7 without a photo"],
+  ] as const)("names the %s stage and what it counts", (stage, line) => {
+    const lookups = { state: "running", stage, processed: 40, total: 46, matched: 31, failed: 2, unmatched: 7 } as const;
+    render(<ScanProgress library="music" status={musicScanStatus({ ...completed, lookups })} unavailable={false} />);
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
   it("refreshes the music lists as the pass changes covers after the scan", async () => {
     vi.useFakeTimers();
     const lookups = (overrides: Partial<ReturnType<typeof musicScanStatus>["lookups"]>) => ({

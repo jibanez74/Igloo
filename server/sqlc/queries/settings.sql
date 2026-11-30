@@ -13,6 +13,8 @@ INSERT INTO settings (
   enable_apple_lookups,
   enable_musicbrainz,
   musicbrainz_url,
+  theaudiodb_key,
+  fanarttv_key,
   hardware_acceleration_device,
   enable_watcher,
   download_images,
@@ -23,7 +25,7 @@ INSERT INTO settings (
   transcode_dir
 )
 VALUES
-  (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateGeneralSettings :one
@@ -35,6 +37,8 @@ SET
   enable_apple_lookups = ?,
   enable_musicbrainz = ?,
   musicbrainz_url = ?,
+  theaudiodb_key = ?,
+  fanarttv_key = ?,
   enable_watcher = ?,
   download_images = ?,
   static_dir = ?,

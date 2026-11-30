@@ -104,6 +104,8 @@ type Musician struct {
 	MusicbrainzID sql.NullString `json:"-"`
 	Thumb         sql.NullString `json:"thumb"`
 	ThumbSource   sql.NullString `json:"-"`
+	Fanart        sql.NullString `json:"fanart"`
+	FanartSource  sql.NullString `json:"-"`
 	CreatedAt     string         `json:"created_at"`
 	UpdatedAt     string         `json:"updated_at"`
 }
@@ -138,6 +140,8 @@ type Setting struct {
 	EnableAppleLookups         bool            `json:"enable_apple_lookups"`
 	EnableMusicbrainz          bool            `json:"enable_musicbrainz"`
 	MusicbrainzUrl             string          `json:"musicbrainz_url"`
+	TheaudiodbKey              sql.NullString  `json:"theaudiodb_key"`
+	FanarttvKey                sql.NullString  `json:"fanarttv_key"`
 	HardwareAccelerationDevice sql.NullString  `json:"hardware_acceleration_device"`
 	EnableWatcher              bool            `json:"enable_watcher"`
 	DownloadImages             bool            `json:"download_images"`

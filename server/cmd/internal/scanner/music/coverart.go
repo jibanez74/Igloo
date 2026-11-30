@@ -1,0 +1,203 @@
+package music
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fanarttv"
+	"igloo/cmd/internal/providerhttp"
+)
+
+// The cover-art stage of the background worker gives the albums with no
+// cover of their own, and none from Apple or Spotify, the front cover of
+// their MusicBrainz release group: the Cover Art Archive's, else, with a
+// fanart.tv key, fanart.tv's. A cover a scan's provider sets later wins.
+
+// StageCoverArt mirrors the lookups stage enum in docs/openapi.json.
+const StageCoverArt LookupStage = "cover-art"
+
+const (
+	musicProviderCoverArt = "coverartarchive"
+	musicProviderFanart   = "fanarttv"
+	// artReasonNone is the reason of a provider outcome with no art.
+	artReasonNone = "no_art"
+)
+
+// CoverArtService is the part of the Cover Art Archive client the worker
+// uses.
+type CoverArtService interface {
+	GroupFront(ctx context.Context, groupID string) (string, error)
+}
+
+// FanartService is the part of the fanart.tv client the worker uses.
+type FanartService interface {
+	Artist(ctx context.Context, mbid string) (fanarttv.Artist, error)
+	AlbumCover(ctx context.Context, groupID string) (string, error)
+}
+
+// coverArtFound is what one album's lookup asked and found; a provider it
+// did not ask is nil.
+type coverArtFound struct {
+	caa, fanart *lookedUp
+}
+
+// needsCoverArt reports an album the stage gives a cover to: one with a
+// release group and no cover but the stage's own, whose lookup is due, or
+// whose cover is not the one the stage found.
+func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool, now time.Time) bool {
+	group := row.MusicbrainzReleaseGroupID.String
+	if row.CoverLocal.Valid || group == "" {
+		return false
+	}
+	if row.CoverSource.Valid && row.CoverSource != row.ArtCover {
+		return false
+	}
+	if outcomeDue(row.CaaStatus, row.CaaCandidate, row.CaaRetryAfter, group, now) {
+		return true
+	}
+	if withFanart && !row.CaaCover.Valid && outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, group, now) {
+		return true
+	}
+	return row.CoverSource != firstValid(row.CaaCover, row.FanarttvCover)
+}
+
+// coverArtStage gives covers to the albums in ids that need one.
+func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
+	settings := s.lookupSettings()
+	if !settings.Enabled || s.coverArt == nil {
+		return nil
+	}
+	var fanart FanartService
+	if settings.FanartKey != "" && s.fanart != nil {
+		fanart = s.fanart(settings.FanartKey)
+	}
+	now := s.now()
+	var albums []database.GetMusicAlbumCoverArtLookupRow
+	for _, id := range ids {
+		row, err := s.queries.GetMusicAlbumCoverArtLookup(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if needsCoverArt(row, fanart != nil, now) {
+			albums = append(albums, row)
+		}
+	}
+	runID := s.now().UnixMilli()
+	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumCoverArtLookupRow, coverArtFound]{
+		name: StageCoverArt, label: "cover art", settings: settings, items: albums, art: true,
+		id: func(row database.GetMusicAlbumCoverArtLookupRow) int64 { return row.ID },
+		albums: func(_ context.Context, row database.GetMusicAlbumCoverArtLookupRow) ([]int64, error) {
+			return []int64{row.ID}, nil
+		},
+		look: func(ctx context.Context, row database.GetMusicAlbumCoverArtLookupRow) (coverArtFound, error) {
+			return s.lookUpCoverArt(ctx, fanart, row, now)
+		},
+		save: func(ctx context.Context, row database.GetMusicAlbumCoverArtLookupRow, found coverArtFound, _ error) (string, bool, error) {
+			return s.saveCoverArt(ctx, runID, row, found)
+		},
+	})
+}
+
+// lookUpCoverArt asks the Cover Art Archive for the album's release group
+// when its outcome is due, then fanart.tv when the archive has none.
+func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row database.GetMusicAlbumCoverArtLookupRow, now time.Time) (coverArtFound, error) {
+	group := row.MusicbrainzReleaseGroupID.String
+	var found coverArtFound
+	caaCover := row.CaaCover.String
+	if outcomeDue(row.CaaStatus, row.CaaCandidate, row.CaaRetryAfter, group, now) {
+		url, err := s.coverArt.GroupFront(ctx, group)
+		found.caa = &lookedUp{url: url}
+		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
+			found.caa.failed = true
+			return found, err
+		}
+		caaCover = url
+	}
+	if fanart == nil || caaCover != "" || !outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, group, now) {
+		return found, nil
+	}
+	url, err := fanart.AlbumCover(ctx, group)
+	found.fanart = &lookedUp{url: url}
+	if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
+		found.fanart.failed = true
+		return found, err
+	}
+	return found, nil
+}
+
+// saveCoverArt stores the covers found and the outcomes, and gives the album
+// the cover. It writes nothing for an album deleted since it was read.
+func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.GetMusicAlbumCoverArtLookupRow, found coverArtFound) (string, bool, error) {
+	group := row.MusicbrainzReleaseGroupID.String
+	status, changed := musicStatusUnmatched, false
+	err := s.tx.Run(ctx, func(q *database.Queries) error {
+		current, err := q.GetMusicAlbumCoverArtLookup(ctx, row.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		caa, fanart := current.CaaCover, current.FanarttvCover
+		if found.caa != nil && !found.caa.failed {
+			caa = nullIfEmpty(found.caa.url)
+		}
+		if found.fanart != nil && !found.fanart.failed {
+			fanart = nullIfEmpty(found.fanart.url)
+		}
+		err = q.SaveMusicAlbumCoverArt(ctx, database.SaveMusicAlbumCoverArtParams{AlbumID: row.ID, CaaCover: caa, FanarttvCover: fanart})
+		if err != nil {
+			return err
+		}
+		err = q.ApplyMusicAlbumArtCover(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		err = q.SetMusicAlbumArtCover(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		for provider, looked := range map[string]*lookedUp{musicProviderCoverArt: found.caa, musicProviderFanart: found.fanart} {
+			if looked == nil {
+				continue
+			}
+			err = saveProviderOutcome(ctx, q, runID, provider, musicEntityAlbum, row.ID, looked.outcome(group, artReasonNone))
+			if err != nil {
+				return err
+			}
+		}
+		saved, err := q.GetMusicAlbumCoverArtLookup(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		changed = saved.CoverSource != current.CoverSource
+		switch {
+		case saved.ArtCover.Valid && saved.CoverSource == saved.ArtCover:
+			status = musicStatusMatched
+		case (found.caa != nil && found.caa.failed) || (found.fanart != nil && found.fanart.failed):
+			status = musicStatusFailed
+		}
+		return nil
+	}, nil)
+	return status, changed, err
+}
+
+func nullIfEmpty(value string) sql.NullString {
+	return sql.NullString{String: value, Valid: value != ""}
+}
+
+// firstValid is the first of values that is set, as SQL's COALESCE.
+func firstValid(values ...sql.NullString) sql.NullString {
+	for _, value := range values {
+		if value.Valid {
+			return value
+		}
+	}
+	return sql.NullString{}
+}

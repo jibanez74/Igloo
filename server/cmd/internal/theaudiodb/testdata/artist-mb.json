@@ -1,0 +1,16 @@
+{
+ "artists": [
+  {
+   "idArtist": "111365",
+   "strArtist": "Nickelback",
+   "strMusicBrainzID": "bc710bcf-8815-42cf-bad2-3f1d12246aeb",
+   "strArtistThumb": "https://r2.theaudiodb.com/images/media/artist/thumb/vuqrsy1353683231.jpg",
+   "strArtistFanart": "https://r2.theaudiodb.com/images/media/artist/fanart/vurupr1353683207.jpg",
+   "strArtistFanart2": "https://r2.theaudiodb.com/images/media/artist/fanart/uuwrup1342380439.jpg",
+   "strArtistWideThumb": "https://r2.theaudiodb.com/images/media/artist/widethumb/svtxru1526045515.jpg",
+   "strBiography": "Nickelback is a Canadian rock band formed in Hanna, Alberta.",
+   "strBiographyDE": "Eine kanadische Rockband.",
+   "strBiographyEN": null
+  }
+ ]
+}

@@ -39,6 +39,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.adminUpdateUserStmt, err = db.PrepareContext(ctx, adminUpdateUser); err != nil {
 		return nil, fmt.Errorf("error preparing query AdminUpdateUser: %w", err)
 	}
+	if q.applyMusicAlbumArtCoverStmt, err = db.PrepareContext(ctx, applyMusicAlbumArtCover); err != nil {
+		return nil, fmt.Errorf("error preparing query ApplyMusicAlbumArtCover: %w", err)
+	}
+	if q.applyMusicianArtStmt, err = db.PrepareContext(ctx, applyMusicianArt); err != nil {
+		return nil, fmt.Errorf("error preparing query ApplyMusicianArt: %w", err)
+	}
 	if q.clearArtworkStaticDirStmt, err = db.PrepareContext(ctx, clearArtworkStaticDir); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearArtworkStaticDir: %w", err)
 	}
@@ -504,6 +510,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getMoviesLibraryDescStmt, err = db.PrepareContext(ctx, getMoviesLibraryDesc); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMoviesLibraryDesc: %w", err)
 	}
+	if q.getMusicAlbumCoverArtLookupStmt, err = db.PrepareContext(ctx, getMusicAlbumCoverArtLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumCoverArtLookup: %w", err)
+	}
 	if q.getMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, getMusicAlbumLocalCover); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicAlbumLocalCover: %w", err)
 	}
@@ -527,6 +536,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getMusicianBySpotifyIDStmt, err = db.PrepareContext(ctx, getMusicianBySpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicianBySpotifyID: %w", err)
+	}
+	if q.getMusicianLookupStmt, err = db.PrepareContext(ctx, getMusicianLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicianLookup: %w", err)
 	}
 	if q.getMusiciansAlphabeticalStmt, err = db.PrepareContext(ctx, getMusiciansAlphabetical); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusiciansAlphabetical: %w", err)
@@ -858,6 +870,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listMusicAlbumIDsStmt, err = db.PrepareContext(ctx, listMusicAlbumIDs); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicAlbumIDs: %w", err)
 	}
+	if q.listMusicAlbumMusiciansStmt, err = db.PrepareContext(ctx, listMusicAlbumMusicians); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumMusicians: %w", err)
+	}
+	if q.listMusicAlbumsMusicianIDsStmt, err = db.PrepareContext(ctx, listMusicAlbumsMusicianIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumsMusicianIDs: %w", err)
+	}
 	if q.listMusicAlbumsWithLocalCoverStmt, err = db.PrepareContext(ctx, listMusicAlbumsWithLocalCover); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicAlbumsWithLocalCover: %w", err)
 	}
@@ -870,11 +888,17 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listMusicTrackScanIndexUnderStmt, err = db.PrepareContext(ctx, listMusicTrackScanIndexUnder); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicTrackScanIndexUnder: %w", err)
 	}
+	if q.listMusicianAlbumIDsStmt, err = db.PrepareContext(ctx, listMusicianAlbumIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicianAlbumIDs: %w", err)
+	}
 	if q.listMusicianArtworkStmt, err = db.PrepareContext(ctx, listMusicianArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicianArtwork: %w", err)
 	}
 	if q.listMusicianArtworkInFoldersStmt, err = db.PrepareContext(ctx, listMusicianArtworkInFolders); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicianArtworkInFolders: %w", err)
+	}
+	if q.listMusicianIDsStmt, err = db.PrepareContext(ctx, listMusicianIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicianIDs: %w", err)
 	}
 	if q.listNetworkArtworkStmt, err = db.PrepareContext(ctx, listNetworkArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query ListNetworkArtwork: %w", err)
@@ -1149,6 +1173,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.revertMoviePosterArtworkStmt, err = db.PrepareContext(ctx, revertMoviePosterArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertMoviePosterArtwork: %w", err)
 	}
+	if q.revertMusicianFanartArtworkStmt, err = db.PrepareContext(ctx, revertMusicianFanartArtwork); err != nil {
+		return nil, fmt.Errorf("error preparing query RevertMusicianFanartArtwork: %w", err)
+	}
 	if q.revertMusicianThumbArtworkStmt, err = db.PrepareContext(ctx, revertMusicianThumbArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertMusicianThumbArtwork: %w", err)
 	}
@@ -1166,6 +1193,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.revertShowSeasonPosterArtworkStmt, err = db.PrepareContext(ctx, revertShowSeasonPosterArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertShowSeasonPosterArtwork: %w", err)
+	}
+	if q.saveMusicAlbumCoverArtStmt, err = db.PrepareContext(ctx, saveMusicAlbumCoverArt); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumCoverArt: %w", err)
 	}
 	if q.saveMusicAlbumDateStmt, err = db.PrepareContext(ctx, saveMusicAlbumDate); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicAlbumDate: %w", err)
@@ -1200,6 +1230,15 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.saveMusicTrackMetadataStmt, err = db.PrepareContext(ctx, saveMusicTrackMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicTrackMetadata: %w", err)
 	}
+	if q.saveMusicianAudioDBStmt, err = db.PrepareContext(ctx, saveMusicianAudioDB); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianAudioDB: %w", err)
+	}
+	if q.saveMusicianFanartTVStmt, err = db.PrepareContext(ctx, saveMusicianFanartTV); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianFanartTV: %w", err)
+	}
+	if q.saveMusicianMusicBrainzIDStmt, err = db.PrepareContext(ctx, saveMusicianMusicBrainzID); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianMusicBrainzID: %w", err)
+	}
 	if q.setAlbumCoverArtworkStmt, err = db.PrepareContext(ctx, setAlbumCoverArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query SetAlbumCoverArtwork: %w", err)
 	}
@@ -1218,6 +1257,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.setMusicAlbumAppleIDStmt, err = db.PrepareContext(ctx, setMusicAlbumAppleID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicAlbumAppleID: %w", err)
 	}
+	if q.setMusicAlbumArtCoverStmt, err = db.PrepareContext(ctx, setMusicAlbumArtCover); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicAlbumArtCover: %w", err)
+	}
 	if q.setMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, setMusicAlbumLocalCover); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicAlbumLocalCover: %w", err)
 	}
@@ -1229,6 +1271,15 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.setMusicArtistSpotifyIDStmt, err = db.PrepareContext(ctx, setMusicArtistSpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicArtistSpotifyID: %w", err)
+	}
+	if q.setMusicianArtThumbStmt, err = db.PrepareContext(ctx, setMusicianArtThumb); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianArtThumb: %w", err)
+	}
+	if q.setMusicianFanartArtworkStmt, err = db.PrepareContext(ctx, setMusicianFanartArtwork); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianFanartArtwork: %w", err)
+	}
+	if q.setMusicianSummaryStmt, err = db.PrepareContext(ctx, setMusicianSummary); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianSummary: %w", err)
 	}
 	if q.setMusicianThumbArtworkStmt, err = db.PrepareContext(ctx, setMusicianThumbArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicianThumbArtwork: %w", err)
@@ -1429,6 +1480,16 @@ func (q *Queries) Close() error {
 	if q.adminUpdateUserStmt != nil {
 		if cerr := q.adminUpdateUserStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing adminUpdateUserStmt: %w", cerr)
+		}
+	}
+	if q.applyMusicAlbumArtCoverStmt != nil {
+		if cerr := q.applyMusicAlbumArtCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing applyMusicAlbumArtCoverStmt: %w", cerr)
+		}
+	}
+	if q.applyMusicianArtStmt != nil {
+		if cerr := q.applyMusicianArtStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing applyMusicianArtStmt: %w", cerr)
 		}
 	}
 	if q.clearArtworkStaticDirStmt != nil {
@@ -2206,6 +2267,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getMoviesLibraryDescStmt: %w", cerr)
 		}
 	}
+	if q.getMusicAlbumCoverArtLookupStmt != nil {
+		if cerr := q.getMusicAlbumCoverArtLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumCoverArtLookupStmt: %w", cerr)
+		}
+	}
 	if q.getMusicAlbumLocalCoverStmt != nil {
 		if cerr := q.getMusicAlbumLocalCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusicAlbumLocalCoverStmt: %w", cerr)
@@ -2244,6 +2310,11 @@ func (q *Queries) Close() error {
 	if q.getMusicianBySpotifyIDStmt != nil {
 		if cerr := q.getMusicianBySpotifyIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusicianBySpotifyIDStmt: %w", cerr)
+		}
+	}
+	if q.getMusicianLookupStmt != nil {
+		if cerr := q.getMusicianLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicianLookupStmt: %w", cerr)
 		}
 	}
 	if q.getMusiciansAlphabeticalStmt != nil {
@@ -2796,6 +2867,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listMusicAlbumIDsStmt: %w", cerr)
 		}
 	}
+	if q.listMusicAlbumMusiciansStmt != nil {
+		if cerr := q.listMusicAlbumMusiciansStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumMusiciansStmt: %w", cerr)
+		}
+	}
+	if q.listMusicAlbumsMusicianIDsStmt != nil {
+		if cerr := q.listMusicAlbumsMusicianIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumsMusicianIDsStmt: %w", cerr)
+		}
+	}
 	if q.listMusicAlbumsWithLocalCoverStmt != nil {
 		if cerr := q.listMusicAlbumsWithLocalCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listMusicAlbumsWithLocalCoverStmt: %w", cerr)
@@ -2816,6 +2897,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listMusicTrackScanIndexUnderStmt: %w", cerr)
 		}
 	}
+	if q.listMusicianAlbumIDsStmt != nil {
+		if cerr := q.listMusicianAlbumIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicianAlbumIDsStmt: %w", cerr)
+		}
+	}
 	if q.listMusicianArtworkStmt != nil {
 		if cerr := q.listMusicianArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listMusicianArtworkStmt: %w", cerr)
@@ -2824,6 +2910,11 @@ func (q *Queries) Close() error {
 	if q.listMusicianArtworkInFoldersStmt != nil {
 		if cerr := q.listMusicianArtworkInFoldersStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listMusicianArtworkInFoldersStmt: %w", cerr)
+		}
+	}
+	if q.listMusicianIDsStmt != nil {
+		if cerr := q.listMusicianIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicianIDsStmt: %w", cerr)
 		}
 	}
 	if q.listNetworkArtworkStmt != nil {
@@ -3281,6 +3372,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing revertMoviePosterArtworkStmt: %w", cerr)
 		}
 	}
+	if q.revertMusicianFanartArtworkStmt != nil {
+		if cerr := q.revertMusicianFanartArtworkStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing revertMusicianFanartArtworkStmt: %w", cerr)
+		}
+	}
 	if q.revertMusicianThumbArtworkStmt != nil {
 		if cerr := q.revertMusicianThumbArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing revertMusicianThumbArtworkStmt: %w", cerr)
@@ -3309,6 +3405,11 @@ func (q *Queries) Close() error {
 	if q.revertShowSeasonPosterArtworkStmt != nil {
 		if cerr := q.revertShowSeasonPosterArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing revertShowSeasonPosterArtworkStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicAlbumCoverArtStmt != nil {
+		if cerr := q.saveMusicAlbumCoverArtStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumCoverArtStmt: %w", cerr)
 		}
 	}
 	if q.saveMusicAlbumDateStmt != nil {
@@ -3366,6 +3467,21 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing saveMusicTrackMetadataStmt: %w", cerr)
 		}
 	}
+	if q.saveMusicianAudioDBStmt != nil {
+		if cerr := q.saveMusicianAudioDBStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianAudioDBStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicianFanartTVStmt != nil {
+		if cerr := q.saveMusicianFanartTVStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianFanartTVStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicianMusicBrainzIDStmt != nil {
+		if cerr := q.saveMusicianMusicBrainzIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianMusicBrainzIDStmt: %w", cerr)
+		}
+	}
 	if q.setAlbumCoverArtworkStmt != nil {
 		if cerr := q.setAlbumCoverArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setAlbumCoverArtworkStmt: %w", cerr)
@@ -3396,6 +3512,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing setMusicAlbumAppleIDStmt: %w", cerr)
 		}
 	}
+	if q.setMusicAlbumArtCoverStmt != nil {
+		if cerr := q.setMusicAlbumArtCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicAlbumArtCoverStmt: %w", cerr)
+		}
+	}
 	if q.setMusicAlbumLocalCoverStmt != nil {
 		if cerr := q.setMusicAlbumLocalCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setMusicAlbumLocalCoverStmt: %w", cerr)
@@ -3414,6 +3535,21 @@ func (q *Queries) Close() error {
 	if q.setMusicArtistSpotifyIDStmt != nil {
 		if cerr := q.setMusicArtistSpotifyIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setMusicArtistSpotifyIDStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianArtThumbStmt != nil {
+		if cerr := q.setMusicianArtThumbStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianArtThumbStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianFanartArtworkStmt != nil {
+		if cerr := q.setMusicianFanartArtworkStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianFanartArtworkStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianSummaryStmt != nil {
+		if cerr := q.setMusicianSummaryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianSummaryStmt: %w", cerr)
 		}
 	}
 	if q.setMusicianThumbArtworkStmt != nil {
@@ -3745,6 +3881,8 @@ type Queries struct {
 	addTrackToPlaylistStmt                      *sql.Stmt
 	addWatchRoomMemberStmt                      *sql.Stmt
 	adminUpdateUserStmt                         *sql.Stmt
+	applyMusicAlbumArtCoverStmt                 *sql.Stmt
+	applyMusicianArtStmt                        *sql.Stmt
 	clearArtworkStaticDirStmt                   *sql.Stmt
 	clearMovieTmdbRetryStmt                     *sql.Stmt
 	clearMusicAlbumSpotifyStmt                  *sql.Stmt
@@ -3900,6 +4038,7 @@ type Queries struct {
 	getMoviesCountStmt                          *sql.Stmt
 	getMoviesLibraryAscStmt                     *sql.Stmt
 	getMoviesLibraryDescStmt                    *sql.Stmt
+	getMusicAlbumCoverArtLookupStmt             *sql.Stmt
 	getMusicAlbumLocalCoverStmt                 *sql.Stmt
 	getMusicAlbumMusicBrainzLookupStmt          *sql.Stmt
 	getMusicLibraryCountsStmt                   *sql.Stmt
@@ -3908,6 +4047,7 @@ type Queries struct {
 	getMusicSpotifyAdoptionStmt                 *sql.Stmt
 	getMusicianByIDStmt                         *sql.Stmt
 	getMusicianBySpotifyIDStmt                  *sql.Stmt
+	getMusicianLookupStmt                       *sql.Stmt
 	getMusiciansAlphabeticalStmt                *sql.Stmt
 	getMusiciansByAlbumIDStmt                   *sql.Stmt
 	getMusiciansCountStmt                       *sql.Stmt
@@ -4018,12 +4158,16 @@ type Queries struct {
 	listMovieArtworkInFoldersStmt               *sql.Stmt
 	listMusicAlbumArtTracksStmt                 *sql.Stmt
 	listMusicAlbumIDsStmt                       *sql.Stmt
+	listMusicAlbumMusiciansStmt                 *sql.Stmt
+	listMusicAlbumsMusicianIDsStmt              *sql.Stmt
 	listMusicAlbumsWithLocalCoverStmt           *sql.Stmt
 	listMusicTrackAlbumsUnderStmt               *sql.Stmt
 	listMusicTrackScanIndexStmt                 *sql.Stmt
 	listMusicTrackScanIndexUnderStmt            *sql.Stmt
+	listMusicianAlbumIDsStmt                    *sql.Stmt
 	listMusicianArtworkStmt                     *sql.Stmt
 	listMusicianArtworkInFoldersStmt            *sql.Stmt
+	listMusicianIDsStmt                         *sql.Stmt
 	listNetworkArtworkStmt                      *sql.Stmt
 	listNetworkArtworkInFoldersStmt             *sql.Stmt
 	listNotificationsForUserStmt                *sql.Stmt
@@ -4115,12 +4259,14 @@ type Queries struct {
 	revertArtistProfileArtworkStmt              *sql.Stmt
 	revertMovieBackdropArtworkStmt              *sql.Stmt
 	revertMoviePosterArtworkStmt                *sql.Stmt
+	revertMusicianFanartArtworkStmt             *sql.Stmt
 	revertMusicianThumbArtworkStmt              *sql.Stmt
 	revertNetworkLogoArtworkStmt                *sql.Stmt
 	revertShowBackdropArtworkStmt               *sql.Stmt
 	revertShowEpisodeStillArtworkStmt           *sql.Stmt
 	revertShowPosterArtworkStmt                 *sql.Stmt
 	revertShowSeasonPosterArtworkStmt           *sql.Stmt
+	saveMusicAlbumCoverArtStmt                  *sql.Stmt
 	saveMusicAlbumDateStmt                      *sql.Stmt
 	saveMusicAlbumIdentityStmt                  *sql.Stmt
 	saveMusicAlbumLocalCoverFingerprintStmt     *sql.Stmt
@@ -4132,16 +4278,23 @@ type Queries struct {
 	saveMusicGenreIdentityStmt                  *sql.Stmt
 	saveMusicSpotifyAdoptionStmt                *sql.Stmt
 	saveMusicTrackMetadataStmt                  *sql.Stmt
+	saveMusicianAudioDBStmt                     *sql.Stmt
+	saveMusicianFanartTVStmt                    *sql.Stmt
+	saveMusicianMusicBrainzIDStmt               *sql.Stmt
 	setAlbumCoverArtworkStmt                    *sql.Stmt
 	setArtistProfileArtworkStmt                 *sql.Stmt
 	setArtworkStaticDirStmt                     *sql.Stmt
 	setMovieBackdropArtworkStmt                 *sql.Stmt
 	setMoviePosterArtworkStmt                   *sql.Stmt
 	setMusicAlbumAppleIDStmt                    *sql.Stmt
+	setMusicAlbumArtCoverStmt                   *sql.Stmt
 	setMusicAlbumLocalCoverStmt                 *sql.Stmt
 	setMusicAlbumMusicBrainzTotalStmt           *sql.Stmt
 	setMusicAlbumSpotifyIDStmt                  *sql.Stmt
 	setMusicArtistSpotifyIDStmt                 *sql.Stmt
+	setMusicianArtThumbStmt                     *sql.Stmt
+	setMusicianFanartArtworkStmt                *sql.Stmt
+	setMusicianSummaryStmt                      *sql.Stmt
 	setMusicianThumbArtworkStmt                 *sql.Stmt
 	setNetworkLogoArtworkStmt                   *sql.Stmt
 	setShowBackdropArtworkStmt                  *sql.Stmt
@@ -4210,6 +4363,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		addTrackToPlaylistStmt:                      q.addTrackToPlaylistStmt,
 		addWatchRoomMemberStmt:                      q.addWatchRoomMemberStmt,
 		adminUpdateUserStmt:                         q.adminUpdateUserStmt,
+		applyMusicAlbumArtCoverStmt:                 q.applyMusicAlbumArtCoverStmt,
+		applyMusicianArtStmt:                        q.applyMusicianArtStmt,
 		clearArtworkStaticDirStmt:                   q.clearArtworkStaticDirStmt,
 		clearMovieTmdbRetryStmt:                     q.clearMovieTmdbRetryStmt,
 		clearMusicAlbumSpotifyStmt:                  q.clearMusicAlbumSpotifyStmt,
@@ -4365,6 +4520,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getMoviesCountStmt:                          q.getMoviesCountStmt,
 		getMoviesLibraryAscStmt:                     q.getMoviesLibraryAscStmt,
 		getMoviesLibraryDescStmt:                    q.getMoviesLibraryDescStmt,
+		getMusicAlbumCoverArtLookupStmt:             q.getMusicAlbumCoverArtLookupStmt,
 		getMusicAlbumLocalCoverStmt:                 q.getMusicAlbumLocalCoverStmt,
 		getMusicAlbumMusicBrainzLookupStmt:          q.getMusicAlbumMusicBrainzLookupStmt,
 		getMusicLibraryCountsStmt:                   q.getMusicLibraryCountsStmt,
@@ -4373,6 +4529,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getMusicSpotifyAdoptionStmt:                 q.getMusicSpotifyAdoptionStmt,
 		getMusicianByIDStmt:                         q.getMusicianByIDStmt,
 		getMusicianBySpotifyIDStmt:                  q.getMusicianBySpotifyIDStmt,
+		getMusicianLookupStmt:                       q.getMusicianLookupStmt,
 		getMusiciansAlphabeticalStmt:                q.getMusiciansAlphabeticalStmt,
 		getMusiciansByAlbumIDStmt:                   q.getMusiciansByAlbumIDStmt,
 		getMusiciansCountStmt:                       q.getMusiciansCountStmt,
@@ -4483,12 +4640,16 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listMovieArtworkInFoldersStmt:               q.listMovieArtworkInFoldersStmt,
 		listMusicAlbumArtTracksStmt:                 q.listMusicAlbumArtTracksStmt,
 		listMusicAlbumIDsStmt:                       q.listMusicAlbumIDsStmt,
+		listMusicAlbumMusiciansStmt:                 q.listMusicAlbumMusiciansStmt,
+		listMusicAlbumsMusicianIDsStmt:              q.listMusicAlbumsMusicianIDsStmt,
 		listMusicAlbumsWithLocalCoverStmt:           q.listMusicAlbumsWithLocalCoverStmt,
 		listMusicTrackAlbumsUnderStmt:               q.listMusicTrackAlbumsUnderStmt,
 		listMusicTrackScanIndexStmt:                 q.listMusicTrackScanIndexStmt,
 		listMusicTrackScanIndexUnderStmt:            q.listMusicTrackScanIndexUnderStmt,
+		listMusicianAlbumIDsStmt:                    q.listMusicianAlbumIDsStmt,
 		listMusicianArtworkStmt:                     q.listMusicianArtworkStmt,
 		listMusicianArtworkInFoldersStmt:            q.listMusicianArtworkInFoldersStmt,
+		listMusicianIDsStmt:                         q.listMusicianIDsStmt,
 		listNetworkArtworkStmt:                      q.listNetworkArtworkStmt,
 		listNetworkArtworkInFoldersStmt:             q.listNetworkArtworkInFoldersStmt,
 		listNotificationsForUserStmt:                q.listNotificationsForUserStmt,
@@ -4580,12 +4741,14 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		revertArtistProfileArtworkStmt:              q.revertArtistProfileArtworkStmt,
 		revertMovieBackdropArtworkStmt:              q.revertMovieBackdropArtworkStmt,
 		revertMoviePosterArtworkStmt:                q.revertMoviePosterArtworkStmt,
+		revertMusicianFanartArtworkStmt:             q.revertMusicianFanartArtworkStmt,
 		revertMusicianThumbArtworkStmt:              q.revertMusicianThumbArtworkStmt,
 		revertNetworkLogoArtworkStmt:                q.revertNetworkLogoArtworkStmt,
 		revertShowBackdropArtworkStmt:               q.revertShowBackdropArtworkStmt,
 		revertShowEpisodeStillArtworkStmt:           q.revertShowEpisodeStillArtworkStmt,
 		revertShowPosterArtworkStmt:                 q.revertShowPosterArtworkStmt,
 		revertShowSeasonPosterArtworkStmt:           q.revertShowSeasonPosterArtworkStmt,
+		saveMusicAlbumCoverArtStmt:                  q.saveMusicAlbumCoverArtStmt,
 		saveMusicAlbumDateStmt:                      q.saveMusicAlbumDateStmt,
 		saveMusicAlbumIdentityStmt:                  q.saveMusicAlbumIdentityStmt,
 		saveMusicAlbumLocalCoverFingerprintStmt:     q.saveMusicAlbumLocalCoverFingerprintStmt,
@@ -4597,16 +4760,23 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		saveMusicGenreIdentityStmt:                  q.saveMusicGenreIdentityStmt,
 		saveMusicSpotifyAdoptionStmt:                q.saveMusicSpotifyAdoptionStmt,
 		saveMusicTrackMetadataStmt:                  q.saveMusicTrackMetadataStmt,
+		saveMusicianAudioDBStmt:                     q.saveMusicianAudioDBStmt,
+		saveMusicianFanartTVStmt:                    q.saveMusicianFanartTVStmt,
+		saveMusicianMusicBrainzIDStmt:               q.saveMusicianMusicBrainzIDStmt,
 		setAlbumCoverArtworkStmt:                    q.setAlbumCoverArtworkStmt,
 		setArtistProfileArtworkStmt:                 q.setArtistProfileArtworkStmt,
 		setArtworkStaticDirStmt:                     q.setArtworkStaticDirStmt,
 		setMovieBackdropArtworkStmt:                 q.setMovieBackdropArtworkStmt,
 		setMoviePosterArtworkStmt:                   q.setMoviePosterArtworkStmt,
 		setMusicAlbumAppleIDStmt:                    q.setMusicAlbumAppleIDStmt,
+		setMusicAlbumArtCoverStmt:                   q.setMusicAlbumArtCoverStmt,
 		setMusicAlbumLocalCoverStmt:                 q.setMusicAlbumLocalCoverStmt,
 		setMusicAlbumMusicBrainzTotalStmt:           q.setMusicAlbumMusicBrainzTotalStmt,
 		setMusicAlbumSpotifyIDStmt:                  q.setMusicAlbumSpotifyIDStmt,
 		setMusicArtistSpotifyIDStmt:                 q.setMusicArtistSpotifyIDStmt,
+		setMusicianArtThumbStmt:                     q.setMusicianArtThumbStmt,
+		setMusicianFanartArtworkStmt:                q.setMusicianFanartArtworkStmt,
+		setMusicianSummaryStmt:                      q.setMusicianSummaryStmt,
 		setMusicianThumbArtworkStmt:                 q.setMusicianThumbArtworkStmt,
 		setNetworkLogoArtworkStmt:                   q.setNetworkLogoArtworkStmt,
 		setShowBackdropArtworkStmt:                  q.setShowBackdropArtworkStmt,

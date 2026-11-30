@@ -19,6 +19,14 @@ type Querier interface {
 	AddTrackToPlaylist(ctx context.Context, arg AddTrackToPlaylistParams) (int64, error)
 	AddWatchRoomMember(ctx context.Context, arg AddWatchRoomMemberParams) error
 	AdminUpdateUser(ctx context.Context, arg AdminUpdateUserParams) (AdminUpdateUserRow, error)
+	// Gives the album the cover the cover-art stage found, the Cover Art
+	// Archive's first, unless a scan's provider set another since the stage last
+	// gave it one.
+	ApplyMusicAlbumArtCover(ctx context.Context, id int64) error
+	// Gives the artist the photo and background the artist-art stage found,
+	// TheAudioDB's first. A photo a scan's provider set since the stage last gave
+	// one stays; only the stage sets backgrounds.
+	ApplyMusicianArt(ctx context.Context, id int64) error
 	ClearArtworkStaticDir(ctx context.Context) error
 	ClearMovieTmdbRetry(ctx context.Context, movieID int64) error
 	// Drops what a match its tracks contradicted stored on the album; the next
@@ -306,6 +314,10 @@ type Querier interface {
 	GetMoviesLibraryAsc(ctx context.Context, arg GetMoviesLibraryAscParams) ([]GetMoviesLibraryAscRow, error)
 	// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when titles match).
 	GetMoviesLibraryDesc(ctx context.Context, arg GetMoviesLibraryDescParams) ([]GetMoviesLibraryDescRow, error)
+	// What the cover-art stage reads for one album: its covers and release group,
+	// the covers the stage found, and its Cover Art Archive and fanart.tv
+	// outcomes.
+	GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (GetMusicAlbumCoverArtLookupRow, error)
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
 	// What the MusicBrainz stage reads for one album: its title, artist, year and
 	// track count, the release, release group and album artist ids most of its
@@ -321,6 +333,10 @@ type Querier interface {
 	GetMusicSpotifyAdoption(ctx context.Context, musicianID int64) (string, error)
 	GetMusicianByID(ctx context.Context, id int64) (Musician, error)
 	GetMusicianBySpotifyID(ctx context.Context, spotifyID sql.NullString) (GetMusicianBySpotifyIDRow, error)
+	// What the artist stages read for one artist: its name, MusicBrainz id and
+	// photo, what TheAudioDB and fanart.tv had, and its MusicBrainz, TheAudioDB
+	// and fanart.tv outcomes.
+	GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error)
 	// Returns musicians sorted alphabetically by sort_name with pagination.
 	// Non-alphabetic names (numbers, symbols) are grouped under '#' and sorted first.
 	// sort_name is not unique, so id breaks ties and pages stay stable.
@@ -606,11 +622,11 @@ type Querier interface {
 	// only ever filled in, never replaced: the file's own tag wins when it has one.
 	LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error
 	LinkShowEpisodeFile(ctx context.Context, arg LinkShowEpisodeFileParams) error
-	// An album is matched by Spotify or by Apple, never both; the ID of the one
-	// that matched it names its folder. An album with art of its own shows that,
-	// so the syncer leaves it out.
+	// The ID of the provider that matched an album names its folder: Spotify's,
+	// else Apple's, else its MusicBrainz release group. An album with art of its
+	// own shows that, so the syncer leaves it out.
 	ListAlbumArtwork(ctx context.Context, arg ListAlbumArtworkParams) ([]ListAlbumArtworkRow, error)
-	// Either ID may name a folder, so both are matched; the syncer keeps the
+	// Any of the IDs may name a folder, so all are matched; the syncer keeps the
 	// albums whose own folder it asked for.
 	ListAlbumArtworkInFolders(ctx context.Context, keys string) ([]ListAlbumArtworkInFoldersRow, error)
 	ListArtistArtwork(ctx context.Context, arg ListArtistArtworkParams) ([]ListArtistArtworkRow, error)
@@ -624,6 +640,9 @@ type Querier interface {
 	ListMusicAlbumArtTracks(ctx context.Context, albumID sql.NullInt64) ([]ListMusicAlbumArtTracksRow, error)
 	// One page of the albums a full local-art pass reads.
 	ListMusicAlbumIDs(ctx context.Context, arg ListMusicAlbumIDsParams) ([]int64, error)
+	ListMusicAlbumMusicians(ctx context.Context, albumID int64) ([]ListMusicAlbumMusiciansRow, error)
+	// The artists credited on the albums whose ids are the JSON array.
+	ListMusicAlbumsMusicianIDs(ctx context.Context, albumIds string) ([]int64, error)
 	// The albums whose art copies a full pass keeps.
 	ListMusicAlbumsWithLocalCover(ctx context.Context) ([]int64, error)
 	// The album of every track beneath a folder; lower and upper bound its
@@ -633,8 +652,11 @@ type Querier interface {
 	// ListMusicTrackScanIndex for one path a run of watcher-detected changes
 	// covers; lower and upper bound its children as in GetMovieScanIndexUnder.
 	ListMusicTrackScanIndexUnder(ctx context.Context, arg ListMusicTrackScanIndexUnderParams) ([]ListMusicTrackScanIndexUnderRow, error)
+	ListMusicianAlbumIDs(ctx context.Context, musicianID int64) ([]int64, error)
+	// A musician's folder is its Spotify ID, else its MusicBrainz artist.
 	ListMusicianArtwork(ctx context.Context, arg ListMusicianArtworkParams) ([]ListMusicianArtworkRow, error)
 	ListMusicianArtworkInFolders(ctx context.Context, keys string) ([]ListMusicianArtworkInFoldersRow, error)
+	ListMusicianIDs(ctx context.Context) ([]int64, error)
 	ListNetworkArtwork(ctx context.Context, arg ListNetworkArtworkParams) ([]ListNetworkArtworkRow, error)
 	ListNetworkArtworkInFolders(ctx context.Context, keys string) ([]ListNetworkArtworkInFoldersRow, error)
 	// The shared admin request queue, newest first. Visibility is admin-only and
@@ -789,7 +811,8 @@ type Querier interface {
 	// Spotify gives, else the MusicBrainz one.
 	ReconcileMusicAlbumType(ctx context.Context, id int64) error
 	ReconcileMusicAlbumYear(ctx context.Context, id int64) error
-	// The id most of the artist's credits carry, ties to the lowest.
+	// The id most of the artist's credits carry, ties to the lowest, else the one
+	// the background worker found.
 	ReconcileMusicArtistMusicBrainzID(ctx context.Context, id int64) error
 	ReconcileMusicArtistSort(ctx context.Context, id int64) error
 	RecordMovieTmdbMiss(ctx context.Context, arg RecordMovieTmdbMissParams) error
@@ -808,12 +831,16 @@ type Querier interface {
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)
 	RevertMovieBackdropArtwork(ctx context.Context) (int64, error)
 	RevertMoviePosterArtwork(ctx context.Context) (int64, error)
+	RevertMusicianFanartArtwork(ctx context.Context) (int64, error)
 	RevertMusicianThumbArtwork(ctx context.Context) (int64, error)
 	RevertNetworkLogoArtwork(ctx context.Context) (int64, error)
 	RevertShowBackdropArtwork(ctx context.Context) (int64, error)
 	RevertShowEpisodeStillArtwork(ctx context.Context) (int64, error)
 	RevertShowPosterArtwork(ctx context.Context) (int64, error)
 	RevertShowSeasonPosterArtwork(ctx context.Context) (int64, error)
+	// The covers the Cover Art Archive and fanart.tv have for the album's release
+	// group; nothing for an album deleted since it was read.
+	SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error
 	SaveMusicAlbumDate(ctx context.Context, arg SaveMusicAlbumDateParams) error
 	SaveMusicAlbumIdentity(ctx context.Context, arg SaveMusicAlbumIdentityParams) error
 	SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg SaveMusicAlbumLocalCoverFingerprintParams) error
@@ -829,6 +856,11 @@ type Querier interface {
 	SaveMusicGenreIdentity(ctx context.Context, arg SaveMusicGenreIdentityParams) error
 	SaveMusicSpotifyAdoption(ctx context.Context, arg SaveMusicSpotifyAdoptionParams) error
 	SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrackMetadataParams) error
+	SaveMusicianAudioDB(ctx context.Context, arg SaveMusicianAudioDBParams) error
+	SaveMusicianFanartTV(ctx context.Context, arg SaveMusicianFanartTVParams) error
+	// The MusicBrainz artist the worker found for the artist; nothing for an
+	// artist deleted since it was read.
+	SaveMusicianMusicBrainzID(ctx context.Context, arg SaveMusicianMusicBrainzIDParams) error
 	SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error)
 	SetArtistProfileArtwork(ctx context.Context, arg SetArtistProfileArtworkParams) (int64, error)
 	SetArtworkStaticDir(ctx context.Context, staticDir string) error
@@ -839,6 +871,8 @@ type Querier interface {
 	// source, and a copy in the old folder would be taken for an orphan.
 	SetMoviePosterArtwork(ctx context.Context, arg SetMoviePosterArtworkParams) (int64, error)
 	SetMusicAlbumAppleID(ctx context.Context, arg SetMusicAlbumAppleIDParams) error
+	// Records the cover ApplyMusicAlbumArtCover gave the album, when it holds it.
+	SetMusicAlbumArtCover(ctx context.Context, albumID int64) error
 	// Writes nothing for an album deleted since it was read.
 	SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbumLocalCoverParams) (int64, error)
 	// The track count of the album's MusicBrainz release, or none, for an album
@@ -847,6 +881,11 @@ type Querier interface {
 	SetMusicAlbumMusicBrainzTotal(ctx context.Context, arg SetMusicAlbumMusicBrainzTotalParams) error
 	SetMusicAlbumSpotifyID(ctx context.Context, arg SetMusicAlbumSpotifyIDParams) error
 	SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error
+	// Records the photo ApplyMusicianArt gave the artist, when it holds it.
+	SetMusicianArtThumb(ctx context.Context, musicianID int64) error
+	SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianFanartArtworkParams) (int64, error)
+	// The artist's biography, which only TheAudioDB gives.
+	SetMusicianSummary(ctx context.Context, arg SetMusicianSummaryParams) error
 	SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error)
 	SetNetworkLogoArtwork(ctx context.Context, arg SetNetworkLogoArtworkParams) (int64, error)
 	SetShowBackdropArtwork(ctx context.Context, arg SetShowBackdropArtworkParams) (int64, error)

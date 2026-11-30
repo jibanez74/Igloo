@@ -2,6 +2,7 @@ package music
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -24,9 +25,14 @@ type fakeMusicBrainz struct {
 	groups   map[string][]musicbrainz.Release
 	// search answers by title and artist; an absent key finds nothing.
 	search map[[2]string][]musicbrainz.Release
+	// artists answers an artist search by name; an absent name finds
+	// nothing.
+	artists map[string][]musicbrainz.Artist
 	// err, when set, answers every request.
 	err   error
 	calls []string
+	// artistCalls are the artist searches, apart from the album requests.
+	artistCalls []string
 }
 
 func (f *fakeMusicBrainz) record(call string) error {
@@ -64,6 +70,16 @@ func (f *fakeMusicBrainz) SearchReleases(_ context.Context, title, artist string
 	return f.search[[2]string{title, artist}], nil
 }
 
+func (f *fakeMusicBrainz) SearchArtists(_ context.Context, name string) ([]musicbrainz.Artist, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artistCalls = append(f.artistCalls, name)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.artists[name], nil
+}
+
 func (f *fakeMusicBrainz) requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -79,21 +95,21 @@ func (f *fakeMusicBrainz) reset() {
 type mbFixture struct {
 	*artFixture
 	mb       *fakeMusicBrainz
-	settings MusicBrainzSettings
+	settings LookupSettings
 	baseURLs []string
 	mu       sync.Mutex
 }
 
 func newMBFixture(t *testing.T) *mbFixture {
 	t.Helper()
-	f := &mbFixture{artFixture: newArtFixture(t), mb: &fakeMusicBrainz{}, settings: MusicBrainzSettings{Enabled: true, URL: "https://musicbrainz.org"}}
+	f := &mbFixture{artFixture: newArtFixture(t), mb: &fakeMusicBrainz{}, settings: LookupSettings{Enabled: true, MusicBrainzURL: "https://musicbrainz.org"}}
 	f.s.musicBrainz = func(baseURL string) MusicBrainzService {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.baseURLs = append(f.baseURLs, baseURL)
 		return f.mb
 	}
-	f.s.musicBrainzSettings = func() MusicBrainzSettings {
+	f.s.lookupSettings = func() LookupSettings {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.settings
@@ -111,8 +127,19 @@ func (f *mbFixture) tracks(t *testing.T, album, artist string, count int, tags f
 		trackTags := tags
 		trackTags.Title, trackTags.Artist, trackTags.AlbumArtist, trackTags.Album = fmt.Sprintf("Song %d", i), artist, artist, album
 		trackTags.Track = fmt.Sprint(i)
+		// A tagged artist id leaves the artist stages nothing to search for,
+		// so the album stage's line is the latest.
+		if trackTags.MusicBrainzArtistID == "" {
+			trackTags.MusicBrainzArtistID = testArtistMBID(artist)
+		}
 		f.probes[path] = testMusicMetadataWithTags(trackTags)
 	}
+}
+
+// testArtistMBID is a UUID that stands for the artist in tests.
+func testArtistMBID(artist string) string {
+	sum := sha256.Sum256([]byte(artist))
+	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }
 
 type mbAlbum struct {
@@ -351,7 +378,7 @@ func (f *mbFixture) retryQueued(t *testing.T, titles ...string) {
 // pass goes on to the next, and the skipped ones get a pass of their own.
 func TestMusicBrainzStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 	f := newMBFixture(t)
-	f.s.musicBrainzRetryDelay = time.Hour
+	f.s.lookupRetryDelay = time.Hour
 	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{})
 	f.tracks(t, "25", "Adele", 1, ffprobe.FormatTags{})
 	f.mb.err = musicbrainz.ErrUnavailable
@@ -374,7 +401,7 @@ func TestMusicBrainzStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 	// The retry pass looks them up.
 	f.mb.err = nil
 	f.mb.reset()
-	f.s.retryMusicBrainz()
+	f.s.retryLookups()
 	f.wait(t)
 	if calls := f.mb.requests(); len(calls) != 4 {
 		t.Fatalf("requests = %v, want both albums searched", calls)
@@ -385,7 +412,7 @@ func TestMusicBrainzStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 // A refusal does not count toward an outage: the service answered.
 func TestMusicBrainzRefusalsDoNotStopTheStage(t *testing.T) {
 	f := newMBFixture(t)
-	f.s.musicBrainzRetryDelay = time.Hour
+	f.s.lookupRetryDelay = time.Hour
 	titles := []string{"A1", "A2", "A3", "A4", "A5"}
 	for _, title := range titles {
 		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{})
@@ -403,7 +430,7 @@ func TestMusicBrainzRefusalsDoNotStopTheStage(t *testing.T) {
 // An outage stops the stage; the albums it did not reach are retried later.
 func TestMusicBrainzOutageRetriesTheAlbumsLeft(t *testing.T) {
 	f := newMBFixture(t)
-	f.s.musicBrainzRetryDelay = time.Hour
+	f.s.lookupRetryDelay = time.Hour
 	for _, title := range []string{"A1", "A2", "A3", "A4"} {
 		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{})
 	}
@@ -419,7 +446,7 @@ func TestMusicBrainzOutageRetriesTheAlbumsLeft(t *testing.T) {
 // left, gathered from every stage that left some meanwhile.
 func TestMusicBrainzRetryAsksForAPassAfterItsDelay(t *testing.T) {
 	s := setupMusicScanner(t)
-	s.musicBrainzRetryDelay = 30 * time.Millisecond
+	s.lookupRetryDelay = 30 * time.Millisecond
 	passes := make(chan lookupRequest, 1)
 	s.lookups.run = func(_ context.Context, request lookupRequest) lookupRequest {
 		passes <- request
@@ -427,8 +454,8 @@ func TestMusicBrainzRetryAsksForAPassAfterItsDelay(t *testing.T) {
 	}
 
 	started := time.Now()
-	s.retryMusicBrainzLater([]int64{3, 1})
-	s.retryMusicBrainzLater([]int64{2})
+	s.retryLookupsLater([]int64{3, 1})
+	s.retryLookupsLater([]int64{2})
 	select {
 	case request := <-passes:
 		if elapsed := time.Since(started); elapsed < 30*time.Millisecond {
@@ -485,7 +512,7 @@ func TestMusicBrainzStageStopsForASettingsChange(t *testing.T) {
 		return searchHook{fake: f.mb, after: func() {
 			searched++
 			f.mu.Lock()
-			f.settings.URL = "http://mirror.lan:5000"
+			f.settings.MusicBrainzURL = "http://mirror.lan:5000"
 			f.mu.Unlock()
 		}}
 	}
@@ -511,6 +538,10 @@ func (h searchHook) Release(ctx context.Context, id string) (musicbrainz.Release
 
 func (h searchHook) GroupReleases(ctx context.Context, id string) ([]musicbrainz.Release, error) {
 	return h.fake.GroupReleases(ctx, id)
+}
+
+func (h searchHook) SearchArtists(ctx context.Context, name string) ([]musicbrainz.Artist, error) {
+	return h.fake.SearchArtists(ctx, name)
 }
 
 func (h searchHook) SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error) {

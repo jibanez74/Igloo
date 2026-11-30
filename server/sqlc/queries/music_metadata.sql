@@ -63,11 +63,12 @@ WHERE albums.id=? AND release_date IS NOT COALESCE((SELECT t.release_date FROM t
 GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(spotify_date,musicbrainz_date) FROM music_album_metadata WHERE album_id=albums.id));
 
 -- name: ReconcileMusicArtistMusicBrainzID :exec
--- The id most of the artist's credits carry, ties to the lowest.
-UPDATE musicians SET musicbrainz_id=(SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
-GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1), updated_at = CURRENT_TIMESTAMP
-WHERE id=? AND musicbrainz_id IS NOT (SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
-GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1);
+-- The id most of the artist's credits carry, ties to the lowest, else the one
+-- the background worker found.
+UPDATE musicians SET musicbrainz_id=COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id)), updated_at = CURRENT_TIMESTAMP
+WHERE id=? AND musicbrainz_id IS NOT COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id));
 
 -- name: ReconcileMusicAlbumReleaseID :exec
 -- The release most of the album's tracks carry, ties to the lowest, else the
@@ -503,3 +504,112 @@ musicbrainz_album_type=excluded.musicbrainz_album_type, musicbrainz_total_tracks
 -- other source.
 UPDATE albums SET total_tracks=sqlc.narg(total_tracks), updated_at=CURRENT_TIMESTAMP
 WHERE id=sqlc.arg(id) AND apple_id IS NULL AND spotify_id IS NULL AND total_tracks IS NOT sqlc.narg(total_tracks);
+
+-- name: GetMusicAlbumCoverArtLookup :one
+-- What the cover-art stage reads for one album: its covers and release group,
+-- the covers the stage found, and its Cover Art Archive and fanart.tv
+-- outcomes.
+SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id,
+md.caa_cover, md.fanarttv_cover, md.art_cover,
+caa.status AS caa_status, caa.candidate AS caa_candidate, caa.retry_after AS caa_retry_after,
+ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
+FROM albums a
+LEFT JOIN music_album_metadata md ON md.album_id=a.id
+LEFT JOIN music_provider_matches caa ON caa.entity_type='album' AND caa.entity_id=a.id AND caa.provider='coverartarchive'
+LEFT JOIN music_provider_matches ftv ON ftv.entity_type='album' AND ftv.entity_id=a.id AND ftv.provider='fanarttv'
+WHERE a.id=?;
+
+-- name: SaveMusicAlbumCoverArt :exec
+-- The covers the Cover Art Archive and fanart.tv have for the album's release
+-- group; nothing for an album deleted since it was read.
+INSERT INTO music_album_metadata(album_id,caa_cover,fanarttv_cover)
+SELECT sqlc.arg(album_id),sqlc.narg(caa_cover),sqlc.narg(fanarttv_cover)
+WHERE EXISTS (SELECT 1 FROM albums WHERE id=sqlc.arg(album_id))
+ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover=excluded.fanarttv_cover;
+
+-- name: ApplyMusicAlbumArtCover :exec
+-- Gives the album the cover the cover-art stage found, the Cover Art
+-- Archive's first, unless a scan's provider set another since the stage last
+-- gave it one.
+UPDATE albums SET cover_source=(SELECT COALESCE(caa_cover,fanarttv_cover) FROM music_album_metadata WHERE album_id=albums.id),
+updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND (cover_source IS NULL OR cover_source IS (SELECT art_cover FROM music_album_metadata WHERE album_id=albums.id))
+AND cover_source IS NOT (SELECT COALESCE(caa_cover,fanarttv_cover) FROM music_album_metadata WHERE album_id=albums.id);
+
+-- name: SetMusicAlbumArtCover :exec
+-- Records the cover ApplyMusicAlbumArtCover gave the album, when it holds it.
+UPDATE music_album_metadata SET art_cover=COALESCE(caa_cover,fanarttv_cover)
+WHERE album_id=sqlc.arg(album_id) AND (SELECT cover_source FROM albums WHERE id=sqlc.arg(album_id)) IS COALESCE(caa_cover,fanarttv_cover);
+
+-- name: ListMusicianIDs :many
+SELECT id FROM musicians ORDER BY id;
+
+-- name: ListMusicAlbumsMusicianIDs :many
+-- The artists credited on the albums whose ids are the JSON array.
+SELECT DISTINCT musician_id FROM musician_albums
+WHERE album_id IN (SELECT value FROM json_each(CAST(sqlc.arg(album_ids) AS TEXT)))
+ORDER BY musician_id;
+
+-- name: ListMusicianAlbumIDs :many
+SELECT album_id FROM musician_albums WHERE musician_id=? ORDER BY album_id;
+
+-- name: ListMusicAlbumMusicians :many
+SELECT m.id, m.name FROM musician_albums ma JOIN musicians m ON m.id=ma.musician_id
+WHERE ma.album_id=? ORDER BY m.id;
+
+-- name: GetMusicianLookup :one
+-- What the artist stages read for one artist: its name, MusicBrainz id and
+-- photo, what TheAudioDB and fanart.tv had, and its MusicBrainz, TheAudioDB
+-- and fanart.tv outcomes.
+SELECT m.id, m.name, m.musicbrainz_id, m.thumb_source, m.fanart_source, m.summary,
+mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart,
+mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
+adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
+ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
+FROM musicians m
+LEFT JOIN music_musician_metadata mm ON mm.musician_id=m.id
+LEFT JOIN music_provider_matches mb ON mb.entity_type='musician' AND mb.entity_id=m.id AND mb.provider='musicbrainz'
+LEFT JOIN music_provider_matches adb ON adb.entity_type='musician' AND adb.entity_id=m.id AND adb.provider='theaudiodb'
+LEFT JOIN music_provider_matches ftv ON ftv.entity_type='musician' AND ftv.entity_id=m.id AND ftv.provider='fanarttv'
+WHERE m.id=?;
+
+-- name: SaveMusicianMusicBrainzID :exec
+-- The MusicBrainz artist the worker found for the artist; nothing for an
+-- artist deleted since it was read.
+INSERT INTO music_musician_metadata(musician_id,musicbrainz_id)
+SELECT sqlc.arg(musician_id),sqlc.narg(musicbrainz_id)
+WHERE EXISTS (SELECT 1 FROM musicians WHERE id=sqlc.arg(musician_id))
+ON CONFLICT(musician_id) DO UPDATE SET musicbrainz_id=excluded.musicbrainz_id;
+
+-- name: SaveMusicianAudioDB :exec
+INSERT INTO music_musician_metadata(musician_id,audiodb_thumb,audiodb_fanart)
+SELECT sqlc.arg(musician_id),sqlc.narg(thumb),sqlc.narg(fanart)
+WHERE EXISTS (SELECT 1 FROM musicians WHERE id=sqlc.arg(musician_id))
+ON CONFLICT(musician_id) DO UPDATE SET audiodb_thumb=excluded.audiodb_thumb, audiodb_fanart=excluded.audiodb_fanart;
+
+-- name: SaveMusicianFanartTV :exec
+INSERT INTO music_musician_metadata(musician_id,fanarttv_thumb,fanarttv_fanart)
+SELECT sqlc.arg(musician_id),sqlc.narg(thumb),sqlc.narg(fanart)
+WHERE EXISTS (SELECT 1 FROM musicians WHERE id=sqlc.arg(musician_id))
+ON CONFLICT(musician_id) DO UPDATE SET fanarttv_thumb=excluded.fanarttv_thumb, fanarttv_fanart=excluded.fanarttv_fanart;
+
+-- name: SetMusicianSummary :exec
+-- The artist's biography, which only TheAudioDB gives.
+UPDATE musicians SET summary=sqlc.narg(summary), updated_at=CURRENT_TIMESTAMP
+WHERE id=sqlc.arg(id) AND summary IS NOT sqlc.narg(summary);
+
+-- name: ApplyMusicianArt :exec
+-- Gives the artist the photo and background the artist-art stage found,
+-- TheAudioDB's first. A photo a scan's provider set since the stage last gave
+-- one stays; only the stage sets backgrounds.
+UPDATE musicians SET
+thumb_source=CASE WHEN thumb_source IS NULL OR thumb_source IS (SELECT art_thumb FROM music_musician_metadata WHERE musician_id=musicians.id)
+  THEN (SELECT COALESCE(audiodb_thumb,fanarttv_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id) ELSE thumb_source END,
+fanart_source=(SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id),
+updated_at=CURRENT_TIMESTAMP
+WHERE id=?;
+
+-- name: SetMusicianArtThumb :exec
+-- Records the photo ApplyMusicianArt gave the artist, when it holds it.
+UPDATE music_musician_metadata SET art_thumb=COALESCE(audiodb_thumb,fanarttv_thumb)
+WHERE musician_id=sqlc.arg(musician_id) AND (SELECT thumb_source FROM musicians WHERE id=sqlc.arg(musician_id)) IS COALESCE(audiodb_thumb,fanarttv_thumb);
