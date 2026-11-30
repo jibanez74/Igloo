@@ -214,7 +214,9 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 			return lookUpSpotifyAlbum(ctx, service, row)
 		},
 		save: func(ctx context.Context, row database.GetMusicAlbumSpotifyLookupRow, found spotifyAlbumFound, lookupErr error) (string, bool, error) {
-			return s.saveSpotifyAlbum(ctx, runID, now, row, found, lookupErr)
+			// Read when the save runs: the track query judged each wait at
+			// its own time, later than the stage's start.
+			return s.saveSpotifyAlbum(ctx, runID, s.now(), row, found, lookupErr)
 		},
 	})
 }
