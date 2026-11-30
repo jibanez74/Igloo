@@ -27,7 +27,8 @@ type lookupStage[T, R any] struct {
 	// look asks the providers; an error it returns is a provider's.
 	look func(ctx context.Context, item T) (R, error)
 	// save stores what look found, or that it failed with lookupErr, and
-	// reports the outcome's status and whether the catalog changed.
+	// reports the outcome's status, lookupSkipped for an item gone since it
+	// was read, and whether the catalog changed.
 	save func(ctx context.Context, item T, found R, lookupErr error) (status string, changed bool, err error)
 	// art marks a stage that changes images, which the artwork syncer then
 	// downloads as the stage goes.
@@ -137,6 +138,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		s.setLookups(func(lookups *LookupStatus) {
 			lookups.Processed++
 			switch status {
+			case lookupSkipped:
 			case musicStatusMatched:
 				lookups.Matched++
 			case musicStatusUnmatched:
@@ -153,6 +155,10 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	}
 	return nil
 }
+
+// lookupSkipped is the status save reports for an item it saved nothing for,
+// as one deleted since the stage read it: it counts as processed only.
+const lookupSkipped = "skipped"
 
 // lookupFailure classifies a lookup error for scanner.ProviderBreaker:
 // failures that come in a row, as in an outage, stop the stage. A refusal is

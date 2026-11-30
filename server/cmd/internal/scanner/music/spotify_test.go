@@ -1298,3 +1298,89 @@ func TestSpotifyArtistStageSavesNothingForAnUncreditedArtist(t *testing.T) {
 		t.Fatalf("artist = %+v, want nothing saved", got)
 	}
 }
+
+// A claimant its tracks contradict takes nothing, so the empty album that
+// holds the id keeps it.
+func TestSpotifyStageReleasesAnEmptyHolderOnlyForAKeptMatch(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(
+		spotifyTrack("x1", "Malena", 1, 1, 240000, false),
+		spotifyTrack("x2", "Negracha", 1, 2, 250000, true),
+		spotifyTrack("x3", "Tus Ojos", 1, 3, 250000, true),
+	))
+	_, err := f.s.tx.DB.Exec(`INSERT INTO albums (id, title, sort_title, musician, spotify_id) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, title := range []string{"Forget You", "Nothin' On You", "California Gurls"} {
+		f.song(t, fmt.Sprintf("a/%02d.m4a", i+1), title, fmt.Sprint(i+1))
+	}
+
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.Valid || got.reason.String != musicSpotifyReasonTracksDisagree {
+		t.Fatalf("claimant = %+v, want tracks_disagree and no id", got)
+	}
+	if got := spotifyAlbumFor(t, f.s, "Old Album"); got.spotifyID.String != "album" || got.status.Valid {
+		t.Fatalf("empty holder = %+v, want its id kept and no outcome", got)
+	}
+}
+
+// Tracks an earlier pairing settled, as a 404 settles them, are not counted
+// against the match when a later list pairs the new file.
+func TestSpotifyStageJudgesOnlyTheTracksItPairs(t *testing.T) {
+	f := newSpotifyFixture(t)
+	album := testAlbum(
+		spotifyTrack("t1", "One", 1, 1, 180250, false),
+		spotifyTrack("t2", "Two", 1, 2, 180250, false),
+		spotifyTrack("t3", "Three", 1, 3, 180250, false),
+		spotifyTrack("t4", "Four", 1, 4, 180250, false),
+		spotifyTrack("t5", "Five", 1, 5, 180250, false),
+	)
+	f.spotify.add(album)
+	first := f.song(t, "a/01.m4a", "One", "1")
+	f.scan(t)
+	assertLinked(t, trackLinkFor(t, f.s, first), "t1", false, 1)
+
+	delete(f.spotify.byID, album.ID)
+	for i, title := range []string{"Two", "Three", "Four"} {
+		f.song(t, fmt.Sprintf("a/%02d.m4a", i+2), title, fmt.Sprint(i+2))
+	}
+	f.scan(t)
+
+	f.spotify.byID[album.ID] = album
+	last := f.song(t, "a/05.m4a", "Five", "5")
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.String != "album" {
+		t.Fatalf("album = %+v, want the match kept", got)
+	}
+	assertLinked(t, trackLinkFor(t, f.s, last), "t5", false, 5)
+}
+
+// A lookup whose album went away while it ran is counted as processed only.
+func TestSpotifyStageCountsAnAlbumGoneDuringItsLookupAsSkipped(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.settings.SpotifyClientID = ""
+	f.scan(t)
+	f.settings.SpotifyClientID = "client-id"
+	id := spotifyAlbumFor(t, f.s, "Test Album").id
+	f.spotify.onRequest = func() {
+		_, err := f.s.tx.DB.Exec(`DELETE FROM albums WHERE id = ?`, id)
+		if err != nil {
+			t.Error(err)
+		}
+	}
+
+	err := f.s.spotifyAlbumStage(context.Background(), []int64{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status := f.s.Status().Lookups
+	if status.Processed != 1 || status.Matched+status.Unmatched+status.Failed != 0 {
+		t.Fatalf("lookups = %+v, want one processed and nothing else counted", status)
+	}
+}
