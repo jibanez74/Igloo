@@ -87,19 +87,22 @@ const SHOW_COPY: LibraryCopy<ShowScanStatus["phase"]> = {
 // The music library's background lookups run after each scan, so their line
 // shows whatever the scan's state; it is not announced, since it changes on
 // every poll for minutes at a time.
-// Each stage names its line and what its counters count.
+// Each stage names its line, what it counts and what its counters mean.
 const LOOKUP_STAGES: Record<
   NonNullable<MusicScanStatus["lookups"]["stage"]>,
-  { label: string; matched: string; unmatched: string }
+  { label: string; noun: string; matched: string; unmatched: string }
 > = {
-  "local-art": { label: "Album art", matched: "found", unmatched: "without art" },
-  musicbrainz: { label: "MusicBrainz", matched: "matched", unmatched: "not found" },
+  "local-art": { label: "Album art", noun: "albums", matched: "found", unmatched: "without art" },
+  musicbrainz: { label: "MusicBrainz", noun: "albums", matched: "matched", unmatched: "not found" },
+  "cover-art": { label: "Cover art", noun: "albums", matched: "found", unmatched: "without a cover" },
+  artists: { label: "MusicBrainz artists", noun: "artists", matched: "matched", unmatched: "not found" },
+  "artist-art": { label: "Artist photos", noun: "artists", matched: "found", unmatched: "without a photo" },
 };
 
 const lookupsLine = (lookups: MusicScanStatus["lookups"]) => {
   const stage = LOOKUP_STAGES[lookups.stage ?? "local-art"];
   const paused = lookups.state === "paused" ? " · paused until the scan finishes" : "";
-  return `${stage.label}: ${lookups.processed} of ${lookups.total} albums checked · ${lookups.matched} ${stage.matched} · ${lookups.failed} failed · ${lookups.unmatched} ${stage.unmatched}${paused}`;
+  return `${stage.label}: ${lookups.processed} of ${lookups.total} ${stage.noun} checked · ${lookups.matched} ${stage.matched} · ${lookups.failed} failed · ${lookups.unmatched} ${stage.unmatched}${paused}`;
 };
 
 // A pass with no album to read, or none yet, has nothing to show.

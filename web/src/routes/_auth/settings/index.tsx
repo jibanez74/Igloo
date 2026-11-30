@@ -66,7 +66,9 @@ export const Route = createFileRoute("/_auth/settings/")({
 type SecretField =
   | "tmdb_key"
   | "spotify_client_id"
-  | "spotify_client_secret";
+  | "spotify_client_secret"
+  | "theaudiodb_key"
+  | "fanarttv_key";
 
 function formFromSettings(
   settings: GeneralSettingsType,
@@ -78,6 +80,8 @@ function formFromSettings(
     enable_apple_lookups: settings.enable_apple_lookups,
     enable_musicbrainz: settings.enable_musicbrainz,
     musicbrainz_url: settings.musicbrainz_url,
+    theaudiodb_key: settings.theaudiodb_key ?? "",
+    fanarttv_key: settings.fanarttv_key ?? "",
     enable_watcher: settings.enable_watcher,
     download_images: settings.download_images,
     static_dir: settings.static_dir,
@@ -133,6 +137,8 @@ function formsMatchSettings(
     form.enable_apple_lookups === settingsForm.enable_apple_lookups &&
     form.enable_musicbrainz === settingsForm.enable_musicbrainz &&
     form.musicbrainz_url === settingsForm.musicbrainz_url &&
+    form.theaudiodb_key === settingsForm.theaudiodb_key &&
+    form.fanarttv_key === settingsForm.fanarttv_key &&
     form.enable_watcher === settingsForm.enable_watcher &&
     form.download_images === settingsForm.download_images &&
     form.static_dir === settingsForm.static_dir &&
@@ -179,6 +185,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const appleLookupsId = useId();
   const musicBrainzId = useId();
   const musicBrainzUrlId = useId();
+  const audioDBKeyId = useId();
+  const fanartKeyId = useId();
   const staticDirId = useId();
   const transcodeDirId = useId();
   const enableWatcherId = useId();
@@ -278,6 +286,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
                   enable_apple_lookups: nextSettings.enable_apple_lookups,
                   enable_musicbrainz: nextSettings.enable_musicbrainz,
                   musicbrainz_url: nextSettings.musicbrainz_url,
+                  theaudiodb_key: trimmedOrNull(nextSettings.theaudiodb_key),
+                  fanarttv_key: trimmedOrNull(nextSettings.fanarttv_key),
                   enable_watcher: nextSettings.enable_watcher,
                   download_images: nextSettings.download_images,
                   static_dir: nextSettings.static_dir,
@@ -404,6 +414,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         spotify_client_id: form.spotify_client_id.trim(),
         spotify_client_secret: form.spotify_client_secret.trim(),
         musicbrainz_url: form.musicbrainz_url.trim(),
+        theaudiodb_key: form.theaudiodb_key.trim(),
+        fanarttv_key: form.fanarttv_key.trim(),
         static_dir: form.static_dir.trim(),
         transcode_dir: form.transcode_dir.trim(),
       },
@@ -561,7 +573,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
             <SwitchField
               id={musicBrainzId}
               label="MusicBrainz lookups"
-              description="Find each album's release on MusicBrainz after music scans, at most one request a second. No account needed."
+              description="Find each album's release and each artist on MusicBrainz after music scans, at most one request a second, with covers from the Cover Art Archive and artist photos and biographies from TheAudioDB. No account needed."
               checked={form.enable_musicbrainz}
               onCheckedChange={checked =>
                 handleToggleChange("enable_musicbrainz", checked)
@@ -582,6 +594,28 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               required
               invalid={validationField === "musicbrainz_url"}
               statusId={statusId}
+            />
+          </ServiceSection>
+          <ServiceSection title="TheAudioDB">
+            <SecretInput
+              id={audioDBKeyId}
+              name="theaudiodb_key"
+              label="TheAudioDB API key"
+              hint="Optional: a personal key allows more lookups a minute. Leave blank to use the free public key."
+              value={form.theaudiodb_key}
+              onChange={value => handleSecretChange("theaudiodb_key", value)}
+              disabled={savePending}
+            />
+          </ServiceSection>
+          <ServiceSection title="fanart.tv">
+            <SecretInput
+              id={fanartKeyId}
+              name="fanarttv_key"
+              label="fanart.tv API key"
+              hint="Optional: adds the album covers, artist photos and backgrounds the free services lack. Leave blank to skip fanart.tv."
+              value={form.fanarttv_key}
+              onChange={value => handleSecretChange("fanarttv_key", value)}
+              disabled={savePending}
             />
           </ServiceSection>
           <ServiceSection title="Spotify">
@@ -658,6 +692,8 @@ type SecretInputProps = {
   id: string;
   name: string;
   label: string;
+  /** What leaving the field blank means; it clears the value by default. */
+  hint?: string;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
@@ -667,6 +703,7 @@ function SecretInput({
   id,
   name,
   label,
+  hint = "Leave blank to clear this value.",
   value,
   onChange,
   disabled,
@@ -678,7 +715,7 @@ function SecretInput({
     <div className="grid gap-2">
       <div>
         <Label htmlFor={id}>{label}</Label>
-        <FieldHint id={descriptionId}>Leave blank to clear this value.</FieldHint>
+        <FieldHint id={descriptionId}>{hint}</FieldHint>
       </div>
       <div className="relative">
         <Input
@@ -762,8 +799,11 @@ function TextInput({
 }: TextInputProps) {
   const descriptionId = `${id}-description`;
 
+  // content-start: beside a taller cell, such as a switch card, the stretched
+  // rows would grow the icon's wrapper past the input and drop the icon
+  // below it.
   return (
-    <div className="grid gap-2">
+    <div className="grid content-start gap-2">
       <div>
         <Label htmlFor={id}>{label}</Label>
         <FieldHint id={descriptionId}>{hint}</FieldHint>

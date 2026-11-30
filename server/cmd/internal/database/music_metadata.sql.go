@@ -11,6 +11,41 @@ import (
 	"strings"
 )
 
+const applyMusicAlbumArtCover = `-- name: ApplyMusicAlbumArtCover :exec
+UPDATE albums SET cover_source=(SELECT COALESCE(caa_cover,fanarttv_cover) FROM music_album_metadata WHERE album_id=albums.id),
+updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND (cover_source IS NULL OR cover_source IS (SELECT art_cover FROM music_album_metadata WHERE album_id=albums.id))
+AND cover_source IS NOT (SELECT COALESCE(caa_cover,fanarttv_cover) FROM music_album_metadata WHERE album_id=albums.id)
+`
+
+// Gives the album the cover the cover-art stage found, the Cover Art
+// Archive's first, unless a scan's provider set another since the stage last
+// gave it one.
+func (q *Queries) ApplyMusicAlbumArtCover(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.applyMusicAlbumArtCoverStmt, applyMusicAlbumArtCover, id)
+	return err
+}
+
+const applyMusicianArt = `-- name: ApplyMusicianArt :exec
+UPDATE musicians SET
+thumb_source=CASE WHEN thumb_source IS NULL OR thumb_source IS (SELECT art_thumb FROM music_musician_metadata WHERE musician_id=musicians.id)
+  THEN (SELECT COALESCE(audiodb_thumb,fanarttv_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id) ELSE thumb_source END,
+fanart_source=(SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id),
+updated_at=CURRENT_TIMESTAMP
+WHERE id=?1 AND (
+  fanart_source IS NOT (SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id)
+  OR ((thumb_source IS NULL OR thumb_source IS (SELECT art_thumb FROM music_musician_metadata WHERE musician_id=musicians.id))
+    AND thumb_source IS NOT (SELECT COALESCE(audiodb_thumb,fanarttv_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id)))
+`
+
+// Gives the artist the photo and background the artist-art stage found,
+// TheAudioDB's first. A photo a scan's provider set since the stage last gave
+// one stays; only the stage sets backgrounds.
+func (q *Queries) ApplyMusicianArt(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.applyMusicianArtStmt, applyMusicianArt, id)
+	return err
+}
+
 const clearMusicAlbumSpotify = `-- name: ClearMusicAlbumSpotify :exec
 UPDATE albums SET spotify_id=NULL, cover_source=NULL,
 total_tracks=(SELECT musicbrainz_total_tracks FROM music_album_metadata WHERE album_id=albums.id), updated_at=CURRENT_TIMESTAMP WHERE id=?
@@ -155,6 +190,17 @@ func (q *Queries) DeleteMusicCreditMetadata(ctx context.Context, trackID int64) 
 	return err
 }
 
+const deleteMusicProviderOutcomes = `-- name: DeleteMusicProviderOutcomes :exec
+DELETE FROM music_provider_matches WHERE provider = ?
+`
+
+// Forgets every outcome of one provider, so its next pass looks everything up
+// again: a new key may answer what the old one could not.
+func (q *Queries) DeleteMusicProviderOutcomes(ctx context.Context, provider string) error {
+	_, err := q.exec(ctx, q.deleteMusicProviderOutcomesStmt, deleteMusicProviderOutcomes, provider)
+	return err
+}
+
 const deleteMusicSpotifyAdoption = `-- name: DeleteMusicSpotifyAdoption :exec
 DELETE FROM music_spotify_adoptions WHERE musician_id=?
 `
@@ -223,6 +269,58 @@ func (q *Queries) GetAlbumByAppleID(ctx context.Context, appleID sql.NullInt64) 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getMusicAlbumCoverArtLookup = `-- name: GetMusicAlbumCoverArtLookup :one
+SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id,
+md.caa_cover, md.fanarttv_cover, md.art_cover,
+caa.status AS caa_status, caa.candidate AS caa_candidate, caa.retry_after AS caa_retry_after,
+ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
+FROM albums a
+LEFT JOIN music_album_metadata md ON md.album_id=a.id
+LEFT JOIN music_provider_matches caa ON caa.entity_type='album' AND caa.entity_id=a.id AND caa.provider='coverartarchive'
+LEFT JOIN music_provider_matches ftv ON ftv.entity_type='album' AND ftv.entity_id=a.id AND ftv.provider='fanarttv'
+WHERE a.id=?
+`
+
+type GetMusicAlbumCoverArtLookupRow struct {
+	ID                        int64          `json:"id"`
+	CoverSource               sql.NullString `json:"-"`
+	CoverLocal                sql.NullString `json:"-"`
+	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+	CaaCover                  sql.NullString `json:"caa_cover"`
+	FanarttvCover             sql.NullString `json:"fanarttv_cover"`
+	ArtCover                  sql.NullString `json:"art_cover"`
+	CaaStatus                 sql.NullString `json:"caa_status"`
+	CaaCandidate              sql.NullString `json:"caa_candidate"`
+	CaaRetryAfter             sql.NullInt64  `json:"caa_retry_after"`
+	FanarttvStatus            sql.NullString `json:"fanarttv_status"`
+	FanarttvCandidate         sql.NullString `json:"fanarttv_candidate"`
+	FanarttvRetryAfter        sql.NullInt64  `json:"fanarttv_retry_after"`
+}
+
+// What the cover-art stage reads for one album: its covers and release group,
+// the covers the stage found, and its Cover Art Archive and fanart.tv
+// outcomes.
+func (q *Queries) GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (GetMusicAlbumCoverArtLookupRow, error) {
+	row := q.queryRow(ctx, q.getMusicAlbumCoverArtLookupStmt, getMusicAlbumCoverArtLookup, id)
+	var i GetMusicAlbumCoverArtLookupRow
+	err := row.Scan(
+		&i.ID,
+		&i.CoverSource,
+		&i.CoverLocal,
+		&i.MusicbrainzReleaseGroupID,
+		&i.CaaCover,
+		&i.FanarttvCover,
+		&i.ArtCover,
+		&i.CaaStatus,
+		&i.CaaCandidate,
+		&i.CaaRetryAfter,
+		&i.FanarttvStatus,
+		&i.FanarttvCandidate,
+		&i.FanarttvRetryAfter,
+	)
+	return i, err
 }
 
 const getMusicAlbumLocalCover = `-- name: GetMusicAlbumLocalCover :one
@@ -322,6 +420,72 @@ func (q *Queries) GetMusicSpotifyAdoption(ctx context.Context, musicianID int64)
 	return spotify_id, err
 }
 
+const getMusicianLookup = `-- name: GetMusicianLookup :one
+SELECT m.id, m.name, m.musicbrainz_id, m.thumb_source, m.fanart_source, m.summary,
+mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart,
+mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
+adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
+ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
+FROM musicians m
+LEFT JOIN music_musician_metadata mm ON mm.musician_id=m.id
+LEFT JOIN music_provider_matches mb ON mb.entity_type='musician' AND mb.entity_id=m.id AND mb.provider='musicbrainz'
+LEFT JOIN music_provider_matches adb ON adb.entity_type='musician' AND adb.entity_id=m.id AND adb.provider='theaudiodb'
+LEFT JOIN music_provider_matches ftv ON ftv.entity_type='musician' AND ftv.entity_id=m.id AND ftv.provider='fanarttv'
+WHERE m.id=?
+`
+
+type GetMusicianLookupRow struct {
+	ID                 int64          `json:"id"`
+	Name               string         `json:"name"`
+	MusicbrainzID      sql.NullString `json:"-"`
+	ThumbSource        sql.NullString `json:"-"`
+	FanartSource       sql.NullString `json:"-"`
+	Summary            sql.NullString `json:"summary"`
+	AudiodbThumb       sql.NullString `json:"audiodb_thumb"`
+	AudiodbFanart      sql.NullString `json:"audiodb_fanart"`
+	FanarttvThumb      sql.NullString `json:"fanarttv_thumb"`
+	FanarttvFanart     sql.NullString `json:"fanarttv_fanart"`
+	MbStatus           sql.NullString `json:"mb_status"`
+	MbCandidate        sql.NullString `json:"mb_candidate"`
+	MbRetryAfter       sql.NullInt64  `json:"mb_retry_after"`
+	AudiodbStatus      sql.NullString `json:"audiodb_status"`
+	AudiodbCandidate   sql.NullString `json:"audiodb_candidate"`
+	AudiodbRetryAfter  sql.NullInt64  `json:"audiodb_retry_after"`
+	FanarttvStatus     sql.NullString `json:"fanarttv_status"`
+	FanarttvCandidate  sql.NullString `json:"fanarttv_candidate"`
+	FanarttvRetryAfter sql.NullInt64  `json:"fanarttv_retry_after"`
+}
+
+// What the artist stages read for one artist: its name, MusicBrainz id and
+// photo, what TheAudioDB and fanart.tv had, and its MusicBrainz, TheAudioDB
+// and fanart.tv outcomes.
+func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error) {
+	row := q.queryRow(ctx, q.getMusicianLookupStmt, getMusicianLookup, id)
+	var i GetMusicianLookupRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.MusicbrainzID,
+		&i.ThumbSource,
+		&i.FanartSource,
+		&i.Summary,
+		&i.AudiodbThumb,
+		&i.AudiodbFanart,
+		&i.FanarttvThumb,
+		&i.FanarttvFanart,
+		&i.MbStatus,
+		&i.MbCandidate,
+		&i.MbRetryAfter,
+		&i.AudiodbStatus,
+		&i.AudiodbCandidate,
+		&i.AudiodbRetryAfter,
+		&i.FanarttvStatus,
+		&i.FanarttvCandidate,
+		&i.FanarttvRetryAfter,
+	)
+	return i, err
+}
+
 const listMusicAlbumArtTracks = `-- name: ListMusicAlbumArtTracks :many
 SELECT t.id, t.file_path, t.size, f.mtime_ns, f.sha256, m.picture_stream
 FROM tracks t
@@ -406,6 +570,69 @@ func (q *Queries) ListMusicAlbumIDs(ctx context.Context, arg ListMusicAlbumIDsPa
 	return items, nil
 }
 
+const listMusicAlbumMusicians = `-- name: ListMusicAlbumMusicians :many
+SELECT m.id, m.name FROM musician_albums ma JOIN musicians m ON m.id=ma.musician_id
+WHERE ma.album_id=? ORDER BY m.id
+`
+
+type ListMusicAlbumMusiciansRow struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (q *Queries) ListMusicAlbumMusicians(ctx context.Context, albumID int64) ([]ListMusicAlbumMusiciansRow, error) {
+	rows, err := q.query(ctx, q.listMusicAlbumMusiciansStmt, listMusicAlbumMusicians, albumID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMusicAlbumMusiciansRow{}
+	for rows.Next() {
+		var i ListMusicAlbumMusiciansRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMusicAlbumsMusicianIDs = `-- name: ListMusicAlbumsMusicianIDs :many
+SELECT DISTINCT musician_id FROM musician_albums
+WHERE album_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY musician_id
+`
+
+// The artists credited on the albums whose ids are the JSON array.
+func (q *Queries) ListMusicAlbumsMusicianIDs(ctx context.Context, albumIds string) ([]int64, error) {
+	rows, err := q.query(ctx, q.listMusicAlbumsMusicianIDsStmt, listMusicAlbumsMusicianIDs, albumIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var musician_id int64
+		if err := rows.Scan(&musician_id); err != nil {
+			return nil, err
+		}
+		items = append(items, musician_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMusicAlbumsWithLocalCover = `-- name: ListMusicAlbumsWithLocalCover :many
 SELECT id FROM albums WHERE cover_local IS NOT NULL
 `
@@ -464,6 +691,60 @@ func (q *Queries) ListMusicTrackAlbumsUnder(ctx context.Context, arg ListMusicTr
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMusicianAlbumIDs = `-- name: ListMusicianAlbumIDs :many
+SELECT album_id FROM musician_albums WHERE musician_id=? ORDER BY album_id
+`
+
+func (q *Queries) ListMusicianAlbumIDs(ctx context.Context, musicianID int64) ([]int64, error) {
+	rows, err := q.query(ctx, q.listMusicianAlbumIDsStmt, listMusicianAlbumIDs, musicianID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var album_id int64
+		if err := rows.Scan(&album_id); err != nil {
+			return nil, err
+		}
+		items = append(items, album_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMusicianIDs = `-- name: ListMusicianIDs :many
+SELECT id FROM musicians ORDER BY id
+`
+
+func (q *Queries) ListMusicianIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.query(ctx, q.listMusicianIDsStmt, listMusicianIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1526,13 +1807,14 @@ func (q *Queries) ReconcileMusicAlbumYear(ctx context.Context, id int64) error {
 }
 
 const reconcileMusicArtistMusicBrainzID = `-- name: ReconcileMusicArtistMusicBrainzID :exec
-UPDATE musicians SET musicbrainz_id=(SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
-GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1), updated_at = CURRENT_TIMESTAMP
-WHERE id=? AND musicbrainz_id IS NOT (SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
-GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1)
+UPDATE musicians SET musicbrainz_id=COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id)), updated_at = CURRENT_TIMESTAMP
+WHERE id=? AND musicbrainz_id IS NOT COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id))
 `
 
-// The id most of the artist's credits carry, ties to the lowest.
+// The id most of the artist's credits carry, ties to the lowest, else the one
+// the background worker found.
 func (q *Queries) ReconcileMusicArtistMusicBrainzID(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicArtistMusicBrainzIDStmt, reconcileMusicArtistMusicBrainzID, id)
 	return err
@@ -1549,6 +1831,26 @@ ORDER BY COUNT(*) DESC, vote COLLATE BINARY LIMIT 1), name)
 
 func (q *Queries) ReconcileMusicArtistSort(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicArtistSortStmt, reconcileMusicArtistSort, id)
+	return err
+}
+
+const saveMusicAlbumCoverArt = `-- name: SaveMusicAlbumCoverArt :exec
+INSERT INTO music_album_metadata(album_id,caa_cover,fanarttv_cover)
+SELECT ?1,?2,?3
+WHERE EXISTS (SELECT 1 FROM albums WHERE id=?1)
+ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover=excluded.fanarttv_cover
+`
+
+type SaveMusicAlbumCoverArtParams struct {
+	AlbumID       int64          `json:"album_id"`
+	CaaCover      sql.NullString `json:"caa_cover"`
+	FanarttvCover sql.NullString `json:"fanarttv_cover"`
+}
+
+// The covers the Cover Art Archive and fanart.tv have for the album's release
+// group; nothing for an album deleted since it was read.
+func (q *Queries) SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error {
+	_, err := q.exec(ctx, q.saveMusicAlbumCoverArtStmt, saveMusicAlbumCoverArt, arg.AlbumID, arg.CaaCover, arg.FanarttvCover)
 	return err
 }
 
@@ -1780,6 +2082,61 @@ func (q *Queries) SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrack
 	return err
 }
 
+const saveMusicianAudioDB = `-- name: SaveMusicianAudioDB :exec
+INSERT INTO music_musician_metadata(musician_id,audiodb_thumb,audiodb_fanart)
+SELECT ?1,?2,?3
+WHERE EXISTS (SELECT 1 FROM musicians WHERE id=?1)
+ON CONFLICT(musician_id) DO UPDATE SET audiodb_thumb=excluded.audiodb_thumb, audiodb_fanart=excluded.audiodb_fanart
+`
+
+type SaveMusicianAudioDBParams struct {
+	MusicianID int64          `json:"musician_id"`
+	Thumb      sql.NullString `json:"thumb"`
+	Fanart     sql.NullString `json:"fanart"`
+}
+
+func (q *Queries) SaveMusicianAudioDB(ctx context.Context, arg SaveMusicianAudioDBParams) error {
+	_, err := q.exec(ctx, q.saveMusicianAudioDBStmt, saveMusicianAudioDB, arg.MusicianID, arg.Thumb, arg.Fanart)
+	return err
+}
+
+const saveMusicianFanartTV = `-- name: SaveMusicianFanartTV :exec
+INSERT INTO music_musician_metadata(musician_id,fanarttv_thumb,fanarttv_fanart)
+SELECT ?1,?2,?3
+WHERE EXISTS (SELECT 1 FROM musicians WHERE id=?1)
+ON CONFLICT(musician_id) DO UPDATE SET fanarttv_thumb=excluded.fanarttv_thumb, fanarttv_fanart=excluded.fanarttv_fanart
+`
+
+type SaveMusicianFanartTVParams struct {
+	MusicianID int64          `json:"musician_id"`
+	Thumb      sql.NullString `json:"thumb"`
+	Fanart     sql.NullString `json:"fanart"`
+}
+
+func (q *Queries) SaveMusicianFanartTV(ctx context.Context, arg SaveMusicianFanartTVParams) error {
+	_, err := q.exec(ctx, q.saveMusicianFanartTVStmt, saveMusicianFanartTV, arg.MusicianID, arg.Thumb, arg.Fanart)
+	return err
+}
+
+const saveMusicianMusicBrainzID = `-- name: SaveMusicianMusicBrainzID :exec
+INSERT INTO music_musician_metadata(musician_id,musicbrainz_id)
+SELECT ?1,?2
+WHERE EXISTS (SELECT 1 FROM musicians WHERE id=?1)
+ON CONFLICT(musician_id) DO UPDATE SET musicbrainz_id=excluded.musicbrainz_id
+`
+
+type SaveMusicianMusicBrainzIDParams struct {
+	MusicianID    int64          `json:"musician_id"`
+	MusicbrainzID sql.NullString `json:"musicbrainz_id"`
+}
+
+// The MusicBrainz artist the worker found for the artist; nothing for an
+// artist deleted since it was read.
+func (q *Queries) SaveMusicianMusicBrainzID(ctx context.Context, arg SaveMusicianMusicBrainzIDParams) error {
+	_, err := q.exec(ctx, q.saveMusicianMusicBrainzIDStmt, saveMusicianMusicBrainzID, arg.MusicianID, arg.MusicbrainzID)
+	return err
+}
+
 const setMusicAlbumAppleID = `-- name: SetMusicAlbumAppleID :exec
 UPDATE albums SET apple_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
 `
@@ -1791,6 +2148,17 @@ type SetMusicAlbumAppleIDParams struct {
 
 func (q *Queries) SetMusicAlbumAppleID(ctx context.Context, arg SetMusicAlbumAppleIDParams) error {
 	_, err := q.exec(ctx, q.setMusicAlbumAppleIDStmt, setMusicAlbumAppleID, arg.AppleID, arg.ID)
+	return err
+}
+
+const setMusicAlbumArtCover = `-- name: SetMusicAlbumArtCover :exec
+UPDATE music_album_metadata SET art_cover=COALESCE(caa_cover,fanarttv_cover)
+WHERE album_id=?1 AND (SELECT cover_source FROM albums WHERE id=?1) IS COALESCE(caa_cover,fanarttv_cover)
+`
+
+// Records the cover ApplyMusicAlbumArtCover gave the album, when it holds it.
+func (q *Queries) SetMusicAlbumArtCover(ctx context.Context, albumID int64) error {
+	_, err := q.exec(ctx, q.setMusicAlbumArtCoverStmt, setMusicAlbumArtCover, albumID)
 	return err
 }
 
@@ -1856,6 +2224,33 @@ type SetMusicArtistSpotifyIDParams struct {
 
 func (q *Queries) SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error {
 	_, err := q.exec(ctx, q.setMusicArtistSpotifyIDStmt, setMusicArtistSpotifyID, arg.SpotifyID, arg.ID)
+	return err
+}
+
+const setMusicianArtThumb = `-- name: SetMusicianArtThumb :exec
+UPDATE music_musician_metadata SET art_thumb=COALESCE(audiodb_thumb,fanarttv_thumb)
+WHERE musician_id=?1 AND (SELECT thumb_source FROM musicians WHERE id=?1) IS COALESCE(audiodb_thumb,fanarttv_thumb)
+`
+
+// Records the photo ApplyMusicianArt gave the artist, when it holds it.
+func (q *Queries) SetMusicianArtThumb(ctx context.Context, musicianID int64) error {
+	_, err := q.exec(ctx, q.setMusicianArtThumbStmt, setMusicianArtThumb, musicianID)
+	return err
+}
+
+const setMusicianSummary = `-- name: SetMusicianSummary :exec
+UPDATE musicians SET summary=?1, updated_at=CURRENT_TIMESTAMP
+WHERE id=?2 AND summary IS NOT ?1
+`
+
+type SetMusicianSummaryParams struct {
+	Summary sql.NullString `json:"summary"`
+	ID      int64          `json:"id"`
+}
+
+// The artist's biography, which only TheAudioDB gives.
+func (q *Queries) SetMusicianSummary(ctx context.Context, arg SetMusicianSummaryParams) error {
+	_, err := q.exec(ctx, q.setMusicianSummaryStmt, setMusicianSummary, arg.Summary, arg.ID)
 	return err
 }
 

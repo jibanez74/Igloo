@@ -1549,10 +1549,22 @@ included, guard through `MediaDetailGuard` (§3.4), so a malformed id, a failed
 load and a missing payload each render `MediaNotFound` with a link back to the
 owning tab, never a bare heading or a lone spinner.
 
+The musician page's band shows the artist's wide background image (`fanart`,
+from TheAudioDB or fanart.tv) when there is one and the photo otherwise, so
+the band and the round photo beside the name differ whenever they can. Its
+biography is `MusicianBio`: the text in `text-muted-foreground`, paragraphs
+kept (`whitespace-pre-line`), clamped to four lines with `line-clamp-4`. A
+text taller than those four lines, measured while clamped and again as the
+width changes, gets a `link` `inline` Button under it, "Show more" and then
+"Show less", with `aria-expanded` and `aria-controls` naming the text; a text
+that fits gets no button. The clamp only hides the overflow, so a screen reader
+reads the whole biography either way.
+
 A catalog match shows up in three places, each absent when there is no
 match. An album is matched on Apple Music or on Spotify, never both, and may
 also have a MusicBrainz release, which identifies it rather than matching it
-and so sits beside either; a musician is only ever on Spotify. `CatalogLink`
+and so sits beside either; a musician may be on Spotify and have a
+MusicBrainz artist, side by side. `CatalogLink`
 ("Open on Spotify" with the `SpotifyGlyph` in the brand green, or "Open in
 Apple Music" or "Open on MusicBrainz" with that service's mark in
 `text-foreground`, beside underlined primary text) opens the matched album's
@@ -1561,7 +1573,8 @@ carries the destination and new-tab behaviour in its accessible name ("Blue
 Record on Spotify (opens in a new tab)", "Blue Record on Apple Music (opens
 in a new tab)", "Blue Record on MusicBrainz (opens in a new tab)"); the album
 page keeps each as an "Apple Music", "Spotify" or "MusicBrainz" row in the
-Album Details list, in that order, the musician page under its stat pills. A single or compilation, as whichever catalog matched the
+Album Details list, in that order, the musician page in one wrapping row
+under its stat pills, Spotify first. A single or compilation, as whichever catalog matched the
 album reports it, earns one more `MusicStatChip` ("Single", "Compilation") at
 the head of the album's stat pills; a plain album gets no label. An explicit
 track, flagged by the catalog that matched its album, wears a small outline
@@ -2096,7 +2109,10 @@ require the full playback test pass.
     "Profile"; the title is gone and its description is the hint
     (`settings/PlaybackField.tsx`). A heading stays where it groups several
     fields (a provider in External services, a library in Libraries) or
-    names a read-only value (`PlaybackSection`).
+    names a read-only value (`PlaybackSection`). A secret field's hint says
+    what leaving it blank does: "Leave blank to clear this value." by
+    default, and for an optional key such as TheAudioDB's or fanart.tv's,
+    what the key adds and what blank falls back to.
   - **The visible label is the accessible name.** A control with a
     `<Label htmlFor>` takes no `aria-label`: one that differs ("Your display
     name" over a visible "Name") breaks voice control and WCAG 2.5.3, and one
@@ -2157,9 +2173,11 @@ require the full playback test pass.
 - **The music scan panel adds one line for the background lookups**, after
   the scan's own lines and outside its live region, named for the stage its
   counts describe: "Album art: 12 of 209 albums checked · 10 found · 1 failed
-  · 1 without art", or "MusicBrainz: 40 of 209 albums checked · 31 matched ·
-  2 failed · 7 not found", with "· paused until the scan finishes" while a
-  scan holds the pass. It shows whatever the scan's state, since the pass
+  · 1 without art", "MusicBrainz: 40 of 209 albums checked · 31 matched ·
+  2 failed · 7 not found", "Cover art: … albums checked · … found · … without
+  a cover", "MusicBrainz artists: … artists checked · … matched · … not
+  found" or "Artist photos: … artists checked · … found · … without a photo",
+  with "· paused until the scan finishes" while a scan holds the pass. It shows whatever the scan's state, since the pass
   runs after the scan ends, and keeps the latest stage's tallies until the
   next one; it is hidden while the pass has no
   album to read, including a request still waiting behind the first scan. It

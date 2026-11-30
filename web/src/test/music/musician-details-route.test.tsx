@@ -55,6 +55,9 @@ type MusicianDetailsFixtureOptions = {
   genres?: string[];
   // null for a musician Spotify never matched.
   spotifyUrl?: string | null;
+  musicBrainzUrl?: string | null;
+  thumb?: string;
+  fanart?: string;
 };
 
 function musicianDetailsResponse({
@@ -69,6 +72,9 @@ function musicianDetailsResponse({
   trackTitles = ["Alabaster", "Borrowed Light"],
   genres = ["Alternative"],
   spotifyUrl = `https://open.spotify.com/artist/spotify-${id}`,
+  musicBrainzUrl = null,
+  thumb = "",
+  fanart = "",
 }: MusicianDetailsFixtureOptions = {}): MusicianDetailsResponseType {
   const tracks = trackTitles.map((title, index) =>
     musicianTrack(
@@ -87,7 +93,9 @@ function musicianDetailsResponse({
       summary: nullableString(summary),
       spotify_id: nullableString(`spotify-${id}`),
       spotify_url: spotifyUrl,
-      thumb: nullableString(""),
+      musicbrainz_url: musicBrainzUrl,
+      thumb: nullableString(thumb),
+      fanart: nullableString(fanart),
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     },
@@ -149,6 +157,24 @@ function mockMusicianDetailsFetch() {
         trackIds: [4, 5],
         trackTitles: ["Cobalt", "Driftwood"],
         trackAlbumTitles: ["Blue Record", "Dark Record"],
+      }),
+    ],
+    [
+      25,
+      musicianDetailsResponse({
+        id: 25,
+        name: "The Pictured",
+        musicBrainzUrl: "https://musicbrainz.org/artist/bc710bcf-8815-42cf-bad2-3f1d12246aeb",
+        thumb: "https://r2.theaudiodb.com/images/thumb.jpg",
+        fanart: "https://r2.theaudiodb.com/images/fanart.jpg",
+      }),
+    ],
+    [
+      26,
+      musicianDetailsResponse({
+        id: 26,
+        name: "The Photographed",
+        thumb: "https://r2.theaudiodb.com/images/only-thumb.jpg",
       }),
     ],
     [
@@ -378,6 +404,31 @@ describe("musician details route accessibility", () => {
     expect(
       screen.getByRole("link", { name: "Back to Musicians library" }),
     ).toHaveAttribute("href", "/music?tab=musicians");
+  });
+
+  it("links the artist on MusicBrainz and spreads its background across the band", async () => {
+    await renderMusicianDetailsRoute("/music/musician/25");
+
+    await screen.findByRole("heading", { level: 1, name: "The Pictured" });
+    const musicBrainzLink = screen.getByRole("link", {
+      name: "The Pictured on MusicBrainz (opens in a new tab)",
+    });
+    expect(musicBrainzLink).toHaveAttribute(
+      "href",
+      "https://musicbrainz.org/artist/bc710bcf-8815-42cf-bad2-3f1d12246aeb",
+    );
+    expect(screen.getByRole("link", { name: "The Pictured on Spotify (opens in a new tab)" })).toBeInTheDocument();
+    const band = document.querySelector('[data-slot="music-detail-band"] img');
+    expect(band).toHaveAttribute("src", "https://r2.theaudiodb.com/images/fanart.jpg");
+  });
+
+  it("falls back to the photo in the band without a background, and shows no MusicBrainz link without an id", async () => {
+    await renderMusicianDetailsRoute("/music/musician/26");
+
+    await screen.findByRole("heading", { level: 1, name: "The Photographed" });
+    const band = document.querySelector('[data-slot="music-detail-band"] img');
+    expect(band).toHaveAttribute("src", "https://r2.theaudiodb.com/images/only-thumb.jpg");
+    expect(screen.queryByRole("link", { name: /on MusicBrainz/ })).not.toBeInTheDocument();
   });
 
   it("hides the discography, tracks and playback actions for a musician with nothing scanned", async () => {

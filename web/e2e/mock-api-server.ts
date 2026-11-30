@@ -160,6 +160,8 @@ const initialGeneralSettings = (): GeneralSettingsType => ({
   enable_apple_lookups: true,
   enable_musicbrainz: true,
   musicbrainz_url: "https://musicbrainz.org",
+  theaudiodb_key: null,
+  fanarttv_key: null,
   enable_watcher: true,
   download_images: true,
   static_dir: "/tmp/igloo/static",
@@ -1006,6 +1008,8 @@ async function handleSettingsRoutes(
       enable_musicbrainz: booleanField(body, "enable_musicbrainz", current.enable_musicbrainz),
       // Normalized, as musicbrainz.NormalizeBaseURL does.
       musicbrainz_url: stringField(body, "musicbrainz_url", current.musicbrainz_url).trim().replace(/\/$/, ""),
+      theaudiodb_key: nullableStringField(body, "theaudiodb_key", current.theaudiodb_key),
+      fanarttv_key: nullableStringField(body, "fanarttv_key", current.fanarttv_key),
       enable_watcher: booleanField(body, "enable_watcher", current.enable_watcher),
       download_images: booleanField(body, "download_images", current.download_images),
       // Trimmed, as the Go request's values() does.

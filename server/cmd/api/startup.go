@@ -251,6 +251,8 @@ func (app *Application) InitSettings(ctx context.Context) error {
 		EnableAppleLookups:         app.Config.EnableAppleLookups,
 		EnableMusicbrainz:          app.Config.EnableMusicBrainz,
 		MusicbrainzUrl:             musicBrainzURL,
+		TheaudiodbKey:              helpers.NullString(app.Config.TheAudioDBKey),
+		FanarttvKey:                helpers.NullString(app.Config.FanartTVKey),
 		HardwareAccelerationDevice: helpers.NullString(device),
 		EnableWatcher:              app.Config.EnableWatcher,
 		DownloadImages:             app.Config.DownloadImages,

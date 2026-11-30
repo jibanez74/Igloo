@@ -31,7 +31,7 @@ type column struct {
 	dir   string
 	role  string
 	// size is the TMDB size a TMDB path source is fetched at; empty for a
-	// column whose sources are full Spotify or Apple URLs, fetched as stored.
+	// column whose sources are the music providers' full URLs, fetched as stored.
 	size string
 	// set writes value while the row's source is still source and, unless
 	// value is that source, its key is still key.
@@ -116,9 +116,16 @@ var (
 		},
 		revert: (*database.Queries).RevertMusicianThumbArtwork,
 	}
+	musicianFanart = &column{
+		label: "musician background", dir: "musicians", role: "fanart",
+		set: func(ctx context.Context, q *database.Queries, id int64, value, source sql.NullString, key string) (int64, error) {
+			return q.SetMusicianFanartArtwork(ctx, database.SetMusicianFanartArtworkParams{ID: id, Value: value, Source: source, Key: key})
+		},
+		revert: (*database.Queries).RevertMusicianFanartArtwork,
+	}
 )
 
-var columns = []*column{moviePoster, movieBackdrop, artistProfile, showPoster, showBackdrop, seasonPoster, episodeStill, networkLogo, albumCover, musicianThumb}
+var columns = []*column{moviePoster, movieBackdrop, artistProfile, showPoster, showBackdrop, seasonPoster, episodeStill, networkLogo, albumCover, musicianThumb, musicianFanart}
 
 // image is one managed image column of one catalog row.
 type image struct {
@@ -417,6 +424,9 @@ func albumImages(row database.ListAlbumArtworkRow) []image {
 	if key == "" && row.AppleID.Valid {
 		key = strconv.FormatInt(row.AppleID.Int64, 10)
 	}
+	if key == "" {
+		key = providerKey(row.MusicbrainzReleaseGroupID)
+	}
 	return []image{{
 		column: albumCover, rowID: row.ID, key: key,
 		stem: slug(row.Title) + "_" + albumCover.role, source: row.CoverSource, value: row.Cover,
@@ -456,10 +466,15 @@ func listAlbumImagesInFolders(ctx context.Context, q *database.Queries, keys str
 }
 
 func musicianImages(row database.ListMusicianArtworkRow) []image {
-	return []image{{
-		column: musicianThumb, rowID: row.ID, key: providerKey(row.SpotifyID),
-		stem: slug(row.Name) + "_" + musicianThumb.role, source: row.ThumbSource, value: row.Thumb,
-	}}
+	key := providerKey(row.SpotifyID)
+	if key == "" {
+		key = providerKey(row.MusicbrainzID)
+	}
+	name := slug(row.Name)
+	return []image{
+		{column: musicianThumb, rowID: row.ID, key: key, stem: name + "_" + musicianThumb.role, source: row.ThumbSource, value: row.Thumb},
+		{column: musicianFanart, rowID: row.ID, key: key, stem: name + "_" + musicianFanart.role, source: row.FanartSource, value: row.Fanart},
+	}
 }
 
 func listMusicianImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
@@ -495,7 +510,8 @@ func listMusicianImagesInFolders(ctx context.Context, q *database.Queries, keys 
 }
 
 // providerKey names the folder of an entity matched on Spotify, whose IDs are
-// base62; anything else leaves its images remote.
+// base62, or on MusicBrainz, whose IDs are UUIDs; anything else leaves its
+// images remote.
 func providerKey(id sql.NullString) string {
 	isPlain := id.Valid && helpers.IsPlainPathSegment(id.String, "")
 	if !isPlain {

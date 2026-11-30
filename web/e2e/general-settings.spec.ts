@@ -21,6 +21,8 @@ function requestFromSettings(
     enable_apple_lookups: settings.enable_apple_lookups,
     enable_musicbrainz: settings.enable_musicbrainz,
     musicbrainz_url: settings.musicbrainz_url,
+    theaudiodb_key: settings.theaudiodb_key ?? "",
+    fanarttv_key: settings.fanarttv_key ?? "",
     enable_watcher: settings.enable_watcher,
     download_images: settings.download_images,
     static_dir: settings.static_dir,
@@ -54,6 +56,8 @@ async function expectServiceControls(page: Page) {
   await expect(page.getByText("Dark mode")).toHaveCount(0);
   for (const label of [
     "TMDB API key",
+    "TheAudioDB API key",
+    "fanart.tv API key",
     "Spotify client ID",
     "Spotify client secret",
   ]) {
@@ -62,6 +66,14 @@ async function expectServiceControls(page: Page) {
       page.getByRole("button", { name: `Show ${label}` }),
     ).toBeVisible();
   }
+  // The server field's globe sits inside the field, even beside the taller
+  // switch card that shares its row.
+  const server = page.getByRole("textbox", { name: "MusicBrainz server" });
+  const field = await server.boundingBox();
+  const globe = await server.locator("xpath=preceding-sibling::span").boundingBox();
+  expect(field && globe).toBeTruthy();
+  expect(globe!.y).toBeGreaterThanOrEqual(field!.y);
+  expect(globe!.y + globe!.height).toBeLessThanOrEqual(field!.y + field!.height);
   // Both wait, disabled, until something changes.
   await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save settings" })).toBeDisabled();
@@ -77,6 +89,12 @@ async function expectScreenReaderSupport(page: Page, staticDir: string) {
   await expect(
     page.getByRole("switch", { name: "Apple Music lookups" }),
   ).toHaveAccessibleDescription(/No account needed/);
+  await expect(
+    page.getByRole("textbox", { name: "TheAudioDB API key" }),
+  ).toHaveAccessibleDescription(/Leave blank to use the free public key/);
+  await expect(
+    page.getByRole("textbox", { name: "fanart.tv API key" }),
+  ).toHaveAccessibleDescription(/Leave blank to skip fanart.tv/);
 
   const staticDirectory = page.getByRole("textbox", {
     name: "Static directory",
@@ -102,6 +120,10 @@ async function expectKeyboardFlow(page: Page) {
     page.getByRole("switch", { name: "Apple Music lookups" }),
     page.getByRole("switch", { name: "MusicBrainz lookups" }),
     page.getByRole("textbox", { name: "MusicBrainz server" }),
+    page.getByRole("textbox", { name: "TheAudioDB API key" }),
+    page.getByRole("button", { name: "Show TheAudioDB API key" }),
+    page.getByRole("textbox", { name: "fanart.tv API key" }),
+    page.getByRole("button", { name: "Show fanart.tv API key" }),
     page.getByRole("textbox", { name: "Spotify client ID" }),
     page.getByRole("button", { name: "Show Spotify client ID" }),
     page.getByRole("textbox", { name: "Spotify client secret" }),

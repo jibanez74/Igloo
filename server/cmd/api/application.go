@@ -10,7 +10,9 @@ import (
 	"sync"
 
 	"igloo/cmd/internal/artwork"
+	"igloo/cmd/internal/coverart"
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fanarttv"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
@@ -24,6 +26,7 @@ import (
 	"igloo/cmd/internal/scanner/show"
 	"igloo/cmd/internal/scanner/watch"
 	"igloo/cmd/internal/spotify"
+	"igloo/cmd/internal/theaudiodb"
 	"igloo/cmd/internal/tmdb"
 
 	"github.com/alexedwards/scs/v2"
@@ -61,7 +64,12 @@ type Application struct {
 	Tmdb               tmdb.TmdbInterface
 	// MusicBrainz is long-lived so the pacing its hosts built up outlasts a
 	// pass; the settings pick the service URL at each one.
-	MusicBrainz             *musicbrainz.Client
+	MusicBrainz *musicbrainz.Client
+	// CoverArt, AudioDB and Fanart read the art and biographies the music
+	// worker looks up after MusicBrainz; AudioDB paces each key it is given.
+	CoverArt                *coverart.Client
+	AudioDB                 *theaudiodb.Client
+	Fanart                  *fanarttv.Client
 	PrerollTheaters         *preroll.TheatersPool
 	TmdbImageBaseURL        string
 	TmdbImageHTTPClient     *http.Client
@@ -318,6 +326,15 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 	if app.MusicBrainz == nil {
 		app.MusicBrainz = musicbrainz.New()
 	}
+	if app.CoverArt == nil {
+		app.CoverArt = coverart.New()
+	}
+	if app.AudioDB == nil {
+		app.AudioDB = theaudiodb.New()
+	}
+	if app.Fanart == nil {
+		app.Fanart = fanarttv.New()
+	}
 	app.MusicScanner = music.New(music.Dependencies{
 		DB:      app.DB,
 		Queries: app.Queries,
@@ -350,9 +367,21 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 		MusicBrainz: func(baseURL string) music.MusicBrainzService {
 			return app.MusicBrainz.Service(baseURL)
 		},
-		MusicBrainzSettings: func() music.MusicBrainzSettings {
+		LookupSettings: func() music.LookupSettings {
 			settings := app.CurrentSettings()
-			return music.MusicBrainzSettings{Enabled: settings.EnableMusicbrainz, URL: settings.MusicbrainzUrl}
+			return music.LookupSettings{
+				Enabled:        settings.EnableMusicbrainz,
+				MusicBrainzURL: settings.MusicbrainzUrl,
+				AudioDBKey:     settings.TheaudiodbKey.String,
+				FanartKey:      settings.FanarttvKey.String,
+			}
+		},
+		CoverArt: app.CoverArt,
+		AudioDB: func(key string) music.AudioDBService {
+			return app.AudioDB.Service(key)
+		},
+		Fanart: func(key string) music.FanartService {
+			return app.Fanart.Service(key)
 		},
 	})
 

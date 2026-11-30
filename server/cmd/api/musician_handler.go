@@ -5,6 +5,7 @@ import (
 	"errors"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/spotify"
 	"net/http"
 )
@@ -41,11 +42,12 @@ func (app *Application) GetMusiciansAlphabetical(w http.ResponseWriter, r *http.
 	})
 }
 
-// musicianWithSpotify is the musician row plus its Spotify page, like
-// albumWithCatalogURLs.
-type musicianWithSpotify struct {
+// musicianWithCatalogURLs is the musician row plus its pages on Spotify and
+// MusicBrainz, like albumWithCatalogURLs.
+type musicianWithCatalogURLs struct {
 	database.Musician
-	SpotifyURL *string `json:"spotify_url"`
+	SpotifyURL     *string `json:"spotify_url"`
+	MusicBrainzURL *string `json:"musicbrainz_url"`
 }
 
 func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +98,11 @@ func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Reques
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
-			"musician":       musicianWithSpotify{Musician: musician, SpotifyURL: catalogURLField(musician.SpotifyID.String, musician.SpotifyID.Valid, spotify.ArtistURL)},
+			"musician": musicianWithCatalogURLs{
+				Musician:       musician,
+				SpotifyURL:     catalogURLField(musician.SpotifyID.String, musician.SpotifyID.Valid, spotify.ArtistURL),
+				MusicBrainzURL: catalogURLField(musician.MusicbrainzID.String, musician.MusicbrainzID.Valid, musicbrainz.ArtistURL),
+			},
 			"albums":         albums,
 			"tracks":         tracks,
 			"genres":         genres,

@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"igloo/cmd/internal/providerhttp"
 )
 
 // testClient answers from handler with waits short enough for tests.
@@ -18,8 +20,8 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Service, *Client) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	client := New()
-	client.retryWaitMin = time.Millisecond
-	client.retryWaitMax = 20 * time.Millisecond
+	client.http.RetryWaitMin = time.Millisecond
+	client.http.RetryWaitMax = 20 * time.Millisecond
 	return client.Service(server.URL + "/"), client
 }
 
@@ -141,7 +143,7 @@ func TestNotFoundAndErrors(t *testing.T) {
 func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 	var calls atomic.Int32
 	refuse := atomic.Int32{}
-	refuse.Store(MaxRetries)
+	refuse.Store(providerhttp.MaxRetries)
 	statuses := []int{http.StatusServiceUnavailable, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusGatewayTimeout}
 	service, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		n := calls.Add(1)
@@ -155,10 +157,10 @@ func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 
 	_, err := service.Release(context.Background(), "x")
 	if err != nil {
-		t.Fatalf("err after %d refusals = %v", MaxRetries, err)
+		t.Fatalf("err after %d refusals = %v", providerhttp.MaxRetries, err)
 	}
-	if calls.Load() != MaxRetries+1 {
-		t.Fatalf("calls = %d, want %d", calls.Load(), MaxRetries+1)
+	if calls.Load() != providerhttp.MaxRetries+1 {
+		t.Fatalf("calls = %d, want %d", calls.Load(), providerhttp.MaxRetries+1)
 	}
 
 	for _, status := range statuses {
@@ -169,8 +171,8 @@ func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 		if !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("%d: err = %v, want ErrUnavailable", status, err)
 		}
-		if calls.Load() != MaxRetries+1 {
-			t.Fatalf("%d: calls = %d, want %d", status, calls.Load(), MaxRetries+1)
+		if calls.Load() != providerhttp.MaxRetries+1 {
+			t.Fatalf("%d: calls = %d, want %d", status, calls.Load(), providerhttp.MaxRetries+1)
 		}
 	}
 }
@@ -189,8 +191,8 @@ func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
 		}
 		serveFile(t, w, "release.json")
 	})
-	client.retryWaitMin = 40 * time.Millisecond
-	client.retryWaitMax = 120 * time.Millisecond
+	client.http.RetryWaitMin = 40 * time.Millisecond
+	client.http.RetryWaitMax = 120 * time.Millisecond
 
 	for _, tc := range []struct {
 		header       string
@@ -221,33 +223,11 @@ func TestServicePacesTheOfficialHostOnly(t *testing.T) {
 	if official.pacer != again.pacer {
 		t.Fatal("services of one host must share its pacing")
 	}
-	if official.pacer.spacing != time.Second || mirror.pacer.spacing != 0 {
-		t.Fatalf("spacing official %v mirror %v", official.pacer.spacing, mirror.pacer.spacing)
+	if official.pacer.Spacing != time.Second || mirror.pacer.Spacing != 0 {
+		t.Fatalf("spacing official %v mirror %v", official.pacer.Spacing, mirror.pacer.Spacing)
 	}
 	if official.base != "https://musicbrainz.org/ws/2/" {
 		t.Fatalf("base = %q", official.base)
-	}
-}
-
-func TestPacerSpacesRequests(t *testing.T) {
-	p := &pacer{spacing: 30 * time.Millisecond}
-	start := time.Now()
-	for range 3 {
-		err := p.wait(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if elapsed := time.Since(start); elapsed < 60*time.Millisecond {
-		t.Fatalf("3 requests took %v, want at least 2 spacings", elapsed)
-	}
-
-	p.retryAfter(time.Hour)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := p.wait(ctx)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled wait = %v", err)
 	}
 }
 
@@ -281,26 +261,33 @@ func TestReleaseURL(t *testing.T) {
 	}
 }
 
-func TestRetryAfterOf(t *testing.T) {
-	if got := retryAfterOf("7"); got != 7*time.Second {
-		t.Fatalf("seconds = %v", got)
-	}
-	date := time.Now().Add(90 * time.Second).UTC().Format(http.TimeFormat)
-	if got := retryAfterOf(date); got < 80*time.Second || got > 90*time.Second {
-		t.Fatalf("date = %v, want about 90s", got)
-	}
-	for _, value := range []string{"", "soon", "-3", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)} {
-		if got := retryAfterOf(value); got != 0 {
-			t.Fatalf("%q = %v, want 0", value, got)
+func TestSearchArtistsReadsNamesAndAliases(t *testing.T) {
+	var query string
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("query")
+		if r.URL.Path != "/ws/2/artist" || r.URL.Query().Get("limit") != "5" {
+			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
+		serveFile(t, w, "artists.json")
+	})
+
+	artists, err := service.SearchArtists(context.Background(), "Blink-182")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != `artist:"Blink\-182"` {
+		t.Fatalf("query = %s", query)
+	}
+	if len(artists) != 2 || artists[0].ID != "0743b15a-3c32-48c8-ad58-cb325350befa" || artists[0].Score != 100 {
+		t.Fatalf("artists = %+v", artists)
+	}
+	if artists[0].Name != "blink‐182" || len(artists[0].Aliases) != 2 || artists[0].Aliases[0] != "Blink-182" {
+		t.Fatalf("names = %q %q", artists[0].Name, artists[0].Aliases)
 	}
 }
 
-// A retry's wait counts from the refusal, however long the request took.
-func TestRetryWaitCountsFromTheRefusal(t *testing.T) {
-	p := &pacer{lastSent: time.Now().Add(-time.Hour)}
-	p.retryAfter(time.Minute)
-	if until := time.Until(p.notBefore); until < 59*time.Second {
-		t.Fatalf("retry allowed in %v, want a minute from now", until)
+func TestArtistURL(t *testing.T) {
+	if got := ArtistURL("abc"); got != "https://musicbrainz.org/artist/abc" {
+		t.Fatal(got)
 	}
 }

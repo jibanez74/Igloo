@@ -28,6 +28,8 @@ func clearRuntimeConfigEnv(t *testing.T) {
 		envEnableAppleLookups,
 		envEnableMusicBrainz,
 		envMusicBrainzURL,
+		envTheAudioDBKey,
+		envFanartTVKey,
 		envHardwareAccelerationDevice,
 		envEnableWatcher,
 		envDownloadImages,

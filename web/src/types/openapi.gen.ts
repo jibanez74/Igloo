@@ -2977,16 +2977,20 @@ export interface components {
             spotify_client_secret: string | null;
             /** @description Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart. */
             enable_apple_lookups: boolean;
-            /** @description Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one. */
+            /** @description Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one. */
             enable_musicbrainz: boolean;
             /**
              * Format: uri
              * @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.
              */
             musicbrainz_url: string;
+            /** @description TheAudioDB's personal API key, which raises its limit from 30 requests a minute to 100; null reads it with the public key. Read at each background pass; changing it forgets TheAudioDB's earlier outcomes, and while lookups are on starts a pass. */
+            theaudiodb_key: string | null;
+            /** @description The fanart.tv API key; null leaves fanart.tv out. With it, the lookups take from fanart.tv the album covers the Cover Art Archive lacks and the artist photos and backgrounds TheAudioDB lacks. Read at each background pass; changing it forgets fanart.tv's earlier outcomes, and while lookups are on starts a pass. */
+            fanarttv_key: string | null;
             /** @description When true, the server watches the configured movie, show and music directories and applies each media file that is created, rewritten, moved or deleted through the scanner within seconds, without a library scan: inotify on local Linux filesystems, a directory poll every few minutes on network shares, FUSE mounts and macOS. Turning it on walks each library once; turning it off stops all watching before the response is sent. A library whose directory, or a mount inside it, disappears is paused rather than emptied. The ENABLE_WATCHER environment value seeds this only for a new database. */
             enable_watcher: boolean;
-            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
+            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos and backgrounds into static_dir and returns the downloaded copies in place of the TMDB paths and music provider URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
             download_images: boolean;
             /** @description Directory /api/static serves files from, where avatar uploads and, while download_images is on, downloaded library artwork are written. Read on each request. Changing it moves nothing: downloaded artwork is fetched again into the new directory (see download_images), but uploaded avatars stay behind, so their URLs return 404 until each user uploads again. */
             static_dir: string;
@@ -3000,13 +3004,17 @@ export interface components {
             spotify_client_secret: string;
             /** @description Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart. */
             enable_apple_lookups: boolean;
-            /** @description Whether the music background lookups find each album's release on MusicBrainz. Needs no credentials; read at each background pass, and turning it on starts one. */
+            /** @description Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one. */
             enable_musicbrainz: boolean;
             /** @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400. */
             musicbrainz_url: string;
+            /** @description TheAudioDB's personal API key; blank, after trimming, stores null, which reads it with the public key. */
+            theaudiodb_key: string;
+            /** @description The fanart.tv API key; blank, after trimming, stores null, which leaves fanart.tv out. */
+            fanarttv_key: string;
             /** @description When true, the server watches the configured movie, show and music directories and applies each media file that is created, rewritten, moved or deleted through the scanner within seconds, without a library scan: inotify on local Linux filesystems, a directory poll every few minutes on network shares, FUSE mounts and macOS. Turning it on walks each library once; turning it off stops all watching before the response is sent. A library whose directory, or a mount inside it, disappears is paused rather than emptied. The ENABLE_WATCHER environment value seeds this only for a new database. */
             enable_watcher: boolean;
-            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
+            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos and backgrounds into static_dir and returns the downloaded copies in place of the TMDB paths and music provider URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
             download_images: boolean;
             /** @description Required. Created when missing; 400 when it cannot be created or accessed. */
             static_dir: string;
@@ -4131,7 +4139,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             title: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             cover: components["schemas"]["SqlNullString"];
             musician: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
@@ -4222,7 +4230,7 @@ export interface components {
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_id: components["schemas"]["SqlNullInt64"];
             musician_name: components["schemas"]["SqlNullString"];
@@ -4231,7 +4239,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
             /**
              * Format: int64
@@ -4276,7 +4284,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
         };
         /** @description One genre tag carried by one track of the album; a track with several genres contributes several rows. */
@@ -4320,13 +4328,17 @@ export interface components {
             id: number;
             name: string;
             sort_name: string;
-            /** @description No longer written: it was built from popularity and follower figures Spotify stopped reporting to this app in 2026, so Valid is false. */
+            /** @description The artist's English biography from TheAudioDB, which the music background lookups fill once they know the artist's MusicBrainz id; Valid is false without one. */
             summary: components["schemas"]["SqlNullString"];
             spotify_id: components["schemas"]["SqlNullString"];
             /** @description The artist's page on Spotify, built from spotify_id; null until a Spotify match. */
             spotify_url: string | null;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description The artist's page on musicbrainz.org, built from the MusicBrainz id its tags carry, else the one a matched release credits under its name, else the one artist a search by its name found; null without one. */
+            musicbrainz_url: string | null;
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
+            /** @description A wide background image of the artist: a TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            fanart: components["schemas"]["SqlNullString"];
             created_at: string;
             updated_at: string;
         };
@@ -4334,7 +4346,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             title: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             cover: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
             release_date: components["schemas"]["SqlNullString"];
@@ -4359,7 +4371,7 @@ export interface components {
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
         };
         MusicianDetailsData: {
@@ -4499,7 +4511,7 @@ export interface components {
             album_id: components["schemas"]["SqlNullInt64"];
             musician_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_name: components["schemas"]["SqlNullString"];
         };
@@ -4653,7 +4665,7 @@ export interface components {
             duration: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_id: components["schemas"]["SqlNullInt64"];
             musician_name: components["schemas"]["SqlNullString"];
@@ -4675,7 +4687,7 @@ export interface components {
             duration: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_id: components["schemas"]["SqlNullInt64"];
             musician_name: components["schemas"]["SqlNullString"];
@@ -4693,7 +4705,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
             total_play_count: components["schemas"]["SqlNullFloat64"];
             /** @description Sum of duration_played, in seconds. */
@@ -4731,7 +4743,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             title: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             cover: components["schemas"]["SqlNullString"];
             musician: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
@@ -5159,7 +5171,7 @@ export interface components {
             catalog_revision: number;
             lookups: components["schemas"]["MusicLookupStatusData"];
         };
-        /** @description The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count. */
+        /** @description The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums, or artists in the artist stages; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count. */
         MusicLookupStatusData: {
             /**
              * @description running: a pass is reading albums; paused: a music scan is running and the pass resumes after it; idle: no pass is waiting.
@@ -5167,19 +5179,19 @@ export interface components {
              */
             state: "idle" | "running" | "paused";
             /**
-             * @description The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on.
+             * @description The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on. cover-art gives an album with no cover of its own and none from Apple or Spotify the front cover of its MusicBrainz release group from the Cover Art Archive, else from fanart.tv when fanarttv_key is set. artists finds the MusicBrainz id of each artist whose tags name none and no matched release credits, by a search for its name, taking only the one found artist whose name agrees; an artist several found artists share the name of stays without one. artist-art gives each artist with a MusicBrainz id its photo, background and English biography from TheAudioDB, and the photo or background TheAudioDB lacks from fanart.tv when fanarttv_key is set; a photo Spotify gave stays. The stages after local-art run only while enable_musicbrainz is on, and read only what is not looked up yet, a failed lookup once its wait has passed, and one whose release group or artist id changed.
              * @enum {string|null}
              */
-            stage: "local-art" | "musicbrainz" | null;
-            /** @description Albums the pass has read so far. */
+            stage: "local-art" | "musicbrainz" | "cover-art" | "artists" | "artist-art" | null;
+            /** @description Albums, or artists, the stage has read so far. */
             processed: number;
-            /** @description Albums the pass reads. */
+            /** @description Albums, or artists, the stage reads. */
             total: number;
-            /** @description local-art: albums that show art of their own. musicbrainz: albums whose release was found. */
+            /** @description local-art: albums that show art of their own. musicbrainz: albums whose release was found. cover-art: albums that show the cover found. artists: artists whose MusicBrainz id was found. artist-art: artists with a photo or background found. */
             matched: number;
-            /** @description local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz: albums whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums the service kept refusing, which record nothing and get a pass of their own twelve hours later unless a scan's pass reaches them first. */
+            /** @description local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first; an artist credited on no album waits for the next full pass. */
             failed: number;
-            /** @description local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. */
+            /** @description local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. cover-art: albums whose release group has no cover. artists: artists no search found, or found several of. artist-art: artists neither TheAudioDB nor fanart.tv has a photo or background for. */
             unmatched: number;
         };
         /** @description One episode's catalog metadata (TMDB fields only). */

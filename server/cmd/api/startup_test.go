@@ -505,6 +505,8 @@ func TestInitSettings_UsesEnvVars(t *testing.T) {
 	t.Setenv("ENABLE_APPLE_LOOKUPS", "false")
 	t.Setenv("ENABLE_MUSICBRAINZ", "false")
 	t.Setenv("MUSICBRAINZ_URL", "http://mirror.lan:5000/")
+	t.Setenv("THEAUDIODB_API_KEY", " audiodb-key ")
+	t.Setenv("FANARTTV_API_KEY", "fanart-key")
 	t.Setenv("MOVIES_DIR", "/host/movies")
 	t.Setenv("SHOWS_DIR", "/host/shows")
 	t.Setenv("MUSIC_DIR", "/host/music")
@@ -556,6 +558,9 @@ func TestInitSettings_UsesEnvVars(t *testing.T) {
 	}
 	if app.settings.EnableMusicbrainz || app.settings.MusicbrainzUrl != "http://mirror.lan:5000" {
 		t.Errorf("Expected MusicBrainz off on the mirror, got %v %q", app.settings.EnableMusicbrainz, app.settings.MusicbrainzUrl)
+	}
+	if app.settings.TheaudiodbKey.String != "audiodb-key" || app.settings.FanarttvKey.String != "fanart-key" {
+		t.Errorf("Expected the TheAudioDB and fanart.tv keys seeded, got %q %q", app.settings.TheaudiodbKey.String, app.settings.FanarttvKey.String)
 	}
 }
 

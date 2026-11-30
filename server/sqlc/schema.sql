@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS settings (
   -- worker reads both at each pass. The URL may name a mirror.
   enable_musicbrainz BOOLEAN NOT NULL DEFAULT true,
   musicbrainz_url TEXT NOT NULL DEFAULT 'https://musicbrainz.org',
+  -- TheAudioDB's personal key; NULL reads it with the public key. The
+  -- fanart.tv key; NULL leaves fanart.tv out. Read at each pass too.
+  theaudiodb_key TEXT,
+  fanarttv_key TEXT,
   hardware_acceleration_device TEXT CHECK (
     hardware_acceleration_device IN ('cpu', 'apple', 'nvidia', 'intel')
   ),
@@ -129,6 +133,9 @@ CREATE TABLE IF NOT EXISTS musicians (
   musicbrainz_id TEXT,
   thumb TEXT,
   thumb_source TEXT,
+  -- A wide background image of the artist, from TheAudioDB or fanart.tv.
+  fanart TEXT,
+  fanart_source TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -400,7 +407,31 @@ CREATE TABLE IF NOT EXISTS music_album_metadata (
   musicbrainz_date TEXT,
   -- Apple's or Spotify's type wins over this one.
   musicbrainz_album_type TEXT CHECK (musicbrainz_album_type IN ('album', 'single', 'compilation')),
-  musicbrainz_total_tracks INTEGER
+  musicbrainz_total_tracks INTEGER,
+  -- The covers the Cover Art Archive and fanart.tv have for the album's
+  -- release group, and the one of them the cover-art stage last gave
+  -- albums.cover_source: an album with no other cover takes the first found,
+  -- and a cover a scan's provider set since stays.
+  caa_cover TEXT,
+  fanarttv_cover TEXT,
+  art_cover TEXT
+);
+
+-- What the background worker found for an artist beyond its tags.
+CREATE TABLE IF NOT EXISTS music_musician_metadata (
+  musician_id INTEGER PRIMARY KEY REFERENCES musicians (id) ON DELETE CASCADE,
+  -- The MusicBrainz artist a matched release credits under the artist's
+  -- name, or the one artist a search by name found; the id most of the
+  -- artist's tagged credits carry wins over it.
+  musicbrainz_id TEXT,
+  -- The photos and backgrounds TheAudioDB and fanart.tv have for the artist;
+  -- TheAudioDB's win. art_thumb is the photo the artist-art stage last gave
+  -- musicians.thumb_source: a photo a scan's provider set since stays.
+  audiodb_thumb TEXT,
+  audiodb_fanart TEXT,
+  fanarttv_thumb TEXT,
+  fanarttv_fanart TEXT,
+  art_thumb TEXT
 );
 
 -- Album-credit adoption targets survive provider failures and scan interruption.
@@ -424,7 +455,7 @@ CREATE TABLE IF NOT EXISTS music_spotify_adoptions (
 CREATE TABLE IF NOT EXISTS music_provider_matches (
   entity_type TEXT NOT NULL CHECK (entity_type IN ('album', 'musician', 'track')),
   entity_id INTEGER NOT NULL,
-  provider TEXT NOT NULL CHECK (provider IN ('spotify', 'apple', 'musicbrainz')),
+  provider TEXT NOT NULL CHECK (provider IN ('spotify', 'apple', 'musicbrainz', 'coverartarchive', 'theaudiodb', 'fanarttv')),
   status TEXT NOT NULL CHECK (status IN ('matched', 'failed', 'unmatched')),
   reason TEXT,
   candidate TEXT,
@@ -1732,7 +1763,8 @@ CREATE TABLE IF NOT EXISTS library_mount_points (
 ) WITHOUT ROWID;
 
 -- Library artwork. Each image column holds the value the API returns, and its
--- _source column the provider reference (a TMDB path, or a Spotify or Apple
+-- _source column the provider reference (a TMDB path, or a Spotify, Apple,
+-- Cover Art Archive, TheAudioDB or fanart.tv
 -- URL) that the scanners and the movie editor write. A new source becomes the
 -- returned value; writing the same source again keeps a downloaded copy that
 -- replaced it, an /api/static/... URL. The triggers leave updated_at alone,
@@ -1860,9 +1892,9 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_ai
 AFTER INSERT ON musicians
-WHEN new.thumb_source IS NOT NULL
+WHEN new.thumb_source IS NOT NULL OR new.fanart_source IS NOT NULL
 BEGIN
-  UPDATE musicians SET thumb = new.thumb_source WHERE id = new.id;
+  UPDATE musicians SET thumb = new.thumb_source, fanart = new.fanart_source WHERE id = new.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_au
@@ -1870,6 +1902,13 @@ AFTER UPDATE OF thumb_source ON musicians
 WHEN new.thumb_source IS NOT old.thumb_source
 BEGIN
   UPDATE musicians SET thumb = new.thumb_source WHERE id = new.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS musicians_fanart_artwork_au
+AFTER UPDATE OF fanart_source ON musicians
+WHEN new.fanart_source IS NOT old.fanart_source
+BEGIN
+  UPDATE musicians SET fanart = new.fanart_source WHERE id = new.id;
 END;
 
 -- A copy lives in the folder of its row's provider ID, so a new ID returns
@@ -1910,20 +1949,28 @@ BEGIN
   UPDATE networks SET logo = logo_source WHERE id = new.id AND logo LIKE '/api/static/%';
 END;
 
--- An album's folder is its Spotify ID, or its Apple ID without one. Its own
--- art lives in a folder of its own and stays.
+-- An album's folder is its Spotify ID, else its Apple ID, else its
+-- MusicBrainz release group, an empty ID naming none (providerKey in
+-- internal/artwork, and SetAlbumCoverArtwork). Only a change of that folder
+-- sends a copy back to its source: a release group found for an album Spotify
+-- names keeps its copy. Its own art lives in a folder of its own and stays.
 CREATE TRIGGER IF NOT EXISTS albums_artwork_key_au
-AFTER UPDATE OF spotify_id, apple_id ON albums
-WHEN new.spotify_id IS NOT old.spotify_id OR new.apple_id IS NOT old.apple_id
+AFTER UPDATE OF spotify_id, apple_id, musicbrainz_release_group_id ON albums
+WHEN COALESCE(NULLIF(new.spotify_id, ''), CAST(new.apple_id AS TEXT), NULLIF(new.musicbrainz_release_group_id, ''))
+  IS NOT COALESCE(NULLIF(old.spotify_id, ''), CAST(old.apple_id AS TEXT), NULLIF(old.musicbrainz_release_group_id, ''))
 BEGIN
   UPDATE albums SET cover = cover_source WHERE id = new.id AND cover_local IS NULL AND cover LIKE '/api/static/%';
 END;
 
+-- A musician's folder is its Spotify ID, else its MusicBrainz artist, as
+-- albums_artwork_key_au reads it.
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_key_au
-AFTER UPDATE OF spotify_id ON musicians
-WHEN new.spotify_id IS NOT old.spotify_id
+AFTER UPDATE OF spotify_id, musicbrainz_id ON musicians
+WHEN COALESCE(NULLIF(new.spotify_id, ''), NULLIF(new.musicbrainz_id, ''))
+  IS NOT COALESCE(NULLIF(old.spotify_id, ''), NULLIF(old.musicbrainz_id, ''))
 BEGIN
   UPDATE musicians SET thumb = thumb_source WHERE id = new.id AND thumb LIKE '/api/static/%';
+  UPDATE musicians SET fanart = fanart_source WHERE id = new.id AND fanart LIKE '/api/static/%';
 END;
 
 -- The image columns that still return their source: new rows and sources, and
@@ -1957,4 +2004,5 @@ CREATE INDEX IF NOT EXISTS idx_albums_artwork_pending ON albums (id)
 WHERE cover_source IS NOT NULL AND cover IS cover_source;
 
 CREATE INDEX IF NOT EXISTS idx_musicians_artwork_pending ON musicians (id)
-WHERE thumb_source IS NOT NULL AND thumb IS thumb_source;
+WHERE (thumb_source IS NOT NULL AND thumb IS thumb_source)
+   OR (fanart_source IS NOT NULL AND fanart IS fanart_source);

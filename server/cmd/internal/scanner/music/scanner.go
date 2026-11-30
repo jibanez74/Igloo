@@ -63,10 +63,15 @@ type Dependencies struct {
 	// to download the provider covers it handed back.
 	LookupsChanged func()
 	// MusicBrainz returns the client bound to a service URL, and
-	// MusicBrainzSettings reads whether the worker's MusicBrainz stage runs
-	// and on which URL; without either the stage never runs.
-	MusicBrainz         func(baseURL string) MusicBrainzService
-	MusicBrainzSettings func() MusicBrainzSettings
+	// LookupSettings reads whether the worker's lookup stages run, on which
+	// MusicBrainz URL and with which keys; without either no stage runs.
+	MusicBrainz    func(baseURL string) MusicBrainzService
+	LookupSettings func() LookupSettings
+	// CoverArt, AudioDB and Fanart read the Cover Art Archive, TheAudioDB
+	// and fanart.tv; without one its lookups never run.
+	CoverArt CoverArtService
+	AudioDB  func(key string) AudioDBService
+	Fanart   func(key string) FanartService
 }
 
 // Scanner scans and persists the configured music library.
@@ -90,17 +95,20 @@ type Scanner struct {
 	libraryDirs              func() []string
 	lookupsChanged           func()
 	musicBrainz              func(baseURL string) MusicBrainzService
-	musicBrainzSettings      func() MusicBrainzSettings
-	// The albums the MusicBrainz stage left, waiting for their retry pass.
-	musicBrainzRetryDelay time.Duration
-	retryMu               sync.Mutex
-	retryAlbums           map[int64]bool
-	retryTimer            *time.Timer
-	lookups               *lookups
-	statusMu              sync.RWMutex
-	status                Status
-	lookupStatus          LookupStatus
-	revision              scanner.Revision
+	lookupSettings           func() LookupSettings
+	coverArt                 CoverArtService
+	audioDB                  func(key string) AudioDBService
+	fanart                   func(key string) FanartService
+	// The albums the lookup stages left, waiting for their retry pass.
+	lookupRetryDelay time.Duration
+	retryMu          sync.Mutex
+	retryAlbums      map[int64]bool
+	retryTimer       *time.Timer
+	lookups          *lookups
+	statusMu         sync.RWMutex
+	status           Status
+	lookupStatus     LookupStatus
+	revision         scanner.Revision
 }
 
 // New constructs a scanner and defaults optional lifecycle and cache callbacks.
@@ -135,8 +143,8 @@ func New(deps Dependencies) *Scanner {
 	if deps.LookupsChanged == nil {
 		deps.LookupsChanged = func() {}
 	}
-	if deps.MusicBrainzSettings == nil {
-		deps.MusicBrainzSettings = func() MusicBrainzSettings { return MusicBrainzSettings{} }
+	if deps.LookupSettings == nil {
+		deps.LookupSettings = func() LookupSettings { return LookupSettings{} }
 	}
 	s := &Scanner{
 		now:     deps.Now,
@@ -152,8 +160,11 @@ func New(deps Dependencies) *Scanner {
 		libraryDirs:              deps.LibraryDirs,
 		lookupsChanged:           deps.LookupsChanged,
 		musicBrainz:              deps.MusicBrainz,
-		musicBrainzSettings:      deps.MusicBrainzSettings,
-		musicBrainzRetryDelay:    musicBrainzRetryDelay,
+		lookupSettings:           deps.LookupSettings,
+		coverArt:                 deps.CoverArt,
+		audioDB:                  deps.AudioDB,
+		fanart:                   deps.Fanart,
+		lookupRetryDelay:         lookupRetryDelay,
 	}
 	s.lookups = &lookups{ctx: func() context.Context { return s.scanContext }, wait: deps.Wait, run: s.runLookups}
 	return s

@@ -36,6 +36,8 @@ function generalSettings() {
     enable_apple_lookups: true,
     enable_musicbrainz: true,
     musicbrainz_url: "https://musicbrainz.org",
+    theaudiodb_key: null,
+    fanarttv_key: null,
     enable_watcher: false,
     download_images: true,
     static_dir: "/var/lib/igloo/static",

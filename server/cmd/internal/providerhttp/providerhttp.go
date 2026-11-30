@@ -1,0 +1,179 @@
+// Package providerhttp sends the GET requests the keyless music services
+// (MusicBrainz, the Cover Art Archive, TheAudioDB, fanart.tv) are read with.
+// Requests to one host go one at a time, spaced as the host asks, and a
+// refused one is retried twice, as Jellyfin does, before the caller moves on.
+package providerhttp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"igloo/cmd/internal/helpers"
+)
+
+const (
+	// UserAgent names Igloo and a contact, as MusicBrainz asks every client to.
+	UserAgent = "Igloo/0.1.0 ( https://github.com/jibanez74/Igloo )"
+	// MaxRetries is how many times a refused request (429, 502, 503 or 504)
+	// is sent again before it gives up with ErrUnavailable.
+	MaxRetries = 2
+	// A retry waits as long as the refusal's Retry-After asks, held between
+	// retryWaitMin and retryWaitMax.
+	retryWaitMin = time.Second
+	retryWaitMax = 15 * time.Second
+)
+
+var (
+	// ErrNotFound is a service's answer for something it does not know.
+	ErrNotFound = errors.New("not found")
+	// ErrUnavailable is a request the service still refused after MaxRetries
+	// retries: it is overloaded or limits this client. It says nothing about
+	// what was asked, which a later request may get.
+	ErrUnavailable = errors.New("the service keeps refusing requests")
+)
+
+// Client sends the requests. It is safe for concurrent use.
+type Client struct {
+	httpClient *http.Client
+	// The waits are fields so tests can shorten them.
+	RetryWaitMin, RetryWaitMax time.Duration
+}
+
+// New returns a client with the default waits.
+func New() *Client {
+	return &Client{
+		httpClient:   &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT},
+		RetryWaitMin: retryWaitMin,
+		RetryWaitMax: retryWaitMax,
+	}
+}
+
+// GetJSON sends one request through pacer, again up to MaxRetries times
+// while the service refuses it, and decodes the answer into out. name labels
+// its errors. A 404 is ErrNotFound.
+func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint string, out any) error {
+	for retries := 0; ; retries++ {
+		err := pacer.Wait(ctx)
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("User-Agent", UserAgent)
+		req.Header.Set("Accept", "application/json")
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			// The URL may carry an API key, which logs must not show.
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) {
+				err = urlErr.Err
+			}
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if refused(resp.StatusCode) {
+			retryAfter := RetryAfterOf(resp.Header.Get("Retry-After"))
+			resp.Body.Close()
+			if retries == MaxRetries {
+				return fmt.Errorf("%s: %w", name, ErrUnavailable)
+			}
+			pacer.RetryAfter(min(max(retryAfter, c.RetryWaitMin), c.RetryWaitMax))
+			continue
+		}
+		err = decode(resp, name, out)
+		resp.Body.Close()
+		return err
+	}
+}
+
+// refused reports an answer that says to try again later: a rate limit, or a
+// gateway the overloaded service did not answer in time.
+func refused(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+func decode(resp *http.Response, name string, out any) error {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return fmt.Errorf("%s: %w", name, ErrNotFound)
+	default:
+		return fmt.Errorf("%s: status %d", name, resp.StatusCode)
+	}
+	err := json.NewDecoder(resp.Body).Decode(out)
+	if err != nil {
+		return fmt.Errorf("%s: decode response: %w", name, err)
+	}
+	return nil
+}
+
+// RetryAfterOf reads a Retry-After header, seconds or an HTTP date; a past
+// date or nothing is 0.
+func RetryAfterOf(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	seconds, err := strconv.Atoi(value)
+	if err == nil {
+		return time.Duration(max(seconds, 0)) * time.Second
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
+		return 0
+	}
+	return max(time.Until(date), 0)
+}
+
+// Pacer spaces one host's requests by Spacing, and holds the retry of a
+// refused one until the wait the refusal asked for has passed. A client
+// keeps one per host for as long as it lives, so a host's pace outlasts one
+// pass.
+type Pacer struct {
+	Spacing time.Duration
+
+	mu        sync.Mutex
+	lastSent  time.Time
+	notBefore time.Time
+}
+
+// Wait holds a request until the spacing since the previous one and any
+// retry wait have passed. Requests through one pacer go one at a time.
+func (p *Pacer) Wait(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := p.lastSent.Add(p.Spacing)
+	if p.notBefore.After(next) {
+		next = p.notBefore
+	}
+	delay := time.Until(next)
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	p.lastSent = time.Now()
+	return nil
+}
+
+// RetryAfter holds the next request for wait, counted from the refusal
+// rather than from when the refused request left.
+func (p *Pacer) RetryAfter(wait time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.notBefore = time.Now().Add(wait)
+}

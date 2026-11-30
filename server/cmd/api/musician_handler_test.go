@@ -157,21 +157,23 @@ func TestMusicianTrackCountsAgreeAcrossListDetailAndSearch(t *testing.T) {
 	}
 }
 
-// spotify_url is derived from the stored id: a matched musician links to its
-// Spotify page and an unmatched one carries null, so clients never build the
-// URL themselves.
-func TestGetMusicianDetails_DerivesSpotifyURL(t *testing.T) {
+// spotify_url and musicbrainz_url are derived from the stored ids: a matched
+// musician links to its pages and an unmatched one carries null, so clients
+// never build the URLs themselves. The background image comes with the row,
+// its source never.
+func TestGetMusicianDetails_DerivesCatalogURLs(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)
 	handler := authenticatedRouter(t, app, member.ID)
 
 	tests := []struct {
-		name      string
-		spotifyID sql.NullString
-		wantURL   any
+		name              string
+		spotifyID, mbid   sql.NullString
+		wantURL, wantMBID any
 	}{
-		{"matched musician", sql.NullString{String: "4Z8W4fKeB5YxbusRsdQVPb", Valid: true}, "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"},
-		{"unmatched musician", sql.NullString{}, nil},
+		{"matched musician", sql.NullString{String: "4Z8W4fKeB5YxbusRsdQVPb", Valid: true}, sql.NullString{String: "bc710bcf-8815-42cf-bad2-3f1d12246aeb", Valid: true},
+			"https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb", "https://musicbrainz.org/artist/bc710bcf-8815-42cf-bad2-3f1d12246aeb"},
+		{"unmatched musician", sql.NullString{}, sql.NullString{}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,6 +184,10 @@ func TestGetMusicianDetails_DerivesSpotifyURL(t *testing.T) {
 			})
 			if err != nil {
 				t.Fatalf("create musician: %v", err)
+			}
+			_, err = app.DB.Exec(`UPDATE musicians SET musicbrainz_id = ?, fanart_source = 'https://r2.theaudiodb.com/fanart.jpg' WHERE id = ?`, tt.mbid, musician.ID)
+			if err != nil {
+				t.Fatal(err)
 			}
 
 			w := httptest.NewRecorder()
@@ -201,6 +207,19 @@ func TestGetMusicianDetails_DerivesSpotifyURL(t *testing.T) {
 			got, present := resp.Data.Musician["spotify_url"]
 			if !present || got != tt.wantURL {
 				t.Fatalf("spotify_url = %v (present %v), want %v", got, present, tt.wantURL)
+			}
+			got, present = resp.Data.Musician["musicbrainz_url"]
+			if !present || got != tt.wantMBID {
+				t.Fatalf("musicbrainz_url = %v (present %v), want %v", got, present, tt.wantMBID)
+			}
+			fanart, _ := resp.Data.Musician["fanart"].(map[string]any)
+			if fanart["String"] != "https://r2.theaudiodb.com/fanart.jpg" {
+				t.Fatalf("fanart = %v", resp.Data.Musician["fanart"])
+			}
+			for _, internal := range []string{"fanart_source", "musicbrainz_id"} {
+				if _, leaked := resp.Data.Musician[internal]; leaked {
+					t.Fatalf("%s leaked into the response", internal)
+				}
 			}
 		})
 	}

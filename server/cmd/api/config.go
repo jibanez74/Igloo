@@ -59,6 +59,8 @@ const (
 	envEnableAppleLookups         = "ENABLE_APPLE_LOOKUPS"
 	envEnableMusicBrainz          = "ENABLE_MUSICBRAINZ"
 	envMusicBrainzURL             = "MUSICBRAINZ_URL"
+	envTheAudioDBKey              = "THEAUDIODB_API_KEY"
+	envFanartTVKey                = "FANARTTV_API_KEY"
 	envHardwareAccelerationDevice = "HARDWARE_ACCELERATION_DEVICE"
 	envEnableWatcher              = "ENABLE_WATCHER"
 	envDownloadImages             = "DOWNLOAD_IMAGES"
@@ -86,6 +88,8 @@ type RuntimeConfig struct {
 	EnableAppleLookups         bool
 	EnableMusicBrainz          bool
 	MusicBrainzURL             string
+	TheAudioDBKey              string
+	FanartTVKey                string
 	HardwareAccelerationDevice string
 	EnableWatcher              bool
 	DownloadImages             bool
@@ -150,6 +154,8 @@ func NewRuntimeConfig() (RuntimeConfig, error) {
 		EnableAppleLookups:         envBool(envEnableAppleLookups, true),
 		EnableMusicBrainz:          envBool(envEnableMusicBrainz, true),
 		MusicBrainzURL:             envString(envMusicBrainzURL, musicbrainz.DefaultURL),
+		TheAudioDBKey:              strings.TrimSpace(os.Getenv(envTheAudioDBKey)),
+		FanartTVKey:                strings.TrimSpace(os.Getenv(envFanartTVKey)),
 		HardwareAccelerationDevice: envString(envHardwareAccelerationDevice, helpers.HARDWARE_ACCELERATION_DEVICE_CPU),
 		EnableWatcher:              envBool(envEnableWatcher, false),
 		DownloadImages:             envBool(envDownloadImages, false),
