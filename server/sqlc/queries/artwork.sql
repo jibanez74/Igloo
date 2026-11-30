@@ -255,9 +255,11 @@ WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
 ORDER BY id;
 
 -- name: SetAlbumCoverArtwork :execrows
+-- A copy is published only while key is still the folder the row names, by
+-- the precedence albumImages reads: a match found meanwhile moves it.
 UPDATE albums SET cover = sqlc.narg(value) WHERE id = sqlc.arg(id) AND cover_source IS sqlc.narg(source) AND cover_local IS NULL
-  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR CAST(apple_id AS TEXT) IS CAST(sqlc.arg(key) AS TEXT)
-    OR musicbrainz_release_group_id IS CAST(sqlc.arg(key) AS TEXT));
+  AND (sqlc.narg(value) IS sqlc.narg(source)
+    OR COALESCE(spotify_id, CAST(apple_id AS TEXT), musicbrainz_release_group_id) IS CAST(sqlc.arg(key) AS TEXT));
 
 -- name: RevertAlbumCoverArtwork :execrows
 UPDATE albums SET cover = cover_source WHERE cover LIKE '/api/static/%' AND cover_local IS NULL;
@@ -288,15 +290,16 @@ WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
 ORDER BY id;
 
 -- name: SetMusicianThumbArtwork :execrows
+-- As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 UPDATE musicians SET thumb = sqlc.narg(value) WHERE id = sqlc.arg(id) AND thumb_source IS sqlc.narg(source)
-  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR musicbrainz_id IS CAST(sqlc.arg(key) AS TEXT));
+  AND (sqlc.narg(value) IS sqlc.narg(source) OR COALESCE(spotify_id, musicbrainz_id) IS CAST(sqlc.arg(key) AS TEXT));
 
 -- name: RevertMusicianThumbArtwork :execrows
 UPDATE musicians SET thumb = thumb_source WHERE thumb LIKE '/api/static/%';
 
 -- name: SetMusicianFanartArtwork :execrows
 UPDATE musicians SET fanart = sqlc.narg(value) WHERE id = sqlc.arg(id) AND fanart_source IS sqlc.narg(source)
-  AND (sqlc.narg(value) IS sqlc.narg(source) OR spotify_id IS CAST(sqlc.arg(key) AS TEXT) OR musicbrainz_id IS CAST(sqlc.arg(key) AS TEXT));
+  AND (sqlc.narg(value) IS sqlc.narg(source) OR COALESCE(spotify_id, musicbrainz_id) IS CAST(sqlc.arg(key) AS TEXT));
 
 -- name: RevertMusicianFanartArtwork :execrows
 UPDATE musicians SET fanart = fanart_source WHERE fanart LIKE '/api/static/%';

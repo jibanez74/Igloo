@@ -164,6 +164,30 @@ func TestArtistArtStageGivesPhotoBackgroundAndBiography(t *testing.T) {
 	}
 }
 
+// Saving the same art again writes nothing, so the artist keeps its
+// updated_at.
+func TestApplyMusicianArtLeavesAnUnchangedArtistAlone(t *testing.T) {
+	f := newProviderFixture(t)
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+	f.art.audioDB = map[string]theaudiodb.Artist{testArtistMBID("Band"): {Thumb: "https://r2.theaudiodb.com/thumb.jpg", Fanart: "https://r2.theaudiodb.com/fanart.jpg"}}
+	f.scan(t)
+	band := f.artist(t, "Band")
+	_, err := f.s.tx.DB.Exec(`UPDATE musicians SET updated_at = '2000-01-01 00:00:00' WHERE id = ?`, band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = f.s.queries.ApplyMusicianArt(context.Background(), band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated string
+	err = f.s.tx.DB.QueryRow(`SELECT updated_at FROM musicians WHERE id = ?`, band.id).Scan(&updated)
+	if err != nil || updated != "2000-01-01 00:00:00" {
+		t.Fatalf("updated_at = %q, err %v: an unchanged artist was written", updated, err)
+	}
+}
+
 // A photo a scan's provider gave the artist stays; the background, which
 // only the stage gives, is set.
 func TestArtistArtStageKeepsAProviderPhoto(t *testing.T) {

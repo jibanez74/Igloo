@@ -607,7 +607,10 @@ thumb_source=CASE WHEN thumb_source IS NULL OR thumb_source IS (SELECT art_thumb
   THEN (SELECT COALESCE(audiodb_thumb,fanarttv_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id) ELSE thumb_source END,
 fanart_source=(SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id),
 updated_at=CURRENT_TIMESTAMP
-WHERE id=?;
+WHERE id=sqlc.arg(id) AND (
+  fanart_source IS NOT (SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id)
+  OR ((thumb_source IS NULL OR thumb_source IS (SELECT art_thumb FROM music_musician_metadata WHERE musician_id=musicians.id))
+    AND thumb_source IS NOT (SELECT COALESCE(audiodb_thumb,fanarttv_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id)));
 
 -- name: SetMusicianArtThumb :exec
 -- Records the photo ApplyMusicianArt gave the artist, when it holds it.

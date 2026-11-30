@@ -1423,8 +1423,8 @@ func (q *Queries) RevertShowSeasonPosterArtwork(ctx context.Context) (int64, err
 
 const setAlbumCoverArtwork = `-- name: SetAlbumCoverArtwork :execrows
 UPDATE albums SET cover = ?1 WHERE id = ?2 AND cover_source IS ?3 AND cover_local IS NULL
-  AND (?1 IS ?3 OR spotify_id IS CAST(?4 AS TEXT) OR CAST(apple_id AS TEXT) IS CAST(?4 AS TEXT)
-    OR musicbrainz_release_group_id IS CAST(?4 AS TEXT))
+  AND (?1 IS ?3
+    OR COALESCE(spotify_id, CAST(apple_id AS TEXT), musicbrainz_release_group_id) IS CAST(?4 AS TEXT))
 `
 
 type SetAlbumCoverArtworkParams struct {
@@ -1434,6 +1434,8 @@ type SetAlbumCoverArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
+// A copy is published only while key is still the folder the row names, by
+// the precedence albumImages reads: a match found meanwhile moves it.
 func (q *Queries) SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setAlbumCoverArtworkStmt, setAlbumCoverArtwork,
 		arg.Value,
@@ -1538,7 +1540,7 @@ func (q *Queries) SetMoviePosterArtwork(ctx context.Context, arg SetMoviePosterA
 
 const setMusicianFanartArtwork = `-- name: SetMusicianFanartArtwork :execrows
 UPDATE musicians SET fanart = ?1 WHERE id = ?2 AND fanart_source IS ?3
-  AND (?1 IS ?3 OR spotify_id IS CAST(?4 AS TEXT) OR musicbrainz_id IS CAST(?4 AS TEXT))
+  AND (?1 IS ?3 OR COALESCE(spotify_id, musicbrainz_id) IS CAST(?4 AS TEXT))
 `
 
 type SetMusicianFanartArtworkParams struct {
@@ -1563,7 +1565,7 @@ func (q *Queries) SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianF
 
 const setMusicianThumbArtwork = `-- name: SetMusicianThumbArtwork :execrows
 UPDATE musicians SET thumb = ?1 WHERE id = ?2 AND thumb_source IS ?3
-  AND (?1 IS ?3 OR spotify_id IS CAST(?4 AS TEXT) OR musicbrainz_id IS CAST(?4 AS TEXT))
+  AND (?1 IS ?3 OR COALESCE(spotify_id, musicbrainz_id) IS CAST(?4 AS TEXT))
 `
 
 type SetMusicianThumbArtworkParams struct {
@@ -1573,6 +1575,7 @@ type SetMusicianThumbArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
+// As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 func (q *Queries) SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setMusicianThumbArtworkStmt, setMusicianThumbArtwork,
 		arg.Value,

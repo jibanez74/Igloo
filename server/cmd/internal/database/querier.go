@@ -864,6 +864,8 @@ type Querier interface {
 	// The MusicBrainz artist the worker found for the artist; nothing for an
 	// artist deleted since it was read.
 	SaveMusicianMusicBrainzID(ctx context.Context, arg SaveMusicianMusicBrainzIDParams) error
+	// A copy is published only while key is still the folder the row names, by
+	// the precedence albumImages reads: a match found meanwhile moves it.
 	SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error)
 	SetArtistProfileArtwork(ctx context.Context, arg SetArtistProfileArtworkParams) (int64, error)
 	SetArtworkStaticDir(ctx context.Context, staticDir string) error
@@ -889,6 +891,7 @@ type Querier interface {
 	SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianFanartArtworkParams) (int64, error)
 	// The artist's biography, which only TheAudioDB gives.
 	SetMusicianSummary(ctx context.Context, arg SetMusicianSummaryParams) error
+	// As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 	SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error)
 	SetNetworkLogoArtwork(ctx context.Context, arg SetNetworkLogoArtworkParams) (int64, error)
 	SetShowBackdropArtwork(ctx context.Context, arg SetShowBackdropArtworkParams) (int64, error)
