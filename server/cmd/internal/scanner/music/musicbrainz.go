@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +25,11 @@ import (
 
 // StageMusicBrainz mirrors the lookups stage enum in docs/openapi.json.
 const StageMusicBrainz LookupStage = "musicbrainz"
+
+// musicBrainzRetryDelay is how long the albums a stage could not look up
+// wait for a pass of their own, unless a scan's pass reaches them first; it
+// matches the twelve hours between Jellyfin's library scans.
+const musicBrainzRetryDelay = 12 * time.Hour
 
 const (
 	musicProviderMusicBrainz = "musicbrainz"
@@ -79,9 +86,12 @@ func needsMusicBrainz(row database.GetMusicAlbumMusicBrainzLookupRow, now time.T
 }
 
 // musicBrainzStage looks up the albums in ids that need it. It reports how
-// many of ids it got through; a stage that cannot run, or that the service
-// stops, gets through them all, and the albums it did not reach wait for a
-// later pass.
+// many of ids it got through; a stage that cannot run, or that an outage
+// stops, gets through them all. An album the service keeps refusing is
+// skipped, as Jellyfin skips it, and the pass moves on: throttling says
+// nothing about the album, so it records no outcome. The albums a pass
+// skipped or did not reach get a pass of their own after
+// musicBrainzRetryDelay, unless a scan's pass looks them up first.
 func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error) {
 	settings := s.musicBrainzSettings()
 	if !settings.Enabled || s.musicBrainz == nil {
@@ -119,11 +129,19 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error
 	breaker := scanner.ProviderBreaker{Classify: musicBrainzFailure}
 	runID := started.UnixMilli()
 	changed := 0
+	// left are the albums this stage did not look up, for the retry pass; a
+	// settings change asks for a pass of its own and leaves none.
+	var left []int64
+	defer func() {
+		if len(left) > 0 {
+			s.retryMusicBrainzLater(left)
+		}
+	}()
 	defer func() {
 		status := s.Status().Lookups
 		summary := []any{
 			"processed", status.Processed, "total", status.Total, "matched", status.Matched, "unmatched", status.Unmatched,
-			"failed", status.Failed, "duration", s.now().Sub(started).Round(time.Millisecond),
+			"failed", status.Failed, "retried_later", len(left), "duration", s.now().Sub(started).Round(time.Millisecond),
 		}
 		if changed > 0 || status.Failed > 0 {
 			s.logger.Info("music MusicBrainz pass finished", summary...)
@@ -131,23 +149,41 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error
 			s.logger.Debug("music MusicBrainz pass finished", summary...)
 		}
 	}()
-	for _, album := range albums {
+	unreached := func(from int) {
+		for _, album := range albums[from:] {
+			left = append(left, album.row.ID)
+		}
+	}
+	for i, album := range albums {
 		if ctx.Err() != nil {
+			unreached(i)
 			return album.index, ctx.Err()
 		}
 		// A settings save that turns the stage off or moves it to another
 		// service asks for a pass of its own.
 		if s.musicBrainzSettings() != settings {
+			left = nil
 			return len(ids), nil
 		}
 		match, err := s.lookUpMusicBrainz(ctx, service, album.row)
 		if ctx.Err() != nil {
+			unreached(i)
 			return album.index, ctx.Err()
 		}
 		breaker.Observe(err)
 		if breaker.Stopped {
-			s.logger.Warn("MusicBrainz lookups stopped for this pass; the albums left wait for the next one", "error", err)
+			s.logger.Warn("MusicBrainz lookups stopped for this pass; the albums left are retried later", "error", err, "retry_in", s.musicBrainzRetryDelay)
+			unreached(i)
 			return len(ids), nil
+		}
+		if errors.Is(err, musicbrainz.ErrUnavailable) {
+			s.logger.Debug("MusicBrainz kept refusing the album's lookup; skipped", "album_id", album.row.ID)
+			left = append(left, album.row.ID)
+			s.setLookups(func(status *LookupStatus) {
+				status.Processed++
+				status.Failed++
+			})
+			continue
 		}
 		if err != nil {
 			s.logger.Debug("MusicBrainz lookup failed", "album_id", album.row.ID, "error", err)
@@ -181,11 +217,11 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error
 }
 
 // musicBrainzFailure classifies a lookup error for scanner.ProviderBreaker:
-// a service that keeps refusing requests stops the stage at once; other
-// failures, outages among them, stop it when they come in a row.
+// failures that come in a row, as in an outage, stop the stage. A refusal is
+// no failure: the service answered, so it is reachable.
 func musicBrainzFailure(err error) (fatal, transient bool) {
 	if errors.Is(err, musicbrainz.ErrUnavailable) {
-		return true, false
+		return false, false
 	}
 	return false, err != nil
 }
@@ -386,4 +422,31 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 		}
 		return saveProviderOutcome(ctx, q, runID, musicProviderMusicBrainz, musicEntityAlbum, row.ID, &match.outcome)
 	}, nil)
+}
+
+// retryMusicBrainzLater asks for a pass over ids after musicBrainzRetryDelay,
+// joining any retry already waiting.
+func (s *Scanner) retryMusicBrainzLater(ids []int64) {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	if s.retryAlbums == nil {
+		s.retryAlbums = make(map[int64]bool, len(ids))
+	}
+	for _, id := range ids {
+		s.retryAlbums[id] = true
+	}
+	if s.retryTimer == nil {
+		s.retryTimer = time.AfterFunc(s.musicBrainzRetryDelay, s.retryMusicBrainz)
+	}
+}
+
+// retryMusicBrainz requests the pass retryMusicBrainzLater waited for. The
+// worker takes it up like any request: after a scan that holds it paused,
+// and never once the server is shutting down.
+func (s *Scanner) retryMusicBrainz() {
+	s.retryMu.Lock()
+	ids := slices.Collect(maps.Keys(s.retryAlbums))
+	s.retryAlbums, s.retryTimer = nil, nil
+	s.retryMu.Unlock()
+	s.lookups.request(albumsRequest(ids))
 }

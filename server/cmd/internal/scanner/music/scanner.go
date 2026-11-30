@@ -91,11 +91,16 @@ type Scanner struct {
 	lookupsChanged           func()
 	musicBrainz              func(baseURL string) MusicBrainzService
 	musicBrainzSettings      func() MusicBrainzSettings
-	lookups                  *lookups
-	statusMu                 sync.RWMutex
-	status                   Status
-	lookupStatus             LookupStatus
-	revision                 scanner.Revision
+	// The albums the MusicBrainz stage left, waiting for their retry pass.
+	musicBrainzRetryDelay time.Duration
+	retryMu               sync.Mutex
+	retryAlbums           map[int64]bool
+	retryTimer            *time.Timer
+	lookups               *lookups
+	statusMu              sync.RWMutex
+	status                Status
+	lookupStatus          LookupStatus
+	revision              scanner.Revision
 }
 
 // New constructs a scanner and defaults optional lifecycle and cache callbacks.
@@ -148,6 +153,7 @@ func New(deps Dependencies) *Scanner {
 		lookupsChanged:           deps.LookupsChanged,
 		musicBrainz:              deps.MusicBrainz,
 		musicBrainzSettings:      deps.MusicBrainzSettings,
+		musicBrainzRetryDelay:    musicBrainzRetryDelay,
 	}
 	s.lookups = &lookups{ctx: func() context.Context { return s.scanContext }, wait: deps.Wait, run: s.runLookups}
 	return s

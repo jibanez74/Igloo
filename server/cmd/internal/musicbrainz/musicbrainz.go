@@ -1,8 +1,9 @@
 // Package musicbrainz reads releases from the keyless MusicBrainz web service
 // (https://musicbrainz.org/doc/MusicBrainz_API): a release by id, the
 // releases of a release group, and a release search. The service answers a
-// client that sends requests faster than it allows with 503, so requests to
-// one host are paced and refused ones retried after a growing wait.
+// client that sends requests faster than it allows, or any client while it is
+// overloaded, with 503, so requests to one host are paced and a refused one
+// is retried twice, as Jellyfin does, before the caller moves on.
 package musicbrainz
 
 import (
@@ -26,18 +27,16 @@ const (
 	DefaultURL = "https://musicbrainz.org"
 	// The service asks every client to name itself and give a contact.
 	userAgent = "Igloo/0.1.0 ( https://github.com/jibanez74/Igloo )"
-	// MaxRefusals is how many refusals in a row (503 or 429) one request
-	// takes before it gives up with ErrUnavailable.
-	MaxRefusals = 8
+	// MaxRetries is how many times a refused request (429, 502, 503 or 504)
+	// is sent again before it gives up with ErrUnavailable.
+	MaxRetries = 2
 	// officialSpacing is the official service's limit of one request a
 	// second; a mirror sets its own, so requests to one are not spaced.
 	officialSpacing = time.Second
-	// A refusal waits refusalWaitStart, then twice as long each time up to
-	// refusalWaitMax, or as long as its Retry-After asks up to
-	// retryAfterMax; each answered request halves the wait.
-	refusalWaitStart = 3 * time.Second
-	refusalWaitMax   = 60 * time.Second
-	retryAfterMax    = 5 * time.Minute
+	// A retry waits as long as the refusal's Retry-After asks, held between
+	// retryWaitMin and retryWaitMax.
+	retryWaitMin = time.Second
+	retryWaitMax = 15 * time.Second
 	// searchLimit is how many releases a search returns; the edition the
 	// library holds is often not the first.
 	searchLimit = 25
@@ -50,20 +49,19 @@ const (
 var (
 	// ErrNotFound is the service's answer for an id it does not know.
 	ErrNotFound = errors.New("musicbrainz: not found")
-	// ErrUnavailable is a request the service refused MaxRefusals times in a
-	// row: it is overloaded or limits this client, and more requests now
-	// only lengthen its wait.
+	// ErrUnavailable is a request the service still refused after
+	// MaxRetries retries: it is overloaded or limits this client. It says
+	// nothing about what was asked, which a later request may get.
 	ErrUnavailable = errors.New("musicbrainz: the service keeps refusing requests")
 )
 
-// Client paces requests to each host it is given. It is long-lived, so the
-// wait a host's refusals built up outlasts one pass; it is safe for
-// concurrent use.
+// Client paces requests to each host it is given. It is long-lived, so a
+// host's pace outlasts one pass; it is safe for concurrent use.
 type Client struct {
 	httpClient *http.Client
 	userAgent  string
 	// The durations are fields so tests can shorten them.
-	officialSpacing, refusalWaitStart, refusalWaitMax, retryAfterMax time.Duration
+	officialSpacing, retryWaitMin, retryWaitMax time.Duration
 
 	mu     sync.Mutex
 	pacers map[string]*pacer
@@ -72,13 +70,12 @@ type Client struct {
 // New returns a client with the service's limits.
 func New() *Client {
 	return &Client{
-		httpClient:       &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT},
-		userAgent:        userAgent,
-		officialSpacing:  officialSpacing,
-		refusalWaitStart: refusalWaitStart,
-		refusalWaitMax:   refusalWaitMax,
-		retryAfterMax:    retryAfterMax,
-		pacers:           make(map[string]*pacer),
+		httpClient:      &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT},
+		userAgent:       userAgent,
+		officialSpacing: officialSpacing,
+		retryWaitMin:    retryWaitMin,
+		retryWaitMax:    retryWaitMax,
+		pacers:          make(map[string]*pacer),
 	}
 }
 
@@ -219,12 +216,12 @@ func Escape(s string) string {
 	return escaped.String()
 }
 
-// get sends one request, as often as the service refuses it up to
-// MaxRefusals, and decodes the answer into out.
+// get sends one request, again up to MaxRetries times while the service
+// refuses it, and decodes the answer into out.
 func (s *Service) get(ctx context.Context, path string, query url.Values, out any) error {
 	query.Set("fmt", "json")
 	endpoint := s.base + path + "?" + query.Encode()
-	for refusals := 0; ; {
+	for retries := 0; ; retries++ {
 		err := s.pacer.wait(ctx)
 		if err != nil {
 			return err
@@ -239,22 +236,29 @@ func (s *Service) get(ctx context.Context, path string, query url.Values, out an
 		if err != nil {
 			return fmt.Errorf("musicbrainz %s: %w", path, err)
 		}
-		refused := resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests
-		if refused {
+		if refused(resp.StatusCode) {
 			retryAfter := retryAfterOf(resp.Header.Get("Retry-After"))
 			resp.Body.Close()
-			refusals++
-			s.pacer.refused(retryAfter, s.client)
-			if refusals >= MaxRefusals {
+			if retries == MaxRetries {
 				return ErrUnavailable
 			}
+			s.pacer.retryAfter(min(max(retryAfter, s.client.retryWaitMin), s.client.retryWaitMax))
 			continue
 		}
-		s.pacer.answered()
 		err = decode(resp, path, out)
 		resp.Body.Close()
 		return err
 	}
+}
+
+// refused reports an answer that says to try again later: a rate limit, or a
+// gateway the overloaded service did not answer in time.
+func refused(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 func decode(resp *http.Response, path string, out any) error {
@@ -287,22 +291,26 @@ func retryAfterOf(value string) time.Duration {
 	return max(time.Until(date), 0)
 }
 
-// pacer spaces one host's requests: by its spacing, and after a refusal by a
-// wait that grows with each one.
+// pacer spaces one host's requests by its spacing, and holds the retry of a
+// refused one until the wait the refusal asked for has passed.
 type pacer struct {
 	spacing time.Duration
 
-	mu       sync.Mutex
-	lastSent time.Time
-	penalty  time.Duration
+	mu        sync.Mutex
+	lastSent  time.Time
+	notBefore time.Time
 }
 
-// wait holds a request until the spacing and the wait since the previous one
-// have passed. Requests to the host go one at a time.
+// wait holds a request until the spacing since the previous one and any
+// retry wait have passed. Requests to the host go one at a time.
 func (p *pacer) wait(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delay := time.Until(p.lastSent.Add(max(p.spacing, p.penalty)))
+	next := p.lastSent.Add(p.spacing)
+	if p.notBefore.After(next) {
+		next = p.notBefore
+	}
+	delay := time.Until(next)
 	if delay > 0 {
 		timer := time.NewTimer(delay)
 		defer timer.Stop()
@@ -316,27 +324,12 @@ func (p *pacer) wait(ctx context.Context) error {
 	return nil
 }
 
-func (p *pacer) refused(retryAfter time.Duration, c *Client) {
+// retryAfter holds the next request for wait, counted from the refusal
+// rather than from when the refused request left.
+func (p *pacer) retryAfter(wait time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	next := c.refusalWaitStart
-	if p.penalty >= c.refusalWaitStart {
-		next = min(2*p.penalty, c.refusalWaitMax)
-	}
-	p.penalty = max(next, min(retryAfter, c.retryAfterMax))
-	// The wait counts from the refusal, not from when the request left.
-	p.lastSent = time.Now()
-}
-
-// answered shrinks the wait refusals built up, so the pace recovers
-// gradually rather than returning straight to the rate that was refused.
-func (p *pacer) answered() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.penalty /= 2
-	if p.penalty < p.spacing {
-		p.penalty = 0
-	}
+	p.notBefore = time.Now().Add(wait)
 }
 
 type releaseListJSON struct {
