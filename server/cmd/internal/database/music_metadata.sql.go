@@ -187,6 +187,17 @@ func (q *Queries) DeleteMusicCreditMetadata(ctx context.Context, trackID int64) 
 	return err
 }
 
+const deleteMusicProviderOutcomes = `-- name: DeleteMusicProviderOutcomes :exec
+DELETE FROM music_provider_matches WHERE provider = ?
+`
+
+// Forgets every outcome of one provider, so its next pass looks everything up
+// again: a new key may answer what the old one could not.
+func (q *Queries) DeleteMusicProviderOutcomes(ctx context.Context, provider string) error {
+	_, err := q.exec(ctx, q.deleteMusicProviderOutcomesStmt, deleteMusicProviderOutcomes, provider)
+	return err
+}
+
 const deleteMusicSpotifyAdoption = `-- name: DeleteMusicSpotifyAdoption :exec
 DELETE FROM music_spotify_adoptions WHERE musician_id=?
 `

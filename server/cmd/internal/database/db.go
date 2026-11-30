@@ -264,6 +264,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteMusicProviderMatchesStmt, err = db.PrepareContext(ctx, deleteMusicProviderMatches); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicProviderMatches: %w", err)
 	}
+	if q.deleteMusicProviderOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicProviderOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicProviderOutcomes: %w", err)
+	}
 	if q.deleteMusicSpotifyAdoptionStmt, err = db.PrepareContext(ctx, deleteMusicSpotifyAdoption); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicSpotifyAdoption: %w", err)
 	}
@@ -1855,6 +1858,11 @@ func (q *Queries) Close() error {
 	if q.deleteMusicProviderMatchesStmt != nil {
 		if cerr := q.deleteMusicProviderMatchesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteMusicProviderMatchesStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicProviderOutcomesStmt != nil {
+		if cerr := q.deleteMusicProviderOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicProviderOutcomesStmt: %w", cerr)
 		}
 	}
 	if q.deleteMusicSpotifyAdoptionStmt != nil {
@@ -3956,6 +3964,7 @@ type Queries struct {
 	deleteMusicCreditIDsStmt                    *sql.Stmt
 	deleteMusicCreditMetadataStmt               *sql.Stmt
 	deleteMusicProviderMatchesStmt              *sql.Stmt
+	deleteMusicProviderOutcomesStmt             *sql.Stmt
 	deleteMusicSpotifyAdoptionStmt              *sql.Stmt
 	deleteNotificationForUserStmt               *sql.Stmt
 	deletePlaylistStmt                          *sql.Stmt
@@ -4438,6 +4447,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteMusicCreditIDsStmt:                    q.deleteMusicCreditIDsStmt,
 		deleteMusicCreditMetadataStmt:               q.deleteMusicCreditMetadataStmt,
 		deleteMusicProviderMatchesStmt:              q.deleteMusicProviderMatchesStmt,
+		deleteMusicProviderOutcomesStmt:             q.deleteMusicProviderOutcomesStmt,
 		deleteMusicSpotifyAdoptionStmt:              q.deleteMusicSpotifyAdoptionStmt,
 		deleteNotificationForUserStmt:               q.deleteNotificationForUserStmt,
 		deletePlaylistStmt:                          q.deletePlaylistStmt,

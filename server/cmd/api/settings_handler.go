@@ -296,6 +296,20 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	lookupsChanged := updatedSettings.EnableMusicbrainz &&
 		(!previous.EnableMusicbrainz || previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
 			previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey)
+	// Outcomes recorded under another key, failures and misses alike, are
+	// looked up again with the new one.
+	for provider, changed := range map[string]bool{
+		"theaudiodb": previous.TheaudiodbKey != updatedSettings.TheaudiodbKey,
+		"fanarttv":   previous.FanarttvKey != updatedSettings.FanarttvKey,
+	} {
+		if !changed {
+			continue
+		}
+		err = app.Queries.DeleteMusicProviderOutcomes(r.Context(), provider)
+		if err != nil {
+			app.Logger.Error("failed to forget the outcomes of the old key", "provider", provider, "error", err)
+		}
+	}
 	if previous.StaticDir != updatedSettings.StaticDir || lookupsChanged {
 		app.MusicScanner.RequestLookups()
 	}

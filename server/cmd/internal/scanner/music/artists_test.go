@@ -3,6 +3,7 @@ package music
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -113,7 +114,8 @@ func TestPickArtist(t *testing.T) {
 		"other names": {found: []musicbrainz.Artist{{ID: "x", Name: "Pink Floyd", Score: 100}}, reason: artistReasonNoMatch},
 		"the one":     {found: []musicbrainz.Artist{{ID: "x", Name: "Other", Score: 100}, {ID: "p", Name: "P!nk", Score: 80}}, id: "p"},
 		"by alias":    {found: []musicbrainz.Artist{{ID: "p", Name: "Alecia Moore", Aliases: []string{"Pink", "P!nk"}, Score: 70}}, id: "p"},
-		"rated above": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 60}}, id: "p"},
+		// A higher rating is no proof: two artists share the name.
+		"rated above": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 60}}, reason: artistReasonAmbiguous},
 		"rated alike": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 100}}, reason: artistReasonAmbiguous},
 	} {
 		artist, reason := pickArtist("P!nk", tc.found)
@@ -206,6 +208,78 @@ func TestArtistArtStageAsksFanartTVForWhatTheAudioDBLacks(t *testing.T) {
 	}
 	if band.fanartStatus.String != musicStatusMatched || !slices.Contains(f.keys, "audiodb personal") {
 		t.Fatalf("fanart.tv outcome %v keys %v", band.fanartStatus, f.keys)
+	}
+}
+
+// fanart.tv failing, or refusing, never costs what TheAudioDB found.
+func TestArtistArtStageKeepsTheAudioDBWhenFanartTVFails(t *testing.T) {
+	for name, fanartErr := range map[string]error{"failing": errors.New("connection reset"), "refusing": providerhttp.ErrUnavailable} {
+		t.Run(name, func(t *testing.T) {
+			f := newProviderFixture(t)
+			f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+			f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+			f.art.audioDB = map[string]theaudiodb.Artist{testArtistMBID("Band"): {Thumb: "https://r2.theaudiodb.com/thumb.jpg", Biography: "A band."}}
+			f.art.fanartErr = fanartErr
+
+			f.scan(t)
+
+			band := f.artist(t, "Band")
+			if band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.summary.String != "A band." || band.audioDBStatus.String != musicStatusMatched {
+				t.Fatalf("Band = thumb %v summary %v outcome %v", band.thumb, band.summary, band.audioDBStatus)
+			}
+			wantFanart := sql.NullString{String: musicStatusFailed, Valid: true}
+			if errors.Is(fanartErr, providerhttp.ErrUnavailable) {
+				wantFanart = sql.NullString{}
+			}
+			if band.fanartStatus != wantFanart {
+				t.Fatalf("fanart.tv outcome = %v, want %v", band.fanartStatus, wantFanart)
+			}
+			// A refusal waits for the retry pass; a failure for its backoff.
+			if wantFanart.Valid {
+				f.retryQueued(t)
+			} else {
+				f.retryQueued(t, "Album")
+			}
+		})
+	}
+}
+
+// What fanart.tv gave for the artist's old id goes with it: when fanart.tv
+// is left out since, when it fails for the new id, and when a key change
+// forgot the id it was for.
+func TestArtistArtStageForgetsFanartTVImagesOfAnOldID(t *testing.T) {
+	for name, change := range map[string]func(*providerFixture){
+		"left out": func(f *providerFixture) { f.setSettings(func(s *LookupSettings) { s.FanartKey = "" }) },
+		"failing":  func(f *providerFixture) { f.art.fanartErr = errors.New("connection reset") },
+		"key forgot": func(f *providerFixture) {
+			f.setSettings(func(s *LookupSettings) { s.FanartKey = "" })
+			f.forgetOutcomes(t, "fanarttv")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newProviderFixture(t)
+			f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+			f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+			f.art.fanartArtists = map[string]fanarttv.Artist{testArtistMBID("Band"): {Background: "https://assets.fanart.tv/bg.jpg"}}
+			f.scan(t)
+			band := f.artist(t, "Band")
+			if band.fanart.String != "https://assets.fanart.tv/bg.jpg" {
+				t.Fatalf("fanart = %v", band.fanart)
+			}
+
+			change(f)
+			_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = 'moved' WHERE id = ?`, band.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = f.s.artistArtStage(context.Background(), []int64{band.id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if band = f.artist(t, "Band"); band.fanart.Valid {
+				t.Fatalf("fanart = %v, want the old id's gone", band.fanart)
+			}
+		})
 	}
 }
 

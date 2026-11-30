@@ -42,6 +42,8 @@ type FanartService interface {
 // did not ask is nil.
 type coverArtFound struct {
 	caa, fanart *lookedUp
+	// fanartRefused marks a fanart.tv refusal, which waits for the retry pass.
+	fanartRefused bool
 }
 
 // needsCoverArt reports an album the stage gives a cover to: one with a
@@ -122,12 +124,19 @@ func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row 
 	if fanart == nil || caaCover != "" || !outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, group, now) {
 		return found, nil
 	}
+	// fanart.tv only fills gaps, so its failure is its own outcome: it never
+	// costs what the archive answered or stops the stage. A refusal records
+	// nothing, and the next pass asks again.
 	url, err := fanart.AlbumCover(ctx, group)
-	found.fanart = &lookedUp{url: url}
-	if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
-		found.fanart.failed = true
-		return found, err
+	switch {
+	case errors.Is(err, providerhttp.ErrUnavailable):
+		found.fanartRefused = true
+		return found, nil
+	case err != nil && !errors.Is(err, providerhttp.ErrNotFound):
+		found.fanart = &lookedUp{failed: true}
+		return found, nil
 	}
+	found.fanart = &lookedUp{url: url}
 	return found, nil
 }
 
@@ -144,7 +153,14 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		if err != nil {
 			return err
 		}
+		// A cover found for another release group than the album's is not its.
 		caa, fanart := current.CaaCover, current.FanarttvCover
+		if current.CaaCandidate.String != group {
+			caa = sql.NullString{}
+		}
+		if current.FanarttvCandidate.String != group {
+			fanart = sql.NullString{}
+		}
 		if found.caa != nil && !found.caa.failed {
 			caa = nullIfEmpty(found.caa.url)
 		}
@@ -185,6 +201,9 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		}
 		return nil
 	}, nil)
+	if err == nil && found.fanartRefused {
+		s.retryLookupsLater([]int64{row.ID})
+	}
 	return status, changed, err
 }
 

@@ -203,6 +203,55 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	}
 }
 
+// A new TheAudioDB or fanart.tv key forgets that provider's outcomes, so the
+// pass it asks for looks everything up again; other providers keep theirs.
+func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) {
+	app := setupSessionTestApp(t)
+	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
+	app.MusicScanner = &musicLookupRequests{musicStartFunc: func() scanner.StartResult { return scanner.StartResult{} }}
+	staticDir := filepath.Join(t.TempDir(), "static")
+	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
+	if w.Code != http.StatusOK {
+		t.Fatalf("seed: status %d: %s", w.Code, w.Body.String())
+	}
+	_, err := app.DB.Exec(`INSERT INTO musicians (id, name, sort_name) VALUES (1, 'Band', 'Band')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{"theaudiodb", "fanarttv", "musicbrainz"} {
+		_, err = app.DB.Exec(`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status) VALUES ('musician', 1, ?, 'unmatched')`, provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	providers := func() []string {
+		rows, err := app.DB.Query(`SELECT provider FROM music_provider_matches ORDER BY provider`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var names []string
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, name)
+		}
+		return names
+	}
+
+	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
+	if got := providers(); w.Code != http.StatusOK || strings.Join(got, ",") != "fanarttv,musicbrainz,theaudiodb" {
+		t.Fatalf("saving the same keys: status %d, outcomes %v", w.Code, got)
+	}
+	body := strings.Replace(generalSettingsBody(staticDir), `"theaudiodb_key": " audiodb-key "`, `"theaudiodb_key": "new-key"`, 1)
+	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body)
+	if got := providers(); w.Code != http.StatusOK || strings.Join(got, ",") != "fanarttv,musicbrainz" {
+		t.Fatalf("a new TheAudioDB key: status %d, outcomes %v", w.Code, got)
+	}
+}
+
 type musicLookupRequests struct {
 	musicStartFunc
 	lookups atomic.Int32

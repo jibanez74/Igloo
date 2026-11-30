@@ -122,6 +122,9 @@ type Querier interface {
 	DeleteMusicCreditMetadata(ctx context.Context, trackID int64) error
 	// Every provider's outcome for the entity.
 	DeleteMusicProviderMatches(ctx context.Context, arg DeleteMusicProviderMatchesParams) error
+	// Forgets every outcome of one provider, so its next pass looks everything up
+	// again: a new key may answer what the old one could not.
+	DeleteMusicProviderOutcomes(ctx context.Context, provider string) error
 	DeleteMusicSpotifyAdoption(ctx context.Context, musicianID int64) error
 	DeleteNotificationForUser(ctx context.Context, notificationID int64) (int64, error)
 	DeletePlaylist(ctx context.Context, arg DeletePlaylistParams) error

@@ -613,3 +613,8 @@ WHERE id=?;
 -- Records the photo ApplyMusicianArt gave the artist, when it holds it.
 UPDATE music_musician_metadata SET art_thumb=COALESCE(audiodb_thumb,fanarttv_thumb)
 WHERE musician_id=sqlc.arg(musician_id) AND (SELECT thumb_source FROM musicians WHERE id=sqlc.arg(musician_id)) IS COALESCE(audiodb_thumb,fanarttv_thumb);
+
+-- name: DeleteMusicProviderOutcomes :exec
+-- Forgets every outcome of one provider, so its next pass looks everything up
+-- again: a new key may answer what the old one could not.
+DELETE FROM music_provider_matches WHERE provider = ?;

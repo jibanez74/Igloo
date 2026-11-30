@@ -3,6 +3,8 @@ package music
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -25,9 +27,9 @@ type fakeArtProviders struct {
 	fanartCovers  map[string]string
 	fanartArtists map[string]fanarttv.Artist
 	audioDB       map[string]theaudiodb.Artist
-	// err, when set, answers every request.
-	err   error
-	calls []string
+	// err, when set, answers every request; fanartErr every fanart.tv one.
+	err, fanartErr error
+	calls          []string
 }
 
 func (f *fakeArtProviders) record(call string) error {
@@ -67,6 +69,9 @@ func (f *fakeArtProviders) GroupFront(_ context.Context, group string) (string, 
 
 func (f *fakeArtProviders) AlbumCover(_ context.Context, group string) (string, error) {
 	err := f.record("fanart album " + group)
+	if err == nil {
+		err = f.fanartErr
+	}
 	if err != nil {
 		return "", err
 	}
@@ -76,6 +81,9 @@ func (f *fakeArtProviders) AlbumCover(_ context.Context, group string) (string, 
 
 func (f *fakeArtProviders) Artist(_ context.Context, id string) (fanarttv.Artist, error) {
 	err := f.record("fanart artist " + id)
+	if err == nil {
+		err = f.fanartErr
+	}
 	if err != nil {
 		return fanarttv.Artist{}, err
 	}
@@ -127,6 +135,16 @@ func newProviderFixture(t *testing.T) *providerFixture {
 		return audioDBService{fake: f.art}
 	}
 	return f
+}
+
+// forgetOutcomes deletes the provider's outcomes, as a settings save that
+// changes its key does.
+func (f *providerFixture) forgetOutcomes(t *testing.T, provider string) {
+	t.Helper()
+	err := f.s.queries.DeleteMusicProviderOutcomes(context.Background(), provider)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *providerFixture) setSettings(change func(*LookupSettings)) {
@@ -277,6 +295,68 @@ func TestCoverArtStageAsksFanartTVForWhatTheArchiveLacks(t *testing.T) {
 	if calls := f.art.requests(); !slices.Equal(calls, []string{"caa " + testGroup}) {
 		t.Fatalf("requests = %v", calls)
 	}
+}
+
+// A fanart.tv cover found for the album's old release group goes with it,
+// even with fanart.tv left out since.
+func TestCoverArtStageForgetsTheCoversOfAnOldGroup(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	f.art.fanartCovers = map[string]string{testGroup: "https://assets.fanart.tv/old.jpg"}
+	f.scan(t)
+	album := f.coverArtAlbum(t, "Album")
+	if album.cover.String != "https://assets.fanart.tv/old.jpg" {
+		t.Fatalf("cover = %v", album.cover)
+	}
+
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "" })
+	_, err := f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, testOtherGroup, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.coverArtStage(context.Background(), []int64{album.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if album = f.coverArtAlbum(t, "Album"); album.cover.Valid || album.fanartCover.Valid {
+		t.Fatalf("cover = %v fanart %v, want the old group's gone", album.cover, album.fanartCover)
+	}
+}
+
+// fanart.tv failing records its own outcome and never stops the stage or
+// costs the archive's answer.
+func TestCoverArtStageKeepsGoingWhenFanartTVFails(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	titles := []string{"A1", "A2", "A3", "A4"}
+	for i, title := range titles {
+		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: fmt.Sprintf("0f6c4b5e-1a2b-4c3d-8e9f-00000000001%d", i)})
+	}
+	f.art.fanartErr = errors.New("connection reset")
+
+	f.scan(t)
+
+	for _, title := range titles {
+		album := f.coverArtAlbum(t, title)
+		if album.caaStatus.String != musicStatusUnmatched || album.fanartStatus.String != musicStatusFailed {
+			t.Fatalf("%s: archive %v fanart %v, want every album looked up", title, album.caaStatus, album.fanartStatus)
+		}
+	}
+
+	f.art.fanartErr = providerhttp.ErrUnavailable
+	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE provider IN ('coverartarchive', 'fanarttv')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.scan(t)
+	for _, title := range titles {
+		album := f.coverArtAlbum(t, title)
+		if album.caaStatus.String != musicStatusUnmatched || album.fanartStatus.Valid {
+			t.Fatalf("%s: archive %v fanart %v, want the archive's answer kept and the refusal unrecorded", title, album.caaStatus, album.fanartStatus)
+		}
+	}
+	f.retryQueued(t, titles...)
 }
 
 // An album whose group's art goes away loses the cover the stage gave it.

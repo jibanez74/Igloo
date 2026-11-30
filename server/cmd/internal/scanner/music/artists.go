@@ -145,10 +145,10 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 	})
 }
 
-// pickArtist is the artist of found whose name, or one of whose other names,
-// is the artist's: the only one, or the first when the search rates it above
-// every other. Several such artists the search rates alike leave the artist
-// without an id, as a wrong one would give it another artist's photo.
+// pickArtist is the one artist of found whose name, or one of whose other
+// names, is the artist's. Several such artists leave the artist without an
+// id, whatever the search rates them, as a wrong one would give it another
+// artist's photo and biography.
 func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, string) {
 	key := musicmatch.Key(name)
 	var named []musicbrainz.Artist
@@ -164,7 +164,7 @@ func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, st
 	switch {
 	case len(named) == 0:
 		return musicbrainz.Artist{}, artistReasonNoMatch
-	case len(named) > 1 && named[1].Score >= named[0].Score:
+	case len(named) > 1:
 		return musicbrainz.Artist{}, artistReasonAmbiguous
 	}
 	return named[0], ""
@@ -219,7 +219,9 @@ type artistArt struct {
 	// audioDBFailed and fanartFailed mark the provider whose lookup failed.
 	audioDBFailed, fanartFailed bool
 	fanartLooked                bool
-	fanartThumb, fanartFanart   string
+	// fanartRefused marks a fanart.tv refusal, which waits for the retry pass.
+	fanartRefused             bool
+	fanartThumb, fanartFanart string
 }
 
 // artistArtStage looks up the photos, backgrounds and biographies of the
@@ -285,12 +287,19 @@ func lookUpArtistArt(ctx context.Context, audioDB AudioDBService, fanart FanartS
 	if fanart == nil || !lacksArt || !outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, id, now) {
 		return found, nil
 	}
-	found.fanartLooked = true
+	// fanart.tv only fills gaps, so its failure is its own outcome: it never
+	// costs what TheAudioDB found or stops the stage. A refusal records
+	// nothing, and the next pass asks again.
 	artist, err := fanart.Artist(ctx, id)
-	if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
-		found.fanartFailed = true
-		return found, err
+	switch {
+	case errors.Is(err, providerhttp.ErrUnavailable):
+		found.fanartRefused = true
+		return found, nil
+	case err != nil && !errors.Is(err, providerhttp.ErrNotFound):
+		found.fanartLooked, found.fanartFailed = true, true
+		return found, nil
 	}
+	found.fanartLooked = true
 	found.fanartThumb, found.fanartFanart = artist.Thumb, artist.Background
 	return found, nil
 }
@@ -334,6 +343,16 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 				return err
 			}
 		}
+		// What fanart.tv gave for another id than the artist's, or for one a
+		// key change forgot, is not its, unless fanart.tv just answered.
+		fanartAnswered := found.fanartLooked && !found.fanartFailed
+		staleFanart := !fanartAnswered && current.FanarttvCandidate.String != id
+		if staleFanart {
+			err = q.SaveMusicianFanartTV(ctx, database.SaveMusicianFanartTVParams{MusicianID: row.ID})
+			if err != nil {
+				return err
+			}
+		}
 		if found.fanartLooked {
 			looked := lookedUp{url: found.fanartThumb + found.fanartFanart, failed: found.fanartFailed}
 			if !found.fanartFailed {
@@ -368,5 +387,11 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 		}
 		return nil
 	}, nil)
+	if err == nil && found.fanartRefused {
+		albums, listErr := s.queries.ListMusicianAlbumIDs(ctx, row.ID)
+		if listErr == nil {
+			s.retryLookupsLater(albums)
+		}
+	}
 	return status, changed, err
 }
