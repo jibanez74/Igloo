@@ -865,7 +865,8 @@ type Querier interface {
 	// artist deleted since it was read.
 	SaveMusicianMusicBrainzID(ctx context.Context, arg SaveMusicianMusicBrainzIDParams) error
 	// A copy is published only while key is still the folder the row names, by
-	// the precedence albumImages reads: a match found meanwhile moves it.
+	// the precedence albumImages reads (an empty ID names no folder, as in
+	// providerKey): a match found meanwhile moves it.
 	SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error)
 	SetArtistProfileArtwork(ctx context.Context, arg SetArtistProfileArtworkParams) (int64, error)
 	SetArtworkStaticDir(ctx context.Context, staticDir string) error

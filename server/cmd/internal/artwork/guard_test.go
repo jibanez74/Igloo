@@ -56,3 +56,39 @@ func TestSetArtworkAcceptsOnlyTheFolderTheRowNamesNow(t *testing.T) {
 		}
 	}
 }
+
+// An empty provider ID names no folder (providerKey), so the guard falls back
+// to the next ID as albumImages and musicianImages do: the copy they saved
+// under that ID is recorded rather than refused.
+func TestSetArtworkSkipsAnEmptyProviderID(t *testing.T) {
+	db, q := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
+	ctx := context.Background()
+	artist, source := "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493", "https://img.example/a.jpg"
+	_, err := db.Exec(`INSERT INTO albums (id, title, sort_title, spotify_id, apple_id, cover_source) VALUES (1, 'A', 'a', '', 1440833098, ?)`, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO musicians (id, name, sort_name, spotify_id, musicbrainz_id, thumb_source, fanart_source) VALUES (1, 'M', 'm', '', ?, ?, ?)`, artist, source, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := sql.NullString{String: "/api/static/x.jpg?v=1", Valid: true}
+	src := sql.NullString{String: source, Valid: true}
+
+	for name, set := range map[string]func() (int64, error){
+		"album cover": func() (int64, error) {
+			return q.SetAlbumCoverArtwork(ctx, database.SetAlbumCoverArtworkParams{ID: 1, Value: value, Source: src, Key: "1440833098"})
+		},
+		"musician photo": func() (int64, error) {
+			return q.SetMusicianThumbArtwork(ctx, database.SetMusicianThumbArtworkParams{ID: 1, Value: value, Source: src, Key: artist})
+		},
+		"musician background": func() (int64, error) {
+			return q.SetMusicianFanartArtwork(ctx, database.SetMusicianFanartArtworkParams{ID: 1, Value: value, Source: src, Key: artist})
+		},
+	} {
+		rows, err := set()
+		if err != nil || rows != 1 {
+			t.Fatalf("%s: the fallback folder wrote %d rows, err %v", name, rows, err)
+		}
+	}
+}

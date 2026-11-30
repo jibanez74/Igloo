@@ -1424,7 +1424,7 @@ func (q *Queries) RevertShowSeasonPosterArtwork(ctx context.Context) (int64, err
 const setAlbumCoverArtwork = `-- name: SetAlbumCoverArtwork :execrows
 UPDATE albums SET cover = ?1 WHERE id = ?2 AND cover_source IS ?3 AND cover_local IS NULL
   AND (?1 IS ?3
-    OR COALESCE(spotify_id, CAST(apple_id AS TEXT), musicbrainz_release_group_id) IS CAST(?4 AS TEXT))
+    OR COALESCE(NULLIF(spotify_id, ''), CAST(apple_id AS TEXT), NULLIF(musicbrainz_release_group_id, '')) IS CAST(?4 AS TEXT))
 `
 
 type SetAlbumCoverArtworkParams struct {
@@ -1435,7 +1435,8 @@ type SetAlbumCoverArtworkParams struct {
 }
 
 // A copy is published only while key is still the folder the row names, by
-// the precedence albumImages reads: a match found meanwhile moves it.
+// the precedence albumImages reads (an empty ID names no folder, as in
+// providerKey): a match found meanwhile moves it.
 func (q *Queries) SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setAlbumCoverArtworkStmt, setAlbumCoverArtwork,
 		arg.Value,
@@ -1540,7 +1541,7 @@ func (q *Queries) SetMoviePosterArtwork(ctx context.Context, arg SetMoviePosterA
 
 const setMusicianFanartArtwork = `-- name: SetMusicianFanartArtwork :execrows
 UPDATE musicians SET fanart = ?1 WHERE id = ?2 AND fanart_source IS ?3
-  AND (?1 IS ?3 OR COALESCE(spotify_id, musicbrainz_id) IS CAST(?4 AS TEXT))
+  AND (?1 IS ?3 OR COALESCE(NULLIF(spotify_id, ''), NULLIF(musicbrainz_id, '')) IS CAST(?4 AS TEXT))
 `
 
 type SetMusicianFanartArtworkParams struct {
@@ -1565,7 +1566,7 @@ func (q *Queries) SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianF
 
 const setMusicianThumbArtwork = `-- name: SetMusicianThumbArtwork :execrows
 UPDATE musicians SET thumb = ?1 WHERE id = ?2 AND thumb_source IS ?3
-  AND (?1 IS ?3 OR COALESCE(spotify_id, musicbrainz_id) IS CAST(?4 AS TEXT))
+  AND (?1 IS ?3 OR COALESCE(NULLIF(spotify_id, ''), NULLIF(musicbrainz_id, '')) IS CAST(?4 AS TEXT))
 `
 
 type SetMusicianThumbArtworkParams struct {
