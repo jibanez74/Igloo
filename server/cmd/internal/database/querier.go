@@ -19,20 +19,19 @@ type Querier interface {
 	AddTrackToPlaylist(ctx context.Context, arg AddTrackToPlaylistParams) (int64, error)
 	AddWatchRoomMember(ctx context.Context, arg AddWatchRoomMemberParams) error
 	AdminUpdateUser(ctx context.Context, arg AdminUpdateUserParams) (AdminUpdateUserRow, error)
-	// Gives the album the cover the cover-art stage found, the Cover Art
-	// Archive's first, unless a scan's provider set another since the stage last
-	// gave it one.
+	// Gives the album the cover the lookup stages found, the Cover Art Archive's
+	// first, then fanart.tv's, then Spotify's, unless Apple set another since the
+	// stages last gave it one.
 	ApplyMusicAlbumArtCover(ctx context.Context, id int64) error
-	// Gives the artist the photo and background the artist-art stage found,
-	// TheAudioDB's first. A photo a scan's provider set since the stage last gave
-	// one stays; only the stage sets backgrounds.
+	// Gives the artist the photo and background the artist stages found:
+	// TheAudioDB's first, then fanart.tv's, then, for a photo, Spotify's.
 	ApplyMusicianArt(ctx context.Context, id int64) error
 	ClearArtworkStaticDir(ctx context.Context) error
 	ClearMovieTmdbRetry(ctx context.Context, movieID int64) error
-	// Drops what a match its tracks contradicted stored on the album; the next
-	// three statements drop its date and type and its tracks' pairings and
-	// outcomes, and reconciling the album then rebuilds both from its tracks and
-	// its MusicBrainz match, whose track count it takes back here.
+	// Drops a match its tracks contradicted: the album's id and the values the
+	// match gave; the next two statements drop its tracks' pairings and outcomes,
+	// and reconciling the album and applying its art then rebuild its date, type,
+	// track count and cover without them.
 	ClearMusicAlbumSpotify(ctx context.Context, id int64) error
 	ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID int64) error
 	ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.NullInt64) error
@@ -44,10 +43,7 @@ type Querier interface {
 	// The pending_enrichment a scan reports when it reads only part of the index:
 	// a movie with no TMDB match or a queued retry.
 	CountMoviesPendingEnrichment(ctx context.Context) (int64, error)
-	CountMusicAlbumRetryCandidates(ctx context.Context, appleEnabled bool) (int64, error)
 	CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error)
-	CountMusicArtistRetryCandidates(ctx context.Context) (int64, error)
-	CountMusicTrackLinkAlbumCandidates(ctx context.Context) (int64, error)
 	CountPlaylistMovies(ctx context.Context, playlistID int64) (int64, error)
 	CountPlaylistTracks(ctx context.Context, playlistID int64) (int64, error)
 	CountShowRetries(ctx context.Context) (int64, error)
@@ -91,7 +87,6 @@ type Querier interface {
 	DeleteDevicesUnusedSince(ctx context.Context, cutoff string) (int64, error)
 	DeleteLibraryMountPoints(ctx context.Context, root string) error
 	DeleteMergedMusicAlbum(ctx context.Context, id int64) error
-	DeleteMergedMusicArtist(ctx context.Context, id int64) error
 	DeleteMissingMovie(ctx context.Context, arg DeleteMissingMovieParams) (int64, error)
 	DeleteMissingShowFile(ctx context.Context, arg DeleteMissingShowFileParams) (int64, error)
 	DeleteMissingTrack(ctx context.Context, arg DeleteMissingTrackParams) (int64, error)
@@ -125,7 +120,6 @@ type Querier interface {
 	// Forgets every outcome of one provider, so its next pass looks everything up
 	// again: a new key may answer what the old one could not.
 	DeleteMusicProviderOutcomes(ctx context.Context, provider string) error
-	DeleteMusicSpotifyAdoption(ctx context.Context, musicianID int64) error
 	DeleteNotificationForUser(ctx context.Context, notificationID int64) (int64, error)
 	DeletePlaylist(ctx context.Context, arg DeletePlaylistParams) error
 	DeleteShowCast(ctx context.Context, showID int64) error
@@ -155,8 +149,8 @@ type Querier interface {
 	DeleteTrackMusiciansExcept(ctx context.Context, arg DeleteTrackMusiciansExceptParams) error
 	DeleteUser(ctx context.Context, id int64) error
 	DeleteWatchRoom(ctx context.Context, id int64) error
-	FindMusicAlbumIdentity(ctx context.Context, arg FindMusicAlbumIdentityParams) (FindMusicAlbumIdentityRow, error)
-	FindMusicArtistIdentity(ctx context.Context, identityKey string) (FindMusicArtistIdentityRow, error)
+	FindMusicAlbumIdentity(ctx context.Context, arg FindMusicAlbumIdentityParams) (int64, error)
+	FindMusicArtistIdentity(ctx context.Context, identityKey string) (int64, error)
 	FindMusicGenreIdentity(ctx context.Context, identityKey string) (int64, error)
 	GetAdminUser(ctx context.Context) (int64, error)
 	GetAlbumByAppleID(ctx context.Context, appleID sql.NullInt64) (int64, error)
@@ -318,7 +312,7 @@ type Querier interface {
 	// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when titles match).
 	GetMoviesLibraryDesc(ctx context.Context, arg GetMoviesLibraryDescParams) ([]GetMoviesLibraryDescRow, error)
 	// What the cover-art stage reads for one album: its covers and release group,
-	// the covers the stage found, and its Cover Art Archive and fanart.tv
+	// the covers the lookup stages found, and its Cover Art Archive and fanart.tv
 	// outcomes.
 	GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (GetMusicAlbumCoverArtLookupRow, error)
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
@@ -327,18 +321,22 @@ type Querier interface {
 	// tracks carry, its MusicBrainz outcome, and the release and group that
 	// outcome stored.
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
+	// What the Spotify stage reads for one album: its title, artist and year, its
+	// track count and the largest its tags give, its Apple and Spotify ids, its
+	// MusicBrainz and Spotify outcomes, and whether a track waits to be paired
+	// with its Spotify match: one without a Spotify outcome, or with a failed one
+	// whose wait has passed.
+	GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (GetMusicAlbumSpotifyLookupRow, error)
 	// The music stats endpoint needs all three; one round trip instead of three.
 	GetMusicLibraryCounts(ctx context.Context) (GetMusicLibraryCountsRow, error)
-	GetMusicProviderMatch(ctx context.Context, arg GetMusicProviderMatchParams) (GetMusicProviderMatchRow, error)
 	// The failure bookkeeping of the provider's failed outcome for the entity; no
 	// row otherwise.
 	GetMusicProviderMatchFailure(ctx context.Context, arg GetMusicProviderMatchFailureParams) (GetMusicProviderMatchFailureRow, error)
-	GetMusicSpotifyAdoption(ctx context.Context, musicianID int64) (string, error)
 	GetMusicianByID(ctx context.Context, id int64) (Musician, error)
 	GetMusicianBySpotifyID(ctx context.Context, spotifyID sql.NullString) (GetMusicianBySpotifyIDRow, error)
-	// What the artist stages read for one artist: its name, MusicBrainz id and
-	// photo, what TheAudioDB and fanart.tv had, and its MusicBrainz, TheAudioDB
-	// and fanart.tv outcomes.
+	// What the artist stages read for one artist: its name, MusicBrainz and
+	// Spotify ids and photo, what TheAudioDB, fanart.tv and Spotify had, and its
+	// outcomes of each.
 	GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error)
 	// Returns musicians sorted alphabetically by sort_name with pagination.
 	// Non-alphabetic names (numbers, symbols) are grouped under '#' and sorted first.
@@ -621,8 +619,8 @@ type Querier interface {
 	// Guarded like LinkMusicTrackSpotify. iTunes files always carry their track
 	// number, so none is filled in.
 	LinkMusicTrackApple(ctx context.Context, arg LinkMusicTrackAppleParams) error
-	// Guarded so an unchanged link does not advance updated_at. A track number is
-	// only ever filled in, never replaced: the file's own tag wins when it has one.
+	// Guarded so an unchanged link does not advance updated_at. The track number
+	// stays the file's: a match never changes an album's structure.
 	LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error
 	LinkShowEpisodeFile(ctx context.Context, arg LinkShowEpisodeFileParams) error
 	// The ID of the provider that matched an album names its folder: Spotify's,
@@ -714,19 +712,13 @@ type Querier interface {
 	// edits included. SET reads the row as it was, so file_name is the old name.
 	MoveMovieFile(ctx context.Context, arg MoveMovieFileParams) (int64, error)
 	MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumAliasesParams) error
-	// The owner's own date and type win; a row it holds only for its local cover
-	// still takes the redundant album's. The MusicBrainz values move together,
-	// from one match.
+	// The owner's own type wins; a row it holds only for its local cover still
+	// takes the redundant album's. The MusicBrainz values move together, from one
+	// match. The Spotify values stay behind: they describe the redundant album's
+	// Spotify match, which goes with it.
 	MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error
 	MoveMusicAlbumGenres(ctx context.Context, arg MoveMusicAlbumGenresParams) error
 	MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTracksParams) error
-	MoveMusicArtistAliases(ctx context.Context, arg MoveMusicArtistAliasesParams) error
-	MoveMusicArtistContributions(ctx context.Context, arg MoveMusicArtistContributionsParams) error
-	// After MoveMusicArtistCredits: each row needs the owner's credit.
-	MoveMusicArtistCreditIDs(ctx context.Context, arg MoveMusicArtistCreditIDsParams) error
-	MoveMusicArtistCredits(ctx context.Context, arg MoveMusicArtistCreditsParams) error
-	MoveMusicArtistGenres(ctx context.Context, arg MoveMusicArtistGenresParams) error
-	MoveMusicArtistTracks(ctx context.Context, arg MoveMusicArtistTracksParams) error
 	// A renamed show folder keeps its show, seasons and episodes, and with them
 	// watch progress. Its local name follows the folder, and so does an unmatched
 	// show's display name. A folder that already has a show is left alone. The
@@ -744,19 +736,6 @@ type Querier interface {
 	MovieExists(ctx context.Context, id int64) (bool, error)
 	// The album's Apple collection ids, the one most of its tracks carry first.
 	MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]sql.NullInt64, error)
-	MusicAlbumHasAppleHint(ctx context.Context, albumID sql.NullInt64) (bool, error)
-	MusicAlbumIdentityKeys(ctx context.Context, albumID int64) ([]MusicAlbumIdentityKeysRow, error)
-	// Albums for Spotify to search: a failed search, an album Apple handed over
-	// because it no longer lists it that Spotify has not searched since, or one
-	// neither provider has settled yet, unless that one waits for Apple: lookups
-	// are on and one of its files carries an Apple collection id. Each provider
-	// holds at most one outcome per album, so the two joins add no rows.
-	MusicAlbumRetryCandidates(ctx context.Context, arg MusicAlbumRetryCandidatesParams) ([]MusicAlbumRetryCandidatesRow, error)
-	// MusicAlbumRetryCandidates limited to the albums a run of watcher-detected
-	// changes touched. The ids arrive as a JSON array rather than sqlc.slice():
-	// sqlc numbers apple_enabled ?2, and an expanded slice renumbers the
-	// anonymous placeholders before it, so ?2 would bind the second album id.
-	MusicAlbumRetryCandidatesIn(ctx context.Context, arg MusicAlbumRetryCandidatesInParams) ([]MusicAlbumRetryCandidatesInRow, error)
 	MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64) ([]int64, error)
 	// Every track of the album with its Spotify outcome: one without an outcome, or with
 	// a failed one, is paired; a matched one holds its Spotify track.
@@ -764,45 +743,27 @@ type Querier interface {
 	// The album's tracks without an Apple outcome, with the Apple track id each file
 	// carries.
 	MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToPairAppleRow, error)
-	// Albums for the Apple pass: one neither Apple nor Spotify has settled whose
-	// files carry an Apple collection id, and an Apple-matched one with tracks
+	// Albums for the Apple pass: one Apple has not settled whose files carry an
+	// Apple collection id, and an Apple-matched one with tracks
 	// Apple has still to pair (files added or changed since it matched).
 	MusicAppleAlbumCandidates(ctx context.Context, afterID int64) ([]MusicAppleAlbumCandidatesRow, error)
 	// MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
 	// changes touched.
 	MusicAppleAlbumCandidatesIn(ctx context.Context, ids []int64) ([]MusicAppleAlbumCandidatesInRow, error)
-	MusicArtistIdentityKeys(ctx context.Context, musicianID int64) ([]string, error)
-	MusicArtistRetryCandidates(ctx context.Context, afterID int64) ([]MusicArtistRetryCandidatesRow, error)
-	// MusicArtistRetryCandidates limited to the artists a run of watcher-detected
-	// changes touched; the set is small, so it is one unpaged query.
-	MusicArtistRetryCandidatesIn(ctx context.Context, ids []int64) ([]MusicArtistRetryCandidatesInRow, error)
-	MusicArtistTrackIDs(ctx context.Context, musicianID int64) ([]int64, error)
-	// The range and order ride idx_track_musicians_musician_track, so keep them on tm.
-	MusicArtistTrackMetadata(ctx context.Context, arg MusicArtistTrackMetadataParams) ([]MusicArtistTrackMetadataRow, error)
-	// Driven from musicians so the keyset cursor rides the primary key, like
-	// MusicArtistRetryCandidates. Joining from music_provider_matches instead forced
-	// a temp b-tree sort of every remaining candidate on each 100-row page.
-	MusicCompoundReconciliationCandidates(ctx context.Context, afterID int64) ([]int64, error)
-	// MusicCompoundReconciliationCandidates limited to the artists a run of
-	// watcher-detected changes touched.
-	MusicCompoundReconciliationCandidatesIn(ctx context.Context, ids []int64) ([]int64, error)
 	// The album and artists a track contributes to, read before a rewrite or delete
 	// so both sides can be reconciled. One row per artist (album_id repeats); a
 	// single row with a NULL musician_id means no artists; no rows means no track.
 	MusicTrackAffected(ctx context.Context, filePath string) ([]MusicTrackAffectedRow, error)
-	// Matched albums with a track still to pair with Spotify's track list: no
-	// Spotify 'track' outcome yet, or a failed one. Unmatched tracks are final, so an
-	// album whose extras are not on Spotify drops out once they are recorded.
-	MusicTrackLinkAlbumCandidates(ctx context.Context, afterID int64) ([]MusicTrackLinkAlbumCandidatesRow, error)
-	// MusicTrackLinkAlbumCandidates limited to the albums a run of
-	// watcher-detected changes touched.
-	MusicTrackLinkAlbumCandidatesIn(ctx context.Context, ids []int64) ([]MusicTrackLinkAlbumCandidatesInRow, error)
 	PruneShow(ctx context.Context, id int64) error
 	PruneShowSeason(ctx context.Context, id int64) (int64, error)
 	// Pruning is scoped to the season a file change touched: cascades leave the
 	// catalog rows behind, and a full-table NOT EXISTS per file did not scale.
 	PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) error
 	ReconcileMusicAlbumDate(ctx context.Context, id int64) error
+	// The track count of the album's MusicBrainz release, else of its Spotify
+	// match, else none, for an album Apple did not match: Apple's count wins, and
+	// the providers are the only source.
+	ReconcileMusicAlbumProviderTotal(ctx context.Context, id int64) error
 	ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int64) error
 	// The release most of the album's tracks carry, ties to the lowest, else the
 	// one the MusicBrainz lookup matched; ReconcileMusicAlbumReleaseGroupID is the
@@ -810,8 +771,8 @@ type Querier interface {
 	ReconcileMusicAlbumReleaseID(ctx context.Context, id int64) error
 	ReconcileMusicAlbumSort(ctx context.Context, id int64) error
 	// Local wins: an album most of whose tracks carry the compilation flag is a
-	// compilation whatever its provider says; any other takes the type Apple or
-	// Spotify gives, else the MusicBrainz one.
+	// compilation whatever its provider says; any other takes the type Apple
+	// gives, else MusicBrainz's, else Spotify's.
 	ReconcileMusicAlbumType(ctx context.Context, id int64) error
 	ReconcileMusicAlbumYear(ctx context.Context, id int64) error
 	// The id most of the artist's credits carry, ties to the lowest, else the one
@@ -841,29 +802,31 @@ type Querier interface {
 	RevertShowEpisodeStillArtwork(ctx context.Context) (int64, error)
 	RevertShowPosterArtwork(ctx context.Context) (int64, error)
 	RevertShowSeasonPosterArtwork(ctx context.Context) (int64, error)
+	// An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
+	// its counts.
+	SaveMusicAlbumAppleType(ctx context.Context, arg SaveMusicAlbumAppleTypeParams) error
 	// The covers the Cover Art Archive and fanart.tv have for the album's release
 	// group; nothing for an album deleted since it was read.
 	SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error
-	SaveMusicAlbumDate(ctx context.Context, arg SaveMusicAlbumDateParams) error
 	SaveMusicAlbumIdentity(ctx context.Context, arg SaveMusicAlbumIdentityParams) error
 	SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg SaveMusicAlbumLocalCoverFingerprintParams) error
 	// The release a MusicBrainz lookup matched, or none; nothing for an album
 	// deleted since it was read.
 	SaveMusicAlbumMusicBrainz(ctx context.Context, arg SaveMusicAlbumMusicBrainzParams) error
-	// An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
-	// its counts.
-	SaveMusicAlbumProviderType(ctx context.Context, arg SaveMusicAlbumProviderTypeParams) error
+	// What the album's Spotify match gives; nothing for an album deleted since
+	// it was read.
+	SaveMusicAlbumSpotify(ctx context.Context, arg SaveMusicAlbumSpotifyParams) error
 	SaveMusicArtistIdentity(ctx context.Context, arg SaveMusicArtistIdentityParams) error
 	SaveMusicCreditID(ctx context.Context, arg SaveMusicCreditIDParams) error
 	SaveMusicCreditMetadata(ctx context.Context, arg SaveMusicCreditMetadataParams) error
 	SaveMusicGenreIdentity(ctx context.Context, arg SaveMusicGenreIdentityParams) error
-	SaveMusicSpotifyAdoption(ctx context.Context, arg SaveMusicSpotifyAdoptionParams) error
 	SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrackMetadataParams) error
 	SaveMusicianAudioDB(ctx context.Context, arg SaveMusicianAudioDBParams) error
 	SaveMusicianFanartTV(ctx context.Context, arg SaveMusicianFanartTVParams) error
 	// The MusicBrainz artist the worker found for the artist; nothing for an
 	// artist deleted since it was read.
 	SaveMusicianMusicBrainzID(ctx context.Context, arg SaveMusicianMusicBrainzIDParams) error
+	SaveMusicianSpotify(ctx context.Context, arg SaveMusicianSpotifyParams) error
 	// A copy is published only while key is still the folder the row names, by
 	// the precedence albumImages reads (an empty ID names no folder, as in
 	// providerKey): a match found meanwhile moves it.
@@ -881,14 +844,8 @@ type Querier interface {
 	SetMusicAlbumArtCover(ctx context.Context, albumID int64) error
 	// Writes nothing for an album deleted since it was read.
 	SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbumLocalCoverParams) (int64, error)
-	// The track count of the album's MusicBrainz release, or none, for an album
-	// neither Apple nor Spotify matched: their counts win, and theirs are the only
-	// other source.
-	SetMusicAlbumMusicBrainzTotal(ctx context.Context, arg SetMusicAlbumMusicBrainzTotalParams) error
 	SetMusicAlbumSpotifyID(ctx context.Context, arg SetMusicAlbumSpotifyIDParams) error
 	SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error
-	// Records the photo ApplyMusicianArt gave the artist, when it holds it.
-	SetMusicianArtThumb(ctx context.Context, musicianID int64) error
 	SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianFanartArtworkParams) (int64, error)
 	// The artist's biography, which only TheAudioDB gives.
 	SetMusicianSummary(ctx context.Context, arg SetMusicianSummaryParams) error
@@ -919,9 +876,6 @@ type Querier interface {
 	// an unguarded SET would erase the count a previous match stored. The album
 	// type goes through SaveMusicAlbumProviderType and ReconcileMusicAlbumType.
 	UpdateMusicAlbumEnrichment(ctx context.Context, arg UpdateMusicAlbumEnrichmentParams) error
-	// Guarded so an unchanged primary artist does not fire the search triggers.
-	UpdateMusicTrackPrimaryArtist(ctx context.Context, arg UpdateMusicTrackPrimaryArtistParams) error
-	UpdateMusicianSpotifyThumb(ctx context.Context, arg UpdateMusicianSpotifyThumbParams) (UpdateMusicianSpotifyThumbRow, error)
 	UpdatePlaybackServerSettings(ctx context.Context, arg UpdatePlaybackServerSettingsParams) (Setting, error)
 	UpdatePlaylist(ctx context.Context, arg UpdatePlaylistParams) (Playlist, error)
 	UpdatePlaylistTimestamp(ctx context.Context, id int64) error

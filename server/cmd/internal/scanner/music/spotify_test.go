@@ -5,964 +5,745 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
-	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	spotifyapi "igloo/cmd/internal/spotify"
 )
 
-func TestProcessMusicBatchAssignsFirstSpotifyImages(t *testing.T) {
-	app := setupMusicScanner(t)
+// fakeSpotify answers the Spotify stages from maps and records every request.
+type fakeSpotify struct {
+	mu sync.Mutex
+	// searches answers album searches by title, whatever the artist; byID
+	// answers album lookups, an absent id being a 404; artists answers artist
+	// searches by lowercased name, an absent name being a definitive miss.
+	searches map[string][]spotifyapi.SimpleAlbum
+	byID     map[spotifyapi.ID]*spotifyapi.FullAlbum
+	artists  map[string]*spotifyapi.FullArtist
+	// err, when set, answers every request.
+	err   error
+	calls []string
+}
 
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{
-				ID:   spotifyapi.ID("artist123"),
-				Name: "Test Artist",
-			},
-			Images: []spotifyapi.Image{
-				{URL: "https://i.scdn.co/artist-first.jpg"},
-				{URL: "https://i.scdn.co/artist-second.jpg"},
-			},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{
-				ID:          spotifyapi.ID("album123"),
-				Name:        "Test Album",
-				TotalTracks: 10,
-				Images: []spotifyapi.Image{
-					{URL: "https://i.scdn.co/album-first.jpg"},
-					{URL: "https://i.scdn.co/album-second.jpg"},
-				},
-			},
-		},
-	}
+func newFakeSpotify() *fakeSpotify {
+	return &fakeSpotify{searches: map[string][]spotifyapi.SimpleAlbum{}, byID: map[spotifyapi.ID]*spotifyapi.FullAlbum{}, artists: map[string]*spotifyapi.FullArtist{}}
+}
 
-	file := testTrackFile(t)
+// add lists album under its title and its id.
+func (f *fakeSpotify) add(album *spotifyapi.FullAlbum) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.searches[album.Name] = append(f.searches[album.Name], album.SimpleAlbum)
+	f.byID[album.ID] = album
+}
 
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
+func (f *fakeSpotify) record(call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+	return f.err
+}
 
-	var albumCover sql.NullString
-	err := app.tx.DB.QueryRow("SELECT cover FROM albums WHERE spotify_id = ?", "album123").Scan(&albumCover)
+func (f *fakeSpotify) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeSpotify) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+}
+
+func (f *fakeSpotify) SearchAlbumsByArtist(_ context.Context, title, artist string) ([]spotifyapi.SimpleAlbum, error) {
+	err := f.record("search " + title + " | " + artist)
 	if err != nil {
-		t.Fatalf("get album cover: %v", err)
+		return nil, err
 	}
-	if !albumCover.Valid || albumCover.String != "https://i.scdn.co/album-first.jpg" {
-		t.Fatalf("album cover = %#v, want first Spotify album image", albumCover)
-	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.searches[title]), nil
+}
 
-	var musicianThumb sql.NullString
-	err = app.tx.DB.QueryRow("SELECT thumb FROM musicians WHERE spotify_id = ?", "artist123").Scan(&musicianThumb)
+func (f *fakeSpotify) GetAlbum(_ context.Context, id spotifyapi.ID) (*spotifyapi.FullAlbum, error) {
+	err := f.record("album " + id.String())
 	if err != nil {
-		t.Fatalf("get musician thumb: %v", err)
+		return nil, err
 	}
-	if !musicianThumb.Valid || musicianThumb.String != "https://i.scdn.co/artist-first.jpg" {
-		t.Fatalf("musician thumb = %#v, want first Spotify artist image", musicianThumb)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	album, ok := f.byID[id]
+	if !ok {
+		return nil, &spotifyapi.StatusError{StatusCode: http.StatusNotFound, Message: "non existing id"}
+	}
+	return album, nil
+}
+
+func (f *fakeSpotify) SearchArtistByName(_ context.Context, name string) (*spotifyapi.FullArtist, error) {
+	err := f.record("artist " + name)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	artist, ok := f.artists[strings.ToLower(name)]
+	if !ok {
+		return nil, &spotifyapi.MatchError{Info: spotifyapi.MatchDebugInfo{Reason: spotifyapi.MatchReasonNoResults}}
+	}
+	return artist, nil
+}
+
+// albumRequests are the requests about albums, the artist searches left out.
+func (f *fakeSpotify) albumRequests() []string {
+	var albums []string
+	for _, call := range f.requests() {
+		if !strings.HasPrefix(call, "artist ") {
+			albums = append(albums, call)
+		}
+	}
+	return albums
+}
+
+type spotifyFixture struct {
+	*mbFixture
+	spotify *fakeSpotify
+	// credentials are the ones each client was built with.
+	credentials []string
+}
+
+// newSpotifyFixture turns the keyless stages off, so the Spotify stages are
+// the only ones that look anything up.
+func newSpotifyFixture(t *testing.T) *spotifyFixture {
+	t.Helper()
+	f := &spotifyFixture{mbFixture: newMBFixture(t), spotify: newFakeSpotify()}
+	f.settings = LookupSettings{SpotifyClientID: "client-id", SpotifyClientSecret: "client-secret"}
+	f.s.spotify = func(clientID, clientSecret string) SpotifyService {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.credentials = append(f.credentials, clientID+":"+clientSecret)
+		return f.spotify
+	}
+	return f
+}
+
+// song writes one track of Test Album by Test Artist at rel.
+func (f *spotifyFixture) song(t *testing.T, rel, title, track string) string {
+	t.Helper()
+	path := filepath.Join(f.musicDir, filepath.FromSlash(rel))
+	scannertest.WriteFile(t, path, "audio "+rel)
+	f.probes[path] = testMusicMetadataWithTags(albumTags(title, track))
+	return path
+}
+
+func spotifyTrack(id, name string, disc, number, durationMs int, explicit bool) spotifyapi.SimpleTrack {
+	return spotifyapi.SimpleTrack{ID: spotifyapi.ID(id), Name: name, DiscNumber: spotifyapi.Numeric(disc), TrackNumber: spotifyapi.Numeric(number), Duration: spotifyapi.Numeric(durationMs), Explicit: explicit}
+}
+
+// testAlbum is Test Album by Test Artist on Spotify, holding tracks.
+func testAlbum(tracks ...spotifyapi.SimpleTrack) *spotifyapi.FullAlbum {
+	return &spotifyapi.FullAlbum{
+		SimpleAlbum: spotifyapi.SimpleAlbum{
+			ID: "album", Name: "Test Album", AlbumType: "album", TotalTracks: spotifyapi.Numeric(len(tracks)),
+			Artists:     []spotifyapi.SimpleArtist{{ID: "artist", Name: "Test Artist"}},
+			Images:      []spotifyapi.Image{{URL: "https://i.scdn.co/image/album"}},
+			ReleaseDate: "2011-09-16", ReleaseDatePrecision: "day",
+		},
+		Tracks: tracks,
 	}
 }
 
-func TestProcessMusicBatchRefreshesExistingSpotifyImages(t *testing.T) {
-	app := setupMusicScanner(t)
+// albumTags are the tags every track of Test Album shares; the fixture's
+// probed length is 180250 ms.
+func albumTags(title, track string) ffprobe.FormatTags {
+	return ffprobe.FormatTags{Title: title, Artist: "Test Artist", Album: "Test Album", Track: track}
+}
 
-	seededMusician, seededAlbum := seedMatchedSpotifyEntities(t, app)
+type trackLinkRow struct {
+	spotifyID  sql.NullString
+	explicit   bool
+	trackIndex int64
+	status     sql.NullString
+	reason     sql.NullString
+	candidate  sql.NullString
+	score      sql.NullInt64
+}
 
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{
-				ID:   spotifyapi.ID("artist123"),
-				Name: "Test Artist",
-			},
-			Images: []spotifyapi.Image{{URL: "https://i.scdn.co/refreshed-artist.jpg"}},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{
-				ID:     spotifyapi.ID("album123"),
-				Name:   "Test Album",
-				Images: []spotifyapi.Image{{URL: "https://i.scdn.co/refreshed-album.jpg"}},
-			},
-		},
-	}
-
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	var albumCover sql.NullString
-	err := app.tx.DB.QueryRow("SELECT cover FROM albums WHERE id = ?", seededAlbum.ID).Scan(&albumCover)
+func trackLinkFor(t *testing.T, s *Scanner, path string) trackLinkRow {
+	t.Helper()
+	var row trackLinkRow
+	err := s.tx.DB.QueryRow(`
+		SELECT t.spotify_id, t.explicit, t.track_index, m.status, m.reason, m.candidate, m.score
+		FROM tracks t LEFT JOIN music_provider_matches m ON m.entity_type = 'track' AND m.entity_id = t.id AND m.provider = 'spotify'
+		WHERE t.file_path = ?`, path).Scan(&row.spotifyID, &row.explicit, &row.trackIndex, &row.status, &row.reason, &row.candidate, &row.score)
 	if err != nil {
-		t.Fatalf("get album cover: %v", err)
+		t.Fatalf("track link for %s: %v", path, err)
 	}
-	if !albumCover.Valid || albumCover.String != "https://i.scdn.co/refreshed-album.jpg" {
-		t.Fatalf("album cover = %#v, want refreshed Spotify album image", albumCover)
-	}
+	return row
+}
 
-	var musicianThumb sql.NullString
-	err = app.tx.DB.QueryRow("SELECT thumb FROM musicians WHERE id = ?", seededMusician.ID).Scan(&musicianThumb)
-	if err != nil {
-		t.Fatalf("get musician thumb: %v", err)
-	}
-	if !musicianThumb.Valid || musicianThumb.String != "https://i.scdn.co/refreshed-artist.jpg" {
-		t.Fatalf("musician thumb = %#v, want refreshed Spotify artist image", musicianThumb)
+func assertLinked(t *testing.T, row trackLinkRow, spotifyID string, explicit bool, trackIndex int64) {
+	t.Helper()
+	if row.spotifyID.String != spotifyID || row.explicit != explicit || row.trackIndex != trackIndex || row.status.String != musicStatusMatched {
+		t.Fatalf("link = %+v, want %s explicit=%v index=%d matched", row, spotifyID, explicit, trackIndex)
 	}
 }
 
-func TestProcessMusicBatchPreservesExistingImagesWithoutSpotifyMatch(t *testing.T) {
-	app := setupMusicScanner(t)
+// spotifyAlbumRow is what a Spotify match stores on an album.
+type spotifyAlbumRow struct {
+	id                                       int64
+	spotifyID, cover, albumType, releaseDate sql.NullString
+	spotifyDate, spotifyCover                sql.NullString
+	status, reason, candidate                sql.NullString
+	totalTracks, score                       sql.NullInt64
+}
 
-	_, err := app.queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{
-		Name:        "Test Artist",
-		SortName:    "Test Artist",
-		ThumbSource: sql.NullString{String: "file:///music/artist.jpg", Valid: true},
-	})
+func spotifyAlbumFor(t *testing.T, s *Scanner, title string) spotifyAlbumRow {
+	t.Helper()
+	var row spotifyAlbumRow
+	err := s.tx.DB.QueryRow(`
+		SELECT a.id, a.spotify_id, a.cover_source, a.album_type, a.release_date, md.spotify_date, md.spotify_cover,
+			m.status, m.reason, m.candidate, a.total_tracks, m.score
+		FROM albums a
+		LEFT JOIN music_album_metadata md ON md.album_id = a.id
+		LEFT JOIN music_provider_matches m ON m.entity_type = 'album' AND m.entity_id = a.id AND m.provider = 'spotify'
+		WHERE a.title = ?`, title).Scan(&row.id, &row.spotifyID, &row.cover, &row.albumType, &row.releaseDate, &row.spotifyDate, &row.spotifyCover,
+		&row.status, &row.reason, &row.candidate, &row.totalTracks, &row.score)
 	if err != nil {
-		t.Fatalf("seed musician: %v", err)
+		t.Fatalf("album %s: %v", title, err)
+	}
+	return row
+}
+
+// The worker searches for an album neither Apple nor MusicBrainz matched,
+// gives it the Spotify match's values, and pairs its tracks with Spotify's
+// list: by position and title, by position and length, then by title alone.
+// The track number stays the file's.
+func TestSpotifyStageMatchesAnAlbumAndPairsItsTracks(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, true),
+		spotifyTrack("t2", "Second Song", 1, 2, 181000, false),
+		spotifyTrack("t3", "Third Song", 1, 3, 240000, false),
+	))
+	byPosition := f.song(t, "a/01.m4a", "Opening Song", "1/3")
+	byLength := f.song(t, "a/02.m4a", "02 - Track 2", "2/3")
+	byTitle := f.song(t, "a/03.m4a", "Third Song", "")
+
+	f.scan(t)
+
+	assertLinked(t, trackLinkFor(t, f.s, byPosition), "t1", true, 1)
+	assertLinked(t, trackLinkFor(t, f.s, byLength), "t2", false, 2)
+	assertLinked(t, trackLinkFor(t, f.s, byTitle), "t3", false, 0)
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	matched := album.spotifyID.String == "album" && album.status.String == musicStatusMatched && album.score.Valid &&
+		album.cover.String == "https://i.scdn.co/image/album" && album.albumType.String == "album" && album.totalTracks.Int64 == 3 &&
+		album.releaseDate.String == "2011-09-16" && album.spotifyDate.String == "2011-09-16"
+	if !matched {
+		t.Fatalf("album = %+v, want the Spotify match with its cover, type, count and date", album)
+	}
+	want := []string{"search Test Album | Test Artist", "album album"}
+	if got := f.spotify.albumRequests(); !slices.Equal(got, want) {
+		t.Fatalf("requests = %q, want %q", got, want)
+	}
+	if !slices.Equal(f.credentials, []string{"client-id:client-secret", "client-id:client-secret"}) {
+		t.Fatalf("clients built with %q, want one per stage from the settings", f.credentials)
 	}
 
-	_, err = app.queries.UpsertAlbum(context.Background(), database.UpsertAlbumParams{
-		Title:       "Test Album",
-		SortTitle:   "Test Album",
-		Musician:    sql.NullString{String: "Test Artist", Valid: true},
-		CoverSource: sql.NullString{String: "file:///music/cover.jpg", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed album: %v", err)
-	}
-
-	noSpotifyMatch := errors.New("no spotify match")
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artistErr: noSpotifyMatch,
-		albumErr:  noSpotifyMatch,
-	}
-
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	var albumCover sql.NullString
-	err = app.tx.DB.QueryRow("SELECT cover FROM albums WHERE title = ? AND musician = ?", "Test Album", "Test Artist").Scan(&albumCover)
-	if err != nil {
-		t.Fatalf("get album cover: %v", err)
-	}
-	if !albumCover.Valid || albumCover.String != "file:///music/cover.jpg" {
-		t.Fatalf("album cover = %#v, want preserved existing cover", albumCover)
-	}
-
-	var musicianThumb sql.NullString
-	err = app.tx.DB.QueryRow("SELECT thumb FROM musicians WHERE name = ?", "Test Artist").Scan(&musicianThumb)
-	if err != nil {
-		t.Fatalf("get musician thumb: %v", err)
-	}
-	if !musicianThumb.Valid || musicianThumb.String != "file:///music/artist.jpg" {
-		t.Fatalf("musician thumb = %#v, want preserved existing thumb", musicianThumb)
+	// A settled album asks nothing more.
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests after a settled pass = %q, want none", got)
 	}
 }
 
-func TestProcessMusicBatchPreservesExistingImagesWhenSpotifyMatchHasNoImages(t *testing.T) {
-	app := setupMusicScanner(t)
+func TestSpotifyStageRecordsExtrasAsUnmatched(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	extra := f.song(t, "a/09.m4a", "Hidden Bonus Jam", "9")
 
-	seededMusician, seededAlbum := seedMatchedSpotifyEntities(t, app)
+	f.scan(t)
 
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{
-				ID:   spotifyapi.ID("artist123"),
-				Name: "Test Artist",
-			},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{
-				ID:   spotifyapi.ID("album123"),
-				Name: "Test Album",
-			},
-		},
+	row := trackLinkFor(t, f.s, extra)
+	if row.spotifyID.Valid || row.status.String != musicStatusUnmatched || row.reason.String != spotifyapi.MatchReasonScoreBelowThreshold {
+		t.Fatalf("extra track = %+v, want an unmatched score_below_threshold outcome", row)
 	}
-
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
+	if row.candidate.String != "Opening Song" || !row.score.Valid || row.score.Int64 >= 70 {
+		t.Fatalf("extra track = %+v, want the nearest title recorded with its score", row)
 	}
-
-	var albumCover sql.NullString
-	err := app.tx.DB.QueryRow("SELECT cover FROM albums WHERE id = ?", seededAlbum.ID).Scan(&albumCover)
-	if err != nil {
-		t.Fatalf("get album cover: %v", err)
-	}
-	if !albumCover.Valid || albumCover.String != "file:///music/cover.jpg" {
-		t.Fatalf("album cover = %#v, want preserved existing cover", albumCover)
-	}
-
-	var musicianThumb sql.NullString
-	err = app.tx.DB.QueryRow("SELECT thumb FROM musicians WHERE id = ?", seededMusician.ID).Scan(&musicianThumb)
-	if err != nil {
-		t.Fatalf("get musician thumb: %v", err)
-	}
-	if !musicianThumb.Valid || musicianThumb.String != "file:///music/artist.jpg" {
-		t.Fatalf("musician thumb = %#v, want preserved existing thumb", musicianThumb)
+	// The outcome is final: a later pass fetches nothing.
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests = %q, want none", got)
 	}
 }
 
-func TestProcessMusicBatchIgnoresEmbeddedArtworkWithoutSpotifyMatch(t *testing.T) {
-	app := setupMusicScanner(t)
+func TestSpotifyStageGivesEachSpotifyTrackToOneFile(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(
+		spotifyTrack("t1", "Chan Chan", 1, 1, 180250, false),
+		spotifyTrack("t2", "Second Song", 1, 2, 240000, false),
+	))
+	original := f.song(t, "a/01.m4a", "Chan Chan", "1")
+	bonus := f.song(t, "a/03.m4a", "Chan Chan (Exclusivo)", "3")
+	duplicate := f.song(t, "a/01 copy.m4a", "Chan Chan", "1")
 
-	metadata := testMusicMetadata()
-	metadata.Streams = append(metadata.Streams, ffprobe.Stream{
-		Index:     1,
-		CodecName: "mjpeg",
-		CodecType: "video",
-		Disposition: ffprobe.StreamDisposition{
-			AttachedPic: 1,
-		},
-	})
-	app.ffprobe = &scannertest.CountingProbe{Default: metadata}
+	f.scan(t)
 
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
+	assertLinked(t, trackLinkFor(t, f.s, original), "t1", false, 1)
+	// A copy of the same file is the same recording and shares the track.
+	assertLinked(t, trackLinkFor(t, f.s, duplicate), "t1", false, 1)
+	row := trackLinkFor(t, f.s, bonus)
+	if row.spotifyID.Valid || row.status.String != musicStatusUnmatched || row.reason.String != spotifyapi.MatchReasonTrackClaimed {
+		t.Fatalf("bonus track = %+v, want an unmatched track_claimed outcome", row)
 	}
-
-	var albumCover sql.NullString
-	err := app.tx.DB.QueryRow("SELECT cover FROM albums WHERE title = ?", "Test Album").Scan(&albumCover)
-	if err != nil {
-		t.Fatalf("get album cover: %v", err)
-	}
-	if albumCover.Valid {
-		t.Fatalf("album cover = %#v, want no embedded artwork assigned", albumCover)
-	}
-
-	var musicianThumb sql.NullString
-	err = app.tx.DB.QueryRow("SELECT thumb FROM musicians WHERE name = ?", "Test Artist").Scan(&musicianThumb)
-	if err != nil {
-		t.Fatalf("get musician thumb: %v", err)
-	}
-	if musicianThumb.Valid {
-		t.Fatalf("musician thumb = %#v, want no embedded artwork assigned", musicianThumb)
+	if row.candidate.String != "Chan Chan" || !row.score.Valid || row.score.Int64 < 70 {
+		t.Fatalf("bonus track = %+v, want the track it lost recorded with its score", row)
 	}
 }
 
-func TestProcessMusicBatchRespectsPersistedSpotifyUnmatchedRows(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	musician, album := seedLocalMusicianAndAlbum(t, app)
-
-	err := app.queries.SaveMusicArtistIdentity(context.Background(), database.SaveMusicArtistIdentityParams{IdentityKey: scanner.NormalizedScanCacheKey(musician.Name), MusicianID: musician.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = app.queries.SaveMusicAlbumIdentity(context.Background(), database.SaveMusicAlbumIdentityParams{TitleKey: scanner.NormalizedScanCacheKey(album.Title), ArtistKey: scanner.NormalizedScanCacheKey(album.Musician.String), AlbumID: album.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = app.queries.UpsertMusicProviderMatch(context.Background(), database.UpsertMusicProviderMatchParams{
-		EntityType: musicEntityMusician,
-		EntityID:   musician.ID,
-		Provider:   musicProviderSpotify,
-		Status:     musicStatusUnmatched,
-		Reason:     sql.NullString{String: "no_results", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed musician spotify match: %v", err)
-	}
-
-	err = app.queries.UpsertMusicProviderMatch(context.Background(), database.UpsertMusicProviderMatchParams{
-		EntityType: musicEntityAlbum,
-		EntityID:   album.ID,
-		Provider:   musicProviderSpotify,
-		Status:     musicStatusUnmatched,
-		Reason:     sql.NullString{String: "score_below_threshold", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed album spotify match: %v", err)
-	}
-
-	spotifyStub := &musicScannerSpotifyStub{
-		artistErr: errors.New("should not search artist"),
-		albumErr:  errors.New("should not search album"),
-	}
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = spotifyStub
-
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-	if spotifyStub.artistCalls != 0 {
-		t.Fatalf("artist calls = %d, want 0", spotifyStub.artistCalls)
-	}
-	if spotifyStub.albumCalls != 0 {
-		t.Fatalf("album calls = %d, want 0", spotifyStub.albumCalls)
-	}
-}
-
-func TestProcessMusicBatchRetriesPersistedSpotifyFailedRows(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	musician, album := seedLocalMusicianAndAlbum(t, app)
-
-	err := app.queries.UpsertMusicProviderMatch(context.Background(), database.UpsertMusicProviderMatchParams{
-		EntityType: musicEntityMusician,
-		EntityID:   musician.ID,
-		Provider:   musicProviderSpotify,
-		Status:     musicStatusFailed,
-	})
-	if err != nil {
-		t.Fatalf("seed musician spotify match: %v", err)
-	}
-
-	err = app.queries.UpsertMusicProviderMatch(context.Background(), database.UpsertMusicProviderMatchParams{
-		EntityType: musicEntityAlbum,
-		EntityID:   album.ID,
-		Provider:   musicProviderSpotify,
-		Status:     musicStatusFailed,
-	})
-	if err != nil {
-		t.Fatalf("seed album spotify match: %v", err)
-	}
-
-	spotifyStub := &musicScannerSpotifyStub{
-		artistErr: errors.New("artist still unavailable"),
-		albumErr:  errors.New("album still unavailable"),
-	}
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = spotifyStub
-
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-	if spotifyStub.artistCalls != 1 {
-		t.Fatalf("artist calls = %d, want 1", spotifyStub.artistCalls)
-	}
-	if spotifyStub.albumCalls != 1 {
-		t.Fatalf("album calls = %d, want 1", spotifyStub.albumCalls)
-	}
-}
-
-func TestProcessMusicBatchDoesNotUpdateUnchangedSpotifyImages(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	_, err := app.queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{
-		Name:        "Existing Artist",
-		SortName:    "Existing Artist",
-		SpotifyID:   sql.NullString{String: "artist123", Valid: true},
-		ThumbSource: sql.NullString{String: "https://i.scdn.co/artist.jpg", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed musician: %v", err)
-	}
-
-	_, err = app.queries.UpsertAlbum(context.Background(), database.UpsertAlbumParams{
-		Title:       "Existing Album",
-		SortTitle:   "Existing Album",
-		Musician:    sql.NullString{String: "Existing Artist", Valid: true},
-		SpotifyID:   sql.NullString{String: "album123", Valid: true},
-		CoverSource: sql.NullString{String: "https://i.scdn.co/album.jpg", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed album: %v", err)
-	}
-
-	// Downloaded copies stand in for the provider URLs. The scanner compares
-	// the provider URL with the stored source, so an unchanged image is not
-	// written again and the copy stays.
-	const artistCopy = "/api/static/musicians/artist123/existing_artist_thumb.jpg?v=1"
-	const albumCopy = "/api/static/albums/album123/existing_album_cover.jpg?v=1"
-	_, err = app.tx.DB.Exec(`
- UPDATE musicians SET thumb = ? WHERE spotify_id = 'artist123';
- UPDATE albums SET cover = ? WHERE spotify_id = 'album123';
- CREATE TABLE image_writes(entity TEXT);
- CREATE TRIGGER count_artist_image AFTER UPDATE OF thumb_source ON musicians BEGIN INSERT INTO image_writes VALUES('artist'); END;
- CREATE TRIGGER count_album_image AFTER UPDATE OF cover_source ON albums BEGIN INSERT INTO image_writes VALUES('album'); END;
- `, artistCopy, albumCopy)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{
-				ID:   spotifyapi.ID("artist123"),
-				Name: "Test Artist",
-			},
-			Images: []spotifyapi.Image{{URL: "https://i.scdn.co/artist.jpg"}},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{
-				ID:     spotifyapi.ID("album123"),
-				Name:   "Test Album",
-				Images: []spotifyapi.Image{{URL: "https://i.scdn.co/album.jpg"}},
-			},
-		},
-	}
-
-	file := testTrackFile(t)
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	count := scannertest.CountRows(t, app.tx.DB, "SELECT count(*) FROM image_writes")
-	if count != 0 {
-		t.Fatalf("unchanged images caused %d writes", count)
-	}
-
-	var thumb, cover string
-	err = app.tx.DB.QueryRow(`SELECT m.thumb, a.cover FROM musicians m, albums a WHERE m.spotify_id = 'artist123' AND a.spotify_id = 'album123'`).Scan(&thumb, &cover)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if thumb != artistCopy || cover != albumCopy {
-		t.Fatalf("thumb = %q, cover = %q; want the downloaded copies kept", thumb, cover)
-	}
-}
-
-func TestProcessMusicBatchPersistsSpotifyMatchedRows(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{
-				ID:   spotifyapi.ID("artist123"),
-				Name: "Test Artist",
-			},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{
-				ID:   spotifyapi.ID("album123"),
-				Name: "Test Album",
-			},
-		},
-	}
-
-	file := testTrackFile(t)
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	var musicianStatus string
-	var musicianSpotifyID sql.NullString
-	err := app.tx.DB.QueryRow(`
-		SELECT msm.status, m.spotify_id
-		FROM music_provider_matches AS msm
-		INNER JOIN musicians AS m ON m.id = msm.entity_id
-		WHERE msm.entity_type = ? AND m.name = ?
-	`, musicEntityMusician, "Test Artist").Scan(&musicianStatus, &musicianSpotifyID)
-	if err != nil {
-		t.Fatalf("get musician spotify match: %v", err)
-	}
-	if musicianStatus != musicStatusMatched || !musicianSpotifyID.Valid || musicianSpotifyID.String != "artist123" {
-		t.Fatalf("musician match = %s/%#v, want matched/artist123", musicianStatus, musicianSpotifyID)
-	}
-
-	var albumStatus string
-	var albumSpotifyID sql.NullString
-	err = app.tx.DB.QueryRow(`
-		SELECT msm.status, a.spotify_id
-		FROM music_provider_matches AS msm
-		INNER JOIN albums AS a ON a.id = msm.entity_id
-		WHERE msm.entity_type = ? AND a.title = ?
-	`, musicEntityAlbum, "Test Album").Scan(&albumStatus, &albumSpotifyID)
-	if err != nil {
-		t.Fatalf("get album spotify match: %v", err)
-	}
-	if albumStatus != musicStatusMatched || !albumSpotifyID.Valid || albumSpotifyID.String != "album123" {
-		t.Fatalf("album match = %s/%#v, want matched/album123", albumStatus, albumSpotifyID)
-	}
-}
-
-func TestProcessMusicBatchPersistsSpotifyMetadata(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{ID: "artist-meta-123", Name: "Test Artist"},
-			Images:       []spotifyapi.Image{{URL: "https://i.scdn.co/artist-meta.jpg"}},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{
-				ID:                   "album-meta-123",
-				Name:                 "Test Album",
-				AlbumType:            "single",
-				ReleaseDate:          "2024-04-12",
-				ReleaseDatePrecision: "day",
-				TotalTracks:          10,
-				Images:               []spotifyapi.Image{{URL: "https://i.scdn.co/album-meta.jpg"}},
-			},
-			Tracks: []spotifyapi.SimpleTrack{{ID: "track-meta-1", Name: "Test Track", DiscNumber: 1, TrackNumber: 1, Duration: 180000, Explicit: true}},
-		},
-	}
-
-	file := testTrackFile(t)
-	scan := newMusicScanContext(nil)
-	scanned, skipped, errCount := app.processMusicFixtureBatch(t, context.Background(), scan, []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-	linkScannedTracks(t, app, scan)
-
-	var musicianSpotifyID sql.NullString
-	var musicianThumb sql.NullString
-	err := app.tx.DB.QueryRow(`SELECT spotify_id, thumb FROM musicians WHERE name = ?`, "Test Artist").Scan(&musicianSpotifyID, &musicianThumb)
-	if err != nil {
-		t.Fatalf("get musician metadata: %v", err)
-	}
-	if !musicianSpotifyID.Valid || musicianSpotifyID.String != "artist-meta-123" {
-		t.Fatalf("musician spotify_id = %#v, want artist-meta-123", musicianSpotifyID)
-	}
-	if !musicianThumb.Valid || musicianThumb.String != "https://i.scdn.co/artist-meta.jpg" {
-		t.Fatalf("musician thumb = %#v, want Spotify artist image", musicianThumb)
-	}
-
-	var albumSpotifyID sql.NullString
-	var albumType sql.NullString
-	var totalTracks sql.NullInt64
-	var releaseDate sql.NullString
-	var year sql.NullInt64
-	var cover sql.NullString
-	err = app.tx.DB.QueryRow(`
-		SELECT spotify_id, album_type, total_tracks, release_date, year, cover
-		FROM albums
-		WHERE title = ? AND musician = ?
-	`, "Test Album", "Test Artist").Scan(&albumSpotifyID, &albumType, &totalTracks, &releaseDate, &year, &cover)
-	if err != nil {
-		t.Fatalf("get album metadata: %v", err)
-	}
-	if !albumSpotifyID.Valid || albumSpotifyID.String != "album-meta-123" {
-		t.Fatalf("album spotify_id = %#v, want album-meta-123", albumSpotifyID)
-	}
-	if !albumType.Valid || albumType.String != "single" {
-		t.Fatalf("album album_type = %#v, want single", albumType)
-	}
-	if !totalTracks.Valid || totalTracks.Int64 != 10 {
-		t.Fatalf("album total_tracks = %#v, want 10", totalTracks)
-	}
-	if !releaseDate.Valid || releaseDate.String != "2024-04-12" {
-		t.Fatalf("album release_date = %#v, want 2024-04-12", releaseDate)
-	}
-	if !year.Valid || year.Int64 != 2024 {
-		t.Fatalf("album year = %#v, want 2024", year)
-	}
-	if !cover.Valid || cover.String != "https://i.scdn.co/album-meta.jpg" {
-		t.Fatalf("album cover = %#v, want Spotify album image", cover)
-	}
-
-	var trackSpotifyID sql.NullString
-	var explicit bool
-	var trackStatus string
-	err = app.tx.DB.QueryRow(`
-		SELECT t.spotify_id, t.explicit, m.status FROM tracks t
-		JOIN music_provider_matches m ON m.entity_type = 'track' AND m.entity_id = t.id
-		WHERE t.file_path = ?
-	`, file.Path).Scan(&trackSpotifyID, &explicit, &trackStatus)
-	if err != nil {
-		t.Fatalf("get track link: %v", err)
-	}
-	if !trackSpotifyID.Valid || trackSpotifyID.String != "track-meta-1" || !explicit || trackStatus != musicStatusMatched {
-		t.Fatalf("track link = %#v explicit=%v status=%s, want track-meta-1 explicit matched", trackSpotifyID, explicit, trackStatus)
-	}
-
-	// Spotify sends no genres; nothing but the files' own tags creates one.
-	genres := scannertest.CountRows(t, app.tx.DB, "SELECT COUNT(*) FROM genres")
-	if genres != 0 {
-		t.Fatalf("genre count = %d, want none from Spotify", genres)
-	}
-}
-
-func TestProcessMusicBatchPersistsSpotifyUnmatchedReasons(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artistErr: &spotifyapi.MatchError{
-			Info: spotifyapi.MatchDebugInfo{
-				Lookup:        "artist",
-				Input:         "Test Artist",
-				SearchQuery:   "test artist",
-				Strategy:      "normalized",
-				CandidateName: "Best Guess",
-				Score:         52,
-				Threshold:     78,
-				Reason:        "score_below_threshold",
-			},
-		},
-		albumErr: &spotifyapi.MatchError{
-			Info: spotifyapi.MatchDebugInfo{
-				Lookup:          "album",
-				Input:           "Test Album",
-				SearchQuery:     "album:test album artist:test artist",
-				Strategy:        "album_artist",
-				CandidateName:   "Wrong Album",
-				CandidateArtist: "Wrong Artist",
-				Reason:          "no_results",
-			},
-		},
-	}
-
-	file := testTrackFile(t)
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	var status string
-	var reason, candidate sql.NullString
-	var score sql.NullInt64
-	err := app.tx.DB.QueryRow(`
-		SELECT msm.status, msm.reason, msm.candidate, msm.score
-		FROM music_provider_matches AS msm
-		INNER JOIN musicians AS m ON m.id = msm.entity_id
-		WHERE msm.entity_type = ? AND m.name = ?
-	`, musicEntityMusician, "Test Artist").Scan(&status, &reason, &candidate, &score)
-	if err != nil {
-		t.Fatalf("get musician unmatched row: %v", err)
-	}
-	if status != musicStatusUnmatched || !reason.Valid || reason.String != "score_below_threshold" {
-		t.Fatalf("musician status/reason = %s/%#v, want unmatched/score_below_threshold", status, reason)
-	}
-	// A scored miss keeps the rejected candidate and its score, so the miss
-	// can be explained and the threshold tuned.
-	if candidate.String != "Best Guess" || !score.Valid || score.Int64 != 52 {
-		t.Fatalf("musician candidate/score = %#v/%#v, want Best Guess/52", candidate, score)
-	}
-
-	var albumReason, albumCandidate sql.NullString
-	var albumScore sql.NullInt64
-	err = app.tx.DB.QueryRow(`
-		SELECT msm.reason, msm.candidate, msm.score
-		FROM music_provider_matches AS msm
-		INNER JOIN albums AS a ON a.id = msm.entity_id
-		WHERE msm.entity_type = ? AND a.title = ?
-	`, musicEntityAlbum, "Test Album").Scan(&albumReason, &albumCandidate, &albumScore)
-	if err != nil {
-		t.Fatalf("get album unmatched row: %v", err)
-	}
-	if !albumReason.Valid || albumReason.String != "no_results" {
-		t.Fatalf("album reason = %#v, want no_results", albumReason)
-	}
-	// An unscored miss keeps the candidate name alone.
-	if albumCandidate.String != "Wrong Album" || albumScore.Valid {
-		t.Fatalf("album candidate/score = %#v/%#v, want Wrong Album and no score", albumCandidate, albumScore)
-	}
-}
-
-func TestProcessMusicBatchPersistsSpotifyFailedRows(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artistErr: errors.New("artist temporary failure"),
-		albumErr:  errors.New("album temporary failure"),
-	}
-
-	file := testTrackFile(t)
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	var status string
-	var reason sql.NullString
-	err := app.tx.DB.QueryRow(`
-		SELECT msm.status, msm.reason
-		FROM music_provider_matches AS msm
-		INNER JOIN musicians AS m ON m.id = msm.entity_id
-		WHERE msm.entity_type = ? AND m.name = ?
-	`, musicEntityMusician, "Test Artist").Scan(&status, &reason)
-	if err != nil {
-		t.Fatalf("get musician failed row: %v", err)
-	}
-	if status != musicStatusFailed || reason.Valid {
-		t.Fatalf("musician failed row = %s/%#v, want failed/null", status, reason)
-	}
-
-	err = app.tx.DB.QueryRow(`
-		SELECT msm.status, msm.reason
-		FROM music_provider_matches AS msm
-		INNER JOIN albums AS a ON a.id = msm.entity_id
-		WHERE msm.entity_type = ? AND a.title = ?
-	`, musicEntityAlbum, "Test Album").Scan(&status, &reason)
-	if err != nil {
-		t.Fatalf("get album failed row: %v", err)
-	}
-	if status != musicStatusFailed || reason.Valid {
-		t.Fatalf("album failed row = %s/%#v, want failed/null", status, reason)
-	}
-}
-
-// Spotify omits total_tracks for some entries and sends album types the schema
-// does not know; the scanner maps both to NULL, and without a COALESCE guard
-// the enrichment UPDATE erased values a previous, richer match had stored.
-func TestProcessMusicBatchPreservesAlbumEnrichmentWhenSpotifyOmitsIt(t *testing.T) {
-	app := setupMusicScanner(t)
-	ctx := context.Background()
-
-	_, err := app.queries.UpsertMusician(ctx, database.UpsertMusicianParams{
-		Name:      "Test Artist",
-		SortName:  "Test Artist",
-		SpotifyID: sql.NullString{String: "artist123", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed musician: %v", err)
-	}
-	album, err := app.queries.UpsertAlbum(ctx, database.UpsertAlbumParams{
-		Title:       "Test Album",
-		SortTitle:   "Test Album",
-		Musician:    sql.NullString{String: "Test Artist", Valid: true},
-		SpotifyID:   sql.NullString{String: "album123", Valid: true},
-		TotalTracks: sql.NullInt64{Int64: 12, Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed album: %v", err)
-	}
-	err = saveProviderAlbumType(ctx, app.queries, album.ID, "album")
-	if err != nil {
-		t.Fatalf("seed album type: %v", err)
-	}
-
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{
-			SimpleArtist: spotifyapi.SimpleArtist{ID: spotifyapi.ID("artist123"), Name: "Test Artist"},
-		},
-		album: &spotifyapi.FullAlbum{
-			SimpleAlbum: spotifyapi.SimpleAlbum{ID: spotifyapi.ID("album123"), Name: "Test Album", AlbumType: "ep"},
-		},
-	}
-
-	file := testTrackFile(t)
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, ctx, []scanner.ScanFile{file})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	var albumType sql.NullString
-	var totalTracks sql.NullInt64
-	err = app.tx.DB.QueryRow("SELECT album_type, total_tracks FROM albums WHERE id = ?", album.ID).
-		Scan(&albumType, &totalTracks)
-	if err != nil {
-		t.Fatalf("get album enrichment: %v", err)
-	}
-	if albumType.String != "album" || totalTracks.Int64 != 12 {
-		t.Fatalf("album enrichment = %#v %#v, want the stored values preserved", albumType, totalTracks)
-	}
-}
-
-// Enrichment writes stamp updated_at so clients can poll for changed
-// artists and albums; derived-value and image writes are covered by the
-// unchanged-metadata tests above.
-func TestSpotifyEnrichmentWritesAdvanceUpdatedAt(t *testing.T) {
-	ctx := context.Background()
-	cases := []struct {
-		name, table, predicate string
-		update                 func(*database.Queries) error
+// A new match whose tracks contradict it is never stored.
+func TestSpotifyStageRejectsAMatchItsTracksContradict(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		album *spotifyapi.FullAlbum
 	}{
-		{"album enrichment", "albums", "total_tracks=10 AND album_type='single'", func(q *database.Queries) error {
-			err := q.UpdateMusicAlbumEnrichment(ctx, database.UpdateMusicAlbumEnrichmentParams{ID: 1, TotalTracks: sql.NullInt64{Int64: 10, Valid: true}})
-			if err != nil {
-				return err
-			}
-			return saveProviderAlbumType(ctx, q, 1, "single")
-		}},
-		{"artist Spotify ID", "musicians", "spotify_id='artist'", func(q *database.Queries) error {
-			return q.SetMusicArtistSpotifyID(ctx, database.SetMusicArtistSpotifyIDParams{ID: 1, SpotifyID: sql.NullString{String: "artist", Valid: true}})
-		}},
-		{"album Spotify ID", "albums", "spotify_id='album'", func(q *database.Queries) error {
-			return q.SetMusicAlbumSpotifyID(ctx, database.SetMusicAlbumSpotifyIDParams{ID: 1, SpotifyID: sql.NullString{String: "album", Valid: true}})
-		}},
-	}
-	for _, tc := range cases {
+		{"a same-titled album holding none of the files", testAlbum(
+			spotifyTrack("x1", "Malena", 1, 1, 240000, false),
+			spotifyTrack("x2", "Negracha", 1, 2, 250000, true),
+			spotifyTrack("x3", "Tus Ojos", 1, 3, 250000, true),
+		)},
+		// Its one track pairs, but a one-track release is not an edition of
+		// a three-track album.
+		{"the album's lead single", func() *spotifyapi.FullAlbum {
+			single := testAlbum(spotifyTrack("t1", "Forget You", 1, 1, 180250, false))
+			single.AlbumType = "single"
+			return single
+		}()},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := setupMusicScanner(t)
-			_, err := s.tx.DB.Exec(`INSERT INTO musicians(id,name,sort_name,updated_at) VALUES(1,'Artist','Artist',datetime('now','-1 hour'));
- INSERT INTO albums(id,title,sort_title,updated_at) VALUES(1,'Album','Album',datetime('now','-1 hour'));`)
-			if err != nil {
-				t.Fatal(err)
+			f := newSpotifyFixture(t)
+			f.spotify.add(tc.album)
+			var paths []string
+			for i, title := range []string{"Forget You", "Nothin' On You", "California Gurls"} {
+				paths = append(paths, f.song(t, fmt.Sprintf("a/%02d.m4a", i+1), title, fmt.Sprint(i+1)))
 			}
-			var old string
-			err = s.tx.DB.QueryRow("SELECT updated_at FROM " + tc.table + " WHERE id=1").Scan(&old)
-			if err != nil {
-				t.Fatal(err)
+
+			f.scan(t)
+
+			album := spotifyAlbumFor(t, f.s, "Test Album")
+			untouched := !album.spotifyID.Valid && !album.cover.Valid && !album.albumType.Valid && !album.totalTracks.Valid && !album.spotifyDate.Valid
+			if !untouched || album.status.String != musicStatusUnmatched || album.reason.String != musicSpotifyReasonTracksDisagree {
+				t.Fatalf("album = %+v, want nothing stored and an unmatched tracks_disagree outcome", album)
 			}
-			err = tc.update(s.queries)
-			if err != nil {
-				t.Fatal(err)
+			for _, path := range paths {
+				link := trackLinkFor(t, f.s, path)
+				if link.spotifyID.Valid || link.explicit || link.status.Valid {
+					t.Fatalf("track %s = %+v, want no pairing and no outcome", path, link)
+				}
 			}
-			count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+tc.table+" WHERE id=1 AND updated_at>? AND ("+tc.predicate+")", old)
-			if count != 1 {
-				t.Fatal("metadata or timestamp did not update")
+			f.spotify.reset()
+			f.scan(t)
+			if got := f.spotify.albumRequests(); len(got) != 0 {
+				t.Fatalf("requests = %q, want the outcome final", got)
 			}
 		})
 	}
 }
 
-func TestArtistSortPersistenceAndSpotifyReconciliation(t *testing.T) {
-	cases := []struct {
-		artist, sorts string
-		want          map[string]string
-	}{
-		{"Artist One, Artist Two, Artist One", "Z & Middle & A", map[string]string{"Artist One": "A", "Artist Two": "Middle"}},
-		{"Artist One, Artist Two", "Same & Same", map[string]string{"Artist One": "Same", "Artist Two": "Same"}},
-		{"Artist One, Artist Two, Artist Three", " & Middle & ", map[string]string{"Artist One": "Artist One", "Artist Two": "Middle", "Artist Three": "Artist Three"}},
-		{"Artist One, Artist Two", "One, Artist & Two, Artist", map[string]string{"Artist One": "One, Artist", "Artist Two": "Two, Artist"}},
-		{"Artist One, Artist Two", "One, Artist, Two, Artist", map[string]string{"Artist One": "Artist One", "Artist Two": "Artist Two"}},
+// Files added to a matched album that its Spotify list does not hold drop
+// the match, and everything it stored goes with it.
+func TestSpotifyStageDropsAMatchItsNewTracksContradict(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, true),
+		spotifyTrack("t2", "Second Song", 1, 2, 240000, false),
+		spotifyTrack("t3", "Third Song", 1, 3, 240000, false),
+	))
+	first := f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.scan(t)
+	assertLinked(t, trackLinkFor(t, f.s, first), "t1", true, 1)
+
+	var added []string
+	for i, title := range []string{"Malena", "Negracha", "Tus Ojos"} {
+		added = append(added, f.song(t, fmt.Sprintf("a/%02d.m4a", i+4), title, fmt.Sprint(i+4)))
 	}
-	for i, tc := range cases {
-		for _, retry := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%d/retry=%v", i, retry), func(t *testing.T) {
-				s := setupMusicScanner(t)
-				artist := tc.artist
-				if retry {
-					// Ampersand-only credits remain combined offline.
-					artist = strings.ReplaceAll(artist, ", ", " & ")
-				}
-				scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track"), 1, ffprobe.FormatTags{Title: "Track", Artist: artist, SortArtist: tc.sorts})
-				if retry {
-					s.spotify = &musicScannerSpotifyStub{artistErr: &spotifyapi.MatchError{Info: spotifyapi.MatchDebugInfo{Reason: spotifyapi.MatchReasonNoResults}}}
-					err := s.retrySpotify(context.Background(), newMusicScanContext(nil), newScanReport(Status{}))
-					if err != nil {
-						t.Fatal(err)
-					}
-				}
-				for name, want := range tc.want {
-					var got string
-					err := s.tx.DB.QueryRow("SELECT sort_name FROM musicians WHERE name=?", name).Scan(&got)
-					if err != nil || got != want {
-						t.Fatalf("%s: %q want %q: %v", name, got, want, err)
-					}
-				}
-				var raw string
-				err := s.tx.DB.QueryRow("SELECT artist_sort FROM music_track_metadata").Scan(&raw)
-				if err != nil || raw != tc.sorts {
-					t.Fatalf("raw sort lost: %q: %v", raw, err)
-				}
-			})
+	f.spotify.reset()
+	f.scan(t)
+
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	cleared := !album.spotifyID.Valid && !album.cover.Valid && !album.albumType.Valid && !album.totalTracks.Valid &&
+		!album.spotifyDate.Valid && !album.spotifyCover.Valid && !album.releaseDate.Valid
+	if !cleared || album.status.String != musicStatusUnmatched || album.reason.String != musicSpotifyReasonTracksDisagree {
+		t.Fatalf("album = %+v, want its Spotify values cleared and an unmatched tracks_disagree outcome", album)
+	}
+	for _, path := range append(added, first) {
+		link := trackLinkFor(t, f.s, path)
+		if link.spotifyID.Valid || link.explicit || link.status.Valid {
+			t.Fatalf("track %s = %+v, want no pairing and no outcome", path, link)
+		}
+	}
+	if got := f.spotify.albumRequests(); !slices.Equal(got, []string{"album album"}) {
+		t.Fatalf("requests = %q, want one fetch of the matched album", got)
+	}
+}
+
+func TestSpotifyStageKeepsABiggerLocalEditionMatched(t *testing.T) {
+	f := newSpotifyFixture(t)
+	// The files are an anniversary edition holding the whole Spotify album
+	// plus extras; few of them pair, but every Spotify track does.
+	f.spotify.add(testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, false),
+		spotifyTrack("t2", "Vicenta", 1, 2, 180250, false),
+		spotifyTrack("t3", "La Pluma", 1, 3, 180250, false),
+	))
+	for i, title := range []string{"Opening Song", "Vicenta", "La Pluma", "Mandinga", "Candela", "Orgullecida", "Chan Chan"} {
+		f.song(t, fmt.Sprintf("a/%02d.m4a", i+1), title, fmt.Sprint(i+1))
+	}
+
+	f.scan(t)
+
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.String != "album" || album.status.String != musicStatusMatched {
+		t.Fatalf("album = %+v, want the match kept", album)
+	}
+	assertLinked(t, trackLinkFor(t, f.s, filepath.Join(f.musicDir, "a", "03.m4a")), "t3", false, 3)
+}
+
+// A file added to a matched album pairs after one fetch of its list, and a
+// list Spotify no longer has settles the new file as unmatched.
+func TestSpotifyStagePairsFilesAddedToAMatchedAlbum(t *testing.T) {
+	f := newSpotifyFixture(t)
+	album := testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, false),
+		spotifyTrack("t2", "Second Song", 1, 2, 180250, true),
+	)
+	f.spotify.add(album)
+	f.song(t, "a/01.m4a", "Opening Song", "1/2")
+	f.scan(t)
+
+	second := f.song(t, "a/02.m4a", "Second Song", "2/2")
+	f.spotify.reset()
+	f.scan(t)
+	assertLinked(t, trackLinkFor(t, f.s, second), "t2", true, 2)
+	if got := f.spotify.albumRequests(); !slices.Equal(got, []string{"album album"}) {
+		t.Fatalf("requests = %q, want one fetch and no search", got)
+	}
+
+	// The album has since left Spotify: the fetch is a 404, which settles the
+	// new file instead of leaving it to be fetched every pass.
+	delete(f.spotify.byID, album.ID)
+	third := f.song(t, "a/03.m4a", "Bonus", "3")
+	f.scan(t)
+	row := trackLinkFor(t, f.s, third)
+	if row.spotifyID.Valid || row.status.String != musicStatusUnmatched || row.reason.String != spotifyapi.MatchReasonNoResults {
+		t.Fatalf("new file = %+v, want unmatched/no_results", row)
+	}
+	if spotifyAlbumFor(t, f.s, "Test Album").spotifyID.String != "album" {
+		t.Fatal("the gone list dropped a match its tracks still agree with")
+	}
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests = %q, want the gone album fetched once", got)
+	}
+}
+
+// Spotify is only asked about albums neither Apple nor MusicBrainz matched.
+func TestSpotifyStageLeavesAlbumsMatchedElsewhere(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.s.scan(f.musicDir)
+	f.wait(t)
+	f.spotify.reset()
+	id := spotifyAlbumFor(t, f.s, "Test Album").id
+	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.tx.DB.Exec(`UPDATE albums SET spotify_id = NULL WHERE id = ?`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, matched := range []string{
+		`UPDATE albums SET apple_id = 11 WHERE id = ?`,
+		`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status) VALUES ('album', ?, 'musicbrainz', 'matched')`,
+	} {
+		_, err = f.s.tx.DB.Exec(matched, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = f.s.spotifyAlbumStage(context.Background(), []int64{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.spotify.albumRequests(); len(got) != 0 {
+			t.Fatalf("after %q requests = %q, want none", matched, got)
+		}
+		_, err = f.s.tx.DB.Exec(`UPDATE albums SET apple_id = NULL WHERE id = ?`, id)
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }
 
-func TestMergedArtistSortVotesOncePerTrack(t *testing.T) {
-	s := setupMusicScanner(t)
-	s.spotify = &musicScannerSpotifyStub{artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "shared"}}}
-	dir := t.TempDir()
-	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "one"), 1,
-		ffprobe.FormatTags{Title: "One", Artist: "Artist One, Artist Two, Artist One", SortArtist: "Z & A & Z"})
-	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "two"), 1,
-		ffprobe.FormatTags{Title: "Two", Artist: "Artist Two", SortArtist: "Z"})
-	var sort string
-	err := s.tx.DB.QueryRow("SELECT sort_name FROM musicians").Scan(&sort)
-	if err != nil || sort != "A" {
-		t.Fatalf("one vote per track tie: %q: %v", sort, err)
+// Two local albums of one Spotify album stay apart: the second records the
+// match as claimed.
+func TestSpotifyStageNeverMergesAlbums(t *testing.T) {
+	f := newSpotifyFixture(t)
+	album := testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false))
+	f.spotify.add(album)
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	other := filepath.Join(f.musicDir, "b", "01.m4a")
+	scannertest.WriteFile(t, other, "audio b")
+	tags := albumTags("Opening Song", "1")
+	tags.Album = "Test Album (Deluxe Edition)"
+	f.probes[other] = testMusicMetadataWithTags(tags)
+
+	f.scan(t)
+
+	first, second := spotifyAlbumFor(t, f.s, "Test Album"), spotifyAlbumFor(t, f.s, tags.Album)
+	if first.spotifyID.String != "album" || first.status.String != musicStatusMatched {
+		t.Fatalf("first = %+v, want the match", first)
 	}
-	count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians")
-	if count != 1 {
-		t.Fatal("artists did not merge")
+	if second.spotifyID.Valid || second.status.String != musicStatusUnmatched || second.reason.String != spotifyReasonClaimed || second.candidate.String != "Test Album" {
+		t.Fatalf("second = %+v, want an unmatched claimed outcome naming the album", second)
 	}
-	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "three"), 1,
-		ffprobe.FormatTags{Title: "Three", Artist: "Artist One", SortArtist: "Z"})
-	err = s.tx.DB.QueryRow("SELECT sort_name FROM musicians").Scan(&sort)
-	if err != nil || sort != "Z" {
-		t.Fatalf("majority: %q: %v", sort, err)
+	if scannertest.CountRows(t, f.s.tx.DB, "SELECT count(*) FROM albums") != 2 {
+		t.Fatal("the albums were merged")
 	}
 }
 
-// seedMatchedSpotifyEntities stores an artist and album that were already
-// matched to Spotify and carry local images, and returns their rows.
-func seedMatchedSpotifyEntities(t *testing.T, app *Scanner) (database.Musician, database.Album) {
-	t.Helper()
-	musicianIdentity, err := app.queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{
-		Name:        "Existing Artist",
-		SortName:    "Existing Artist",
-		SpotifyID:   sql.NullString{String: "artist123", Valid: true},
-		ThumbSource: sql.NullString{String: "file:///music/artist.jpg", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed musician: %v", err)
+// An album no search agrees with is unmatched after searching by its artist,
+// then by its title alone; a compilation is searched by title alone.
+func TestSpotifyStageRecordsAMiss(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.searches["Test Album"] = []spotifyapi.SimpleAlbum{{ID: "other", Name: "Test Album", AlbumType: "album", Artists: []spotifyapi.SimpleArtist{{Name: "Someone Else"}}}}
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	compilation := filepath.Join(f.musicDir, "va", "01.m4a")
+	scannertest.WriteFile(t, compilation, "audio va")
+	vaTags := albumTags("Song", "1")
+	vaTags.Album, vaTags.AlbumArtist = "Now 99 (Deluxe Edition)", "Various Artists"
+	f.probes[compilation] = testMusicMetadataWithTags(vaTags)
+
+	f.scan(t)
+
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.Valid || album.status.String != musicStatusUnmatched || album.reason.String != spotifyReasonNoMatch {
+		t.Fatalf("album = %+v, want an unmatched no_match outcome", album)
 	}
-	musician, err := app.queries.GetMusicianByID(context.Background(), musicianIdentity.ID)
-	if err != nil {
-		t.Fatal(err)
+	requests := f.spotify.albumRequests()
+	slices.Sort(requests)
+	want := []string{"search Now 99 | ", "search Test Album | ", "search Test Album | Test Artist"}
+	if !slices.Equal(requests, want) {
+		t.Fatalf("requests = %q, want %q", requests, want)
 	}
-	albumIdentity, err := app.queries.UpsertAlbum(context.Background(), database.UpsertAlbumParams{
-		Title:       "Existing Album",
-		SortTitle:   "Existing Album",
-		Musician:    sql.NullString{String: "Existing Artist", Valid: true},
-		SpotifyID:   sql.NullString{String: "album123", Valid: true},
-		CoverSource: sql.NullString{String: "file:///music/cover.jpg", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed album: %v", err)
-	}
-	album, err := app.queries.GetAlbumByID(context.Background(), albumIdentity.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return musician, album
 }
 
-// testTrackFile is the one-track library every Spotify test scans.
-func testTrackFile(t *testing.T) scanner.ScanFile {
-	t.Helper()
-	return scanner.ScanFile{Path: filepath.Join(t.TempDir(), "Test Track.m4a"), Ext: "m4a", Size: 5}
+// A failed search is retried once its wait has passed; the stage stops at
+// once on rejected credentials and records nothing for what it left.
+func TestSpotifyStageFailures(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.spotify.err = errors.New("connection reset")
+
+	f.scan(t)
+
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.Valid || album.status.String != musicStatusFailed {
+		t.Fatalf("album = %+v, want a failed outcome", album)
+	}
+	f.spotify.err = nil
+	f.scan(t)
+	if spotifyAlbumFor(t, f.s, "Test Album").spotifyID.String != "album" {
+		t.Fatal("the next pass did not retry the failed album")
+	}
+
+	rejected := newSpotifyFixture(t)
+	rejected.song(t, "a/01.m4a", "Opening Song", "1")
+	rejected.song(t, "b/01.m4a", "Other Song", "1")
+	rejected.spotify.err = &spotifyapi.TokenError{StatusCode: http.StatusBadRequest, Reason: "invalid_client"}
+	rejected.scan(t)
+	if got := rejected.spotify.requests(); len(got) != 2 {
+		t.Fatalf("requests = %q, want one per stage before the breaker stopped it", got)
+	}
+	if scannertest.CountRows(t, rejected.s.tx.DB, "SELECT count(*) FROM music_provider_matches WHERE provider = 'spotify'") != 0 {
+		t.Fatal("rejected credentials recorded outcomes")
+	}
+	if issues := rejected.s.Status().Issues; len(issues) != 0 {
+		t.Fatalf("issues = %+v, want the scan's own report untouched", issues)
+	}
 }
 
-// seedLocalMusicianAndAlbum stores an artist and album that have never been
-// matched to Spotify and returns their rows.
-func seedLocalMusicianAndAlbum(t *testing.T, app *Scanner) (database.Musician, database.Album) {
-	t.Helper()
-	musicianIdentity, err := app.queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{
-		Name:     "Test Artist",
-		SortName: "Test Artist",
-	})
-	if err != nil {
-		t.Fatalf("seed musician: %v", err)
+// Without both credentials no client is built and nothing is asked.
+func TestSpotifyStagesNeedCredentials(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.settings.SpotifyClientSecret = ""
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+
+	f.scan(t)
+
+	if len(f.credentials) != 0 || len(f.spotify.requests()) != 0 {
+		t.Fatalf("clients=%q requests=%q, want none", f.credentials, f.spotify.requests())
 	}
-	musician, err := app.queries.GetMusicianByID(context.Background(), musicianIdentity.ID)
+}
+
+type spotifyArtistRow struct {
+	spotifyID, thumbSource sql.NullString
+	status, reason         sql.NullString
+}
+
+func spotifyArtistFor(t *testing.T, s *Scanner, name string) spotifyArtistRow {
+	t.Helper()
+	var row spotifyArtistRow
+	err := s.tx.DB.QueryRow(`SELECT m.spotify_id, m.thumb_source, o.status, o.reason FROM musicians m
+		LEFT JOIN music_provider_matches o ON o.entity_type = 'musician' AND o.entity_id = m.id AND o.provider = 'spotify'
+		WHERE m.name = ?`, name).Scan(&row.spotifyID, &row.thumbSource, &row.status, &row.reason)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("artist %s: %v", name, err)
+	}
+	return row
+}
+
+func spotifyArtist(id, name, image string) *spotifyapi.FullArtist {
+	return &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: spotifyapi.ID(id), Name: name}, Images: []spotifyapi.Image{{URL: image}}}
+}
+
+// An artist with no photo from TheAudioDB or fanart.tv gets Spotify's; a
+// photo TheAudioDB finds later wins over it.
+func TestSpotifyArtistStageGivesAPhotoTheKeylessProvidersLack(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.artists["test artist"] = spotifyArtist("artist", "Test Artist", "https://i.scdn.co/image/artist")
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+
+	f.scan(t)
+
+	artist := spotifyArtistFor(t, f.s, "Test Artist")
+	if artist.spotifyID.String != "artist" || artist.thumbSource.String != "https://i.scdn.co/image/artist" || artist.status.String != musicStatusMatched {
+		t.Fatalf("artist = %+v, want the Spotify match and photo", artist)
+	}
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.requests(); len(got) != 0 {
+		t.Fatalf("requests after a match = %q, want none", got)
 	}
 
-	albumIdentity, err := app.queries.UpsertAlbum(context.Background(), database.UpsertAlbumParams{
-		Title:     "Test Album",
-		SortTitle: "Test Album",
-		Musician:  sql.NullString{String: "Test Artist", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("seed album: %v", err)
-	}
-	album, err := app.queries.GetAlbumByID(context.Background(), albumIdentity.ID)
+	var id int64
+	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return musician, album
+	err = f.s.queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/artist.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.queries.ApplyMusicianArt(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spotifyArtistFor(t, f.s, "Test Artist").thumbSource.String; got != "https://theaudiodb.com/artist.jpg" {
+		t.Fatalf("photo = %q, want TheAudioDB's to win", got)
+	}
+}
+
+// An artist TheAudioDB has a photo for is not searched; a Spotify artist
+// another local artist holds is recorded as claimed, and no artist merges.
+func TestSpotifyArtistStageSkipsPhotosAndNeverMerges(t *testing.T) {
+	f := newSpotifyFixture(t)
+	shared := spotifyArtist("artist", "Test Artist", "https://i.scdn.co/image/artist")
+	f.spotify.artists["test artist"] = shared
+	f.spotify.artists["test artist (band)"] = shared
+	f.spotify.artists["pictured"] = spotifyArtist("pictured", "Pictured", "https://i.scdn.co/image/pictured")
+	for i, artist := range []string{"Test Artist", "Test Artist (Band)", "Pictured"} {
+		path := filepath.Join(f.musicDir, fmt.Sprint(i), "01.m4a")
+		scannertest.WriteFile(t, path, "audio "+artist)
+		tags := albumTags("Song", "1")
+		tags.Artist, tags.Album = artist, "Album "+artist
+		f.probes[path] = testMusicMetadataWithTags(tags)
+	}
+	f.s.scan(f.musicDir)
+	f.wait(t)
+
+	first, second := spotifyArtistFor(t, f.s, "Test Artist"), spotifyArtistFor(t, f.s, "Test Artist (Band)")
+	claimed := first.spotifyID.String == "artist" && !second.spotifyID.Valid && !second.thumbSource.Valid &&
+		second.status.String == musicStatusUnmatched && second.reason.String == spotifyReasonClaimed
+	if !claimed {
+		t.Fatalf("artists = %+v and %+v, want the second recorded as claimed", first, second)
+	}
+	if scannertest.CountRows(t, f.s.tx.DB, "SELECT count(*) FROM musicians") != 3 {
+		t.Fatal("the artists were merged")
+	}
+
+	// TheAudioDB's photo keeps an artist from Spotify.
+	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'musician'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.tx.DB.Exec(`UPDATE musicians SET spotify_id = NULL`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	err = f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Pictured'`).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/pictured.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.spotify.reset()
+	err = f.s.spotifyArtistStage(context.Background(), []int64{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.spotify.requests(); len(got) != 0 {
+		t.Fatalf("requests = %q, want an artist with a photo left alone", got)
+	}
+}
+
+// A cover the Cover Art Archive finds wins over the one the album's Spotify
+// match gave it.
+func TestSpotifyCoverGivesWayToTheCoverArtArchive(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.scan(t)
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	if album.cover.String != "https://i.scdn.co/image/album" {
+		t.Fatalf("cover = %v, want Spotify's", album.cover)
+	}
+	ctx := context.Background()
+	err := f.s.queries.SaveMusicAlbumCoverArt(ctx, saveCAACover(album.id, "https://coverartarchive.org/front"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = applySpotifyAlbumValues(ctx, f.s.queries, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spotifyAlbumFor(t, f.s, "Test Album").cover.String; got != "https://coverartarchive.org/front" {
+		t.Fatalf("cover = %q, want the archive's", got)
+	}
+}
+
+func saveAudioDBThumb(musicianID int64, url string) database.SaveMusicianAudioDBParams {
+	return database.SaveMusicianAudioDBParams{MusicianID: musicianID, Thumb: sql.NullString{String: url, Valid: true}}
+}
+
+func saveCAACover(albumID int64, url string) database.SaveMusicAlbumCoverArtParams {
+	return database.SaveMusicAlbumCoverArtParams{AlbumID: albumID, CaaCover: sql.NullString{String: url, Valid: true}}
 }

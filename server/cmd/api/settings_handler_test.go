@@ -138,9 +138,10 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 	}
 }
 
-// MusicBrainz turned on, or moved to another service while on, asks the music
-// worker for a pass; the URL is stored normalized and anything but an http or
-// https address is refused.
+// A save that changes what the lookup stages read asks the music worker for
+// a pass while a stage is on: MusicBrainz, or Spotify with its credentials.
+// The URL is stored normalized and anything but an http or https address is
+// refused.
 func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -155,6 +156,9 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	withFanartKey := func(body, key string) string {
 		return strings.Replace(body, `"fanarttv_key": "fanart-key"`, `"fanarttv_key": `+strconv.Quote(key), 1)
 	}
+	withoutSpotify := func(body string) string {
+		return strings.Replace(body, `"spotify_client_secret": "spotify-secret"`, `"spotify_client_secret": ""`, 1)
+	}
 
 	steps := []struct {
 		name        string
@@ -164,15 +168,21 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 		wantLookups int32
 	}{
 		// The first save also moves the static directory, which asks for one.
-		{"off, on a mirror", body(false, " https://mirror.example/mb/ "), "https://mirror.example/mb", false, 1},
-		{"turning it on", body(true, "https://mirror.example/mb"), "https://mirror.example/mb", true, 2},
-		{"saving the same values", body(true, "https://mirror.example/mb/"), "https://mirror.example/mb", true, 2},
-		{"moving to the official service", body(true, "https://musicbrainz.org"), "https://musicbrainz.org", true, 3},
+		{"off, on a mirror", withoutSpotify(body(false, " https://mirror.example/mb/ ")), "https://mirror.example/mb", false, 1},
+		{"turning it on", withoutSpotify(body(true, "https://mirror.example/mb")), "https://mirror.example/mb", true, 2},
+		{"saving the same values", withoutSpotify(body(true, "https://mirror.example/mb/")), "https://mirror.example/mb", true, 2},
+		{"moving to the official service", withoutSpotify(body(true, "https://musicbrainz.org")), "https://musicbrainz.org", true, 3},
 		// Another key asks for a pass: fanart.tv has more to look up.
-		{"a new fanart.tv key", withFanartKey(body(true, "https://musicbrainz.org"), "other"), "https://musicbrainz.org", true, 4},
-		{"turning it off", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 4},
-		{"moving while off", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 4},
-		{"a new key while off", withFanartKey(body(false, "http://10.0.0.2:5000"), ""), "http://10.0.0.2:5000", false, 4},
+		{"a new fanart.tv key", withoutSpotify(withFanartKey(body(true, "https://musicbrainz.org"), "other")), "https://musicbrainz.org", true, 4},
+		// With every stage off, nothing is left to look up.
+		{"turning it off", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 4},
+		{"moving while off", withoutSpotify(body(false, "http://10.0.0.2:5000")), "http://10.0.0.2:5000", false, 4},
+		{"a new key while off", withoutSpotify(withFanartKey(body(false, "http://10.0.0.2:5000"), "")), "http://10.0.0.2:5000", false, 4},
+		// Spotify credentials turn its stages on, and while they are on any
+		// change asks again: it stopped whichever stage was running.
+		{"Spotify credentials", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 5},
+		{"moving while only Spotify is on", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 6},
+		{"removing the credentials", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 6},
 	}
 	for _, step := range steps {
 		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", step.body)
@@ -271,8 +281,8 @@ func TestGeneralSettingsRestartRequired_OnlyForStartupClients(t *testing.T) {
 		want   bool
 	}{
 		{"tmdb key", func(s *database.Setting) { s.TmdbKey.String = "rotated" }, true},
-		{"spotify client id", func(s *database.Setting) { s.SpotifyClientID = sql.NullString{String: "id", Valid: true} }, true},
-		{"spotify client secret", func(s *database.Setting) { s.SpotifyClientSecret = sql.NullString{String: "secret", Valid: true} }, true},
+		{"spotify client id", func(s *database.Setting) { s.SpotifyClientID = sql.NullString{String: "id", Valid: true} }, false},
+		{"spotify client secret", func(s *database.Setting) { s.SpotifyClientSecret = sql.NullString{String: "secret", Valid: true} }, false},
 		{"static dir", func(s *database.Setting) { s.StaticDir = "/elsewhere/static" }, false},
 		{"transcode dir", func(s *database.Setting) { s.TranscodeDir = "/elsewhere/transcode" }, false},
 		{"download images flag", func(s *database.Setting) { s.DownloadImages = true }, false},

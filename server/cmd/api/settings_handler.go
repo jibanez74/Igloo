@@ -290,12 +290,18 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		app.syncArtwork()
 	}
 	// Albums' own art is copied into the static directory whatever the
-	// download setting, so a new one needs the copies made again; lookups
-	// turned on, moved to another MusicBrainz service or given other keys
-	// look up what they have not, and a stage the save stopped asks again.
-	lookupsChanged := updatedSettings.EnableMusicbrainz &&
-		(!previous.EnableMusicbrainz || previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
-			previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey)
+	// download setting, so a new one needs the copies made again. A change to
+	// anything the lookup stages read stops the stage running, which asks for
+	// no pass of its own: while a stage is still on, lookups turned on, moved
+	// to another MusicBrainz service or given other keys or Spotify
+	// credentials look up what they have not, and the stages take up what the
+	// stopped one left.
+	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
+		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
+		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||
+		previous.SpotifyClientID != updatedSettings.SpotifyClientID || previous.SpotifyClientSecret != updatedSettings.SpotifyClientSecret
+	spotifyOn := updatedSettings.SpotifyClientID.String != "" && updatedSettings.SpotifyClientSecret.String != ""
+	lookupsChanged := lookupSettingsChanged && (updatedSettings.EnableMusicbrainz || spotifyOn)
 	// Outcomes recorded under another key, failures and misses alike, are
 	// looked up again with the new one.
 	for provider, changed := range map[string]bool{
@@ -335,16 +341,14 @@ func (app *Application) syncWatcher() {
 }
 
 // generalSettingsRestartRequired reports whether a change only takes effect
-// after a restart: the TMDB and Spotify clients are built once at startup.
-// The static and transcode directories are read live, Apple lookups are read
-// at each music scan start, MusicBrainz, TheAudioDB and fanart.tv lookups at
-// each background pass, the watcher starts and stops with its flag, and
-// a change to the image-download flag or the static directory starts an
-// artwork pass.
+// after a restart: the TMDB client is built once at startup. The static and
+// transcode directories are read live, Apple lookups are read at each music
+// scan start, MusicBrainz, TheAudioDB, fanart.tv and Spotify lookups at each
+// background pass, the Spotify request pickers at each search, the watcher
+// starts and stops with its flag, and a change to the image-download flag or
+// the static directory starts an artwork pass.
 func generalSettingsRestartRequired(previous *database.Setting, next database.Setting) bool {
-	return previous.TmdbKey != next.TmdbKey ||
-		previous.SpotifyClientID != next.SpotifyClientID ||
-		previous.SpotifyClientSecret != next.SpotifyClientSecret
+	return previous.TmdbKey != next.TmdbKey
 }
 
 func (app *Application) UpdateLibrarySettings(w http.ResponseWriter, r *http.Request) {

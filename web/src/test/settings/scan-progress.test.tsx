@@ -278,6 +278,8 @@ describe("music lookups", () => {
     ["cover-art", "Cover art: 40 of 46 albums checked · 31 found · 2 failed · 7 without a cover"],
     ["artists", "MusicBrainz artists: 40 of 46 artists checked · 31 matched · 2 failed · 7 not found"],
     ["artist-art", "Artist photos: 40 of 46 artists checked · 31 found · 2 failed · 7 without a photo"],
+    ["spotify", "Spotify albums: 40 of 46 albums checked · 31 matched · 2 failed · 7 not found"],
+    ["spotify-artists", "Spotify artists: 40 of 46 artists checked · 31 matched · 2 failed · 7 not found"],
   ] as const)("names the %s stage and what it counts", (stage, line) => {
     const lookups = { state: "running", stage, processed: 40, total: 46, matched: 31, failed: 2, unmatched: 7 } as const;
     render(<ScanProgress library="music" status={musicScanStatus({ ...completed, lookups })} unavailable={false} />);

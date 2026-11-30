@@ -618,7 +618,10 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               disabled={savePending}
             />
           </ServiceSection>
-          <ServiceSection title="Spotify">
+          <ServiceSection
+            title="Spotify (optional backup)"
+            description="Fills in the albums and artist photos the free services miss, and powers Request Album and Request Track. Leave both blank to skip Spotify."
+          >
             <SecretInput
               id={spotifyClientIdId}
               name="spotify_client_id"
@@ -676,13 +679,16 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
 
 type ServiceSectionProps = {
   title: string;
+  /** What the service adds, for one whose fields all share it. */
+  description?: string;
   children: ReactNode;
 };
 
-function ServiceSection({ title, children }: ServiceSectionProps) {
+function ServiceSection({ title, description, children }: ServiceSectionProps) {
   return (
     <section className="py-5 first:pt-0 last:pb-0">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      {description ? <FieldHint className="mt-1">{description}</FieldHint> : null}
       <div className="mt-3 grid gap-5 @2xl:grid-cols-2">{children}</div>
     </section>
   );

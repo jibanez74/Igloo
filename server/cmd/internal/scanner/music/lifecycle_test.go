@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
-	spotifyapi "igloo/cmd/internal/spotify"
 
 	"github.com/mattn/go-sqlite3"
 )
@@ -367,55 +367,6 @@ func (c *expiringContext) Err() error {
 	}
 }
 
-type cancelingMusicSpotify struct {
-	musicScannerSpotifyStub
-	cancel context.CancelFunc
-	phase  string
-}
-
-func (s *cancelingMusicSpotify) SearchArtistByName(context.Context, string) (*spotifyapi.FullArtist, error) {
-	s.artistCalls++
-	if s.phase == "artist" {
-		s.cancel()
-		return nil, context.Canceled
-	}
-	return nil, nil
-}
-
-func (s *cancelingMusicSpotify) MatchAlbum(context.Context, spotifyapi.AlbumQuery) (*spotifyapi.FullAlbum, error) {
-	s.albumCalls++
-	s.cancel()
-	return nil, context.Canceled
-}
-
-func TestShutdownDuringSpotifyResolution(t *testing.T) {
-	musicDir := t.TempDir()
-	for _, phase := range []string{"artist", "album"} {
-		t.Run(phase, func(t *testing.T) {
-			s := setupMusicScanner(t)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			spotify := &cancelingMusicSpotify{cancel: cancel, phase: phase}
-			s.spotify = spotify
-			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-			scan := newMusicScanContext(nil)
-			scanned, _, failures := s.processMusicFixtureBatch(t, ctx, scan, []scanner.ScanFile{{Path: musicDir + "/cancel.m4a", Ext: "m4a", Size: 1}, {Path: musicDir + "/later.m4a", Ext: "m4a", Size: 1}})
-			if scanned != 0 || failures != 0 || spotify.artistCalls != 1 {
-				t.Fatalf("scanned=%d errors=%d Spotify=%+v", scanned, failures, spotify)
-			}
-			if len(scan.spotifyArtistMisses) != 0 || len(scan.spotifyAlbumMisses) != 0 {
-				t.Fatal("cancellation cached as Spotify failure")
-			}
-			for _, table := range []string{"tracks", "musicians", "albums", "music_provider_matches"} {
-				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+table)
-				if count != 0 {
-					t.Fatalf("canceled resolution wrote to %s", table)
-				}
-			}
-		})
-	}
-}
-
 func TestShutdownWaitingForPersistence(t *testing.T) {
 	s := setupMusicScanner(t)
 	directory := t.TempDir()
@@ -477,7 +428,6 @@ func TestShutdownDuringTrackTransaction(t *testing.T) {
 	}
 	expected := newMusicScanContext(nil)
 	expected.startedAt = scan.startedAt
-	expected.breaker = scan.breaker
 	expected.appleBreaker = scan.appleBreaker
 	if !reflect.DeepEqual(scan, expected) {
 		t.Fatal("canceled transaction published caches")
@@ -496,17 +446,35 @@ func (s *Scanner) scanChanges(directory string, changes scanner.Changes) {
 	s.runMusicScan(directory, &changes)
 }
 
-func albumQueryTitles(stub *musicScannerSpotifyStub) []string {
-	titles := make([]string, 0, len(stub.albumQueries))
-	for _, query := range stub.albumQueries {
-		titles = append(titles, query.Title)
+// recordLookups replaces the worker's pass with one that records what it
+// was asked to look up; the function it returns waits for the passes asked
+// for so far and hands their requests over.
+func recordLookups(t *testing.T, s *Scanner) func() []lookupRequest {
+	t.Helper()
+	var mu sync.Mutex
+	var requests []lookupRequest
+	s.lookups.run = func(_ context.Context, request lookupRequest) lookupRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		requests = append(requests, request)
+		return lookupRequest{}
 	}
-	slices.Sort(titles)
-	return slices.Compact(titles)
+	return func() []lookupRequest {
+		t.Helper()
+		scannertest.WaitForGroup(t, s.launcher.Wait, 5*time.Second, "music lookups")
+		mu.Lock()
+		defer mu.Unlock()
+		recorded := requests
+		requests = nil
+		return recorded
+	}
 }
 
-func TestMusicChangesRunKeepsEnrichmentToTheTouchedAlbum(t *testing.T) {
+// A run of changes resumes the worker with the albums it touched; a library
+// scan resumes it with every album.
+func TestMusicChangesRunKeepsLookupsToTheTouchedAlbum(t *testing.T) {
 	s := setupMusicScanner(t)
+	requests := recordLookups(t, s)
 	root := t.TempDir()
 	tags := func(title, artist, album, track string) *ffprobe.FfprobeResult {
 		return testMusicMetadataWithTags(ffprobe.FormatTags{Title: title, Artist: artist, Album: album, Track: track})
@@ -519,38 +487,25 @@ func TestMusicChangesRunKeepsEnrichmentToTheTouchedAlbum(t *testing.T) {
 		a2: tags("Two", "Artist A", "Album A", "2"),
 		b1: tags("Uno", "Artist B", "Album B", "1"),
 	})
-	// Every lookup misses the way a 404 does, so both albums stay retry
-	// candidates and every scan's retry pass would search them again.
-	stub := &musicScannerSpotifyStub{artistErr: entityLookupFailure, albumErr: entityLookupFailure}
-	s.spotify = stub
 	s.scan(root)
-	if s.Status().Imported != 2 {
-		t.Fatalf("library scan: %+v", s.Status().Counts)
+	if got := requests(); len(got) != 1 || !got[0].full {
+		t.Fatalf("library scan asked for %+v, want one full pass", got)
 	}
 
-	stub.albumQueries, stub.albumCalls, stub.artistCalls = nil, 0, 0
 	scannertest.WriteFile(t, a2, "a2")
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Artist A/Album A/02.flac"}})
 	status := s.Status()
 	if status.Scope != scanner.ScopeChanges || status.Total != 1 || status.Imported != 1 {
 		t.Fatalf("changes run: scope=%s %+v", status.Scope, status.Counts)
 	}
-	titles := albumQueryTitles(stub)
-	if !slices.Equal(titles, []string{"Album A"}) {
-		t.Fatalf("a run of changes searched %q; only the touched album may be searched", titles)
-	}
-
-	// A library scan still retries every pending album whose backoff has
-	// elapsed; Album A has failed in two scans by now, so lift its wait first.
-	_, err := s.tx.DB.Exec(`UPDATE music_provider_matches SET retry_after = NULL`)
+	var albumA int64
+	err := s.tx.DB.QueryRow(`SELECT id FROM albums WHERE title = 'Album A'`).Scan(&albumA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stub.albumQueries = nil
-	s.scan(root)
-	titles = albumQueryTitles(stub)
-	if !slices.Equal(titles, []string{"Album A", "Album B"}) {
-		t.Fatalf("library scan searched %q", titles)
+	got := requests()
+	if len(got) != 1 || got[0].full || len(got[0].albums) != 1 || !got[0].albums[albumA] {
+		t.Fatalf("a run of changes asked for %+v; only the touched album %d may be looked up", got, albumA)
 	}
 }
 
@@ -644,37 +599,16 @@ func TestMusicChangesRunHandsBackDeferredTracks(t *testing.T) {
 	}
 }
 
+// The Apple pass of a run of changes can merge a touched album into an owner
+// it did not touch; the worker's pass after the run looks the owner up.
 func TestMusicChangesRunFollowsAlbumMergesIntoTheOwner(t *testing.T) {
-	s := setupMusicScanner(t)
 	root := t.TempDir()
-	tags := func(title, album, track string) *ffprobe.FfprobeResult {
-		return testMusicMetadataWithTags(ffprobe.FormatTags{Title: title, Artist: "Artist A", Album: album, Track: track})
-	}
-	a1 := scannertest.WriteFile(t, filepath.Join(root, "Artist A", "Album A", "01.flac"), "a1")
-	a2 := scannertest.WriteFile(t, filepath.Join(root, "Artist A", "Album A (Deluxe)", "02.flac"), "a2")
-	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
-		a1: tags("One", "Album A", "1"),
-		a2: tags("Two", "Album A (Deluxe)", "2"),
-	})
-	release := &spotifyapi.FullAlbum{
-		SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album", Name: "Album A", AlbumType: "album", Artists: []spotifyapi.SimpleArtist{{ID: "artist", Name: "Artist A"}}},
-		Tracks: []spotifyapi.SimpleTrack{
-			spotifyTrack("t1", "One", 1, 1, 180250, false),
-			spotifyTrack("t2", "Two", 1, 2, 180250, false),
-		},
-	}
-	// The deluxe title misses the way a 404 does in the library scan, so its
-	// album stays a retry candidate.
-	stub := &musicScannerSpotifyStub{
-		artist:        &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "artist", Name: "Artist A"}},
-		albumsByTitle: map[string]*spotifyapi.FullAlbum{"album a": release},
-	}
-	s.spotify = stub
+	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
+	s, _, probe := setupAppleScanner(t, apple)
+	requests := recordLookups(t, s)
+	original := writePurchase(t, probe, filepath.Join(root, "Cry Pretty", "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 	s.scan(root)
-	if albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums"); albums != 2 {
-		t.Fatalf("library scan albums = %d, want the two local albums", albums)
-	}
-	assertLinked(t, trackLinkFor(t, s, a1), "t1", false, 1)
+	requests()
 	albumOf := func(path string) int64 {
 		t.Helper()
 		var id int64
@@ -684,67 +618,23 @@ func TestMusicChangesRunFollowsAlbumMergesIntoTheOwner(t *testing.T) {
 		}
 		return id
 	}
-	owner := albumOf(a1)
+	owner := albumOf(original)
 
-	// The run reconsiders the deluxe folder unchanged; its retry pass now
-	// matches the album to the owner's release, which merges the two.
-	stub.albumsByTitle["album a (deluxe)"] = release
-	s.scanChanges(root, scanner.Changes{Paths: []string{"Artist A/Album A (Deluxe)"}})
+	deluxeTags := cryPrettyTags("Ghosts on the Stereo", "2/13")
+	deluxeTags.Album = "Cry Pretty (Deluxe)"
+	deluxe := writePurchase(t, probe, filepath.Join(root, "Cry Pretty (Deluxe)", "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, deluxeTags)
+	s.scanChanges(root, scanner.Changes{Paths: []string{"Cry Pretty (Deluxe)"}})
+
 	status := s.Status()
-	if status.Scope != scanner.ScopeChanges || status.Unchanged != 1 || status.State != scanner.StateCompleted {
+	if status.Scope != scanner.ScopeChanges || status.Imported != 1 || status.State != scanner.StateCompleted {
 		t.Fatalf("changes run: scope=%s state=%s %+v", status.Scope, status.State, status.Counts)
 	}
-	if albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums"); albums != 1 {
-		t.Fatalf("albums after the merge = %d, want one owner", albums)
+	if albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums"); albums != 1 || albumOf(deluxe) != owner {
+		t.Fatalf("albums = %d, deluxe track on %d, want both on the owner %d", albums, albumOf(deluxe), owner)
 	}
-	if got := albumOf(a2); got != owner {
-		t.Fatalf("the deluxe track moved to album %d, want the owner %d", got, owner)
-	}
-	// The merge moved the track to the owner; the run's track pairing must
-	// follow it there rather than keep to the album it deleted.
-	assertLinked(t, trackLinkFor(t, s, a2), "t2", false, 2)
-}
-
-func TestAlbumRetryCandidatesInBindsEveryTouchedAlbum(t *testing.T) {
-	s := setupMusicScanner(t)
-	// Four pending albums; the second and third carry Apple catalog hints, so
-	// they wait for Apple only while Apple lookups are enabled. The fourth is
-	// never touched, so no scoped run may return it.
-	_, err := s.tx.DB.Exec(`
-		INSERT INTO albums(id, title, sort_title) VALUES (1, 'One', 'One'), (2, 'Two', 'Two'), (3, 'Three', 'Three'), (4, 'Four', 'Four');
-		INSERT INTO tracks(title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id)
-		SELECT 'Track', 'Track', '/music/' || id || '.m4a', id || '.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', id FROM albums;
-		INSERT INTO music_track_metadata(track_id, artist_tag, artist_key, artist_sort, album_sort, apple_album_id)
-		SELECT id, '', '', '', '', 1000 + id FROM tracks WHERE album_id IN (2, 3);`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidates := func(appleEnabled bool, albums []int64) []int64 {
-		t.Helper()
-		scan := newMusicScanContext(nil)
-		scan.appleEnabled = appleEnabled
-		scan.scope = &musicScope{albums: albums}
-		rows, err := s.albumRetryCandidates(context.Background(), scan, 0)
-		if err != nil {
-			t.Fatalf("retry candidates of %v: %v", albums, err)
-		}
-		ids := make([]int64, 0, len(rows))
-		for _, row := range rows {
-			ids = append(ids, row.ID)
-		}
-		return ids
-	}
-	got := candidates(false, []int64{1, 2, 3})
-	if !slices.Equal(got, []int64{1, 2, 3}) {
-		t.Fatalf("with Apple off, every touched album is a Spotify candidate; got %v", got)
-	}
-	got = candidates(true, []int64{1, 2, 3})
-	if !slices.Equal(got, []int64{1}) {
-		t.Fatalf("with Apple on, hinted albums wait for Apple; got %v", got)
-	}
-	got = candidates(false, nil)
-	if len(got) != 0 {
-		t.Fatalf("a run that touched no album has no candidates; got %v", got)
+	got := requests()
+	if len(got) != 1 || len(got[0].albums) != 1 || !got[0].albums[owner] {
+		t.Fatalf("the worker was asked for %+v, want the owner %d the merge kept", got, owner)
 	}
 }
 
@@ -753,7 +643,6 @@ func TestMusicChangesRunThatOnlyRemovesTracksCompletes(t *testing.T) {
 	root := t.TempDir()
 	path := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.flac"), "a1")
 	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	s.spotify = &musicScannerSpotifyStub{artistErr: entityLookupFailure, albumErr: entityLookupFailure}
 	s.scan(root)
 	err := os.Remove(path)
 	if err != nil {
@@ -762,7 +651,7 @@ func TestMusicChangesRunThatOnlyRemovesTracksCompletes(t *testing.T) {
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Album/01.flac"}})
 	status := s.Status()
 	if status.State != scanner.StateCompleted || status.Deleted != 1 {
-		t.Fatalf("deletion-only run with Spotify configured: state=%s %+v issues=%+v", status.State, status.Counts, status.Issues)
+		t.Fatalf("deletion-only run: state=%s %+v issues=%+v", status.State, status.Counts, status.Issues)
 	}
 }
 
@@ -812,7 +701,6 @@ func BenchmarkMusicScan(b *testing.B) {
 				files[i] = scanner.ScanFile{Path: path, Ext: "m4a", Size: 1}
 			}
 			s.ffprobe = newMusicScannerFfprobeByPath(results)
-			s.spotify = &musicScannerSpotifyStub{}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for n := 0; n < b.N; n++ {

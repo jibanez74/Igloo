@@ -21,7 +21,8 @@ import (
 // copies each album's own art, then MusicBrainz, which finds each album's
 // release there (musicbrainz.go), then cover art for the albums with none
 // (coverart.go), then each artist's MusicBrainz id and its photo, background
-// and biography (artists.go). A scan pauses it before it starts and
+// and biography (artists.go), then, with Spotify credentials, Spotify for
+// what those left out (spotify.go). A scan pauses it before it starts and
 // resumes it when it ends, so the worker never writes beside a scan and a
 // long first pass never holds a scan or a watcher run back.
 
@@ -320,8 +321,9 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 
 // providerStages runs the stages after local art over the albums in ids
 // and their artists, every artist in a full pass: MusicBrainz's albums, then
-// cover art, then MusicBrainz's artists, then artist art. A stage that ends
-// early, as a pause ends it, ends the pass.
+// cover art, then MusicBrainz's artists, then artist art, then Spotify's
+// albums and artists. A stage that ends early, as a pause ends it, ends the
+// pass.
 func (s *Scanner) providerStages(ctx context.Context, full bool, ids []int64) error {
 	_, err := s.musicBrainzStage(ctx, ids)
 	if err != nil || ctx.Err() != nil {
@@ -339,7 +341,15 @@ func (s *Scanner) providerStages(ctx context.Context, full bool, ids []int64) er
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
-	return s.artistArtStage(ctx, musicians)
+	err = s.artistArtStage(ctx, musicians)
+	if err != nil || ctx.Err() != nil {
+		return err
+	}
+	err = s.spotifyAlbumStage(ctx, ids)
+	if err != nil || ctx.Err() != nil {
+		return err
+	}
+	return s.spotifyArtistStage(ctx, musicians)
 }
 
 // lookupAlbums lists the albums a pass reads, by id.

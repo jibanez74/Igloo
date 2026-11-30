@@ -25,7 +25,6 @@ import (
 	"igloo/cmd/internal/scanner/music"
 	"igloo/cmd/internal/scanner/show"
 	"igloo/cmd/internal/scanner/watch"
-	"igloo/cmd/internal/spotify"
 	"igloo/cmd/internal/theaudiodb"
 	"igloo/cmd/internal/tmdb"
 
@@ -60,8 +59,11 @@ type Application struct {
 	LoggerCloser       func() error
 	Ffprobe            ffprobe.FfprobeInterface
 	FFmpeg             ffmpeg.FFmpegInterface
-	Spotify            spotifySearcher
-	Tmdb               tmdb.TmdbInterface
+	// SpotifyFor returns the Spotify client for a pair of app credentials.
+	// The request pickers and the music worker read the credentials from the
+	// current settings at each use, so new ones need no restart.
+	SpotifyFor func(clientID, clientSecret string) spotifyClient
+	Tmdb       tmdb.TmdbInterface
 	// MusicBrainz is long-lived so the pacing its hosts built up outlasts a
 	// pass; the settings pick the service URL at each one.
 	MusicBrainz *musicbrainz.Client
@@ -283,26 +285,7 @@ func InitApp() (initializedApp *Application, err error) {
 		}
 	}
 
-	// The one client serves the request pickers through app.Spotify and the
-	// music scanner through its own narrower view. Both stay nil interfaces
-	// when Spotify is not configured; a typed nil would read as available.
-	var musicSpotify music.SpotifyProvider
-	if settings.SpotifyClientID.Valid && settings.SpotifyClientID.String != "" &&
-		settings.SpotifyClientSecret.Valid && settings.SpotifyClientSecret.String != "" {
-		spotifyClient, err := spotify.New(
-			ctx,
-			settings.SpotifyClientID.String,
-			settings.SpotifyClientSecret.String,
-		)
-
-		if err != nil {
-			app.Logger.Warn("failed to initialize spotify client", "error", err)
-		} else {
-			app.Spotify = spotifyClient
-			musicSpotify = spotifyClient
-			app.Logger.Info("spotify client initialized successfully")
-		}
-	}
+	app.SpotifyFor = (&spotifyClients{}).get
 
 	app.initRuntimeCaches()
 	app.ScanContext, app.ScanCancel = context.WithCancel(context.Background())
@@ -310,7 +293,7 @@ func InitApp() (initializedApp *Application, err error) {
 	app.initArtwork()
 	// Apple lookups take no credentials, so the client always exists; the
 	// enable_apple_lookups setting gates its use at each music scan.
-	app.initScanners(musicSpotify, itunes.New())
+	app.initScanners(itunes.New())
 
 	app.InitRouter()
 
@@ -322,7 +305,7 @@ func InitApp() (initializedApp *Application, err error) {
 // Spotify and iTunes clients, the scan context and the runtime caches. The
 // scanners capture those dependencies at construction, so swapping one
 // afterwards means calling this again.
-func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicApple music.AppleProvider) {
+func (app *Application) initScanners(musicApple music.AppleProvider) {
 	if app.MusicBrainz == nil {
 		app.MusicBrainz = musicbrainz.New()
 	}
@@ -340,7 +323,6 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 		Queries: app.Queries,
 		Logger:  app.Logger,
 		Ffprobe: app.Ffprobe,
-		Spotify: musicSpotify,
 		Apple:   musicApple,
 		// Album art embedded in tracks is copied with FFmpeg.
 		Pictures: app.FFmpeg,
@@ -370,10 +352,12 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 		LookupSettings: func() music.LookupSettings {
 			settings := app.CurrentSettings()
 			return music.LookupSettings{
-				Enabled:        settings.EnableMusicbrainz,
-				MusicBrainzURL: settings.MusicbrainzUrl,
-				AudioDBKey:     settings.TheaudiodbKey.String,
-				FanartKey:      settings.FanarttvKey.String,
+				Enabled:             settings.EnableMusicbrainz,
+				MusicBrainzURL:      settings.MusicbrainzUrl,
+				AudioDBKey:          settings.TheaudiodbKey.String,
+				FanartKey:           settings.FanarttvKey.String,
+				SpotifyClientID:     settings.SpotifyClientID.String,
+				SpotifyClientSecret: settings.SpotifyClientSecret.String,
 			}
 		},
 		CoverArt: app.CoverArt,
@@ -382,6 +366,12 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 		},
 		Fanart: func(key string) music.FanartService {
 			return app.Fanart.Service(key)
+		},
+		Spotify: func(clientID, clientSecret string) music.SpotifyService {
+			if app.SpotifyFor == nil {
+				return nil
+			}
+			return app.SpotifyFor(clientID, clientSecret)
 		},
 	})
 

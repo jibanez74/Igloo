@@ -4,14 +4,6 @@ FROM musicians
 WHERE spotify_id = ?
 LIMIT 1;
 
--- name: UpdateMusicianSpotifyThumb :one
-UPDATE musicians
-SET
-  thumb_source = ?,
-  updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, spotify_id, thumb_source;
-
 -- name: UpsertMusician :one
 INSERT INTO musicians (
   name,

@@ -219,7 +219,7 @@ func bootTestApp(t *testing.T, db *sql.DB, config RuntimeConfig) *Application {
 	app.ScanContext, app.ScanCancel = context.WithCancel(context.Background())
 	stopBackgroundWork(t, app)
 	app.initArtwork()
-	app.initScanners(nil, nil)
+	app.initScanners(nil)
 
 	return app
 }

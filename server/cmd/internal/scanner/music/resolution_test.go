@@ -12,7 +12,6 @@ import (
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
-	spotifyapi "igloo/cmd/internal/spotify"
 )
 
 func TestResolveTrackFileMapsAudioMetadata(t *testing.T) {
@@ -65,7 +64,7 @@ func TestResolveTrackFileMapsAudioMetadata(t *testing.T) {
 		trackPath: metadata,
 	})
 
-	resolved, err := app.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{
+	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{
 		Path: trackPath,
 		Ext:  "flac",
 		Size: 42,
@@ -140,7 +139,7 @@ func TestResolveTrackFileFallsBackToFilenameAndNumericDefaults(t *testing.T) {
 		},
 	})
 
-	resolved, err := app.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{
+	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{
 		Path: trackPath,
 		Ext:  "mp3",
 		Size: 7,
@@ -181,11 +180,9 @@ func TestAudioStreamRequiredBeforeResolution(t *testing.T) {
 			metadata := testMusicMetadata()
 			metadata.Streams = streams
 			s.ffprobe = &scannertest.CountingProbe{Default: metadata}
-			spotify := &musicScannerSpotifyStub{}
-			s.spotify = spotify
 			scanned, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: musicDir + "/no-audio.m4a", Ext: "m4a", Size: 1}})
-			if scanned != 0 || failures != 1 || spotify.artistCalls != 0 || spotify.albumCalls != 0 {
-				t.Fatalf("scanned=%d errors=%d Spotify=%+v", scanned, failures, spotify)
+			if scanned != 0 || failures != 1 {
+				t.Fatalf("scanned=%d errors=%d", scanned, failures)
 			}
 			for _, table := range []string{"tracks", "musicians", "albums", "music_provider_matches"} {
 				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+table)
@@ -207,7 +204,7 @@ func TestAudioWithArtworkSelectsFirstAudioStream(t *testing.T) {
 	metadata := testMusicMetadata()
 	metadata.Streams = []ffprobe.Stream{{CodecType: "video", CodecName: "mjpeg"}, {CodecType: "audio", CodecName: "aac", Channels: 2}, {CodecType: "audio", CodecName: "mp3", Channels: 1}}
 	s.ffprobe = &scannertest.CountingProbe{Default: metadata}
-	resolved, err := s.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{Path: musicDir + "/art.m4a", Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
+	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: musicDir + "/art.m4a", Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,57 +263,6 @@ func TestTrackLanguageImportAndChange(t *testing.T) {
 	}
 }
 
-func TestSpotifyRecoveryCreditSelection(t *testing.T) {
-	cases := []struct {
-		name    string
-		credits []spotifyapi.SimpleArtist
-		target  string
-		matched bool
-		pending string
-	}{
-		{name: "first", credits: []spotifyapi.SimpleArtist{{ID: "artist", Name: "Test Artist"}}, target: "artist"},
-		{name: "second", credits: []spotifyapi.SimpleArtist{{ID: "other", Name: "Other"}, {ID: "artist", Name: "Test Artist"}}, target: "artist"},
-		{name: "later skips empty IDs", credits: []spotifyapi.SimpleArtist{{Name: "Test Artist"}, {ID: "other", Name: "Other"}, {ID: "artist", Name: "Test Artist"}, {ID: "last", Name: "Test Artist"}}, target: "artist"},
-		{name: "unrelated", credits: []spotifyapi.SimpleArtist{{ID: "other", Name: "Other"}}},
-		{name: "empty ID", credits: []spotifyapi.SimpleArtist{{Name: "Test Artist"}}},
-		{name: "various", credits: []spotifyapi.SimpleArtist{{ID: "various", Name: "Various Artists"}}},
-		{name: "already matched", credits: []spotifyapi.SimpleArtist{{ID: "artist", Name: "Test Artist"}}, matched: true},
-		{name: "pending wins", credits: []spotifyapi.SimpleArtist{{ID: "replacement", Name: "Test Artist"}}, pending: "artist", target: "artist"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := setupMusicScanner(t)
-			scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, albumTags("Song", "1"))
-			if tc.matched {
-				_, err := s.tx.DB.Exec("UPDATE musicians SET spotify_id='known'")
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tc.pending != "" {
-				_, err := s.tx.DB.Exec("INSERT INTO music_spotify_adoptions SELECT id,? FROM musicians", tc.pending)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			var steps []spotifyStep
-			if tc.target != "" {
-				steps = append(steps, spotifyStep{operation: "artist", target: tc.target, artist: testArtist()})
-			}
-			s.spotify = scriptedSpotify(t, steps...)
-			album := testAlbum()
-			album.Artists = tc.credits
-			adopted, err := s.adoptAlbumArtist(context.Background(), newMusicScanContext(nil), "Test Artist", album, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if (adopted != nil) != (tc.target != "") {
-				t.Fatalf("adoption=%+v", adopted)
-			}
-		})
-	}
-}
-
 // Opus and Ogg Vorbis keep their tags on the audio stream, and Vorbis
 // comments keep the track and disc totals in keys of their own.
 func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
@@ -335,7 +281,7 @@ func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 		},
 	})
 
-	resolved, err := app.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{Path: trackPath, Ext: "opus", Size: 1}, itunes.CatalogIDs{})
+	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "opus", Size: 1}, itunes.CatalogIDs{})
 	if err != nil {
 		t.Fatalf("resolve track file: %v", err)
 	}
@@ -367,7 +313,7 @@ func TestResolveTrackFileTakesCreditsFromAMultiValueArtistsTag(t *testing.T) {
 		}),
 	})
 
-	resolved, err := app.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{Path: trackPath, Ext: "flac", Size: 1}, itunes.CatalogIDs{})
+	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "flac", Size: 1}, itunes.CatalogIDs{})
 	if err != nil {
 		t.Fatalf("resolve track file: %v", err)
 	}
@@ -400,7 +346,7 @@ func TestResolveTrackFileReadsStreamTagsOnlyForOggFamilyFiles(t *testing.T) {
 		},
 	})
 
-	resolved, err := app.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{Path: trackPath, Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
+	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
 	if err != nil {
 		t.Fatalf("resolve track file: %v", err)
 	}

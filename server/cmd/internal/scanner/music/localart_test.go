@@ -907,8 +907,9 @@ func TestLocalArtShowsTheProviderCoverWhenTheCopyIsGoneAndTheFolderUnreadable(t 
 	}
 }
 
-// A merged-away album's Spotify date moves to its owner even when the owner
-// holds a metadata row for its local cover alone.
+// A merged-away album's Apple type moves to its owner even when the owner
+// holds a metadata row for its local cover alone; its Spotify values, which
+// describe its own Spotify match, stay behind.
 func TestAlbumMergeKeepsTheFallbackDateBesideALocalCover(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx := context.Background()
@@ -916,7 +917,7 @@ func TestAlbumMergeKeepsTheFallbackDateBesideALocalCover(t *testing.T) {
 	for _, query := range []string{
 		`INSERT INTO albums (id, title, sort_title) VALUES (1, 'Owner', 'owner'), (2, 'Redundant', 'redundant'), (3, 'Dated', 'dated')`,
 		`INSERT INTO music_album_metadata (album_id, local_cover_fingerprint) VALUES (1, 'abc')`,
-		`INSERT INTO music_album_metadata (album_id, spotify_date, local_cover_fingerprint) VALUES (2, '2001-02-03', NULL), (3, '1999-01-01', 'def')`,
+		`INSERT INTO music_album_metadata (album_id, apple_album_type, spotify_date, local_cover_fingerprint) VALUES (2, 'single', '2001-02-03', NULL), (3, 'album', NULL, 'def')`,
 	} {
 		_, err := db.Exec(query)
 		if err != nil {
@@ -931,17 +932,18 @@ func TestAlbumMergeKeepsTheFallbackDateBesideALocalCover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var owner, dated, ownerFingerprint string
-	err = db.QueryRow(`SELECT spotify_date, local_cover_fingerprint FROM music_album_metadata WHERE album_id = 1`).Scan(&owner, &ownerFingerprint)
+	var owner, typed, ownerFingerprint string
+	var ownerDate sql.NullString
+	err = db.QueryRow(`SELECT apple_album_type, spotify_date, local_cover_fingerprint FROM music_album_metadata WHERE album_id = 1`).Scan(&owner, &ownerDate, &ownerFingerprint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = db.QueryRow(`SELECT spotify_date FROM music_album_metadata WHERE album_id = 3`).Scan(&dated)
+	err = db.QueryRow(`SELECT apple_album_type FROM music_album_metadata WHERE album_id = 3`).Scan(&typed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if owner != "2001-02-03" || ownerFingerprint != "abc" || dated != "1999-01-01" {
-		t.Fatalf("owner date %q fingerprint %q, dated owner %q; want the moved date, the fingerprint kept, the own date kept", owner, ownerFingerprint, dated)
+	if owner != "single" || ownerDate.Valid || ownerFingerprint != "abc" || typed != "album" {
+		t.Fatalf("owner type %q date %v fingerprint %q, typed owner %q; want the moved type, no Spotify date, the fingerprint kept, the own type kept", owner, ownerDate, ownerFingerprint, typed)
 	}
 }
 

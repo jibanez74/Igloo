@@ -582,7 +582,7 @@ func TestMusicBrainzTypeIsTheLastFallback(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	err := saveProviderAlbumType(ctx, f.s.queries, album.id, "album")
+	err := saveAppleAlbumType(ctx, f.s.queries, album.id, "album")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,6 +619,10 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 	}
 
 	err = s.queries.ClearMusicAlbumSpotify(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

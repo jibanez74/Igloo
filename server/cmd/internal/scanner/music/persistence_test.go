@@ -15,7 +15,6 @@ import (
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
-	spotifyapi "igloo/cmd/internal/spotify"
 )
 
 func TestProcessMusicBatchSkipsBadTrackAndCommitsGoodTrack(t *testing.T) {
@@ -71,42 +70,6 @@ func TestProcessMusicBatchSkipsBadTrackAndCommitsGoodTrack(t *testing.T) {
 	}
 	if ffprobeStub.Calls() != 2 {
 		t.Fatalf("ffprobe calls = %d, want 2", ffprobeStub.Calls())
-	}
-}
-
-func TestProcessMusicBatchUsesScanLocalEntityCaches(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	spotifyStub := &musicScannerSpotifyStub{
-		artistErr: errors.New("artist unavailable"),
-		albumErr:  errors.New("album unavailable"),
-	}
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = spotifyStub
-
-	dir := t.TempDir()
-	files := []scanner.ScanFile{
-		{
-			Path: filepath.Join(dir, "Track One.m4a"),
-			Ext:  "m4a",
-			Size: 5,
-		},
-		{
-			Path: filepath.Join(dir, "Track Two.m4a"),
-			Ext:  "m4a",
-			Size: 6,
-		},
-	}
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), files)
-	if scanned != 2 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 2/0/0", scanned, skipped, errCount)
-	}
-	if spotifyStub.artistCalls != 1 {
-		t.Fatalf("artist calls = %d, want 1", spotifyStub.artistCalls)
-	}
-	if spotifyStub.albumCalls != 1 {
-		t.Fatalf("album calls = %d, want 1", spotifyStub.albumCalls)
 	}
 }
 
@@ -401,6 +364,7 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	resolved := &resolvedTrack{
 		params:    database.UpsertTrackParams{FilePath: musicDir + "/track.m4a", FileName: "track.m4a", Title: "Track", Size: 4, Container: "m4a", MimeType: "audio/mp4"},
 		musicians: []resolvedMusician{{name: "Artist", sortName: "Artist"}},
+		genreTag:  "Genre",
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
 	inspection, inspectErr := scanner.InspectFile(ctx, resolved.params.FilePath, nil, s.now, scanner.FileQuietPeriod)
@@ -421,7 +385,7 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 		if exists {
 			t.Error("track index updated before invalidation")
 		}
-		_, cached := scan.musicianIDs.Get(scanner.NormalizedScanCacheKey("Artist"))
+		_, cached := scan.genreIDs.Get(scanner.NormalizedScanCacheKey("Genre", "music"))
 		if cached {
 			t.Error("entity caches merged before invalidation")
 		}
@@ -455,9 +419,9 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	if !exists {
 		t.Error("committed track missing from scan index")
 	}
-	_, cached := scan.musicianIDs.Get(scanner.NormalizedScanCacheKey("Artist"))
+	_, cached := scan.genreIDs.Get(scanner.NormalizedScanCacheKey("Genre", "music"))
 	if !cached {
-		t.Error("committed musician missing from scan cache")
+		t.Error("committed genre missing from scan cache")
 	}
 }
 
@@ -465,14 +429,12 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 	musicDir := t.TempDir()
 	cases := []struct {
 		name, table, when string
-		spotify           bool
 	}{
 		{name: "musician album", table: "musician_albums"},
 		{name: "track musician", table: "track_musicians"},
 		{name: "track genre", table: "track_genres"},
 		{name: "musician genre", table: "musician_genres"},
 		{name: "album genre", table: "album_genres"},
-		{name: "Spotify bookkeeping", table: "music_provider_matches", spotify: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -486,9 +448,6 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			metadata := testMusicMetadata()
 			metadata.Format.Tags.Genre = "Local Genre"
 			s.ffprobe = &scannertest.CountingProbe{Default: metadata}
-			if tc.spotify {
-				s.spotify = &musicScannerSpotifyStub{artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "artist"}}, album: &spotifyapi.FullAlbum{SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album"}}}
-			}
 			scan := newMusicScanContext(nil)
 			invalidations := 0
 			s.invalidateCommittedTrack = func(int64) { invalidations++ }
@@ -510,17 +469,11 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			if count != 1 {
 				t.Fatal("original track changed on rollback")
 			}
-			// External lookup outcomes survive rollback; database IDs never do.
+			// Database IDs never survive rollback.
 			expected := newMusicScanContext(nil)
 			expected.startedAt = scan.startedAt
-			expected.artistAttempts = scan.artistAttempts
-			expected.albumAttempts = scan.albumAttempts
 			expected.enrichmentCounts = scan.enrichmentCounts
 			expected.enrichmentOutcome = scan.enrichmentOutcome
-			expected.artistAttemptsByID = scan.artistAttemptsByID
-			expected.albumAttemptsByID = scan.albumAttemptsByID
-			expected.albumTracks = scan.albumTracks
-			expected.breaker = scan.breaker
 			expected.appleBreaker = scan.appleBreaker
 			if !reflect.DeepEqual(scan, expected) {
 				t.Fatalf("failed transaction published cache entries: %+v", scan)

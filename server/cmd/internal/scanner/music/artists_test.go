@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/fanarttv"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
@@ -190,15 +191,24 @@ func TestApplyMusicianArtLeavesAnUnchangedArtistAlone(t *testing.T) {
 
 // A photo a scan's provider gave the artist stays; the background, which
 // only the stage gives, is set.
-func TestArtistArtStageKeepsAProviderPhoto(t *testing.T) {
+// TheAudioDB's photo wins over the one the artist's Spotify match gave.
+func TestArtistArtStageWinsOverASpotifyPhoto(t *testing.T) {
 	f := newProviderFixture(t)
 	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
 	f.scan(t)
 	band := f.artist(t, "Band")
+	ctx := context.Background()
 	spotify := "https://i.scdn.co/image/band"
-	_, err := f.s.tx.DB.Exec(`UPDATE musicians SET thumb_source = ? WHERE id = ?`, spotify, band.id)
+	err := f.s.queries.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: band.id, Thumb: sql.NullString{String: spotify, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	err = f.s.queries.ApplyMusicianArt(ctx, band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.artist(t, "Band").thumb.String; got != spotify {
+		t.Fatalf("photo = %q, want Spotify's while TheAudioDB has none", got)
 	}
 	_, err = f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE provider = 'theaudiodb'`)
 	if err != nil {
@@ -211,8 +221,8 @@ func TestArtistArtStageKeepsAProviderPhoto(t *testing.T) {
 		t.Fatal(err)
 	}
 	band = f.artist(t, "Band")
-	if band.thumb.String != spotify || band.fanart.String != "https://r2.theaudiodb.com/fanart.jpg" {
-		t.Fatalf("Band = thumb %v fanart %v", band.thumb, band.fanart)
+	if band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.fanart.String != "https://r2.theaudiodb.com/fanart.jpg" {
+		t.Fatalf("Band = thumb %v fanart %v, want TheAudioDB's", band.thumb, band.fanart)
 	}
 }
 

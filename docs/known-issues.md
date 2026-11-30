@@ -36,7 +36,8 @@ than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`
 
 ### Spotify matching does not use ISRCs
 
-Albums and tracks are matched on Spotify by searching names, never by ISRC. The scanner stores the
+Albums and tracks are matched on Spotify, the optional backup the background lookups ask last, by
+searching names, never by ISRC. MusicBrainz, asked first, does not use ISRCs either. The scanner stores the
 ISRC tag (`music_track_metadata.isrc`, since 2026-11-25), but nothing matches on it, and
 `spotify_types.go` does not decode `external_ids`, so a track whose title differs from Spotify's (a
 translated title, different qualifiers) can stay unpaired, and an album whose title search misses
@@ -45,9 +46,10 @@ leftovers on 2026-11-13.
 
 Not known: whether Spotify still returns `external_ids` to Development Mode apps, which lost
 popularity, followers and genres in February 2026; check with a live request first. A search with
-the `isrc:` filter may work either way. Options: prefer an ISRC pairing in the link pass
-(`linkAlbum` in `scanner/music/retry.go`), and, for an album the title search misses, search one of
-its tracks with `isrc:` and take the hit's album.
+the `isrc:` filter may work either way. Options: prefer an ISRC pairing in the Spotify stage's
+track pairing (`pairAlbumTracks` in `scanner/music/spotify.go`), and, for an album the title search
+misses, search one of its tracks with `isrc:` and take the hit's album; or look a track's ISRC up on
+MusicBrainz (`/ws/2/isrc`) before either search.
 
 ### AIFF tracks play only in Safari
 

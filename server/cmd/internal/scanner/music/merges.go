@@ -4,55 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"igloo/cmd/internal/database"
-	"igloo/cmd/internal/scanner"
 )
 
 // The sql.NullInt64 literals below wrap row ids for queries whose columns are
 // nullable foreign keys. They are query arguments, not persisted values:
 // helpers.NullInt64 would turn an id of 0 into a NULL scan that matches
 // nothing, so the explicit Valid: true is what keeps the lookup exact.
-func (s *Scanner) mergeMusicArtist(ctx context.Context, qtx *database.Queries, scan *musicScanContext, redundant, owner int64) error {
-	ids, err := qtx.MusicArtistTrackIDs(ctx, redundant)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		scan.invalidatedTracks[id] = true
-	}
-	err = qtx.MoveMusicArtistAliases(ctx, database.MoveMusicArtistAliasesParams{Owner: owner, Redundant: redundant})
-	if err != nil {
-		return err
-	}
-	err = qtx.MoveMusicArtistTracks(ctx, database.MoveMusicArtistTracksParams{Owner: sql.NullInt64{Int64: owner, Valid: true}, Redundant: sql.NullInt64{Int64: redundant, Valid: true}})
-	if err != nil {
-		return err
-	}
-	err = qtx.MoveMusicArtistGenres(ctx, database.MoveMusicArtistGenresParams{Owner: owner, Redundant: redundant})
-	if err != nil {
-		return err
-	}
-	err = qtx.MoveMusicArtistCredits(ctx, database.MoveMusicArtistCreditsParams{Owner: owner, Redundant: redundant})
-	if err != nil {
-		return err
-	}
-	err = qtx.MoveMusicArtistCreditIDs(ctx, database.MoveMusicArtistCreditIDsParams{Owner: owner, Redundant: redundant})
-	if err != nil {
-		return err
-	}
-	err = qtx.MoveMusicArtistContributions(ctx, database.MoveMusicArtistContributionsParams{Owner: owner, Redundant: redundant})
-	if err != nil {
-		return err
-	}
-	err = qtx.DeleteMergedMusicArtist(ctx, redundant)
-	if err != nil {
-		return err
-	}
-	scan.merged = true
-	scan.musicianIDs = scanner.NewScanCache[string, int64]()
-	scan.albumIDs = scanner.NewScanCache[string, int64]()
-	return reconcileArtist(ctx, qtx, owner)
-}
-
+// mergeMusicAlbum merges redundant into owner, the album that already holds
+// the Apple collection redundant matched.
 func (s *Scanner) mergeMusicAlbum(ctx context.Context, qtx *database.Queries, scan *musicScanContext, redundant, owner int64) error {
 	ids, err := qtx.MusicAlbumTrackIDs(ctx, sql.NullInt64{Int64: redundant, Valid: true})
 	if err != nil {
@@ -82,7 +41,5 @@ func (s *Scanner) mergeMusicAlbum(ctx context.Context, qtx *database.Queries, sc
 		return err
 	}
 	scan.merged = true
-	scan.musicianIDs = scanner.NewScanCache[string, int64]()
-	scan.albumIDs = scanner.NewScanCache[string, int64]()
 	return reconcileAlbum(ctx, qtx, owner)
 }

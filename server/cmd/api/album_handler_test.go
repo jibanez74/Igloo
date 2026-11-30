@@ -66,7 +66,7 @@ func TestAlbumHandlers_RejectBadIDsUnknownRowsAndNonAdmins(t *testing.T) {
 func setProviderAlbumType(t *testing.T, app *Application, albumID int64, albumType string) {
 	t.Helper()
 	ctx := context.Background()
-	err := app.Queries.SaveMusicAlbumProviderType(ctx, database.SaveMusicAlbumProviderTypeParams{AlbumID: albumID, ProviderAlbumType: sql.NullString{String: albumType, Valid: true}})
+	err := app.Queries.SaveMusicAlbumAppleType(ctx, database.SaveMusicAlbumAppleTypeParams{AlbumID: albumID, AppleAlbumType: sql.NullString{String: albumType, Valid: true}})
 	if err != nil {
 		t.Fatalf("save provider album type: %v", err)
 	}

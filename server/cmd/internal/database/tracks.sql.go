@@ -501,32 +501,21 @@ UPDATE tracks
 SET
   spotify_id = ?1,
   explicit = ?2,
-  track_index = CASE WHEN track_index = 0 THEN ?3 ELSE track_index END,
   updated_at = CURRENT_TIMESTAMP
-WHERE id = ?4
-  AND (
-    spotify_id IS NOT ?1
-    OR explicit IS NOT ?2
-    OR (track_index = 0 AND ?3 <> 0)
-  )
+WHERE id = ?3
+  AND (spotify_id IS NOT ?1 OR explicit IS NOT ?2)
 `
 
 type LinkMusicTrackSpotifyParams struct {
-	SpotifyID  sql.NullString `json:"spotify_id"`
-	Explicit   bool           `json:"explicit"`
-	TrackIndex int64          `json:"track_index"`
-	ID         int64          `json:"id"`
+	SpotifyID sql.NullString `json:"spotify_id"`
+	Explicit  bool           `json:"explicit"`
+	ID        int64          `json:"id"`
 }
 
-// Guarded so an unchanged link does not advance updated_at. A track number is
-// only ever filled in, never replaced: the file's own tag wins when it has one.
+// Guarded so an unchanged link does not advance updated_at. The track number
+// stays the file's: a match never changes an album's structure.
 func (q *Queries) LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error {
-	_, err := q.exec(ctx, q.linkMusicTrackSpotifyStmt, linkMusicTrackSpotify,
-		arg.SpotifyID,
-		arg.Explicit,
-		arg.TrackIndex,
-		arg.ID,
-	)
+	_, err := q.exec(ctx, q.linkMusicTrackSpotifyStmt, linkMusicTrackSpotify, arg.SpotifyID, arg.Explicit, arg.ID)
 	return err
 }
 

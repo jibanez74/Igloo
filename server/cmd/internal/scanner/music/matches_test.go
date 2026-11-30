@@ -7,18 +7,19 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/scanner/scannertest"
 )
 
 func TestUnknownAlbumTypeIsStoredAsUnknown(t *testing.T) {
-	fixtureDir := t.TempDir()
-	s := setupMusicScanner(t)
-	album := testAlbum()
+	f := newSpotifyFixture(t)
+	album := testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false))
 	album.AlbumType = "ep"
-	s.spotify = &musicScannerSpotifyStub{artist: testArtist(), album: album}
-	scanTaggedTrack(t, s, newMusicScanContext(nil), fixtureDir+"/01.m4a", 1, albumTags("Opening Song", "1"))
+	f.spotify.add(album)
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.scan(t)
 
 	var albumType sql.NullString
-	err := s.tx.DB.QueryRow("SELECT album_type FROM albums WHERE spotify_id = 'album'").Scan(&albumType)
+	err := f.s.tx.DB.QueryRow("SELECT album_type FROM albums WHERE spotify_id = 'album'").Scan(&albumType)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,9 +28,8 @@ func TestUnknownAlbumTypeIsStoredAsUnknown(t *testing.T) {
 	}
 }
 
-// One scan counts a failure once, however often the entity's cached failure is
-// saved again (a later file, a merge clearing the id caches, an adoption per
-// album); the next scan counts again and starts the wait.
+// One run counts a failure once, however often it saves it again; the next
+// run counts again and starts the wait.
 func TestSaveMusicMatchCountsOneFailurePerScan(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx := context.Background()
@@ -82,8 +82,8 @@ func TestSaveMusicMatchCountsOneFailurePerScan(t *testing.T) {
 }
 
 // Each provider keeps its own outcome for an entity: saving one provider's
-// outcome leaves the other's status and failure count alone, and the album's
-// identity outcome is Spotify's whenever it has one.
+// outcome leaves the other's status and failure count alone, and deleting an
+// entity's outcomes deletes every provider's.
 func TestProviderOutcomesKeepTheirOwnRows(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx := context.Background()
@@ -99,24 +99,9 @@ func TestProviderOutcomesKeepTheirOwnRows(t *testing.T) {
 		}
 		return n
 	}
-	identity := func() string {
-		t.Helper()
-		match, found, err := s.albumIdentityOutcome(ctx, albumID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !found {
-			return ""
-		}
-		return match.Provider + ":" + match.Status
-	}
-
 	err := saveMusicMatch(ctx, s.queries, newMusicScanContext(nil), musicProviderApple, musicEntityAlbum, albumID, notListed)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if got := identity(); got != "apple:unmatched" {
-		t.Fatalf("identity outcome with Apple's alone = %q, want apple:unmatched", got)
 	}
 	for i := range 2 {
 		scan := newMusicScanContext(nil)
@@ -133,15 +118,12 @@ func TestProviderOutcomesKeepTheirOwnRows(t *testing.T) {
 	if spotify, apple := attempts(musicProviderSpotify), attempts(musicProviderApple); spotify != 2 || apple != 0 {
 		t.Fatalf("attempts spotify=%d apple=%d, want Spotify's two failures kept through Apple's save", spotify, apple)
 	}
-	if got := identity(); got != "spotify:failed" {
-		t.Fatalf("identity outcome with both = %q, want spotify:failed", got)
-	}
 
 	err = s.queries.DeleteMusicProviderMatches(ctx, database.DeleteMusicProviderMatchesParams{EntityType: musicEntityAlbum, EntityID: albumID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := identity(); got != "" {
-		t.Fatalf("identity outcome after the delete = %q, want none", got)
+	if n := scannertest.CountRows(t, s.tx.DB, `SELECT count(*) FROM music_provider_matches`); n != 0 {
+		t.Fatalf("outcomes after the delete = %d, want none", n)
 	}
 }

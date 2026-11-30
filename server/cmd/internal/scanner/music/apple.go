@@ -11,7 +11,6 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
-	"igloo/cmd/internal/scanner"
 )
 
 // appleAlbum is an Apple pass candidate: the local album, the Apple collection
@@ -125,7 +124,7 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 // one most of its files carry, or the one it already matched. Its pending
 // tracks pair by the Apple track id each file carries, against every listed
 // collection the album's files name. An album whose collection Apple no
-// longer lists is handed to Spotify.
+// longer lists is left to the background worker's providers.
 func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, album appleAlbum, answers map[int64]*itunes.Album) error {
 	// An unmatched album listed with hints that are gone by now, deleted
 	// with its tracks after the page was read, has nothing left to settle.
@@ -146,7 +145,7 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	if album.matched == 0 {
 		collection = answers[album.collections[0]]
 		if collection == nil {
-			return s.handAlbumToSpotify(ctx, scan, album.id, countKey)
+			return s.recordAppleNotListed(ctx, scan, album.id, countKey)
 		}
 	}
 
@@ -213,7 +212,7 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 	if err != nil {
 		return 0, err
 	}
-	err = saveProviderAlbumType(ctx, qtx, owner, collection.Type())
+	err = saveAppleAlbumType(ctx, qtx, owner, collection.Type())
 	if err != nil {
 		return 0, err
 	}
@@ -258,10 +257,9 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 	return nil
 }
 
-// handAlbumToSpotify records that Apple no longer lists the album's
-// collection, which leaves the album for Spotify to search. When Spotify
-// cannot search it this scan, the album counts as unmatched here.
-func (s *Scanner) handAlbumToSpotify(ctx context.Context, scan *musicScanContext, albumID int64, countKey string) error {
+// recordAppleNotListed records that Apple no longer lists the album's
+// collection; the background worker's providers look it up instead.
+func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, countKey string) error {
 	match := &resolvedMatch{status: musicStatusUnmatched, reason: sql.NullString{String: musicAppleReasonNotListed, Valid: true}}
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, _ *musicScanContext) error {
 		return saveMusicMatch(ctx, qtx, scan, musicProviderApple, musicEntityAlbum, albumID, match)
@@ -269,13 +267,7 @@ func (s *Scanner) handAlbumToSpotify(ctx context.Context, scan *musicScanContext
 	if err != nil {
 		return err
 	}
-	// The walk cached the album's id under each name it was resolved by, and
-	// a cached id reads as already resolved, so the Spotify retry would skip
-	// it. Dropping the cache costs that retry one identity read per album.
-	scan.albumIDs = scanner.NewScanCache[string, int64]()
-	if !s.spotifyReady(scan) {
-		scan.countEnrichment(countKey, match)
-	}
+	scan.countEnrichment(countKey, match)
 	return nil
 }
 

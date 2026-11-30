@@ -254,8 +254,7 @@ CREATE TABLE IF NOT EXISTS track_musicians (
   FOREIGN KEY (musician_id) REFERENCES musicians (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- track_id second so MusicArtistTrackMetadata pages an artist's tracks in
--- track_id order without a temporary sort.
+-- Finds an artist's tracks, in track_id order, without a scan of the table.
 CREATE INDEX IF NOT EXISTS idx_track_musicians_musician_track ON track_musicians (musician_id, track_id);
 
 -- Genre links record their source. Spotify stopped supplying genres to this
@@ -316,20 +315,14 @@ CREATE TABLE IF NOT EXISTS music_album_identity (
 
 CREATE INDEX IF NOT EXISTS music_album_identity_owner ON music_album_identity (album_id);
 
--- The artist retry candidates reach an artist's albums through artist_key
--- alone, which the primary key cannot serve: title_key leads it.
-CREATE INDEX IF NOT EXISTS music_album_identity_artist ON music_album_identity (artist_key, album_id);
-
 CREATE TABLE IF NOT EXISTS music_genre_identity (
   identity_key TEXT PRIMARY KEY,
   genre_id INTEGER NOT NULL REFERENCES genres (id) ON DELETE CASCADE
 );
 
--- Original tags support enrichment retries and credit reconciliation
--- without probing files again. artist_tag is the artist the scan used, from
--- the tag or the file's path; artist_key keys its main credit and
--- featured_key the artists it features ('' for none), the two credit texts
--- compound reconciliation splits. The Apple ids are the catalog ids an iTunes
+-- Original tags support enrichment and the votes over an album's or artist's
+-- tracks without probing files again. artist_tag is the artist the scan used,
+-- from the tag or the file's path. The Apple ids are the catalog ids an iTunes
 -- Store purchase carries; NULL when the file has none. artists_tag is the
 -- ARTISTS tag's names joined with ';': two or more are the track's credits,
 -- and a single one names only its lead artist. The MusicBrainz ids are the ones the
@@ -340,8 +333,6 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
   artist_tag TEXT NOT NULL,
-  artist_key TEXT NOT NULL,
-  featured_key TEXT NOT NULL DEFAULT '',
   artist_sort TEXT NOT NULL,
   album_sort TEXT NOT NULL,
   apple_track_id INTEGER,
@@ -388,32 +379,38 @@ CREATE TABLE IF NOT EXISTS music_credit_ids (
 -- The id vote reads one artist's rows.
 CREATE INDEX IF NOT EXISTS music_credit_ids_votes ON music_credit_ids (musician_id, musicbrainz_id);
 
--- Provider values are fallbacks for what the album's tracks leave out: the
--- Spotify date first, then the MusicBrainz one, when no valid local track date
--- remains; the release and release group MusicBrainz matched when no track
--- carries one; and its type and track count.
+-- Provider values are fallbacks for what the album's tracks leave out, the
+-- keyless ones first: the MusicBrainz date, then the Spotify one, when no
+-- valid local track date remains; the release and release group MusicBrainz
+-- matched when no track carries one; and the type and track count Apple, then
+-- MusicBrainz, then Spotify give. Spotify, the optional backup, is asked only
+-- about albums neither Apple nor MusicBrainz matched.
 -- local_cover_fingerprint hashes the static directory albums.cover_local's
 -- copy is in and every source up to the one it was copied from (path, size,
 -- modification time and, for a folder image, its permissions), so an unchanged choice is not copied again.
 CREATE TABLE IF NOT EXISTS music_album_metadata (
   album_id INTEGER PRIMARY KEY REFERENCES albums (id) ON DELETE CASCADE,
-  spotify_date TEXT,
-  -- The album type the matching provider gives; albums.album_type takes it
-  -- unless most of the album's tracks carry the compilation flag.
-  provider_album_type TEXT CHECK (provider_album_type IN ('album', 'single', 'compilation')),
+  -- The album type Apple gives; albums.album_type takes it unless most of
+  -- the album's tracks carry the compilation flag.
+  apple_album_type TEXT CHECK (apple_album_type IN ('album', 'single', 'compilation')),
   local_cover_fingerprint TEXT,
   musicbrainz_release_id TEXT,
   musicbrainz_release_group_id TEXT,
   musicbrainz_date TEXT,
-  -- Apple's or Spotify's type wins over this one.
+  -- Apple's type wins over this one.
   musicbrainz_album_type TEXT CHECK (musicbrainz_album_type IN ('album', 'single', 'compilation')),
   musicbrainz_total_tracks INTEGER,
+  -- What the album's Spotify match gives; Apple's and MusicBrainz's win.
+  spotify_date TEXT,
+  spotify_album_type TEXT CHECK (spotify_album_type IN ('album', 'single', 'compilation')),
+  spotify_total_tracks INTEGER,
   -- The covers the Cover Art Archive and fanart.tv have for the album's
-  -- release group, and the one of them the cover-art stage last gave
-  -- albums.cover_source: an album with no other cover takes the first found,
-  -- and a cover a scan's provider set since stays.
+  -- release group, and the one its Spotify match has, and the one of them the
+  -- lookup stages last gave albums.cover_source: an album with no other cover
+  -- takes the first found, in that order, and a cover Apple set since stays.
   caa_cover TEXT,
   fanarttv_cover TEXT,
+  spotify_cover TEXT,
   art_cover TEXT
 );
 
@@ -424,34 +421,29 @@ CREATE TABLE IF NOT EXISTS music_musician_metadata (
   -- name, or the one artist a search by name found; the id most of the
   -- artist's tagged credits carry wins over it.
   musicbrainz_id TEXT,
-  -- The photos and backgrounds TheAudioDB and fanart.tv have for the artist;
-  -- TheAudioDB's win. art_thumb is the photo the artist-art stage last gave
-  -- musicians.thumb_source: a photo a scan's provider set since stays.
+  -- The photos and backgrounds TheAudioDB and fanart.tv have for the artist,
+  -- and the photo of its Spotify match; musicians.thumb_source and
+  -- fanart_source take the first found, in that order.
   audiodb_thumb TEXT,
   audiodb_fanart TEXT,
   fanarttv_thumb TEXT,
   fanarttv_fanart TEXT,
-  art_thumb TEXT
-);
-
--- Album-credit adoption targets survive provider failures and scan interruption.
-CREATE TABLE IF NOT EXISTS music_spotify_adoptions (
-  musician_id INTEGER PRIMARY KEY NOT NULL REFERENCES musicians(id) ON DELETE CASCADE,
-  spotify_id TEXT NOT NULL CHECK (spotify_id <> '')
+  spotify_thumb TEXT
 );
 
 -- Cached provider outcomes survive rescans, one per entity and provider, so
--- each provider's lookups keep their own status, reason and backoff. Apple and
--- Spotify are the identity providers: an album Apple no longer lists is handed
--- to Spotify, and keeps its Apple row beside Spotify's own. MusicBrainz, which
--- the background worker looks albums up on, never decides what an album is.
+-- each provider's lookups keep their own status, reason and backoff. Apple,
+-- which a scan looks albums up on, is the one provider that decides what an
+-- album is: two local albums of one Apple collection merge. The providers the
+-- background worker asks, MusicBrainz, the art services and Spotify, never
+-- merge anything: a Spotify id another album or artist holds is recorded as
+-- unmatched, reason claimed.
 -- Entity type determines the owner; maintenance triggers remove entries when that owner is
 -- deleted. A miss keeps the best
--- candidate's name and score so it can be explained. attempts counts the scans
--- in a row whose lookup failed, failed_at is the start (unix milliseconds) of
--- the latest of them, so one scan counts once, and from the second,
--- retry_after (unix seconds) holds the entity back from the scan's retry pass
--- until then.
+-- candidate's name and score so it can be explained. attempts counts the runs
+-- (scans or worker passes) in a row whose lookup failed, failed_at is the
+-- start (unix milliseconds) of the latest of them, so one run counts once, and
+-- from the second, retry_after (unix seconds) holds the entity back until then.
 CREATE TABLE IF NOT EXISTS music_provider_matches (
   entity_type TEXT NOT NULL CHECK (entity_type IN ('album', 'musician', 'track')),
   entity_id INTEGER NOT NULL,

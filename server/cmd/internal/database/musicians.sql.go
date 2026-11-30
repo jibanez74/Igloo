@@ -312,33 +312,6 @@ func (q *Queries) GetTracksByMusicianID(ctx context.Context, musicianID int64) (
 	return items, nil
 }
 
-const updateMusicianSpotifyThumb = `-- name: UpdateMusicianSpotifyThumb :one
-UPDATE musicians
-SET
-  thumb_source = ?,
-  updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, spotify_id, thumb_source
-`
-
-type UpdateMusicianSpotifyThumbParams struct {
-	ThumbSource sql.NullString `json:"-"`
-	ID          int64          `json:"id"`
-}
-
-type UpdateMusicianSpotifyThumbRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	ThumbSource sql.NullString `json:"-"`
-}
-
-func (q *Queries) UpdateMusicianSpotifyThumb(ctx context.Context, arg UpdateMusicianSpotifyThumbParams) (UpdateMusicianSpotifyThumbRow, error) {
-	row := q.queryRow(ctx, q.updateMusicianSpotifyThumbStmt, updateMusicianSpotifyThumb, arg.ThumbSource, arg.ID)
-	var i UpdateMusicianSpotifyThumbRow
-	err := row.Scan(&i.ID, &i.SpotifyID, &i.ThumbSource)
-	return i, err
-}
-
 const upsertMusician = `-- name: UpsertMusician :one
 INSERT INTO musicians (
   name,

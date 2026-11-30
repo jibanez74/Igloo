@@ -64,8 +64,6 @@ func TestMusicCleanupDeletionFailure(t *testing.T) {
 			invalidations := 0
 			s.invalidateCommittedTrack = func(int64) { invalidations++ }
 			s.scanContext = ctx
-			spotify := &musicScannerSpotifyStub{}
-			s.spotify = spotify
 			logs := &scannertest.Logger{}
 			s.logger = logs
 			s.scan(root)
@@ -78,9 +76,6 @@ func TestMusicCleanupDeletionFailure(t *testing.T) {
 				if count != 1 {
 					t.Fatalf("rollback left %d rows in %s", count, table)
 				}
-			}
-			if spotify.artistCalls != 0 || spotify.albumCalls != 0 {
-				t.Fatal("failed cleanup caused Spotify retries")
 			}
 			if scenario == "canceled" {
 				assertMusicInterrupted(t, s)
@@ -482,13 +477,7 @@ func TestMusicCleanupReconcilesMetadataAndCascades(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No surviving references should be sent to Spotify after cleanup.
-	spotify := &musicScannerSpotifyStub{}
-	s.spotify = spotify
 	s.scan(root)
-	if spotify.artistCalls != 0 || spotify.albumCalls != 0 {
-		t.Fatal("deleted tracks caused Spotify retries")
-	}
 	for _, table := range []string{"tracks", "track_file_fingerprints", "track_musicians", "track_genres", "music_track_metadata", "music_credit_metadata", "music_credit_ids", "tracks_search_fts", "playlist_tracks", "user_play_history", "user_track_stats", "user_liked_tracks", "musician_albums", "musician_genres", "album_genres"} {
 		count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+table)
 		if count != 0 {

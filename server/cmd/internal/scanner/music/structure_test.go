@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/scanner"
@@ -161,7 +162,7 @@ func TestResolveTrackFileKeepsFullyTaggedValuesWhereverTheFileSits(t *testing.T)
 		nested: testMusicMetadataWithTags(tags),
 	})
 	resolve := func(root, path string) *resolvedTrack {
-		resolved, err := s.resolveTrackFile(context.Background(), newMusicScanContext(nil), root, scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+		resolved, err := s.resolveTrackFile(context.Background(), root, scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
 		if err != nil {
 			t.Fatalf("resolve %s: %v", path, err)
 		}
@@ -216,14 +217,14 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 		t.Fatalf("album type = %q, want compilation from the flag", albumType())
 	}
 
-	err = saveProviderAlbumType(ctx, s.queries, albumID, "album")
+	err = saveAppleAlbumType(ctx, s.queries, albumID, "album")
 	if err != nil {
 		t.Fatalf("save provider type: %v", err)
 	}
 	if albumType() != "compilation" {
 		t.Fatalf("album type after a provider match = %q, want the flag's compilation", albumType())
 	}
-	err = saveProviderAlbumType(ctx, s.queries, albumID, "ep")
+	err = saveAppleAlbumType(ctx, s.queries, albumID, "ep")
 	if err != nil {
 		t.Fatalf("save unknown provider type: %v", err)
 	}
@@ -237,16 +238,36 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 		t.Fatalf("album type without a flag majority = %q, want the provider's album, kept past an unknown type", albumType())
 	}
 
-	err = s.queries.ClearMusicAlbumSpotifyFallback(ctx, albumID)
+	// Apple's type wins over MusicBrainz's, which wins over Spotify's.
+	err = s.queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: sql.NullString{String: "single", Valid: true}})
 	if err != nil {
-		t.Fatalf("clear fallback: %v", err)
+		t.Fatal(err)
 	}
-	err = reconcileAlbum(ctx, s.queries, albumID)
+	err = s.queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: albumID, AlbumType: sql.NullString{String: "compilation", Valid: true}})
 	if err != nil {
-		t.Fatalf("reconcile album: %v", err)
+		t.Fatal(err)
 	}
-	if albumType() != "" {
-		t.Fatalf("album type after the match is dropped = %q, want none", albumType())
+	for _, step := range []struct {
+		change, want string
+	}{
+		{"", "album"},
+		{"UPDATE music_album_metadata SET apple_album_type = NULL WHERE album_id = ?", "compilation"},
+		{"UPDATE music_album_metadata SET musicbrainz_album_type = NULL WHERE album_id = ?", "single"},
+		{"UPDATE music_album_metadata SET spotify_album_type = NULL WHERE album_id = ?", ""},
+	} {
+		if step.change != "" {
+			_, err = s.tx.DB.Exec(step.change, albumID)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		err = reconcileAlbum(ctx, s.queries, albumID)
+		if err != nil {
+			t.Fatalf("reconcile album: %v", err)
+		}
+		if albumType() != step.want {
+			t.Fatalf("album type after %q = %q, want %q", step.change, albumType(), step.want)
+		}
 	}
 }
 
@@ -269,7 +290,7 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 		}
 		ids[title] = id
 	}
-	err := saveProviderAlbumType(ctx, s.queries, ids["Redundant"], "single")
+	err := saveAppleAlbumType(ctx, s.queries, ids["Redundant"], "single")
 	if err != nil {
 		t.Fatalf("save provider type: %v", err)
 	}
@@ -295,7 +316,7 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead feat. Gamma Delta, Epsilon Zeta feat. Omega Psi"}),
 	})
-	resolved, err := s.resolveTrackFile(context.Background(), newMusicScanContext(nil), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

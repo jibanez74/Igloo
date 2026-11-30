@@ -32,6 +32,9 @@ type lookupStage[T, R any] struct {
 	// art marks a stage that changes images, which the artwork syncer then
 	// downloads as the stage goes.
 	art bool
+	// classify sorts the errors look returns for the stage's breaker; nil is
+	// lookupFailure.
+	classify func(error) (fatal, transient bool)
 }
 
 // runLookupStage looks up every item in turn. An item the provider keeps
@@ -49,7 +52,11 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	s.setLookups(func(status *LookupStatus) {
 		*status = LookupStatus{Stage: &name, Total: len(stage.items)}
 	})
-	breaker := scanner.ProviderBreaker{Classify: lookupFailure}
+	classify := stage.classify
+	if classify == nil {
+		classify = lookupFailure
+	}
+	breaker := scanner.ProviderBreaker{Classify: classify}
 	changed, sinceRequest := 0, 0
 	lastRequest := started
 	var left []int64

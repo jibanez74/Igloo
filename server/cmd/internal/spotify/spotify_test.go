@@ -46,7 +46,7 @@ func TestSpotifyRequestsPreserveCallerDeadline(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
-	t.Run("reuses constructor token for first API request", func(t *testing.T) {
+	t.Run("asks for a token at the first request and reuses it", func(t *testing.T) {
 		tokenExchangeCount := 0
 		searchCount := 0
 		httpClient := &http.Client{
@@ -59,7 +59,7 @@ func TestNew(t *testing.T) {
 					searchCount++
 					got := r.Header.Get("Authorization")
 					if got != "Bearer validated-token" {
-						t.Errorf("Authorization = %q, want bearer token from constructor", got)
+						t.Errorf("Authorization = %q, want the fetched bearer token", got)
 					}
 					writeJSON(w, albumSearchJSON("reuse123", "Blue Record"))
 				default:
@@ -69,32 +69,31 @@ func TestNew(t *testing.T) {
 			})},
 		}
 
-		client, err := newClient(context.Background(), httpClient, "client-id", "client-secret")
-		if err != nil {
-			t.Fatalf("expected constructor to succeed, got error: %v", err)
+		client := newClient(httpClient, "client-id", "client-secret")
+		if tokenExchangeCount != 0 {
+			t.Fatalf("tokenExchangeCount after New = %d, want none", tokenExchangeCount)
 		}
-		if tokenExchangeCount != 1 {
-			t.Fatalf("tokenExchangeCount after New = %d, want 1", tokenExchangeCount)
+		for range 2 {
+			albums, err := client.SearchAlbums(context.Background(), "Blue Record")
+			if err != nil {
+				t.Fatalf("SearchAlbums failed: %v", err)
+			}
+			if len(albums) != 1 {
+				t.Fatalf("albums length = %d, want 1", len(albums))
+			}
 		}
-
-		albums, err := client.SearchAlbums(context.Background(), "Blue Record")
-		if err != nil {
-			t.Fatalf("SearchAlbums failed: %v", err)
-		}
-		if len(albums) != 1 {
-			t.Fatalf("albums length = %d, want 1", len(albums))
-		}
-		if searchCount != 1 {
-			t.Fatalf("searchCount = %d, want 1", searchCount)
-		}
-		if tokenExchangeCount != 1 {
-			t.Fatalf("tokenExchangeCount after first request = %d, want reused constructor token", tokenExchangeCount)
+		if searchCount != 2 || tokenExchangeCount != 1 {
+			t.Fatalf("searches = %d, token exchanges = %d, want 2 searches on one token", searchCount, tokenExchangeCount)
 		}
 	})
 
 	t.Run("requests the token with the client-credentials grant", func(t *testing.T) {
 		httpClient := &http.Client{
 			Transport: &mockTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/search") {
+					writeJSON(w, albumSearchJSON("a1", "Blue Record"))
+					return
+				}
 				if r.Method != http.MethodPost {
 					t.Errorf("method = %s, want POST", r.Method)
 				}
@@ -118,16 +117,17 @@ func TestNew(t *testing.T) {
 			})},
 		}
 
-		client, err := newClient(context.Background(), httpClient, "client-id", "client-secret")
+		client := newClient(httpClient, "client-id", "client-secret")
+		_, err := client.SearchAlbums(context.Background(), "Blue Record")
 		if err != nil {
-			t.Fatalf("expected constructor to succeed, got error: %v", err)
+			t.Fatalf("SearchAlbums failed: %v", err)
 		}
 		if client.tokens.accessToken != "granted-token" {
 			t.Fatalf("accessToken = %q, want granted-token", client.tokens.accessToken)
 		}
 	})
 
-	t.Run("returns error when token exchange fails", func(t *testing.T) {
+	t.Run("fails the first request when the token exchange fails", func(t *testing.T) {
 		httpClient := &http.Client{
 			Transport: &mockTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -140,12 +140,10 @@ func TestNew(t *testing.T) {
 			})},
 		}
 
-		client, err := newClient(context.Background(), httpClient, "client-id", "client-secret")
+		client := newClient(httpClient, "client-id", "client-secret")
+		_, err := client.SearchAlbums(context.Background(), "Blue Record")
 		if err == nil {
-			t.Fatal("expected constructor error, got nil")
-		}
-		if client != nil {
-			t.Fatal("expected nil client on constructor failure")
+			t.Fatal("expected a request error, got nil")
 		}
 		if !strings.Contains(err.Error(), "status 401: invalid_client: bad credentials") {
 			t.Fatalf("error = %q, want the token endpoint's status and reason", err)
@@ -154,36 +152,25 @@ func TestNew(t *testing.T) {
 		if !ok || tokenErr.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("err = %v, want a 401 TokenError", err)
 		}
+		fatal, _ := ProviderFailure(err)
+		if !fatal {
+			t.Fatalf("ProviderFailure(%v) is not fatal; rejected credentials must stop the lookups", err)
+		}
 		if strings.Contains(err.Error(), "client-secret") {
 			t.Fatalf("error = %q leaks the client secret", err)
 		}
 	})
 
-	t.Run("returns error when the token response has no access token", func(t *testing.T) {
+	t.Run("fails the first request when the token response has no access token", func(t *testing.T) {
 		httpClient := &http.Client{
 			Transport: &mockTransport{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, map[string]interface{}{"token_type": "Bearer", "expires_in": 3600})
 			})},
 		}
 
-		_, err := newClient(context.Background(), httpClient, "client-id", "client-secret")
+		_, err := newClient(httpClient, "client-id", "client-secret").SearchAlbums(context.Background(), "Blue Record")
 		if err == nil || !strings.Contains(err.Error(), "missing access_token") {
 			t.Fatalf("err = %v, want a missing access_token error", err)
-		}
-	})
-
-	t.Run("New returns a nil client when the token cannot be fetched", func(t *testing.T) {
-		// A canceled context fails the token request before it leaves the
-		// process, so this reaches no network.
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		client, err := New(ctx, "client-id", "client-secret")
-		if err == nil {
-			t.Fatal("expected constructor error, got nil")
-		}
-		if client != nil {
-			t.Fatalf("client = %#v, want nil", client)
 		}
 	})
 }
@@ -199,13 +186,17 @@ func TestSpotifyRequestShape(t *testing.T) {
 		writeJSON(w, fullAlbumJSON("abc123", "Abbey Road"))
 	}))
 
-	_, err := sc.MatchAlbum(context.Background(), AlbumQuery{Title: "Abbey Road"})
+	_, err := sc.SearchAlbumsByArtist(context.Background(), "Abbey Road", "")
 	if err != nil {
-		t.Fatalf("MatchAlbum failed: %v", err)
+		t.Fatalf("SearchAlbumsByArtist failed: %v", err)
+	}
+	_, err = sc.GetAlbum(context.Background(), "abc123")
+	if err != nil {
+		t.Fatalf("GetAlbum failed: %v", err)
 	}
 
 	want := []string{
-		`GET https://api.spotify.com/v1/search?limit=5&q=album%3A%22Abbey+Road%22&type=album Bearer test-token`,
+		`GET https://api.spotify.com/v1/search?limit=10&q=album%3A%22Abbey+Road%22&type=album Bearer test-token`,
 		`GET https://api.spotify.com/v1/albums/abc123 Bearer test-token`,
 	}
 	if strings.Join(requests, "\n") != strings.Join(want, "\n") {
