@@ -16,8 +16,8 @@ import (
 
 // The Spotify stages of the background worker run last, and only with
 // Spotify credentials: Spotify is an optional backup for what the keyless
-// providers leave out. The album stage searches Spotify for the albums neither
-// Apple nor MusicBrainz matched, scored as MusicBrainz's results are, and
+// providers leave out. The album stage searches Spotify for the albums Apple
+// did not match and MusicBrainz, while its lookups run, found no release for, scored as MusicBrainz's results are, and
 // pairs the tracks of each album it matched with Spotify's track list. The
 // artist stage searches Spotify for the artists neither TheAudioDB nor
 // fanart.tv has a photo for. A match gives the album its Spotify id and, as
@@ -74,13 +74,18 @@ func spotifyDue(status sql.NullString, retryAfter sql.NullInt64, now time.Time) 
 
 // needsSpotifyAlbum reports an album the album stage reads: a matched one
 // with tracks to pair, else one neither Apple nor MusicBrainz matched whose
-// lookup is due.
-func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, now time.Time) bool {
+// lookup is due and, while MusicBrainz lookups run (musicBrainzOn), that
+// MusicBrainz found no release for: one it has yet to answer for, as one it
+// kept refusing, waits for its answer.
+func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, musicBrainzOn bool, now time.Time) bool {
 	if row.SpotifyID.Valid {
 		return row.TracksPending
 	}
 	matchedElsewhere := row.AppleID.Valid || row.MbStatus.String == musicStatusMatched
-	return !matchedElsewhere && spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
+	if matchedElsewhere || (musicBrainzOn && row.MbStatus.String != musicStatusUnmatched) {
+		return false
+	}
+	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
 }
 
 // spotifyAlbumFound is what one album's lookup found: the album with its
@@ -102,6 +107,7 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		return nil
 	}
 	now := s.now()
+	musicBrainzOn := settings.Enabled && s.musicBrainz != nil
 	var albums []database.GetMusicAlbumSpotifyLookupRow
 	for _, id := range ids {
 		row, err := s.queries.GetMusicAlbumSpotifyLookup(ctx, id)
@@ -111,7 +117,7 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		if err != nil {
 			return err
 		}
-		if needsSpotifyAlbum(row, now) {
+		if needsSpotifyAlbum(row, musicBrainzOn, now) {
 			albums = append(albums, row)
 		}
 	}

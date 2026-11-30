@@ -459,43 +459,63 @@ func TestSpotifyStagePairsFilesAddedToAMatchedAlbum(t *testing.T) {
 	}
 }
 
-// Spotify is only asked about albums neither Apple nor MusicBrainz matched.
+// Spotify is only asked about albums neither Apple nor MusicBrainz matched,
+// and, while MusicBrainz lookups run, only once MusicBrainz found no release.
 func TestSpotifyStageLeavesAlbumsMatchedElsewhere(t *testing.T) {
 	f := newSpotifyFixture(t)
 	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
 	f.song(t, "a/01.m4a", "Opening Song", "1")
-	f.s.scan(f.musicDir)
-	f.wait(t)
-	f.spotify.reset()
+	f.settings.SpotifyClientID = ""
+	f.scan(t)
+	f.settings.SpotifyClientID = "client-id"
 	id := spotifyAlbumFor(t, f.s, "Test Album").id
-	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album'`)
-	if err != nil {
-		t.Fatal(err)
+	setMusicBrainz := func(status string) {
+		t.Helper()
+		_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album' AND provider = 'musicbrainz'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != "" {
+			_, err = f.s.tx.DB.Exec(`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status) VALUES ('album', ?, 'musicbrainz', ?)`, id, status)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	_, err = f.s.tx.DB.Exec(`UPDATE albums SET spotify_id = NULL WHERE id = ?`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, matched := range []string{
-		`UPDATE albums SET apple_id = 11 WHERE id = ?`,
-		`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status) VALUES ('album', ?, 'musicbrainz', 'matched')`,
+	for _, step := range []struct {
+		name          string
+		apple         bool
+		musicBrainzOn bool
+		mbStatus      string
+		searched      bool
+	}{
+		{"matched on Apple", true, false, "", false},
+		{"matched on MusicBrainz, now off", false, false, musicStatusMatched, false},
+		{"MusicBrainz on, not answered yet", false, true, "", false},
+		{"MusicBrainz on, failed", false, true, musicStatusFailed, false},
+		{"MusicBrainz off, never asked", false, false, "", true},
+		{"MusicBrainz on, no release", false, true, musicStatusUnmatched, true},
 	} {
-		_, err = f.s.tx.DB.Exec(matched, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = f.s.spotifyAlbumStage(context.Background(), []int64{id})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := f.spotify.albumRequests(); len(got) != 0 {
-			t.Fatalf("after %q requests = %q, want none", matched, got)
-		}
-		_, err = f.s.tx.DB.Exec(`UPDATE albums SET apple_id = NULL WHERE id = ?`, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		t.Run(step.name, func(t *testing.T) {
+			_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type IN ('album', 'track') AND provider = 'spotify'`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.s.tx.DB.Exec(`UPDATE albums SET spotify_id = NULL, apple_id = CASE WHEN ? THEN 11 END WHERE id = ?`, step.apple, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			setMusicBrainz(step.mbStatus)
+			f.settings.Enabled = step.musicBrainzOn
+			f.spotify.reset()
+			err = f.s.spotifyAlbumStage(context.Background(), []int64{id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if searched := len(f.spotify.albumRequests()) > 0; searched != step.searched {
+				t.Fatalf("searched = %v (%q), want %v", searched, f.spotify.albumRequests(), step.searched)
+			}
+		})
 	}
 }
 
