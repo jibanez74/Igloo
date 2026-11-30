@@ -92,3 +92,46 @@ func TestSetArtworkSkipsAnEmptyProviderID(t *testing.T) {
 		}
 	}
 }
+
+// A copy goes back to its source only when the row's folder changes: an ID
+// below the one that names the folder, such as a release group found for an
+// album Spotify names, leaves the copy where it is.
+func TestKeyTriggersRevertOnlyWhenTheFolderChanges(t *testing.T) {
+	db, _ := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
+	group, artist, source, copied := "9796da06-2d59-3176-8598-2105f31ee54a", "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493", "https://img.example/a.jpg", "/api/static/x.jpg?v=1"
+	for _, stmt := range []string{
+		`INSERT INTO albums (id, title, sort_title, spotify_id, cover_source) VALUES (1, 'A', 'a', 'spotifyAlbum1', '` + source + `')`,
+		`UPDATE albums SET cover = '` + copied + `' WHERE id = 1`,
+		`INSERT INTO musicians (id, name, sort_name, spotify_id, thumb_source, fanart_source) VALUES (1, 'M', 'm', 'spotifyArtist1', '` + source + `', '` + source + `')`,
+		`UPDATE musicians SET thumb = '` + copied + `', fanart = '` + copied + `' WHERE id = 1`,
+		`UPDATE albums SET musicbrainz_release_group_id = '` + group + `' WHERE id = 1`,
+		`UPDATE musicians SET musicbrainz_id = '` + artist + `' WHERE id = 1`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	read := func() (cover, thumb, fanart string) {
+		t.Helper()
+		err := db.QueryRow(`SELECT (SELECT cover FROM albums WHERE id = 1), thumb, fanart FROM musicians WHERE id = 1`).Scan(&cover, &thumb, &fanart)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cover, thumb, fanart
+	}
+	if cover, thumb, fanart := read(); cover != copied || thumb != copied || fanart != copied {
+		t.Fatalf("after a MusicBrainz id: cover %q thumb %q fanart %q, want the copies kept", cover, thumb, fanart)
+	}
+
+	for _, stmt := range []string{
+		`UPDATE albums SET spotify_id = NULL WHERE id = 1`,
+		`UPDATE musicians SET spotify_id = NULL WHERE id = 1`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if cover, thumb, fanart := read(); cover != source || thumb != source || fanart != source {
+		t.Fatalf("after the folder moved: cover %q thumb %q fanart %q, want the sources", cover, thumb, fanart)
+	}
+}

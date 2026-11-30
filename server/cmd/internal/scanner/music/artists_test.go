@@ -307,6 +307,24 @@ func TestArtistArtStageForgetsFanartTVImagesOfAnOldID(t *testing.T) {
 	}
 }
 
+// An artist TheAudioDB has no art for, whose fanart.tv lookup was refused,
+// could not be looked up: it counts as failed, not as without art.
+func TestArtistArtStageCountsAFanartTVRefusalAsFailed(t *testing.T) {
+	f := newProviderFixture(t)
+	f.s.lookupRetryDelay = time.Hour
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+	f.s.coverArt = nil
+	f.art.fanartErr = providerhttp.ErrUnavailable
+
+	f.scan(t)
+
+	if status := f.s.Status().Lookups; *status.Stage != StageArtistArt || status.Failed != 1 || status.Unmatched != 0 {
+		t.Fatalf("lookups = %+v", status)
+	}
+	f.retryQueued(t, "Album")
+}
+
 func TestArtistArtStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 	f := newProviderFixture(t)
 	f.s.lookupRetryDelay = time.Hour

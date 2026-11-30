@@ -1950,20 +1950,24 @@ BEGIN
 END;
 
 -- An album's folder is its Spotify ID, else its Apple ID, else its
--- MusicBrainz release group. Its own art lives in a folder of its own and
--- stays.
+-- MusicBrainz release group, an empty ID naming none (providerKey in
+-- internal/artwork, and SetAlbumCoverArtwork). Only a change of that folder
+-- sends a copy back to its source: a release group found for an album Spotify
+-- names keeps its copy. Its own art lives in a folder of its own and stays.
 CREATE TRIGGER IF NOT EXISTS albums_artwork_key_au
 AFTER UPDATE OF spotify_id, apple_id, musicbrainz_release_group_id ON albums
-WHEN new.spotify_id IS NOT old.spotify_id OR new.apple_id IS NOT old.apple_id
-  OR new.musicbrainz_release_group_id IS NOT old.musicbrainz_release_group_id
+WHEN COALESCE(NULLIF(new.spotify_id, ''), CAST(new.apple_id AS TEXT), NULLIF(new.musicbrainz_release_group_id, ''))
+  IS NOT COALESCE(NULLIF(old.spotify_id, ''), CAST(old.apple_id AS TEXT), NULLIF(old.musicbrainz_release_group_id, ''))
 BEGIN
   UPDATE albums SET cover = cover_source WHERE id = new.id AND cover_local IS NULL AND cover LIKE '/api/static/%';
 END;
 
--- A musician's folder is its Spotify ID, else its MusicBrainz artist.
+-- A musician's folder is its Spotify ID, else its MusicBrainz artist, as
+-- albums_artwork_key_au reads it.
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_key_au
 AFTER UPDATE OF spotify_id, musicbrainz_id ON musicians
-WHEN new.spotify_id IS NOT old.spotify_id OR new.musicbrainz_id IS NOT old.musicbrainz_id
+WHEN COALESCE(NULLIF(new.spotify_id, ''), NULLIF(new.musicbrainz_id, ''))
+  IS NOT COALESCE(NULLIF(old.spotify_id, ''), NULLIF(old.musicbrainz_id, ''))
 BEGIN
   UPDATE musicians SET thumb = thumb_source WHERE id = new.id AND thumb LIKE '/api/static/%';
   UPDATE musicians SET fanart = fanart_source WHERE id = new.id AND fanart LIKE '/api/static/%';

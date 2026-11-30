@@ -5,6 +5,7 @@ package theaudiodb
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"sync"
@@ -24,8 +25,12 @@ const (
 	personalSpacing = 600 * time.Millisecond
 )
 
-// ErrNotFound is the service's answer for an artist it does not know.
+// ErrNotFound is the service's answer for an artist it does not know: no
+// artists in a successful response.
 var ErrNotFound = providerhttp.ErrNotFound
+
+// errRejected is the service's 404, its answer for a key it does not accept.
+var errRejected = errors.New("theaudiodb artist: status 404 (is the API key valid?)")
 
 // Artist is what the service has for one artist; a field it lacks is "".
 type Artist struct {
@@ -86,6 +91,12 @@ func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	}
 	endpoint := s.client.base + url.PathEscape(s.key) + "/artist-mb.php?" + url.Values{"i": {mbid}}.Encode()
 	err := s.client.http.GetJSON(ctx, s.pacer, "theaudiodb artist", endpoint, &body)
+	// The service answers a key it does not accept with a 404, so a 404 is a
+	// failure: taken for an unknown artist, a mistyped key would clear every
+	// artist's photo and biography.
+	if errors.Is(err, providerhttp.ErrNotFound) {
+		return Artist{}, errRejected
+	}
 	if err != nil {
 		return Artist{}, err
 	}

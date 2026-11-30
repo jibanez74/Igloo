@@ -356,6 +356,10 @@ func TestCoverArtStageKeepsGoingWhenFanartTVFails(t *testing.T) {
 			t.Fatalf("%s: archive %v fanart %v, want the archive's answer kept and the refusal unrecorded", title, album.caaStatus, album.fanartStatus)
 		}
 	}
+	// A refusal left no cover found: the albums could not be looked up.
+	if status := f.s.Status().Lookups; *status.Stage != StageCoverArt || status.Failed != len(titles) || status.Unmatched != 0 {
+		t.Fatalf("lookups = %+v, want every refused album failed", status)
+	}
 	f.retryQueued(t, titles...)
 }
 

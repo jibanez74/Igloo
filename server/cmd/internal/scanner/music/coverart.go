@@ -196,7 +196,7 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		switch {
 		case saved.ArtCover.Valid && saved.CoverSource == saved.ArtCover:
 			status = musicStatusMatched
-		case (found.caa != nil && found.caa.failed) || (found.fanart != nil && found.fanart.failed):
+		case (found.caa != nil && found.caa.failed) || (found.fanart != nil && found.fanart.failed) || found.fanartRefused:
 			status = musicStatusFailed
 		}
 		return nil

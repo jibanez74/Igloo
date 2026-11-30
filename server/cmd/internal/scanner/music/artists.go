@@ -382,7 +382,7 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 		switch {
 		case firstValid(saved.AudiodbThumb, saved.AudiodbFanart, saved.FanarttvThumb, saved.FanarttvFanart).Valid:
 			status = musicStatusMatched
-		case found.audioDBFailed || found.fanartFailed:
+		case found.audioDBFailed || found.fanartFailed || found.fanartRefused:
 			status = musicStatusFailed
 		}
 		return nil

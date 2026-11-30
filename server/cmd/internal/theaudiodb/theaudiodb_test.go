@@ -63,6 +63,21 @@ func TestArtistTheServiceDoesNotKnow(t *testing.T) {
 	}
 }
 
+// The service answers a key it does not accept with a 404, which must not
+// read as an artist it does not know: that would clear what earlier lookups
+// gave every artist.
+func TestArtistAKeyTheServiceRejectsIsAFailure(t *testing.T) {
+	service := testService(t, "mistyped", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"Message":"Not found"}`))
+	})
+
+	_, err := service.Artist(context.Background(), "bc710bcf-8815-42cf-bad2-3f1d12246aeb")
+	if err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want a failure that is not ErrNotFound", err)
+	}
+}
+
 func TestServicePacesEachKey(t *testing.T) {
 	client := New()
 	public, blank, personal := client.Service(" "), client.Service(PublicKey), client.Service("abc")
