@@ -322,8 +322,9 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 // providerStages runs the stages after local art over the albums in ids
 // and their artists, every artist in a full pass: MusicBrainz's albums, then
 // cover art, then MusicBrainz's artists, then artist art, then Spotify's
-// albums and artists. A stage that ends early, as a pause ends it, ends the
-// pass.
+// albums and artists. An error, or a context a pause canceled, ends the
+// pass; a stage its breaker stopped leaves what it did not reach to the retry
+// pass and hands over to the next stage.
 func (s *Scanner) providerStages(ctx context.Context, full bool, ids []int64) error {
 	_, err := s.musicBrainzStage(ctx, ids)
 	if err != nil || ctx.Err() != nil {

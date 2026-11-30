@@ -102,6 +102,11 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			leave(stage.items[i:]...)
 			return ctx.Err()
 		}
+		// A save that changed the settings during the lookup asked for a
+		// pass of its own; what the old settings found is not saved.
+		if s.lookupSettings() != stage.settings {
+			return nil
+		}
 		breaker.Observe(lookupErr)
 		if breaker.Stopped {
 			s.logger.Warn("music "+stage.label+" lookups stopped for this pass; the rest are retried later", "error", lookupErr, "retry_in", s.lookupRetryDelay)

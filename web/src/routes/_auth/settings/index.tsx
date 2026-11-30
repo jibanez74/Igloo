@@ -43,7 +43,7 @@ import {
 import { updateGeneralSettings } from "@/lib/api";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import { trimmedOrNull } from "@/lib/nullable";
-import { generalSettingsQueryOpts } from "@/lib/query-opts";
+import { generalSettingsQueryOpts, spotifyStatusQueryOpts } from "@/lib/query-opts";
 import { describedBy } from "@/lib/utils";
 import {
   showActionFailed,
@@ -327,6 +327,14 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         (!saved.download_images || saved.static_dir !== previous.static_dir);
       if (dropsCopies) {
         invalidateArtworkQueries(queryClient);
+      }
+      // Spotify reads the saved credentials at once, so the request menus
+      // ask again whether it is available.
+      const spotifyChanged =
+        previous?.spotify_client_id !== saved.spotify_client_id ||
+        previous?.spotify_client_secret !== saved.spotify_client_secret;
+      if (spotifyChanged) {
+        void queryClient.invalidateQueries({ queryKey: spotifyStatusQueryOpts().queryKey });
       }
 
       if (res.data.restart_required) {

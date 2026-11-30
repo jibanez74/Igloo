@@ -130,14 +130,15 @@ WHERE id = sqlc.arg(id)
 
 -- name: LinkMusicTrackSpotify :exec
 -- Guarded so an unchanged link does not advance updated_at. The track number
--- stays the file's: a match never changes an album's structure.
+-- stays the file's: a match never changes an album's structure, and a track
+-- Apple paired keeps the explicit flag Apple gave it.
 UPDATE tracks
 SET
   spotify_id = sqlc.arg(spotify_id),
-  explicit = sqlc.arg(explicit),
+  explicit = CASE WHEN apple_id IS NULL THEN sqlc.arg(explicit) ELSE explicit END,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id)
-  AND (spotify_id IS NOT sqlc.arg(spotify_id) OR explicit IS NOT sqlc.arg(explicit));
+  AND (spotify_id IS NOT sqlc.arg(spotify_id) OR (apple_id IS NULL AND explicit IS NOT sqlc.arg(explicit)));
 
 -- name: GetTracksByAlbumID :many
 SELECT

@@ -34,6 +34,8 @@ type Querier interface {
 	// track count and cover without them.
 	ClearMusicAlbumSpotify(ctx context.Context, id int64) error
 	ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID int64) error
+	// Drops the album's Spotify track pairings; a track Apple paired keeps the
+	// explicit flag Apple gave it.
 	ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.NullInt64) error
 	ClearShowEpisodeRetry(ctx context.Context, episodeID int64) error
 	ClearShowRetry(ctx context.Context, showID int64) error
@@ -322,10 +324,11 @@ type Querier interface {
 	// outcome stored.
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
 	// What the Spotify stage reads for one album: its title, artist and year, its
-	// track count and the largest its tags give, its Apple and Spotify ids, its
-	// MusicBrainz and Spotify outcomes, and whether a track waits to be paired
-	// with its Spotify match: one without a Spotify outcome, or with a failed one
-	// whose wait has passed.
+	// track count and the one its tags give (each disc's largest total, summed:
+	// taggers count a disc's tracks), its Apple and Spotify ids, the release its
+	// MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
+	// a track waits to be paired with its Spotify match: one without a Spotify
+	// outcome, or with a failed one whose wait has passed.
 	GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (GetMusicAlbumSpotifyLookupRow, error)
 	// The music stats endpoint needs all three; one round trip instead of three.
 	GetMusicLibraryCounts(ctx context.Context) (GetMusicLibraryCountsRow, error)
@@ -620,7 +623,8 @@ type Querier interface {
 	// number, so none is filled in.
 	LinkMusicTrackApple(ctx context.Context, arg LinkMusicTrackAppleParams) error
 	// Guarded so an unchanged link does not advance updated_at. The track number
-	// stays the file's: a match never changes an album's structure.
+	// stays the file's: a match never changes an album's structure, and a track
+	// Apple paired keeps the explicit flag Apple gave it.
 	LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error
 	LinkShowEpisodeFile(ctx context.Context, arg LinkShowEpisodeFileParams) error
 	// The ID of the provider that matched an album names its folder: Spotify's,
@@ -874,7 +878,7 @@ type Querier interface {
 	UpdateMovieTmdbMetadata(ctx context.Context, arg UpdateMovieTmdbMetadataParams) error
 	// COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
 	// an unguarded SET would erase the count a previous match stored. The album
-	// type goes through SaveMusicAlbumProviderType and ReconcileMusicAlbumType.
+	// type goes through SaveMusicAlbumAppleType and ReconcileMusicAlbumType.
 	UpdateMusicAlbumEnrichment(ctx context.Context, arg UpdateMusicAlbumEnrichmentParams) error
 	UpdatePlaybackServerSettings(ctx context.Context, arg UpdatePlaybackServerSettingsParams) (Setting, error)
 	UpdatePlaylist(ctx context.Context, arg UpdatePlaylistParams) (Playlist, error)

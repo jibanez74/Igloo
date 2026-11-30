@@ -500,10 +500,10 @@ const linkMusicTrackSpotify = `-- name: LinkMusicTrackSpotify :exec
 UPDATE tracks
 SET
   spotify_id = ?1,
-  explicit = ?2,
+  explicit = CASE WHEN apple_id IS NULL THEN ?2 ELSE explicit END,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = ?3
-  AND (spotify_id IS NOT ?1 OR explicit IS NOT ?2)
+  AND (spotify_id IS NOT ?1 OR (apple_id IS NULL AND explicit IS NOT ?2))
 `
 
 type LinkMusicTrackSpotifyParams struct {
@@ -513,7 +513,8 @@ type LinkMusicTrackSpotifyParams struct {
 }
 
 // Guarded so an unchanged link does not advance updated_at. The track number
-// stays the file's: a match never changes an album's structure.
+// stays the file's: a match never changes an album's structure, and a track
+// Apple paired keeps the explicit flag Apple gave it.
 func (q *Queries) LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error {
 	_, err := q.exec(ctx, q.linkMusicTrackSpotifyStmt, linkMusicTrackSpotify, arg.SpotifyID, arg.Explicit, arg.ID)
 	return err

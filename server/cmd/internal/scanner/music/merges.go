@@ -20,6 +20,18 @@ func (s *Scanner) mergeMusicAlbum(ctx context.Context, qtx *database.Queries, sc
 	for _, id := range ids {
 		scan.invalidatedTracks[id] = true
 	}
+	// The redundant album's Spotify match goes with it, so the pairings its
+	// tracks made with that release go too: they would name another
+	// release's tracks on the owner.
+	redundantTracks := sql.NullInt64{Int64: redundant, Valid: true}
+	err = qtx.ClearMusicAlbumTrackLinks(ctx, redundantTracks)
+	if err != nil {
+		return err
+	}
+	err = qtx.DeleteMusicAlbumTrackMatches(ctx, redundantTracks)
+	if err != nil {
+		return err
+	}
 	err = qtx.MoveMusicAlbumAliases(ctx, database.MoveMusicAlbumAliasesParams{Owner: owner, Redundant: redundant})
 	if err != nil {
 		return err

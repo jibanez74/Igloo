@@ -20,7 +20,7 @@ import (
 // did not match and MusicBrainz, while its lookups run, found no release for, scored as MusicBrainz's results are, and
 // pairs the tracks of each album it matched with Spotify's track list. The
 // artist stage searches Spotify for the artists neither TheAudioDB nor
-// fanart.tv has a photo for. A match gives the album its Spotify id and, as
+// fanart.tv has a photo for, once they have answered. A match gives the album its Spotify id and, as
 // fallbacks the keyless providers' values win over, its date, type, track
 // count and cover, and the artist its Spotify id and photo. Neither stage
 // merges anything: a Spotify id another album or artist holds is recorded as
@@ -44,9 +44,11 @@ const (
 )
 
 // SpotifyService is the part of the Spotify client the worker uses: album
-// searches, an album with its track list by id, and an artist search.
+// searches, by field and by plain text, an album with its track list by id,
+// and an artist search.
 type SpotifyService interface {
 	SearchAlbumsByArtist(ctx context.Context, title, artist string) ([]spotifyapi.SimpleAlbum, error)
+	SearchAlbums(ctx context.Context, query string) ([]spotifyapi.SimpleAlbum, error)
 	GetAlbum(ctx context.Context, id spotifyapi.ID) (*spotifyapi.FullAlbum, error)
 	SearchArtistByName(ctx context.Context, name string) (*spotifyapi.FullArtist, error)
 }
@@ -72,20 +74,35 @@ func spotifyDue(status sql.NullString, retryAfter sql.NullInt64, now time.Time) 
 	return false
 }
 
-// needsSpotifyAlbum reports an album the album stage reads: a matched one
-// with tracks to pair, else one neither Apple nor MusicBrainz matched whose
-// lookup is due and, while MusicBrainz lookups run (musicBrainzOn), that
-// MusicBrainz found no release for: one it has yet to answer for, as one it
-// kept refusing, waits for its answer.
-func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, musicBrainzOn bool, now time.Time) bool {
-	if row.SpotifyID.Valid {
+// needsSpotifyAlbum reports an album the album stage may read: a matched
+// one with tracks to pair, else one neither Apple nor MusicBrainz matched
+// whose lookup is due. An album Apple matched is Apple's, a Spotify match it
+// had before included: Spotify neither pairs its tracks nor drops the match.
+func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, now time.Time) bool {
+	switch {
+	case row.AppleID.Valid:
+		return false
+	case row.SpotifyID.Valid:
 		return row.TracksPending
-	}
-	matchedElsewhere := row.AppleID.Valid || row.MbStatus.String == musicStatusMatched
-	if matchedElsewhere || (musicBrainzOn && row.MbStatus.String != musicStatusUnmatched) {
+	case row.MbStatus.String == musicStatusMatched || row.MatchedReleaseID.Valid:
 		return false
 	}
 	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
+}
+
+// musicBrainzFoundNone reports an album MusicBrainz found no release for, by
+// the tag ids it has now: one MusicBrainz has yet to answer for, as one it
+// kept refusing, or whose tags came to name another id since its answer,
+// waits for that answer before Spotify is asked.
+func (s *Scanner) musicBrainzFoundNone(ctx context.Context, albumID int64, now time.Time) (bool, error) {
+	row, err := s.queries.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return row.Status.String == musicStatusUnmatched && !needsMusicBrainz(row, now), nil
 }
 
 // spotifyAlbumFound is what one album's lookup found: the album with its
@@ -107,6 +124,7 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		return nil
 	}
 	now := s.now()
+	// While MusicBrainz lookups run, an album waits for MusicBrainz's answer.
 	musicBrainzOn := settings.Enabled && s.musicBrainz != nil
 	var albums []database.GetMusicAlbumSpotifyLookupRow
 	for _, id := range ids {
@@ -117,9 +135,19 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		if err != nil {
 			return err
 		}
-		if needsSpotifyAlbum(row, musicBrainzOn, now) {
-			albums = append(albums, row)
+		if !needsSpotifyAlbum(row, now) {
+			continue
 		}
+		if musicBrainzOn && !row.SpotifyID.Valid {
+			foundNone, err := s.musicBrainzFoundNone(ctx, id, now)
+			if err != nil {
+				return err
+			}
+			if !foundNone {
+				continue
+			}
+		}
+		albums = append(albums, row)
 	}
 	runID := now.UnixMilli()
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumSpotifyLookupRow, spotifyAlbumFound]{
@@ -141,7 +169,7 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 // lookUpSpotifyAlbum fetches a matched album's track list by its id, and
 // searches for any other album: by its title's core and album artist, then,
 // when that finds nothing that agrees, by the title alone, as the MusicBrainz
-// stage searches.
+// stage searches, and last by plain text.
 func lookUpSpotifyAlbum(ctx context.Context, service SpotifyService, row database.GetMusicAlbumSpotifyLookupRow) (spotifyAlbumFound, error) {
 	if row.SpotifyID.Valid {
 		album, err := service.GetAlbum(ctx, spotifyapi.ID(row.SpotifyID.String))
@@ -150,21 +178,36 @@ func lookUpSpotifyAlbum(ctx context.Context, service SpotifyService, row databas
 		}
 		return spotifyAlbumFound{album: album}, err
 	}
-	local := musicmatch.Album{Title: row.Title, Artist: row.Musician.String, Tracks: int(row.TrackCount), Year: int(row.Year.Int64)}
-	if row.TagTotalTracks > 0 {
-		local.Tracks = int(row.TagTotalTracks)
-	}
+	// The tags' count, never fewer than the files: a disc missing its totals
+	// still counts its tracks.
+	local := musicmatch.Album{Title: row.Title, Artist: row.Musician.String, Tracks: int(max(row.TrackCount, row.TagTotalTracks)), Year: int(row.Year.Int64)}
 	core := musicmatch.ParseTitle(local.Title).Core
-	artists := []string{local.Artist, ""}
-	if musicmatch.IsVariousArtists(local.Artist) {
-		artists = []string{""}
+	// A title that is all notes, as "[+ Digital Booklet]" is, names nothing
+	// to search for.
+	if musicmatch.Key(core) == "" {
+		return spotifyAlbumFound{}, nil
+	}
+	// The field searches, by artist and then by title alone, and last a
+	// plain-text one, which finds titles the album field misses (spelled
+	// with other apostrophes or punctuation).
+	various := musicmatch.IsVariousArtists(local.Artist)
+	searches := []func() ([]spotifyapi.SimpleAlbum, error){
+		func() ([]spotifyapi.SimpleAlbum, error) { return service.SearchAlbumsByArtist(ctx, core, local.Artist) },
+		func() ([]spotifyapi.SimpleAlbum, error) { return service.SearchAlbumsByArtist(ctx, core, "") },
+		func() ([]spotifyapi.SimpleAlbum, error) {
+			return service.SearchAlbums(ctx, strings.TrimSpace(core+" "+local.Artist))
+		},
+	}
+	if various {
+		searches = searches[1:]
+		searches[1] = func() ([]spotifyapi.SimpleAlbum, error) { return service.SearchAlbums(ctx, core) }
 	}
 	var found []spotifyapi.SimpleAlbum
 	var best musicmatch.Candidate
 	var score int
 	ok := false
-	for _, artist := range artists {
-		albums, err := service.SearchAlbumsByArtist(ctx, core, artist)
+	for _, search := range searches {
+		albums, err := search()
 		if err != nil {
 			return spotifyAlbumFound{}, err
 		}
@@ -234,9 +277,10 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, row databas
 		// Only this stage sets the id, and a scan never runs beside it.
 		matched := row.SpotifyID.Valid
 		if lookupErr != nil {
-			// A matched album's pending tracks wait for the next pass.
+			// A matched album's pending tracks wait for a later pass, held
+			// back as any failed lookup is from its second failure on.
 			if matched {
-				return nil
+				return failPendingTracks(ctx, q, runID, row.ID)
 			}
 			return saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, row.ID, &resolvedMatch{status: musicStatusFailed})
 		}
@@ -265,7 +309,9 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, row databas
 			return err
 		}
 		pairing := pairAlbumTracks(rows, tracks)
-		if pairing.contradicted {
+		// A list Spotify no longer has says nothing against the match: the
+		// pending tracks settle as unmatched and the tracks it paired stay.
+		if pairing.contradicted && !found.gone {
 			status, changed = musicStatusUnmatched, matched
 			if !matched {
 				match.status, match.reason = musicStatusUnmatched, helpers.NullString(musicSpotifyReasonTracksDisagree)
@@ -340,6 +386,27 @@ func applySpotifyAlbumValues(ctx context.Context, q *database.Queries, albumID i
 	return q.SetMusicAlbumArtCover(ctx, albumID)
 }
 
+// failPendingTracks records a failed outcome for each track of the album
+// waiting to be paired, so their album is fetched again on the failure
+// backoff rather than on every pass.
+func failPendingTracks(ctx context.Context, q *database.Queries, runID, albumID int64) error {
+	rows, err := q.MusicAlbumTracksToLink(ctx, sql.NullInt64{Int64: albumID, Valid: true})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		pending := !row.Status.Valid || row.Status.String == musicStatusFailed
+		if !pending {
+			continue
+		}
+		err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityTrack, row.ID, &resolvedMatch{status: musicStatusFailed})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // albumTrackPairing is how an album's tracks pair with its Spotify track
 // list: each pending track with its pairing, in order.
 type albumTrackPairing struct {
@@ -399,10 +466,19 @@ func linkSpotifyTracks(ctx context.Context, q *database.Queries, runID int64, pa
 // is not a bigger local edition holding every Spotify track. A Spotify release
 // shorter than albumCheckMinTracks is a single, not an edition of the album.
 func albumContradicted(local int, held []spotifyapi.HeldTrack, pairings []spotifyapi.TrackPairing, tracks []spotifyapi.SimpleTrack) bool {
-	paired := len(held)
+	// A held track counts only while the list still has it: one Spotify
+	// dropped or renumbered pairs with nothing now.
+	listed := make(map[spotifyapi.ID]bool, len(tracks))
+	for _, track := range tracks {
+		listed[track.ID] = true
+	}
+	paired := 0
 	taken := make(map[spotifyapi.ID]bool, len(held)+len(pairings))
 	for _, holder := range held {
-		taken[holder.ID] = true
+		if listed[holder.ID] {
+			paired++
+			taken[holder.ID] = true
+		}
 	}
 	for _, pairing := range pairings {
 		if pairing.Track != nil {
@@ -453,12 +529,27 @@ func dropSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 
 // needsSpotifyArtist reports an artist the artist stage reads: one without a
 // Spotify match, a photo from TheAudioDB or fanart.tv, or a settled lookup.
-func needsSpotifyArtist(row database.GetMusicianLookupRow, now time.Time) bool {
+// While the keyless lookups run (keylessOn), an artist also waits for their
+// answer: TheAudioDB's for the MusicBrainz id it has, else MusicBrainz's
+// search finding no artist of its name.
+func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn bool, now time.Time) bool {
 	if row.SpotifyID.Valid || musicmatch.IsVariousArtists(row.Name) {
 		return false
 	}
 	if firstValid(row.AudiodbThumb, row.FanarttvThumb).Valid {
 		return false
+	}
+	if keylessOn {
+		var answered bool
+		if row.MusicbrainzID.Valid {
+			settled := row.AudiodbStatus.String == musicStatusMatched || row.AudiodbStatus.String == musicStatusUnmatched
+			answered = settled && row.AudiodbCandidate.String == row.MusicbrainzID.String
+		} else {
+			answered = row.MbStatus.String == musicStatusUnmatched && row.MbCandidate.String == row.Name
+		}
+		if !answered {
+			return false
+		}
 	}
 	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
 }
@@ -478,8 +569,9 @@ func (s *Scanner) spotifyArtistStage(ctx context.Context, ids []int64) error {
 		return nil
 	}
 	now := s.now()
+	keylessOn := settings.Enabled && s.musicBrainz != nil && s.audioDB != nil
 	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
-		return needsSpotifyArtist(row, now)
+		return needsSpotifyArtist(row, keylessOn, now)
 	})
 	if err != nil {
 		return err

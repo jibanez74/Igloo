@@ -67,10 +67,12 @@ func (q *Queries) ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID in
 }
 
 const clearMusicAlbumTrackLinks = `-- name: ClearMusicAlbumTrackLinks :exec
-UPDATE tracks SET spotify_id=NULL, explicit=false, updated_at=CURRENT_TIMESTAMP
-WHERE album_id=? AND (spotify_id IS NOT NULL OR explicit)
+UPDATE tracks SET spotify_id=NULL, explicit=CASE WHEN apple_id IS NULL THEN false ELSE explicit END, updated_at=CURRENT_TIMESTAMP
+WHERE album_id=? AND (spotify_id IS NOT NULL OR (explicit AND apple_id IS NULL))
 `
 
+// Drops the album's Spotify track pairings; a track Apple paired keeps the
+// explicit flag Apple gave it.
 func (q *Queries) ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.NullInt64) error {
 	_, err := q.exec(ctx, q.clearMusicAlbumTrackLinksStmt, clearMusicAlbumTrackLinks, albumID)
 	return err
@@ -330,12 +332,15 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 const getMusicAlbumSpotifyLookup = `-- name: GetMusicAlbumSpotifyLookup :one
 SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
-CAST(COALESCE((SELECT MAX(m.track_total) FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id WHERE t.album_id=a.id),0) AS INTEGER) AS tag_total_tracks,
+CAST(COALESCE((SELECT SUM(total) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id GROUP BY t.disc)),0) AS INTEGER) AS tag_total_tracks,
+md.musicbrainz_release_id AS matched_release_id,
 mb.status AS mb_status,
 sp.status AS spotify_status, sp.retry_after AS spotify_retry_after,
 CAST(EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='spotify'
 WHERE t.album_id=a.id AND (tm.status IS NULL OR (tm.status='failed' AND (tm.retry_after IS NULL OR tm.retry_after<=unixepoch())))) AS BOOLEAN) AS tracks_pending
 FROM albums a
+LEFT JOIN music_album_metadata md ON md.album_id=a.id
 LEFT JOIN music_provider_matches mb ON mb.entity_type='album' AND mb.entity_id=a.id AND mb.provider='musicbrainz'
 LEFT JOIN music_provider_matches sp ON sp.entity_type='album' AND sp.entity_id=a.id AND sp.provider='spotify'
 WHERE a.id=?
@@ -350,6 +355,7 @@ type GetMusicAlbumSpotifyLookupRow struct {
 	SpotifyID         sql.NullString `json:"spotify_id"`
 	TrackCount        int64          `json:"track_count"`
 	TagTotalTracks    int64          `json:"tag_total_tracks"`
+	MatchedReleaseID  sql.NullString `json:"matched_release_id"`
 	MbStatus          sql.NullString `json:"mb_status"`
 	SpotifyStatus     sql.NullString `json:"spotify_status"`
 	SpotifyRetryAfter sql.NullInt64  `json:"spotify_retry_after"`
@@ -357,10 +363,11 @@ type GetMusicAlbumSpotifyLookupRow struct {
 }
 
 // What the Spotify stage reads for one album: its title, artist and year, its
-// track count and the largest its tags give, its Apple and Spotify ids, its
-// MusicBrainz and Spotify outcomes, and whether a track waits to be paired
-// with its Spotify match: one without a Spotify outcome, or with a failed one
-// whose wait has passed.
+// track count and the one its tags give (each disc's largest total, summed:
+// taggers count a disc's tracks), its Apple and Spotify ids, the release its
+// MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
+// a track waits to be paired with its Spotify match: one without a Spotify
+// outcome, or with a failed one whose wait has passed.
 func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (GetMusicAlbumSpotifyLookupRow, error) {
 	row := q.queryRow(ctx, q.getMusicAlbumSpotifyLookupStmt, getMusicAlbumSpotifyLookup, id)
 	var i GetMusicAlbumSpotifyLookupRow
@@ -373,6 +380,7 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 		&i.SpotifyID,
 		&i.TrackCount,
 		&i.TagTotalTracks,
+		&i.MatchedReleaseID,
 		&i.MbStatus,
 		&i.SpotifyStatus,
 		&i.SpotifyRetryAfter,
@@ -1612,7 +1620,7 @@ type UpdateMusicAlbumEnrichmentParams struct {
 
 // COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
 // an unguarded SET would erase the count a previous match stored. The album
-// type goes through SaveMusicAlbumProviderType and ReconcileMusicAlbumType.
+// type goes through SaveMusicAlbumAppleType and ReconcileMusicAlbumType.
 func (q *Queries) UpdateMusicAlbumEnrichment(ctx context.Context, arg UpdateMusicAlbumEnrichmentParams) error {
 	_, err := q.exec(ctx, q.updateMusicAlbumEnrichmentStmt, updateMusicAlbumEnrichment, arg.TotalTracks, arg.ID)
 	return err

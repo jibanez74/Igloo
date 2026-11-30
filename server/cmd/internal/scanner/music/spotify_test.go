@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
@@ -27,13 +28,21 @@ type fakeSpotify struct {
 	searches map[string][]spotifyapi.SimpleAlbum
 	byID     map[spotifyapi.ID]*spotifyapi.FullAlbum
 	artists  map[string]*spotifyapi.FullArtist
-	// err, when set, answers every request.
-	err   error
-	calls []string
+	// byArtist answers a field search by "title | artist" ahead of searches;
+	// plain answers plain-text searches by query.
+	byArtist map[string][]spotifyapi.SimpleAlbum
+	plain    map[string][]spotifyapi.SimpleAlbum
+	// err, when set, answers every request; onRequest runs before each.
+	err       error
+	onRequest func()
+	calls     []string
 }
 
 func newFakeSpotify() *fakeSpotify {
-	return &fakeSpotify{searches: map[string][]spotifyapi.SimpleAlbum{}, byID: map[spotifyapi.ID]*spotifyapi.FullAlbum{}, artists: map[string]*spotifyapi.FullArtist{}}
+	return &fakeSpotify{
+		searches: map[string][]spotifyapi.SimpleAlbum{}, byID: map[spotifyapi.ID]*spotifyapi.FullAlbum{}, artists: map[string]*spotifyapi.FullArtist{},
+		byArtist: map[string][]spotifyapi.SimpleAlbum{}, plain: map[string][]spotifyapi.SimpleAlbum{},
+	}
 }
 
 // add lists album under its title and its id.
@@ -46,9 +55,14 @@ func (f *fakeSpotify) add(album *spotifyapi.FullAlbum) {
 
 func (f *fakeSpotify) record(call string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	hook := f.onRequest
 	f.calls = append(f.calls, call)
-	return f.err
+	err := f.err
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return err
 }
 
 func (f *fakeSpotify) requests() []string {
@@ -70,7 +84,21 @@ func (f *fakeSpotify) SearchAlbumsByArtist(_ context.Context, title, artist stri
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	albums, keyed := f.byArtist[title+" | "+artist]
+	if keyed {
+		return slices.Clone(albums), nil
+	}
 	return slices.Clone(f.searches[title]), nil
+}
+
+func (f *fakeSpotify) SearchAlbums(_ context.Context, query string) ([]spotifyapi.SimpleAlbum, error) {
+	err := f.record("plain " + query)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.plain[query]), nil
 }
 
 func (f *fakeSpotify) GetAlbum(_ context.Context, id spotifyapi.ID) (*spotifyapi.FullAlbum, error) {
@@ -440,10 +468,41 @@ func TestSpotifyStagePairsFilesAddedToAMatchedAlbum(t *testing.T) {
 		t.Fatalf("requests = %q, want one fetch and no search", got)
 	}
 
-	// The album has since left Spotify: the fetch is a 404, which settles the
-	// new file instead of leaving it to be fetched every pass.
-	delete(f.spotify.byID, album.ID)
+	// A fetch that fails leaves the new file failed, fetched again only
+	// once the wait its second failure starts has passed. A failure counts
+	// once per run, which the run's start names to the millisecond, so the
+	// clock moves on between the two.
+	base, tick := scannertest.SettledNow(), time.Duration(0)
+	f.s.now = func() time.Time {
+		tick += time.Second
+		return base.Add(tick)
+	}
+	f.spotify.err = errors.New("connection reset")
 	third := f.song(t, "a/03.m4a", "Bonus", "3")
+	for range 2 {
+		f.scan(t)
+	}
+	if row := trackLinkFor(t, f.s, third); row.status.String != musicStatusFailed {
+		t.Fatalf("new file after failed fetches = %+v, want failed", row)
+	}
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests while the file waits = %q, want none", got)
+	}
+	f.spotify.err = nil
+	_, err := f.s.tx.DB.Exec(`UPDATE music_provider_matches SET retry_after = NULL WHERE entity_type = 'track'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The album has since left Spotify: the fetch is a 404, which settles the
+	// new files instead of leaving them to be fetched every pass, and keeps
+	// the match, though most of its tracks now pair with nothing.
+	delete(f.spotify.byID, album.ID)
+	for i, title := range []string{"Malena", "Negracha"} {
+		f.song(t, fmt.Sprintf("a/%02d.m4a", i+4), title, fmt.Sprint(i+4))
+	}
 	f.scan(t)
 	row := trackLinkFor(t, f.s, third)
 	if row.spotifyID.Valid || row.status.String != musicStatusUnmatched || row.reason.String != spotifyapi.MatchReasonNoResults {
@@ -475,8 +534,12 @@ func TestSpotifyStageLeavesAlbumsMatchedElsewhere(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		candidate := sql.NullString{}
+		if status == "stale" {
+			status, candidate = musicStatusUnmatched, sql.NullString{String: "an-earlier-release", Valid: true}
+		}
 		if status != "" {
-			_, err = f.s.tx.DB.Exec(`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status) VALUES ('album', ?, 'musicbrainz', ?)`, id, status)
+			_, err = f.s.tx.DB.Exec(`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status, candidate) VALUES ('album', ?, 'musicbrainz', ?, ?)`, id, status, candidate)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -495,6 +558,8 @@ func TestSpotifyStageLeavesAlbumsMatchedElsewhere(t *testing.T) {
 		{"MusicBrainz on, failed", false, true, musicStatusFailed, false},
 		{"MusicBrainz off, never asked", false, false, "", true},
 		{"MusicBrainz on, no release", false, true, musicStatusUnmatched, true},
+		// Its tags name a release now, which MusicBrainz has yet to answer for.
+		{"MusicBrainz on, no release for an id the tags no longer name", false, true, "stale", false},
 	} {
 		t.Run(step.name, func(t *testing.T) {
 			_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type IN ('album', 'track') AND provider = 'spotify'`)
@@ -547,7 +612,8 @@ func TestSpotifyStageNeverMergesAlbums(t *testing.T) {
 }
 
 // An album no search agrees with is unmatched after searching by its artist,
-// then by its title alone; a compilation is searched by title alone.
+// then by its title alone, then by plain text; a compilation skips the
+// search by artist.
 func TestSpotifyStageRecordsAMiss(t *testing.T) {
 	f := newSpotifyFixture(t)
 	f.spotify.searches["Test Album"] = []spotifyapi.SimpleAlbum{{ID: "other", Name: "Test Album", AlbumType: "album", Artists: []spotifyapi.SimpleArtist{{Name: "Someone Else"}}}}
@@ -566,7 +632,7 @@ func TestSpotifyStageRecordsAMiss(t *testing.T) {
 	}
 	requests := f.spotify.albumRequests()
 	slices.Sort(requests)
-	want := []string{"search Now 99 | ", "search Test Album | ", "search Test Album | Test Artist"}
+	want := []string{"plain Now 99", "plain Test Album Test Artist", "search Now 99 | ", "search Test Album | ", "search Test Album | Test Artist"}
 	if !slices.Equal(requests, want) {
 		t.Fatalf("requests = %q, want %q", requests, want)
 	}
@@ -766,4 +832,251 @@ func saveAudioDBThumb(musicianID int64, url string) database.SaveMusicianAudioDB
 
 func saveCAACover(albumID int64, url string) database.SaveMusicAlbumCoverArtParams {
 	return database.SaveMusicAlbumCoverArtParams{AlbumID: albumID, CaaCover: sql.NullString{String: url, Valid: true}}
+}
+
+// An album Apple matched is Apple's: files added to it are never paired with
+// a Spotify match it had before.
+func TestSpotifyStageLeavesAnAppleMatchedAlbumsTracksAlone(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, false),
+		spotifyTrack("t2", "Second Song", 1, 2, 180250, true),
+	))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.scan(t)
+	_, err := f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 11 WHERE spotify_id = 'album'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := f.song(t, "a/02.m4a", "Second Song", "2")
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests = %q, want none for an Apple-matched album", got)
+	}
+	if row := trackLinkFor(t, f.s, second); row.spotifyID.Valid || row.status.Valid {
+		t.Fatalf("new file = %+v, want no Spotify pairing or outcome", row)
+	}
+}
+
+// Clearing an album's Spotify pairings, or pairing a track Apple paired,
+// leaves the explicit flag Apple gave alone.
+func TestSpotifyPairingsKeepApplesExplicitFlag(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	_, err := s.tx.DB.Exec(`
+		INSERT INTO albums(id, title, sort_title) VALUES (1, 'A', 'A');
+		INSERT INTO tracks(id, title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id, apple_id, spotify_id, explicit)
+		VALUES (1, 'One', 'One', '/m/1.m4a', '1.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', 1, 101, 'sp1', true),
+		       (2, 'Two', 'Two', '/m/2.m4a', '2.m4a', 'm4a', 'audio/mp4', 'aac', 1, 2, 1, 1, '2', 'stereo', 1, 'LC', 1, NULL, 'sp2', true);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.queries.LinkMusicTrackSpotify(ctx, database.LinkMusicTrackSpotifyParams{SpotifyID: sql.NullString{String: "sp1b", Valid: true}, Explicit: false, ID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.queries.ClearMusicAlbumTrackLinks(ctx, sql.NullInt64{Int64: 1, Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]bool{1: true, 2: false} {
+		var spotifyID sql.NullString
+		var explicit bool
+		err = s.tx.DB.QueryRow(`SELECT spotify_id, explicit FROM tracks WHERE id = ?`, id).Scan(&spotifyID, &explicit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spotifyID.Valid || explicit != want {
+			t.Fatalf("track %d = %v explicit %v, want no Spotify id and explicit %v", id, spotifyID, explicit, want)
+		}
+	}
+}
+
+// An Apple merge drops the pairings the redundant album's tracks made with
+// its own Spotify match, which goes with it.
+func TestAppleMergeDropsTheRedundantAlbumsSpotifyPairings(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	_, err := s.tx.DB.Exec(`
+		INSERT INTO albums(id, title, sort_title, spotify_id) VALUES (1, 'Owner', 'Owner', 'sp-owner'), (2, 'Redundant', 'Redundant', 'sp-other');
+		INSERT INTO tracks(id, title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id, spotify_id, explicit)
+		VALUES (1, 'One', 'One', '/m/1.m4a', '1.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', 1, 't-owner', true),
+		       (2, 'Two', 'Two', '/m/2.m4a', '2.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', 2, 't-other', true);
+		INSERT INTO music_provider_matches(entity_type, entity_id, provider, status) VALUES ('track', 1, 'spotify', 'matched'), ('track', 2, 'spotify', 'matched');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.tx.Run(ctx, func(q *database.Queries) error {
+		return s.mergeMusicAlbum(ctx, q, newMusicScanContext(nil), 2, 1)
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var moved sql.NullString
+	err = s.tx.DB.QueryRow(`SELECT spotify_id FROM tracks WHERE id = 2 AND album_id = 1`).Scan(&moved)
+	if err != nil || moved.Valid {
+		t.Fatalf("moved track spotify_id = %v (%v), want none", moved, err)
+	}
+	outcomes := scannertest.CountRows(t, s.tx.DB, `SELECT count(*) FROM music_provider_matches WHERE entity_type = 'track' AND provider = 'spotify'`)
+	kept := scannertest.CountRows(t, s.tx.DB, `SELECT count(*) FROM tracks WHERE id = 1 AND spotify_id = 't-owner'`)
+	if outcomes != 1 || kept != 1 {
+		t.Fatalf("outcomes = %d, owner pairing kept = %d, want the owner's alone", outcomes, kept)
+	}
+}
+
+// A multi-disc album counts every disc's tracks, so its whole edition beats
+// one disc's worth.
+func TestSpotifyStageCountsEveryDisc(t *testing.T) {
+	f := newSpotifyFixture(t)
+	var tracks []spotifyapi.SimpleTrack
+	for disc := 1; disc <= 2; disc++ {
+		for n := 1; n <= 2; n++ {
+			title := fmt.Sprintf("Song %d-%d", disc, n)
+			tracks = append(tracks, spotifyTrack(fmt.Sprintf("t%d%d", disc, n), title, disc, n, 180250, false))
+			path := filepath.Join(f.musicDir, "a", fmt.Sprintf("%d-%02d.m4a", disc, n))
+			scannertest.WriteFile(t, path, "audio "+title)
+			tags := albumTags(title, fmt.Sprintf("%d/2", n))
+			tags.Disc = fmt.Sprintf("%d/2", disc)
+			f.probes[path] = testMusicMetadataWithTags(tags)
+		}
+	}
+	standard := testAlbum(tracks[:2]...)
+	standard.ID = "standard"
+	deluxe := testAlbum(tracks...)
+	deluxe.ID = "deluxe"
+	f.spotify.add(standard)
+	f.spotify.add(deluxe)
+
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album").spotifyID.String; got != "deluxe" {
+		t.Fatalf("matched %q, want the four-track edition", got)
+	}
+}
+
+func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
+	const mbid = "11111111-1111-4111-8111-111111111111"
+	now := scannertest.SettledNow()
+	ns := func(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
+	for _, tc := range []struct {
+		name                  string
+		mbid, audioDB, adbFor string
+		mbStatus, mbFor       string
+		keylessOn, want       bool
+	}{
+		{"keyless off", "", "", "", "", "", false, true},
+		{"id, TheAudioDB not asked yet", mbid, "", "", "", "", true, false},
+		{"id, TheAudioDB failed", mbid, musicStatusFailed, mbid, "", "", true, false},
+		{"id, TheAudioDB answered for another id", mbid, musicStatusUnmatched, "another", "", "", true, false},
+		{"id, TheAudioDB has no photo", mbid, musicStatusMatched, mbid, "", "", true, true},
+		{"no id, MusicBrainz not asked yet", "", "", "", "", "", true, false},
+		{"no id, MusicBrainz search failed", "", "", "", musicStatusFailed, "Band", true, false},
+		{"no id, MusicBrainz found no artist", "", "", "", musicStatusUnmatched, "Band", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := database.GetMusicianLookupRow{
+				Name: "Band", MusicbrainzID: ns(tc.mbid),
+				AudiodbStatus: ns(tc.audioDB), AudiodbCandidate: ns(tc.adbFor),
+				MbStatus: ns(tc.mbStatus), MbCandidate: ns(tc.mbFor),
+			}
+			if got := needsSpotifyArtist(row, tc.keylessOn, now); got != tc.want {
+				t.Fatalf("needsSpotifyArtist = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The searches after the first one find what it missed: the field search by
+// title alone, and the plain-text search, which finds a title the album field
+// misses. A title that is all notes searches nothing.
+func TestSpotifyStageFallsBackToLaterSearches(t *testing.T) {
+	album := testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false))
+	for _, tc := range []struct {
+		name     string
+		setup    func(*fakeSpotify)
+		requests int
+	}{
+		{"by title alone", func(f *fakeSpotify) {
+			f.byArtist["Test Album | Test Artist"] = nil
+			f.searches["Test Album"] = []spotifyapi.SimpleAlbum{album.SimpleAlbum}
+		}, 2},
+		{"by plain text", func(f *fakeSpotify) {
+			f.plain["Test Album Test Artist"] = []spotifyapi.SimpleAlbum{album.SimpleAlbum}
+		}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSpotifyFixture(t)
+			f.spotify.byID[album.ID] = album
+			tc.setup(f.spotify)
+			f.song(t, "a/01.m4a", "Opening Song", "1")
+
+			f.scan(t)
+
+			if got := spotifyAlbumFor(t, f.s, "Test Album").spotifyID.String; got != "album" {
+				t.Fatalf("spotify_id = %q, want the album the later search found", got)
+			}
+			searches := 0
+			for _, call := range f.spotify.albumRequests() {
+				if !strings.HasPrefix(call, "album ") {
+					searches++
+				}
+			}
+			if searches != tc.requests {
+				t.Fatalf("searches = %d (%q), want %d", searches, f.spotify.albumRequests(), tc.requests)
+			}
+		})
+	}
+
+	t.Run("a title that is all notes", func(t *testing.T) {
+		f := newSpotifyFixture(t)
+		path := filepath.Join(f.musicDir, "b", "01.m4a")
+		scannertest.WriteFile(t, path, "audio b")
+		tags := albumTags("Opening Song", "1")
+		tags.Album = "[+ Digital Booklet]"
+		f.probes[path] = testMusicMetadataWithTags(tags)
+
+		f.scan(t)
+
+		if got := f.spotify.albumRequests(); len(got) != 0 {
+			t.Fatalf("requests = %q, want none", got)
+		}
+		if got := spotifyAlbumFor(t, f.s, tags.Album); got.status.String != musicStatusUnmatched || got.reason.String != spotifyReasonNoMatch {
+			t.Fatalf("album = %+v, want unmatched no_match", got)
+		}
+	})
+}
+
+// What a lookup found under settings a save changed meanwhile is not saved.
+func TestSpotifyStageSavesNothingFoundUnderOldSettings(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.settings.SpotifyClientID = ""
+	f.scan(t)
+	f.settings.SpotifyClientID = "client-id"
+	f.spotify.onRequest = func() { f.setSettings(func(s *LookupSettings) { s.SpotifyClientSecret = "rotated" }) }
+	id := spotifyAlbumFor(t, f.s, "Test Album").id
+
+	err := f.s.spotifyAlbumStage(context.Background(), []int64{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.Valid || got.status.Valid {
+		t.Fatalf("album = %+v, want nothing saved", got)
+	}
+}
+
+func TestAlbumContradictedCountsOnlyHeldTracksTheListHas(t *testing.T) {
+	tracks := []spotifyapi.SimpleTrack{spotifyTrack("x1", "A", 1, 1, 1, false), spotifyTrack("x2", "B", 1, 2, 1, false), spotifyTrack("x3", "C", 1, 3, 1, false)}
+	held := []spotifyapi.HeldTrack{{ID: "gone1"}, {ID: "gone2"}}
+	pairings := []spotifyapi.TrackPairing{{}}
+	if !albumContradicted(3, held, pairings, tracks) {
+		t.Fatal("tracks Spotify no longer lists kept the match")
+	}
+	held = []spotifyapi.HeldTrack{{ID: "x1"}, {ID: "x2"}}
+	if albumContradicted(3, held, pairings, tracks) {
+		t.Fatal("two listed tracks of three did not keep the match")
+	}
 }

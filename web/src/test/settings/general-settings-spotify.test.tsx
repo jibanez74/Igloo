@@ -1,6 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { stubApi } from "../helpers/api";
+import { spotifyStatusQueryOpts } from "@/lib/query-opts";
+import { jsonResponse, stubApi } from "../helpers/api";
+import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
 
@@ -44,4 +47,35 @@ describe("general settings: Spotify", () => {
       expect(within(section!).getByLabelText(label)).toHaveAccessibleDescription("Leave blank to clear this value.");
     }
   });
+
+  it("asks again whether Spotify is available once new credentials are saved", async () => {
+    stubApi(
+      {
+        "GET /api/settings/general": { settings: savedSettings },
+        "PUT /api/settings/general": ({ init }) =>
+          jsonResponse({
+            error: false,
+            message: "Settings updated",
+            data: { settings: { ...savedSettings, ...JSON.parse(String(init?.body)) }, restart_required: false },
+          }),
+        "/api/notifications/unread-count": { unread_count: 0 },
+        "/api/settings/scan": scanStatuses(),
+      },
+      { user: { is_admin: true } },
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(spotifyStatusQueryOpts().queryKey, { error: false, data: { available: true } });
+    const user = userEvent.setup();
+    await renderRoute("/settings", { queryClient });
+
+    const secret = await screen.findByLabelText("Spotify client secret");
+    await user.clear(secret);
+    await user.type(secret, "rotated-secret");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(spotifyStatusQueryOpts().queryKey)?.isInvalidated).toBe(true),
+    );
+  });
 });
+
