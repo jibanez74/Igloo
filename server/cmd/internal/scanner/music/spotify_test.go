@@ -603,11 +603,31 @@ func TestSpotifyStageNeverMergesAlbums(t *testing.T) {
 	if first.spotifyID.String != "album" || first.status.String != musicStatusMatched {
 		t.Fatalf("first = %+v, want the match", first)
 	}
-	if second.spotifyID.Valid || second.status.String != musicStatusUnmatched || second.reason.String != spotifyReasonClaimed || second.candidate.String != "Test Album" {
-		t.Fatalf("second = %+v, want an unmatched claimed outcome naming the album", second)
+	if second.spotifyID.Valid || second.status.String != musicStatusUnmatched || second.reason.String != spotifyReasonClaimed || second.candidate.String != "album" {
+		t.Fatalf("second = %+v, want an unmatched claimed outcome naming the Spotify id", second)
 	}
 	if scannertest.CountRows(t, f.s.tx.DB, "SELECT count(*) FROM albums") != 2 {
 		t.Fatal("the albums were merged")
+	}
+
+	// A settled claim is not asked again while the id is held, and is once
+	// its holder lets go of it.
+	f.spotify.reset()
+	f.scan(t)
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests while the id is held = %q, want none", got)
+	}
+	_, err := f.s.tx.DB.Exec(`UPDATE albums SET spotify_id = NULL WHERE id = ?`, first.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.tx.DB.Exec(`UPDATE music_provider_matches SET status = 'unmatched', reason = 'tracks_disagree' WHERE entity_type = 'album' AND entity_id = ? AND provider = 'spotify'`, first.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.scan(t)
+	if got := spotifyAlbumFor(t, f.s, tags.Album).spotifyID.String; got != "album" {
+		t.Fatalf("second album after the release = %q, want the released id", got)
 	}
 }
 
@@ -960,30 +980,102 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 	now := scannertest.SettledNow()
 	ns := func(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
 	for _, tc := range []struct {
-		name                  string
-		mbid, audioDB, adbFor string
-		mbStatus, mbFor       string
-		keylessOn, want       bool
+		name                      string
+		uncredited                bool
+		mbid, audioDB, adbFor     string
+		fanart, fanartFor         string
+		mbStatus, mbFor           string
+		keylessOn, fanartOn, want bool
 	}{
-		{"keyless off", "", "", "", "", "", false, true},
-		{"id, TheAudioDB not asked yet", mbid, "", "", "", "", true, false},
-		{"id, TheAudioDB failed", mbid, musicStatusFailed, mbid, "", "", true, false},
-		{"id, TheAudioDB answered for another id", mbid, musicStatusUnmatched, "another", "", "", true, false},
-		{"id, TheAudioDB has no photo", mbid, musicStatusMatched, mbid, "", "", true, true},
-		{"no id, MusicBrainz not asked yet", "", "", "", "", "", true, false},
-		{"no id, MusicBrainz search failed", "", "", "", musicStatusFailed, "Band", true, false},
-		{"no id, MusicBrainz found no artist", "", "", "", musicStatusUnmatched, "Band", true, true},
+		{name: "keyless off", want: true},
+		{name: "credited on no track", uncredited: true},
+		{name: "id, TheAudioDB not asked yet", mbid: mbid, keylessOn: true},
+		{name: "id, TheAudioDB failed", mbid: mbid, audioDB: musicStatusFailed, adbFor: mbid, keylessOn: true},
+		{name: "id, TheAudioDB answered for another id", mbid: mbid, audioDB: musicStatusUnmatched, adbFor: "another", keylessOn: true},
+		{name: "id, TheAudioDB has no photo", mbid: mbid, audioDB: musicStatusMatched, adbFor: mbid, keylessOn: true, want: true},
+		{name: "id, fanart.tv not answered", mbid: mbid, audioDB: musicStatusMatched, adbFor: mbid, keylessOn: true, fanartOn: true},
+		{name: "id, fanart.tv has no photo", mbid: mbid, audioDB: musicStatusMatched, adbFor: mbid, fanart: musicStatusUnmatched, fanartFor: mbid, keylessOn: true, fanartOn: true, want: true},
+		{name: "no id, MusicBrainz not asked yet", keylessOn: true},
+		{name: "no id, MusicBrainz search failed", mbStatus: musicStatusFailed, mbFor: "Band", keylessOn: true},
+		{name: "no id, MusicBrainz found no artist", mbStatus: musicStatusUnmatched, mbFor: "Band", keylessOn: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := database.GetMusicianLookupRow{
-				Name: "Band", MusicbrainzID: ns(tc.mbid),
+				Name: "Band", Credited: !tc.uncredited, MusicbrainzID: ns(tc.mbid),
 				AudiodbStatus: ns(tc.audioDB), AudiodbCandidate: ns(tc.adbFor),
+				FanarttvStatus: ns(tc.fanart), FanarttvCandidate: ns(tc.fanartFor),
 				MbStatus: ns(tc.mbStatus), MbCandidate: ns(tc.mbFor),
 			}
-			if got := needsSpotifyArtist(row, tc.keylessOn, now); got != tc.want {
+			if got := needsSpotifyArtist(row, tc.keylessOn, tc.fanartOn, now); got != tc.want {
 				t.Fatalf("needsSpotifyArtist = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// An album its last track left keeps no claim on Spotify.
+func TestSpotifyStageSkipsAnAlbumWithNoTracks(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	_, err := f.s.tx.DB.Exec(`INSERT INTO albums (id, title, sort_title, musician) VALUES (7, 'Test Album', 'Test Album', 'Test Artist')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.spotifyAlbumStage(context.Background(), []int64{7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("requests = %q, want none for an empty album", got)
+	}
+}
+
+// A failed track still waiting is neither failed again nor counted against
+// the match when another file brings its album back.
+func TestPairAlbumTracksLeavesAWaitingTrackAlone(t *testing.T) {
+	now := scannertest.SettledNow()
+	later := sql.NullInt64{Int64: now.Add(time.Hour).Unix(), Valid: true}
+	failed := sql.NullString{String: musicStatusFailed, Valid: true}
+	matched := sql.NullString{String: musicStatusMatched, Valid: true}
+	rows := []database.MusicAlbumTracksToLinkRow{
+		{ID: 1, Title: "A", Disc: 1, TrackIndex: 1, Duration: 1000, SpotifyID: sql.NullString{String: "x1", Valid: true}, Status: matched},
+		{ID: 2, Title: "Waiting", Disc: 1, TrackIndex: 2, Duration: 1000, Status: failed, RetryAfter: later},
+		{ID: 3, Title: "Waiting Too", Disc: 1, TrackIndex: 3, Duration: 1000, Status: failed, RetryAfter: later},
+		{ID: 4, Title: "C", Disc: 1, TrackIndex: 4, Duration: 1000},
+	}
+	tracks := []spotifyapi.SimpleTrack{spotifyTrack("x1", "A", 1, 1, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
+	pairing := pairAlbumTracks(rows, tracks, now)
+	if len(pairing.pending) != 1 || pairing.pending[0].ID != 4 || pairing.contradicted {
+		t.Fatalf("pending = %+v contradicted = %v, want only the new file and the match kept", pairing.pending, pairing.contradicted)
+	}
+
+	// A paired track whose Spotify track the list no longer has pairs again.
+	tracks = []spotifyapi.SimpleTrack{spotifyTrack("y1", "A", 1, 1, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
+	pairing = pairAlbumTracks(rows, tracks, now)
+	if len(pairing.pending) != 2 || pairing.pending[0].ID != 1 || pairing.pairings[0].Track == nil || pairing.pairings[0].Track.ID != "y1" || pairing.contradicted {
+		t.Fatalf("pending = %+v pairings = %+v, want the re-listed track paired again", pairing.pending, pairing.pairings)
+	}
+}
+
+// A live album prefers Spotify's live edition, which says so in its title.
+func TestSpotifyStagePrefersTheLiveEditionForALiveAlbum(t *testing.T) {
+	f := newSpotifyFixture(t)
+	studio := testAlbum(spotifyTrack("s1", "Opening Song", 1, 1, 180250, false))
+	studio.ID, studio.Name = "studio", "Demo"
+	live := testAlbum(spotifyTrack("l1", "Opening Song", 1, 1, 180250, false))
+	live.ID, live.Name = "live", "Demo (Live)"
+	f.spotify.searches["Demo"] = []spotifyapi.SimpleAlbum{studio.SimpleAlbum, live.SimpleAlbum}
+	f.spotify.byID[studio.ID], f.spotify.byID[live.ID] = studio, live
+	path := filepath.Join(f.musicDir, "a", "01.m4a")
+	scannertest.WriteFile(t, path, "audio a")
+	tags := albumTags("Opening Song", "1")
+	tags.Album = "Demo (Live)"
+	f.probes[path] = testMusicMetadataWithTags(tags)
+
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Demo (Live)").spotifyID.String; got != "live" {
+		t.Fatalf("matched %q, want the live edition", got)
 	}
 }
 

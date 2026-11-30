@@ -153,8 +153,8 @@ WHERE id = sqlc.arg(id);
 
 -- name: MusicAlbumTracksToLink :many
 -- Every track of the album with its Spotify outcome: one without an outcome, or with
--- a failed one, is paired; a matched one holds its Spotify track.
-SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status FROM tracks t
+-- a failed one whose wait has passed, is paired; a matched one holds its Spotify track.
+SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status, m.retry_after FROM tracks t
 LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=?
 ORDER BY t.disc, t.track_index, t.id;
@@ -369,15 +369,16 @@ SELECT m.id, m.name FROM musician_albums ma JOIN musicians m ON m.id=ma.musician
 WHERE ma.album_id=? ORDER BY m.id;
 
 -- name: GetMusicianLookup :one
--- What the artist stages read for one artist: its name, MusicBrainz and
--- Spotify ids and photo, what TheAudioDB, fanart.tv and Spotify had, and its
--- outcomes of each.
-SELECT m.id, m.name, m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary,
+-- What the artist stages read for one artist: its name, whether a track
+-- credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
+-- fanart.tv and Spotify had, and its outcomes of each.
+SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
+m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary,
 mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after,
-sp.status AS spotify_status, sp.retry_after AS spotify_retry_after
+sp.status AS spotify_status, sp.reason AS spotify_reason, sp.candidate AS spotify_candidate, sp.retry_after AS spotify_retry_after
 FROM musicians m
 LEFT JOIN music_musician_metadata mm ON mm.musician_id=m.id
 LEFT JOIN music_provider_matches mb ON mb.entity_type='musician' AND mb.entity_id=m.id AND mb.provider='musicbrainz'
@@ -430,17 +431,18 @@ DELETE FROM music_provider_matches WHERE provider = ?;
 -- name: GetMusicAlbumSpotifyLookup :one
 -- What the Spotify stage reads for one album: its title, artist and year, its
 -- track count and the one its tags give (each disc's largest total, summed:
--- taggers count a disc's tracks), its Apple and Spotify ids, the release its
+-- taggers count a disc's tracks; a track with no disc number is on disc 1),
+-- its Apple and Spotify ids, the release its
 -- MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 -- a track waits to be paired with its Spotify match: one without a Spotify
 -- outcome, or with a failed one whose wait has passed.
 SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT SUM(total) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=a.id GROUP BY t.disc)),0) AS INTEGER) AS tag_total_tracks,
+WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
 md.musicbrainz_release_id AS matched_release_id,
 mb.status AS mb_status,
-sp.status AS spotify_status, sp.retry_after AS spotify_retry_after,
+sp.status AS spotify_status, sp.reason AS spotify_reason, sp.candidate AS spotify_candidate, sp.retry_after AS spotify_retry_after,
 CAST(EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='spotify'
 WHERE t.album_id=a.id AND (tm.status IS NULL OR (tm.status='failed' AND (tm.retry_after IS NULL OR tm.retry_after<=unixepoch())))) AS BOOLEAN) AS tracks_pending
 FROM albums a

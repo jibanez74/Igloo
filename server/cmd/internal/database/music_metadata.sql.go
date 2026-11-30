@@ -333,10 +333,10 @@ const getMusicAlbumSpotifyLookup = `-- name: GetMusicAlbumSpotifyLookup :one
 SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT SUM(total) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=a.id GROUP BY t.disc)),0) AS INTEGER) AS tag_total_tracks,
+WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
 md.musicbrainz_release_id AS matched_release_id,
 mb.status AS mb_status,
-sp.status AS spotify_status, sp.retry_after AS spotify_retry_after,
+sp.status AS spotify_status, sp.reason AS spotify_reason, sp.candidate AS spotify_candidate, sp.retry_after AS spotify_retry_after,
 CAST(EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='spotify'
 WHERE t.album_id=a.id AND (tm.status IS NULL OR (tm.status='failed' AND (tm.retry_after IS NULL OR tm.retry_after<=unixepoch())))) AS BOOLEAN) AS tracks_pending
 FROM albums a
@@ -358,13 +358,16 @@ type GetMusicAlbumSpotifyLookupRow struct {
 	MatchedReleaseID  sql.NullString `json:"matched_release_id"`
 	MbStatus          sql.NullString `json:"mb_status"`
 	SpotifyStatus     sql.NullString `json:"spotify_status"`
+	SpotifyReason     sql.NullString `json:"spotify_reason"`
+	SpotifyCandidate  sql.NullString `json:"spotify_candidate"`
 	SpotifyRetryAfter sql.NullInt64  `json:"spotify_retry_after"`
 	TracksPending     bool           `json:"tracks_pending"`
 }
 
 // What the Spotify stage reads for one album: its title, artist and year, its
 // track count and the one its tags give (each disc's largest total, summed:
-// taggers count a disc's tracks), its Apple and Spotify ids, the release its
+// taggers count a disc's tracks; a track with no disc number is on disc 1),
+// its Apple and Spotify ids, the release its
 // MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 // a track waits to be paired with its Spotify match: one without a Spotify
 // outcome, or with a failed one whose wait has passed.
@@ -383,6 +386,8 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 		&i.MatchedReleaseID,
 		&i.MbStatus,
 		&i.SpotifyStatus,
+		&i.SpotifyReason,
+		&i.SpotifyCandidate,
 		&i.SpotifyRetryAfter,
 		&i.TracksPending,
 	)
@@ -390,12 +395,13 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 }
 
 const getMusicianLookup = `-- name: GetMusicianLookup :one
-SELECT m.id, m.name, m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary,
+SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
+m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary,
 mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after,
-sp.status AS spotify_status, sp.retry_after AS spotify_retry_after
+sp.status AS spotify_status, sp.reason AS spotify_reason, sp.candidate AS spotify_candidate, sp.retry_after AS spotify_retry_after
 FROM musicians m
 LEFT JOIN music_musician_metadata mm ON mm.musician_id=m.id
 LEFT JOIN music_provider_matches mb ON mb.entity_type='musician' AND mb.entity_id=m.id AND mb.provider='musicbrainz'
@@ -408,6 +414,7 @@ WHERE m.id=?
 type GetMusicianLookupRow struct {
 	ID                 int64          `json:"id"`
 	Name               string         `json:"name"`
+	Credited           bool           `json:"credited"`
 	MusicbrainzID      sql.NullString `json:"-"`
 	SpotifyID          sql.NullString `json:"spotify_id"`
 	ThumbSource        sql.NullString `json:"-"`
@@ -428,18 +435,21 @@ type GetMusicianLookupRow struct {
 	FanarttvCandidate  sql.NullString `json:"fanarttv_candidate"`
 	FanarttvRetryAfter sql.NullInt64  `json:"fanarttv_retry_after"`
 	SpotifyStatus      sql.NullString `json:"spotify_status"`
+	SpotifyReason      sql.NullString `json:"spotify_reason"`
+	SpotifyCandidate   sql.NullString `json:"spotify_candidate"`
 	SpotifyRetryAfter  sql.NullInt64  `json:"spotify_retry_after"`
 }
 
-// What the artist stages read for one artist: its name, MusicBrainz and
-// Spotify ids and photo, what TheAudioDB, fanart.tv and Spotify had, and its
-// outcomes of each.
+// What the artist stages read for one artist: its name, whether a track
+// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
+// fanart.tv and Spotify had, and its outcomes of each.
 func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error) {
 	row := q.queryRow(ctx, q.getMusicianLookupStmt, getMusicianLookup, id)
 	var i GetMusicianLookupRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Credited,
 		&i.MusicbrainzID,
 		&i.SpotifyID,
 		&i.ThumbSource,
@@ -460,6 +470,8 @@ func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianL
 		&i.FanarttvCandidate,
 		&i.FanarttvRetryAfter,
 		&i.SpotifyStatus,
+		&i.SpotifyReason,
+		&i.SpotifyCandidate,
 		&i.SpotifyRetryAfter,
 	)
 	return i, err
@@ -866,7 +878,7 @@ func (q *Queries) MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64)
 }
 
 const musicAlbumTracksToLink = `-- name: MusicAlbumTracksToLink :many
-SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status FROM tracks t
+SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status, m.retry_after FROM tracks t
 LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=?
 ORDER BY t.disc, t.track_index, t.id
@@ -880,10 +892,11 @@ type MusicAlbumTracksToLinkRow struct {
 	Duration   int64          `json:"duration"`
 	SpotifyID  sql.NullString `json:"spotify_id"`
 	Status     sql.NullString `json:"status"`
+	RetryAfter sql.NullInt64  `json:"retry_after"`
 }
 
 // Every track of the album with its Spotify outcome: one without an outcome, or with
-// a failed one, is paired; a matched one holds its Spotify track.
+// a failed one whose wait has passed, is paired; a matched one holds its Spotify track.
 func (q *Queries) MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToLinkRow, error) {
 	rows, err := q.query(ctx, q.musicAlbumTracksToLinkStmt, musicAlbumTracksToLink, albumID)
 	if err != nil {
@@ -901,6 +914,7 @@ func (q *Queries) MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullIn
 			&i.Duration,
 			&i.SpotifyID,
 			&i.Status,
+			&i.RetryAfter,
 		); err != nil {
 			return nil, err
 		}

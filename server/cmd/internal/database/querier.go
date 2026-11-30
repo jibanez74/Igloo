@@ -325,7 +325,8 @@ type Querier interface {
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
 	// What the Spotify stage reads for one album: its title, artist and year, its
 	// track count and the one its tags give (each disc's largest total, summed:
-	// taggers count a disc's tracks), its Apple and Spotify ids, the release its
+	// taggers count a disc's tracks; a track with no disc number is on disc 1),
+	// its Apple and Spotify ids, the release its
 	// MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 	// a track waits to be paired with its Spotify match: one without a Spotify
 	// outcome, or with a failed one whose wait has passed.
@@ -337,9 +338,9 @@ type Querier interface {
 	GetMusicProviderMatchFailure(ctx context.Context, arg GetMusicProviderMatchFailureParams) (GetMusicProviderMatchFailureRow, error)
 	GetMusicianByID(ctx context.Context, id int64) (Musician, error)
 	GetMusicianBySpotifyID(ctx context.Context, spotifyID sql.NullString) (GetMusicianBySpotifyIDRow, error)
-	// What the artist stages read for one artist: its name, MusicBrainz and
-	// Spotify ids and photo, what TheAudioDB, fanart.tv and Spotify had, and its
-	// outcomes of each.
+	// What the artist stages read for one artist: its name, whether a track
+	// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
+	// fanart.tv and Spotify had, and its outcomes of each.
 	GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error)
 	// Returns musicians sorted alphabetically by sort_name with pagination.
 	// Non-alphabetic names (numbers, symbols) are grouped under '#' and sorted first.
@@ -742,7 +743,7 @@ type Querier interface {
 	MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]sql.NullInt64, error)
 	MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64) ([]int64, error)
 	// Every track of the album with its Spotify outcome: one without an outcome, or with
-	// a failed one, is paired; a matched one holds its Spotify track.
+	// a failed one whose wait has passed, is paired; a matched one holds its Spotify track.
 	MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToLinkRow, error)
 	// The album's tracks without an Apple outcome, with the Apple track id each file
 	// carries.
