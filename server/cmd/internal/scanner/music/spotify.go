@@ -94,6 +94,12 @@ func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, now time.Time
 	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
 }
 
+// claimedOutcome is the outcome of an entity another one holds the Spotify id
+// of: unmatched, reason claimed, with the id as its candidate.
+func claimedOutcome(spotifyID string) *resolvedMatch {
+	return &resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(spotifyReasonClaimed), candidate: helpers.NullString(spotifyID)}
+}
+
 // spotifyClaimed reports a claimed outcome.
 func spotifyClaimed(status, reason sql.NullString) bool {
 	return status.String == musicStatusUnmatched && reason.String == spotifyReasonClaimed
@@ -361,9 +367,15 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 			if err != nil {
 				return err
 			}
-			// An album its last track left lets go of the id.
+			// An album its last track left lets go of the id, and waits for
+			// it as a claimed album does, should its tracks come back.
 			if holder != 0 && holder != row.ID && !held {
+				changed = true
 				err = releaseSpotifyAlbum(ctx, q, holder)
+				if err != nil {
+					return err
+				}
+				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, holder, claimedOutcome(found.album.ID.String()))
 				if err != nil {
 					return err
 				}
@@ -379,7 +391,7 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 		if err != nil {
 			return err
 		}
-		pairing := pairAlbumTracks(rows, tracks, now)
+		pairing := pairAlbumTracks(rows, tracks, found.gone, now)
 		// A list Spotify no longer has says nothing against the match: the
 		// pending tracks settle as unmatched and the tracks it paired stay.
 		if pairing.contradicted && !found.gone {
@@ -502,9 +514,9 @@ type albumTrackPairing struct {
 // with a failed one, and a paired one whose Spotify track the list no longer
 // has. Any other paired track holds its Spotify track. The wait of a failed
 // track holds back only the fetch: with a list in hand it pairs like any
-// other, while a 404's empty list leaves it waiting and out of the tracks
-// that judge the match.
-func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotifyapi.SimpleTrack, now time.Time) albumTrackPairing {
+// other, while a 404 (gone) leaves it waiting and out of the tracks that
+// judge the match, and the pairings Spotify gave stay.
+func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotifyapi.SimpleTrack, gone bool, now time.Time) albumTrackPairing {
 	var result albumTrackPairing
 	var queries []spotifyapi.TrackQuery
 	var held []spotifyapi.HeldTrack
@@ -515,9 +527,9 @@ func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotify
 	local := 0
 	for _, row := range rows {
 		query := spotifyapi.TrackQuery{Title: row.Title, Disc: int(row.Disc), Number: int(row.TrackIndex), DurationMs: row.Duration}
-		unlisted := len(tracks) > 0 && row.SpotifyID.Valid && !listed[spotifyapi.ID(row.SpotifyID.String)]
+		unlisted := !gone && row.SpotifyID.Valid && !listed[spotifyapi.ID(row.SpotifyID.String)]
 		switch {
-		case len(tracks) == 0 && row.Status.String == musicStatusFailed && !spotifyDue(row.Status, row.RetryAfter, now):
+		case gone && row.Status.String == musicStatusFailed && !spotifyDue(row.Status, row.RetryAfter, now):
 			continue
 		case !row.Status.Valid || row.Status.String == musicStatusFailed || unlisted:
 			result.pending = append(result.pending, row)
@@ -738,15 +750,26 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 		if err != nil {
 			return err
 		}
+		// An artist that lost its last credit during the search, as a
+		// deleted album takes them, is not looked up.
+		if !current.Credited {
+			return nil
+		}
 		if match.status == musicStatusMatched {
 			id := sql.NullString{String: found.artist.ID.String(), Valid: true}
 			holder, held, err := musicianHoldingSpotifyID(ctx, q, id)
 			if err != nil {
 				return err
 			}
-			// An artist no track credits lets go of the id, and of its photo.
+			// An artist no track credits lets go of the id, and of its
+			// photo, and waits for it as a claimed artist does.
 			if holder != 0 && holder != row.ID && !held {
+				changed = true
 				err = releaseSpotifyArtist(ctx, q, holder)
+				if err != nil {
+					return err
+				}
+				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityMusician, holder, claimedOutcome(id.String))
 				if err != nil {
 					return err
 				}

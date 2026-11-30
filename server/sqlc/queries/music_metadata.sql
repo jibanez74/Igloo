@@ -447,14 +447,15 @@ DELETE FROM music_provider_matches WHERE provider = ?;
 -- name: GetMusicAlbumSpotifyLookup :one
 -- What the Spotify stage reads for one album: its title, artist and year, its
 -- track count and the one its tags give (each disc's largest total, summed:
--- taggers count a disc's tracks; a track with no disc number is on disc 1),
+-- taggers count a disc's tracks; a track with no disc number is on disc 1;
+-- a total past 9999 is a broken tag, read as 9999),
 -- its Apple and Spotify ids, the release its
 -- MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 -- a track waits to be paired with its Spotify match: one without a Spotify
 -- outcome, or with a failed one whose wait has passed.
 SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
-CAST(COALESCE((SELECT SUM(total) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+CAST(COALESCE((SELECT SUM(MIN(total, 9999)) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
 md.musicbrainz_release_id AS matched_release_id,
 mb.status AS mb_status,

@@ -1046,18 +1046,23 @@ func TestPairAlbumTracksAndWaitingTracks(t *testing.T) {
 		{ID: 4, Title: "C", Disc: 1, TrackIndex: 4, Duration: 1000},
 	}
 	tracks := []spotifyapi.SimpleTrack{spotifyTrack("x1", "A", 1, 1, 1000, false), spotifyTrack("x2", "B", 1, 2, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
-	pairing := pairAlbumTracks(rows, tracks, now)
+	pairing := pairAlbumTracks(rows, tracks, false, now)
 	if len(pairing.pending) != 3 || pairing.pairings[0].Track == nil || pairing.pairings[0].Track.ID != "x2" || pairing.contradicted {
 		t.Fatalf("pending = %+v pairings = %+v contradicted = %v, want the waiting tracks paired from the list in hand", pairing.pending, pairing.pairings, pairing.contradicted)
 	}
 
-	pairing = pairAlbumTracks(rows, nil, now)
+	pairing = pairAlbumTracks(rows, nil, true, now)
 	if len(pairing.pending) != 1 || pairing.pending[0].ID != 4 {
 		t.Fatalf("pending after a 404 = %+v, want only the new file", pairing.pending)
 	}
+	// An empty list Spotify did send is no 404: the paired track pairs again.
+	pairing = pairAlbumTracks(rows, []spotifyapi.SimpleTrack{}, false, now)
+	if len(pairing.pending) != 4 || pairing.pending[0].ID != 1 {
+		t.Fatalf("pending after an empty list = %+v, want every track", pairing.pending)
+	}
 
 	tracks = []spotifyapi.SimpleTrack{spotifyTrack("y1", "A", 1, 1, 1000, false), spotifyTrack("x4", "C", 1, 4, 1000, false)}
-	pairing = pairAlbumTracks(rows, tracks, now)
+	pairing = pairAlbumTracks(rows, tracks, false, now)
 	if pairing.pending[0].ID != 1 || pairing.pairings[0].Track == nil || pairing.pairings[0].Track.ID != "y1" {
 		t.Fatalf("pending = %+v pairings = %+v, want the re-listed track paired again", pairing.pending, pairing.pairings)
 	}
@@ -1207,6 +1212,14 @@ func TestSpotifyStageTakesTheIDAnEmptyHolderKept(t *testing.T) {
 	if err != nil || albumID.Valid || cover.Valid || artistID.Valid {
 		t.Fatalf("empty holders = album %v cover %v artist %v (%v), want their Spotify values gone", albumID, cover, artistID, err)
 	}
+	// The former holders wait for the id as claimed entities do.
+	for entity, want := range map[string]string{"album": "album", "musician": "artist"} {
+		var status, reason, candidate sql.NullString
+		err = f.s.tx.DB.QueryRow(`SELECT status, reason, candidate FROM music_provider_matches WHERE entity_type = ? AND entity_id = 90 AND provider = 'spotify'`, entity).Scan(&status, &reason, &candidate)
+		if err != nil || status.String != musicStatusUnmatched || reason.String != spotifyReasonClaimed || candidate.String != want {
+			t.Fatalf("former %s holder outcome = %v %v %v (%v), want claimed for %q", entity, status, reason, candidate, err, want)
+		}
+	}
 }
 
 // A paired track whose re-pairing finds nothing loses the stale link.
@@ -1233,5 +1246,55 @@ func TestSpotifyStageDropsALinkTheListNoLongerHas(t *testing.T) {
 	row := trackLinkFor(t, f.s, first)
 	if row.spotifyID.Valid || row.explicit || row.status.String != musicStatusUnmatched {
 		t.Fatalf("first track = %+v, want its link and explicit flag gone and an unmatched outcome", row)
+	}
+}
+
+// A track total no file could hold is read as a broken tag, not summed into
+// an overflow that stops the stage.
+func TestSpotifyLookupSurvivesAnAbsurdTrackTotal(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
+	for disc, total := range []string{"9223372036854775807", "1"} {
+		path := filepath.Join(f.musicDir, "a", fmt.Sprintf("%d.m4a", disc+1))
+		scannertest.WriteFile(t, path, "audio "+total)
+		tags := albumTags("Opening Song", "1/"+total)
+		tags.Disc = fmt.Sprint(disc + 1)
+		f.probes[path] = testMusicMetadataWithTags(tags)
+	}
+
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album").status; !got.Valid {
+		t.Fatal("the album was never looked up")
+	}
+}
+
+// An artist that lost its last credit while its search ran gets nothing.
+func TestSpotifyArtistStageSavesNothingForAnUncreditedArtist(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.artists["test artist"] = spotifyArtist("artist", "Test Artist", "https://i.scdn.co/image/artist")
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+	f.settings.SpotifyClientID = ""
+	f.scan(t)
+	f.settings.SpotifyClientID = "client-id"
+	var id int64
+	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.spotify.onRequest = func() {
+		_, err := f.s.tx.DB.Exec(`DELETE FROM tracks WHERE id IN (SELECT track_id FROM track_musicians WHERE musician_id = ?)`, id)
+		if err != nil {
+			t.Error(err)
+		}
+	}
+
+	err = f.s.spotifyArtistStage(context.Background(), []int64{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := spotifyArtistFor(t, f.s, "Test Artist"); got.spotifyID.Valid || got.status.Valid {
+		t.Fatalf("artist = %+v, want nothing saved", got)
 	}
 }

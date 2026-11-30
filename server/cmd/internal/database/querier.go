@@ -331,7 +331,8 @@ type Querier interface {
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
 	// What the Spotify stage reads for one album: its title, artist and year, its
 	// track count and the one its tags give (each disc's largest total, summed:
-	// taggers count a disc's tracks; a track with no disc number is on disc 1),
+	// taggers count a disc's tracks; a track with no disc number is on disc 1;
+	// a total past 9999 is a broken tag, read as 9999),
 	// its Apple and Spotify ids, the release its
 	// MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 	// a track waits to be paired with its Spotify match: one without a Spotify
