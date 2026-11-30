@@ -205,14 +205,7 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 			return 0, err
 		}
 	}
-	err = qtx.UpdateMusicAlbumEnrichment(ctx, database.UpdateMusicAlbumEnrichmentParams{
-		ID:          owner,
-		TotalTracks: helpers.NullInt64(int64(collection.TrackCount)),
-	})
-	if err != nil {
-		return 0, err
-	}
-	err = saveAppleAlbumType(ctx, qtx, owner, collection.Type())
+	err = saveAppleAlbum(ctx, qtx, owner, collection.Type(), collection.TrackCount)
 	if err != nil {
 		return 0, err
 	}

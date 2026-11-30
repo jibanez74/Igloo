@@ -1137,8 +1137,8 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.revertShowSeasonPosterArtworkStmt, err = db.PrepareContext(ctx, revertShowSeasonPosterArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertShowSeasonPosterArtwork: %w", err)
 	}
-	if q.saveMusicAlbumAppleTypeStmt, err = db.PrepareContext(ctx, saveMusicAlbumAppleType); err != nil {
-		return nil, fmt.Errorf("error preparing query SaveMusicAlbumAppleType: %w", err)
+	if q.saveMusicAlbumAppleStmt, err = db.PrepareContext(ctx, saveMusicAlbumApple); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumApple: %w", err)
 	}
 	if q.saveMusicAlbumCoverArtStmt, err = db.PrepareContext(ctx, saveMusicAlbumCoverArt); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicAlbumCoverArt: %w", err)
@@ -1268,9 +1268,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.updateMovieTmdbMetadataStmt, err = db.PrepareContext(ctx, updateMovieTmdbMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateMovieTmdbMetadata: %w", err)
-	}
-	if q.updateMusicAlbumEnrichmentStmt, err = db.PrepareContext(ctx, updateMusicAlbumEnrichment); err != nil {
-		return nil, fmt.Errorf("error preparing query UpdateMusicAlbumEnrichment: %w", err)
 	}
 	if q.updatePlaybackServerSettingsStmt, err = db.PrepareContext(ctx, updatePlaybackServerSettings); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdatePlaybackServerSettings: %w", err)
@@ -3243,9 +3240,9 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing revertShowSeasonPosterArtworkStmt: %w", cerr)
 		}
 	}
-	if q.saveMusicAlbumAppleTypeStmt != nil {
-		if cerr := q.saveMusicAlbumAppleTypeStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing saveMusicAlbumAppleTypeStmt: %w", cerr)
+	if q.saveMusicAlbumAppleStmt != nil {
+		if cerr := q.saveMusicAlbumAppleStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumAppleStmt: %w", cerr)
 		}
 	}
 	if q.saveMusicAlbumCoverArtStmt != nil {
@@ -3461,11 +3458,6 @@ func (q *Queries) Close() error {
 	if q.updateMovieTmdbMetadataStmt != nil {
 		if cerr := q.updateMovieTmdbMetadataStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing updateMovieTmdbMetadataStmt: %w", cerr)
-		}
-	}
-	if q.updateMusicAlbumEnrichmentStmt != nil {
-		if cerr := q.updateMusicAlbumEnrichmentStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing updateMusicAlbumEnrichmentStmt: %w", cerr)
 		}
 	}
 	if q.updatePlaybackServerSettingsStmt != nil {
@@ -4063,7 +4055,7 @@ type Queries struct {
 	revertShowEpisodeStillArtworkStmt           *sql.Stmt
 	revertShowPosterArtworkStmt                 *sql.Stmt
 	revertShowSeasonPosterArtworkStmt           *sql.Stmt
-	saveMusicAlbumAppleTypeStmt                 *sql.Stmt
+	saveMusicAlbumAppleStmt                     *sql.Stmt
 	saveMusicAlbumCoverArtStmt                  *sql.Stmt
 	saveMusicAlbumIdentityStmt                  *sql.Stmt
 	saveMusicAlbumLocalCoverFingerprintStmt     *sql.Stmt
@@ -4107,7 +4099,6 @@ type Queries struct {
 	updateMovieStmt                             *sql.Stmt
 	updateMoviePlaylistStmt                     *sql.Stmt
 	updateMovieTmdbMetadataStmt                 *sql.Stmt
-	updateMusicAlbumEnrichmentStmt              *sql.Stmt
 	updatePlaybackServerSettingsStmt            *sql.Stmt
 	updatePlaylistStmt                          *sql.Stmt
 	updatePlaylistTimestampStmt                 *sql.Stmt
@@ -4522,7 +4513,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		revertShowEpisodeStillArtworkStmt:           q.revertShowEpisodeStillArtworkStmt,
 		revertShowPosterArtworkStmt:                 q.revertShowPosterArtworkStmt,
 		revertShowSeasonPosterArtworkStmt:           q.revertShowSeasonPosterArtworkStmt,
-		saveMusicAlbumAppleTypeStmt:                 q.saveMusicAlbumAppleTypeStmt,
+		saveMusicAlbumAppleStmt:                     q.saveMusicAlbumAppleStmt,
 		saveMusicAlbumCoverArtStmt:                  q.saveMusicAlbumCoverArtStmt,
 		saveMusicAlbumIdentityStmt:                  q.saveMusicAlbumIdentityStmt,
 		saveMusicAlbumLocalCoverFingerprintStmt:     q.saveMusicAlbumLocalCoverFingerprintStmt,
@@ -4566,7 +4557,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		updateMovieStmt:                             q.updateMovieStmt,
 		updateMoviePlaylistStmt:                     q.updateMoviePlaylistStmt,
 		updateMovieTmdbMetadataStmt:                 q.updateMovieTmdbMetadataStmt,
-		updateMusicAlbumEnrichmentStmt:              q.updateMusicAlbumEnrichmentStmt,
 		updatePlaybackServerSettingsStmt:            q.updatePlaybackServerSettingsStmt,
 		updatePlaylistStmt:                          q.updatePlaylistStmt,
 		updatePlaylistTimestampStmt:                 q.updatePlaylistTimestampStmt,

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/scanner"
 )
 
@@ -103,14 +104,20 @@ func albumTypeValue(albumType string) sql.NullString {
 	return sql.NullString{}
 }
 
-// saveAppleAlbumType stores Apple's album type as the album's fallback and
-// re-runs the type rule, which lets the tracks' compilation flag win.
-func saveAppleAlbumType(ctx context.Context, qtx *database.Queries, albumID int64, albumType string) error {
-	err := qtx.SaveMusicAlbumAppleType(ctx, database.SaveMusicAlbumAppleTypeParams{AlbumID: albumID, AppleAlbumType: albumTypeValue(albumType)})
+// saveAppleAlbum stores Apple's album type and track count, 0 for none, as
+// the album's fallbacks and re-runs the type and count rules: the tracks'
+// compilation flag wins over the type, and Apple's values over the other
+// providers'.
+func saveAppleAlbum(ctx context.Context, qtx *database.Queries, albumID int64, albumType string, totalTracks int) error {
+	err := qtx.SaveMusicAlbumApple(ctx, database.SaveMusicAlbumAppleParams{AlbumID: albumID, AppleAlbumType: albumTypeValue(albumType), AppleTotalTracks: helpers.NullInt64(int64(totalTracks))})
 	if err != nil {
 		return err
 	}
-	return qtx.ReconcileMusicAlbumType(ctx, albumID)
+	err = qtx.ReconcileMusicAlbumType(ctx, albumID)
+	if err != nil {
+		return err
+	}
+	return qtx.ReconcileMusicAlbumProviderTotal(ctx, albumID)
 }
 
 // noteProviderStop reports a provider's breaker tripping once per scan and

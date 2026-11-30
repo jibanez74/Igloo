@@ -795,11 +795,12 @@ func (q *Queries) MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumA
 }
 
 const moveMusicAlbumFallback = `-- name: MoveMusicAlbumFallback :exec
-INSERT INTO music_album_metadata(album_id,apple_album_type,musicbrainz_release_id,musicbrainz_release_group_id,
+INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
-SELECT ?1,apple_album_type,musicbrainz_release_id,musicbrainz_release_group_id,
+SELECT ?1,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks FROM music_album_metadata WHERE music_album_metadata.album_id=?2
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(music_album_metadata.apple_album_type, excluded.apple_album_type),
+apple_total_tracks=COALESCE(music_album_metadata.apple_total_tracks, excluded.apple_total_tracks),
 musicbrainz_release_id=COALESCE(music_album_metadata.musicbrainz_release_id, excluded.musicbrainz_release_id),
 musicbrainz_release_group_id=CASE WHEN music_album_metadata.musicbrainz_release_id IS NULL
   THEN excluded.musicbrainz_release_group_id ELSE music_album_metadata.musicbrainz_release_group_id END,
@@ -912,7 +913,7 @@ func (q *Queries) MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64)
 }
 
 const musicAlbumTracksToLink = `-- name: MusicAlbumTracksToLink :many
-SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status, m.retry_after FROM tracks t
+SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status, m.reason, m.retry_after FROM tracks t
 LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=?
 ORDER BY t.disc, t.track_index, t.id
@@ -926,6 +927,7 @@ type MusicAlbumTracksToLinkRow struct {
 	Duration   int64          `json:"duration"`
 	SpotifyID  sql.NullString `json:"spotify_id"`
 	Status     sql.NullString `json:"status"`
+	Reason     sql.NullString `json:"reason"`
 	RetryAfter sql.NullInt64  `json:"retry_after"`
 }
 
@@ -948,6 +950,7 @@ func (q *Queries) MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullIn
 			&i.Duration,
 			&i.SpotifyID,
 			&i.Status,
+			&i.Reason,
 			&i.RetryAfter,
 		); err != nil {
 			return nil, err
@@ -1155,15 +1158,14 @@ func (q *Queries) ReconcileMusicAlbumDate(ctx context.Context, id int64) error {
 }
 
 const reconcileMusicAlbumProviderTotal = `-- name: ReconcileMusicAlbumProviderTotal :exec
-UPDATE albums SET total_tracks=(SELECT COALESCE(musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
+UPDATE albums SET total_tracks=(SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
 updated_at=CURRENT_TIMESTAMP
-WHERE id=? AND apple_id IS NULL
-AND total_tracks IS NOT (SELECT COALESCE(musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id)
+WHERE id=?
+AND total_tracks IS NOT (SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id)
 `
 
-// The track count of the album's MusicBrainz release, else of its Spotify
-// match, else none, for an album Apple did not match: Apple's count wins, and
-// the providers are the only source.
+// The track count Apple gives, else the album's MusicBrainz release's, else
+// its Spotify match's, else none: the providers are the only source.
 func (q *Queries) ReconcileMusicAlbumProviderTotal(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumProviderTotalStmt, reconcileMusicAlbumProviderTotal, id)
 	return err
@@ -1260,20 +1262,22 @@ func (q *Queries) ReconcileMusicArtistSort(ctx context.Context, id int64) error 
 	return err
 }
 
-const saveMusicAlbumAppleType = `-- name: SaveMusicAlbumAppleType :exec
-INSERT INTO music_album_metadata(album_id,apple_album_type) VALUES(?1,?2)
-ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_album_type, music_album_metadata.apple_album_type)
+const saveMusicAlbumApple = `-- name: SaveMusicAlbumApple :exec
+INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks) VALUES(?1,?2,?3)
+ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_album_type, music_album_metadata.apple_album_type),
+apple_total_tracks=COALESCE(excluded.apple_total_tracks, music_album_metadata.apple_total_tracks)
 `
 
-type SaveMusicAlbumAppleTypeParams struct {
-	AlbumID        int64          `json:"album_id"`
-	AppleAlbumType sql.NullString `json:"apple_album_type"`
+type SaveMusicAlbumAppleParams struct {
+	AlbumID          int64          `json:"album_id"`
+	AppleAlbumType   sql.NullString `json:"apple_album_type"`
+	AppleTotalTracks sql.NullInt64  `json:"apple_total_tracks"`
 }
 
-// An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
-// its counts.
-func (q *Queries) SaveMusicAlbumAppleType(ctx context.Context, arg SaveMusicAlbumAppleTypeParams) error {
-	_, err := q.exec(ctx, q.saveMusicAlbumAppleTypeStmt, saveMusicAlbumAppleType, arg.AlbumID, arg.AppleAlbumType)
+// The type and track count Apple gives; an unknown type or a missing count
+// keeps the one stored.
+func (q *Queries) SaveMusicAlbumApple(ctx context.Context, arg SaveMusicAlbumAppleParams) error {
+	_, err := q.exec(ctx, q.saveMusicAlbumAppleStmt, saveMusicAlbumApple, arg.AlbumID, arg.AppleAlbumType, arg.AppleTotalTracks)
 	return err
 }
 
@@ -1662,25 +1666,5 @@ type SetMusicianSummaryParams struct {
 // The artist's biography, which only TheAudioDB gives.
 func (q *Queries) SetMusicianSummary(ctx context.Context, arg SetMusicianSummaryParams) error {
 	_, err := q.exec(ctx, q.setMusicianSummaryStmt, setMusicianSummary, arg.Summary, arg.ID)
-	return err
-}
-
-const updateMusicAlbumEnrichment = `-- name: UpdateMusicAlbumEnrichment :exec
-UPDATE albums SET
- total_tracks = COALESCE(?1, total_tracks),
- updated_at = CURRENT_TIMESTAMP
-WHERE id = ?2
-`
-
-type UpdateMusicAlbumEnrichmentParams struct {
-	TotalTracks sql.NullInt64 `json:"total_tracks"`
-	ID          int64         `json:"id"`
-}
-
-// COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
-// an unguarded SET would erase the count a previous match stored. The album
-// type goes through SaveMusicAlbumAppleType and ReconcileMusicAlbumType.
-func (q *Queries) UpdateMusicAlbumEnrichment(ctx context.Context, arg UpdateMusicAlbumEnrichmentParams) error {
-	_, err := q.exec(ctx, q.updateMusicAlbumEnrichmentStmt, updateMusicAlbumEnrichment, arg.TotalTracks, arg.ID)
 	return err
 }

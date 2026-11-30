@@ -81,11 +81,12 @@ WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_r
 WHERE albums.id=? AND musicbrainz_release_group_id IS NOT COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id));
 
--- name: SaveMusicAlbumAppleType :exec
--- An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
--- its counts.
-INSERT INTO music_album_metadata(album_id,apple_album_type) VALUES(sqlc.arg(album_id),sqlc.narg(apple_album_type))
-ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_album_type, music_album_metadata.apple_album_type);
+-- name: SaveMusicAlbumApple :exec
+-- The type and track count Apple gives; an unknown type or a missing count
+-- keeps the one stored.
+INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks) VALUES(sqlc.arg(album_id),sqlc.narg(apple_album_type),sqlc.narg(apple_total_tracks))
+ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_album_type, music_album_metadata.apple_album_type),
+apple_total_tracks=COALESCE(excluded.apple_total_tracks, music_album_metadata.apple_total_tracks);
 
 -- name: ReconcileMusicAlbumType :exec
 -- Local wins: an album most of whose tracks carry the compilation flag is a
@@ -124,11 +125,12 @@ DELETE FROM albums WHERE id=?;
 -- takes the redundant album's. The MusicBrainz values move together, from one
 -- match. The Spotify values stay behind: they describe the redundant album's
 -- Spotify match, which goes with it.
-INSERT INTO music_album_metadata(album_id,apple_album_type,musicbrainz_release_id,musicbrainz_release_group_id,
+INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
-SELECT sqlc.arg(owner),apple_album_type,musicbrainz_release_id,musicbrainz_release_group_id,
+SELECT sqlc.arg(owner),apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks FROM music_album_metadata WHERE music_album_metadata.album_id=sqlc.arg(redundant)
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(music_album_metadata.apple_album_type, excluded.apple_album_type),
+apple_total_tracks=COALESCE(music_album_metadata.apple_total_tracks, excluded.apple_total_tracks),
 musicbrainz_release_id=COALESCE(music_album_metadata.musicbrainz_release_id, excluded.musicbrainz_release_id),
 musicbrainz_release_group_id=CASE WHEN music_album_metadata.musicbrainz_release_id IS NULL
   THEN excluded.musicbrainz_release_group_id ELSE music_album_metadata.musicbrainz_release_group_id END,
@@ -142,19 +144,10 @@ musicbrainz_total_tracks=CASE WHEN music_album_metadata.musicbrainz_release_id I
 -- name: MusicAlbumTrackIDs :many
 SELECT id FROM tracks WHERE album_id=?;
 
--- name: UpdateMusicAlbumEnrichment :exec
--- COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
--- an unguarded SET would erase the count a previous match stored. The album
--- type goes through SaveMusicAlbumAppleType and ReconcileMusicAlbumType.
-UPDATE albums SET
- total_tracks = COALESCE(sqlc.narg(total_tracks), total_tracks),
- updated_at = CURRENT_TIMESTAMP
-WHERE id = sqlc.arg(id);
-
 -- name: MusicAlbumTracksToLink :many
 -- Every track of the album with its Spotify outcome: one without an outcome, or with
 -- a failed one whose wait has passed, is paired; a matched one holds its Spotify track.
-SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status, m.retry_after FROM tracks t
+SELECT t.id, t.title, t.disc, t.track_index, t.duration, t.spotify_id, m.status, m.reason, m.retry_after FROM tracks t
 LEFT JOIN music_provider_matches m ON m.entity_type='track' AND m.entity_id=t.id AND m.provider='spotify'
 WHERE t.album_id=?
 ORDER BY t.disc, t.track_index, t.id;
@@ -324,13 +317,12 @@ musicbrainz_release_group_id=excluded.musicbrainz_release_group_id, musicbrainz_
 musicbrainz_album_type=excluded.musicbrainz_album_type, musicbrainz_total_tracks=excluded.musicbrainz_total_tracks;
 
 -- name: ReconcileMusicAlbumProviderTotal :exec
--- The track count of the album's MusicBrainz release, else of its Spotify
--- match, else none, for an album Apple did not match: Apple's count wins, and
--- the providers are the only source.
-UPDATE albums SET total_tracks=(SELECT COALESCE(musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
+-- The track count Apple gives, else the album's MusicBrainz release's, else
+-- its Spotify match's, else none: the providers are the only source.
+UPDATE albums SET total_tracks=(SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
 updated_at=CURRENT_TIMESTAMP
-WHERE id=? AND apple_id IS NULL
-AND total_tracks IS NOT (SELECT COALESCE(musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id);
+WHERE id=?
+AND total_tracks IS NOT (SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id);
 
 -- name: GetMusicAlbumCoverArtLookup :one
 -- What the cover-art stage reads for one album: its covers and release group,

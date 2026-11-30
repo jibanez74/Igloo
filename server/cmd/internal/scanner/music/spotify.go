@@ -265,7 +265,7 @@ func lookUpSpotifyAlbum(ctx context.Context, service SpotifyService, row databas
 			return spotifyAlbumFound{}, err
 		}
 		found = albums
-		best, score, ok = musicmatch.Best(local, spotifyCandidates(albums))
+		best, score, ok = musicmatch.Best(local, spotifyCandidates(albums, local.Artist))
 		if ok {
 			break
 		}
@@ -285,6 +285,23 @@ func lookUpSpotifyAlbum(ctx context.Context, service SpotifyService, row databas
 	return spotifyAlbumFound{album: album, score: score, candidate: album.Name}, nil
 }
 
+// joinedCredits joins names as "A & B", "A, B" or "A, B & C", whichever
+// reads as local; "A & B" when none does.
+func joinedCredits(names []string, local string) string {
+	joins := []string{strings.Join(names, " & "), strings.Join(names, ", ")}
+	if len(names) > 2 {
+		last := len(names) - 1
+		joins = append(joins, strings.Join(names[:last], ", ")+" & "+names[last])
+	}
+	key := musicmatch.Key(local)
+	for _, join := range joins {
+		if musicmatch.Key(join) == key {
+			return join
+		}
+	}
+	return joins[0]
+}
+
 // releaseYearOf is the album's release year, 0 when Spotify gives none.
 func releaseYearOf(album spotifyapi.SimpleAlbum) int {
 	date := album.ReleaseDateTime()
@@ -295,8 +312,9 @@ func releaseYearOf(album spotifyapi.SimpleAlbum) int {
 }
 
 // spotifyCandidates maps search results onto the scorer's candidates, in
-// Spotify's order of relevance.
-func spotifyCandidates(albums []spotifyapi.SimpleAlbum) []musicmatch.Candidate {
+// Spotify's order of relevance. A candidate's artist is its credits joined
+// the way the local album artist joins them, as tags write several names.
+func spotifyCandidates(albums []spotifyapi.SimpleAlbum, localArtist string) []musicmatch.Candidate {
 	out := make([]musicmatch.Candidate, 0, len(albums))
 	for i, album := range albums {
 		names := make([]string, 0, len(album.Artists))
@@ -306,7 +324,7 @@ func spotifyCandidates(albums []spotifyapi.SimpleAlbum) []musicmatch.Candidate {
 		candidate := musicmatch.Candidate{
 			ID:        album.ID.String(),
 			Title:     album.Name,
-			Artist:    strings.Join(names, " & "),
+			Artist:    joinedCredits(names, localArtist),
 			Tracks:    int(album.TotalTracks),
 			Year:      releaseYearOf(album),
 			Official:  true,
@@ -538,7 +556,8 @@ type albumTrackPairing struct {
 // has. Any other paired track holds its Spotify track. The wait of a failed
 // track holds back only the fetch: with a list in hand it pairs like any
 // other, while a 404 (gone) leaves it waiting, and the pairings Spotify gave
-// stay. The pending and held tracks judge the match.
+// stay. A track an empty list settled pairs again once a list is in hand.
+// Every track but one still waiting after a 404 judges the match.
 func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotifyapi.SimpleTrack, gone bool, now time.Time) albumTrackPairing {
 	var result albumTrackPairing
 	var queries []spotifyapi.TrackQuery
@@ -547,23 +566,25 @@ func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotify
 	for _, track := range tracks {
 		listed[track.ID] = true
 	}
+	local := 0
 	for _, row := range rows {
 		query := spotifyapi.TrackQuery{Title: row.Title, Disc: int(row.Disc), Number: int(row.TrackIndex), DurationMs: row.Duration}
 		unlisted := !gone && row.SpotifyID.Valid && !listed[spotifyapi.ID(row.SpotifyID.String)]
+		// An empty list settled it, and a list in hand has yet to judge it.
+		unjudged := !gone && row.Reason.String == spotifyapi.MatchReasonNoResults
 		switch {
 		case gone && row.Status.String == musicStatusFailed && !spotifyDue(row.Status, row.RetryAfter, now):
 			continue
-		case !row.Status.Valid || row.Status.String == musicStatusFailed || unlisted:
+		case !row.Status.Valid || row.Status.String == musicStatusFailed || unlisted || unjudged:
 			result.pending = append(result.pending, row)
 			queries = append(queries, query)
 		case row.SpotifyID.Valid:
 			held = append(held, spotifyapi.HeldTrack{TrackQuery: query, ID: spotifyapi.ID(row.SpotifyID.String)})
 		}
+		local++
 	}
 	result.pairings = spotifyapi.MatchAlbumTracks(queries, held, tracks)
-	// The tracks this pairing reads judge the match; a track an earlier
-	// pairing settled unmatched was judged then.
-	result.contradicted = albumContradicted(len(result.pending)+len(held), held, result.pairings, tracks)
+	result.contradicted = albumContradicted(local, held, result.pairings, tracks)
 	return result
 }
 

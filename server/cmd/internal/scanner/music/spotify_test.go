@@ -1384,3 +1384,79 @@ func TestSpotifyStageCountsAnAlbumGoneDuringItsLookupAsSkipped(t *testing.T) {
 		t.Fatalf("lookups = %+v, want one processed and nothing else counted", status)
 	}
 }
+
+// Wrong files added two at a time still judge the match together: no batch
+// reaches three tracks, but every track of the album counts.
+func TestSpotifyStageJudgesFilesThatTrickleIn(t *testing.T) {
+	f := newSpotifyFixture(t)
+	var tracks []spotifyapi.SimpleTrack
+	for i := 1; i <= 6; i++ {
+		tracks = append(tracks, spotifyTrack(fmt.Sprintf("x%d", i), fmt.Sprintf("Other %d", i), 1, i, 240000+i*1000, false))
+	}
+	f.spotify.add(testAlbum(tracks...))
+	for batch := 0; batch < 3; batch++ {
+		for n := 1; n <= 2; n++ {
+			i := batch*2 + n
+			f.song(t, fmt.Sprintf("a/%02d.m4a", i), fmt.Sprintf("Mine %d", i), fmt.Sprint(i))
+		}
+		f.scan(t)
+	}
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.Valid || got.reason.String != musicSpotifyReasonTracksDisagree {
+		t.Fatalf("album = %+v, want the wrong match dropped as tracks_disagree", got)
+	}
+}
+
+// Apple's track count wins, and an Apple match without one leaves the other
+// providers' counts in force.
+func TestTrackCountRanksAppleThenMusicBrainzThenSpotify(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	_, err := s.tx.DB.Exec(`INSERT INTO albums (id, title, sort_title) VALUES (1, 'A', 'A')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := func() int64 {
+		t.Helper()
+		var n sql.NullInt64
+		err := s.tx.DB.QueryRow(`SELECT total_tracks FROM albums WHERE id = 1`).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Int64
+	}
+	err = s.queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 8, Valid: true}})
+	if err == nil {
+		err = s.queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
+	}
+	if err != nil || total() != 8 {
+		t.Fatalf("Spotify's count = %d (%v), want 8", total(), err)
+	}
+	err = saveAppleAlbum(ctx, s.queries, 1, "album", 0)
+	if err == nil {
+		err = s.queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 12, Valid: true}})
+	}
+	if err == nil {
+		err = s.queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
+	}
+	if err != nil || total() != 12 {
+		t.Fatalf("count after Apple without one and MusicBrainz = %d (%v), want 12", total(), err)
+	}
+	err = saveAppleAlbum(ctx, s.queries, 1, "album", 13)
+	if err != nil || total() != 13 {
+		t.Fatalf("count after Apple's = %d (%v), want 13", total(), err)
+	}
+}
+
+func TestJoinedCreditsFollowTheLocalForm(t *testing.T) {
+	names := []string{"Dolly Parton", "Linda Ronstadt", "Emmylou Harris"}
+	for local, want := range map[string]string{
+		"Dolly Parton, Linda Ronstadt & Emmylou Harris": "Dolly Parton, Linda Ronstadt & Emmylou Harris",
+		"Dolly Parton, Linda Ronstadt, Emmylou Harris":  "Dolly Parton, Linda Ronstadt, Emmylou Harris",
+		"Dolly Parton": "Dolly Parton & Linda Ronstadt & Emmylou Harris",
+	} {
+		if got := joinedCredits(names, local); got != want {
+			t.Errorf("joinedCredits(%q) = %q, want %q", local, got, want)
+		}
+	}
+}

@@ -582,7 +582,7 @@ func TestMusicBrainzTypeIsTheLastFallback(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	err := saveAppleAlbumType(ctx, f.s.queries, album.id, "album")
+	err := saveAppleAlbum(ctx, f.s.queries, album.id, "album", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -714,7 +714,11 @@ func TestMusicBrainzTrackCountFollowsTheRelease(t *testing.T) {
 	}
 
 	// An Apple match's count wins.
-	_, err = f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5, total_tracks = 12; UPDATE music_track_metadata SET mb_release_id = 'a0b1c2d3-0000-4000-8000-000000000001'`)
+	_, err = f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5; UPDATE music_track_metadata SET mb_release_id = 'a0b1c2d3-0000-4000-8000-000000000001'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = saveAppleAlbum(context.Background(), f.s.queries, f.mbAlbum(t, "21").id, "album", 12)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14320,7 +14320,7 @@
       },
       "Album": {
         "type": "object",
-        "description": "Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then the MusicBrainz release's, then the Spotify match's, as fallbacks; year follows that date. An album without an Apple Music match takes its track count from its MusicBrainz release, else its Spotify match, and its type from Apple Music, else MusicBrainz, else Spotify, unless most of its tracks carry the compilation flag.",
+        "description": "Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then the MusicBrainz release's, then the Spotify match's, as fallbacks; year follows that date. An album takes its track count from Apple Music, else its MusicBrainz release, else its Spotify match, and its type from Apple Music, else MusicBrainz, else Spotify, unless most of its tracks carry the compilation flag.",
         "required": [
           "id",
           "title",
@@ -17984,7 +17984,7 @@
           "failed": {
             "type": "integer",
             "minimum": 0,
-            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first; an artist credited on no album waits for the next full pass. spotify and spotify-artists: albums or artists whose search, or whose matched album's track list, failed, retried as above after a wait from the second failure. When Spotify rejects the credentials or reports its quota spent, or three lookups in a row fail, the stage stops: what it did not reach is counted nowhere and waits for that twelve-hour pass with nothing recorded."
+            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first; an artist credited on no album waits for the next full pass. spotify and spotify-artists: albums or artists whose search, or whose matched album's track list, failed, retried as above after a wait from the second failure. When Spotify rejects the credentials or reports its quota spent, or three lookups in a row fail transiently (rate limits, server errors, transport failures), the stage stops: what it did not reach is counted nowhere and waits for that twelve-hour pass with nothing recorded."
           },
           "unmatched": {
             "type": "integer",

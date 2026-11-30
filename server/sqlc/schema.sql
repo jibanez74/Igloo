@@ -154,7 +154,8 @@ CREATE TABLE IF NOT EXISTS albums (
   title TEXT NOT NULL,
   sort_title TEXT NOT NULL,
   spotify_id TEXT UNIQUE,
-  -- An album is matched by Apple or by Spotify, never both.
+  -- Apple's match; an album the background lookups matched on Spotify before
+  -- keeps that id too.
   apple_id INTEGER UNIQUE,
   -- The MusicBrainz release and release group most of the album's tracks carry
   -- in their tags. Not unique, like musicians.musicbrainz_id.
@@ -390,9 +391,10 @@ CREATE INDEX IF NOT EXISTS music_credit_ids_votes ON music_credit_ids (musician_
 -- modification time and, for a folder image, its permissions), so an unchanged choice is not copied again.
 CREATE TABLE IF NOT EXISTS music_album_metadata (
   album_id INTEGER PRIMARY KEY REFERENCES albums (id) ON DELETE CASCADE,
-  -- The album type Apple gives; albums.album_type takes it unless most of
-  -- the album's tracks carry the compilation flag.
+  -- The album type and track count Apple gives; albums.album_type takes the
+  -- type unless most of the album's tracks carry the compilation flag.
   apple_album_type TEXT CHECK (apple_album_type IN ('album', 'single', 'compilation')),
+  apple_total_tracks INTEGER,
   local_cover_fingerprint TEXT,
   musicbrainz_release_id TEXT,
   musicbrainz_release_group_id TEXT,

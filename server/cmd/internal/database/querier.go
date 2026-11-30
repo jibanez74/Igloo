@@ -773,9 +773,8 @@ type Querier interface {
 	// catalog rows behind, and a full-table NOT EXISTS per file did not scale.
 	PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) error
 	ReconcileMusicAlbumDate(ctx context.Context, id int64) error
-	// The track count of the album's MusicBrainz release, else of its Spotify
-	// match, else none, for an album Apple did not match: Apple's count wins, and
-	// the providers are the only source.
+	// The track count Apple gives, else the album's MusicBrainz release's, else
+	// its Spotify match's, else none: the providers are the only source.
 	ReconcileMusicAlbumProviderTotal(ctx context.Context, id int64) error
 	ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int64) error
 	// The release most of the album's tracks carry, ties to the lowest, else the
@@ -815,9 +814,9 @@ type Querier interface {
 	RevertShowEpisodeStillArtwork(ctx context.Context) (int64, error)
 	RevertShowPosterArtwork(ctx context.Context) (int64, error)
 	RevertShowSeasonPosterArtwork(ctx context.Context) (int64, error)
-	// An unknown type keeps the one stored, as UpdateMusicAlbumEnrichment keeps
-	// its counts.
-	SaveMusicAlbumAppleType(ctx context.Context, arg SaveMusicAlbumAppleTypeParams) error
+	// The type and track count Apple gives; an unknown type or a missing count
+	// keeps the one stored.
+	SaveMusicAlbumApple(ctx context.Context, arg SaveMusicAlbumAppleParams) error
 	// The covers the Cover Art Archive and fanart.tv have for the album's release
 	// group; nothing for an album deleted since it was read.
 	SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error
@@ -885,10 +884,6 @@ type Querier interface {
 	UpdateMovie(ctx context.Context, arg UpdateMovieParams) (int64, error)
 	UpdateMoviePlaylist(ctx context.Context, arg UpdateMoviePlaylistParams) (Playlist, error)
 	UpdateMovieTmdbMetadata(ctx context.Context, arg UpdateMovieTmdbMetadataParams) error
-	// COALESCE like UpsertAlbum: the scanner maps a zero track count to NULL, so
-	// an unguarded SET would erase the count a previous match stored. The album
-	// type goes through SaveMusicAlbumAppleType and ReconcileMusicAlbumType.
-	UpdateMusicAlbumEnrichment(ctx context.Context, arg UpdateMusicAlbumEnrichmentParams) error
 	UpdatePlaybackServerSettings(ctx context.Context, arg UpdatePlaybackServerSettingsParams) (Setting, error)
 	UpdatePlaylist(ctx context.Context, arg UpdatePlaylistParams) (Playlist, error)
 	UpdatePlaylistTimestamp(ctx context.Context, id int64) error

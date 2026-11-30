@@ -217,14 +217,14 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 		t.Fatalf("album type = %q, want compilation from the flag", albumType())
 	}
 
-	err = saveAppleAlbumType(ctx, s.queries, albumID, "album")
+	err = saveAppleAlbum(ctx, s.queries, albumID, "album", 0)
 	if err != nil {
 		t.Fatalf("save provider type: %v", err)
 	}
 	if albumType() != "compilation" {
 		t.Fatalf("album type after a provider match = %q, want the flag's compilation", albumType())
 	}
-	err = saveAppleAlbumType(ctx, s.queries, albumID, "ep")
+	err = saveAppleAlbum(ctx, s.queries, albumID, "ep", 0)
 	if err != nil {
 		t.Fatalf("save unknown provider type: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 		}
 		ids[title] = id
 	}
-	err := saveAppleAlbumType(ctx, s.queries, ids["Redundant"], "single")
+	err := saveAppleAlbum(ctx, s.queries, ids["Redundant"], "single", 0)
 	if err != nil {
 		t.Fatalf("save provider type: %v", err)
 	}
