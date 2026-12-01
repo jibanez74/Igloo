@@ -97,6 +97,8 @@ const LOOKUP_STAGES: Record<
   "cover-art": { label: "Cover art", noun: "albums", matched: "found", unmatched: "without a cover" },
   artists: { label: "MusicBrainz artists", noun: "artists", matched: "matched", unmatched: "not found" },
   "artist-art": { label: "Artist photos", noun: "artists", matched: "found", unmatched: "without a photo" },
+  spotify: { label: "Spotify albums", noun: "albums", matched: "matched", unmatched: "not found" },
+  "spotify-artists": { label: "Spotify artists", noun: "artists", matched: "matched", unmatched: "not found" },
 };
 
 const lookupsLine = (lookups: MusicScanStatus["lookups"]) => {

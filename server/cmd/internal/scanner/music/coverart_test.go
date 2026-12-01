@@ -147,7 +147,7 @@ func (f *providerFixture) forgetOutcomes(t *testing.T, provider string) {
 	}
 }
 
-func (f *providerFixture) setSettings(change func(*LookupSettings)) {
+func (f *mbFixture) setSettings(change func(*LookupSettings)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	change(&f.settings)

@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	reasonFailed         = "Unable to inspect, probe, or save this track. Any previous record was preserved."
-	reasonSpotifyStopped = "Spotify lookups stopped after provider failures. Pending artists, albums and tracks will retry on a later scan."
-	reasonAppleStopped   = "Apple Music lookups stopped after provider failures. Pending albums will retry on a later scan."
+	reasonFailed       = "Unable to inspect, probe, or save this track. Any previous record was preserved."
+	reasonAppleStopped = "Apple Music lookups stopped after provider failures. Pending albums will retry on a later scan."
 )
 
 // Start launches a scan asynchronously when configured and no music scan is running.
@@ -159,7 +158,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	if changes.Scoped() {
 		scan.scope, err = s.touchedScope(ctx, scan.touched)
 		if err != nil {
-			fail(err, "Unable to read the touched albums and artists.")
+			fail(err, "Unable to read the touched albums.")
 			return
 		}
 		// Merges of the local phase are already in the scope.
@@ -168,13 +167,20 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 
 	s.phase(report, scanner.PhaseEnrichment)
 	err = s.enrichFromApple(ctx, scan, report)
+	// The worker's pass after the run reads the albums the Apple pass merged
+	// touched ones into, also when the pass stopped after a merge.
+	refreshErr := s.refreshScope(ctx, scan)
+	if refreshErr != nil {
+		// The scope may name albums a merge deleted: the worker resumes
+		// with every album instead.
+		scan.scope = nil
+	}
 	if err != nil {
 		fail(err, "Apple Music lookups stopped after an error; remaining albums are retried on the next scan.")
 		return
 	}
-	err = s.retrySpotify(ctx, scan, report)
-	if err != nil {
-		fail(err, "Spotify retries stopped after an error; remaining artists and albums are retried on the next scan.")
+	if refreshErr != nil {
+		fail(refreshErr, "Unable to read the touched albums.")
 	}
 }
 
@@ -219,7 +225,6 @@ func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext,
 			report.status.Imported++
 			scan.touch(file.Path)
 		}
-		s.noteSpotifyStop(scan, report)
 		s.publish(report)
 	}
 }
@@ -253,7 +258,7 @@ func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, root 
 	}
 	file.Size = inspection.Fingerprint.Size
 	catalog := s.readCatalogIDs(ctx, file, inspection)
-	resolved, resolveErr := s.resolveTrackFile(ctx, scan, root, file, catalog)
+	resolved, resolveErr := s.resolveTrackFile(ctx, root, file, catalog)
 	err = inspection.Validate(ctx)
 	if err != nil {
 		return outcome, existed, err

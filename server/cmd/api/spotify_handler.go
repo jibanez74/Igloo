@@ -8,15 +8,53 @@ import (
 	"fmt"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/scanner"
+	"igloo/cmd/internal/scanner/music"
 	"igloo/cmd/internal/spotify"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // spotifySearcher is the part of the Spotify client the request pickers use.
 type spotifySearcher interface {
 	SearchAlbums(ctx context.Context, title string) ([]spotify.SimpleAlbum, error)
 	SearchTracks(ctx context.Context, title string) ([]spotify.FullTrack, error)
+}
+
+// spotifyClient is the Spotify client as the app uses it: the request
+// pickers' searches and the music worker's lookups.
+type spotifyClient interface {
+	spotifySearcher
+	music.SpotifyService
+}
+
+// spotifyClients keeps the client of the latest credentials, so the app token
+// it holds serves every request and pass until the credentials change.
+type spotifyClients struct {
+	mu     sync.Mutex
+	key    [2]string
+	client *spotify.Client
+}
+
+func (c *spotifyClients) get(clientID, clientSecret string) spotifyClient {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := [2]string{clientID, clientSecret}
+	if c.client == nil || c.key != key {
+		c.key, c.client = key, spotify.New(clientID, clientSecret)
+	}
+	return c.client
+}
+
+// currentSpotify is the client for the credentials the settings hold now,
+// nil without both of them.
+func (app *Application) currentSpotify() spotifyClient {
+	settings := app.CurrentSettings()
+	clientID, clientSecret := settings.SpotifyClientID.String, settings.SpotifyClientSecret.String
+	if app.SpotifyFor == nil || clientID == "" || clientSecret == "" {
+		return nil
+	}
+	return app.SpotifyFor(clientID, clientSecret)
 }
 
 type spotifySearchRequest struct {
@@ -37,38 +75,41 @@ type spotifyAlbumSearchResult struct {
 }
 
 func (app *Application) GetSpotifyStatus(w http.ResponseWriter, r *http.Request) {
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"available": app.Spotify != nil}})
+	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"available": app.currentSpotify() != nil}})
 }
 
-// readSpotifySearchTitle reads the title a Spotify search names, answering 503
-// when Spotify is not configured and 400 for a bad body or a blank title.
-func (app *Application) readSpotifySearchTitle(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if !app.ensureSpotifyAvailable(w) {
-		return "", false
+// readSpotifySearchTitle reads the title a Spotify search names and returns
+// the client to search with, answering 503 when Spotify is not configured and
+// 400 for a bad body or a blank title.
+func (app *Application) readSpotifySearchTitle(w http.ResponseWriter, r *http.Request) (spotifySearcher, string, bool) {
+	client := app.currentSpotify()
+	if client == nil {
+		helpers.ErrorJSON(w, errors.New("Spotify search is unavailable"), http.StatusServiceUnavailable)
+		return nil, "", false
 	}
 
 	var payload spotifySearchRequest
 	err := helpers.ReadJSON(w, r, &payload)
 	if err != nil {
 		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
-		return "", false
+		return nil, "", false
 	}
 
 	title := strings.TrimSpace(payload.Title)
 	if title == "" {
 		helpers.ErrorJSON(w, errors.New("title is required"), http.StatusBadRequest)
-		return "", false
+		return nil, "", false
 	}
-	return title, true
+	return client, title, true
 }
 
 func (app *Application) SearchSpotifyAlbums(w http.ResponseWriter, r *http.Request) {
-	title, ok := app.readSpotifySearchTitle(w, r)
+	client, title, ok := app.readSpotifySearchTitle(w, r)
 	if !ok {
 		return
 	}
 
-	albums, err := app.Spotify.SearchAlbums(r.Context(), title)
+	albums, err := client.SearchAlbums(r.Context(), title)
 	if err != nil {
 		app.Logger.Error("spotify album search failed", "error", err, "title", title)
 		helpers.ErrorJSON(w, errors.New("Spotify album search failed"), http.StatusBadGateway)
@@ -98,12 +139,12 @@ type spotifyTrackSearchResult struct {
 // SearchSpotifyTracks backs the "Request Track" picker. Unlike album results,
 // track results carry no "already in library" flag.
 func (app *Application) SearchSpotifyTracks(w http.ResponseWriter, r *http.Request) {
-	title, ok := app.readSpotifySearchTitle(w, r)
+	client, title, ok := app.readSpotifySearchTitle(w, r)
 	if !ok {
 		return
 	}
 
-	tracks, err := app.Spotify.SearchTracks(r.Context(), title)
+	tracks, err := client.SearchTracks(r.Context(), title)
 	if err != nil {
 		app.Logger.Error("spotify track search failed", "error", err, "title", title)
 		helpers.ErrorJSON(w, errors.New("Spotify track search failed"), http.StatusBadGateway)
@@ -137,15 +178,6 @@ func mapSpotifyTrackSearchResults(tracks []spotify.FullTrack) []spotifyTrackSear
 	}
 
 	return mapped
-}
-
-func (app *Application) ensureSpotifyAvailable(w http.ResponseWriter) bool {
-	if app.Spotify != nil {
-		return true
-	}
-
-	helpers.ErrorJSON(w, errors.New("Spotify search is unavailable"), http.StatusServiceUnavailable)
-	return false
 }
 
 // libraryAlbumIDsBySpotifyID resolves a whole page of Spotify ids in one query,

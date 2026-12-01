@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -197,62 +196,6 @@ func fullAlbumJSON(id, name string) map[string]interface{} {
 		"uri":                    "",
 		"available_markets":      []interface{}{},
 	}
-}
-
-// albumSearchThenDetails answers every album search with one candidate and
-// the album details request with its full record. When queries is non-nil,
-// each search's q parameter is appended to it in request order.
-func albumSearchThenDetails(id, name string, queries *[]string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		isSearch := strings.HasSuffix(r.URL.Path, "/search")
-		if !isSearch {
-			writeJSON(w, fullAlbumJSON(id, name))
-			return
-		}
-		if queries != nil {
-			*queries = append(*queries, r.URL.Query().Get("q"))
-		}
-		writeJSON(w, albumSearchJSON(id, name))
-	})
-}
-
-// albumFallbackThenDetails answers the first album search with no results,
-// every later search with one candidate, and the details request with its
-// full record, so the client takes the plain-text fallback path.
-func albumFallbackThenDetails(id, name string, queries *[]string) http.Handler {
-	return albumSearchSequence(respondJSON(emptyAlbumSearchJSON()), respondJSON(albumSearchJSON(id, name)), respondJSON(fullAlbumJSON(id, name)), queries)
-}
-
-// albumSearchSequence answers the first album search (the field-filter
-// strategy) with first, every later search (the fallback) with later, and
-// any other request with details, or 404 when details is nil. When queries
-// is non-nil, each search's q parameter is appended to it in request order.
-func albumSearchSequence(first, later, details func(http.ResponseWriter), queries *[]string) http.Handler {
-	searches := 0
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		isSearch := strings.HasSuffix(r.URL.Path, "/search")
-		if !isSearch {
-			if details == nil {
-				http.NotFound(w, r)
-				return
-			}
-			details(w)
-			return
-		}
-		searches++
-		if queries != nil {
-			*queries = append(*queries, r.URL.Query().Get("q"))
-		}
-		if searches == 1 {
-			first(w)
-			return
-		}
-		later(w)
-	})
-}
-
-func respondJSON(v interface{}) func(http.ResponseWriter) {
-	return func(w http.ResponseWriter) { writeJSON(w, v) }
 }
 
 func respondSpotifyAPIError(status int, message string) func(http.ResponseWriter) {

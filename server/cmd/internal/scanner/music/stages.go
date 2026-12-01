@@ -27,11 +27,15 @@ type lookupStage[T, R any] struct {
 	// look asks the providers; an error it returns is a provider's.
 	look func(ctx context.Context, item T) (R, error)
 	// save stores what look found, or that it failed with lookupErr, and
-	// reports the outcome's status and whether the catalog changed.
+	// reports the outcome's status, lookupSkipped for an item gone since it
+	// was read, and whether the catalog changed.
 	save func(ctx context.Context, item T, found R, lookupErr error) (status string, changed bool, err error)
 	// art marks a stage that changes images, which the artwork syncer then
 	// downloads as the stage goes.
 	art bool
+	// classify sorts the errors look returns for the stage's breaker; nil is
+	// lookupFailure.
+	classify func(error) (fatal, transient bool)
 }
 
 // runLookupStage looks up every item in turn. An item the provider keeps
@@ -49,7 +53,11 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	s.setLookups(func(status *LookupStatus) {
 		*status = LookupStatus{Stage: &name, Total: len(stage.items)}
 	})
-	breaker := scanner.ProviderBreaker{Classify: lookupFailure}
+	classify := stage.classify
+	if classify == nil {
+		classify = lookupFailure
+	}
+	breaker := scanner.ProviderBreaker{Classify: classify}
 	changed, sinceRequest := 0, 0
 	lastRequest := started
 	var left []int64
@@ -95,6 +103,11 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			leave(stage.items[i:]...)
 			return ctx.Err()
 		}
+		// A save that changed the settings during the lookup asked for a
+		// pass of its own; what the old settings found is not saved.
+		if s.lookupSettings() != stage.settings {
+			return nil
+		}
 		breaker.Observe(lookupErr)
 		if breaker.Stopped {
 			s.logger.Warn("music "+stage.label+" lookups stopped for this pass; the rest are retried later", "error", lookupErr, "retry_in", s.lookupRetryDelay)
@@ -125,6 +138,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		s.setLookups(func(lookups *LookupStatus) {
 			lookups.Processed++
 			switch status {
+			case lookupSkipped:
 			case musicStatusMatched:
 				lookups.Matched++
 			case musicStatusUnmatched:
@@ -141,6 +155,10 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	}
 	return nil
 }
+
+// lookupSkipped is the status save reports for an item it saved nothing for,
+// as one deleted since the stage read it: it counts as processed only.
+const lookupSkipped = "skipped"
 
 // lookupFailure classifies a lookup error for scanner.ProviderBreaker:
 // failures that come in a row, as in an outage, stop the stage. A refusal is

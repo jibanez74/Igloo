@@ -13,12 +13,16 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/scanner"
+	"igloo/cmd/internal/scanner/music"
 	spotifyapi "igloo/cmd/internal/spotify"
 
 	"github.com/go-chi/chi/v5"
 )
 
+// spotifyHandlerStub answers the request pickers' searches; the music
+// worker's methods, which no handler calls, are left to the nil interface.
 type spotifyHandlerStub struct {
+	music.SpotifyService
 	albums       []spotifyapi.SimpleAlbum
 	searchErr    error
 	searchTitles []string
@@ -42,7 +46,23 @@ func (s *spotifyHandlerStub) SearchTracks(_ context.Context, title string) ([]sp
 	return nil, nil
 }
 
-var _ spotifySearcher = (*spotifyHandlerStub)(nil)
+var _ spotifyClient = (*spotifyHandlerStub)(nil)
+
+// useSpotify gives the app Spotify credentials and answers every client for
+// them with stub, as a settings save would make it ask.
+func useSpotify(t *testing.T, app *Application, stub *spotifyHandlerStub) {
+	t.Helper()
+	settings := *app.CurrentSettings()
+	settings.SpotifyClientID = sql.NullString{String: "client-id", Valid: true}
+	settings.SpotifyClientSecret = sql.NullString{String: "client-secret", Valid: true}
+	app.SetSettings(&settings)
+	app.SpotifyFor = func(clientID, clientSecret string) spotifyClient {
+		if clientID != "client-id" || clientSecret != "client-secret" {
+			t.Errorf("client built for %q/%q, want the settings' credentials", clientID, clientSecret)
+		}
+		return stub
+	}
+}
 
 func TestGetSpotifyStatus_HTTP(t *testing.T) {
 	app := setupTestApp(t)
@@ -69,10 +89,10 @@ func TestGetSpotifyStatus_HTTP(t *testing.T) {
 		t.Fatalf("decode unavailable response: %v", err)
 	}
 	if unavailableResp.Data.Available {
-		t.Fatal("expected Spotify status to be unavailable when app.Spotify is nil")
+		t.Fatal("expected Spotify status to be unavailable without credentials")
 	}
 
-	app.Spotify = &spotifyHandlerStub{}
+	useSpotify(t, app, &spotifyHandlerStub{})
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/spotify/status", nil)
 	router.ServeHTTP(w, req)
@@ -91,7 +111,7 @@ func TestGetSpotifyStatus_HTTP(t *testing.T) {
 		t.Fatalf("decode available response: %v", err)
 	}
 	if !availableResp.Data.Available {
-		t.Fatal("expected Spotify status to be available when app.Spotify is configured")
+		t.Fatal("expected Spotify status to be available with credentials")
 	}
 }
 
@@ -128,12 +148,12 @@ func TestSearchSpotifyAlbums_HTTPMarksAlbumsWithoutSpotifyIDByName(t *testing.T)
 		}
 		return credits
 	}
-	app.Spotify = &spotifyHandlerStub{albums: []spotifyapi.SimpleAlbum{
+	useSpotify(t, app, &spotifyHandlerStub{albums: []spotifyapi.SimpleAlbum{
 		{ID: "cry-pretty", Name: " CRY PRETTY ", Artists: artists("Carrie Underwood")},
 		{ID: "love-for-sale", Name: "Love For Sale", Artists: artists("Tony Bennett", "Lady Gaga")},
 		{ID: "hello-album", Name: "Hello", Artists: artists("Adele")},
 		{ID: "blue", Name: "Blue", Artists: artists("Joni Mitchell")},
-	}}
+	}})
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	router := authenticatedRouter(t, app, viewer.ID)
 
@@ -258,7 +278,7 @@ func TestSearchSpotifyAlbums_HTTPMarksExistingLibraryMatches(t *testing.T) {
 			},
 		},
 	}
-	app.Spotify = stub
+	useSpotify(t, app, stub)
 
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	router := authenticatedRouter(t, app, viewer.ID)
@@ -328,7 +348,7 @@ func TestSearchSpotifyAlbums_HTTPMarksExistingLibraryMatches(t *testing.T) {
 
 func TestSearchSpotifyTracks_HTTPConformsToOpenAPI(t *testing.T) {
 	app := setupTestApp(t)
-	app.Spotify = &spotifyHandlerStub{}
+	useSpotify(t, app, &spotifyHandlerStub{})
 
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	router := authenticatedRouter(t, app, viewer.ID)
@@ -345,14 +365,14 @@ func TestSearchSpotifyTracks_HTTPConformsToOpenAPI(t *testing.T) {
 func TestSearchSpotifyAlbums_HTTPReturnsErrorWhenLibraryLookupFails(t *testing.T) {
 	app := setupTestApp(t)
 
-	app.Spotify = &spotifyHandlerStub{
+	useSpotify(t, app, &spotifyHandlerStub{
 		albums: []spotifyapi.SimpleAlbum{
 			{
 				ID:   spotifyapi.ID("album123"),
 				Name: "Blue Record",
 			},
 		},
-	}
+	})
 	err := app.DB.Close()
 	if err != nil {
 		t.Fatalf("close database: %v", err)
@@ -390,7 +410,7 @@ func TestSearchSpotifyAlbums_HTTPValidationAndUpstreamErrors(t *testing.T) {
 
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	router := authenticatedRouter(t, app, viewer.ID)
-	app.Spotify = &spotifyHandlerStub{}
+	useSpotify(t, app, &spotifyHandlerStub{})
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/spotify/albums/search", strings.NewReader(`{"title":"   "}`))
@@ -399,11 +419,28 @@ func TestSearchSpotifyAlbums_HTTPValidationAndUpstreamErrors(t *testing.T) {
 		t.Fatalf("empty title status = %d, want 400, body = %s", w.Code, w.Body.String())
 	}
 
-	app.Spotify = &spotifyHandlerStub{searchErr: errors.New("spotify down")}
+	useSpotify(t, app, &spotifyHandlerStub{searchErr: errors.New("spotify down")})
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/spotify/albums/search", strings.NewReader(`{"title":"Blue Record"}`))
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusBadGateway {
 		t.Fatalf("upstream error status = %d, want 502, body = %s", w.Code, w.Body.String())
+	}
+}
+
+// The client is kept while the credentials stay, so its app token serves
+// every request, and replaced when they change.
+func TestSpotifyClientsKeepOneClientPerCredentials(t *testing.T) {
+	clients := &spotifyClients{}
+	first := clients.get("id", "secret")
+	if clients.get("id", "secret") != first {
+		t.Fatal("the same credentials built a new client")
+	}
+	rotated := clients.get("id", "rotated")
+	if rotated == first {
+		t.Fatal("new credentials kept the old client")
+	}
+	if clients.get("id", "rotated") != rotated {
+		t.Fatal("the new credentials' client was not kept")
 	}
 }

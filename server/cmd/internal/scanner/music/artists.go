@@ -20,7 +20,8 @@ import (
 // under its name (saved by the MusicBrainz album stage), else the one artist
 // a search by its name finds. TheAudioDB then gives the photo, background and
 // English biography, and fanart.tv, with a key, the photo or background
-// TheAudioDB lacks. A photo a scan's provider set wins.
+// TheAudioDB lacks; the Spotify stage gives the photo neither has
+// (spotify.go).
 
 const (
 	// StageArtists and StageArtistArt mirror the lookups stage enum in
@@ -367,10 +368,6 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 			}
 		}
 		err = q.ApplyMusicianArt(ctx, row.ID)
-		if err != nil {
-			return err
-		}
-		err = q.SetMusicianArtThumb(ctx, row.ID)
 		if err != nil {
 			return err
 		}

@@ -49,14 +49,17 @@ type MusicBrainzService interface {
 }
 
 // LookupSettings is what the worker's lookup stages read from the settings
-// at each pass: whether they run, which MusicBrainz service they read, and
-// the keys of TheAudioDB, blank for its public key, and of fanart.tv, blank
-// to leave it out.
+// at each pass: whether the keyless stages run, which MusicBrainz service
+// they read, the keys of TheAudioDB, blank for its public key, and of
+// fanart.tv, blank to leave it out, and the Spotify app credentials, blank to
+// leave Spotify out.
 type LookupSettings struct {
-	Enabled        bool
-	MusicBrainzURL string
-	AudioDBKey     string
-	FanartKey      string
+	Enabled             bool
+	MusicBrainzURL      string
+	AudioDBKey          string
+	FanartKey           string
+	SpotifyClientID     string
+	SpotifyClientSecret string
 }
 
 // musicBrainzMatch is what a lookup found for one album: its outcome, and
@@ -225,13 +228,10 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 		Tracks:    int(row.TrackCount),
 		Year:      int(row.Year.Int64),
 	}
-	// The stored count, unless it is the earlier MusicBrainz match's, which
-	// it is only without an Apple or Spotify match: the tags may name another
-	// release now.
-	noProviderMatch := !row.AppleID.Valid && !row.SpotifyID.Valid
-	storedIsMatched := noProviderMatch && row.MatchedTotalTracks.Valid && row.TotalTracks == row.MatchedTotalTracks
-	if row.TotalTracks.Valid && row.TotalTracks.Int64 > 0 && !storedIsMatched {
-		album.Tracks = int(row.TotalTracks.Int64)
+	// Another provider's count, Apple's else Spotify's, never the earlier
+	// MusicBrainz match's: the tags may name another release now.
+	if row.ProviderTotalTracks.Valid && row.ProviderTotalTracks.Int64 > 0 {
+		album.Tracks = int(row.ProviderTotalTracks.Int64)
 	}
 
 	if row.TagReleaseID != "" {
@@ -406,7 +406,7 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 					return err
 				}
 			}
-			err = q.SetMusicAlbumMusicBrainzTotal(ctx, database.SetMusicAlbumMusicBrainzTotalParams{ID: row.ID, TotalTracks: params.TotalTracks})
+			err = q.ReconcileMusicAlbumProviderTotal(ctx, row.ID)
 			if err != nil {
 				return err
 			}

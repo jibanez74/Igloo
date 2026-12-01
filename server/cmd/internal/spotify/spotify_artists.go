@@ -2,8 +2,6 @@ package spotify
 
 import (
 	"context"
-	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -45,18 +43,4 @@ func (c *Client) SearchArtistByName(ctx context.Context, artistName string) (*Fu
 	}
 
 	return returned, nil
-}
-
-// GetArtist loads one artist by id.
-func (c *Client) GetArtist(ctx context.Context, id ID) (*FullArtist, error) {
-	ctx, cancel := spotifyRequestContext(ctx)
-	defer cancel()
-
-	var artist FullArtist
-	err := c.getJSON(ctx, spotifyAPIBaseURL+"/artists/"+url.PathEscape(id.String()), &artist)
-	if err != nil {
-		return nil, fmt.Errorf("spotify artist lookup failed: %w", err)
-	}
-
-	return &artist, nil
 }

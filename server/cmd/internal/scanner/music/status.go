@@ -6,8 +6,8 @@ import (
 
 // Status is the current or latest run. The counters mirror docs/openapi.json.
 // Discovery and processing are interleaved, so Total grows during the local
-// phase. The provider tallies count unique artists and albums, one outcome
-// each per scan, across inline resolution and the enrichment passes.
+// phase. The provider tallies count the albums the Apple pass settled, one
+// outcome each per scan.
 type Status struct {
 	scanner.Progress
 	scanner.Counts
@@ -38,8 +38,8 @@ func (r *scanReport) syncCounts() {
 	r.status.EnrichmentUnmatched = r.scan.enrichmentCounts[musicStatusUnmatched]
 }
 
-// tracksLinked is the number of tracks paired with an Apple Music or Spotify
-// track this run, for catalog revisions and the completion log.
+// tracksLinked is the number of tracks paired with an Apple Music track this
+// run, for catalog revisions and the completion log.
 func (r *scanReport) tracksLinked() int {
 	if r.scan == nil {
 		return 0
@@ -48,13 +48,9 @@ func (r *scanReport) tracksLinked() int {
 }
 
 // metadataChanges is what the catalog revision counts beyond the file and
-// enrichment counters: track pairings, dropped album matches, and the
-// matched tallies those drops took back out of Enriched.
+// enrichment counters: track pairings.
 func (r *scanReport) metadataChanges() int {
-	if r.scan == nil {
-		return 0
-	}
-	return r.scan.tracksLinked + r.scan.matchesDropped + r.scan.matchesRevoked
+	return r.tracksLinked()
 }
 
 func (s *Scanner) Status() Status {

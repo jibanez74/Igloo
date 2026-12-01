@@ -43,7 +43,7 @@ import {
 import { updateGeneralSettings } from "@/lib/api";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import { trimmedOrNull } from "@/lib/nullable";
-import { generalSettingsQueryOpts } from "@/lib/query-opts";
+import { generalSettingsQueryOpts, spotifyStatusQueryOpts } from "@/lib/query-opts";
 import { describedBy } from "@/lib/utils";
 import {
   showActionFailed,
@@ -327,6 +327,14 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         (!saved.download_images || saved.static_dir !== previous.static_dir);
       if (dropsCopies) {
         invalidateArtworkQueries(queryClient);
+      }
+      // Spotify reads the saved credentials at once, so the request menus
+      // ask again whether it is available.
+      const spotifyChanged =
+        previous?.spotify_client_id !== saved.spotify_client_id ||
+        previous?.spotify_client_secret !== saved.spotify_client_secret;
+      if (spotifyChanged) {
+        void queryClient.invalidateQueries({ queryKey: spotifyStatusQueryOpts().queryKey });
       }
 
       if (res.data.restart_required) {
@@ -618,7 +626,10 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               disabled={savePending}
             />
           </ServiceSection>
-          <ServiceSection title="Spotify">
+          <ServiceSection
+            title="Spotify (optional backup)"
+            description="Fills in the albums and artist photos the free services miss, and powers Request Album and Request Track. Leave both blank to skip Spotify."
+          >
             <SecretInput
               id={spotifyClientIdId}
               name="spotify_client_id"
@@ -676,13 +687,16 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
 
 type ServiceSectionProps = {
   title: string;
+  /** What the service adds, for one whose fields all share it. */
+  description?: string;
   children: ReactNode;
 };
 
-function ServiceSection({ title, children }: ServiceSectionProps) {
+function ServiceSection({ title, description, children }: ServiceSectionProps) {
   return (
     <section className="py-5 first:pt-0 last:pb-0">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      {description ? <FieldHint className="mt-1">{description}</FieldHint> : null}
       <div className="mt-3 grid gap-5 @2xl:grid-cols-2">{children}</div>
     </section>
   );

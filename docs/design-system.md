@@ -1561,10 +1561,12 @@ that fits gets no button. The clamp only hides the overflow, so a screen reader
 reads the whole biography either way.
 
 A catalog match shows up in three places, each absent when there is no
-match. An album is matched on Apple Music or on Spotify, never both, and may
-also have a MusicBrainz release, which identifies it rather than matching it
-and so sits beside either; a musician may be on Spotify and have a
-MusicBrainz artist, side by side. `CatalogLink`
+match. An album may be matched on Apple Music, on Spotify (the optional
+backup, asked only about albums neither Apple Music nor MusicBrainz matched)
+or, once Apple Music matches a Spotify-matched album, on both, and may also
+have a MusicBrainz release, which identifies it rather than matching it and so
+sits beside them; a musician may be on Spotify and have a MusicBrainz artist,
+side by side. `CatalogLink`
 ("Open on Spotify" with the `SpotifyGlyph` in the brand green, or "Open in
 Apple Music" or "Open on MusicBrainz" with that service's mark in
 `text-foreground`, beside underlined primary text) opens the matched album's
@@ -1574,8 +1576,8 @@ Record on Spotify (opens in a new tab)", "Blue Record on Apple Music (opens
 in a new tab)", "Blue Record on MusicBrainz (opens in a new tab)"); the album
 page keeps each as an "Apple Music", "Spotify" or "MusicBrainz" row in the
 Album Details list, in that order, the musician page in one wrapping row
-under its stat pills, Spotify first. A single or compilation, as whichever catalog matched the
-album reports it, earns one more `MusicStatChip` ("Single", "Compilation") at
+under its stat pills, Spotify first. A single or compilation, as the album's type rule reports it
+(Apple Music's type, else MusicBrainz's, else Spotify's), earns one more `MusicStatChip` ("Single", "Compilation") at
 the head of the album's stat pills; a plain album gets no label. An explicit
 track, flagged by the catalog that matched its album, wears a small outline
 `Badge` after its title in `TrackItem`: a visible "E" that is `aria-hidden`,
@@ -2137,6 +2139,11 @@ require the full playback test pass.
   server refusal goes to the field it is about (a refused new password to
   New password, a 401 to Current password), and a failure that is about no
   field marks none: the toast alone reports it.
+- **An optional service says so in its section title** ("Spotify (optional
+  backup)") and what it adds: in the hint of its one field, as the TheAudioDB
+  and fanart.tv keys do, or, for a service of several fields, in one
+  description under the title ("Leave both blank to skip Spotify."), so the
+  fields keep their own hints and their inputs stay level.
 - **Settings copy is sentence case**: card titles, sub-headings, labels,
   buttons and dialog titles ("Application behavior", "Current password",
   "Save settings", "Add user"). Names keep their capitals (Quick Connect,
@@ -2176,8 +2183,10 @@ require the full playback test pass.
   · 1 without art", "MusicBrainz: 40 of 209 albums checked · 31 matched ·
   2 failed · 7 not found", "Cover art: … albums checked · … found · … without
   a cover", "MusicBrainz artists: … artists checked · … matched · … not
-  found" or "Artist photos: … artists checked · … found · … without a photo",
-  with "· paused until the scan finishes" while a scan holds the pass. It shows whatever the scan's state, since the pass
+  found", "Artist photos: … artists checked · … found · … without a photo",
+  "Spotify albums: … albums checked · … matched · … not found" or "Spotify
+  artists: … artists checked · … matched · … not found", with "· paused until
+  the scan finishes" while a scan holds the pass. It shows whatever the scan's state, since the pass
   runs after the scan ends, and keeps the latest stage's tallies until the
   next one; it is hidden while the pass has no
   album to read, including a request still waiting behind the first scan. It

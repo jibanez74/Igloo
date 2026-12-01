@@ -2,17 +2,14 @@ package music
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
-	spotifyapi "igloo/cmd/internal/spotify"
 )
 
 func TestProcessMusicBatchSplitsCompoundArtistsIntoTrackMusicians(t *testing.T) {
@@ -151,66 +148,58 @@ func TestProcessMusicBatchKeepsAmpersandOnlyArtistCombinedOffline(t *testing.T) 
 	}
 }
 
-func TestProcessMusicBatchSplitsAmpersandArtistAfterSpotifyNoMatch(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	trackPath := filepath.Join(t.TempDir(), "Spotify Split Artist.m4a")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
-		trackPath: testMusicMetadataWithTags(ffprobe.FormatTags{
-			Title:  "Spotify Split Artist",
-			Artist: "Artist One & Artist Two",
-		}),
-	})
-	app.spotify = &musicScannerSpotifyStub{
-		artistErr: &spotifyapi.MatchError{
-			Info: spotifyapi.MatchDebugInfo{
-				Lookup: "artist",
-				Input:  "Artist One & Artist Two",
-				Reason: "no_results",
-			},
-		},
+// One MusicBrainz artist id keeps a comma credit whole when the tag shows
+// every id, as Vorbis comments do; an MP4 or MP3 tag shows ffprobe's first
+// value only, so its one id says nothing, and two ids say two artists.
+func TestOneArtistIDKeepsACreditWhole(t *testing.T) {
+	const credit = "Peter Gabriel, Kate Bush"
+	gabriel, bush := testArtistMBID("Peter Gabriel"), testArtistMBID("Kate Bush")
+	for _, tc := range []struct {
+		name, ext, ids string
+		want           []string
+	}{
+		{"one id in a Vorbis comment", "flac", gabriel, []string{credit}},
+		{"one id in an MP4 tag", "m4a", gabriel, []string{"Kate Bush", "Peter Gabriel"}},
+		{"two ids in a Vorbis comment", "flac", gabriel + ";" + bush, []string{"Kate Bush", "Peter Gabriel"}},
+		{"no id", "flac", "", []string{"Kate Bush", "Peter Gabriel"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := setupMusicScanner(t)
+			path := filepath.Join(t.TempDir(), "track."+tc.ext)
+			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Don't Give Up", Artist: credit, MusicBrainzArtistID: tc.ids})}
+			n, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: tc.ext, Size: 1}})
+			if n != 1 || failures != 0 {
+				t.Fatalf("scanned=%d failures=%d", n, failures)
+			}
+			if got := trackCreditNames(t, s); !slices.Equal(got, tc.want) {
+				t.Fatalf("credits = %q, want %q", got, tc.want)
+			}
+		})
 	}
+}
 
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{
-		{Path: trackPath, Ext: "m4a", Size: 5},
-	})
-	if scanned != 1 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 1/0/0", scanned, skipped, errCount)
-	}
-
-	got := scannertest.CountRows(t, app.tx.DB, "SELECT COUNT(*) FROM musicians WHERE name = ?", "Artist One & Artist Two")
-	if got != 0 {
-		t.Fatalf("combined musician count = %d, want 0", got)
-	}
-	got = scannertest.CountRows(t, app.tx.DB, "SELECT COUNT(*) FROM musicians WHERE name IN (?, ?)", "Artist One", "Artist Two")
-	if got != 2 {
-		t.Fatalf("split musician count = %d, want 2", got)
-	}
-
-	var primaryArtist string
-	err := app.tx.DB.QueryRow(`
-		SELECT m.name
-		FROM tracks AS t
-		INNER JOIN musicians AS m ON m.id = t.musician_id
-		WHERE t.file_path = ?
-	`, trackPath).Scan(&primaryArtist)
+// trackCreditNames lists every track credit's artist name, sorted.
+func trackCreditNames(t *testing.T, s *Scanner) []string {
+	t.Helper()
+	rows, err := s.tx.DB.Query("SELECT m.name FROM track_musicians tm JOIN musicians m ON m.id = tm.musician_id ORDER BY m.name")
 	if err != nil {
-		t.Fatalf("get primary artist: %v", err)
+		t.Fatal(err)
 	}
-	if primaryArtist != "Artist One" {
-		t.Fatalf("primary artist = %q, want Artist One", primaryArtist)
+	defer rows.Close()
+	var credits []string
+	for rows.Next() {
+		var name string
+		err = rows.Scan(&name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		credits = append(credits, name)
 	}
-
-	got = scannertest.CountRows(t, app.tx.DB, `
-		SELECT COUNT(*)
-		FROM track_musicians AS tm
-		INNER JOIN tracks AS t ON t.id = tm.track_id
-		INNER JOIN musicians AS m ON m.id = tm.musician_id
-		WHERE t.file_path = ? AND m.name IN (?, ?)
-	`, trackPath, "Artist One", "Artist Two")
-	if got != 2 {
-		t.Fatalf("track_musicians split artist count = %d, want 2", got)
+	err = rows.Err()
+	if err != nil {
+		t.Fatal(err)
 	}
+	return credits
 }
 
 func TestProcessMusicBatchRemovesStaleTrackMusiciansOnRescan(t *testing.T) {
@@ -266,44 +255,6 @@ func TestProcessMusicBatchRemovesStaleTrackMusiciansOnRescan(t *testing.T) {
 	}
 }
 
-func TestRepeatedCompoundCreditsFromPersistedMiss(t *testing.T) {
-	fixtureDir := t.TempDir()
-	musicDir := t.TempDir()
-	s := setupMusicScanner(t)
-	ctx := context.Background()
-	combined := "One & Two"
-	musicianIdentity, err := s.queries.UpsertMusician(ctx, database.UpsertMusicianParams{Name: combined, SortName: combined})
-	if err != nil {
-		t.Fatal(err)
-	}
-	musician, err := s.queries.GetMusicianByID(ctx, musicianIdentity.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.queries.SaveMusicArtistIdentity(ctx, database.SaveMusicArtistIdentityParams{IdentityKey: scanner.NormalizedScanCacheKey(musician.Name), MusicianID: musician.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = s.tx.DB.Exec("INSERT INTO music_provider_matches(provider, entity_type, entity_id, status, reason) VALUES ('spotify', 'musician', ?, 'unmatched', 'no_results')", musician.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Track", Artist: combined})}
-	scan := newMusicScanContext(nil)
-	for i := 0; i < 3; i++ {
-		file := scanner.ScanFile{Path: fmt.Sprintf(musicDir+fixtureDir+"/%d.m4a", i), Ext: "m4a", Size: 1}
-		scanned, _, failures := s.processMusicFixtureBatch(t, ctx, scan, []scanner.ScanFile{file})
-		if scanned != 1 || failures != 0 {
-			t.Fatalf("track %d: scanned=%d errors=%d", i, scanned, failures)
-		}
-		count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians tm JOIN musicians m ON m.id = tm.musician_id JOIN tracks t ON t.id = tm.track_id WHERE t.file_path = ? AND m.name IN ('One', 'Two')", file.Path)
-		if count != 2 {
-			t.Fatalf("track %d has %d split credits", i, count)
-		}
-	}
-}
-
 func TestArtistSuffixCredits(t *testing.T) {
 	for _, suffix := range []string{"Jr", "Sr", "II", "III", "IV", "V", "Vi"} {
 		for _, value := range []string{suffix, strings.ToLower(suffix), " \t" + strings.ToUpper(suffix) + " \t"} {
@@ -325,33 +276,18 @@ func TestArtistSuffixCredits(t *testing.T) {
 	}
 }
 
-func TestBareArtistCreditsAfterSpotifyNonMatch(t *testing.T) {
-	fixtureDir := t.TempDir()
+// A comma credit whose second name is one bare word, as a name suffix can
+// be, stays whole.
+func TestBareArtistCreditsStayWhole(t *testing.T) {
 	for _, second := range []string{"V", "Vi"} {
-		for _, reason := range []string{"offline", "no_results", "score_below_threshold"} {
-			t.Run(second+"/"+reason, func(t *testing.T) {
-				s := setupMusicScanner(t)
-				combined := "Jungkook, " + second
-				if reason != "offline" {
-					s.spotify = &musicScannerSpotifyStub{artistErr: &spotifyapi.MatchError{Info: spotifyapi.MatchDebugInfo{Lookup: "artist", Input: combined, Reason: reason}}}
-				}
-				scanTaggedTrack(t, s, newMusicScanContext(nil), fixtureDir+"/track.m4a", 1, ffprobe.FormatTags{Title: "Track", Artist: combined})
-				names := []string{combined}
-				if reason != "offline" {
-					names = []string{"Jungkook", second}
-				}
-				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians")
-				if count != len(names) {
-					t.Fatalf("credit count = %d, want %d", count, len(names))
-				}
-				for _, name := range names {
-					count = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians tm JOIN musicians m ON m.id=tm.musician_id WHERE m.name=?", name)
-					if count != 1 {
-						t.Fatalf("persisted credit %q count = %d", name, count)
-					}
-				}
-			})
-		}
+		t.Run(second, func(t *testing.T) {
+			s := setupMusicScanner(t)
+			combined := "Jungkook, " + second
+			scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Track", Artist: combined})
+			if got := trackCreditNames(t, s); !slices.Equal(got, []string{combined}) {
+				t.Fatalf("credits = %q, want %q whole", got, combined)
+			}
+		})
 	}
 }
 

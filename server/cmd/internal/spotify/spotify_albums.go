@@ -33,82 +33,30 @@ func (c *Client) SearchAlbums(ctx context.Context, title string) ([]SimpleAlbum,
 	return results.Albums.Items, nil
 }
 
-// MatchAlbum finds the Spotify album for a local one and loads its details,
-// track list included. The field search runs first; a plain-text search is
-// the fallback when it finds no acceptable album.
-func (c *Client) MatchAlbum(ctx context.Context, query AlbumQuery) (*FullAlbum, error) {
-	query.Title = strings.TrimSpace(query.Title)
-	query.Artist = strings.TrimSpace(query.Artist)
-	if query.Title == "" {
-		return nil, newMatchError(MatchDebugInfo{
-			Lookup:    lookupAlbum,
-			Input:     query.Title,
-			Strategy:  strategyAlbumFieldSearch,
-			Reason:    MatchReasonEmptyQuery,
-			Threshold: spotifyAlbumThreshold,
-		}, nil)
+// SearchAlbumsByArtist runs a field search for albums titled title by
+// artist, or by anyone when artist is blank, best results first.
+func (c *Client) SearchAlbumsByArtist(ctx context.Context, title, artist string) ([]SimpleAlbum, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil, errors.New("album title is required")
 	}
 
 	ctx, cancel := spotifyRequestContext(ctx)
 	defer cancel()
 
-	searchTitle := sanitizeSpotifySearchQueryValue(trimAlbumSearchTitle(query.Title))
-	searchArtist := sanitizeSpotifySearchQueryValue(query.Artist)
-	fieldQuery := fmt.Sprintf("album:\"%s\"", searchTitle)
-	fallbackQuery := searchTitle
-	if query.Artist != "" {
-		fieldQuery += fmt.Sprintf(" artist:\"%s\"", searchArtist)
-		fallbackQuery += " " + searchArtist
+	query := fmt.Sprintf("album:\"%s\"", sanitizeSpotifySearchQueryValue(title))
+	artist = strings.TrimSpace(artist)
+	if artist != "" {
+		query += fmt.Sprintf(" artist:\"%s\"", sanitizeSpotifySearchQueryValue(artist))
 	}
-
-	bestInfo := MatchDebugInfo{
-		Lookup:      lookupAlbum,
-		Input:       query.Title,
-		SearchQuery: fieldQuery,
-		Strategy:    strategyAlbumFieldSearch,
-		Threshold:   spotifyAlbumThreshold,
-		Reason:      MatchReasonNoResults,
+	results, err := c.search(ctx, query, "album", spotifyAlbumSearchLimit)
+	if err != nil {
+		return nil, fmt.Errorf("spotify album search failed: %w", err)
 	}
-
-	searches := []struct{ query, strategy string }{
-		{fieldQuery, strategyAlbumFieldSearch},
-		{fallbackQuery, strategyAlbumFallback},
+	if results.Albums == nil {
+		return []SimpleAlbum{}, nil
 	}
-	for _, search := range searches {
-		info := MatchDebugInfo{
-			Lookup:      lookupAlbum,
-			Input:       query.Title,
-			SearchQuery: search.query,
-			Strategy:    search.strategy,
-			Threshold:   spotifyAlbumThreshold,
-		}
-
-		results, err := c.search(ctx, search.query, "album", spotifyAlbumSearchLimit)
-		if err != nil {
-			info.Reason = MatchReasonSearchFailed
-			return nil, newMatchError(info, err)
-		}
-		if results.Albums == nil {
-			continue
-		}
-
-		returned, matchInfo := selectBestAlbumMatch(query, results.Albums.Items, search.query, search.strategy)
-		bestInfo = chooseBetterMatchInfo(bestInfo, matchInfo)
-		if returned == nil {
-			continue
-		}
-
-		album, err := c.GetAlbum(ctx, returned.ID)
-		if err != nil {
-			info.CandidateName = returned.Name
-			info.Reason = MatchReasonDetailsFailed
-			return nil, newMatchError(info, err)
-		}
-
-		return album, nil
-	}
-
-	return nil, newMatchError(bestInfo, nil)
+	return results.Albums.Items, nil
 }
 
 // GetAlbum loads an album by id with every page of its track list.

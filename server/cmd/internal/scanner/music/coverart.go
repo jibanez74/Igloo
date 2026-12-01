@@ -12,9 +12,10 @@ import (
 )
 
 // The cover-art stage of the background worker gives the albums with no
-// cover of their own, and none from Apple or Spotify, the front cover of
-// their MusicBrainz release group: the Cover Art Archive's, else, with a
-// fanart.tv key, fanart.tv's. A cover a scan's provider sets later wins.
+// cover of their own, and none from Apple, the front cover of their
+// MusicBrainz release group: the Cover Art Archive's, else, with a fanart.tv
+// key, fanart.tv's. Either wins over the cover of the album's Spotify match;
+// a cover Apple sets later wins over all of them.
 
 // StageCoverArt mirrors the lookups stage enum in docs/openapi.json.
 const StageCoverArt LookupStage = "cover-art"
@@ -47,8 +48,8 @@ type coverArtFound struct {
 }
 
 // needsCoverArt reports an album the stage gives a cover to: one with a
-// release group and no cover but the stage's own, whose lookup is due, or
-// whose cover is not the one the stage found.
+// release group and no cover but the lookup stages' own, whose lookup is due,
+// or whose cover is not the one they found.
 func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool, now time.Time) bool {
 	group := row.MusicbrainzReleaseGroupID.String
 	if row.CoverLocal.Valid || group == "" {
@@ -63,7 +64,7 @@ func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool,
 	if withFanart && !row.CaaCover.Valid && outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, group, now) {
 		return true
 	}
-	return row.CoverSource != firstValid(row.CaaCover, row.FanarttvCover)
+	return row.CoverSource != firstValid(row.CaaCover, row.FanarttvCover, row.SpotifyCover)
 }
 
 // coverArtStage gives covers to the albums in ids that need one.
@@ -194,7 +195,7 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		}
 		changed = saved.CoverSource != current.CoverSource
 		switch {
-		case saved.ArtCover.Valid && saved.CoverSource == saved.ArtCover:
+		case firstValid(saved.CaaCover, saved.FanarttvCover).Valid && saved.CoverSource == saved.ArtCover:
 			status = musicStatusMatched
 		case (found.caa != nil && found.caa.failed) || (found.fanart != nil && found.fanart.failed) || found.fanartRefused:
 			status = musicStatusFailed

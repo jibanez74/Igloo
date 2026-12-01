@@ -25,31 +25,6 @@ func (q *Queries) DeleteMusicProviderMatches(ctx context.Context, arg DeleteMusi
 	return err
 }
 
-const getMusicProviderMatch = `-- name: GetMusicProviderMatch :one
-SELECT provider, status, reason
-FROM music_provider_matches
-WHERE entity_type = ? AND entity_id = ? AND provider = ?
-`
-
-type GetMusicProviderMatchParams struct {
-	EntityType string `json:"entity_type"`
-	EntityID   int64  `json:"entity_id"`
-	Provider   string `json:"provider"`
-}
-
-type GetMusicProviderMatchRow struct {
-	Provider string         `json:"provider"`
-	Status   string         `json:"status"`
-	Reason   sql.NullString `json:"reason"`
-}
-
-func (q *Queries) GetMusicProviderMatch(ctx context.Context, arg GetMusicProviderMatchParams) (GetMusicProviderMatchRow, error) {
-	row := q.queryRow(ctx, q.getMusicProviderMatchStmt, getMusicProviderMatch, arg.EntityType, arg.EntityID, arg.Provider)
-	var i GetMusicProviderMatchRow
-	err := row.Scan(&i.Provider, &i.Status, &i.Reason)
-	return i, err
-}
-
 const getMusicProviderMatchFailure = `-- name: GetMusicProviderMatchFailure :one
 SELECT attempts, failed_at, retry_after
 FROM music_provider_matches

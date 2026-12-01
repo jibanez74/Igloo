@@ -173,21 +173,3 @@ func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 		})
 	}
 }
-
-func TestStoredArtistsReadsBackWhatTheTrackKept(t *testing.T) {
-	cases := []struct {
-		value string
-		names []string
-		lead  string
-	}{
-		{"", nil, ""},
-		{"Adele", nil, "Adele"},
-		{"Leslie Odom, Jr.;Lin-Manuel Miranda", []string{"Leslie Odom, Jr.", "Lin-Manuel Miranda"}, ""},
-	}
-	for _, tc := range cases {
-		names, lead := storedArtists(tc.value)
-		if !slices.Equal(names, tc.names) || lead != tc.lead {
-			t.Errorf("storedArtists(%q) = %q, %q, want %q, %q", tc.value, names, lead, tc.names, tc.lead)
-		}
-	}
-}

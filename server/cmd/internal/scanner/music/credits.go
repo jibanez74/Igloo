@@ -1,13 +1,11 @@
 package music
 
 import (
-	"errors"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"igloo/cmd/internal/scanner"
-	spotifyapi "igloo/cmd/internal/spotify"
 )
 
 type compoundArtistCredits struct {
@@ -308,15 +306,6 @@ func shouldSplitCompoundArtistCreditsLocally(credits compoundArtistCredits) bool
 	}
 
 	return true
-}
-
-func shouldSplitCompoundArtistCredits(err error) bool {
-	matchErr, ok := errors.AsType[*spotifyapi.MatchError](err)
-	if !ok {
-		return false
-	}
-
-	return musicSpotifyReasonSplitsCompound(matchErr.Info.Reason)
 }
 
 // commaCredits splits value on commas, attaching a name suffix to the credit

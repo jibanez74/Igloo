@@ -1,8 +1,3 @@
--- name: GetMusicProviderMatch :one
-SELECT provider, status, reason
-FROM music_provider_matches
-WHERE entity_type = ? AND entity_id = ? AND provider = ?;
-
 -- name: UpsertMusicProviderMatch :exec
 INSERT INTO music_provider_matches (entity_type, entity_id, provider, status, reason, candidate, score, attempts, failed_at, retry_after)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

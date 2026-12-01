@@ -2,9 +2,7 @@ package spotify
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"strings"
 	"testing"
 )
 
@@ -85,38 +83,5 @@ func TestSearchArtistByName(t *testing.T) {
 		}))
 		_, err := sc.SearchArtistByName(context.Background(), "John Mayer")
 		assertMatchReason(t, err, MatchReasonSearchFailed)
-	})
-}
-
-func TestGetArtist(t *testing.T) {
-	t.Run("returns the artist by id", func(t *testing.T) {
-		var path string
-		sc := newMockClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			path = r.URL.Path
-			writeJSON(w, artistItemJSON("abc123", "Charlie Puth"))
-		}))
-
-		artist, err := sc.GetArtist(context.Background(), "abc123")
-		if err != nil {
-			t.Fatalf("GetArtist failed: %v", err)
-		}
-		if path != "/v1/artists/abc123" {
-			t.Fatalf("path = %q, want the artist endpoint", path)
-		}
-		if artist.ID != "abc123" || artist.Name != "Charlie Puth" || len(artist.Images) != 1 {
-			t.Fatalf("artist = %+v, want Charlie Puth with an image", artist)
-		}
-	})
-
-	t.Run("surfaces an unknown id as a 404 status error", func(t *testing.T) {
-		sc := newMockClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			writeSpotifyAPIError(w, http.StatusNotFound, "non existing id")
-		}))
-
-		_, err := sc.GetArtist(context.Background(), "gone123")
-		statusErr, ok := errors.AsType[*StatusError](err)
-		if !ok || statusErr.StatusCode != http.StatusNotFound || !strings.Contains(err.Error(), "spotify artist lookup failed") {
-			t.Fatalf("err = %v, want a wrapped 404 StatusError", err)
-		}
 	})
 }

@@ -71,12 +71,6 @@ func artistsList(names []string) ([]string, string) {
 	}
 }
 
-// storedArtists reads back the artists_tag column, the ARTISTS names joined.
-func storedArtists(value string) ([]string, string) {
-	names, _ := splitMultiValue(value)
-	return artistsList(names)
-}
-
 // pairableArtistIDs returns the tags' artist ids when they line up with the
 // track's credits by position, one each, and nil otherwise. A single ARTISTS
 // value naming an artist other than the first credit says the ids follow
