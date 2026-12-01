@@ -324,10 +324,10 @@ type Querier interface {
 	// outcomes.
 	GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (GetMusicAlbumCoverArtLookupRow, error)
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
-	// What the MusicBrainz stage reads for one album: its title, artist, year and
-	// track count, the release, release group and album artist ids most of its
-	// tracks carry, its MusicBrainz outcome, and the release and group that
-	// outcome stored.
+	// What the MusicBrainz stage reads for one album: its title, artist, year,
+	// file count and the track count Apple or Spotify gives, the release, release
+	// group and album artist ids most of its tracks carry, its MusicBrainz
+	// outcome, and the release and group that outcome stored.
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
 	// What the Spotify stage reads for one album: its title, artist and year, its
 	// track count and the one its tags give (each disc's largest total, summed:

@@ -228,12 +228,10 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 		Tracks:    int(row.TrackCount),
 		Year:      int(row.Year.Int64),
 	}
-	// The stored count, unless it is the earlier MusicBrainz match's, which
-	// it can be only without an Apple match (else it is Spotify's, the one
-	// other source then): the tags may name another release now.
-	storedIsMatched := !row.AppleID.Valid && row.MatchedTotalTracks.Valid && row.TotalTracks == row.MatchedTotalTracks
-	if row.TotalTracks.Valid && row.TotalTracks.Int64 > 0 && !storedIsMatched {
-		album.Tracks = int(row.TotalTracks.Int64)
+	// Another provider's count, Apple's else Spotify's, never the earlier
+	// MusicBrainz match's: the tags may name another release now.
+	if row.ProviderTotalTracks.Valid && row.ProviderTotalTracks.Int64 > 0 {
+		album.Tracks = int(row.ProviderTotalTracks.Int64)
 	}
 
 	if row.TagReleaseID != "" {

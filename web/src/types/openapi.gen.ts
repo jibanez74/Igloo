@@ -3921,7 +3921,7 @@ export interface components {
             total_tracks: number;
             cover_url: string;
             spotify_url: string;
-            /** @description True when a library album has this Spotify id, or, for a library album matched on Apple Music or not at all, the same normalized title and an album artist matching the result's artists joined with ", " or " & ", or, for three or more, as "A, B & C", or any one of them. */
+            /** @description True when a library album has this Spotify id, or, for a library album with no Spotify id (one matched on Apple Music alone, or not at all), the same normalized title and an album artist matching the result's artists joined with ", " or " & ", or, for three or more, as "A, B & C", or any one of them. */
             already_in_library: boolean;
             /**
              * Format: int64

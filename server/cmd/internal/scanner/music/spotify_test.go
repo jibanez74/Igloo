@@ -1460,3 +1460,35 @@ func TestJoinedCreditsFollowTheLocalForm(t *testing.T) {
 		}
 	}
 }
+
+// Files an earlier list left unpaired try a refreshed one, so the match is
+// judged by the list as it is now.
+func TestSpotifyStageRepairsEarlierMissesAgainstAFreshList(t *testing.T) {
+	f := newSpotifyFixture(t)
+	album := testAlbum(
+		spotifyTrack("o1", "Malena", 1, 1, 300000, false),
+		spotifyTrack("o2", "Negracha", 1, 2, 300000, false),
+	)
+	f.spotify.add(album)
+	first := f.song(t, "a/01.m4a", "One", "1")
+	second := f.song(t, "a/02.m4a", "Two", "2")
+	f.scan(t)
+	if row := trackLinkFor(t, f.s, first); row.status.String != musicStatusUnmatched {
+		t.Fatalf("first track = %+v, want unmatched against the first list", row)
+	}
+
+	album.Tracks = []spotifyapi.SimpleTrack{
+		spotifyTrack("t1", "One", 1, 1, 180250, false),
+		spotifyTrack("t2", "Two", 1, 2, 180250, false),
+		spotifyTrack("t3", "Three", 1, 3, 180250, false),
+	}
+	third := f.song(t, "a/03.m4a", "Three", "3")
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.String != "album" {
+		t.Fatalf("album = %+v, want the match kept", got)
+	}
+	assertLinked(t, trackLinkFor(t, f.s, first), "t1", false, 1)
+	assertLinked(t, trackLinkFor(t, f.s, second), "t2", false, 2)
+	assertLinked(t, trackLinkFor(t, f.s, third), "t3", false, 3)
+}

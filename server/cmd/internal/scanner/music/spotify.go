@@ -558,8 +558,9 @@ type albumTrackPairing struct {
 // has. Any other paired track holds its Spotify track. The wait of a failed
 // track holds back only the fetch: with a list in hand it pairs like any
 // other, while a 404 (gone) leaves it waiting, and the pairings Spotify gave
-// stay. A track an empty list settled pairs again once a list is in hand.
-// Every track but one still waiting after a 404 judges the match.
+// stay. With a list in hand, a track an earlier list left unpaired pairs
+// again too, so every track but one still waiting after a 404 judges the
+// match by the list as it is now.
 func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotifyapi.SimpleTrack, gone bool, now time.Time) albumTrackPairing {
 	var result albumTrackPairing
 	var queries []spotifyapi.TrackQuery
@@ -572,8 +573,9 @@ func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotify
 	for _, row := range rows {
 		query := spotifyapi.TrackQuery{Title: row.Title, Disc: int(row.Disc), Number: int(row.TrackIndex), DurationMs: row.Duration}
 		unlisted := !gone && row.SpotifyID.Valid && !listed[spotifyapi.ID(row.SpotifyID.String)]
-		// An empty list settled it, and a list in hand has yet to judge it.
-		unjudged := !gone && row.Reason.String == spotifyapi.MatchReasonNoResults
+		// A track an earlier list left unpaired tries this one: the list may
+		// have changed, and the match is judged on what it pairs now.
+		unjudged := !gone && row.Status.String == musicStatusUnmatched
 		switch {
 		case gone && row.Status.String == musicStatusFailed && !spotifyDue(row.Status, row.RetryAfter, now):
 			continue

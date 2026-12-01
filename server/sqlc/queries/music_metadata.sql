@@ -286,11 +286,11 @@ ON CONFLICT(album_id) DO UPDATE SET local_cover_fingerprint = excluded.local_cov
 SELECT id FROM albums WHERE cover_local IS NOT NULL;
 
 -- name: GetMusicAlbumMusicBrainzLookup :one
--- What the MusicBrainz stage reads for one album: its title, artist, year and
--- track count, the release, release group and album artist ids most of its
--- tracks carry, its MusicBrainz outcome, and the release and group that
--- outcome stored.
-SELECT a.id, a.title, a.musician, a.year, a.total_tracks, a.apple_id,
+-- What the MusicBrainz stage reads for one album: its title, artist, year,
+-- file count and the track count Apple or Spotify gives, the release, release
+-- group and album artist ids most of its tracks carry, its MusicBrainz
+-- outcome, and the release and group that outcome stored.
+SELECT a.id, a.title, a.musician, a.year, a.apple_id,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
@@ -300,7 +300,7 @@ CAST(COALESCE((SELECT m.mb_album_artist_ids FROM music_track_metadata m JOIN tra
 WHERE t.album_id=a.id AND m.mb_album_artist_ids IS NOT NULL GROUP BY m.mb_album_artist_ids ORDER BY COUNT(*) DESC,m.mb_album_artist_ids LIMIT 1),'') AS TEXT) AS tag_album_artist_ids,
 o.status, o.candidate, o.retry_after,
 md.musicbrainz_release_id AS matched_release_id, md.musicbrainz_release_group_id AS matched_release_group_id,
-md.musicbrainz_total_tracks AS matched_total_tracks
+COALESCE(md.apple_total_tracks, md.spotify_total_tracks) AS provider_total_tracks
 FROM albums a
 LEFT JOIN music_provider_matches o ON o.entity_type='album' AND o.entity_id=a.id AND o.provider='musicbrainz'
 LEFT JOIN music_album_metadata md ON md.album_id=a.id

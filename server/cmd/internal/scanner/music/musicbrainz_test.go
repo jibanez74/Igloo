@@ -755,24 +755,41 @@ func TestMusicBrainzNewGroupIgnoresTheEarlierMatchsCount(t *testing.T) {
 	}
 }
 
-// An Apple count equal to the earlier match's is still Apple's, and scores.
+// An Apple count equal to the earlier match's is still Apple's, and scores;
+// an Apple match that gives no count leaves the files to count, never the
+// earlier MusicBrainz match's.
 func TestMusicBrainzKeepsAProvidersCountEqualToTheEarlierMatchs(t *testing.T) {
-	f := newMBFixture(t)
-	const g1, g2 = "a0b1c2d3-0000-4000-8000-0000000000b1", "a0b1c2d3-0000-4000-8000-0000000000b2"
-	f.tracks(t, "21", "Adele", 2, ffprobe.FormatTags{MusicBrainzReleaseGroupID: g1})
-	f.mb.groups = map[string][]musicbrainz.Release{
-		g1: {{ID: "eleven", Title: "21", GroupID: g1, TrackCount: 11}},
-		g2: {{ID: "g2-eleven", Title: "21", GroupID: g2, TrackCount: 11}, {ID: "g2-two", Title: "21", GroupID: g2, TrackCount: 2}},
-	}
-	f.scan(t)
+	for _, tc := range []struct {
+		name       string
+		appleCount int
+		want       string
+	}{
+		{"Apple gives 11", 11, "g2-eleven"},
+		{"Apple gives none", 0, "g2-two"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMBFixture(t)
+			const g1, g2 = "a0b1c2d3-0000-4000-8000-0000000000b1", "a0b1c2d3-0000-4000-8000-0000000000b2"
+			f.tracks(t, "21", "Adele", 2, ffprobe.FormatTags{MusicBrainzReleaseGroupID: g1})
+			f.mb.groups = map[string][]musicbrainz.Release{
+				g1: {{ID: "eleven", Title: "21", GroupID: g1, TrackCount: 11}},
+				g2: {{ID: "g2-eleven", Title: "21", GroupID: g2, TrackCount: 11}, {ID: "g2-two", Title: "21", GroupID: g2, TrackCount: 2}},
+			}
+			f.scan(t)
 
-	_, err := f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5, total_tracks = 11; UPDATE music_track_metadata SET mb_release_group_id = ?`, g2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.s.RequestLookups()
-	f.wait(t)
-	if album := f.mbAlbum(t, "21"); album.fallbackRelease.String != "g2-eleven" {
-		t.Fatalf("release = %v, want the edition with Apple's 11 tracks", album.fallbackRelease)
+			_, err := f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5; UPDATE music_track_metadata SET mb_release_group_id = ?`, g2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = saveAppleAlbum(context.Background(), f.s.queries, f.mbAlbum(t, "21").id, "album", tc.appleCount)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.s.RequestLookups()
+			f.wait(t)
+			if album := f.mbAlbum(t, "21"); album.fallbackRelease.String != tc.want {
+				t.Fatalf("release = %v, want %s", album.fallbackRelease, tc.want)
+			}
+		})
 	}
 }
