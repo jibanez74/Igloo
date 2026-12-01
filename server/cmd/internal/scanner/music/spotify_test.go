@@ -1482,13 +1482,30 @@ func TestSpotifyStageRepairsEarlierMissesAgainstAFreshList(t *testing.T) {
 		spotifyTrack("t2", "Two", 1, 2, 180250, false),
 		spotifyTrack("t3", "Three", 1, 3, 180250, false),
 	}
+	album.TotalTracks = 3
 	third := f.song(t, "a/03.m4a", "Three", "3")
 	f.scan(t)
 
-	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.String != "album" {
-		t.Fatalf("album = %+v, want the match kept", got)
+	got := spotifyAlbumFor(t, f.s, "Test Album")
+	if got.spotifyID.String != "album" || got.totalTracks.Int64 != 3 || got.status.String != musicStatusMatched {
+		t.Fatalf("album = %+v, want the match kept with the refreshed list's count", got)
 	}
 	assertLinked(t, trackLinkFor(t, f.s, first), "t1", false, 1)
 	assertLinked(t, trackLinkFor(t, f.s, second), "t2", false, 2)
 	assertLinked(t, trackLinkFor(t, f.s, third), "t3", false, 3)
+}
+
+// A search result whose album Spotify no longer has is no match, not a
+// failure retried on the backoff.
+func TestSpotifyStageTreatsADelistedSearchHitAsNoMatch(t *testing.T) {
+	f := newSpotifyFixture(t)
+	album := testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false))
+	f.spotify.searches["Test Album"] = []spotifyapi.SimpleAlbum{album.SimpleAlbum}
+	f.song(t, "a/01.m4a", "Opening Song", "1")
+
+	f.scan(t)
+
+	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.status.String != musicStatusUnmatched || got.reason.String != spotifyReasonNoMatch {
+		t.Fatalf("album = %+v, want unmatched no_match", got)
+	}
 }

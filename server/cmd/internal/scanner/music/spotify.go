@@ -276,6 +276,11 @@ func lookUpSpotifyAlbum(ctx context.Context, service SpotifyService, row databas
 		return spotifyAlbumFound{}, nil
 	}
 	album, err := service.GetAlbum(ctx, spotifyapi.ID(best.ID))
+	// A result Spotify's search still lists but its catalog no longer has is
+	// no match.
+	if spotifyNotFound(err) {
+		return spotifyAlbumFound{}, nil
+	}
 	if err != nil {
 		return spotifyAlbumFound{}, err
 	}
@@ -449,6 +454,14 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 			if err != nil {
 				return err
 			}
+		} else if found.album != nil {
+			// A refreshed list brings the match's values as Spotify has them
+			// now; the outcome stays the one the match recorded.
+			changed = true
+			err = saveSpotifyAlbumValues(ctx, q, row.ID, found.album)
+			if err != nil {
+				return err
+			}
 		}
 		linked, err := linkSpotifyTracks(ctx, q, runID, pairing)
 		invalidated = append(invalidated, linked...)
@@ -475,6 +488,17 @@ func saveSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 	if err != nil {
 		return err
 	}
+	err = saveSpotifyAlbumValues(ctx, q, albumID, album)
+	if err != nil {
+		return err
+	}
+	return saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, albumID, match)
+}
+
+// saveSpotifyAlbumValues stores the date, type, track count and cover a
+// Spotify album gives as the album's fallbacks, and runs the rules that
+// read them.
+func saveSpotifyAlbumValues(ctx context.Context, q *database.Queries, albumID int64, album *spotifyapi.FullAlbum) error {
 	params := database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: albumTypeValue(album.AlbumType), Cover: helpers.NullString(firstImageURL(album.Images))}
 	date := album.ReleaseDateTime()
 	if !date.IsZero() {
@@ -483,15 +507,11 @@ func saveSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 	if album.TotalTracks > 0 {
 		params.TotalTracks = helpers.NullInt64(int64(album.TotalTracks))
 	}
-	err = q.SaveMusicAlbumSpotify(ctx, params)
+	err := q.SaveMusicAlbumSpotify(ctx, params)
 	if err != nil {
 		return err
 	}
-	err = applySpotifyAlbumValues(ctx, q, albumID)
-	if err != nil {
-		return err
-	}
-	return saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, albumID, match)
+	return applySpotifyAlbumValues(ctx, q, albumID)
 }
 
 // releaseSpotifyAlbum takes an album's Spotify match away, with the values it
