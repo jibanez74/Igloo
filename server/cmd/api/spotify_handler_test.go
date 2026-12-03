@@ -18,6 +18,7 @@ import (
 type spotifyHandlerStub struct {
 	music.SpotifyService
 	albums       []spotifyapi.SimpleAlbum
+	artists      []spotifyapi.FullArtist
 	searchErr    error
 	searchTitles []string
 }
@@ -47,6 +48,15 @@ func (s *spotifyHandlerStub) SearchTracks(_ context.Context, title string) ([]sp
 	}
 
 	return nil, nil
+}
+
+func (s *spotifyHandlerStub) SearchArtists(_ context.Context, name string) ([]spotifyapi.FullArtist, error) {
+	s.searchTitles = append(s.searchTitles, name)
+	if s.searchErr != nil {
+		return nil, s.searchErr
+	}
+
+	return s.artists, nil
 }
 
 var _ spotifyClient = (*spotifyHandlerStub)(nil)

@@ -94,6 +94,7 @@ function musicianDetailsResponse({
       spotify_id: nullableString(`spotify-${id}`),
       spotify_url: spotifyUrl,
       musicbrainz_url: musicBrainzUrl,
+      match_locked: null,
       thumb: nullableString(thumb),
       fanart: nullableString(fanart),
       created_at: "2026-01-01T00:00:00Z",

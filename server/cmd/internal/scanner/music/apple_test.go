@@ -445,6 +445,55 @@ func TestAppleCollectionHeldByAnotherAlbumMergesThem(t *testing.T) {
 	}
 }
 
+// A merge never deletes the album an admin fixed: it takes the collection
+// from the album that held it, and keeps its lock and its match.
+func TestAppleMergeKeepsTheFixedAlbum(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
+	s, _, probe := setupAppleScanner(t, apple)
+	appleOn := false
+	s.appleLookupsEnabled = func() bool { return appleOn }
+	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+	other := cryPrettyTags("Ghosts on the Stereo", "2/13")
+	other.AlbumArtist = "Carrie Underwood & Friends"
+	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
+	s.scan(dir)
+
+	// The second album, which Apple reaches after the first one claims the
+	// collection, is fixed on MusicBrainz.
+	var fixed int64
+	err := s.tx.DB.QueryRow(`SELECT MAX(id) FROM albums`).Scan(&fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz' WHERE id=?`, fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.tx.DB.Exec(`INSERT INTO music_album_metadata(album_id, musicbrainz_release_id) VALUES (?, 'fixed')
+		ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='fixed'`, fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	appleOn = true
+	s.scan(dir)
+
+	var id, appleID int64
+	var lock, releaseID sql.NullString
+	err = s.tx.DB.QueryRow(`SELECT id, apple_id, match_locked, musicbrainz_release_id FROM albums`).Scan(&id, &appleID, &lock, &releaseID)
+	if err != nil {
+		t.Fatalf("want one album left: %v", err)
+	}
+	if id != fixed || appleID != 11 || lock.String != musicProviderMusicBrainz || releaseID.String != "fixed" {
+		t.Fatalf("album %d apple %d lock %v release %v, want the fixed album %d holding the collection and its match", id, appleID, lock, releaseID, fixed)
+	}
+	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE album_id = ? AND apple_id IS NOT NULL", fixed)
+	if tracks != 2 {
+		t.Fatalf("paired tracks = %d, want both on the fixed album", tracks)
+	}
+}
+
 func TestAppleAlbumPairsAcrossItsCollections(t *testing.T) {
 	dir := t.TempDir()
 	single := itunes.Album{ID: 12, Name: "Cry Pretty - Single", ArtistName: "Carrie Underwood", TrackCount: 1, Tracks: map[int64]itunes.Track{201: {Explicit: true}}}

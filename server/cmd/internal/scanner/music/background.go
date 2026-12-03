@@ -113,7 +113,10 @@ func albumsRequest(ids []int64) lookupRequest {
 }
 
 // lookups runs the passes. run does one and returns what it left undone,
-// which waits for the next.
+// which waits for the next. A request made first, as an admin's refresh of an
+// album is, runs before the pending one: it stops the pass that is running,
+// which leaves the rest of its work pending, unless that pass was made first
+// too.
 type lookups struct {
 	// ctx is the scan context, read at each start; shutdown cancels it.
 	ctx  func() context.Context
@@ -123,9 +126,14 @@ type lookups struct {
 	mu      sync.Mutex
 	running bool
 	paused  bool
-	cancel  context.CancelFunc
-	done    chan struct{}
-	pending lookupRequest
+	// cancel stops the loop, cancelPass only the pass it runs, which was made
+	// first when runningFirst is set.
+	cancel       context.CancelFunc
+	cancelPass   context.CancelFunc
+	runningFirst bool
+	done         chan struct{}
+	pending      lookupRequest
+	first        lookupRequest
 }
 
 // request asks for a pass, which starts unless a scan holds the worker
@@ -134,6 +142,17 @@ func (l *lookups) request(request lookupRequest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.pending.merge(request)
+	l.startLocked()
+}
+
+// requestFirst asks for a pass that runs before the pending one.
+func (l *lookups) requestFirst(request lookupRequest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.first.merge(request)
+	if l.running && !l.runningFirst && l.cancelPass != nil {
+		l.cancelPass()
+	}
 	l.startLocked()
 }
 
@@ -165,7 +184,7 @@ func (l *lookups) state() LookupState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
-	case l.paused && (l.running || !l.pending.empty()):
+	case l.paused && (l.running || !l.pending.empty() || !l.first.empty()):
 		return LookupPaused
 	case l.running:
 		return LookupRunning
@@ -175,7 +194,7 @@ func (l *lookups) state() LookupState {
 
 func (l *lookups) startLocked() {
 	parent := l.ctx()
-	canStart := !l.running && !l.paused && !l.pending.empty() && parent.Err() == nil
+	canStart := !l.running && !l.paused && (!l.pending.empty() || !l.first.empty()) && parent.Err() == nil
 	if !canStart {
 		return
 	}
@@ -187,7 +206,7 @@ func (l *lookups) startLocked() {
 func (l *lookups) loop(ctx context.Context) {
 	for {
 		l.mu.Lock()
-		stop := l.paused || l.pending.empty() || ctx.Err() != nil
+		stop := l.paused || (l.pending.empty() && l.first.empty()) || ctx.Err() != nil
 		if stop {
 			l.running = false
 			l.cancel()
@@ -195,14 +214,26 @@ func (l *lookups) loop(ctx context.Context) {
 			l.mu.Unlock()
 			return
 		}
-		request := l.pending
-		l.pending = lookupRequest{}
+		request, first := l.pending, !l.first.empty()
+		if first {
+			request, l.first = l.first, lookupRequest{}
+		} else {
+			l.pending = lookupRequest{}
+		}
+		passCtx, cancelPass := context.WithCancel(ctx)
+		l.cancelPass, l.runningFirst = cancelPass, first
 		l.mu.Unlock()
 
-		rest := l.run(ctx, request)
+		rest := l.run(passCtx, request)
+		cancelPass()
 
 		l.mu.Lock()
-		l.pending.merge(rest)
+		l.cancelPass, l.runningFirst = nil, false
+		if first {
+			l.first.merge(rest)
+		} else {
+			l.pending.merge(rest)
+		}
 		l.mu.Unlock()
 	}
 }
@@ -212,6 +243,15 @@ func (l *lookups) loop(ctx context.Context) {
 // live there.
 func (s *Scanner) RequestLookups() {
 	s.lookups.request(lookupRequest{full: true})
+}
+
+// lookUpFirst asks the worker to look the albums up before anything else, for
+// an admin waiting on them.
+func (s *Scanner) lookUpFirst(ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	s.lookups.requestFirst(albumsRequest(ids))
 }
 
 // runLookups is one pass of the worker. A pass stopped by a pause or by

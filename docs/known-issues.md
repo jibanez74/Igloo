@@ -82,5 +82,5 @@ deleted track whose embedded picture was its album's cover leaves that copy in p
 a track moved out of a folder it shared does not hand the folder's image to the album left there. Decided on 2026-11-25 for the phase 2 music scanner work
 (`server/cmd/internal/scanner/music/localart.go`); reproduce by dropping a `cover.jpg` into a
 scanned album folder with the watcher on. Options: let the watcher pass image files of a music
-library through to a run of changes that reads only the album art stage, or a per-album Refresh
-metadata action (planned for the Fix match phase).
+library through to a run of changes that reads only the album art stage. Until then, an admin's
+Refresh Metadata on the album reads its art again.

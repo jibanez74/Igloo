@@ -24,6 +24,7 @@ type Album struct {
 	Cover                     sql.NullString `json:"cover"`
 	CoverSource               sql.NullString `json:"-"`
 	CoverLocal                sql.NullString `json:"-"`
+	MatchLocked               sql.NullString `json:"-"`
 	CreatedAt                 string         `json:"created_at"`
 	UpdatedAt                 string         `json:"updated_at"`
 }
@@ -106,6 +107,7 @@ type Musician struct {
 	ThumbSource   sql.NullString `json:"-"`
 	Fanart        sql.NullString `json:"fanart"`
 	FanartSource  sql.NullString `json:"-"`
+	MatchLocked   sql.NullString `json:"-"`
 	CreatedAt     string         `json:"created_at"`
 	UpdatedAt     string         `json:"updated_at"`
 }

@@ -12,15 +12,16 @@ import (
 )
 
 const applyMusicAlbumArtCover = `-- name: ApplyMusicAlbumArtCover :exec
-UPDATE albums SET cover_source=(SELECT COALESCE(caa_cover,fanarttv_cover,spotify_cover) FROM music_album_metadata WHERE album_id=albums.id),
+UPDATE albums SET cover_source=(SELECT CASE albums.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END FROM music_album_metadata WHERE album_id=albums.id),
 updated_at=CURRENT_TIMESTAMP
 WHERE id=? AND (cover_source IS NULL OR cover_source IS (SELECT art_cover FROM music_album_metadata WHERE album_id=albums.id))
-AND cover_source IS NOT (SELECT COALESCE(caa_cover,fanarttv_cover,spotify_cover) FROM music_album_metadata WHERE album_id=albums.id)
+AND cover_source IS NOT (SELECT CASE albums.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END FROM music_album_metadata WHERE album_id=albums.id)
 `
 
 // Gives the album the cover the lookup stages found, the Cover Art Archive's
-// first, then fanart.tv's, then Spotify's, unless Apple set another since the
-// stages last gave it one.
+// first, then fanart.tv's, then Spotify's (Spotify's first for an album whose
+// match was fixed on Spotify), unless Apple set another since the stages last
+// gave it one.
 func (q *Queries) ApplyMusicAlbumArtCover(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.applyMusicAlbumArtCoverStmt, applyMusicAlbumArtCover, id)
 	return err
@@ -28,18 +29,30 @@ func (q *Queries) ApplyMusicAlbumArtCover(ctx context.Context, id int64) error {
 
 const applyMusicianArt = `-- name: ApplyMusicianArt :exec
 UPDATE musicians SET
-thumb_source=(SELECT COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id),
+thumb_source=(SELECT CASE musicians.match_locked WHEN 'spotify' THEN COALESCE(spotify_thumb,audiodb_thumb,fanarttv_thumb) ELSE COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) END FROM music_musician_metadata WHERE musician_id=musicians.id),
 fanart_source=(SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id),
 updated_at=CURRENT_TIMESTAMP
 WHERE id=?1 AND (
   fanart_source IS NOT (SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id)
-  OR thumb_source IS NOT (SELECT COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id))
+  OR thumb_source IS NOT (SELECT CASE musicians.match_locked WHEN 'spotify' THEN COALESCE(spotify_thumb,audiodb_thumb,fanarttv_thumb) ELSE COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) END FROM music_musician_metadata WHERE musician_id=musicians.id))
 `
 
 // Gives the artist the photo and background the artist stages found:
-// TheAudioDB's first, then fanart.tv's, then, for a photo, Spotify's.
+// TheAudioDB's first, then fanart.tv's, then, for a photo, Spotify's
+// (Spotify's first for an artist whose match was fixed on Spotify).
 func (q *Queries) ApplyMusicianArt(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.applyMusicianArtStmt, applyMusicianArt, id)
+	return err
+}
+
+const clearMusicAlbumCoverArt = `-- name: ClearMusicAlbumCoverArt :exec
+UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL WHERE album_id=?
+`
+
+// Drops the covers found for the album's release group, which a new group
+// makes another album's.
+func (q *Queries) ClearMusicAlbumCoverArt(ctx context.Context, albumID int64) error {
+	_, err := q.exec(ctx, q.clearMusicAlbumCoverArtStmt, clearMusicAlbumCoverArt, albumID)
 	return err
 }
 
@@ -100,6 +113,18 @@ func (q *Queries) ClearMusicTrackSpotify(ctx context.Context, id int64) error {
 	return err
 }
 
+const clearMusicianLookups = `-- name: ClearMusicianLookups :exec
+UPDATE music_musician_metadata SET musicbrainz_id=NULL, audiodb_thumb=NULL, audiodb_fanart=NULL, fanarttv_thumb=NULL, fanarttv_fanart=NULL
+WHERE musician_id=?
+`
+
+// Drops what the worker found for an artist by its MusicBrainz id, and the id:
+// photos, backgrounds and the biography belong to the artist it named.
+func (q *Queries) ClearMusicianLookups(ctx context.Context, musicianID int64) error {
+	_, err := q.exec(ctx, q.clearMusicianLookupsStmt, clearMusicianLookups, musicianID)
+	return err
+}
+
 const countMusicAlbumTracks = `-- name: CountMusicAlbumTracks :one
 SELECT COUNT(*) FROM tracks WHERE album_id=?
 `
@@ -134,6 +159,19 @@ DELETE FROM albums WHERE id=?
 
 func (q *Queries) DeleteMergedMusicAlbum(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.deleteMergedMusicAlbumStmt, deleteMergedMusicAlbum, id)
+	return err
+}
+
+const deleteMusicAlbumLookupOutcomes = `-- name: DeleteMusicAlbumLookupOutcomes :exec
+DELETE FROM music_provider_matches WHERE provider<>'apple' AND ((entity_type='album' AND entity_id=?1)
+OR (entity_type='track' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?1)))
+`
+
+// Forgets the outcomes of the background worker's lookups of the album and of
+// its tracks (Spotify's pairings), so its next pass looks the album up again.
+// Apple's, which a scan settles, stay.
+func (q *Queries) DeleteMusicAlbumLookupOutcomes(ctx context.Context, albumID int64) error {
+	_, err := q.exec(ctx, q.deleteMusicAlbumLookupOutcomesStmt, deleteMusicAlbumLookupOutcomes, albumID)
 	return err
 }
 
@@ -172,6 +210,15 @@ DELETE FROM music_provider_matches WHERE provider = ?
 // again: a new key may answer what the old one could not.
 func (q *Queries) DeleteMusicProviderOutcomes(ctx context.Context, provider string) error {
 	_, err := q.exec(ctx, q.deleteMusicProviderOutcomesStmt, deleteMusicProviderOutcomes, provider)
+	return err
+}
+
+const deleteMusicianLookupOutcomes = `-- name: DeleteMusicianLookupOutcomes :exec
+DELETE FROM music_provider_matches WHERE entity_type='musician' AND entity_id=?
+`
+
+func (q *Queries) DeleteMusicianLookupOutcomes(ctx context.Context, entityID int64) error {
+	_, err := q.exec(ctx, q.deleteMusicianLookupOutcomesStmt, deleteMusicianLookupOutcomes, entityID)
 	return err
 }
 
@@ -225,7 +272,7 @@ func (q *Queries) GetAlbumByAppleID(ctx context.Context, appleID sql.NullInt64) 
 }
 
 const getMusicAlbumCoverArtLookup = `-- name: GetMusicAlbumCoverArtLookup :one
-SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id,
+SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id, a.match_locked,
 md.caa_cover, md.fanarttv_cover, md.spotify_cover, md.art_cover,
 caa.status AS caa_status, caa.candidate AS caa_candidate, caa.retry_after AS caa_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
@@ -241,6 +288,7 @@ type GetMusicAlbumCoverArtLookupRow struct {
 	CoverSource               sql.NullString `json:"-"`
 	CoverLocal                sql.NullString `json:"-"`
 	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+	MatchLocked               sql.NullString `json:"-"`
 	CaaCover                  sql.NullString `json:"caa_cover"`
 	FanarttvCover             sql.NullString `json:"fanarttv_cover"`
 	SpotifyCover              sql.NullString `json:"spotify_cover"`
@@ -264,6 +312,7 @@ func (q *Queries) GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (Ge
 		&i.CoverSource,
 		&i.CoverLocal,
 		&i.MusicbrainzReleaseGroupID,
+		&i.MatchLocked,
 		&i.CaaCover,
 		&i.FanarttvCover,
 		&i.SpotifyCover,
@@ -297,8 +346,19 @@ func (q *Queries) GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMus
 	return i, err
 }
 
+const getMusicAlbumMatchLock = `-- name: GetMusicAlbumMatchLock :one
+SELECT match_locked FROM albums WHERE id=?
+`
+
+func (q *Queries) GetMusicAlbumMatchLock(ctx context.Context, id int64) (sql.NullString, error) {
+	row := q.queryRow(ctx, q.getMusicAlbumMatchLockStmt, getMusicAlbumMatchLock, id)
+	var match_locked sql.NullString
+	err := row.Scan(&match_locked)
+	return match_locked, err
+}
+
 const getMusicAlbumMusicBrainzLookup = `-- name: GetMusicAlbumMusicBrainzLookup :one
-SELECT a.id, a.title, a.musician, a.year, a.apple_id,
+SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
@@ -321,6 +381,7 @@ type GetMusicAlbumMusicBrainzLookupRow struct {
 	Musician              sql.NullString `json:"musician"`
 	Year                  sql.NullInt64  `json:"year"`
 	AppleID               sql.NullInt64  `json:"apple_id"`
+	MatchLocked           sql.NullString `json:"-"`
 	TrackCount            int64          `json:"track_count"`
 	TagReleaseID          string         `json:"tag_release_id"`
 	TagReleaseGroupID     string         `json:"tag_release_group_id"`
@@ -346,6 +407,7 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 		&i.Musician,
 		&i.Year,
 		&i.AppleID,
+		&i.MatchLocked,
 		&i.TrackCount,
 		&i.TagReleaseID,
 		&i.TagReleaseGroupID,
@@ -361,7 +423,7 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 }
 
 const getMusicAlbumSpotifyLookup = `-- name: GetMusicAlbumSpotifyLookup :one
-SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id,
+SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT SUM(MIN(total, 9999)) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
@@ -384,6 +446,7 @@ type GetMusicAlbumSpotifyLookupRow struct {
 	Year              sql.NullInt64  `json:"year"`
 	AppleID           sql.NullInt64  `json:"apple_id"`
 	SpotifyID         sql.NullString `json:"spotify_id"`
+	MatchLocked       sql.NullString `json:"-"`
 	TrackCount        int64          `json:"track_count"`
 	TagTotalTracks    int64          `json:"tag_total_tracks"`
 	MatchedReleaseID  sql.NullString `json:"matched_release_id"`
@@ -413,6 +476,7 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 		&i.Year,
 		&i.AppleID,
 		&i.SpotifyID,
+		&i.MatchLocked,
 		&i.TrackCount,
 		&i.TagTotalTracks,
 		&i.MatchedReleaseID,
@@ -428,7 +492,7 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 
 const getMusicianLookup = `-- name: GetMusicianLookup :one
 SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
-m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary,
+m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary, m.match_locked,
 mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
@@ -452,6 +516,7 @@ type GetMusicianLookupRow struct {
 	ThumbSource        sql.NullString `json:"-"`
 	FanartSource       sql.NullString `json:"-"`
 	Summary            sql.NullString `json:"summary"`
+	MatchLocked        sql.NullString `json:"-"`
 	AudiodbThumb       sql.NullString `json:"audiodb_thumb"`
 	AudiodbFanart      sql.NullString `json:"audiodb_fanart"`
 	FanarttvThumb      sql.NullString `json:"fanarttv_thumb"`
@@ -487,6 +552,7 @@ func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianL
 		&i.ThumbSource,
 		&i.FanartSource,
 		&i.Summary,
+		&i.MatchLocked,
 		&i.AudiodbThumb,
 		&i.AudiodbFanart,
 		&i.FanarttvThumb,
@@ -594,13 +660,14 @@ func (q *Queries) ListMusicAlbumIDs(ctx context.Context, arg ListMusicAlbumIDsPa
 }
 
 const listMusicAlbumMusicians = `-- name: ListMusicAlbumMusicians :many
-SELECT m.id, m.name FROM musician_albums ma JOIN musicians m ON m.id=ma.musician_id
+SELECT m.id, m.name, m.match_locked FROM musician_albums ma JOIN musicians m ON m.id=ma.musician_id
 WHERE ma.album_id=? ORDER BY m.id
 `
 
 type ListMusicAlbumMusiciansRow struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID          int64          `json:"id"`
+	Name        string         `json:"name"`
+	MatchLocked sql.NullString `json:"-"`
 }
 
 func (q *Queries) ListMusicAlbumMusicians(ctx context.Context, albumID int64) ([]ListMusicAlbumMusiciansRow, error) {
@@ -612,7 +679,7 @@ func (q *Queries) ListMusicAlbumMusicians(ctx context.Context, albumID int64) ([
 	items := []ListMusicAlbumMusiciansRow{}
 	for rows.Next() {
 		var i ListMusicAlbumMusiciansRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.MatchLocked); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1144,35 +1211,38 @@ func (q *Queries) MusicianIsCredited(ctx context.Context, musicianID int64) (boo
 }
 
 const reconcileMusicAlbumDate = `-- name: ReconcileMusicAlbumDate :exec
-UPDATE albums SET release_date=COALESCE((SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
+UPDATE albums SET release_date=COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_date WHEN 'spotify' THEN spotify_date END FROM music_album_metadata WHERE album_id=albums.id),(SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
 GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(musicbrainz_date,spotify_date) FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND release_date IS NOT COALESCE((SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
+WHERE albums.id=? AND release_date IS NOT COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_date WHEN 'spotify' THEN spotify_date END FROM music_album_metadata WHERE album_id=albums.id),(SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
 GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(musicbrainz_date,spotify_date) FROM music_album_metadata WHERE album_id=albums.id))
 `
 
+// The fixed match's date, then the most common valid track date, earliest on
+// a tie, then the MusicBrainz match's, then the Spotify match's.
 func (q *Queries) ReconcileMusicAlbumDate(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumDateStmt, reconcileMusicAlbumDate, id)
 	return err
 }
 
 const reconcileMusicAlbumProviderTotal = `-- name: ReconcileMusicAlbumProviderTotal :exec
-UPDATE albums SET total_tracks=(SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
+UPDATE albums SET total_tracks=(SELECT COALESCE(CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_total_tracks WHEN 'spotify' THEN spotify_total_tracks END,apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
 updated_at=CURRENT_TIMESTAMP
 WHERE id=?
-AND total_tracks IS NOT (SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id)
+AND total_tracks IS NOT (SELECT COALESCE(CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_total_tracks WHEN 'spotify' THEN spotify_total_tracks END,apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id)
 `
 
-// The track count Apple gives, else the album's MusicBrainz release's, else
-// its Spotify match's, else none: the providers are the only source.
+// The fixed match's track count, else the one Apple gives, else the album's
+// MusicBrainz release's, else its Spotify match's, else none: the providers
+// are the only source.
 func (q *Queries) ReconcileMusicAlbumProviderTotal(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumProviderTotalStmt, reconcileMusicAlbumProviderTotal, id)
 	return err
 }
 
 const reconcileMusicAlbumReleaseGroupID = `-- name: ReconcileMusicAlbumReleaseGroupID :exec
-UPDATE albums SET musicbrainz_release_group_id=COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+UPDATE albums SET musicbrainz_release_group_id=COALESCE((SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND musicbrainz_release_group_id IS NOT COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE albums.id=? AND musicbrainz_release_group_id IS NOT COALESCE((SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id))
 `
 
@@ -1182,15 +1252,15 @@ func (q *Queries) ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int6
 }
 
 const reconcileMusicAlbumReleaseID = `-- name: ReconcileMusicAlbumReleaseID :exec
-UPDATE albums SET musicbrainz_release_id=COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+UPDATE albums SET musicbrainz_release_id=COALESCE((SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),(SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND musicbrainz_release_id IS NOT COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE albums.id=? AND musicbrainz_release_id IS NOT COALESCE((SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),(SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id))
 `
 
-// The release most of the album's tracks carry, ties to the lowest, else the
-// one the MusicBrainz lookup matched; ReconcileMusicAlbumReleaseGroupID is the
-// same for the release group.
+// The release of the album's fixed MusicBrainz match, else the one most of
+// its tracks carry, ties to the lowest, else the one the MusicBrainz lookup
+// matched; ReconcileMusicAlbumReleaseGroupID is the same for the release group.
 func (q *Queries) ReconcileMusicAlbumReleaseID(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumReleaseIDStmt, reconcileMusicAlbumReleaseID, id)
 	return err
@@ -1209,15 +1279,18 @@ func (q *Queries) ReconcileMusicAlbumSort(ctx context.Context, id int64) error {
 }
 
 const reconcileMusicAlbumType = `-- name: ReconcileMusicAlbumType :exec
-UPDATE albums SET album_type=CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
-WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END, updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND album_type IS NOT CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
-WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END
+UPDATE albums SET album_type=COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_album_type WHEN 'spotify' THEN spotify_album_type END FROM music_album_metadata WHERE album_id=albums.id),
+CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END), updated_at = CURRENT_TIMESTAMP
+WHERE albums.id=? AND album_type IS NOT COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_album_type WHEN 'spotify' THEN spotify_album_type END FROM music_album_metadata WHERE album_id=albums.id),
+CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END)
 `
 
-// Local wins: an album most of whose tracks carry the compilation flag is a
-// compilation whatever its provider says; any other takes the type Apple
-// gives, else MusicBrainz's, else Spotify's.
+// The fixed match's type first. Then local wins: an album most of whose
+// tracks carry the compilation flag is a compilation whatever its provider
+// says; any other takes the type Apple gives, else MusicBrainz's, else
+// Spotify's.
 func (q *Queries) ReconcileMusicAlbumType(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicAlbumTypeStmt, reconcileMusicAlbumType, id)
 	return err
@@ -1233,14 +1306,14 @@ func (q *Queries) ReconcileMusicAlbumYear(ctx context.Context, id int64) error {
 }
 
 const reconcileMusicArtistMusicBrainzID = `-- name: ReconcileMusicArtistMusicBrainzID :exec
-UPDATE musicians SET musicbrainz_id=COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+UPDATE musicians SET musicbrainz_id=COALESCE((SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id AND musicians.match_locked='musicbrainz'),(SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
 GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id)), updated_at = CURRENT_TIMESTAMP
-WHERE id=? AND musicbrainz_id IS NOT COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+WHERE id=? AND musicbrainz_id IS NOT COALESCE((SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id AND musicians.match_locked='musicbrainz'),(SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
 GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id))
 `
 
-// The id most of the artist's credits carry, ties to the lowest, else the one
-// the background worker found.
+// The id of the artist's fixed MusicBrainz match, else the id most of its
+// credits carry, ties to the lowest, else the one the background worker found.
 func (q *Queries) ReconcileMusicArtistMusicBrainzID(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.reconcileMusicArtistMusicBrainzIDStmt, reconcileMusicArtistMusicBrainzID, id)
 	return err
@@ -1592,8 +1665,10 @@ func (q *Queries) SetMusicAlbumAppleID(ctx context.Context, arg SetMusicAlbumApp
 }
 
 const setMusicAlbumArtCover = `-- name: SetMusicAlbumArtCover :exec
-UPDATE music_album_metadata SET art_cover=COALESCE(caa_cover,fanarttv_cover,spotify_cover)
-WHERE album_id=?1 AND (SELECT cover_source FROM albums WHERE id=?1) IS COALESCE(caa_cover,fanarttv_cover,spotify_cover)
+UPDATE music_album_metadata SET art_cover=(SELECT CASE a.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END
+FROM albums a WHERE a.id=music_album_metadata.album_id)
+WHERE album_id=?1 AND (SELECT cover_source FROM albums WHERE id=?1) IS (SELECT CASE a.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END
+FROM albums a WHERE a.id=music_album_metadata.album_id)
 `
 
 // Records the cover ApplyMusicAlbumArtCover gave the album, when it holds it.
@@ -1615,6 +1690,23 @@ type SetMusicAlbumLocalCoverParams struct {
 // Writes nothing for an album deleted since it was read.
 func (q *Queries) SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbumLocalCoverParams) (int64, error) {
 	result, err := q.exec(ctx, q.setMusicAlbumLocalCoverStmt, setMusicAlbumLocalCover, arg.CoverLocal, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setMusicAlbumMatchLock = `-- name: SetMusicAlbumMatchLock :execrows
+UPDATE albums SET match_locked=?1, updated_at=CURRENT_TIMESTAMP WHERE id=?2
+`
+
+type SetMusicAlbumMatchLockParams struct {
+	MatchLocked sql.NullString `json:"-"`
+	ID          int64          `json:"id"`
+}
+
+func (q *Queries) SetMusicAlbumMatchLock(ctx context.Context, arg SetMusicAlbumMatchLockParams) (int64, error) {
+	result, err := q.exec(ctx, q.setMusicAlbumMatchLockStmt, setMusicAlbumMatchLock, arg.MatchLocked, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -1649,6 +1741,23 @@ type SetMusicArtistSpotifyIDParams struct {
 func (q *Queries) SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error {
 	_, err := q.exec(ctx, q.setMusicArtistSpotifyIDStmt, setMusicArtistSpotifyID, arg.SpotifyID, arg.ID)
 	return err
+}
+
+const setMusicianMatchLock = `-- name: SetMusicianMatchLock :execrows
+UPDATE musicians SET match_locked=?1, updated_at=CURRENT_TIMESTAMP WHERE id=?2
+`
+
+type SetMusicianMatchLockParams struct {
+	MatchLocked sql.NullString `json:"-"`
+	ID          int64          `json:"id"`
+}
+
+func (q *Queries) SetMusicianMatchLock(ctx context.Context, arg SetMusicianMatchLockParams) (int64, error) {
+	result, err := q.exec(ctx, q.setMusicianMatchLockStmt, setMusicianMatchLock, arg.MatchLocked, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setMusicianSummary = `-- name: SetMusicianSummary :exec

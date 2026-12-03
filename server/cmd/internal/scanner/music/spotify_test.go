@@ -28,6 +28,8 @@ type fakeSpotify struct {
 	searches map[string][]spotifyapi.SimpleAlbum
 	byID     map[spotifyapi.ID]*spotifyapi.FullAlbum
 	artists  map[string]*spotifyapi.FullArtist
+	// artistsByID answers artist lookups by id, an absent id being a 404.
+	artistsByID map[spotifyapi.ID]*spotifyapi.FullArtist
 	// byArtist answers a field search by "title | artist" ahead of searches;
 	// plain answers plain-text searches by query.
 	byArtist map[string][]spotifyapi.SimpleAlbum
@@ -42,6 +44,7 @@ func newFakeSpotify() *fakeSpotify {
 	return &fakeSpotify{
 		searches: map[string][]spotifyapi.SimpleAlbum{}, byID: map[spotifyapi.ID]*spotifyapi.FullAlbum{}, artists: map[string]*spotifyapi.FullArtist{},
 		byArtist: map[string][]spotifyapi.SimpleAlbum{}, plain: map[string][]spotifyapi.SimpleAlbum{},
+		artistsByID: map[spotifyapi.ID]*spotifyapi.FullArtist{},
 	}
 }
 
@@ -125,6 +128,20 @@ func (f *fakeSpotify) SearchArtistByName(_ context.Context, name string) (*spoti
 	artist, ok := f.artists[strings.ToLower(name)]
 	if !ok {
 		return nil, &spotifyapi.MatchError{Info: spotifyapi.MatchDebugInfo{Reason: spotifyapi.MatchReasonNoResults}}
+	}
+	return artist, nil
+}
+
+func (f *fakeSpotify) GetArtist(_ context.Context, id spotifyapi.ID) (*spotifyapi.FullArtist, error) {
+	err := f.record("artist id " + id.String())
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	artist, ok := f.artistsByID[id]
+	if !ok {
+		return nil, &spotifyapi.StatusError{StatusCode: http.StatusNotFound, Message: "non existing id"}
 	}
 	return artist, nil
 }
@@ -981,6 +998,7 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 	ns := func(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
 	for _, tc := range []struct {
 		name                      string
+		artist                    string
 		uncredited                bool
 		mbid, audioDB, adbFor     string
 		fanart, fanartFor         string
@@ -989,6 +1007,7 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 	}{
 		{name: "keyless off", want: true},
 		{name: "credited on no track", uncredited: true},
+		{name: "Various Artists", artist: "Various Artists"},
 		{name: "id, TheAudioDB not asked yet", mbid: mbid, keylessOn: true},
 		{name: "id, TheAudioDB failed", mbid: mbid, audioDB: musicStatusFailed, adbFor: mbid, keylessOn: true},
 		{name: "id, TheAudioDB answered for another id", mbid: mbid, audioDB: musicStatusUnmatched, adbFor: "another", keylessOn: true},
@@ -1000,13 +1019,53 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 		{name: "no id, MusicBrainz found no artist", mbStatus: musicStatusUnmatched, mbFor: "Band", keylessOn: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			artist := tc.artist
+			if artist == "" {
+				artist = "Band"
+			}
 			row := database.GetMusicianLookupRow{
-				Name: "Band", Credited: !tc.uncredited, MusicbrainzID: ns(tc.mbid),
+				Name: artist, Credited: !tc.uncredited, MusicbrainzID: ns(tc.mbid),
 				AudiodbStatus: ns(tc.audioDB), AudiodbCandidate: ns(tc.adbFor),
 				FanarttvStatus: ns(tc.fanart), FanarttvCandidate: ns(tc.fanartFor),
 				MbStatus: ns(tc.mbStatus), MbCandidate: ns(tc.mbFor),
 			}
 			if got := needsSpotifyArtist(row, tc.keylessOn, tc.fanartOn, now); got != tc.want {
+				t.Fatalf("needsSpotifyArtist = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// An artist holding a Spotify id is fetched again by it when its outcome is
+// gone or a failed fetch is due again, never while a settled one stands.
+func TestNeedsSpotifyArtistRefetchesAHeldID(t *testing.T) {
+	now := scannertest.SettledNow()
+	past := sql.NullInt64{Int64: now.Add(-time.Minute).Unix(), Valid: true}
+	future := sql.NullInt64{Int64: now.Add(time.Hour).Unix(), Valid: true}
+	for _, tc := range []struct {
+		name       string
+		artist     string
+		status     string
+		retryAfter sql.NullInt64
+		want       bool
+	}{
+		{name: "outcome gone", want: true},
+		{name: "Various Artists fixed on Spotify, outcome gone", artist: "Various Artists", want: true},
+		{name: "failed, retry due", status: musicStatusFailed, retryAfter: past, want: true},
+		{name: "failed, retry not due", status: musicStatusFailed, retryAfter: future},
+		{name: "matched", status: musicStatusMatched},
+		{name: "unmatched", status: musicStatusUnmatched},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			artist := tc.artist
+			if artist == "" {
+				artist = "Band"
+			}
+			row := database.GetMusicianLookupRow{
+				Name: artist, Credited: true, SpotifyID: sql.NullString{String: "artist", Valid: true},
+				SpotifyStatus: sql.NullString{String: tc.status, Valid: tc.status != ""}, SpotifyRetryAfter: tc.retryAfter,
+			}
+			if got := needsSpotifyArtist(row, true, true, now); got != tc.want {
 				t.Fatalf("needsSpotifyArtist = %v, want %v", got, tc.want)
 			}
 		})

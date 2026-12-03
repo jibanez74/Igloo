@@ -38,6 +38,8 @@ const (
 	musicBrainzReasonGroup   = "release_group"
 	musicBrainzReasonSearch  = "search"
 	musicBrainzReasonNoMatch = "no_match"
+	// musicReasonManual is the reason of any provider's match an admin fixed.
+	musicReasonManual = "manual"
 )
 
 // MusicBrainzService is the part of the MusicBrainz client the worker uses.
@@ -46,6 +48,7 @@ type MusicBrainzService interface {
 	GroupReleases(ctx context.Context, groupID string) ([]musicbrainz.Release, error)
 	SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error)
 	SearchArtists(ctx context.Context, name string) ([]musicbrainz.Artist, error)
+	Artist(ctx context.Context, id string) (musicbrainz.Artist, error)
 }
 
 // LookupSettings is what the worker's lookup stages read from the settings
@@ -69,11 +72,14 @@ type musicBrainzMatch struct {
 	release *musicbrainz.Release
 }
 
-// musicBrainzBasis is the tag id an album's lookup starts from: the release
-// most of its tracks carry, else their release group, else none. The outcome
-// keeps it as its candidate, so tags that come to name another id look the
-// album up again.
+// musicBrainzBasis is the id an album's lookup starts from: the release of
+// its fixed MusicBrainz match, else the release most of its tracks carry,
+// else their release group, else none. The outcome keeps it as its candidate,
+// so tags that come to name another id look the album up again.
 func musicBrainzBasis(row database.GetMusicAlbumMusicBrainzLookupRow) string {
+	if row.MatchLocked.String == musicProviderMusicBrainz {
+		return row.MatchedReleaseID.String
+	}
 	if row.TagReleaseID != "" {
 		return row.TagReleaseID
 	}
@@ -82,8 +88,17 @@ func musicBrainzBasis(row database.GetMusicAlbumMusicBrainzLookupRow) string {
 
 // needsMusicBrainz reports an album to look up: one with no outcome, a failed
 // one whose wait has passed, or one whose tags now name another id than the
-// lookup started from.
+// lookup started from. An album whose match was fixed on Spotify is never
+// looked up, and one fixed on MusicBrainz only by its release's id.
 func needsMusicBrainz(row database.GetMusicAlbumMusicBrainzLookupRow, now time.Time) bool {
+	switch row.MatchLocked.String {
+	case musicProviderSpotify:
+		return false
+	case musicProviderMusicBrainz:
+		if !row.MatchedReleaseID.Valid {
+			return false
+		}
+	}
 	return outcomeDue(row.Status, row.Candidate, row.RetryAfter, musicBrainzBasis(row), now)
 }
 
@@ -191,12 +206,16 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error
 			s.logger.Debug("MusicBrainz lookup failed", "album_id", album.row.ID, "error", err)
 			match = musicBrainzMatch{outcome: resolvedMatch{status: musicStatusFailed}}
 		}
-		err = s.saveMusicBrainz(ctx, runID, album.row, match)
+		saved, err := s.saveMusicBrainz(ctx, runID, album.row, match)
 		if err != nil {
 			if ctx.Err() != nil {
 				return album.index, ctx.Err()
 			}
 			return album.index, err
+		}
+		if !saved {
+			s.setLookups(func(status *LookupStatus) { status.Processed++ })
+			continue
 		}
 		// A miss clears the release an earlier match stored.
 		if match.release != nil || (match.outcome.status == musicStatusUnmatched && album.row.MatchedReleaseID.Valid) {
@@ -234,6 +253,17 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 		album.Tracks = int(row.ProviderTotalTracks.Int64)
 	}
 
+	// A fixed match is fetched again by its release, and only by it.
+	if row.MatchLocked.String == musicProviderMusicBrainz {
+		release, err := service.Release(ctx, musicBrainzBasis(row))
+		if errors.Is(err, musicbrainz.ErrNotFound) {
+			return musicBrainzMatch{outcome: resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(musicBrainzReasonNoMatch)}}, nil
+		}
+		if err != nil {
+			return musicBrainzMatch{}, err
+		}
+		return matchedRelease(release, musicReasonManual, sql.NullInt64{}), nil
+	}
 	if row.TagReleaseID != "" {
 		release, err := service.Release(ctx, row.TagReleaseID)
 		if err == nil {
@@ -369,19 +399,27 @@ func musicBrainzAlbumType(release musicbrainz.Release) string {
 
 // saveMusicBrainz stores what the lookup found and the outcome, then
 // reconciles the album, whose tags keep winning over the fallbacks. A failed
-// lookup keeps the release an earlier one stored. It writes nothing for an
-// album deleted since it was read.
-func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database.GetMusicAlbumMusicBrainzLookupRow, match musicBrainzMatch) error {
+// lookup keeps the release an earlier one stored, and so does a fixed match
+// MusicBrainz no longer lists. It writes nothing, and reports so, for an
+// album deleted since it was read, or whose match was fixed or reset
+// meanwhile.
+func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database.GetMusicAlbumMusicBrainzLookupRow, match musicBrainzMatch) (bool, error) {
 	match.outcome.candidate = helpers.NullString(musicBrainzBasis(row))
-	return s.tx.Run(ctx, func(q *database.Queries) error {
-		_, err := q.GetMusicAlbumMusicBrainzLookup(ctx, row.ID)
+	saved := false
+	err := s.tx.Run(ctx, func(q *database.Queries) error {
+		current, err := q.GetMusicAlbumMusicBrainzLookup(ctx, row.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if match.outcome.status != musicStatusFailed {
+		if current.MatchLocked != row.MatchLocked || musicBrainzBasis(current) != musicBrainzBasis(row) {
+			return nil
+		}
+		saved = true
+		keepsFixed := row.MatchLocked.Valid && match.release == nil
+		if match.outcome.status != musicStatusFailed && !keepsFixed {
 			params := database.SaveMusicAlbumMusicBrainzParams{AlbumID: row.ID}
 			release := match.release
 			if release != nil {
@@ -417,6 +455,7 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 		}
 		return saveProviderOutcome(ctx, q, runID, musicProviderMusicBrainz, musicEntityAlbum, row.ID, &match.outcome)
 	}, nil)
+	return saved, err
 }
 
 // retryLookupsLater asks for a pass over the albums ids after

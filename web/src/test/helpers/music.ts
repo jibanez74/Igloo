@@ -159,6 +159,7 @@ export function albumDetailsResponse(
       apple_id: nullableInt64(),
       apple_url: null,
       musicbrainz_url: null,
+      match_locked: null,
       spotify_url: `https://open.spotify.com/album/spotify-${id}`,
       album_type: nullableString("album"),
       release_date: nullableString("2026-01-01"),
