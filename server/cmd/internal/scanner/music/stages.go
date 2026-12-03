@@ -203,6 +203,29 @@ func (l lookedUp) outcome(basis, noneReason string) *resolvedMatch {
 	return match
 }
 
+// readDue reads the entities in ids with get, skips those gone since they
+// were listed, and keeps those needs reports due.
+func readDue[T any](ctx context.Context, ids []int64, get func(context.Context, int64) (T, error), needs func(T) (bool, error)) ([]T, error) {
+	var rows []T
+	for _, id := range ids {
+		row, err := get(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		due, err := needs(row)
+		if err != nil {
+			return nil, err
+		}
+		if due {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+
 // rowIDs lists the ids of rows.
 func rowIDs[T any](rows []T, id func(T) int64) []int64 {
 	ids := make([]int64, len(rows))

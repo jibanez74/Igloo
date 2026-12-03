@@ -177,37 +177,23 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 	now := s.now()
 	// While MusicBrainz lookups run, an album waits for MusicBrainz's answer.
 	musicBrainzOn := settings.Enabled && s.musicBrainz != nil
-	var albums []database.GetMusicAlbumSpotifyLookupRow
-	for _, id := range ids {
-		row, err := s.queries.GetMusicAlbumSpotifyLookup(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
+	albums, err := readDue(ctx, ids, s.queries.GetMusicAlbumSpotifyLookup, func(row database.GetMusicAlbumSpotifyLookupRow) (bool, error) {
 		if !needsSpotifyAlbum(row, now) {
-			continue
+			return false, nil
 		}
 		if spotifyClaimed(row.SpotifyStatus, row.SpotifyReason) {
 			_, held, err := albumHoldingSpotifyID(ctx, s.queries, row.SpotifyCandidate)
-			if err != nil {
-				return err
-			}
-			if held {
-				continue
+			if err != nil || held {
+				return false, err
 			}
 		}
 		if musicBrainzOn && !row.SpotifyID.Valid {
-			foundNone, err := s.musicBrainzFoundNone(ctx, id, now)
-			if err != nil {
-				return err
-			}
-			if !foundNone {
-				continue
-			}
+			return s.musicBrainzFoundNone(ctx, row.ID, now)
 		}
-		albums = append(albums, row)
+		return true, nil
+	})
+	if err != nil {
+		return err
 	}
 	runID := now.UnixMilli()
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumSpotifyLookupRow, spotifyAlbumFound]{
@@ -829,21 +815,16 @@ func (s *Scanner) spotifyArtistStage(ctx context.Context, ids []int64) error {
 	now := s.now()
 	keylessOn := settings.Enabled && s.musicBrainz != nil && s.audioDB != nil
 	fanartOn := settings.FanartKey != "" && s.fanart != nil
-	var claimErr error
-	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
+	rows, err := readDue(ctx, ids, s.queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		if !needsSpotifyArtist(row, keylessOn, fanartOn, now) {
-			return false
+			return false, nil
 		}
-		if !spotifyClaimed(row.SpotifyStatus, row.SpotifyReason) || claimErr != nil {
-			return claimErr == nil
+		if !spotifyClaimed(row.SpotifyStatus, row.SpotifyReason) {
+			return true, nil
 		}
 		_, held, err := musicianHoldingSpotifyID(ctx, s.queries, row.SpotifyCandidate)
-		claimErr = err
-		return !held
+		return !held, err
 	})
-	if err == nil {
-		err = claimErr
-	}
 	if err != nil {
 		return err
 	}

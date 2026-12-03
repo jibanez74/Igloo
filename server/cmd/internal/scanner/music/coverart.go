@@ -94,18 +94,11 @@ func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
 		fanart = s.fanart(settings.FanartKey)
 	}
 	now := s.now()
-	var albums []database.GetMusicAlbumCoverArtLookupRow
-	for _, id := range ids {
-		row, err := s.queries.GetMusicAlbumCoverArtLookup(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if needsCoverArt(row, fanart != nil, now) {
-			albums = append(albums, row)
-		}
+	albums, err := readDue(ctx, ids, s.queries.GetMusicAlbumCoverArtLookup, func(row database.GetMusicAlbumCoverArtLookupRow) (bool, error) {
+		return needsCoverArt(row, fanart != nil, now), nil
+	})
+	if err != nil {
+		return err
 	}
 	runID := s.now().UnixMilli()
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumCoverArtLookupRow, coverArtFound]{

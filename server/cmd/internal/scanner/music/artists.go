@@ -71,24 +71,6 @@ func (s *Scanner) musicianAlbums(ctx context.Context, rows []database.GetMusicia
 
 func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
 
-// readMusicians reads the artists in ids that need, reports, a lookup.
-func (s *Scanner) readMusicians(ctx context.Context, ids []int64, needs func(database.GetMusicianLookupRow) bool) ([]database.GetMusicianLookupRow, error) {
-	var rows []database.GetMusicianLookupRow
-	for _, id := range ids {
-		row, err := s.queries.GetMusicianLookup(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if needs(row) {
-			rows = append(rows, row)
-		}
-	}
-	return rows, nil
-}
-
 // saveCreditArtistIDs gives the artists of the album whose names a matched
 // release credits that credit's MusicBrainz id, unless their tags name one or
 // an admin fixed their match.
@@ -129,9 +111,9 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 		return nil
 	}
 	now := s.now()
-	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
+	rows, err := readDue(ctx, ids, s.queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		return !row.MusicbrainzID.Valid && !row.MatchLocked.Valid && !musicmatch.IsVariousArtists(row.Name) &&
-			outcomeDue(row.MbStatus, row.MbCandidate, row.MbRetryAfter, row.Name, now)
+			outcomeDue(row.MbStatus, row.MbCandidate, row.MbRetryAfter, row.Name, now), nil
 	})
 	if err != nil {
 		return err
@@ -256,18 +238,18 @@ func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
 		fanart = s.fanart(settings.FanartKey)
 	}
 	now := s.now()
-	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
+	rows, err := readDue(ctx, ids, s.queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		id := row.MusicbrainzID.String
 		// An artist that lost its id, still holding what was found for it,
 		// is one too: none of it is its, and the stage drops it without asking.
 		if id == "" {
-			return holdsArtistArt(row)
+			return holdsArtistArt(row), nil
 		}
 		if outcomeDue(row.AudiodbStatus, row.AudiodbCandidate, row.AudiodbRetryAfter, id, now) {
-			return true
+			return true, nil
 		}
 		lacksArt := !row.AudiodbThumb.Valid || !row.AudiodbFanart.Valid
-		return fanart != nil && lacksArt && outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, id, now)
+		return fanart != nil && lacksArt && outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, id, now), nil
 	})
 	if err != nil {
 		return err
