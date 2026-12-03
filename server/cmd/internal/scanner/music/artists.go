@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/musicmatch"
@@ -393,11 +394,11 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 		}
 		if found.audioDB != nil {
 			artist := found.audioDB
-			err = q.SaveMusicianAudioDB(ctx, database.SaveMusicianAudioDBParams{MusicianID: row.ID, Thumb: nullIfEmpty(artist.Thumb), Fanart: nullIfEmpty(artist.Fanart)})
+			err = q.SaveMusicianAudioDB(ctx, database.SaveMusicianAudioDBParams{MusicianID: row.ID, Thumb: helpers.NullString(artist.Thumb), Fanart: helpers.NullString(artist.Fanart)})
 			if err != nil {
 				return err
 			}
-			err = q.SetMusicianSummary(ctx, database.SetMusicianSummaryParams{ID: row.ID, Summary: nullIfEmpty(artist.Biography)})
+			err = q.SetMusicianSummary(ctx, database.SetMusicianSummaryParams{ID: row.ID, Summary: helpers.NullString(artist.Biography)})
 			if err != nil {
 				return err
 			}
@@ -413,7 +414,7 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 		if found.fanartLooked {
 			looked := lookedUp{url: found.fanartThumb + found.fanartFanart, failed: found.fanartFailed}
 			if !found.fanartFailed {
-				err = q.SaveMusicianFanartTV(ctx, database.SaveMusicianFanartTVParams{MusicianID: row.ID, Thumb: nullIfEmpty(found.fanartThumb), Fanart: nullIfEmpty(found.fanartFanart)})
+				err = q.SaveMusicianFanartTV(ctx, database.SaveMusicianFanartTVParams{MusicianID: row.ID, Thumb: helpers.NullString(found.fanartThumb), Fanart: helpers.NullString(found.fanartFanart)})
 				if err != nil {
 					return err
 				}
@@ -423,7 +424,7 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 				return err
 			}
 		}
-		err = q.SetMusicianArtID(ctx, database.SetMusicianArtIDParams{MusicianID: row.ID, ArtID: nullIfEmpty(id)})
+		err = q.SetMusicianArtID(ctx, database.SetMusicianArtIDParams{MusicianID: row.ID, ArtID: helpers.NullString(id)})
 		if err != nil {
 			return err
 		}

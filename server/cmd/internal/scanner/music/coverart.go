@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/fanarttv"
 	"igloo/cmd/internal/providerhttp"
 )
@@ -197,12 +198,12 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 			caa, fanart = sql.NullString{}, sql.NullString{}
 		}
 		if found.caa != nil && !found.caa.failed {
-			caa = nullIfEmpty(found.caa.url)
+			caa = helpers.NullString(found.caa.url)
 		}
 		if found.fanart != nil && !found.fanart.failed {
-			fanart = nullIfEmpty(found.fanart.url)
+			fanart = helpers.NullString(found.fanart.url)
 		}
-		err = q.SaveMusicAlbumCoverArt(ctx, database.SaveMusicAlbumCoverArtParams{AlbumID: row.ID, CaaCover: caa, FanarttvCover: fanart, ArtGroup: nullIfEmpty(group)})
+		err = q.SaveMusicAlbumCoverArt(ctx, database.SaveMusicAlbumCoverArtParams{AlbumID: row.ID, CaaCover: caa, FanarttvCover: fanart, ArtGroup: helpers.NullString(group)})
 		if err != nil {
 			return err
 		}
@@ -240,10 +241,6 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		s.retryLookupsLater([]int64{row.ID})
 	}
 	return status, changed, err
-}
-
-func nullIfEmpty(value string) sql.NullString {
-	return sql.NullString{String: value, Valid: value != ""}
 }
 
 // firstValid is the first of values that is set, as SQL's COALESCE.
