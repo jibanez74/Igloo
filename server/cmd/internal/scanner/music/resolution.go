@@ -121,7 +121,8 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if tags.Track != "" {
 		index, total, parseErr := helpers.ParseSlashNumbers(tags.Track)
 		if parseErr == nil {
-			params.TrackIndex = index
+			// A negative number is no number: the fallbacks fill it.
+			params.TrackIndex = max(index, 0)
 			extra.trackTotal = max(total, 0)
 		} else {
 			trackUnreadable = true
@@ -146,7 +147,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if tags.Disc != "" {
 		disc, total, parseErr := helpers.ParseSlashNumbers(tags.Disc)
 		if parseErr == nil {
-			params.Disc = disc
+			params.Disc = max(disc, 0)
 			extra.discTotal = max(total, 0)
 		} else {
 			discUnreadable = true
@@ -169,11 +170,14 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 
 	if tags.Date != "" {
 		date, parseErr := helpers.ParseDate(tags.Date)
-		if parseErr == nil {
+		switch {
+		case parseErr != nil:
+			s.logTagParse(file.Path, "date", tags.Date, parseErr)
+		// A year 0, as "0000" writes, is a placeholder: it would beat the
+		// providers' dates.
+		case date.Year() > 0:
 			params.ReleaseDate = sql.NullString{String: date.Format(time.DateOnly), Valid: true}
 			params.Year = sql.NullInt64{Int64: int64(date.Year()), Valid: true}
-		} else {
-			s.logTagParse(file.Path, "date", tags.Date, parseErr)
 		}
 	}
 

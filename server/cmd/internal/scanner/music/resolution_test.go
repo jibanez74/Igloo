@@ -172,6 +172,32 @@ func TestResolveTrackFileFallsBackToFilenameAndNumericDefaults(t *testing.T) {
 	}
 }
 
+// A negative track or disc number reads as none, which the file name and
+// the disc folder fill, and a year 0 date as no date.
+func TestResolveTrackFileIgnoresNegativeNumbersAndYearZero(t *testing.T) {
+	app := setupMusicScanner(t)
+
+	trackPath := filepath.Join(t.TempDir(), "Disc 2", "03 Song.mp3")
+	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+		trackPath: {
+			Format:  ffprobe.Format{Tags: ffprobe.FormatTags{Title: "Song", Track: "-1", Disc: "-2/-3", Date: "0000"}},
+			Streams: []ffprobe.Stream{{CodecName: "mp3", CodecType: "audio", Channels: 2}},
+		},
+	})
+
+	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "mp3", Size: 7}, itunes.CatalogIDs{})
+	if err != nil {
+		t.Fatalf("resolve track file: %v", err)
+	}
+	params := resolved.params
+	if params.TrackIndex != 3 || params.Disc != 2 {
+		t.Fatalf("track %d disc %d, want 3 from the name and 2 from the folder", params.TrackIndex, params.Disc)
+	}
+	if params.ReleaseDate.Valid || params.Year.Valid {
+		t.Fatalf("date %v year %v, want none for 0000", params.ReleaseDate, params.Year)
+	}
+}
+
 func TestAudioStreamRequiredBeforeResolution(t *testing.T) {
 	musicDir := t.TempDir()
 	for _, streams := range [][]ffprobe.Stream{nil, {{CodecType: "video", CodecName: "mjpeg"}}, {{CodecType: "subtitle"}}} {
