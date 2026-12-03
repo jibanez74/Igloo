@@ -260,6 +260,23 @@ func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) 
 	if got := providers(); w.Code != http.StatusOK || strings.Join(got, ",") != "fanarttv,musicbrainz" {
 		t.Fatalf("a new TheAudioDB key: status %d, outcomes %v", w.Code, got)
 	}
+
+	// The key and the forgetting commit together: a failed delete saves no
+	// key, so saving it again still forgets the old key's outcomes.
+	_, err = app.DB.Exec(`CREATE TRIGGER fail_outcome_delete BEFORE DELETE ON music_provider_matches BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = strings.Replace(generalSettingsBody(staticDir), `"fanarttv_key": "fanart-key"`, `"fanarttv_key": "other-key"`, 1)
+	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body)
+	var stored string
+	err = app.DB.QueryRow(`SELECT fanarttv_key FROM settings`).Scan(&stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusInternalServerError || stored != "fanart-key" || app.CurrentSettings().FanarttvKey.String != "fanart-key" {
+		t.Fatalf("a failed forget: status %d, stored key %q, current %q", w.Code, stored, app.CurrentSettings().FanarttvKey.String)
+	}
 }
 
 type musicLookupRequests struct {

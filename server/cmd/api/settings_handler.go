@@ -246,7 +246,16 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	var previous database.Setting
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
-		updated, err := app.Queries.UpdateGeneralSettings(r.Context(), database.UpdateGeneralSettingsParams{
+		// The new keys and the forgetting of the old keys' outcomes commit
+		// together: a key saved with its old outcomes left would never look
+		// them up again, as saving it once more changes nothing.
+		tx, err := app.DB.BeginTx(r.Context(), nil)
+		if err != nil {
+			return database.Setting{}, err
+		}
+		defer tx.Rollback()
+		qtx := app.Queries.WithTx(tx)
+		updated, err := qtx.UpdateGeneralSettings(r.Context(), database.UpdateGeneralSettingsParams{
 			TmdbKey:             helpers.NullString(values.tmdbKey),
 			SpotifyClientID:     helpers.NullString(values.spotifyClientID),
 			SpotifyClientSecret: helpers.NullString(values.spotifyClientSecret),
@@ -260,6 +269,24 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 			StaticDir:           values.staticDir,
 			TranscodeDir:        values.transcodeDir,
 		})
+		if err != nil {
+			return database.Setting{}, err
+		}
+		// Outcomes recorded under another key, failures and misses alike, are
+		// looked up again with the new one.
+		for provider, changed := range map[string]bool{
+			"theaudiodb": current.TheaudiodbKey != updated.TheaudiodbKey,
+			"fanarttv":   current.FanarttvKey != updated.FanarttvKey,
+		} {
+			if !changed {
+				continue
+			}
+			err = qtx.DeleteMusicProviderOutcomes(r.Context(), provider)
+			if err != nil {
+				return database.Setting{}, err
+			}
+		}
+		err = tx.Commit()
 		if err != nil {
 			return database.Setting{}, err
 		}
@@ -302,20 +329,6 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		previous.SpotifyClientID != updatedSettings.SpotifyClientID || previous.SpotifyClientSecret != updatedSettings.SpotifyClientSecret
 	spotifyOn := updatedSettings.SpotifyClientID.String != "" && updatedSettings.SpotifyClientSecret.String != ""
 	lookupsChanged := lookupSettingsChanged && (updatedSettings.EnableMusicbrainz || spotifyOn)
-	// Outcomes recorded under another key, failures and misses alike, are
-	// looked up again with the new one.
-	for provider, changed := range map[string]bool{
-		"theaudiodb": previous.TheaudiodbKey != updatedSettings.TheaudiodbKey,
-		"fanarttv":   previous.FanarttvKey != updatedSettings.FanarttvKey,
-	} {
-		if !changed {
-			continue
-		}
-		err = app.Queries.DeleteMusicProviderOutcomes(r.Context(), provider)
-		if err != nil {
-			app.Logger.Error("failed to forget the outcomes of the old key", "provider", provider, "error", err)
-		}
-	}
 	if previous.StaticDir != updatedSettings.StaticDir || lookupsChanged {
 		app.MusicScanner.RequestLookups()
 	}
