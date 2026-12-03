@@ -12,7 +12,6 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/musicbrainz"
-	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/musicmatch"
 )
 
@@ -111,139 +110,38 @@ func needsMusicBrainz(row database.GetMusicAlbumMusicBrainzLookupRow, now time.T
 	return outcomeDue(row.Status, row.Candidate, row.RetryAfter, musicBrainzBasis(row), now)
 }
 
-// musicBrainzStage looks up the albums in ids that need it. It reports how
-// many of ids it got through; a stage that cannot run, or that an outage
-// stops, gets through them all. An album the service keeps refusing is
-// skipped, as Jellyfin skips it, and the pass moves on: throttling says
-// nothing about the album, so it records no outcome. The albums a pass
-// skipped or did not reach get a pass of their own after
+// musicBrainzStage looks up the albums in ids that need it. An album the
+// service keeps refusing is skipped, as Jellyfin skips it, and the pass moves
+// on: throttling says nothing about the album, so it records no outcome. The
+// albums a pass skipped or did not reach get a pass of their own after
 // lookupRetryDelay, unless a scan's pass looks them up first.
-func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error) {
+func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) error {
 	settings := s.lookupSettings()
 	if !settings.Enabled || s.musicBrainz == nil {
-		return len(ids), nil
+		return nil
 	}
-	type pending struct {
-		index int
-		row   database.GetMusicAlbumMusicBrainzLookupRow
-	}
-	var albums []pending
 	now := s.now()
-	for i, id := range ids {
-		row, err := s.queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		if needsMusicBrainz(row, now) {
-			albums = append(albums, pending{index: i, row: row})
-		}
-	}
-	// A pass with nothing to look up leaves the latest stage's line as it is.
-	if len(albums) == 0 {
-		return len(ids), nil
-	}
-
-	started := s.now()
-	stage := StageMusicBrainz
-	s.setLookups(func(status *LookupStatus) {
-		*status = LookupStatus{Stage: &stage, Total: len(albums)}
+	albums, err := readDue(ctx, ids, s.queries.GetMusicAlbumMusicBrainzLookup, func(row database.GetMusicAlbumMusicBrainzLookupRow) (bool, error) {
+		return needsMusicBrainz(row, now), nil
 	})
+	if err != nil {
+		return err
+	}
 	service := s.musicBrainz(settings.MusicBrainzURL)
-	breaker := scanner.ProviderBreaker{Classify: lookupFailure}
-	runID := started.UnixMilli()
-	changed := 0
-	// left are the albums this stage did not look up, for the retry pass; a
-	// settings change asks for a pass of its own and leaves none.
-	var left []int64
-	defer func() {
-		if len(left) > 0 {
-			s.retryLookupsLater(left)
-		}
-	}()
-	defer func() {
-		status := s.Status().Lookups
-		summary := []any{
-			"processed", status.Processed, "total", status.Total, "matched", status.Matched, "unmatched", status.Unmatched,
-			"failed", status.Failed, "retried_later", len(left), "duration", s.now().Sub(started).Round(time.Millisecond),
-		}
-		if changed > 0 || status.Failed > 0 {
-			s.logger.Info("music MusicBrainz pass finished", summary...)
-		} else {
-			s.logger.Debug("music MusicBrainz pass finished", summary...)
-		}
-	}()
-	unreached := func(from int) {
-		for _, album := range albums[from:] {
-			left = append(left, album.row.ID)
-		}
-	}
-	for i, album := range albums {
-		if ctx.Err() != nil {
-			unreached(i)
-			return album.index, ctx.Err()
-		}
-		// A settings save that turns the stage off or moves it to another
-		// service asks for a pass of its own.
-		if s.lookupSettings() != settings {
-			left = nil
-			return len(ids), nil
-		}
-		match, err := s.lookUpMusicBrainz(ctx, service, album.row)
-		if ctx.Err() != nil {
-			unreached(i)
-			return album.index, ctx.Err()
-		}
-		breaker.Observe(err)
-		if breaker.Stopped {
-			s.logger.Warn("MusicBrainz lookups stopped for this pass; the albums left are retried later", "error", err, "retry_in", s.lookupRetryDelay)
-			unreached(i)
-			return len(ids), nil
-		}
-		if errors.Is(err, musicbrainz.ErrUnavailable) {
-			s.logger.Debug("MusicBrainz kept refusing the album's lookup; skipped", "album_id", album.row.ID)
-			left = append(left, album.row.ID)
-			s.setLookups(func(status *LookupStatus) {
-				status.Processed++
-				status.Failed++
-			})
-			continue
-		}
-		if err != nil {
-			s.logger.Debug("MusicBrainz lookup failed", "album_id", album.row.ID, "error", err)
-			match = musicBrainzMatch{outcome: resolvedMatch{status: musicStatusFailed}}
-		}
-		saved, err := s.saveMusicBrainz(ctx, runID, album.row, match)
-		if err != nil {
-			if ctx.Err() != nil {
-				return album.index, ctx.Err()
-			}
-			return album.index, err
-		}
-		if !saved {
-			s.setLookups(func(status *LookupStatus) { status.Processed++ })
-			continue
-		}
-		// A miss clears the release an earlier match stored.
-		if match.release != nil || (match.outcome.status == musicStatusUnmatched && album.row.MatchedReleaseID.Valid) {
-			changed++
-			s.noteLookupChange()
-		}
-		s.setLookups(func(status *LookupStatus) {
-			status.Processed++
-			switch match.outcome.status {
-			case musicStatusMatched:
-				status.Matched++
-			case musicStatusUnmatched:
-				status.Unmatched++
-			default:
-				status.Failed++
-			}
-		})
-	}
-	return len(ids), nil
+	runID := now.UnixMilli()
+	albumID := func(row database.GetMusicAlbumMusicBrainzLookupRow) int64 { return row.ID }
+	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumMusicBrainzLookupRow, musicBrainzMatch]{
+		name: StageMusicBrainz, label: "MusicBrainz album", settings: settings, items: albums, id: albumID,
+		albums: func(_ context.Context, rows []database.GetMusicAlbumMusicBrainzLookupRow) ([]int64, error) {
+			return rowIDs(rows, albumID), nil
+		},
+		look: func(ctx context.Context, row database.GetMusicAlbumMusicBrainzLookupRow) (musicBrainzMatch, error) {
+			return s.lookUpMusicBrainz(ctx, service, row)
+		},
+		save: func(ctx context.Context, row database.GetMusicAlbumMusicBrainzLookupRow, match musicBrainzMatch, lookupErr error) (string, bool, error) {
+			return s.saveMusicBrainz(ctx, runID, row, match, lookupErr)
+		},
+	})
 }
 
 // lookUpMusicBrainz finds the album's release. An id its tags name that
@@ -413,13 +311,17 @@ func musicBrainzAlbumType(release musicbrainz.Release) string {
 	return ""
 }
 
-// saveMusicBrainz stores what the lookup found and the outcome, then
-// reconciles the album, whose tags keep winning over the fallbacks. A failed
-// lookup keeps the release an earlier one stored, and so does a fixed match
-// MusicBrainz no longer lists. It writes nothing, and reports so, for an
-// album deleted since it was read, or whose match was fixed or reset
-// meanwhile.
-func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database.GetMusicAlbumMusicBrainzLookupRow, match musicBrainzMatch) (bool, error) {
+// saveMusicBrainz stores what the lookup found, or that it failed with
+// lookupErr, and the outcome, then reconciles the album, whose tags keep
+// winning over the fallbacks; it reports the outcome's status and whether the
+// album changed. A failed lookup keeps the release an earlier one stored, and
+// so does a fixed match MusicBrainz no longer lists. It writes nothing, and
+// reports lookupSkipped, for an album deleted since it was read, or whose
+// match was fixed or reset meanwhile.
+func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database.GetMusicAlbumMusicBrainzLookupRow, match musicBrainzMatch, lookupErr error) (string, bool, error) {
+	if lookupErr != nil {
+		match = musicBrainzMatch{outcome: resolvedMatch{status: musicStatusFailed}}
+	}
 	match.outcome.candidate = helpers.NullString(musicBrainzBasis(row))
 	saved := false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -462,7 +364,12 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 		}
 		return saveProviderOutcome(ctx, q, runID, musicProviderMusicBrainz, musicEntityAlbum, row.ID, &match.outcome)
 	}, nil)
-	return saved, err
+	if err != nil || !saved {
+		return lookupSkipped, false, err
+	}
+	// A miss clears the release an earlier match stored.
+	changed := match.release != nil || (match.outcome.status == musicStatusUnmatched && row.MatchedReleaseID.Valid)
+	return match.outcome.status, changed, nil
 }
 
 // musicBrainzAlbumParams stores the release as the album's MusicBrainz

@@ -369,7 +369,7 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 // pass; a stage its breaker stopped leaves what it did not reach to the retry
 // pass and hands over to the next stage.
 func (s *Scanner) providerStages(ctx context.Context, full bool, ids []int64) error {
-	_, err := s.musicBrainzStage(ctx, ids)
+	err := s.musicBrainzStage(ctx, ids)
 	if err != nil || ctx.Err() != nil {
 		return err
 	}

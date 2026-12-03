@@ -495,9 +495,9 @@ func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := f.s.saveMusicBrainz(ctx, 1, row, matchedRelease(adeleRelease("three", 3, "2011-01-19"), musicBrainzReasonSearch, sql.NullInt64{}))
-	if err != nil || saved {
-		t.Fatalf("saved = %v (%v), want nothing saved", saved, err)
+	status, _, err := f.s.saveMusicBrainz(ctx, 1, row, matchedRelease(adeleRelease("three", 3, "2011-01-19"), musicBrainzReasonSearch, sql.NullInt64{}), nil)
+	if err != nil || status != lookupSkipped {
+		t.Fatalf("status = %v (%v), want nothing saved", status, err)
 	}
 	if album := f.mbAlbum(t, "21"); album.releaseID.Valid {
 		t.Fatalf("release = %v", album.releaseID)
@@ -511,7 +511,7 @@ func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, _, err := f.s.saveArtistSearch(ctx, 1, musician, []musicbrainz.Artist{{ID: "other", Name: "Adele"}}, nil)
+	status, _, err = f.s.saveArtistSearch(ctx, 1, musician, []musicbrainz.Artist{{ID: "other", Name: "Adele"}}, nil)
 	if err != nil || status != lookupSkipped {
 		t.Fatalf("status = %v (%v), want skipped", status, err)
 	}

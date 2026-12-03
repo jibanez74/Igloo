@@ -10,8 +10,8 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// The lookup stages after MusicBrainz's album stage share one loop: each
-// asks a provider about one entity at a time, then saves what it found.
+// The provider lookup stages share one loop: each asks a provider about one
+// entity at a time, then saves what it found.
 
 // lookupStage is one stage's run over items, entities of type T whose lookup
 // finds an R.
