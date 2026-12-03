@@ -72,13 +72,17 @@ type musicBrainzMatch struct {
 	release *musicbrainz.Release
 }
 
-// musicBrainzBasis is the id an album's lookup starts from: the release of
-// its fixed MusicBrainz match, else the release most of its tracks carry,
-// else their release group, else none. The outcome keeps it as its candidate,
-// so tags that come to name another id look the album up again.
+// musicBrainzBasis is the ids an album's lookup starts from: the release of
+// its fixed MusicBrainz match, else the release most of its tracks carry and
+// their release group, which a release MusicBrainz does not know falls back
+// to, else none. The outcome keeps it as its candidate, so tags that come to
+// name another id look the album up again.
 func musicBrainzBasis(row database.GetMusicAlbumMusicBrainzLookupRow) string {
 	if row.MatchLocked.String == musicProviderMusicBrainz {
 		return row.MatchedReleaseID.String
+	}
+	if row.TagReleaseID != "" && row.TagReleaseGroupID != "" {
+		return row.TagReleaseID + " " + row.TagReleaseGroupID
 	}
 	if row.TagReleaseID != "" {
 		return row.TagReleaseID

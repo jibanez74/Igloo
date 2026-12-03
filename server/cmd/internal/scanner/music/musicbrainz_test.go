@@ -322,6 +322,41 @@ func TestMusicBrainzStageFallsThroughAnUnknownTagID(t *testing.T) {
 	}
 }
 
+// A tag release MusicBrainz does not know falls back to the tag release
+// group, so the outcome depends on the group too: tags that come to name
+// another group look the album up again.
+func TestMusicBrainzStageLooksAgainWhenTheFallbackGroupChanges(t *testing.T) {
+	const group, otherGroup = "a0b1c2d3-0000-4000-8000-000000000001", "a0b1c2d3-0000-4000-8000-000000000002"
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{MusicBrainzReleaseID: "00000000-0000-4000-8000-000000000000", MusicBrainzReleaseGroupID: group})
+	f.mb.groups = map[string][]musicbrainz.Release{group: {adeleRelease("one", 1, "2011")}}
+
+	f.scan(t)
+
+	album := f.mbAlbum(t, "21")
+	if album.reason.String != musicBrainzReasonGroup || album.fallbackRelease.String != "one" {
+		t.Fatalf("reason %v fallback %v", album.reason, album.fallbackRelease)
+	}
+	needs := func() bool {
+		t.Helper()
+		row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return needsMusicBrainz(row, time.Now())
+	}
+	if needs() {
+		t.Fatal("the settled album is looked up again")
+	}
+	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_group_id = ? WHERE track_id IN (SELECT id FROM tracks WHERE album_id = ?)`, otherGroup, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !needs() {
+		t.Fatal("a corrected group tag left the old group's match settled")
+	}
+}
+
 func TestMusicBrainzStageComparesTheBestMatchWithItsGroup(t *testing.T) {
 	f := newMBFixture(t)
 	f.tracks(t, "21", "Adele", 2, ffprobe.FormatTags{})
