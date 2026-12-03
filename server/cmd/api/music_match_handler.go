@@ -27,12 +27,11 @@ const (
 	providerIDMaxLength = 64
 )
 
-// musicMatchSearchRequest is a Fix match search: an album's title and,
-// optionally, its artist, or an artist's name.
-type musicMatchSearchRequest struct {
-	Title  string `json:"title"`
-	Artist string `json:"artist"`
-	Name   string `json:"name"`
+// musicianMatchSearchRequest is an artist's Fix match search: its name. An
+// album's search is Request Album's albumSearchRequest; each has its own
+// shape, so a field of the other is refused as unknown.
+type musicianMatchSearchRequest struct {
+	Name string `json:"name"`
 }
 
 // musicMatchRequest names the match to apply.
@@ -112,7 +111,7 @@ func (app *Application) SearchAlbumMatches(w http.ResponseWriter, r *http.Reques
 		helpers.ErrorJSON(w, errors.New("match search is unavailable"), http.StatusServiceUnavailable)
 		return
 	}
-	var payload musicMatchSearchRequest
+	var payload albumSearchRequest
 	err := helpers.ReadJSON(w, r, &payload)
 	if err != nil {
 		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
@@ -252,7 +251,7 @@ func (app *Application) SearchMusicianMatches(w http.ResponseWriter, r *http.Req
 		helpers.ErrorJSON(w, errors.New("match search is unavailable"), http.StatusServiceUnavailable)
 		return
 	}
-	var payload musicMatchSearchRequest
+	var payload musicianMatchSearchRequest
 	err := helpers.ReadJSON(w, r, &payload)
 	if err != nil {
 		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)

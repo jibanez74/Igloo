@@ -236,6 +236,8 @@ func TestSearchAlbumMatches_HTTP(t *testing.T) {
 
 	path := fmt.Sprintf("/api/music/albums/%d/match/search", id)
 	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":" "}`, http.StatusBadRequest)
+	// An artist search's field is unknown to an album search.
+	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":"Blue Record","name":"The Band"}`, http.StatusBadRequest)
 	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, "/api/music/albums/999/match/search", `{"title":"Blue Record"}`, http.StatusNotFound)
 
 	w := httptest.NewRecorder()
@@ -297,6 +299,10 @@ func TestSearchMusicianMatches_HTTP(t *testing.T) {
 
 	path := fmt.Sprintf("/api/music/musicians/%d/match/search", musician.ID)
 	matchExchange(t, router, "searchMusicianMatches", http.MethodPost, path, `{"name":""}`, http.StatusBadRequest)
+	// An album search's fields are unknown to an artist search.
+	for _, body := range []string{`{"name":"The Band","title":"Blue Record"}`, `{"name":"The Band","artist":"The Band"}`} {
+		matchExchange(t, router, "searchMusicianMatches", http.MethodPost, path, body, http.StatusBadRequest)
+	}
 	resp := matchExchange(t, router, "searchMusicianMatches", http.MethodPost, path, `{"name":"The Band"}`, http.StatusOK)
 	results := resp["data"].(map[string]any)["results"].([]any)
 	if len(results) != 3 {
