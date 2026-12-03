@@ -96,3 +96,62 @@ func TestRetryWaitCountsFromTheRefusal(t *testing.T) {
 		t.Fatalf("retry allowed in %v, want a minute from now", until)
 	}
 }
+
+// A priority request that comes after a background one already waiting for
+// the next slot is sent first, and the background one follows a spacing
+// later.
+func TestPriorityRequestsTakeTheNextSlot(t *testing.T) {
+	p := &Pacer{Spacing: 80 * time.Millisecond}
+	err := p.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan string, 2)
+	go func() {
+		if p.Wait(context.Background()) == nil {
+			sent <- "background"
+		}
+	}()
+	time.Sleep(20 * time.Millisecond)
+	go func() {
+		if p.Wait(WithPriority(context.Background())) == nil {
+			sent <- "priority"
+		}
+	}()
+	first, second := <-sent, <-sent
+	if first != "priority" || second != "background" {
+		t.Fatalf("order = %s, %s; want priority first", first, second)
+	}
+}
+
+// A background request waiting behind a priority one gives up when its
+// context ends, and one waiting after it is sent once the priority request
+// leaves.
+func TestBackgroundRequestsWaitForPriorityOnes(t *testing.T) {
+	p := &Pacer{}
+	p.RetryAfter(60 * time.Millisecond)
+	priorityDone := make(chan error, 1)
+	go func() { priorityDone <- p.Wait(WithPriority(context.Background())) }()
+	time.Sleep(10 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err := p.Wait(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("background wait = %v, want its deadline", err)
+	}
+	background := make(chan error, 1)
+	go func() { background <- p.Wait(context.Background()) }()
+	err = <-priorityDone
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-background:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the background request never left after the priority one")
+	}
+}

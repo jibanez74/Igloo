@@ -177,11 +177,18 @@ type Querier interface {
 	// Undated albums sort last (NULL is smallest); the id orders albums that
 	// share a date, year and sort title.
 	GetAlbumsByMusicianID(ctx context.Context, musicianID int64) ([]GetAlbumsByMusicianIDRow, error)
-	// Batch form of GetAlbumBySpotifyID for the Spotify album search results
-	// mapper: it only needs the library id per match, not the whole album row.
+	// The album search's MusicBrainz results in the library, by release group.
+	// The column is not unique, so the oldest album answers for its group.
+	GetAlbumsByReleaseGroupIDs(ctx context.Context, groupIds []sql.NullString) ([]GetAlbumsByReleaseGroupIDsRow, error)
+	// Batch form of GetAlbumBySpotifyID for the album search's Spotify results:
+	// it only needs the library id per match, not the whole album row.
 	GetAlbumsBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetAlbumsBySpotifyIDsRow, error)
 	GetAlbumsCount(ctx context.Context) (int64, error)
-	// Name fallback for the same mapper: library albums without a Spotify id, by
+	// Name fallback for the MusicBrainz results, as
+	// GetAlbumsWithoutSpotifyIDByIdentityKeys is for Spotify's: library albums
+	// with no release group, by the (title, artist) alias keys of the results.
+	GetAlbumsWithoutReleaseGroupByIdentityKeys(ctx context.Context, identityKeys string) ([]MusicAlbumIdentity, error)
+	// Name fallback for the same results: library albums without a Spotify id, by
 	// the (title, artist) alias keys derived from a page of results. The pairs
 	// arrive as a JSON array of two-element arrays, like GetRandomTracks's
 	// exclusions, so the statement stays preparable; each pair is a primary-key

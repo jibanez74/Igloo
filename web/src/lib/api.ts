@@ -86,8 +86,9 @@ import type {
   PagedSearchTab,
   SearchAllResponseType,
   SearchCategoryData,
-  SpotifyAlbumSearchRequest,
-  SpotifyAlbumSearchResponseType,
+  AlbumSearchRequest,
+  AlbumSearchResponseType,
+  AlbumSearchStatusType,
   SpotifyTrackSearchRequest,
   SpotifyTrackSearchResponseType,
   SpotifyStatusType,
@@ -622,14 +623,17 @@ export const searchTmdbMovies = (body: TmdbSearchMoviesRequest) =>
     body,
   });
 
-export const searchSpotifyAlbums = (body: SpotifyAlbumSearchRequest) =>
-  apiRequest<SpotifyAlbumSearchResponseType>(
-    "/api/spotify/albums/search",
-    {
-      method: "POST",
-      body,
-    },
-  );
+export const getAlbumSearchStatus = (signal?: AbortSignal) =>
+  apiRequest<AlbumSearchStatusType>("/api/music/album-search/status", {
+    signal,
+  });
+
+// MusicBrainz first, then Spotify when MusicBrainz finds none.
+export const searchMusicAlbums = (body: AlbumSearchRequest) =>
+  apiRequest<AlbumSearchResponseType>("/api/music/album-search", {
+    method: "POST",
+    body,
+  });
 
 export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>
   apiRequest<SpotifyTrackSearchResponseType>(

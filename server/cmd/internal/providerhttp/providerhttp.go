@@ -138,36 +138,92 @@ func RetryAfterOf(value string) time.Duration {
 // Pacer spaces one host's requests by Spacing, and holds the retry of a
 // refused one until the wait the refusal asked for has passed. A client
 // keeps one per host for as long as it lives, so a host's pace outlasts one
-// pass.
+// pass. A request whose context went through WithPriority, someone waiting
+// on a search, takes the next free slot ahead of background ones.
 type Pacer struct {
 	Spacing time.Duration
 
 	mu        sync.Mutex
 	lastSent  time.Time
 	notBefore time.Time
+	// priority counts the priority requests waiting for a slot; background
+	// requests send nothing while it is above 0.
+	priority int
+	// wake is closed, and replaced, when the last waiting priority request
+	// leaves, so background requests waiting on it look again.
+	wake chan struct{}
+}
+
+type priorityKey struct{}
+
+// WithPriority marks the requests sent with ctx as ones a person waits on:
+// each pacer sends them before any background request still waiting.
+func WithPriority(ctx context.Context) context.Context {
+	return context.WithValue(ctx, priorityKey{}, true)
+}
+
+func isPriority(ctx context.Context) bool {
+	priority, _ := ctx.Value(priorityKey{}).(bool)
+	return priority
 }
 
 // Wait holds a request until the spacing since the previous one and any
-// retry wait have passed. Requests through one pacer go one at a time.
+// retry wait have passed, and while it is a background request, until no
+// priority request is waiting.
 func (p *Pacer) Wait(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	next := p.lastSent.Add(p.Spacing)
-	if p.notBefore.After(next) {
-		next = p.notBefore
+	priority := isPriority(ctx)
+	if priority {
+		p.mu.Lock()
+		p.priority++
+		p.mu.Unlock()
+		defer func() {
+			p.mu.Lock()
+			p.priority--
+			if p.priority == 0 && p.wake != nil {
+				close(p.wake)
+				p.wake = nil
+			}
+			p.mu.Unlock()
+		}()
 	}
-	delay := time.Until(next)
-	if delay > 0 {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
+	for {
+		p.mu.Lock()
+		var wake <-chan struct{}
+		var timer *time.Timer
+		var fired <-chan time.Time
+		if !priority && p.priority > 0 {
+			if p.wake == nil {
+				p.wake = make(chan struct{})
+			}
+			wake = p.wake
+		} else {
+			next := p.lastSent.Add(p.Spacing)
+			if p.notBefore.After(next) {
+				next = p.notBefore
+			}
+			delay := time.Until(next)
+			if delay <= 0 {
+				p.lastSent = time.Now()
+				p.mu.Unlock()
+				return nil
+			}
+			timer = time.NewTimer(delay)
+			fired = timer.C
+		}
+		p.mu.Unlock()
+		// Another request may take the slot first; the loop then looks again.
 		select {
 		case <-ctx.Done():
+		case <-wake:
+		case <-fired:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if ctx.Err() != nil {
 			return ctx.Err()
-		case <-timer.C:
 		}
 	}
-	p.lastSent = time.Now()
-	return nil
 }
 
 // RetryAfter holds the next request for wait, counted from the refusal

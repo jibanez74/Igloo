@@ -74,6 +74,7 @@ const SCAN_KINDS: ScanKind[] = [
       "/api/music/albums": { albums: [], total: 0, page: 1, per_page: ALBUMS_PER_PAGE, total_pages: 0 },
       "/api/music/musicians": { musicians: [], total: 0, page: 1, per_page: MUSICIANS_PER_PAGE, total_pages: 0 },
       "/api/spotify/status": { available: false },
+      "/api/music/album-search/status": { available: false },
     },
   },
   {

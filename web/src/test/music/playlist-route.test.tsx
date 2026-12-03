@@ -185,6 +185,7 @@ describe("music playlist route", () => {
       "/api/music/stats": { total_albums: 1, total_tracks: 2, total_musicians: 1 },
       "/api/music/playlists": { playlists: [] },
       "/api/spotify/status": { available: false },
+      "/api/music/album-search/status": { available: false },
     });
     const user = userEvent.setup();
 

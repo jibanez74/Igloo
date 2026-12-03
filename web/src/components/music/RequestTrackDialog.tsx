@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import SpotifyRequestDialog from "@/components/music/SpotifyRequestDialog";
+import MusicRequestDialog from "@/components/music/MusicRequestDialog";
 import { searchSpotifyTracks } from "@/lib/api";
 import { formatTrackDuration } from "@/lib/format";
 import type { SpotifyTrackSearchResultType } from "@/types";
@@ -16,12 +16,14 @@ export default function RequestTrackDialog({
   restoreFocusRef,
 }: RequestTrackDialogProps) {
   return (
-    <SpotifyRequestDialog<SpotifyTrackSearchResultType>
+    <MusicRequestDialog<SpotifyTrackSearchResultType>
       open={open}
       onOpenChange={onOpenChange}
       restoreFocusRef={restoreFocusRef}
       kind="track"
       searchFn={searchSpotifyTracks}
+      getResultId={result => result.spotify_id}
+      getProviderLine={result => `Spotify ID: ${result.spotify_id}`}
       getTitleSuffix={result => formatTrackDuration(result.duration_ms)}
       renderDetails={result =>
         result.album_name ? (
@@ -36,7 +38,13 @@ export default function RequestTrackDialog({
           ? `Artists: ${result.artist_names.join(", ")}`
           : null,
         result.album_name ? `Album: ${result.album_name}` : null,
+        `Spotify ID: ${result.spotify_id}`,
+        `Spotify URL: ${spotifyTrackURL(result)}`,
       ]}
     />
   );
+}
+
+function spotifyTrackURL(result: SpotifyTrackSearchResultType) {
+  return result.spotify_url || `https://open.spotify.com/track/${result.spotify_id}`;
 }

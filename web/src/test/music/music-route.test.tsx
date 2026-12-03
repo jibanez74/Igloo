@@ -34,6 +34,7 @@ function track(id: number, title: string) {
 
 type MockMusicFetchOptions = {
   spotifyAvailable?: boolean;
+  albumSearchAvailable?: boolean;
   emptyMusicians?: boolean;
   emptyTracks?: boolean;
   emptyPlaylists?: boolean;
@@ -48,6 +49,7 @@ type MockMusicFetchOptions = {
 
 function mockMusicFetch(options: MockMusicFetchOptions = {}) {
   const spotifyAvailable = options.spotifyAvailable ?? true;
+  const albumSearchAvailable = options.albumSearchAvailable ?? true;
   const emptyMusicians = options.emptyMusicians ?? false;
   let nextTracksPageRequestCount = 0;
   let playlistsRequestCount = 0;
@@ -55,6 +57,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
   stubApi(
     {
       "/api/spotify/status": { available: spotifyAvailable },
+      "/api/music/album-search/status": { available: albumSearchAvailable },
       "/api/music/stats": {
         total_albums: 1,
         total_tracks: 5,
@@ -319,7 +322,9 @@ describe("music route more menu", () => {
     });
   });
 
-  it("disables Request Album when Spotify search is unavailable", async () => {
+  // MusicBrainz answers album searches with no Spotify credentials; only
+  // Request Track still needs Spotify.
+  it("keeps Request Album when only Spotify is unavailable", async () => {
     const user = userEvent.setup();
 
     await renderMusicRoute("/music/", { spotifyAvailable: false });
@@ -327,7 +332,26 @@ describe("music route more menu", () => {
     await user.click(screen.getByRole("button", { name: "More options" }));
 
     const requestAlbumItem = await screen.findByRole("menuitem", {
-      name: /Request Album unavailable/i,
+      name: "Request Album",
+    });
+    expect(requestAlbumItem).not.toHaveAttribute("aria-disabled");
+    expect(
+      screen.getByRole("menuitem", { name: /Request Track unavailable/i }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("disables Request Album when album search is unavailable", async () => {
+    const user = userEvent.setup();
+
+    await renderMusicRoute("/music/", {
+      albumSearchAvailable: false,
+      spotifyAvailable: false,
+    });
+
+    await user.click(screen.getByRole("button", { name: "More options" }));
+
+    const requestAlbumItem = await screen.findByRole("menuitem", {
+      name: "Request Album unavailable. Album search is unavailable on this server.",
     });
 
     expect(requestAlbumItem).toHaveAttribute("aria-disabled", "true");

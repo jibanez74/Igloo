@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { spotifyStatusQueryOpts } from "@/lib/query-opts";
+import { albumSearchStatusQueryOpts, spotifyStatusQueryOpts } from "@/lib/query-opts";
 import { jsonResponse, stubApi } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
@@ -39,7 +39,7 @@ describe("general settings: Spotify", () => {
     expect(section).not.toBeNull();
     expect(
       within(section!).getByText(
-        "Fills in the albums and artist photos the free services miss, and powers Request Album and Request Track. Leave both blank to skip Spotify.",
+        "Fills in the albums and artist photos the free services miss, finds the albums Request Album cannot find on MusicBrainz, and powers Request Track. Leave both blank to skip Spotify.",
       ),
     ).toBeInTheDocument();
     // Both fields keep the same hint, so their inputs stay level.
@@ -65,6 +65,7 @@ describe("general settings: Spotify", () => {
     );
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(spotifyStatusQueryOpts().queryKey, { error: false, data: { available: true } });
+    queryClient.setQueryData(albumSearchStatusQueryOpts().queryKey, { error: false, data: { available: true } });
     const user = userEvent.setup();
     await renderRoute("/settings", { queryClient });
 
@@ -76,6 +77,8 @@ describe("general settings: Spotify", () => {
     await waitFor(() =>
       expect(queryClient.getQueryState(spotifyStatusQueryOpts().queryKey)?.isInvalidated).toBe(true),
     );
+    // Spotify backs up Request Album, so its menu item asks again too.
+    expect(queryClient.getQueryState(albumSearchStatusQueryOpts().queryKey)?.isInvalidated).toBe(true);
   });
 });
 

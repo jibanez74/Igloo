@@ -43,12 +43,13 @@ export type RecordedPlayResponseType = Schema["RecordedPlayData"];
 
 export type SpotifyStatusType = Schema["SpotifyStatusData"];
 
-export type SpotifyAlbumSearchRequest = Schema["SpotifySearchAlbumsRequest"];
+export type AlbumSearchStatusType = Schema["AlbumSearchStatusData"];
 
-export type SpotifyAlbumSearchResultType = Schema["SpotifyAlbumSearchResult"];
+export type AlbumSearchRequest = Schema["AlbumSearchRequest"];
 
-export type SpotifyAlbumSearchResponseType =
-  Schema["SpotifyAlbumSearchResultsData"];
+export type AlbumSearchResultType = Schema["AlbumSearchResult"];
+
+export type AlbumSearchResponseType = Schema["AlbumSearchResultsData"];
 
 export type SpotifyTrackSearchRequest = Schema["SpotifySearchTracksRequest"];
 

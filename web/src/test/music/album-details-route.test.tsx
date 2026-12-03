@@ -532,6 +532,7 @@ describe("album details deletion", () => {
           total_pages: 0,
         },
         "/api/spotify/status": { available: false },
+        "/api/music/album-search/status": { available: false },
       },
     });
     const { router, queryClient } = await renderRoute("/music/album/42");

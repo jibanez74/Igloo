@@ -53,6 +53,7 @@ export const WATCH_ROOM_CLIENT_EVENT_TYPES = {
 
 export const TMDB_STATUS_KEY = "tmdb-status";
 export const SPOTIFY_STATUS_KEY = "spotify-status";
+export const ALBUM_SEARCH_STATUS_KEY = "album-search-status";
 
 export const MOVIES_IN_THEATERS_KEY = "movies-in-theaters";
 export const LATEST_MOVIES_KEY = "latest-movies";

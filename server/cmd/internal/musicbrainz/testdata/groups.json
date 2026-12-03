@@ -1,0 +1,128 @@
+{
+  "created": "2026-12-03T01:02:07.955Z",
+  "count": 29,
+  "offset": 0,
+  "release-groups": [
+    {
+      "id": "ddf7dd46-33c4-431c-b8aa-87f27313f0cf",
+      "type-id": "6d0c5bf6-7a33-3420-a519-44fc63eedebf",
+      "score": 100,
+      "primary-type-id": "6d0c5bf6-7a33-3420-a519-44fc63eedebf",
+      "artist-credit-id": "c612b2aa-1b4d-3cec-acef-182bcc0f26bc",
+      "count": 1,
+      "title": "Parachutes",
+      "first-release-date": "2011-08-07",
+      "primary-type": "EP",
+      "artist-credit": [
+        {
+          "name": "Charlie Simpson",
+          "artist": {
+            "id": "db68f3a4-fc5c-45a9-b87c-fec96163880b",
+            "name": "Charlie Simpson",
+            "sort-name": "Simpson, Charlie"
+          }
+        }
+      ]
+    },
+    {
+      "id": "484fb9c4-260a-4463-a08a-9761c06bd8b1",
+      "type-id": "d6038452-8ee0-3f68-affc-2de9a1ede0b9",
+      "score": 100,
+      "primary-type-id": "d6038452-8ee0-3f68-affc-2de9a1ede0b9",
+      "artist-credit-id": "1054a992-bb61-3046-b012-9843441954eb",
+      "count": 1,
+      "title": "Parachutes",
+      "first-release-date": "2016-07-06",
+      "primary-type": "Single",
+      "artist-credit": [
+        {
+          "joinphrase": " feat. ",
+          "name": "SaberZ",
+          "artist": {
+            "id": "bfed1389-6bef-4fdf-9f1b-07bddc92cc2c",
+            "name": "SaberZ",
+            "sort-name": "SaberZ"
+          }
+        },
+        {
+          "name": "Allan James",
+          "artist": {
+            "id": "1e787d81-cf91-426e-b232-ef2d6e87b468",
+            "name": "Allan James",
+            "sort-name": "James, Allan",
+            "disambiguation": "appears in a SaberZ track"
+          }
+        }
+      ]
+    },
+    {
+      "id": "38359bae-2ff7-438f-884f-bb9cef014834",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 100,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "74665aae-1e83-3e10-9944-c4608612c20a",
+      "count": 3,
+      "title": "Parachutes",
+      "first-release-date": "2016-10-28",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "Frank Iero and the Patience",
+          "artist": {
+            "id": "f2158df2-39b6-461c-a33c-07355ed7c941",
+            "name": "Frank Iero and the Future Violents",
+            "sort-name": "Iero, Frank and the Future Violents"
+          }
+        }
+      ]
+    },
+    {
+      "id": "1dc4c347-a1db-32aa-b14f-bc9cc507b843",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 100,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "d97213b4-e672-3cde-9e53-6870e168f6ae",
+      "count": 39,
+      "title": "Parachutes",
+      "first-release-date": "2000-07-10",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "Coldplay",
+          "artist": {
+            "id": "cc197bad-dc9c-440d-a5b5-d52ba2e14234",
+            "name": "Coldplay",
+            "sort-name": "Coldplay"
+          }
+        }
+      ]
+    },
+    {
+      "id": "dfd67215-d644-3114-8ef3-26f872013d3e",
+      "type-id": "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1",
+      "score": 85,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "d97213b4-e672-3cde-9e53-6870e168f6ae",
+      "count": 1,
+      "title": "Without Parachutes",
+      "first-release-date": "2002",
+      "primary-type": "Album",
+      "secondary-types": [
+        "Compilation"
+      ],
+      "secondary-type-ids": [
+        "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1"
+      ],
+      "artist-credit": [
+        {
+          "name": "Coldplay",
+          "artist": {
+            "id": "cc197bad-dc9c-440d-a5b5-d52ba2e14234",
+            "name": "Coldplay",
+            "sort-name": "Coldplay"
+          }
+        }
+      ]
+    }
+  ]
+}
