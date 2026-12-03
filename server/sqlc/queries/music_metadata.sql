@@ -296,7 +296,7 @@ SELECT id FROM albums WHERE cover_local IS NOT NULL;
 -- file count and the track count Apple or Spotify gives, the release, release
 -- group and album artist ids most of its tracks carry, its MusicBrainz
 -- outcome, and the release and group that outcome stored.
-SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.match_locked,
+SELECT a.id, a.title, a.musician, a.year, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
@@ -394,11 +394,11 @@ WHERE ma.album_id=? ORDER BY m.id;
 
 -- name: GetMusicianLookup :one
 -- What the artist stages read for one artist: its name, whether a track
--- credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
--- fanart.tv and Spotify had, and its outcomes of each.
+-- credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB and
+-- fanart.tv had, and its outcomes of each.
 SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
 m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary, m.match_locked,
-mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb, mm.art_id,
+mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.art_id,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after,

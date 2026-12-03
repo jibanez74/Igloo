@@ -384,8 +384,8 @@ type Querier interface {
 	GetMusicianByID(ctx context.Context, id int64) (Musician, error)
 	GetMusicianBySpotifyID(ctx context.Context, spotifyID sql.NullString) (GetMusicianBySpotifyIDRow, error)
 	// What the artist stages read for one artist: its name, whether a track
-	// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
-	// fanart.tv and Spotify had, and its outcomes of each.
+	// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB and
+	// fanart.tv had, and its outcomes of each.
 	GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error)
 	// Returns musicians sorted alphabetically by sort_name with pagination.
 	// Non-alphabetic names (numbers, symbols) are grouped under '#' and sorted first.

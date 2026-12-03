@@ -383,7 +383,7 @@ func (q *Queries) GetMusicAlbumMatchLock(ctx context.Context, id int64) (sql.Nul
 }
 
 const getMusicAlbumMusicBrainzLookup = `-- name: GetMusicAlbumMusicBrainzLookup :one
-SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.match_locked,
+SELECT a.id, a.title, a.musician, a.year, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
@@ -405,7 +405,6 @@ type GetMusicAlbumMusicBrainzLookupRow struct {
 	Title                 string         `json:"title"`
 	Musician              sql.NullString `json:"musician"`
 	Year                  sql.NullInt64  `json:"year"`
-	AppleID               sql.NullInt64  `json:"apple_id"`
 	MatchLocked           sql.NullString `json:"-"`
 	TrackCount            int64          `json:"track_count"`
 	TagReleaseID          string         `json:"tag_release_id"`
@@ -431,7 +430,6 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 		&i.Title,
 		&i.Musician,
 		&i.Year,
-		&i.AppleID,
 		&i.MatchLocked,
 		&i.TrackCount,
 		&i.TagReleaseID,
@@ -518,7 +516,7 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 const getMusicianLookup = `-- name: GetMusicianLookup :one
 SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
 m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary, m.match_locked,
-mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb, mm.art_id,
+mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.art_id,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after,
@@ -546,7 +544,6 @@ type GetMusicianLookupRow struct {
 	AudiodbFanart      sql.NullString `json:"audiodb_fanart"`
 	FanarttvThumb      sql.NullString `json:"fanarttv_thumb"`
 	FanarttvFanart     sql.NullString `json:"fanarttv_fanart"`
-	SpotifyThumb       sql.NullString `json:"spotify_thumb"`
 	ArtID              sql.NullString `json:"art_id"`
 	MbStatus           sql.NullString `json:"mb_status"`
 	MbCandidate        sql.NullString `json:"mb_candidate"`
@@ -564,8 +561,8 @@ type GetMusicianLookupRow struct {
 }
 
 // What the artist stages read for one artist: its name, whether a track
-// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
-// fanart.tv and Spotify had, and its outcomes of each.
+// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB and
+// fanart.tv had, and its outcomes of each.
 func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error) {
 	row := q.queryRow(ctx, q.getMusicianLookupStmt, getMusicianLookup, id)
 	var i GetMusicianLookupRow
@@ -583,7 +580,6 @@ func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianL
 		&i.AudiodbFanart,
 		&i.FanarttvThumb,
 		&i.FanarttvFanart,
-		&i.SpotifyThumb,
 		&i.ArtID,
 		&i.MbStatus,
 		&i.MbCandidate,
