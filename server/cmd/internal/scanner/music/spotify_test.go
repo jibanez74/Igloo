@@ -1244,15 +1244,29 @@ func TestAlbumContradictedCountsOnlyHeldTracksTheListHas(t *testing.T) {
 }
 
 // An album its last track left, or an artist no track credits, lets go of
-// its Spotify id for the one that took its place, so neither stays claimed.
+// its Spotify id for the one that took its place, so neither stays claimed,
+// and of a match fixed on Spotify, which with no id would keep it from ever
+// being matched again.
 func TestSpotifyStageTakesTheIDAnEmptyHolderKept(t *testing.T) {
+	for _, fixed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "automatic", true: "fixed"}[fixed], func(t *testing.T) {
+			testSpotifyStageTakesTheIDAnEmptyHolderKept(t, fixed)
+		})
+	}
+}
+
+func testSpotifyStageTakesTheIDAnEmptyHolderKept(t *testing.T, fixed bool) {
 	f := newSpotifyFixture(t)
 	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
 	f.spotify.artists["test artist"] = spotifyArtist("artist", "Test Artist", "https://i.scdn.co/image/artist")
+	lock := "NULL"
+	if fixed {
+		lock = "'spotify'"
+	}
 	_, err := f.s.tx.DB.Exec(`
-		INSERT INTO albums (id, title, sort_title, musician, spotify_id) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album');
+		INSERT INTO albums (id, title, sort_title, musician, spotify_id, match_locked) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album', ` + lock + `);
 		INSERT INTO music_album_metadata (album_id, spotify_cover) VALUES (90, 'https://i.scdn.co/image/album');
-		INSERT INTO musicians (id, name, sort_name, spotify_id) VALUES (90, 'Old Artist', 'Old Artist', 'artist');`)
+		INSERT INTO musicians (id, name, sort_name, spotify_id, match_locked) VALUES (90, 'Old Artist', 'Old Artist', 'artist', ` + lock + `);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1270,6 +1284,9 @@ func TestSpotifyStageTakesTheIDAnEmptyHolderKept(t *testing.T) {
 	err = f.s.tx.DB.QueryRow(`SELECT a.spotify_id, md.spotify_cover, m.spotify_id FROM albums a JOIN music_album_metadata md ON md.album_id = a.id, musicians m WHERE a.id = 90 AND m.id = 90`).Scan(&albumID, &cover, &artistID)
 	if err != nil || albumID.Valid || cover.Valid || artistID.Valid {
 		t.Fatalf("empty holders = album %v cover %v artist %v (%v), want their Spotify values gone", albumID, cover, artistID, err)
+	}
+	if locked := scannertest.CountRows(t, f.s.tx.DB, `SELECT (SELECT count(*) FROM albums WHERE id = 90 AND match_locked IS NOT NULL) + (SELECT count(*) FROM musicians WHERE id = 90 AND match_locked IS NOT NULL)`); locked != 0 {
+		t.Fatalf("%d empty holders kept a Spotify fix with no id", locked)
 	}
 	// The former holders wait for the id as claimed entities do.
 	for entity, want := range map[string]string{"album": "album", "musician": "artist"} {

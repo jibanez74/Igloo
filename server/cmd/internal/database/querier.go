@@ -836,6 +836,11 @@ type Querier interface {
 	// Records a new play event when a track is played
 	RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error
 	RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error
+	// Lets go of a match fixed on Spotify, for an album whose Spotify id another
+	// album takes: a Spotify lock with no id would keep it from being matched.
+	ReleaseMusicAlbumSpotifyLock(ctx context.Context, id int64) error
+	// ReleaseMusicAlbumSpotifyLock for artists.
+	ReleaseMusicianSpotifyLock(ctx context.Context, id int64) error
 	RemoveCollaborator(ctx context.Context, arg RemoveCollaboratorParams) error
 	RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) error
 	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error

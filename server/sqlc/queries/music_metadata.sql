@@ -507,6 +507,15 @@ ON CONFLICT(musician_id) DO UPDATE SET spotify_thumb=excluded.spotify_thumb;
 -- name: GetMusicAlbumMatchLock :one
 SELECT match_locked FROM albums WHERE id=?;
 
+-- name: ReleaseMusicAlbumSpotifyLock :exec
+-- Lets go of a match fixed on Spotify, for an album whose Spotify id another
+-- album takes: a Spotify lock with no id would keep it from being matched.
+UPDATE albums SET match_locked=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND match_locked='spotify';
+
+-- name: ReleaseMusicianSpotifyLock :exec
+-- ReleaseMusicAlbumSpotifyLock for artists.
+UPDATE musicians SET match_locked=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND match_locked='spotify';
+
 -- name: SetMusicAlbumMatchLock :execrows
 UPDATE albums SET match_locked=sqlc.narg(match_locked), updated_at=CURRENT_TIMESTAMP WHERE id=sqlc.arg(id);
 

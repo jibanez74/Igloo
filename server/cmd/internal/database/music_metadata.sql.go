@@ -1348,6 +1348,27 @@ func (q *Queries) ReconcileMusicArtistSort(ctx context.Context, id int64) error 
 	return err
 }
 
+const releaseMusicAlbumSpotifyLock = `-- name: ReleaseMusicAlbumSpotifyLock :exec
+UPDATE albums SET match_locked=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND match_locked='spotify'
+`
+
+// Lets go of a match fixed on Spotify, for an album whose Spotify id another
+// album takes: a Spotify lock with no id would keep it from being matched.
+func (q *Queries) ReleaseMusicAlbumSpotifyLock(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.releaseMusicAlbumSpotifyLockStmt, releaseMusicAlbumSpotifyLock, id)
+	return err
+}
+
+const releaseMusicianSpotifyLock = `-- name: ReleaseMusicianSpotifyLock :exec
+UPDATE musicians SET match_locked=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND match_locked='spotify'
+`
+
+// ReleaseMusicAlbumSpotifyLock for artists.
+func (q *Queries) ReleaseMusicianSpotifyLock(ctx context.Context, id int64) error {
+	_, err := q.exec(ctx, q.releaseMusicianSpotifyLockStmt, releaseMusicianSpotifyLock, id)
+	return err
+}
+
 const saveMusicAlbumApple = `-- name: SaveMusicAlbumApple :exec
 INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks) VALUES(?1,?2,?3)
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_album_type, music_album_metadata.apple_album_type),

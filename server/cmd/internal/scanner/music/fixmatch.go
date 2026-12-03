@@ -179,11 +179,7 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 		// An album its last track left lets go of the id, as the Spotify
 		// stage has it let go.
 		if holder != 0 && holder != albumID {
-			err = releaseSpotifyAlbum(ctx, q, holder)
-			if err != nil {
-				return err
-			}
-			err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, holder, claimedOutcome(spotifyID.String))
+			err = relinquishSpotifyAlbum(ctx, q, runID, holder, spotifyID.String)
 			if err != nil {
 				return err
 			}
@@ -368,11 +364,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 				return ErrMatchClaimed
 			}
 			if holder != 0 && holder != musicianID {
-				err = releaseSpotifyArtist(ctx, q, holder)
-				if err != nil {
-					return err
-				}
-				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityMusician, holder, claimedOutcome(spotifyID.String))
+				err = relinquishSpotifyArtist(ctx, q, runID, holder, spotifyID.String)
 				if err != nil {
 					return err
 				}

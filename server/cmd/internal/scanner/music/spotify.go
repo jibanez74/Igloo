@@ -453,11 +453,7 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 			// and waits for it as a claimed album does, should its tracks
 			// come back.
 			if holder != 0 && holder != row.ID {
-				err = releaseSpotifyAlbum(ctx, q, holder)
-				if err != nil {
-					return err
-				}
-				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, holder, claimedOutcome(found.album.ID.String()))
+				err = relinquishSpotifyAlbum(ctx, q, runID, holder, found.album.ID.String())
 				if err != nil {
 					return err
 				}
@@ -556,6 +552,36 @@ func releaseSpotifyAlbum(ctx context.Context, q *database.Queries, albumID int64
 		}
 	}
 	return applySpotifyAlbumValues(ctx, q, albumID)
+}
+
+// relinquishSpotifyAlbum has an album its last track left let go of the
+// Spotify id another album takes: of the id, the values it gave and a match
+// fixed on it. It then waits for the id as a claimed album does, should its
+// tracks come back.
+func relinquishSpotifyAlbum(ctx context.Context, q *database.Queries, runID, albumID int64, spotifyID string) error {
+	err := q.ReleaseMusicAlbumSpotifyLock(ctx, albumID)
+	if err != nil {
+		return err
+	}
+	err = releaseSpotifyAlbum(ctx, q, albumID)
+	if err != nil {
+		return err
+	}
+	return saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, albumID, claimedOutcome(spotifyID))
+}
+
+// relinquishSpotifyArtist is relinquishSpotifyAlbum for an artist no track
+// credits.
+func relinquishSpotifyArtist(ctx context.Context, q *database.Queries, runID, musicianID int64, spotifyID string) error {
+	err := q.ReleaseMusicianSpotifyLock(ctx, musicianID)
+	if err != nil {
+		return err
+	}
+	err = releaseSpotifyArtist(ctx, q, musicianID)
+	if err != nil {
+		return err
+	}
+	return saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityMusician, musicianID, claimedOutcome(spotifyID))
 }
 
 // applySpotifyAlbumValues runs every rule that reads the album's Spotify
@@ -911,11 +937,7 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 			// photo, and waits for it as a claimed artist does.
 			if holder != 0 && holder != row.ID && !held {
 				changed = true
-				err = releaseSpotifyArtist(ctx, q, holder)
-				if err != nil {
-					return err
-				}
-				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityMusician, holder, claimedOutcome(id.String))
+				err = relinquishSpotifyArtist(ctx, q, runID, holder, id.String)
 				if err != nil {
 					return err
 				}

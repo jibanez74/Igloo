@@ -1119,6 +1119,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.recordShowTmdbMissStmt, err = db.PrepareContext(ctx, recordShowTmdbMiss); err != nil {
 		return nil, fmt.Errorf("error preparing query RecordShowTmdbMiss: %w", err)
 	}
+	if q.releaseMusicAlbumSpotifyLockStmt, err = db.PrepareContext(ctx, releaseMusicAlbumSpotifyLock); err != nil {
+		return nil, fmt.Errorf("error preparing query ReleaseMusicAlbumSpotifyLock: %w", err)
+	}
+	if q.releaseMusicianSpotifyLockStmt, err = db.PrepareContext(ctx, releaseMusicianSpotifyLock); err != nil {
+		return nil, fmt.Errorf("error preparing query ReleaseMusicianSpotifyLock: %w", err)
+	}
 	if q.removeCollaboratorStmt, err = db.PrepareContext(ctx, removeCollaborator); err != nil {
 		return nil, fmt.Errorf("error preparing query RemoveCollaborator: %w", err)
 	}
@@ -3249,6 +3255,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing recordShowTmdbMissStmt: %w", cerr)
 		}
 	}
+	if q.releaseMusicAlbumSpotifyLockStmt != nil {
+		if cerr := q.releaseMusicAlbumSpotifyLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing releaseMusicAlbumSpotifyLockStmt: %w", cerr)
+		}
+	}
+	if q.releaseMusicianSpotifyLockStmt != nil {
+		if cerr := q.releaseMusicianSpotifyLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing releaseMusicianSpotifyLockStmt: %w", cerr)
+		}
+	}
 	if q.removeCollaboratorStmt != nil {
 		if cerr := q.removeCollaboratorStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing removeCollaboratorStmt: %w", cerr)
@@ -4153,6 +4169,8 @@ type Queries struct {
 	recordMovieTmdbMissStmt                        *sql.Stmt
 	recordPlayEventStmt                            *sql.Stmt
 	recordShowTmdbMissStmt                         *sql.Stmt
+	releaseMusicAlbumSpotifyLockStmt               *sql.Stmt
+	releaseMusicianSpotifyLockStmt                 *sql.Stmt
 	removeCollaboratorStmt                         *sql.Stmt
 	removeMovieFromPlaylistStmt                    *sql.Stmt
 	removeTrackFromPlaylistStmt                    *sql.Stmt
@@ -4624,6 +4642,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		recordMovieTmdbMissStmt:                        q.recordMovieTmdbMissStmt,
 		recordPlayEventStmt:                            q.recordPlayEventStmt,
 		recordShowTmdbMissStmt:                         q.recordShowTmdbMissStmt,
+		releaseMusicAlbumSpotifyLockStmt:               q.releaseMusicAlbumSpotifyLockStmt,
+		releaseMusicianSpotifyLockStmt:                 q.releaseMusicianSpotifyLockStmt,
 		removeCollaboratorStmt:                         q.removeCollaboratorStmt,
 		removeMovieFromPlaylistStmt:                    q.removeMovieFromPlaylistStmt,
 		removeTrackFromPlaylistStmt:                    q.removeTrackFromPlaylistStmt,
