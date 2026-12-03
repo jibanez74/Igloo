@@ -324,6 +324,42 @@ func TestCoverArtStageForgetsTheCoversOfAnOldGroup(t *testing.T) {
 	}
 }
 
+// An album whose release group is gone, as when MusicBrainz no longer finds
+// it, keeps no cover found for that group: the stage drops it without asking,
+// and a cover another provider found takes its place.
+func TestCoverArtStageDropsTheCoversOfALostGroup(t *testing.T) {
+	f := newCoverArtFixture(t)
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+	f.art.caa = map[string]string{testGroup: caaFront}
+	f.scan(t)
+	album := f.coverArtAlbum(t, "Album")
+	if album.cover.String != caaFront {
+		t.Fatalf("cover = %v", album.cover)
+	}
+
+	const spotifyCover = "https://i.scdn.co/image/album"
+	_, err := f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = NULL WHERE id = ?`, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.tx.DB.Exec(`UPDATE music_album_metadata SET spotify_cover = ? WHERE album_id = ?`, spotifyCover, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.art.reset()
+	err = f.s.coverArtStage(context.Background(), []int64{album.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	album = f.coverArtAlbum(t, "Album")
+	if album.caaCover.Valid || album.cover.String != spotifyCover || album.art.String != spotifyCover {
+		t.Fatalf("archive %v cover %v art %v, want the lost group's cover gone for Spotify's", album.caaCover, album.cover, album.art)
+	}
+	if requests := f.art.requests(); len(requests) != 0 {
+		t.Fatalf("requests = %v, want none for an album with no group", requests)
+	}
+}
+
 // fanart.tv failing records its own outcome and never stops the stage or
 // costs the archive's answer.
 func TestCoverArtStageKeepsGoingWhenFanartTVFails(t *testing.T) {
@@ -422,7 +458,16 @@ func TestNeedsCoverArt(t *testing.T) {
 		want   bool
 	}{
 		"settled":               {change: func(*coverArtRow) {}},
-		"no group":              {change: func(r *coverArtRow) { r.MusicbrainzReleaseGroupID = sql.NullString{} }},
+		"no group, lost group's covers": {change: func(r *coverArtRow) { r.MusicbrainzReleaseGroupID = sql.NullString{} }, want: true},
+		"no group, nothing found": {change: func(r *coverArtRow) {
+			r.MusicbrainzReleaseGroupID, r.CaaCover = sql.NullString{}, sql.NullString{}
+			r.CoverSource, r.ArtCover = sql.NullString{}, sql.NullString{}
+		}},
+		"fixed on Spotify, settled": {change: func(r *coverArtRow) {
+			r.MatchLocked = valid(musicProviderSpotify)
+			r.SpotifyCover = valid("https://i.scdn.co/image/album")
+			r.CoverSource, r.ArtCover = r.SpotifyCover, r.SpotifyCover
+		}},
 		"own art":               {change: func(r *coverArtRow) { r.CoverLocal = valid("/api/static/local/x"); r.CaaStatus = sql.NullString{} }},
 		"provider cover":        {change: func(r *coverArtRow) { r.CoverSource = valid("https://apple"); r.CaaStatus = sql.NullString{} }},
 		"never looked up":       {change: func(r *coverArtRow) { r.CaaStatus = sql.NullString{} }, want: true},

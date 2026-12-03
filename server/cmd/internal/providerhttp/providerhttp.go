@@ -50,11 +50,25 @@ type Client struct {
 // New returns a client with the default waits.
 func New() *Client {
 	return &Client{
-		httpClient:   &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT},
+		httpClient:   &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT, CheckRedirect: dropReferer},
 		RetryWaitMin: retryWaitMin,
 		RetryWaitMax: retryWaitMax,
 	}
 }
+
+// dropReferer follows a redirect without the Referer the client adds: it
+// names the URL redirected from, which carries a service's key in its path
+// (TheAudioDB) or query (fanart.tv), and the next host may be another one.
+func dropReferer(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	req.Header.Del("Referer")
+	return nil
+}
+
+// maxRedirects is net/http's own limit.
+const maxRedirects = 10
 
 // GetJSON sends one request through pacer, again up to MaxRetries times
 // while the service refuses it, and decodes the answer into out. name labels

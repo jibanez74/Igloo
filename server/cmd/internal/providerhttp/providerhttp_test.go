@@ -52,6 +52,27 @@ func TestTransportErrorsHideTheURL(t *testing.T) {
 	}
 }
 
+// A redirect never tells the next host the URL it came from, which may
+// carry an API key.
+func TestRedirectsSendNoReferer(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if referer := r.Header.Get("Referer"); referer != "" {
+			t.Errorf("Referer = %q", referer)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(target.Close)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/moved", http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+
+	err := New().GetJSON(context.Background(), &Pacer{}, "thing", origin.URL+"/api/v1/json/secret-key/artist", &struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPacerSpacesRequests(t *testing.T) {
 	p := &Pacer{Spacing: 30 * time.Millisecond}
 	start := time.Now()

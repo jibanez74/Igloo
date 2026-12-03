@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1423,5 +1424,28 @@ func TestLocalArtResumedPassChecksTheDirectoryItWritesTo(t *testing.T) {
 	_, err = os.Stat(filepath.Join(other, filepath.FromSlash(rel)))
 	if err != nil {
 		t.Fatalf("album A's copy is not in the directory the link leads to now: %v", err)
+	}
+}
+
+// A FIFO in a cover file's place fails the read at once instead of holding
+// the worker until something writes to it.
+func TestReadCappedRefusesAFIFO(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cover.jpg")
+	err := syscall.Mkfifo(path, 0o600)
+	if err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readCapped(path, maxLocalCoverSize)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("read a FIFO as a cover")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("readCapped blocked on a FIFO")
 	}
 }

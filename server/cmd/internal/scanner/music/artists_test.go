@@ -106,6 +106,43 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	}
 }
 
+// A search by name that returns after the artist got an id elsewhere, as
+// from the credits of an album an admin fixed, leaves that id alone.
+func TestArtistSearchKeepsAnIDSetMeanwhile(t *testing.T) {
+	f := newProviderFixture(t)
+	f.s.audioDB = nil
+	f.tracks(t, "Demo", "Solo Act", 1, untagged)
+	f.scan(t)
+	ctx := context.Background()
+	id := f.artist(t, "Solo Act").id
+	row, err := f.s.queries.GetMusicianLookup(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.MusicbrainzID.Valid {
+		t.Fatalf("id = %v, want none before the search", row.MusicbrainzID)
+	}
+
+	err = f.s.queries.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: id, MusicbrainzID: sql.NullString{String: "credited-id", Valid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.queries.ReconcileMusicArtistMusicBrainzID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, changed, err := f.s.saveArtistSearch(ctx, 1, row, []musicbrainz.Artist{{ID: "namesake-id", Name: "Solo Act", Score: 100}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != lookupSkipped || changed {
+		t.Fatalf("status %q changed %v, want skipped", status, changed)
+	}
+	if got := f.artist(t, "Solo Act").musicbrainzID.String; got != "credited-id" {
+		t.Fatalf("id = %q, want the credited one kept", got)
+	}
+}
+
 func TestPickArtist(t *testing.T) {
 	for name, tc := range map[string]struct {
 		found      []musicbrainz.Artist

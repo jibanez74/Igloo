@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
@@ -617,14 +618,23 @@ func createManagedDir(staticDir, rel string) (*os.Root, error) {
 	return current, nil
 }
 
-// readCapped reads the file at path, failing with helpers.ErrImageTooLarge
-// past limit bytes.
+// readCapped reads the regular file at path, failing with
+// helpers.ErrImageTooLarge past limit bytes. It opens without blocking, as a
+// FIFO put in the file's place would hold a plain open, and so the worker,
+// a scan's pause and shutdown, until something wrote to it.
 func readCapped(path string, limit int64) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
 	content, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err

@@ -197,7 +197,9 @@ func (s *Scanner) saveArtistSearch(ctx context.Context, runID int64, row databas
 		if err != nil {
 			return err
 		}
-		if current.MatchLocked.Valid {
+		// An id set meanwhile, as by the credits of an album an admin fixed,
+		// is surer than a search by name.
+		if current.MatchLocked.Valid || current.MusicbrainzID.Valid {
 			skipped = true
 			return nil
 		}

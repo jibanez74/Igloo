@@ -49,11 +49,16 @@ type coverArtFound struct {
 
 // needsCoverArt reports an album the stage gives a cover to: one with a
 // release group and no cover but the lookup stages' own, whose lookup is due,
-// or whose cover is not the one they found.
+// or whose cover is not the one they found. An album that lost its release
+// group still holding covers found for it is one too: they are not its, and
+// the stage drops them without asking.
 func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool, now time.Time) bool {
 	group := row.MusicbrainzReleaseGroupID.String
-	if row.CoverLocal.Valid || group == "" {
+	if row.CoverLocal.Valid {
 		return false
+	}
+	if group == "" {
+		return row.CaaCover.Valid || row.FanarttvCover.Valid
 	}
 	if row.CoverSource.Valid && row.CoverSource != row.ArtCover {
 		return false
@@ -64,7 +69,17 @@ func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool,
 	if withFanart && !row.CaaCover.Valid && outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, group, now) {
 		return true
 	}
-	return row.CoverSource != firstValid(row.CaaCover, row.FanarttvCover, row.SpotifyCover)
+	return row.CoverSource != stageCover(row)
+}
+
+// stageCover is the cover ApplyMusicAlbumArtCover gives the album: Spotify's
+// first for a match fixed on Spotify, else the archive's, fanart.tv's, then
+// Spotify's.
+func stageCover(row database.GetMusicAlbumCoverArtLookupRow) sql.NullString {
+	if row.MatchLocked.String == musicProviderSpotify {
+		return firstValid(row.SpotifyCover, row.CaaCover, row.FanarttvCover)
+	}
+	return firstValid(row.CaaCover, row.FanarttvCover, row.SpotifyCover)
 }
 
 // coverArtStage gives covers to the albums in ids that need one.
@@ -112,6 +127,9 @@ func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
 func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row database.GetMusicAlbumCoverArtLookupRow, now time.Time) (coverArtFound, error) {
 	group := row.MusicbrainzReleaseGroupID.String
 	var found coverArtFound
+	if group == "" {
+		return found, nil
+	}
 	caaCover := row.CaaCover.String
 	if outcomeDue(row.CaaStatus, row.CaaCandidate, row.CaaRetryAfter, group, now) {
 		url, err := s.coverArt.GroupFront(ctx, group)
