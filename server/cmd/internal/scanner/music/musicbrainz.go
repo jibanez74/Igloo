@@ -76,7 +76,9 @@ type musicBrainzMatch struct {
 // its fixed MusicBrainz match, else the release most of its tracks carry and
 // their release group, which a release MusicBrainz does not know falls back
 // to, else none. The outcome keeps it as its candidate, so tags that come to
-// name another id look the album up again.
+// name another id look the album up again. A lone group id is marked as one,
+// so an id moved from the release tag to the group tag, as a mistagged group
+// corrected, is another basis too.
 func musicBrainzBasis(row database.GetMusicAlbumMusicBrainzLookupRow) string {
 	if row.MatchLocked.String == musicProviderMusicBrainz {
 		return row.MatchedReleaseID.String
@@ -87,7 +89,10 @@ func musicBrainzBasis(row database.GetMusicAlbumMusicBrainzLookupRow) string {
 	if row.TagReleaseID != "" {
 		return row.TagReleaseID
 	}
-	return row.TagReleaseGroupID
+	if row.TagReleaseGroupID != "" {
+		return "group " + row.TagReleaseGroupID
+	}
+	return ""
 }
 
 // needsMusicBrainz reports an album to look up: one with no outcome, a failed

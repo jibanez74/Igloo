@@ -261,7 +261,7 @@ func TestMusicBrainzStageLooksAnAlbumUpAgainWhenItsTagsNameAnotherRelease(t *tes
 	if !needsMusicBrainz(row, now) {
 		t.Fatal("a tag group the lookup did not start from must be looked up")
 	}
-	row.Candidate = sql.NullString{String: "g", Valid: true}
+	row.Candidate = sql.NullString{String: "group g", Valid: true}
 	if needsMusicBrainz(row, now) {
 		t.Fatal("the group the lookup started from is settled")
 	}
@@ -354,6 +354,27 @@ func TestMusicBrainzStageLooksAgainWhenTheFallbackGroupChanges(t *testing.T) {
 	}
 	if !needs() {
 		t.Fatal("a corrected group tag left the old group's match settled")
+	}
+}
+
+// A group id written into the release tag and then moved to the group tag
+// is another basis: the group is asked for once the tag is corrected.
+func TestMusicBrainzStageLooksAgainWhenAReleaseTagMovesToTheGroupTag(t *testing.T) {
+	const group = "a0b1c2d3-0000-4000-8000-000000000001"
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{MusicBrainzReleaseID: group})
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_id = NULL, mb_release_group_id = ? WHERE track_id IN (SELECT id FROM tracks WHERE album_id = ?)`, group, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !needsMusicBrainz(row, time.Now()) {
+		t.Fatal("the id moved to the group tag left the release tag's outcome settled")
 	}
 }
 
