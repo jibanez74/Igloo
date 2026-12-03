@@ -474,12 +474,21 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 			if err != nil {
 				return err
 			}
-			// A refresh forgot a fixed match's outcome: it is the fix's.
-			if row.MatchLocked.String == musicProviderSpotify && !row.SpotifyStatus.Valid {
-				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, row.ID, manualMatch(found.album.Name))
-				if err != nil {
-					return err
+		}
+		// A refresh forgot the match's outcome: the list fetched again
+		// records it, the fix's for a fixed match, and a list Spotify no
+		// longer has keeps the match as unmatched.
+		if matched && !row.SpotifyStatus.Valid {
+			outcome := &resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(spotifyReasonNoMatch)}
+			if found.album != nil {
+				outcome = &resolvedMatch{status: musicStatusMatched, candidate: helpers.NullString(found.album.Name)}
+				if row.MatchLocked.String == musicProviderSpotify {
+					outcome = manualMatch(found.album.Name)
 				}
+			}
+			err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, row.ID, outcome)
+			if err != nil {
+				return err
 			}
 		}
 		linked, err := linkSpotifyTracks(ctx, q, runID, pairing)

@@ -250,6 +250,13 @@ func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
 	}
 	f.wait(t)
 	assertLinked(t, trackLinkFor(t, f.s, paths[0]), "t1", true, 1)
+	album = spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.String != "album" || album.status.String != musicStatusUnmatched || album.reason.String != spotifyReasonNoMatch {
+		t.Fatalf("album = %+v, want the fixed match kept with a no_match outcome", album)
+	}
+	if lock := lockOf(t, f.s, "albums", id); lock.String != musicProviderSpotify {
+		t.Fatalf("lock = %v", lock)
+	}
 }
 
 // A fixed MusicBrainz artist wins over the id the tags carry, and the worker
