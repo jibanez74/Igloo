@@ -6,6 +6,8 @@ import ScanProgress from "@/components/settings/ScanProgress";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { ALBUMS_PAGINATED_KEY, MOVIES_STATS_KEY, MOVIES_LIBRARY_KEY, MUSIC_STATS_KEY, SHOWS_LIBRARY_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
 import { moviesLibraryQueryOpts, moviesStatsQueryOpts } from "@/lib/query-opts";
+import { onArtworkReset } from "@/lib/library-cache";
+import type { MusicScanStatus } from "@/types/settings";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   movieScanStatus,
@@ -295,6 +297,9 @@ describe("music lookups", () => {
     stubApi({ "/api/settings/scan": () => scanStatuses({ music: status }) }, { user: null });
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
+    // The audio queue holds cover URLs a pass may replace and delete.
+    const artworkChanged = vi.fn();
+    const unsubscribe = onArtworkReset(artworkChanged);
     renderWithQueryClient(<MusicScanView />, { queryClient: client });
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     invalidate.mockClear();
@@ -314,12 +319,14 @@ describe("music lookups", () => {
     status = musicScanStatus({ ...completed, catalog_revision: 2280, lookups: lookups({ processed: 14, matched: 13, unmatched: 1 }) });
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
+    expect(artworkChanged).not.toHaveBeenCalled();
 
-    // The end of the pass refreshes them once more.
+    // The end of the pass refreshes them once more, and the queue's covers.
     invalidate.mockClear();
     status = musicScanStatus({ ...completed, catalog_revision: 2281, lookups: lookups({ state: "idle", stage: null, processed: 209 }) });
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
+    expect(artworkChanged).toHaveBeenCalledTimes(1);
 
     // A pass that ran entirely between two polls, after a settings save,
     // shows only as a revision that moved.
@@ -328,9 +335,41 @@ describe("music lookups", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
 
+    expect(artworkChanged).toHaveBeenCalledTimes(2);
+
     invalidate.mockClear();
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
+    expect(artworkChanged).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    client.clear();
+  });
+
+  it("leaves the revisions a pass adds after a watcher run to the pass's own pace", async () => {
+    vi.useFakeTimers();
+    const running = { state: "running", stage: "cover-art", processed: 0, total: 46, matched: 0, failed: 0, unmatched: 0 } as const;
+    const watcherRun = (run_id: string, catalog_revision: number, lookups: MusicScanStatus["lookups"] = running) =>
+      musicScanStatus({ run_id, scope: "changes", state: "completed", phase: "enrichment", total: 1, processed: 1, imported: 1, catalog_revision, lookups });
+    let status = watcherRun("watch-1", 10);
+    stubApi({ "/api/settings/scan": () => scanStatuses({ music: status }) }, { user: null });
+    const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderWithQueryClient(<MusicScanView />, { queryClient: client });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    invalidate.mockClear();
+
+    // The worker moves the finished run's revision at every poll; the lists
+    // wait for the pass's 15 s throttle rather than refreshing each time.
+    for (let revision = 11; revision <= 15; revision++) {
+      status = watcherRun("watch-1", revision, { ...running, processed: revision });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    }
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
+
+    // Another watcher run that changed something is still news.
+    status = watcherRun("watch-2", 17, { ...running, processed: 20 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     client.clear();
   });
 });

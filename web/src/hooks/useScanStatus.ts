@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { scanStatusQueryOpts } from "@/lib/query-opts";
 import { MOVIES_STATS_KEY, MUSIC_STATS_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
-import { invalidateLibraryQueries, type Library } from "@/lib/library-cache";
+import { invalidateLibraryQueries, notifyArtworkChanged, type Library } from "@/lib/library-cache";
 import type { MovieScanStatus, MusicScanStatus, ScanStatuses } from "@/types/settings";
 
 const subscribeVisibility = (onChange: () => void) => {
@@ -93,6 +93,10 @@ function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: n
     current.listedAt = now;
     current.listedRevision = revision;
     invalidateLibraryQueries(queryClient, "music");
+    // A pass may have replaced covers whose files it deleted, which the audio
+    // queue holds outside the query cache; it refreshes them once the pass
+    // is over, not at every throttled refresh.
+    if (ended || passBetweenPolls) notifyArtworkChanged();
     // polledAt re-runs this on every poll: an unchanged report keeps its
     // reference, and the throttle still needs to see time pass.
   }, [queryClient, status, runId, scanState, lookups, revision, polledAt]);
@@ -139,6 +143,7 @@ function useLibraryScanRefresh(status: ScanStatusLike | undefined, library: Libr
 
   const seenRun = useRef<string | null>(null);
   const listedRevision = useRef(0);
+  const listedRun = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (status === undefined) return;
     const run = `${runId ?? ""}|${phase ?? ""}|${state ?? ""}|${settledRevision ?? ""}`;
@@ -146,14 +151,22 @@ function useLibraryScanRefresh(status: ScanStatusLike | undefined, library: Libr
     if (run === seenRun.current) return;
     seenRun.current = run;
     if (first) {
-      if (settledRevision !== undefined) listedRevision.current = settledRevision;
+      if (settledRevision !== undefined) {
+        listedRevision.current = settledRevision;
+        listedRun.current = runId;
+      }
       if (runId) invalidateLibraryQueries(queryClient, library, { refetchType: "none" });
       return;
     }
     if (!runId) return;
     if (watcherRun) {
       if (settledRevision === undefined || settledRevision === listedRevision.current) return;
+      // A finished run's report whose revision moves after it was listed
+      // shows the music worker's changes, which useMusicLookupsRefresh
+      // refreshes at its own pace; only another run's report is news here.
+      if (runId === listedRun.current) return;
       listedRevision.current = settledRevision;
+      listedRun.current = runId;
     }
     invalidateLibraryQueries(queryClient, library);
   }, [queryClient, library, phase, state, runId, watcherRun, settledRevision, status]);
