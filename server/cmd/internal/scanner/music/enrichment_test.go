@@ -97,11 +97,9 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Spotify no longer supplies genres, so every link is local.
-	localMusicianGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE source='local'")
-	spotifyGenres := scannertest.CountRows(t, s.tx.DB, "SELECT (SELECT count(*) FROM musician_genres WHERE source='spotify') + (SELECT count(*) FROM album_genres WHERE source='spotify')")
-	if localMusicianGenres != 1 || spotifyGenres != 0 {
-		t.Fatalf("genre provenance: local=%d spotify=%d", localMusicianGenres, spotifyGenres)
+	localMusicianGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
+	if localMusicianGenres != 1 {
+		t.Fatalf("musician genres = %d, want the track's one", localMusicianGenres)
 	}
 	genres, err := s.queries.GetGenresByMusicianID(context.Background(), 1)
 	if err != nil || len(genres) != 1 {
@@ -131,7 +129,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	tags.Genre = "Rock"
 	tags.SortArtist = "Sort"
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 3, tags)
-	restoredLocalGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE source='local'")
+	restoredLocalGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
 	if restoredLocalGenres != 1 {
 		t.Fatal("local genre not restored within scan")
 	}
@@ -139,7 +137,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	localGenresAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE source='local'")
+	localGenresAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
 	albumLinksAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
 	if albumLinksAfterDelete != 0 || localGenresAfterDelete != 0 {
 		t.Fatal("album deletion left local relationships")
@@ -167,7 +165,7 @@ func TestMusicAlbumMoveReconcilesBothSides(t *testing.T) {
 	first := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE title='First' AND release_date='2019-01-01' AND sort_title='First'")
 	second := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE title='Second' AND release_date='2021-01-01'")
 	links := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
-	localGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres WHERE source='local'")
+	localGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres")
 	if first != 1 || second != 1 || links != 2 || localGenres != 2 {
 		t.Fatalf("move: first=%d second=%d links=%d genres=%d", first, second, links, localGenres)
 	}
@@ -176,7 +174,7 @@ func TestMusicAlbumMoveReconcilesBothSides(t *testing.T) {
 	tags.Genre = ""
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 2, tags)
 	links = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
-	localGenres = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres WHERE source='local'")
+	localGenres = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres")
 	if links != 1 || localGenres != 1 {
 		t.Fatal("last supporting track left stale relationships")
 	}

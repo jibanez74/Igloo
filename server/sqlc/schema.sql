@@ -267,14 +267,12 @@ CREATE TABLE IF NOT EXISTS track_musicians (
 -- Finds an artist's tracks, in track_id order, without a scan of the table.
 CREATE INDEX IF NOT EXISTS idx_track_musicians_musician_track ON track_musicians (musician_id, track_id);
 
--- Genre links record their source. Spotify stopped supplying genres to this
--- app in 2026, so the scanner writes only local rows; the provenance column is
--- retained. The same applies to album_genres.
+-- An artist's and an album's genres are their tracks' (the triggers below
+-- keep them in step); no provider supplies genres.
 CREATE TABLE IF NOT EXISTS musician_genres (
   musician_id INTEGER NOT NULL,
   genre_id INTEGER NOT NULL,
-  source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'spotify')),
-  PRIMARY KEY (musician_id, genre_id, source),
+  PRIMARY KEY (musician_id, genre_id),
   FOREIGN KEY (musician_id) REFERENCES musicians (id) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (genre_id) REFERENCES genres (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -300,8 +298,7 @@ CREATE TABLE IF NOT EXISTS track_genres (
 CREATE TABLE IF NOT EXISTS album_genres (
   album_id INTEGER NOT NULL,
   genre_id INTEGER NOT NULL,
-  source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'spotify')),
-  PRIMARY KEY (album_id, genre_id, source),
+  PRIMARY KEY (album_id, genre_id),
   FOREIGN KEY (album_id) REFERENCES albums (id) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (genre_id) REFERENCES genres (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -1263,8 +1260,8 @@ BEGIN
   INSERT INTO musician_albums (musician_id, album_id)
   SELECT NEW.musician_id, album_id FROM tracks
   WHERE id = NEW.track_id AND album_id IS NOT NULL ON CONFLICT DO NOTHING;
-  INSERT INTO musician_genres (musician_id, genre_id, source)
-  SELECT NEW.musician_id, genre_id, 'local' FROM track_genres
+  INSERT INTO musician_genres (musician_id, genre_id)
+  SELECT NEW.musician_id, genre_id FROM track_genres
   WHERE track_id = NEW.track_id ON CONFLICT DO NOTHING;
 END;
 
@@ -1275,7 +1272,7 @@ BEGIN
     SELECT 1 FROM tracks t JOIN track_musicians tm ON tm.track_id = t.id
     WHERE tm.musician_id = musician_albums.musician_id AND t.album_id = musician_albums.album_id
   );
-  DELETE FROM musician_genres WHERE source = 'local' AND musician_id = OLD.musician_id AND NOT EXISTS (
+  DELETE FROM musician_genres WHERE musician_id = OLD.musician_id AND NOT EXISTS (
     SELECT 1 FROM track_musicians tm JOIN track_genres tg ON tg.track_id = tm.track_id
     WHERE tm.musician_id = musician_genres.musician_id AND tg.genre_id = musician_genres.genre_id
   );
@@ -1284,24 +1281,24 @@ END;
 CREATE TRIGGER IF NOT EXISTS music_track_genres_insert_relationships
 AFTER INSERT ON track_genres
 BEGIN
-  INSERT INTO musician_genres (musician_id, genre_id, source)
-  SELECT musician_id, NEW.genre_id, 'local' FROM track_musicians
+  INSERT INTO musician_genres (musician_id, genre_id)
+  SELECT musician_id, NEW.genre_id FROM track_musicians
   WHERE track_id = NEW.track_id ON CONFLICT DO NOTHING;
-  INSERT INTO album_genres (album_id, genre_id, source)
-  SELECT album_id, NEW.genre_id, 'local' FROM tracks
+  INSERT INTO album_genres (album_id, genre_id)
+  SELECT album_id, NEW.genre_id FROM tracks
   WHERE id = NEW.track_id AND album_id IS NOT NULL ON CONFLICT DO NOTHING;
 END;
 
 CREATE TRIGGER IF NOT EXISTS music_track_genres_delete_relationships
 AFTER DELETE ON track_genres
 BEGIN
-  DELETE FROM musician_genres WHERE source = 'local' AND genre_id = OLD.genre_id
+  DELETE FROM musician_genres WHERE genre_id = OLD.genre_id
   AND musician_id IN (SELECT musician_id FROM track_musicians WHERE track_id = OLD.track_id)
   AND NOT EXISTS (
     SELECT 1 FROM track_musicians tm JOIN track_genres tg ON tg.track_id = tm.track_id
     WHERE tm.musician_id = musician_genres.musician_id AND tg.genre_id = musician_genres.genre_id
   );
-  DELETE FROM album_genres WHERE source = 'local' AND genre_id = OLD.genre_id
+  DELETE FROM album_genres WHERE genre_id = OLD.genre_id
   AND album_id = (SELECT album_id FROM tracks WHERE id = OLD.track_id)
   AND NOT EXISTS (
     SELECT 1 FROM tracks t JOIN track_genres tg ON tg.track_id = t.id
@@ -1321,19 +1318,19 @@ BEGIN
   INSERT INTO musician_albums (musician_id, album_id)
   SELECT musician_id, NEW.album_id FROM track_musicians
   WHERE track_id = NEW.id AND NEW.album_id IS NOT NULL ON CONFLICT DO NOTHING;
-  DELETE FROM album_genres WHERE source = 'local' AND album_id = OLD.album_id AND NOT EXISTS (
+  DELETE FROM album_genres WHERE album_id = OLD.album_id AND NOT EXISTS (
     SELECT 1 FROM tracks t JOIN track_genres tg ON tg.track_id = t.id
     WHERE t.album_id = album_genres.album_id AND tg.genre_id = album_genres.genre_id
   );
-  INSERT INTO album_genres (album_id, genre_id, source)
-  SELECT NEW.album_id, genre_id, 'local' FROM track_genres
+  INSERT INTO album_genres (album_id, genre_id)
+  SELECT NEW.album_id, genre_id FROM track_genres
   WHERE track_id = NEW.id AND NEW.album_id IS NOT NULL ON CONFLICT DO NOTHING;
 END;
 
 CREATE TRIGGER IF NOT EXISTS music_tracks_delete_album_genres
 AFTER DELETE ON tracks
 BEGIN
-  DELETE FROM album_genres WHERE source = 'local' AND album_id = OLD.album_id AND NOT EXISTS (
+  DELETE FROM album_genres WHERE album_id = OLD.album_id AND NOT EXISTS (
     SELECT 1 FROM tracks t JOIN track_genres tg ON tg.track_id = t.id
     WHERE t.album_id = album_genres.album_id AND tg.genre_id = album_genres.genre_id
   );

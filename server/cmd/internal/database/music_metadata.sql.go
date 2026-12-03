@@ -949,8 +949,8 @@ func (q *Queries) MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbum
 }
 
 const moveMusicAlbumGenres = `-- name: MoveMusicAlbumGenres :exec
-INSERT OR IGNORE INTO album_genres(album_id,genre_id,source)
-SELECT ?1,genre_id,source FROM album_genres WHERE album_genres.album_id=?2
+INSERT OR IGNORE INTO album_genres(album_id,genre_id)
+SELECT ?1,genre_id FROM album_genres WHERE album_genres.album_id=?2
 `
 
 type MoveMusicAlbumGenresParams struct {

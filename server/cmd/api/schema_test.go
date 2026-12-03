@@ -501,8 +501,6 @@ func TestInitTables_Idempotent(t *testing.T) {
 		INSERT INTO genres (id, tag, genre_type) VALUES (1, 'Pop', 'music');
 		INSERT INTO track_musicians (track_id, musician_id) VALUES (1, 1);
 		INSERT INTO track_genres (track_id, genre_id) VALUES (1, 1);
-		INSERT INTO album_genres (album_id, genre_id, source) VALUES (1, 1, 'spotify');
-		INSERT INTO musician_genres (musician_id, genre_id, source) VALUES (1, 1, 'spotify');
 		INSERT INTO music_artist_identity (identity_key, musician_id) VALUES ('aurora', 1);
 		INSERT INTO music_album_identity (title_key, artist_key, album_id) VALUES ('daylight', 'aurora', 1);
 		INSERT INTO music_credit_metadata (track_id, musician_id, sort_name) VALUES (1, 1, 'aurora');
@@ -525,8 +523,8 @@ func TestInitTables_Idempotent(t *testing.T) {
 		{"track credit", `SELECT track_id || ':' || musician_id FROM track_musicians`, "1:1"},
 		{"track genre", `SELECT track_id || ':' || genre_id FROM track_genres`, "1:1"},
 		{"derived musician album", `SELECT musician_id || ':' || album_id FROM musician_albums`, "1:1"},
-		{"musician genre provenance", `SELECT group_concat(source) FROM (SELECT source FROM musician_genres WHERE musician_id = 1 AND genre_id = 1 ORDER BY source)`, "local,spotify"},
-		{"album genre provenance", `SELECT group_concat(source) FROM (SELECT source FROM album_genres WHERE album_id = 1 AND genre_id = 1 ORDER BY source)`, "local,spotify"},
+		{"derived musician genre", `SELECT musician_id || ':' || genre_id FROM musician_genres`, "1:1"},
+		{"derived album genre", `SELECT album_id || ':' || genre_id FROM album_genres`, "1:1"},
 		{"artist alias", `SELECT identity_key || ':' || musician_id FROM music_artist_identity`, "aurora:1"},
 		{"album alias", `SELECT title_key || ':' || artist_key || ':' || album_id FROM music_album_identity`, "daylight:aurora:1"},
 		{"sort contribution", `SELECT track_id || ':' || musician_id || ':' || sort_name FROM music_credit_metadata`, "1:1:aurora"},
