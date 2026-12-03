@@ -860,6 +860,36 @@ func (q *Queries) ListMusicianIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const listMusiciansAlbumIDs = `-- name: ListMusiciansAlbumIDs :many
+SELECT DISTINCT album_id FROM musician_albums
+WHERE musician_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY album_id
+`
+
+// The albums the artists whose ids are the JSON array are credited on.
+func (q *Queries) ListMusiciansAlbumIDs(ctx context.Context, musicianIds string) ([]int64, error) {
+	rows, err := q.query(ctx, q.listMusiciansAlbumIDsStmt, listMusiciansAlbumIDs, musicianIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var album_id int64
+		if err := rows.Scan(&album_id); err != nil {
+			return nil, err
+		}
+		items = append(items, album_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveMusicAlbumAliases = `-- name: MoveMusicAlbumAliases :exec
 UPDATE music_album_identity SET album_id=?1 WHERE album_id=?2
 `

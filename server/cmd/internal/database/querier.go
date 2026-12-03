@@ -704,6 +704,8 @@ type Querier interface {
 	ListMusicianArtwork(ctx context.Context, arg ListMusicianArtworkParams) ([]ListMusicianArtworkRow, error)
 	ListMusicianArtworkInFolders(ctx context.Context, keys string) ([]ListMusicianArtworkInFoldersRow, error)
 	ListMusicianIDs(ctx context.Context) ([]int64, error)
+	// The albums the artists whose ids are the JSON array are credited on.
+	ListMusiciansAlbumIDs(ctx context.Context, musicianIds string) ([]int64, error)
 	ListNetworkArtwork(ctx context.Context, arg ListNetworkArtworkParams) ([]ListNetworkArtworkRow, error)
 	ListNetworkArtworkInFolders(ctx context.Context, keys string) ([]ListNetworkArtworkInFoldersRow, error)
 	// The shared admin request queue, newest first. Visibility is admin-only and

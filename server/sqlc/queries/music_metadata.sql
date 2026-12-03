@@ -379,6 +379,12 @@ SELECT DISTINCT musician_id FROM musician_albums
 WHERE album_id IN (SELECT value FROM json_each(CAST(sqlc.arg(album_ids) AS TEXT)))
 ORDER BY musician_id;
 
+-- name: ListMusiciansAlbumIDs :many
+-- The albums the artists whose ids are the JSON array are credited on.
+SELECT DISTINCT album_id FROM musician_albums
+WHERE musician_id IN (SELECT value FROM json_each(CAST(sqlc.arg(musician_ids) AS TEXT)))
+ORDER BY album_id;
+
 -- name: ListMusicianAlbumIDs :many
 SELECT album_id FROM musician_albums WHERE musician_id=? ORDER BY album_id;
 

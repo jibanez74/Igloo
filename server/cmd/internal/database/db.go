@@ -924,6 +924,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listMusicianIDsStmt, err = db.PrepareContext(ctx, listMusicianIDs); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicianIDs: %w", err)
 	}
+	if q.listMusiciansAlbumIDsStmt, err = db.PrepareContext(ctx, listMusiciansAlbumIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusiciansAlbumIDs: %w", err)
+	}
 	if q.listNetworkArtworkStmt, err = db.PrepareContext(ctx, listNetworkArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query ListNetworkArtwork: %w", err)
 	}
@@ -2930,6 +2933,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listMusicianIDsStmt: %w", cerr)
 		}
 	}
+	if q.listMusiciansAlbumIDsStmt != nil {
+		if cerr := q.listMusiciansAlbumIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusiciansAlbumIDsStmt: %w", cerr)
+		}
+	}
 	if q.listNetworkArtworkStmt != nil {
 		if cerr := q.listNetworkArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listNetworkArtworkStmt: %w", cerr)
@@ -4104,6 +4112,7 @@ type Queries struct {
 	listMusicianArtworkStmt                        *sql.Stmt
 	listMusicianArtworkInFoldersStmt               *sql.Stmt
 	listMusicianIDsStmt                            *sql.Stmt
+	listMusiciansAlbumIDsStmt                      *sql.Stmt
 	listNetworkArtworkStmt                         *sql.Stmt
 	listNetworkArtworkInFoldersStmt                *sql.Stmt
 	listNotificationsForUserStmt                   *sql.Stmt
@@ -4577,6 +4586,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listMusicianArtworkStmt:                        q.listMusicianArtworkStmt,
 		listMusicianArtworkInFoldersStmt:               q.listMusicianArtworkInFoldersStmt,
 		listMusicianIDsStmt:                            q.listMusicianIDsStmt,
+		listMusiciansAlbumIDsStmt:                      q.listMusiciansAlbumIDsStmt,
 		listNetworkArtworkStmt:                         q.listNetworkArtworkStmt,
 		listNetworkArtworkInFoldersStmt:                q.listNetworkArtworkInFoldersStmt,
 		listNotificationsForUserStmt:                   q.listNotificationsForUserStmt,

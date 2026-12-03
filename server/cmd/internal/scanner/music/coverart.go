@@ -110,8 +110,8 @@ func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumCoverArtLookupRow, coverArtFound]{
 		name: StageCoverArt, label: "cover art", settings: settings, items: albums, art: true,
 		id: func(row database.GetMusicAlbumCoverArtLookupRow) int64 { return row.ID },
-		albums: func(_ context.Context, row database.GetMusicAlbumCoverArtLookupRow) ([]int64, error) {
-			return []int64{row.ID}, nil
+		albums: func(_ context.Context, rows []database.GetMusicAlbumCoverArtLookupRow) ([]int64, error) {
+			return rowIDs(rows, func(row database.GetMusicAlbumCoverArtLookupRow) int64 { return row.ID }), nil
 		},
 		look: func(ctx context.Context, row database.GetMusicAlbumCoverArtLookupRow) (coverArtFound, error) {
 			return s.lookUpCoverArt(ctx, fanart, row, now)

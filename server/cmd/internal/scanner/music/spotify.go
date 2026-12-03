@@ -214,8 +214,8 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		name: StageSpotify, label: "Spotify album", settings: settings, items: albums, art: true,
 		classify: spotifyapi.ProviderFailure,
 		id:       func(row database.GetMusicAlbumSpotifyLookupRow) int64 { return row.ID },
-		albums: func(_ context.Context, row database.GetMusicAlbumSpotifyLookupRow) ([]int64, error) {
-			return []int64{row.ID}, nil
+		albums: func(_ context.Context, rows []database.GetMusicAlbumSpotifyLookupRow) ([]int64, error) {
+			return rowIDs(rows, func(row database.GetMusicAlbumSpotifyLookupRow) int64 { return row.ID }), nil
 		},
 		look: func(ctx context.Context, row database.GetMusicAlbumSpotifyLookupRow) (spotifyAlbumFound, error) {
 			return lookUpSpotifyAlbum(ctx, service, row)

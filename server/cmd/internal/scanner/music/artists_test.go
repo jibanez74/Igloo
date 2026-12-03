@@ -46,6 +46,41 @@ func (f *providerFixture) artist(t *testing.T, name string) artistRow {
 	return a
 }
 
+// The albums a stage leaves its artists to are listed in one query: each
+// album once, for every artist.
+func TestMusicianAlbumsListsEveryArtistsAlbumsOnce(t *testing.T) {
+	f := newProviderFixture(t)
+	f.tracks(t, "First", "Band", 1, ffprobe.FormatTags{})
+	f.tracks(t, "Second", "Band", 1, ffprobe.FormatTags{})
+	f.tracks(t, "Third", "Other", 1, ffprobe.FormatTags{})
+	f.tracks(t, "Fourth", "Unlisted", 1, ffprobe.FormatTags{})
+	f.scan(t)
+	var rows []database.GetMusicianLookupRow
+	for _, name := range []string{"Band", "Other"} {
+		row, err := f.s.queries.GetMusicianLookup(context.Background(), f.artist(t, name).id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+
+	albums, err := f.s.musicianAlbums(context.Background(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []int64
+	for _, title := range []string{"First", "Second", "Third"} {
+		want = append(want, f.mbAlbum(t, title).id)
+	}
+	slices.Sort(want)
+	if !slices.Equal(albums, want) {
+		t.Fatalf("albums = %v, want %v", albums, want)
+	}
+	if albums, err = f.s.musicianAlbums(context.Background(), nil); err != nil || len(albums) != 0 {
+		t.Fatalf("no artists: albums %v, err %v", albums, err)
+	}
+}
+
 // Deleting an album takes its tracks' votes for their artists' MusicBrainz
 // ids with it: an artist credited elsewhere takes the id its other credits
 // carry, unless its match was fixed on MusicBrainz.

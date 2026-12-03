@@ -22,8 +22,10 @@ type lookupStage[T, R any] struct {
 	settings LookupSettings
 	items    []T
 	id       func(T) int64
-	// albums lists the albums whose retry pass looks the item up again.
-	albums func(ctx context.Context, item T) ([]int64, error)
+	// albums lists the albums whose retry pass looks the items up again. It
+	// runs once for all the items a stage leaves, so a pause waits for one
+	// query, not one per item.
+	albums func(ctx context.Context, items []T) ([]int64, error)
 	// look asks the providers; an error it returns is a provider's.
 	look func(ctx context.Context, item T) (R, error)
 	// save stores what look found, or that it failed with lookupErr, and
@@ -62,14 +64,12 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	lastRequest := started
 	var left []int64
 	leave := func(items ...T) {
-		for _, item := range items {
-			// The retry is queued even when a pause cancelled ctx.
-			albums, err := stage.albums(context.WithoutCancel(ctx), item)
-			if err != nil {
-				s.logger.Debug("failed to list the albums to retry a lookup with", "stage", stage.label, "id", stage.id(item), "error", err)
-			}
-			left = append(left, albums...)
+		// The retry is queued even when a pause cancelled ctx.
+		albums, err := stage.albums(context.WithoutCancel(ctx), items)
+		if err != nil {
+			s.logger.Debug("failed to list the albums to retry lookups with", "stage", stage.label, "items", len(items), "error", err)
 		}
+		left = append(left, albums...)
 	}
 	defer func() {
 		if len(left) > 0 {
@@ -201,4 +201,13 @@ func (l lookedUp) outcome(basis, noneReason string) *resolvedMatch {
 		match.status, match.reason = musicStatusUnmatched, sql.NullString{String: noneReason, Valid: true}
 	}
 	return match
+}
+
+// rowIDs lists the ids of rows.
+func rowIDs[T any](rows []T, id func(T) int64) []int64 {
+	ids := make([]int64, len(rows))
+	for i, row := range rows {
+		ids[i] = id(row)
+	}
+	return ids
 }

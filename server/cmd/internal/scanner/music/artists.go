@@ -58,10 +58,14 @@ func (s *Scanner) lookupMusicians(ctx context.Context, full bool, albumIDs []int
 	return s.queries.ListMusicAlbumsMusicianIDs(ctx, string(ids))
 }
 
-// musicianAlbums lists the albums whose retry pass looks the artist up
-// again.
-func (s *Scanner) musicianAlbums(ctx context.Context, row database.GetMusicianLookupRow) ([]int64, error) {
-	return s.queries.ListMusicianAlbumIDs(ctx, row.ID)
+// musicianAlbums lists the albums whose retry pass looks the artists up
+// again, in one query however many there are.
+func (s *Scanner) musicianAlbums(ctx context.Context, rows []database.GetMusicianLookupRow) ([]int64, error) {
+	encoded, err := json.Marshal(rowIDs(rows, musicianRowID))
+	if err != nil {
+		return nil, err
+	}
+	return s.queries.ListMusiciansAlbumIDs(ctx, string(encoded))
 }
 
 func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
