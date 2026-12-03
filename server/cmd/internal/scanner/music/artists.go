@@ -253,8 +253,10 @@ func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
 	now := s.now()
 	rows, err := s.readMusicians(ctx, ids, func(row database.GetMusicianLookupRow) bool {
 		id := row.MusicbrainzID.String
+		// An artist that lost its id, still holding what was found for it,
+		// is one too: none of it is its, and the stage drops it without asking.
 		if id == "" {
-			return false
+			return holdsArtistArt(row)
 		}
 		if outcomeDue(row.AudiodbStatus, row.AudiodbCandidate, row.AudiodbRetryAfter, id, now) {
 			return true
@@ -278,11 +280,20 @@ func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
 	})
 }
 
+// holdsArtistArt reports an artist holding what TheAudioDB or fanart.tv gave.
+func holdsArtistArt(row database.GetMusicianLookupRow) bool {
+	return row.ArtID.Valid || firstValid(row.AudiodbThumb, row.AudiodbFanart, row.FanarttvThumb, row.FanarttvFanart).Valid
+}
+
 // lookUpArtistArt asks TheAudioDB when its outcome is due, then fanart.tv
-// when TheAudioDB lacks the photo or the background.
+// when TheAudioDB lacks the photo or the background. An artist with no id
+// asks nothing.
 func lookUpArtistArt(ctx context.Context, audioDB AudioDBService, fanart FanartService, row database.GetMusicianLookupRow, now time.Time) (artistArt, error) {
 	id := row.MusicbrainzID.String
 	var found artistArt
+	if id == "" {
+		return found, nil
+	}
 	thumb, background := row.AudiodbThumb.String, row.AudiodbFanart.String
 	if outcomeDue(row.AudiodbStatus, row.AudiodbCandidate, row.AudiodbRetryAfter, id, now) {
 		artist, err := audioDB.Artist(ctx, id)
@@ -338,6 +349,37 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 			status = lookupSkipped
 			return nil
 		}
+		// What TheAudioDB and fanart.tv gave for another id than the
+		// artist's, or for one it lost, is not its, unless they just answered
+		// for its id. art_id, not the outcomes a refresh or a key change may
+		// have forgotten, says which id that was, so a lookup that fails
+		// keeps what is still the artist's.
+		fanartAnswered := found.fanartLooked && !found.fanartFailed
+		if id == "" || current.ArtID.String != id {
+			if found.audioDB == nil {
+				err = q.SaveMusicianAudioDB(ctx, database.SaveMusicianAudioDBParams{MusicianID: row.ID})
+				if err != nil {
+					return err
+				}
+				err = q.SetMusicianSummary(ctx, database.SetMusicianSummaryParams{ID: row.ID})
+				if err != nil {
+					return err
+				}
+			}
+			if !fanartAnswered {
+				err = q.SaveMusicianFanartTV(ctx, database.SaveMusicianFanartTVParams{MusicianID: row.ID})
+				if err != nil {
+					return err
+				}
+			}
+		}
+		// Outcomes kept for the lost id would settle it, should it come back.
+		if id == "" {
+			err = q.DeleteMusicianArtOutcomes(ctx, row.ID)
+			if err != nil {
+				return err
+			}
+		}
 		if found.audioDBFailed {
 			err = saveProviderOutcome(ctx, q, runID, musicProviderAudioDB, musicEntityMusician, row.ID, &resolvedMatch{status: musicStatusFailed, candidate: sql.NullString{String: id, Valid: true}})
 			if err != nil {
@@ -363,16 +405,6 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 				return err
 			}
 		}
-		// What fanart.tv gave for another id than the artist's, or for one a
-		// key change forgot, is not its, unless fanart.tv just answered.
-		fanartAnswered := found.fanartLooked && !found.fanartFailed
-		staleFanart := !fanartAnswered && current.FanarttvCandidate.String != id
-		if staleFanart {
-			err = q.SaveMusicianFanartTV(ctx, database.SaveMusicianFanartTVParams{MusicianID: row.ID})
-			if err != nil {
-				return err
-			}
-		}
 		if found.fanartLooked {
 			looked := lookedUp{url: found.fanartThumb + found.fanartFanart, failed: found.fanartFailed}
 			if !found.fanartFailed {
@@ -385,6 +417,10 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 			if err != nil {
 				return err
 			}
+		}
+		err = q.SetMusicianArtID(ctx, database.SetMusicianArtIDParams{MusicianID: row.ID, ArtID: nullIfEmpty(id)})
+		if err != nil {
+			return err
 		}
 		err = q.ApplyMusicianArt(ctx, row.ID)
 		if err != nil {

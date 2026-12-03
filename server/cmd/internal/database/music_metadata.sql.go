@@ -114,7 +114,7 @@ func (q *Queries) ClearMusicTrackSpotify(ctx context.Context, id int64) error {
 }
 
 const clearMusicianLookups = `-- name: ClearMusicianLookups :exec
-UPDATE music_musician_metadata SET musicbrainz_id=NULL, audiodb_thumb=NULL, audiodb_fanart=NULL, fanarttv_thumb=NULL, fanarttv_fanart=NULL
+UPDATE music_musician_metadata SET musicbrainz_id=NULL, audiodb_thumb=NULL, audiodb_fanart=NULL, fanarttv_thumb=NULL, fanarttv_fanart=NULL, art_id=NULL
 WHERE musician_id=?
 `
 
@@ -210,6 +210,17 @@ DELETE FROM music_provider_matches WHERE provider = ?
 // again: a new key may answer what the old one could not.
 func (q *Queries) DeleteMusicProviderOutcomes(ctx context.Context, provider string) error {
 	_, err := q.exec(ctx, q.deleteMusicProviderOutcomesStmt, deleteMusicProviderOutcomes, provider)
+	return err
+}
+
+const deleteMusicianArtOutcomes = `-- name: DeleteMusicianArtOutcomes :exec
+DELETE FROM music_provider_matches WHERE entity_type='musician' AND entity_id=? AND provider IN ('theaudiodb','fanarttv')
+`
+
+// Forgets the artist's TheAudioDB and fanart.tv outcomes, as when it lost the
+// id they were looked up by: should it get that id back, it is asked again.
+func (q *Queries) DeleteMusicianArtOutcomes(ctx context.Context, entityID int64) error {
+	_, err := q.exec(ctx, q.deleteMusicianArtOutcomesStmt, deleteMusicianArtOutcomes, entityID)
 	return err
 }
 
@@ -495,7 +506,7 @@ func (q *Queries) GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (Get
 const getMusicianLookup = `-- name: GetMusicianLookup :one
 SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
 m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary, m.match_locked,
-mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb,
+mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb, mm.art_id,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after,
@@ -524,6 +535,7 @@ type GetMusicianLookupRow struct {
 	FanarttvThumb      sql.NullString `json:"fanarttv_thumb"`
 	FanarttvFanart     sql.NullString `json:"fanarttv_fanart"`
 	SpotifyThumb       sql.NullString `json:"spotify_thumb"`
+	ArtID              sql.NullString `json:"art_id"`
 	MbStatus           sql.NullString `json:"mb_status"`
 	MbCandidate        sql.NullString `json:"mb_candidate"`
 	MbRetryAfter       sql.NullInt64  `json:"mb_retry_after"`
@@ -560,6 +572,7 @@ func (q *Queries) GetMusicianLookup(ctx context.Context, id int64) (GetMusicianL
 		&i.FanarttvThumb,
 		&i.FanarttvFanart,
 		&i.SpotifyThumb,
+		&i.ArtID,
 		&i.MbStatus,
 		&i.MbCandidate,
 		&i.MbRetryAfter,
@@ -1748,6 +1761,22 @@ type SetMusicArtistSpotifyIDParams struct {
 
 func (q *Queries) SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error {
 	_, err := q.exec(ctx, q.setMusicArtistSpotifyIDStmt, setMusicArtistSpotifyID, arg.SpotifyID, arg.ID)
+	return err
+}
+
+const setMusicianArtID = `-- name: SetMusicianArtID :exec
+UPDATE music_musician_metadata SET art_id=?1 WHERE musician_id=?2
+`
+
+type SetMusicianArtIDParams struct {
+	ArtID      sql.NullString `json:"art_id"`
+	MusicianID int64          `json:"musician_id"`
+}
+
+// Records the MusicBrainz id the artist's TheAudioDB and fanart.tv values
+// were found for.
+func (q *Queries) SetMusicianArtID(ctx context.Context, arg SetMusicianArtIDParams) error {
+	_, err := q.exec(ctx, q.setMusicianArtIDStmt, setMusicianArtID, arg.ArtID, arg.MusicianID)
 	return err
 }
 

@@ -140,6 +140,9 @@ type Querier interface {
 	// Forgets every outcome of one provider, so its next pass looks everything up
 	// again: a new key may answer what the old one could not.
 	DeleteMusicProviderOutcomes(ctx context.Context, provider string) error
+	// Forgets the artist's TheAudioDB and fanart.tv outcomes, as when it lost the
+	// id they were looked up by: should it get that id back, it is asked again.
+	DeleteMusicianArtOutcomes(ctx context.Context, entityID int64) error
 	DeleteMusicianLookupOutcomes(ctx context.Context, entityID int64) error
 	DeleteNotificationForUser(ctx context.Context, notificationID int64) (int64, error)
 	DeletePlaylist(ctx context.Context, arg DeletePlaylistParams) error
@@ -888,6 +891,9 @@ type Querier interface {
 	SetMusicAlbumMatchLock(ctx context.Context, arg SetMusicAlbumMatchLockParams) (int64, error)
 	SetMusicAlbumSpotifyID(ctx context.Context, arg SetMusicAlbumSpotifyIDParams) error
 	SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error
+	// Records the MusicBrainz id the artist's TheAudioDB and fanart.tv values
+	// were found for.
+	SetMusicianArtID(ctx context.Context, arg SetMusicianArtIDParams) error
 	SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianFanartArtworkParams) (int64, error)
 	SetMusicianMatchLock(ctx context.Context, arg SetMusicianMatchLockParams) (int64, error)
 	// The artist's biography, which only TheAudioDB gives.

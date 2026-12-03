@@ -443,7 +443,12 @@ CREATE TABLE IF NOT EXISTS music_musician_metadata (
   audiodb_fanart TEXT,
   fanarttv_thumb TEXT,
   fanarttv_fanart TEXT,
-  spotify_thumb TEXT
+  spotify_thumb TEXT,
+  -- The MusicBrainz artist id the TheAudioDB and fanart.tv values, and the
+  -- biography, were found for. It outlives the outcomes a refresh or a key
+  -- change forgets, so a lookup that then fails keeps what is still the
+  -- artist's, and an artist that lost its id loses them.
+  art_id TEXT
 );
 
 -- Cached provider outcomes survive rescans, one per entity and provider, so

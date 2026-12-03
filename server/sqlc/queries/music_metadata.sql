@@ -391,7 +391,7 @@ WHERE ma.album_id=? ORDER BY m.id;
 -- fanart.tv and Spotify had, and its outcomes of each.
 SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
 m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary, m.match_locked,
-mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb,
+mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb, mm.art_id,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after,
@@ -424,6 +424,11 @@ SELECT sqlc.arg(musician_id),sqlc.narg(thumb),sqlc.narg(fanart)
 WHERE EXISTS (SELECT 1 FROM musicians WHERE id=sqlc.arg(musician_id))
 ON CONFLICT(musician_id) DO UPDATE SET fanarttv_thumb=excluded.fanarttv_thumb, fanarttv_fanart=excluded.fanarttv_fanart;
 
+-- name: SetMusicianArtID :exec
+-- Records the MusicBrainz id the artist's TheAudioDB and fanart.tv values
+-- were found for.
+UPDATE music_musician_metadata SET art_id=sqlc.narg(art_id) WHERE musician_id=sqlc.arg(musician_id);
+
 -- name: SetMusicianSummary :exec
 -- The artist's biography, which only TheAudioDB gives.
 UPDATE musicians SET summary=sqlc.narg(summary), updated_at=CURRENT_TIMESTAMP
@@ -440,6 +445,11 @@ updated_at=CURRENT_TIMESTAMP
 WHERE id=sqlc.arg(id) AND (
   fanart_source IS NOT (SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id)
   OR thumb_source IS NOT (SELECT CASE musicians.match_locked WHEN 'spotify' THEN COALESCE(spotify_thumb,audiodb_thumb,fanarttv_thumb) ELSE COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) END FROM music_musician_metadata WHERE musician_id=musicians.id));
+
+-- name: DeleteMusicianArtOutcomes :exec
+-- Forgets the artist's TheAudioDB and fanart.tv outcomes, as when it lost the
+-- id they were looked up by: should it get that id back, it is asked again.
+DELETE FROM music_provider_matches WHERE entity_type='musician' AND entity_id=? AND provider IN ('theaudiodb','fanarttv');
 
 -- name: DeleteMusicProviderOutcomes :exec
 -- Forgets every outcome of one provider, so its next pass looks everything up
@@ -520,5 +530,5 @@ UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL, art_group=N
 -- name: ClearMusicianLookups :exec
 -- Drops what the worker found for an artist by its MusicBrainz id, and the id:
 -- photos, backgrounds and the biography belong to the artist it named.
-UPDATE music_musician_metadata SET musicbrainz_id=NULL, audiodb_thumb=NULL, audiodb_fanart=NULL, fanarttv_thumb=NULL, fanarttv_fanart=NULL
+UPDATE music_musician_metadata SET musicbrainz_id=NULL, audiodb_thumb=NULL, audiodb_fanart=NULL, fanarttv_thumb=NULL, fanarttv_fanart=NULL, art_id=NULL
 WHERE musician_id=?;

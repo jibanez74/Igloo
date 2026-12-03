@@ -273,6 +273,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteMusicProviderOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicProviderOutcomes); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicProviderOutcomes: %w", err)
 	}
+	if q.deleteMusicianArtOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicianArtOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicianArtOutcomes: %w", err)
+	}
 	if q.deleteMusicianLookupOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicianLookupOutcomes); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicianLookupOutcomes: %w", err)
 	}
@@ -1239,6 +1242,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.setMusicArtistSpotifyIDStmt, err = db.PrepareContext(ctx, setMusicArtistSpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicArtistSpotifyID: %w", err)
 	}
+	if q.setMusicianArtIDStmt, err = db.PrepareContext(ctx, setMusicianArtID); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianArtID: %w", err)
+	}
 	if q.setMusicianFanartArtworkStmt, err = db.PrepareContext(ctx, setMusicianFanartArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicianFanartArtwork: %w", err)
 	}
@@ -1828,6 +1834,11 @@ func (q *Queries) Close() error {
 	if q.deleteMusicProviderOutcomesStmt != nil {
 		if cerr := q.deleteMusicProviderOutcomesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteMusicProviderOutcomesStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicianArtOutcomesStmt != nil {
+		if cerr := q.deleteMusicianArtOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicianArtOutcomesStmt: %w", cerr)
 		}
 	}
 	if q.deleteMusicianLookupOutcomesStmt != nil {
@@ -3440,6 +3451,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing setMusicArtistSpotifyIDStmt: %w", cerr)
 		}
 	}
+	if q.setMusicianArtIDStmt != nil {
+		if cerr := q.setMusicianArtIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianArtIDStmt: %w", cerr)
+		}
+	}
 	if q.setMusicianFanartArtworkStmt != nil {
 		if cerr := q.setMusicianFanartArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setMusicianFanartArtworkStmt: %w", cerr)
@@ -3847,6 +3863,7 @@ type Queries struct {
 	deleteMusicCreditMetadataStmt                  *sql.Stmt
 	deleteMusicProviderMatchesStmt                 *sql.Stmt
 	deleteMusicProviderOutcomesStmt                *sql.Stmt
+	deleteMusicianArtOutcomesStmt                  *sql.Stmt
 	deleteMusicianLookupOutcomesStmt               *sql.Stmt
 	deleteNotificationForUserStmt                  *sql.Stmt
 	deletePlaylistStmt                             *sql.Stmt
@@ -4169,6 +4186,7 @@ type Queries struct {
 	setMusicAlbumMatchLockStmt                     *sql.Stmt
 	setMusicAlbumSpotifyIDStmt                     *sql.Stmt
 	setMusicArtistSpotifyIDStmt                    *sql.Stmt
+	setMusicianArtIDStmt                           *sql.Stmt
 	setMusicianFanartArtworkStmt                   *sql.Stmt
 	setMusicianMatchLockStmt                       *sql.Stmt
 	setMusicianSummaryStmt                         *sql.Stmt
@@ -4315,6 +4333,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteMusicCreditMetadataStmt:                  q.deleteMusicCreditMetadataStmt,
 		deleteMusicProviderMatchesStmt:                 q.deleteMusicProviderMatchesStmt,
 		deleteMusicProviderOutcomesStmt:                q.deleteMusicProviderOutcomesStmt,
+		deleteMusicianArtOutcomesStmt:                  q.deleteMusicianArtOutcomesStmt,
 		deleteMusicianLookupOutcomesStmt:               q.deleteMusicianLookupOutcomesStmt,
 		deleteNotificationForUserStmt:                  q.deleteNotificationForUserStmt,
 		deletePlaylistStmt:                             q.deletePlaylistStmt,
@@ -4637,6 +4656,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		setMusicAlbumMatchLockStmt:                     q.setMusicAlbumMatchLockStmt,
 		setMusicAlbumSpotifyIDStmt:                     q.setMusicAlbumSpotifyIDStmt,
 		setMusicArtistSpotifyIDStmt:                    q.setMusicArtistSpotifyIDStmt,
+		setMusicianArtIDStmt:                           q.setMusicianArtIDStmt,
 		setMusicianFanartArtworkStmt:                   q.setMusicianFanartArtworkStmt,
 		setMusicianMatchLockStmt:                       q.setMusicianMatchLockStmt,
 		setMusicianSummaryStmt:                         q.setMusicianSummaryStmt,

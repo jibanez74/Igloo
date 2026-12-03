@@ -354,6 +354,91 @@ func TestArtistArtStageForgetsFanartTVImagesOfAnOldID(t *testing.T) {
 	}
 }
 
+// An artist that lost its MusicBrainz id, as when the tag that gave it is
+// removed and no search finds another, loses the photo, background and
+// biography found for that id, and no provider is asked. Should the id come
+// back, the artist is looked up again.
+func TestArtistArtStageDropsTheArtOfALostID(t *testing.T) {
+	f := newProviderFixture(t)
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+	id := testArtistMBID("Band")
+	f.art.audioDB = map[string]theaudiodb.Artist{id: {Thumb: "https://r2.theaudiodb.com/thumb.jpg", Biography: "A band."}}
+	f.art.fanartArtists = map[string]fanarttv.Artist{id: {Background: "https://assets.fanart.tv/bg.jpg"}}
+	f.scan(t)
+	band := f.artist(t, "Band")
+	if !band.thumb.Valid || !band.fanart.Valid || !band.summary.Valid {
+		t.Fatalf("Band = thumb %v fanart %v summary %v", band.thumb, band.fanart, band.summary)
+	}
+
+	_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = NULL WHERE id = ?`, band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.art.reset()
+	err = f.s.artistArtStage(context.Background(), []int64{band.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	band = f.artist(t, "Band")
+	if band.thumb.Valid || band.fanart.Valid || band.summary.Valid || band.audioDBStatus.Valid || band.fanartStatus.Valid {
+		t.Fatalf("Band = thumb %v fanart %v summary %v outcomes %v %v, want everything gone", band.thumb, band.fanart, band.summary, band.audioDBStatus, band.fanartStatus)
+	}
+	if requests := f.art.requests(); len(requests) != 0 {
+		t.Fatalf("requests = %v, want none for an artist with no id", requests)
+	}
+	row, err := f.s.queries.GetMusicianLookup(context.Background(), band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if holdsArtistArt(row) {
+		t.Fatal("the artist is still read by every pass")
+	}
+
+	_, err = f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = ? WHERE id = ?`, id, band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.artistArtStage(context.Background(), []int64{band.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if band = f.artist(t, "Band"); band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.summary.String != "A band." {
+		t.Fatalf("Band = thumb %v summary %v, want the art back with the id", band.thumb, band.summary)
+	}
+}
+
+// Refresh Metadata forgets the artist's outcomes but not its art: a lookup
+// that then fails keeps the photo, background and biography still found for
+// its id.
+func TestArtistArtStageKeepsArtWhenALookupAfterARefreshFails(t *testing.T) {
+	f := newProviderFixture(t)
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+	id := testArtistMBID("Band")
+	f.art.audioDB = map[string]theaudiodb.Artist{id: {Thumb: "https://r2.theaudiodb.com/thumb.jpg", Biography: "A band."}}
+	f.art.fanartArtists = map[string]fanarttv.Artist{id: {Background: "https://assets.fanart.tv/bg.jpg"}}
+	f.scan(t)
+	band := f.artist(t, "Band")
+
+	err := f.s.queries.DeleteMusicianLookupOutcomes(context.Background(), band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.art.err = errors.New("HTTP 500")
+	err = f.s.artistArtStage(context.Background(), []int64{band.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	band = f.artist(t, "Band")
+	if band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.fanart.String != "https://assets.fanart.tv/bg.jpg" || band.summary.String != "A band." {
+		t.Fatalf("Band = thumb %v fanart %v summary %v, want them kept", band.thumb, band.fanart, band.summary)
+	}
+	if band.audioDBStatus.String != musicStatusFailed {
+		t.Fatalf("TheAudioDB outcome = %v", band.audioDBStatus)
+	}
+}
+
 // An artist TheAudioDB has no art for, whose fanart.tv lookup was refused,
 // could not be looked up: it counts as failed, not as without art.
 func TestArtistArtStageCountsAFanartTVRefusalAsFailed(t *testing.T) {
