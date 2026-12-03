@@ -46,6 +46,50 @@ func (f *providerFixture) artist(t *testing.T, name string) artistRow {
 	return a
 }
 
+// Deleting an album takes its tracks' votes for their artists' MusicBrainz
+// ids with it: an artist credited elsewhere takes the id its other credits
+// carry, unless its match was fixed on MusicBrainz.
+func TestDeletingAnAlbumVotesItsArtistsIDsAgain(t *testing.T) {
+	const deletedID, keptID = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	for _, fixed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "automatic", true: "fixed"}[fixed], func(t *testing.T) {
+			f := newProviderFixture(t)
+			f.tracks(t, "Deleted", "Band", 2, ffprobe.FormatTags{MusicBrainzArtistID: deletedID})
+			f.tracks(t, "Kept", "Band", 1, ffprobe.FormatTags{MusicBrainzArtistID: keptID})
+			f.scan(t)
+			band := f.artist(t, "Band")
+			if band.musicbrainzID.String != deletedID {
+				t.Fatalf("id = %v, want the one most credits carry", band.musicbrainzID)
+			}
+			want := keptID
+			if fixed {
+				want = "33333333-3333-4333-8333-333333333333"
+				_, err := f.s.tx.DB.Exec(`INSERT INTO music_musician_metadata (musician_id, musicbrainz_id) VALUES (?1, ?2)
+					ON CONFLICT (musician_id) DO UPDATE SET musicbrainz_id = ?2`, band.id, want)
+				if err == nil {
+					_, err = f.s.tx.DB.Exec(`UPDATE musicians SET match_locked = 'musicbrainz', musicbrainz_id = ?2 WHERE id = ?1`, band.id, want)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var album int64
+			err := f.s.tx.DB.QueryRow(`SELECT id FROM albums WHERE title = 'Deleted'`).Scan(&album)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.s.queries.DeleteAlbum(context.Background(), album)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if band = f.artist(t, "Band"); band.musicbrainzID.String != want {
+				t.Fatalf("id after the delete = %v, want %s", band.musicbrainzID, want)
+			}
+		})
+	}
+}
+
 // A matched release credits its artists, whose ids then need no search; an
 // id the artist's tags carry wins.
 func TestMatchedReleaseCreditsGiveArtistsTheirIDs(t *testing.T) {

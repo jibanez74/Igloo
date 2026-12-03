@@ -1365,6 +1365,29 @@ BEGIN
   ), name);
 END;
 
+-- Album deletion cascades away the MusicBrainz id votes of its tracks' credits
+-- too: the artists credited on it vote again without them, as
+-- ReconcileMusicArtistMusicBrainzID does, a fixed MusicBrainz match first.
+CREATE TRIGGER IF NOT EXISTS music_album_delete_artist_ids
+BEFORE DELETE ON albums
+BEGIN
+  UPDATE musicians SET musicbrainz_id = COALESCE(
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id AND musicians.match_locked = 'musicbrainz'),
+    (SELECT c.musicbrainz_id FROM music_credit_ids c JOIN tracks t ON t.id = c.track_id
+      WHERE c.musician_id = musicians.id AND t.album_id IS NOT OLD.id
+      GROUP BY c.musicbrainz_id ORDER BY COUNT(*) DESC, c.musicbrainz_id LIMIT 1),
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id)
+  ), updated_at = CURRENT_TIMESTAMP
+  WHERE id IN (SELECT tm.musician_id FROM track_musicians tm JOIN tracks t ON t.id = tm.track_id WHERE t.album_id = OLD.id)
+  AND musicbrainz_id IS NOT COALESCE(
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id AND musicians.match_locked = 'musicbrainz'),
+    (SELECT c.musicbrainz_id FROM music_credit_ids c JOIN tracks t ON t.id = c.track_id
+      WHERE c.musician_id = musicians.id AND t.album_id IS NOT OLD.id
+      GROUP BY c.musicbrainz_id ORDER BY COUNT(*) DESC, c.musicbrainz_id LIMIT 1),
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id)
+  );
+END;
+
 -- TV catalog: directories own shows; physical files own technical metadata.
 CREATE TABLE IF NOT EXISTS shows (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
