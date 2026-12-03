@@ -341,6 +341,13 @@ describe("music lookups", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     expect(artworkChanged).toHaveBeenCalledTimes(2);
+
+    // A watcher run and the pass after it, both over between two polls, show
+    // as a new run: its own refresh covers the lists, and the queue's covers
+    // refresh too.
+    status = musicScanStatus({ ...completed, run_id: "watcher-run", scope: "changes", catalog_revision: 2295, lookups: lookups({ state: "idle", stage: null, processed: 3 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(artworkChanged).toHaveBeenCalledTimes(3);
     unsubscribe();
     client.clear();
   });

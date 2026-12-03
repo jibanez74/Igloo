@@ -87,9 +87,15 @@ function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: n
     const moved = revision !== last.revision;
     const ended = last.lookups !== "idle" && lookups === "idle";
     const due = lookups === "running" && revision !== last.listedRevision && now - last.listedAt >= LOOKUP_REFRESH_MS;
-    const sameFinishedRun = runId === last.runId && scanState !== "running" && last.scanState !== "running";
-    const passBetweenPolls = sameFinishedRun && last.lookups === "idle" && lookups === "idle" && moved;
-    if (!ended && !due && !passBetweenPolls) return;
+    const idleAtBoth = scanState !== "running" && last.scanState !== "running" && last.lookups === "idle" && lookups === "idle";
+    const passBetweenPolls = idleAtBoth && runId === last.runId && moved;
+    if (!ended && !due && !passBetweenPolls) {
+      // A watcher run and the pass after it can both finish between two
+      // polls. The new run's own refresh already covers the lists, but the
+      // pass may have deleted cover files the audio queue still names.
+      if (idleAtBoth && moved) notifyArtworkChanged();
+      return;
+    }
     current.listedAt = now;
     current.listedRevision = revision;
     invalidateLibraryQueries(queryClient, "music");
