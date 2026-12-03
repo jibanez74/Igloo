@@ -136,7 +136,7 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		_, answered := answers[id]
 		if !answered {
 			if album.matched == 0 {
-				scan.countEnrichment(countKey, &resolvedMatch{status: musicStatusFailed})
+				scan.countEnrichment(countKey, musicStatusFailed)
 			}
 			return nil
 		}
@@ -180,7 +180,7 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		return err
 	}
 	if collection != nil {
-		scan.countEnrichment(musicEntityAlbum+":"+strconv.FormatInt(owner, 10), &resolvedMatch{status: musicStatusMatched})
+		scan.countEnrichment(musicEntityAlbum+":"+strconv.FormatInt(owner, 10), musicStatusMatched)
 	}
 	return nil
 }
@@ -222,7 +222,7 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 			return 0, err
 		}
 	}
-	return owner, saveMusicMatch(ctx, qtx, txScan, musicProviderApple, musicEntityAlbum, owner, &resolvedMatch{status: musicStatusMatched})
+	return owner, saveAppleOutcome(ctx, qtx, txScan, musicEntityAlbum, owner, &resolvedMatch{status: musicStatusMatched})
 }
 
 // fixedAlbumKeepsCollection returns the owner and the redundant album of a
@@ -274,7 +274,7 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 			txScan.tracksLinked++
 			match = resolvedMatch{status: musicStatusMatched}
 		}
-		err = saveMusicMatch(ctx, qtx, txScan, musicProviderApple, musicEntityTrack, row.ID, &match)
+		err = saveAppleOutcome(ctx, qtx, txScan, musicEntityTrack, row.ID, &match)
 		if err != nil {
 			return err
 		}
@@ -287,12 +287,12 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, countKey string) error {
 	match := &resolvedMatch{status: musicStatusUnmatched, reason: sql.NullString{String: musicAppleReasonNotListed, Valid: true}}
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, _ *musicScanContext) error {
-		return saveMusicMatch(ctx, qtx, scan, musicProviderApple, musicEntityAlbum, albumID, match)
+		return saveAppleOutcome(ctx, qtx, scan, musicEntityAlbum, albumID, match)
 	})
 	if err != nil {
 		return err
 	}
-	scan.countEnrichment(countKey, match)
+	scan.countEnrichment(countKey, match.status)
 	return nil
 }
 

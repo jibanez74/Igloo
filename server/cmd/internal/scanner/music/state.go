@@ -23,9 +23,9 @@ type musicScanContext struct {
 	// outcome's failed_at, so the scan counts each entity's failure once.
 	startedAt        time.Time
 	enrichmentCounts map[string]int
-	// enrichmentOutcome keys the albums already tallied into enrichmentCounts
-	// by their status, so an album contributes one outcome.
-	enrichmentOutcome map[string]string
+	// enrichmentOutcome holds the albums already tallied into
+	// enrichmentCounts, so an album contributes one outcome.
+	enrichmentOutcome map[string]bool
 	genreIDs          scanner.ScanCache[string, int64]
 	// tracksLinked counts the tracks paired with an Apple Music track; a clone
 	// counts its own transaction and mergeFrom adds it.
@@ -50,7 +50,7 @@ func newMusicScanContext(trackIndex map[string]scanner.FileFingerprint) *musicSc
 		trackIndex:        trackIndex,
 		invalidatedTracks: make(map[int64]bool),
 		enrichmentCounts:  make(map[string]int),
-		enrichmentOutcome: make(map[string]string),
+		enrichmentOutcome: make(map[string]bool),
 		genreIDs:          scanner.NewScanCache[string, int64](),
 		appleBreaker:      &scanner.ProviderBreaker{Classify: itunes.ProviderFailure},
 	}
@@ -85,14 +85,10 @@ func (scan *musicScanContext) mergeFrom(other *musicScanContext) {
 }
 
 // countEnrichment tallies one provider outcome per unique album per scan.
-func (scan *musicScanContext) countEnrichment(key string, match *resolvedMatch) {
-	if match == nil {
+func (scan *musicScanContext) countEnrichment(key, status string) {
+	if scan.enrichmentOutcome[key] {
 		return
 	}
-	_, counted := scan.enrichmentOutcome[key]
-	if counted {
-		return
-	}
-	scan.enrichmentOutcome[key] = match.status
-	scan.enrichmentCounts[match.status]++
+	scan.enrichmentOutcome[key] = true
+	scan.enrichmentCounts[status]++
 }

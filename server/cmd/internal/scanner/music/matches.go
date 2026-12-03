@@ -38,23 +38,19 @@ type resolvedMatch struct {
 	score     sql.NullInt64
 }
 
-// saveMusicMatch records the provider's outcome for an entity; a nil match
-// leaves the stored one alone. A failed outcome counts the runs in a row whose
-// lookup failed, and from the second holds the entity back on the scanner's
-// miss backoff, so a lookup that keeps failing is not paid for on every run.
-// One run counts once, however often it saves the same failure. The count
-// lives in the row, so a rolled-back transaction takes it back too.
-func saveMusicMatch(ctx context.Context, qtx *database.Queries, scan *musicScanContext, provider, entityType string, entityID int64, match *resolvedMatch) error {
-	return saveProviderOutcome(ctx, qtx, scan.startedAt.UnixMilli(), provider, entityType, entityID, match)
+// saveAppleOutcome records Apple's outcome for an entity the scan looked up.
+func saveAppleOutcome(ctx context.Context, qtx *database.Queries, scan *musicScanContext, entityType string, entityID int64, match *resolvedMatch) error {
+	return saveProviderOutcome(ctx, qtx, scan.startedAt.UnixMilli(), musicProviderApple, entityType, entityID, match)
 }
 
-// saveProviderOutcome is saveMusicMatch for any run that counts a failure
-// once, a scan or a pass of the background worker, which runID names.
+// saveProviderOutcome records the provider's outcome for an entity. A failed
+// outcome counts the runs in a row whose lookup failed, and from the second
+// holds the entity back on the scanner's miss backoff, so a lookup that keeps
+// failing is not paid for on every run. One run, a scan or a pass of the
+// background worker, which runID names, counts once, however often it saves
+// the same failure. The count lives in the row, so a rolled-back transaction
+// takes it back too.
 func saveProviderOutcome(ctx context.Context, qtx *database.Queries, runID int64, provider, entityType string, entityID int64, match *resolvedMatch) error {
-	if match == nil {
-		return nil
-	}
-
 	var attempts int64
 	var failedAt, retryAfter sql.NullInt64
 	if match.status == musicStatusFailed {
