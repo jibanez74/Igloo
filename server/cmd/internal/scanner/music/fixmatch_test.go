@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
@@ -104,6 +105,41 @@ ON CONFLICT(album_id) DO UPDATE SET apple_total_tracks = 12`, album.id)
 	f.wait(t)
 	if album = f.mbAlbum(t, "21"); album.releaseID.String != "long" {
 		t.Fatalf("release = %v, want the 12-track edition Apple's count names", album.releaseID)
+	}
+}
+
+// deadlineMusicBrainz records the deadline each group request was sent with.
+type deadlineMusicBrainz struct {
+	*fakeMusicBrainz
+	deadlines []time.Time
+}
+
+func (d *deadlineMusicBrainz) GroupReleases(ctx context.Context, groupID string) ([]musicbrainz.Release, error) {
+	deadline, _ := ctx.Deadline()
+	d.deadlines = append(d.deadlines, deadline)
+	return d.fakeMusicBrainz.GroupReleases(ctx, groupID)
+}
+
+// A fix's provider request has a budget of its own: through the priority
+// lane, an unbounded one would hold the worker's requests back for as long as
+// the service kept refusing it.
+func TestFixAlbumMatchBoundsItsProviderRequest(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{Date: "2011-01-24"})
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+
+	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3)}}
+	service := &deadlineMusicBrainz{fakeMusicBrainz: f.mb}
+	f.s.musicBrainz = func(string) MusicBrainzService { return service }
+	sent := time.Now()
+	err := f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	if len(service.deadlines) != 1 || service.deadlines[0].IsZero() || service.deadlines[0].After(sent.Add(fixLookupBudget+time.Second)) {
+		t.Fatalf("deadlines = %v, want one within %v", service.deadlines, fixLookupBudget)
 	}
 }
 

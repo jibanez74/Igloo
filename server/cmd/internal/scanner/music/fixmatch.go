@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -39,6 +40,17 @@ var (
 	// ErrMatchProviderFailed wraps a provider's failure to answer.
 	ErrMatchProviderFailed = errors.New("the provider failed")
 )
+
+// fixLookupBudget bounds a fix's request to its provider, as the album
+// search bounds each provider's part: a fix's MusicBrainz request goes
+// through the priority lane, which holds the worker's requests back while it
+// waits out the service's refusals.
+const fixLookupBudget = 10 * time.Second
+
+// fixLookupContext is the context a fix asks its provider with.
+func fixLookupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(providerhttp.WithPriority(ctx), fixLookupBudget)
+}
 
 // providerFailed wraps a provider's error, ErrMatchUnknown aside.
 func providerFailed(err error) error {
@@ -78,7 +90,9 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 	if err != nil {
 		return err
 	}
-	releases, err := service.GroupReleases(providerhttp.WithPriority(ctx), groupID)
+	lookupCtx, cancel := fixLookupContext(ctx)
+	releases, err := service.GroupReleases(lookupCtx, groupID)
+	cancel()
 	if errors.Is(err, musicbrainz.ErrNotFound) || (err == nil && len(releases) == 0) {
 		return ErrMatchUnknown
 	}
@@ -137,7 +151,9 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 	if err != nil {
 		return err
 	}
-	album, err := service.GetAlbum(ctx, spotifyapi.ID(id))
+	lookupCtx, cancel := fixLookupContext(ctx)
+	album, err := service.GetAlbum(lookupCtx, spotifyapi.ID(id))
+	cancel()
 	if spotifyNotFound(err) {
 		return ErrMatchUnknown
 	}
@@ -314,7 +330,9 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 		if !settings.Enabled || s.musicBrainz == nil {
 			return ErrMatchProviderOff
 		}
-		artist, err := s.musicBrainz(settings.MusicBrainzURL).Artist(providerhttp.WithPriority(ctx), id)
+		lookupCtx, cancel := fixLookupContext(ctx)
+		artist, err := s.musicBrainz(settings.MusicBrainzURL).Artist(lookupCtx, id)
+		cancel()
 		if errors.Is(err, musicbrainz.ErrNotFound) {
 			return ErrMatchUnknown
 		}
@@ -333,7 +351,9 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 		if service == nil {
 			return ErrMatchProviderOff
 		}
-		artist, err := service.GetArtist(ctx, spotifyapi.ID(id))
+		lookupCtx, cancel := fixLookupContext(ctx)
+		artist, err := service.GetArtist(lookupCtx, spotifyapi.ID(id))
+		cancel()
 		if spotifyNotFound(err) {
 			return ErrMatchUnknown
 		}
