@@ -171,18 +171,17 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 		if err != nil {
 			return err
 		}
-		spotifyID := sql.NullString{String: album.ID.String(), Valid: true}
-		holder, held, err := albumHoldingSpotifyID(ctx, q, spotifyID)
+		release, claimed, err := spotifyAlbumClaim(ctx, q, albumID, album.ID.String())
 		if err != nil {
 			return err
 		}
-		if held && holder != albumID {
+		if claimed {
 			return ErrMatchClaimed
 		}
 		// An album its last track left lets go of the id, as the Spotify
 		// stage has it let go.
-		if holder != 0 && holder != albumID {
-			err = relinquishSpotifyAlbum(ctx, q, runID, holder, spotifyID.String)
+		if release != 0 {
+			err = relinquishSpotifyAlbum(ctx, q, runID, release, album.ID.String())
 			if err != nil {
 				return err
 			}
@@ -231,11 +230,9 @@ func dropAlbumLookupMatches(ctx context.Context, q *database.Queries, albumID in
 	if err != nil {
 		return nil, err
 	}
-	for _, clear := range []func(context.Context, int64) error{q.ClearMusicAlbumSpotify, q.ClearMusicAlbumSpotifyFallback} {
-		err = clear(ctx, albumID)
-		if err != nil {
-			return nil, err
-		}
+	err = clearSpotifyAlbum(ctx, q, albumID)
+	if err != nil {
+		return nil, err
 	}
 	if withMusicBrainz {
 		err = q.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: albumID})
@@ -357,15 +354,15 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 		return s.saveMusicianFix(ctx, musicianID, provider, "", func(q *database.Queries) error {
 			runID := s.now().UnixMilli()
 			spotifyID := sql.NullString{String: artist.ID.String(), Valid: true}
-			holder, held, err := musicianHoldingSpotifyID(ctx, q, spotifyID)
+			release, claimed, err := spotifyArtistClaim(ctx, q, musicianID, spotifyID.String)
 			if err != nil {
 				return err
 			}
-			if held && holder != musicianID {
+			if claimed {
 				return ErrMatchClaimed
 			}
-			if holder != 0 && holder != musicianID {
-				err = relinquishSpotifyArtist(ctx, q, runID, holder, spotifyID.String)
+			if release != 0 {
+				err = relinquishSpotifyArtist(ctx, q, runID, release, spotifyID.String)
 				if err != nil {
 					return err
 				}
