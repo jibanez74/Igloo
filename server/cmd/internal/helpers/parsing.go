@@ -114,6 +114,8 @@ func ParseDate(s string) (time.Time, error) {
 		"2006-01-02",          // ISO 8601
 		"2006-1-2",            // ISO 8601 without leading zeros (e.g. TMDB-style)
 		"2006-01-02T15:04:05", // ISO 8601 with time
+		"2006-01-02T15:04",    // ISO 8601 with time, no seconds (ID3v2.4 TDRC)
+		"2006-01-02 15:04",    // FFmpeg's merge of ID3v2.3 TYER, TDAT and TIME
 		time.RFC3339,          // ISO 8601 with time and zone (iTunes)
 		"2006-01",             // Year and month
 		"2006",                // Year only
