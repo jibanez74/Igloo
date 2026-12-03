@@ -422,7 +422,11 @@ CREATE TABLE IF NOT EXISTS music_album_metadata (
   caa_cover TEXT,
   fanarttv_cover TEXT,
   spotify_cover TEXT,
-  art_cover TEXT
+  art_cover TEXT,
+  -- The release group caa_cover and fanarttv_cover were found for. It
+  -- outlives the outcomes a refresh or a key change forgets, so a lookup
+  -- that then fails keeps covers still the album's group's.
+  art_group TEXT
 );
 
 -- What the background worker found for an artist beyond its tags.

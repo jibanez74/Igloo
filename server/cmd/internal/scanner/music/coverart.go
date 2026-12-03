@@ -181,14 +181,12 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 			return nil
 		}
 		// A cover found for another release group than the album's is not
-		// its, nor is any for an album with none, whose outcomes a refresh or
-		// a key change may have forgotten.
+		// its, nor is any for an album with none. art_group, not the
+		// outcomes a refresh or a key change may have forgotten, says which
+		// group the covers are for, so a lookup that fails then keeps them.
 		caa, fanart := current.CaaCover, current.FanarttvCover
-		if group == "" || current.CaaCandidate.String != group {
-			caa = sql.NullString{}
-		}
-		if group == "" || current.FanarttvCandidate.String != group {
-			fanart = sql.NullString{}
+		if group == "" || current.ArtGroup.String != group {
+			caa, fanart = sql.NullString{}, sql.NullString{}
 		}
 		if found.caa != nil && !found.caa.failed {
 			caa = nullIfEmpty(found.caa.url)
@@ -196,7 +194,7 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		if found.fanart != nil && !found.fanart.failed {
 			fanart = nullIfEmpty(found.fanart.url)
 		}
-		err = q.SaveMusicAlbumCoverArt(ctx, database.SaveMusicAlbumCoverArtParams{AlbumID: row.ID, CaaCover: caa, FanarttvCover: fanart})
+		err = q.SaveMusicAlbumCoverArt(ctx, database.SaveMusicAlbumCoverArtParams{AlbumID: row.ID, CaaCover: caa, FanarttvCover: fanart, ArtGroup: nullIfEmpty(group)})
 		if err != nil {
 			return err
 		}

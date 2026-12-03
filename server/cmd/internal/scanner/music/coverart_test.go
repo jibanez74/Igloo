@@ -445,6 +445,68 @@ func TestCoverArtStageTakesBackACoverTheGroupLost(t *testing.T) {
 	}
 }
 
+// Refresh Metadata forgets the album's outcomes but not its covers: a lookup
+// that then fails keeps the covers found for the album's group, and only a
+// confirmed miss takes them away. A fanart.tv key change, which forgets the
+// fanart.tv outcomes, keeps the fanart.tv cover the same way.
+func TestCoverArtStageKeepsCoversWhenALookupAfterARefreshFails(t *testing.T) {
+	t.Run("cover art archive", func(t *testing.T) {
+		f := newCoverArtFixture(t)
+		f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+		f.art.caa = map[string]string{testGroup: caaFront}
+		f.scan(t)
+		album := f.coverArtAlbum(t, "Album")
+
+		refresh := func() {
+			t.Helper()
+			err := f.s.queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = f.s.coverArtStage(context.Background(), []int64{album.id})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.art.err = errors.New("HTTP 500")
+		refresh()
+		album = f.coverArtAlbum(t, "Album")
+		if album.cover.String != caaFront || album.caaCover.String != caaFront || album.caaStatus.String != musicStatusFailed {
+			t.Fatalf("cover = %v caa %v outcome %v, want the cover kept", album.cover, album.caaCover, album.caaStatus)
+		}
+
+		f.art.err, f.art.caa = nil, nil
+		refresh()
+		album = f.coverArtAlbum(t, "Album")
+		if album.cover.Valid || album.caaCover.Valid || album.caaStatus.String != musicStatusUnmatched {
+			t.Fatalf("cover = %v caa %v outcome %v, want a confirmed miss to take it", album.cover, album.caaCover, album.caaStatus)
+		}
+	})
+	t.Run("fanart.tv key change", func(t *testing.T) {
+		const fanartCover = "https://assets.fanart.tv/album.jpg"
+		f := newCoverArtFixture(t)
+		f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+		f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
+		f.art.fanartCovers = map[string]string{testGroup: fanartCover}
+		f.scan(t)
+		album := f.coverArtAlbum(t, "Album")
+		if album.cover.String != fanartCover {
+			t.Fatalf("cover = %v", album.cover)
+		}
+
+		f.forgetOutcomes(t, musicProviderFanart)
+		f.art.fanartErr = errors.New("connection reset")
+		err := f.s.coverArtStage(context.Background(), []int64{album.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		album = f.coverArtAlbum(t, "Album")
+		if album.cover.String != fanartCover || album.fanartCover.String != fanartCover {
+			t.Fatalf("cover = %v fanart %v, want the cover kept", album.cover, album.fanartCover)
+		}
+	})
+}
+
 // An album the archive keeps refusing is skipped with nothing recorded and
 // waits for the retry pass.
 func TestCoverArtStageSkipsWhatTheArchiveKeepsRefusing(t *testing.T) {

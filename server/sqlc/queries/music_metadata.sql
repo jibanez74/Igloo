@@ -335,7 +335,7 @@ AND total_tracks IS NOT (SELECT COALESCE(CASE albums.match_locked WHEN 'musicbra
 -- the covers the lookup stages found, and its Cover Art Archive and fanart.tv
 -- outcomes.
 SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id, a.match_locked,
-md.caa_cover, md.fanarttv_cover, md.spotify_cover, md.art_cover,
+md.caa_cover, md.fanarttv_cover, md.spotify_cover, md.art_cover, md.art_group,
 caa.status AS caa_status, caa.candidate AS caa_candidate, caa.retry_after AS caa_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
 FROM albums a
@@ -346,11 +346,11 @@ WHERE a.id=?;
 
 -- name: SaveMusicAlbumCoverArt :exec
 -- The covers the Cover Art Archive and fanart.tv have for the album's release
--- group; nothing for an album deleted since it was read.
-INSERT INTO music_album_metadata(album_id,caa_cover,fanarttv_cover)
-SELECT sqlc.arg(album_id),sqlc.narg(caa_cover),sqlc.narg(fanarttv_cover)
+-- group, and that group; nothing for an album deleted since it was read.
+INSERT INTO music_album_metadata(album_id,caa_cover,fanarttv_cover,art_group)
+SELECT sqlc.arg(album_id),sqlc.narg(caa_cover),sqlc.narg(fanarttv_cover),sqlc.narg(art_group)
 WHERE EXISTS (SELECT 1 FROM albums WHERE id=sqlc.arg(album_id))
-ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover=excluded.fanarttv_cover;
+ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover=excluded.fanarttv_cover, art_group=excluded.art_group;
 
 -- name: ApplyMusicAlbumArtCover :exec
 -- Gives the album the cover the lookup stages found, the Cover Art Archive's
@@ -515,7 +515,7 @@ DELETE FROM music_provider_matches WHERE entity_type='musician' AND entity_id=?;
 -- name: ClearMusicAlbumCoverArt :exec
 -- Drops the covers found for the album's release group, which a new group
 -- makes another album's.
-UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL WHERE album_id=?;
+UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL, art_group=NULL WHERE album_id=?;
 
 -- name: ClearMusicianLookups :exec
 -- Drops what the worker found for an artist by its MusicBrainz id, and the id:

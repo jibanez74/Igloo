@@ -46,7 +46,7 @@ func (q *Queries) ApplyMusicianArt(ctx context.Context, id int64) error {
 }
 
 const clearMusicAlbumCoverArt = `-- name: ClearMusicAlbumCoverArt :exec
-UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL WHERE album_id=?
+UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL, art_group=NULL WHERE album_id=?
 `
 
 // Drops the covers found for the album's release group, which a new group
@@ -273,7 +273,7 @@ func (q *Queries) GetAlbumByAppleID(ctx context.Context, appleID sql.NullInt64) 
 
 const getMusicAlbumCoverArtLookup = `-- name: GetMusicAlbumCoverArtLookup :one
 SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id, a.match_locked,
-md.caa_cover, md.fanarttv_cover, md.spotify_cover, md.art_cover,
+md.caa_cover, md.fanarttv_cover, md.spotify_cover, md.art_cover, md.art_group,
 caa.status AS caa_status, caa.candidate AS caa_candidate, caa.retry_after AS caa_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
 FROM albums a
@@ -293,6 +293,7 @@ type GetMusicAlbumCoverArtLookupRow struct {
 	FanarttvCover             sql.NullString `json:"fanarttv_cover"`
 	SpotifyCover              sql.NullString `json:"spotify_cover"`
 	ArtCover                  sql.NullString `json:"art_cover"`
+	ArtGroup                  sql.NullString `json:"art_group"`
 	CaaStatus                 sql.NullString `json:"caa_status"`
 	CaaCandidate              sql.NullString `json:"caa_candidate"`
 	CaaRetryAfter             sql.NullInt64  `json:"caa_retry_after"`
@@ -317,6 +318,7 @@ func (q *Queries) GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (Ge
 		&i.FanarttvCover,
 		&i.SpotifyCover,
 		&i.ArtCover,
+		&i.ArtGroup,
 		&i.CaaStatus,
 		&i.CaaCandidate,
 		&i.CaaRetryAfter,
@@ -1353,22 +1355,28 @@ func (q *Queries) SaveMusicAlbumApple(ctx context.Context, arg SaveMusicAlbumApp
 }
 
 const saveMusicAlbumCoverArt = `-- name: SaveMusicAlbumCoverArt :exec
-INSERT INTO music_album_metadata(album_id,caa_cover,fanarttv_cover)
-SELECT ?1,?2,?3
+INSERT INTO music_album_metadata(album_id,caa_cover,fanarttv_cover,art_group)
+SELECT ?1,?2,?3,?4
 WHERE EXISTS (SELECT 1 FROM albums WHERE id=?1)
-ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover=excluded.fanarttv_cover
+ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover=excluded.fanarttv_cover, art_group=excluded.art_group
 `
 
 type SaveMusicAlbumCoverArtParams struct {
 	AlbumID       int64          `json:"album_id"`
 	CaaCover      sql.NullString `json:"caa_cover"`
 	FanarttvCover sql.NullString `json:"fanarttv_cover"`
+	ArtGroup      sql.NullString `json:"art_group"`
 }
 
 // The covers the Cover Art Archive and fanart.tv have for the album's release
-// group; nothing for an album deleted since it was read.
+// group, and that group; nothing for an album deleted since it was read.
 func (q *Queries) SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error {
-	_, err := q.exec(ctx, q.saveMusicAlbumCoverArtStmt, saveMusicAlbumCoverArt, arg.AlbumID, arg.CaaCover, arg.FanarttvCover)
+	_, err := q.exec(ctx, q.saveMusicAlbumCoverArtStmt, saveMusicAlbumCoverArt,
+		arg.AlbumID,
+		arg.CaaCover,
+		arg.FanarttvCover,
+		arg.ArtGroup,
+	)
 	return err
 }
 

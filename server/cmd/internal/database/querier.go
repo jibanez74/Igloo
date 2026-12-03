@@ -847,7 +847,7 @@ type Querier interface {
 	// keeps the one stored.
 	SaveMusicAlbumApple(ctx context.Context, arg SaveMusicAlbumAppleParams) error
 	// The covers the Cover Art Archive and fanart.tv have for the album's release
-	// group; nothing for an album deleted since it was read.
+	// group, and that group; nothing for an album deleted since it was read.
 	SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error
 	SaveMusicAlbumIdentity(ctx context.Context, arg SaveMusicAlbumIdentityParams) error
 	SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg SaveMusicAlbumLocalCoverFingerprintParams) error
