@@ -70,9 +70,15 @@ const LOOKUP_REFRESH_MS = 15_000;
 // and changes the catalog, and when the revision moves between two reports
 // of the same finished run with the worker idle in both: a pass that ran
 // entirely between two polls.
+//
+// A pass may also replace covers whose files it deletes, which the audio
+// queue holds outside the query cache. The queue refreshes them whenever a
+// report finds the scan and the worker both idle at a revision it has not
+// refreshed at, however many runs and passes ended between polls; never
+// mid-pass, at the throttled list refreshes.
 function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: number) {
   const queryClient = useQueryClient();
-  const previous = useRef<{ runId: string; scanState: string; lookups: string; revision: number; listedAt: number; listedRevision: number } | null>(null);
+  const previous = useRef<{ runId: string; scanState: string; lookups: string; revision: number; listedAt: number; listedRevision: number; coveredRevision: number } | null>(null);
   const runId = status?.run_id ?? "";
   const scanState = status?.state ?? "idle";
   const lookups = status?.lookups.state ?? "idle";
@@ -81,28 +87,21 @@ function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: n
     if (status === undefined) return;
     const last = previous.current;
     const now = Date.now();
-    const current = { runId, scanState, lookups, revision, listedAt: last?.listedAt ?? now, listedRevision: last?.listedRevision ?? revision };
+    const current = { runId, scanState, lookups, revision, listedAt: last?.listedAt ?? now, listedRevision: last?.listedRevision ?? revision, coveredRevision: last?.coveredRevision ?? revision };
     previous.current = current;
     if (last === null) return;
+    if (lookups === "idle" && scanState !== "running" && revision !== last.coveredRevision) {
+      current.coveredRevision = revision;
+      notifyArtworkChanged();
+    }
     const moved = revision !== last.revision;
     const ended = last.lookups !== "idle" && lookups === "idle";
     const due = lookups === "running" && revision !== last.listedRevision && now - last.listedAt >= LOOKUP_REFRESH_MS;
-    const workerIdle = last.lookups === "idle" && lookups === "idle";
-    const passBetweenPolls = workerIdle && runId === last.runId && scanState !== "running" && last.scanState !== "running" && moved;
-    if (!ended && !due && !passBetweenPolls) {
-      // A run, seen running or not at all, and the pass after it can both
-      // finish between two polls. The run's own refresh covers the lists,
-      // but the pass may have deleted cover files the audio queue names.
-      if (workerIdle && scanState !== "running" && moved) notifyArtworkChanged();
-      return;
-    }
+    const passBetweenPolls = runId === last.runId && scanState !== "running" && last.scanState !== "running" && last.lookups === "idle" && lookups === "idle" && moved;
+    if (!ended && !due && !passBetweenPolls) return;
     current.listedAt = now;
     current.listedRevision = revision;
     invalidateLibraryQueries(queryClient, "music");
-    // A pass may have replaced covers whose files it deleted, which the audio
-    // queue holds outside the query cache; it refreshes them once the pass
-    // is over, not at every throttled refresh.
-    if (ended || passBetweenPolls) notifyArtworkChanged();
     // polledAt re-runs this on every poll: an unchanged report keeps its
     // reference, and the throttle still needs to see time pass.
   }, [queryClient, status, runId, scanState, lookups, revision, polledAt]);

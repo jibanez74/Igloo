@@ -357,6 +357,17 @@ describe("music lookups", () => {
     status = musicScanStatus({ ...completed, run_id: "watcher-run-2", scope: "changes", catalog_revision: 2297, lookups: lookups({ state: "idle", stage: null, processed: 1 }) });
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(artworkChanged).toHaveBeenCalledTimes(4);
+
+    // A pass between two watcher runs, the next poll already seeing the
+    // second run, which changes nothing: the queue refreshes once it ends.
+    status = musicScanStatus({ ...completed, run_id: "watcher-run-3", scope: "changes", state: "running", catalog_revision: 2299, lookups: lookups({ state: "idle", stage: null, processed: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(artworkChanged).toHaveBeenCalledTimes(4);
+    status = musicScanStatus({ ...completed, run_id: "watcher-run-3", scope: "changes", catalog_revision: 2299, lookups: lookups({ state: "idle", stage: null, processed: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(artworkChanged).toHaveBeenCalledTimes(5);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(artworkChanged).toHaveBeenCalledTimes(5);
     unsubscribe();
     client.clear();
   });
