@@ -32,6 +32,21 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
+## Library scans
+
+### A rename that only changes case leaves two rows on a case-insensitive filesystem
+
+On a case-insensitive filesystem (macOS APFS, SMB/CIFS, exFAT or vfat mounts), renaming `the
+beatles` to `The Beatles` keeps the old row and imports the files again under the new spelling.
+The full scan pairs the new path with the old row, but the move is refused because a stat of the
+old spelling still succeeds; a watcher run marks the old row seen the same way
+(`server/cmd/internal/scanner/reconciliation.go` `ConfirmMissing`, `moves.go`, `changes.go`). Every
+later cleanup finds the old path and keeps it, so each track is listed twice, with likes and
+playlist entries split between the rows. Shared by every scanner; older than the new music scanner,
+found in its final review on 2026-12-03 by reading the code. Options: count a path as missing when
+its exact name is not in its parent folder's listing, or when it resolves to the same file as the
+move's target.
+
 ## Music
 
 ### Spotify matching does not use ISRCs
@@ -67,10 +82,57 @@ ffprobe joins the values of a repeated Vorbis comment (FLAC, Opus, Ogg) with `;`
 the first value of an ID3 or MP4 multi-value tag. An MP3 or M4A `ARTISTS` tag therefore names one
 credit and is ignored, so its credits come from splitting the `ARTIST` string, and its MusicBrainz
 artist id list holds one id, which pairs only with a lone credit that does not read as several
-names: a lone `A & B` credit gets no id rather than A's. ffprobe also
+names: a lone `A & B` credit gets no id rather than A's. An ID3v2.3 file whose tagger joined the
+list with `/` (Picard's default for v2.3) is the exception: its one value holds the whole list,
+and its ids pair with the credits when the value's `/` parts are the credits in order. ffprobe also
 hides ID3's `UFID` frame, where Picard stores an MP3's MusicBrainz recording id. Accepted on
 2026-11-25 rather than adding an ID3/MP4 tag reader next to `isobmff`; reproduce with any
 Picard-tagged MP3 whose `ARTISTS` holds two names.
+
+### Repeated Vorbis ARTIST, ALBUMARTIST and GENRE comments become one name
+
+ffprobe joins a repeated Vorbis comment with `;`, and only `ARTISTS` is split on it
+(`server/cmd/internal/scanner/music/resolution.go`, the artist and genre reads). A FLAC or Opus
+file written by foobar2000 or MusicBee with two `ARTIST` comments gets one artist named `A;B`, two
+`ALBUMARTIST` comments make an album artist `A;B` (and so an album of its own), and two `GENRE`
+comments a genre `Rock;Pop`. Jellyfin splits these. Found in the final review of the new music
+scanner on 2026-12-03 and left for its own change, because splitting `ALBUMARTIST` changes which
+album such files belong to and needs an eval run over a real library first. Reproduce with
+`metaflac --set-tag=ARTIST=A --set-tag=ARTIST=B`. Options: split the three tags on `;` for Vorbis
+containers, at least when `ARTISTS` is absent, keeping known names that hold `;`.
+
+### An album Apple stopped listing is never asked about again
+
+An album whose files carry an iTunes collection id that Apple no longer lists records Apple's
+outcome `not_listed`, and the scan's Apple candidates
+(`server/sqlc/queries/music_metadata.sql`, the Apple lookup listing; `apple.go`) skip any album
+with an Apple outcome unless it holds an Apple id with tracks still to pair. Tracks added later
+from a collection Apple does list, as a re-bought album, therefore never reach Apple: the album
+gets no Apple type, count or cover and never merges with that collection's album. Found on
+2026-12-03 in the final review; not reproduced against the live catalog. Options: when a track
+with an `apple_album_id` is saved, delete its album's unmatched Apple outcome, or list an
+unmatched album again when one of its tracks carries another collection id than the one the
+outcome recorded.
+
+### Deleting an album during the scan's Apple pass fails the scan
+
+The Apple pass reads a page of albums, asks Apple about them (3 s apart), then settles each one in
+a transaction (`server/cmd/internal/scanner/music/apple.go`). An album an admin deletes in between
+makes that transaction fail on the foreign key or a `:one` query's `sql.ErrNoRows`, which ends the
+whole scan as failed; the albums after it wait for the next scan. Found on 2026-12-03 in the final
+review, by reading the code. Options: check the album still exists at the start of the settle
+transaction and skip it, or treat `sql.ErrNoRows` and foreign-key errors there as "album gone".
+
+### Album searches by any user can hold the worker's MusicBrainz lookups back
+
+`POST /api/music/album-search` (Request Album) is open to every signed-in user and sends its
+MusicBrainz requests through the priority lane, which holds the background worker's requests to
+that host while any priority request waits (`server/cmd/internal/providerhttp/providerhttp.go`,
+`Pacer.Wait`). A client repeating searches back to back stalls the MusicBrainz and artist stages
+without an error, so their breaker never trips. Each search is bounded to 10 s
+(`albumSearchBudget`), and Fix match's requests to 10 s since 2026-12-03. Found on 2026-12-03 in
+the final review. Options: a per-user rate limit on the album search, or the priority lane for
+admins only.
 
 ### A new or changed album image waits for the next library scan
 
