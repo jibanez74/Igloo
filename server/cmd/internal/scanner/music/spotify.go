@@ -474,6 +474,13 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 			if err != nil {
 				return err
 			}
+			// A refresh forgot a fixed match's outcome: it is the fix's.
+			if row.MatchLocked.String == musicProviderSpotify && !row.SpotifyStatus.Valid {
+				err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, row.ID, manualMatch(found.album.Name))
+				if err != nil {
+					return err
+				}
+			}
 		}
 		linked, err := linkSpotifyTracks(ctx, q, runID, pairing)
 		invalidated = append(invalidated, linked...)
@@ -582,6 +589,8 @@ type albumTrackPairing struct {
 	pending      []database.MusicAlbumTracksToLinkRow
 	pairings     []spotifyapi.TrackPairing
 	contradicted bool
+	// gone is a list Spotify no longer has, which unpairs no track.
+	gone bool
 }
 
 // pairAlbumTracks pairs the album's pending tracks with tracks in one pass,
@@ -594,7 +603,7 @@ type albumTrackPairing struct {
 // again too, so every track but one still waiting after a 404 judges the
 // match by the list as it is now.
 func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotifyapi.SimpleTrack, gone bool, now time.Time) albumTrackPairing {
-	var result albumTrackPairing
+	result := albumTrackPairing{gone: gone}
 	var queries []spotifyapi.TrackQuery
 	var held []spotifyapi.HeldTrack
 	listed := make(map[spotifyapi.ID]bool, len(tracks))
@@ -633,8 +642,12 @@ func linkSpotifyTracks(ctx context.Context, q *database.Queries, runID int64, pa
 		match := resolvedMatch{status: musicStatusMatched}
 		if paired.Track == nil {
 			match = resolvedSpotifyMatchFromInfo(paired.Info)
-			// A pairing the list no longer has goes.
-			if row.SpotifyID.Valid {
+			// A paired track a refresh made pending keeps its pairing when
+			// Spotify no longer lists the album.
+			if pairing.gone && row.SpotifyID.Valid {
+				match = resolvedMatch{status: musicStatusMatched}
+			} else if row.SpotifyID.Valid {
+				// A pairing the list no longer has goes.
 				err := q.ClearMusicTrackSpotify(ctx, row.ID)
 				if err != nil {
 					return linked, err

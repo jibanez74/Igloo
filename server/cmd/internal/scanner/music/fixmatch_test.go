@@ -235,9 +235,20 @@ func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wait(t)
-	if album = spotifyAlbumFor(t, f.s, "Test Album"); album.spotifyID.String != "album" {
-		t.Fatalf("spotify id = %v after a refresh, want the fixed match kept", album.spotifyID)
+	if album = spotifyAlbumFor(t, f.s, "Test Album"); album.spotifyID.String != "album" || album.reason.String != musicReasonManual {
+		t.Fatalf("album = %+v after a refresh, want the fixed match and its outcome kept", album)
 	}
+	assertLinked(t, trackLinkFor(t, f.s, paths[0]), "t1", true, 1)
+
+	// Spotify no longer lists the album: a refresh keeps the pairing.
+	f.spotify.mu.Lock()
+	delete(f.spotify.byID, "album")
+	f.spotify.mu.Unlock()
+	err = f.s.RefreshAlbum(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
 	assertLinked(t, trackLinkFor(t, f.s, paths[0]), "t1", true, 1)
 }
 
@@ -267,6 +278,17 @@ func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
 	}
 	if calls := f.art.requests(); !slices.Contains(calls, "audiodb fixed-id") {
 		t.Fatalf("requests = %v, want the fixed id's art", calls)
+	}
+
+	// A refresh fetches the art again and keeps the fix's outcome.
+	err = f.s.RefreshMusician(context.Background(), band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	band = f.artist(t, "Band")
+	if band.musicbrainzID.String != "fixed-id" || band.mbReason.String != musicReasonManual || band.audioDBStatus.String != musicStatusMatched {
+		t.Fatalf("Band after a refresh = id %v outcome %v %v, audiodb %v", band.musicbrainzID, band.mbStatus, band.mbReason, band.audioDBStatus)
 	}
 
 	err = f.s.FixMusicianMatch(context.Background(), band.id, musicProviderMusicBrainz, "nobody")

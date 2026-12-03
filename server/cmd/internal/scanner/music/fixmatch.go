@@ -256,10 +256,6 @@ func dropAlbumLookupMatches(ctx context.Context, q *database.Queries, albumID in
 // applyAlbumValues runs every rule that reads the album's lookup values and
 // its lock.
 func applyAlbumValues(ctx context.Context, q *database.Queries, albumID int64) error {
-	err := q.ReconcileMusicAlbumProviderTotal(ctx, albumID)
-	if err != nil {
-		return err
-	}
 	return applySpotifyAlbumValues(ctx, q, albumID)
 }
 
@@ -496,14 +492,23 @@ func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) erro
 // an artist with no id and no fixed match, a search by its name.
 func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
-		_, err := q.GetMusicianLookup(ctx, musicianID)
+		musician, err := q.GetMusicianLookup(ctx, musicianID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrMatchEntityNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return q.DeleteMusicianLookupOutcomes(ctx, musicianID)
+		err = q.DeleteMusicianLookupOutcomes(ctx, musicianID)
+		if err != nil {
+			return err
+		}
+		// No stage looks a fixed MusicBrainz artist up again: its outcome
+		// stays the fix's.
+		if musician.MatchLocked.String == musicProviderMusicBrainz && musician.MusicbrainzID.Valid {
+			return saveProviderOutcome(ctx, q, s.now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(musician.MusicbrainzID.String))
+		}
+		return nil
 	}, nil)
 	if err != nil {
 		return err
