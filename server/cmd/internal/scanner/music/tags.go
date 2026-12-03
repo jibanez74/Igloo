@@ -92,7 +92,7 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 	// The first id is the lead's, so a lead the ARTISTS tag names must be the
 	// first credit.
 	name := credits[0].name
-	other := tags.soleArtist != "" && scanner.NormalizedScanCacheKey(tags.soleArtist) != scanner.NormalizedScanCacheKey(name)
+	other := tags.soleArtist != "" && !soleArtistLeads(tags.soleArtist, container, credits)
 	if other {
 		return nil
 	}
@@ -106,6 +106,26 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 		return nil
 	}
 	return tags.artistIDs
+}
+
+// soleArtistLeads reports a single ARTISTS value that names the first
+// credit, or, outside Vorbis comments, every credit in order joined with
+// '/', as ID3v2.3 taggers (Picard) join a list. ARTISTS is never split on
+// '/' itself: names like AC/DC hold one.
+func soleArtistLeads(sole, container string, credits []resolvedMusician) bool {
+	if scanner.NormalizedScanCacheKey(sole) == scanner.NormalizedScanCacheKey(credits[0].name) {
+		return true
+	}
+	parts := strings.Split(sole, "/")
+	if vorbisCommentContainers[container] || len(parts) != len(credits) {
+		return false
+	}
+	for i, part := range parts {
+		if scanner.NormalizedScanCacheKey(part) != scanner.NormalizedScanCacheKey(credits[i].name) {
+			return false
+		}
+	}
+	return true
 }
 
 // musicBrainzID returns the first of a tag's values when it is a MusicBrainz

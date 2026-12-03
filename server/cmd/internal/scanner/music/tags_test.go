@@ -162,6 +162,10 @@ func TestPairableArtistIDsDistrustsALoneIDFromACutList(t *testing.T) {
 		{"a Vorbis lead that is the credit keeps the id", trackTags{artistIDs: []string{a}, soleArtist: "Hall & Oates"}, "opus", credit("Hall & Oates"), []string{a}},
 		{"a lead other than the first of several credits", trackTags{artistIDs: []string{a, b}, soleArtist: "A"}, "mp3", credit("B", "A"), nil},
 		{"a lead that is the first of several credits", trackTags{artistIDs: []string{a, b}, soleArtist: "A"}, "mp3", credit("A", "B"), []string{a, b}},
+		{"an ID3v2.3 list joined with '/' names every credit", trackTags{artistIDs: []string{a, b}, soleArtist: "A/B"}, "mp3", credit("A", "B"), []string{a, b}},
+		{"a '/' list in another order pairs nothing", trackTags{artistIDs: []string{a, b}, soleArtist: "B/A"}, "mp3", credit("A", "B"), nil},
+		{"a Vorbis value is never a '/' list", trackTags{artistIDs: []string{a, b}, soleArtist: "A/B"}, "flac", credit("A", "B"), nil},
+		{"a name holding '/' still leads", trackTags{artistIDs: []string{a}, soleArtist: "AC/DC"}, "mp3", credit("AC/DC"), []string{a}},
 		{"no credits pair nothing", trackTags{}, "flac", nil, nil},
 	}
 	for _, tc := range cases {
