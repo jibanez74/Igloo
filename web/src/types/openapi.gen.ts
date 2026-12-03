@@ -2198,7 +2198,7 @@ export interface paths {
         put?: never;
         /**
          * Search albums to request
-         * @description Backs the Request Album picker; any signed-in user may search. MusicBrainz answers first while enable_musicbrainz is on: release groups titled `title` (by `artist` when given), or, when none is, release groups holding the words of both as free text. Equal search scores rank the group with more releases first, and its requests go before the music worker's on the same host. Spotify, when it has credentials, answers only when MusicBrainz found nothing or failed: a field search by title and artist, else a free-text search of the title. Each provider has 10 seconds. Returns at most 10 results, all from one provider.
+         * @description Backs the Request Album picker; any signed-in user may search. MusicBrainz answers first while enable_musicbrainz is on: release groups titled `title` (by `artist` when given), or, when none is and no artist was given, a MusicBrainz free-text search of `title` (which reads artist credits as well as titles). Equal search scores rank the group with more releases first, and its requests go before the music worker's on the same host. Spotify, when it has credentials, answers only when MusicBrainz found nothing or failed: a field search by title and artist, else a free-text search of the title. Each provider has 10 seconds. Returns at most 10 results, all from one provider.
          */
         post: operations["searchAlbumsToRequest"];
         delete?: never;

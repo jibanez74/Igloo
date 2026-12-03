@@ -98,22 +98,23 @@ func (app *Application) SearchAlbumsToRequest(w http.ResponseWriter, r *http.Req
 	}
 
 	var results []albumSearchResult
-	failed := false
+	answered := false
 	if mb != nil {
 		results, err = searchMusicBrainzAlbums(r.Context(), mb, title, artist)
 		if err != nil {
-			failed = true
 			app.Logger.Warn("musicbrainz album search failed", "error", err, "title", title)
 		}
+		answered = err == nil
 	}
 	if len(results) == 0 && sp != nil && r.Context().Err() == nil {
 		results, err = searchSpotifyAlbums(r.Context(), sp, title, artist)
 		if err != nil {
-			failed = true
 			app.Logger.Warn("spotify album search failed", "error", err, "title", title)
 		}
+		answered = answered || err == nil
 	}
-	if len(results) == 0 && failed {
+	// No provider answered: saying "no matches" would be wrong.
+	if !answered {
 		helpers.ErrorJSON(w, errors.New("album search failed"), http.StatusBadGateway)
 		return
 	}
@@ -130,16 +131,16 @@ func (app *Application) SearchAlbumsToRequest(w http.ResponseWriter, r *http.Req
 }
 
 // searchMusicBrainzAlbums finds the release groups titled title, by artist
-// when it is given; a search that finds none reads the words as free text,
-// for a title typed as "artist album". Its requests go before the music
-// worker's. The service orders equal matches by nothing a person would, so
+// when it is given; with no artist, a search that finds none reads the title
+// as free text, for one typed as "artist album". Its requests go before the
+// music worker's. The service orders equal matches by nothing a person would, so
 // a group with more editions, a better-known album, comes first among them.
 func searchMusicBrainzAlbums(ctx context.Context, mb *musicbrainz.Service, title, artist string) ([]albumSearchResult, error) {
 	ctx, cancel := context.WithTimeout(providerhttp.WithPriority(ctx), albumSearchBudget)
 	defer cancel()
 	groups, err := mb.SearchReleaseGroups(ctx, title, artist)
-	if err == nil && len(groups) == 0 {
-		groups, err = mb.SearchReleaseGroupsText(ctx, strings.TrimSpace(title+" "+artist))
+	if err == nil && len(groups) == 0 && artist == "" {
+		groups, err = mb.SearchReleaseGroupsText(ctx, title)
 	}
 	if err != nil {
 		return nil, err
@@ -156,7 +157,7 @@ func searchMusicBrainzAlbums(ctx context.Context, mb *musicbrainz.Service, title
 		if group.ID == "" {
 			continue
 		}
-		var names []string
+		names := []string{}
 		for _, credit := range group.Credits {
 			if name := strings.TrimSpace(credit.Name); name != "" {
 				names = append(names, name)

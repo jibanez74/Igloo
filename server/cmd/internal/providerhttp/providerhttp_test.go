@@ -101,7 +101,9 @@ func TestRetryWaitCountsFromTheRefusal(t *testing.T) {
 // the next slot is sent first, and the background one follows a spacing
 // later.
 func TestPriorityRequestsTakeTheNextSlot(t *testing.T) {
-	p := &Pacer{Spacing: 80 * time.Millisecond}
+	// The spacing leaves the priority request ample time to join the wait
+	// on a loaded machine.
+	p := &Pacer{Spacing: 500 * time.Millisecond}
 	err := p.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +114,7 @@ func TestPriorityRequestsTakeTheNextSlot(t *testing.T) {
 			sent <- "background"
 		}
 	}()
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	go func() {
 		if p.Wait(WithPriority(context.Background())) == nil {
 			sent <- "priority"

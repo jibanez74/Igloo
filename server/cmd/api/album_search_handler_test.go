@@ -290,6 +290,18 @@ func TestSearchAlbumsToRequest_MusicBrainzFallsBackToFreeText(t *testing.T) {
 	if got := strings.Join(fake.seen(), " | "); got != `releasegroup:"coldplay parachutes" | coldplay parachutes` {
 		t.Fatalf("queries = %s", got)
 	}
+
+	// A typed artist keeps the search to that artist: free text would let
+	// another artist's album stand in, and keep Spotify from being asked.
+	stub := &spotifyHandlerStub{albums: []spotifyapi.SimpleAlbum{{ID: "sp-1", Name: "Parachutes", Artists: []spotifyapi.SimpleArtist{{Name: "Coldplay"}}}}}
+	useSpotify(t, app, stub)
+	resp = searchAlbums(t, router, `{"title":"coldplay parachutes","artist":"Coldplay"}`, http.StatusOK)
+	if len(resp.Data.Results) != 1 || resp.Data.Results[0].Provider != "spotify" {
+		t.Fatalf("results with an artist = %+v", resp.Data.Results)
+	}
+	if queries := fake.seen(); len(queries) != 3 || queries[2] != `releasegroup:"coldplay parachutes" AND artist:"Coldplay"` {
+		t.Fatalf("queries = %q, want no free-text retry with an artist", queries)
+	}
 }
 
 // Spotify answers when MusicBrainz found nothing or failed, and only then.
@@ -324,6 +336,13 @@ func TestSearchAlbumsToRequest_SpotifyBacksUpMusicBrainz(t *testing.T) {
 	}
 	if got := stub.searchTitles[1]; got != "Blue Record" {
 		t.Fatalf("title-only Spotify search = %q", got)
+	}
+
+	// MusicBrainz failed, but Spotify answered that it has none.
+	stub.albums = nil
+	resp = searchAlbums(t, router, `{"title":"Blue Record"}`, http.StatusOK)
+	if len(resp.Data.Results) != 0 {
+		t.Fatalf("results = %+v", resp.Data.Results)
 	}
 
 	// Both failed: nothing to show, and saying "no matches" would be wrong.
