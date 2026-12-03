@@ -46,8 +46,6 @@ const (
 // host's pace outlasts one pass; it is safe for concurrent use.
 type Client struct {
 	http *providerhttp.Client
-	// officialSpacing is a field so tests can shorten it.
-	officialSpacing time.Duration
 
 	mu     sync.Mutex
 	pacers map[string]*providerhttp.Pacer
@@ -56,9 +54,8 @@ type Client struct {
 // New returns a client with the service's limits.
 func New() *Client {
 	return &Client{
-		http:            providerhttp.New(),
-		officialSpacing: officialSpacing,
-		pacers:          make(map[string]*providerhttp.Pacer),
+		http:   providerhttp.New(),
+		pacers: make(map[string]*providerhttp.Pacer),
 	}
 }
 
@@ -76,7 +73,7 @@ func (c *Client) Service(baseURL string) *Service {
 	if p == nil {
 		p = &providerhttp.Pacer{}
 		if host == "musicbrainz.org" || strings.HasSuffix(host, ".musicbrainz.org") {
-			p.Spacing = c.officialSpacing
+			p.Spacing = officialSpacing
 		}
 		c.pacers[host] = p
 	}
