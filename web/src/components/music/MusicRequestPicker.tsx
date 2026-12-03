@@ -16,60 +16,74 @@ import type { ApiResponseType } from "@/types";
  * library as unselectable, and rethrows from `onConfirm` where this swallows
  * into a toast. Those are behaviors, not styling.
  */
-export type SpotifyPickerKind = "album" | "track";
+export type MusicRequestKind = "album" | "track";
 
 /** What the picker itself reads off a result; each kind carries more. */
-export type SpotifySearchResult = {
-  spotify_id: string;
-  spotify_url: string;
+export type MusicRequestResult = {
   title: string;
   artist_names: string[];
   cover_url: string;
 };
 
+/** A search: the album kind adds the artist when one was typed. */
+export type MusicRequestSearch = { title: string; artist?: string };
+
 const KIND_COPY = {
   album: {
     label: "Album title",
-    legend: "Spotify album results",
-    empty: "No Spotify album matches found",
+    artistLabel: "Artist (optional)",
+    search: "Search",
+    searchAction: "search albums",
+    legend: "Album results",
+    empty: "No album matches found",
     icon: Disc3,
   },
   track: {
     label: "Track title",
+    artistLabel: null,
+    search: "Search Spotify",
+    searchAction: "search Spotify",
     legend: "Spotify track results",
     empty: "No Spotify track matches found",
     icon: Music,
   },
 } as const;
 
-type SpotifyPickerProps<T extends SpotifySearchResult> = {
-  kind: SpotifyPickerKind;
+type MusicRequestPickerProps<T extends MusicRequestResult> = {
+  kind: MusicRequestKind;
   confirmLabel: string;
   initialTitle: string;
-  searchFn: (body: {
-    title: string;
-  }) => Promise<ApiResponseType<{ results: T[] }>>;
+  searchFn: (
+    body: MusicRequestSearch,
+  ) => Promise<ApiResponseType<{ results: T[] }>>;
   onConfirm: (result: T) => Promise<void>;
+  /** The result's id at its provider, unique within one search. */
+  getResultId: (result: T) => string;
+  /** The card's last line, naming the provider and the id there. */
+  getProviderLine: (result: T) => string;
   /** Parenthetical after the title: a release year, or a duration. */
   getTitleSuffix: (result: T) => string;
-  /** Muted lines under the artists row, above the Spotify id. */
+  /** Muted lines under the artists row, above the provider line. */
   renderDetails?: (result: T) => ReactNode;
   /** Extra content below the card, e.g. an already-in-library note. */
   renderResultMeta?: (result: T) => ReactNode;
 };
 
-export default function SpotifyPicker<T extends SpotifySearchResult>({
+export default function MusicRequestPicker<T extends MusicRequestResult>({
   kind,
   confirmLabel,
   initialTitle,
   searchFn,
   onConfirm,
+  getResultId,
+  getProviderLine,
   getTitleSuffix,
   renderDetails,
   renderResultMeta,
-}: SpotifyPickerProps<T>) {
+}: MusicRequestPickerProps<T>) {
   const pickerId = useId().replace(/:/g, "");
   const [title, setTitle] = useState(initialTitle);
+  const [artist, setArtist] = useState("");
   const [results, setResults] = useState<T[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -77,15 +91,17 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
 
   const copy = KIND_COPY[kind];
   const trimmedTitle = title.trim();
+  const trimmedArtist = artist.trim();
   const selectedResult =
-    results.find(result => result.spotify_id === selectedId) ?? null;
+    results.find(result => getResultId(result) === selectedId) ?? null;
   const canSearch = trimmedTitle.length > 0;
   const titleInputId = `${pickerId}-title`;
-  const resultsGroupName = `${pickerId}-spotify-${kind}-result`;
-  const resultsLabelId = `${pickerId}-spotify-results-label`;
+  const artistInputId = `${pickerId}-artist`;
+  const resultsGroupName = `${pickerId}-${kind}-result`;
+  const resultsLabelId = `${pickerId}-results-label`;
 
-  function getResultInputId(spotifyId: string) {
-    return `${pickerId}-spotify-${kind}-result-${spotifyId}`;
+  function getResultInputId(id: string) {
+    return `${pickerId}-${kind}-result-${id}`;
   }
 
   const handleResultArrowKey = (
@@ -93,8 +109,8 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
     currentIndex: number,
   ) =>
     handleRadioListKey(event, results, currentIndex, {
-      inputId: result => getResultInputId(result.spotify_id),
-      onSelect: result => setSelectedId(result.spotify_id),
+      inputId: result => getResultInputId(getResultId(result)),
+      onSelect: result => setSelectedId(getResultId(result)),
     });
 
   async function handleSearch() {
@@ -105,12 +121,14 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
     setSelectedId(null);
 
     try {
-      const response = await searchFn({
-        title: trimmedTitle,
-      });
+      const response = await searchFn(
+        copy.artistLabel && trimmedArtist
+          ? { title: trimmedTitle, artist: trimmedArtist }
+          : { title: trimmedTitle },
+      );
 
       if (response.error || !response.data?.results) {
-        showActionFailed("search Spotify", response.error ? response : undefined);
+        showActionFailed(copy.searchAction, response.error ? response : undefined);
       } else {
         setResults(response.data.results);
         if (response.data.results.length === 0) {
@@ -119,8 +137,8 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
       }
     } catch {
       showActionFailed(
-        "search Spotify",
-        "Unable to complete Spotify search right now.",
+        copy.searchAction,
+        "Unable to complete this search right now.",
       );
     }
 
@@ -142,18 +160,34 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
 
   return (
     <div className="space-y-4">
-      <div>
-        <Label htmlFor={titleInputId} tone="muted">
-          {copy.label}
-        </Label>
-        <Input
-          id={titleInputId}
-          value={title}
-          onChange={event => setTitle(event.target.value)}
-          className="mt-1"
-          autoComplete="off"
-          autoFocus
-        />
+      <div className={copy.artistLabel ? "grid gap-4 sm:grid-cols-2" : undefined}>
+        <div>
+          <Label htmlFor={titleInputId} tone="muted">
+            {copy.label}
+          </Label>
+          <Input
+            id={titleInputId}
+            value={title}
+            onChange={event => setTitle(event.target.value)}
+            className="mt-1"
+            autoComplete="off"
+            autoFocus
+          />
+        </div>
+        {copy.artistLabel && (
+          <div>
+            <Label htmlFor={artistInputId} tone="muted">
+              {copy.artistLabel}
+            </Label>
+            <Input
+              id={artistInputId}
+              value={artist}
+              onChange={event => setArtist(event.target.value)}
+              className="mt-1"
+              autoComplete="off"
+            />
+          </div>
+        )}
       </div>
 
       <Button
@@ -166,7 +200,7 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
         ) : (
           <Search className="size-4" aria-hidden="true" />
         )}
-        {searching ? "Searching..." : "Search Spotify"}
+        {searching ? "Searching..." : copy.search}
       </Button>
 
       {results.length > 0 && (
@@ -180,21 +214,23 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
 
           <ul className="max-h-72 space-y-2 overflow-y-auto">
             {results.map((result, index) => {
+              const id = getResultId(result);
               const meta = renderResultMeta?.(result);
 
               return (
-                <SpotifyResultCard
-                  key={result.spotify_id}
+                <ResultCard
+                  key={id}
                   details={renderDetails?.(result)}
                   fallbackIcon={copy.icon}
-                  inputId={getResultInputId(result.spotify_id)}
+                  inputId={getResultInputId(id)}
                   meta={meta}
-                  metaId={meta ? `${pickerId}-spotify-meta-${result.spotify_id}` : undefined}
+                  metaId={meta ? `${pickerId}-meta-${id}` : undefined}
                   name={resultsGroupName}
                   onKeyDown={event => handleResultArrowKey(event, index)}
-                  onSelect={() => setSelectedId(result.spotify_id)}
+                  onSelect={() => setSelectedId(id)}
+                  providerLine={getProviderLine(result)}
                   result={result}
-                  selected={selectedId === result.spotify_id}
+                  selected={selectedId === id}
                   titleSuffix={getTitleSuffix(result)}
                 />
               );
@@ -216,7 +252,7 @@ export default function SpotifyPicker<T extends SpotifySearchResult>({
   );
 }
 
-function SpotifyResultCard({
+function ResultCard({
   details,
   fallbackIcon: FallbackIcon,
   inputId,
@@ -225,6 +261,7 @@ function SpotifyResultCard({
   name,
   onKeyDown,
   onSelect,
+  providerLine,
   result,
   selected,
   titleSuffix,
@@ -237,10 +274,14 @@ function SpotifyResultCard({
   name: string;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onSelect: () => void;
-  result: SpotifySearchResult;
+  providerLine: string;
+  result: MusicRequestResult;
   selected: boolean;
   titleSuffix: string;
 }) {
+  // A MusicBrainz group with no cover in the archive answers its URL with
+  // 404; the card then shows the icon, as for a result with no URL.
+  const [coverFailed, setCoverFailed] = useState(false);
   const artistsLabel =
     result.artist_names.length > 0
       ? result.artist_names.join(", ")
@@ -263,11 +304,12 @@ function SpotifyResultCard({
         ) : null
       }
     >
-        {result.cover_url ? (
+        {result.cover_url && !coverFailed ? (
           <img
             src={result.cover_url}
             alt=""
             className="size-20 shrink-0 rounded-sm object-cover"
+            onError={() => setCoverFailed(true)}
           />
         ) : (
           <div className="flex size-20 shrink-0 items-center justify-center rounded-sm bg-accent">
@@ -289,7 +331,7 @@ function SpotifyResultCard({
           </p>
           {details}
           <p className="mt-1 text-xs text-muted-foreground">
-            Spotify ID: {result.spotify_id}
+            {providerLine}
           </p>
         </div>
     </RadioCard>

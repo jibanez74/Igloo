@@ -43,7 +43,11 @@ import {
 import { updateGeneralSettings } from "@/lib/api";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import { trimmedOrNull } from "@/lib/nullable";
-import { generalSettingsQueryOpts, spotifyStatusQueryOpts } from "@/lib/query-opts";
+import {
+  albumSearchStatusQueryOpts,
+  generalSettingsQueryOpts,
+  spotifyStatusQueryOpts,
+} from "@/lib/query-opts";
 import { describedBy } from "@/lib/utils";
 import {
   showActionFailed,
@@ -328,13 +332,17 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
       if (dropsCopies) {
         invalidateArtworkQueries(queryClient);
       }
-      // Spotify reads the saved credentials at once, so the request menus
-      // ask again whether it is available.
+      // Searches read the saved settings at once, so the request menus ask
+      // again whether they are available: Request Track needs Spotify, and
+      // Request Album MusicBrainz or Spotify.
       const spotifyChanged =
         previous?.spotify_client_id !== saved.spotify_client_id ||
         previous?.spotify_client_secret !== saved.spotify_client_secret;
       if (spotifyChanged) {
         void queryClient.invalidateQueries({ queryKey: spotifyStatusQueryOpts().queryKey });
+      }
+      if (spotifyChanged || previous?.enable_musicbrainz !== saved.enable_musicbrainz) {
+        void queryClient.invalidateQueries({ queryKey: albumSearchStatusQueryOpts().queryKey });
       }
 
       if (res.data.restart_required) {
@@ -581,7 +589,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
             <SwitchField
               id={musicBrainzId}
               label="MusicBrainz lookups"
-              description="Find each album's release and each artist on MusicBrainz after music scans, at most one request a second, with covers from the Cover Art Archive and artist photos and biographies from TheAudioDB. No account needed."
+              description="Find each album's release and each artist on MusicBrainz after music scans, at most one request a second, with covers from the Cover Art Archive and artist photos and biographies from TheAudioDB. Request Album searches it too. No account needed."
               checked={form.enable_musicbrainz}
               onCheckedChange={checked =>
                 handleToggleChange("enable_musicbrainz", checked)
@@ -628,7 +636,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           </ServiceSection>
           <ServiceSection
             title="Spotify (optional backup)"
-            description="Fills in the albums and artist photos the free services miss, and powers Request Album and Request Track. Leave both blank to skip Spotify."
+            description="Fills in the albums and artist photos the free services miss, finds the albums Request Album cannot find on MusicBrainz, and powers Request Track. Leave both blank to skip Spotify."
           >
             <SecretInput
               id={spotifyClientIdId}

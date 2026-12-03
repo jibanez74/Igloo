@@ -291,3 +291,45 @@ func TestArtistURL(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSearchReleaseGroupsReadsTheGroups(t *testing.T) {
+	var query string
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ws/2/release-group" || r.URL.Query().Get("limit") != "100" {
+			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
+		}
+		query = r.URL.Query().Get("query")
+		serveFile(t, w, "groups.json")
+	})
+
+	groups, err := service.SearchReleaseGroups(context.Background(), `Parachutes: "Live"`, "AC/DC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `releasegroup:"Parachutes\: \"Live\"" AND artist:"AC\/DC"`; query != want {
+		t.Fatalf("query = %s, want %s", query, want)
+	}
+	if len(groups) != 5 {
+		t.Fatalf("groups = %d", len(groups))
+	}
+	coldplay := groups[3]
+	if coldplay.ID != "1dc4c347-a1db-32aa-b14f-bc9cc507b843" || coldplay.Title != "Parachutes" || coldplay.CreditName() != "Coldplay" ||
+		coldplay.PrimaryType != "Album" || coldplay.FirstReleaseDate != "2000-07-10" || coldplay.ReleaseCount != 39 || coldplay.Score != 100 {
+		t.Fatalf("group = %+v", coldplay)
+	}
+	if featured := groups[1]; featured.CreditName() != "SaberZ feat. Allan James" || len(featured.Credits) != 2 || featured.Credits[1].ArtistID == "" {
+		t.Fatalf("featured credit = %+v", featured.Credits)
+	}
+	if compilation := groups[4]; len(compilation.SecondaryTypes) != 1 || compilation.SecondaryTypes[0] != "Compilation" {
+		t.Fatalf("secondary types = %v", compilation.SecondaryTypes)
+	}
+
+	_, err = service.SearchReleaseGroups(context.Background(), "Parachutes", "")
+	if err != nil || query != `releasegroup:"Parachutes"` {
+		t.Fatalf("title-only query = %s, err %v", query, err)
+	}
+	_, err = service.SearchReleaseGroupsText(context.Background(), "AC/DC Back in Black")
+	if err != nil || query != `AC\/DC Back in Black` {
+		t.Fatalf("text query = %s, err %v", query, err)
+	}
+}

@@ -1,7 +1,9 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { albumSearchStatusQueryOpts } from "@/lib/query-opts";
 import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
 
@@ -37,7 +39,14 @@ function mockGeneralSettings(refusal?: string, answer?: Promise<Response>) {
           error: false,
           message: "Settings updated",
           data: {
-            settings: { ...savedSettings, ...body, musicbrainz_url: url },
+            // The server stores blank credentials as null, as it gave them.
+            settings: {
+              ...savedSettings,
+              ...body,
+              musicbrainz_url: url,
+              spotify_client_id: body.spotify_client_id || null,
+              spotify_client_secret: body.spotify_client_secret || null,
+            },
             restart_required: false,
           },
         });
@@ -87,6 +96,23 @@ describe("general settings: MusicBrainz", () => {
     // The form follows the settings the server stored, without the slash.
     await waitFor(() => expect(screen.getByLabelText("MusicBrainz server")).toHaveValue("http://mirror.lan:5000"));
     expect(screen.getByRole("switch", { name: "MusicBrainz lookups" })).not.toBeChecked();
+  });
+
+  // Request Album searches MusicBrainz, so turning it off or on asks again
+  // whether the menu item works.
+  it("asks again whether album search is available once the switch is saved", async () => {
+    mockGeneralSettings();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(albumSearchStatusQueryOpts().queryKey, { error: false, data: { available: true } });
+    const user = userEvent.setup();
+    await renderRoute("/settings", { queryClient });
+
+    await user.click(await screen.findByRole("switch", { name: "MusicBrainz lookups" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(albumSearchStatusQueryOpts().queryKey)?.isInvalidated).toBe(true),
+    );
   });
 
   it("saves the TheAudioDB and fanart.tv keys trimmed, each saying what blank means", async () => {

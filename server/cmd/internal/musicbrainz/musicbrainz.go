@@ -35,7 +35,11 @@ const (
 	// groupReleaseLimit is the most releases of a group one browse reads,
 	// the service's cap for a page.
 	groupReleaseLimit = 100
-	releaseIncludes   = "artist-credits+release-groups+media"
+	// groupSearchLimit is how many release groups an album search reads,
+	// the service's cap: it orders a title's equal matches by nothing a
+	// person would, so the well-known album is often far down the list.
+	groupSearchLimit = 100
+	releaseIncludes  = "artist-credits+release-groups+media"
 )
 
 var (
@@ -108,6 +112,11 @@ func ReleaseURL(id string) string {
 	return DefaultURL + "/release/" + id
 }
 
+// ReleaseGroupURL is the release group's page on the official site.
+func ReleaseGroupURL(id string) string {
+	return DefaultURL + "/release-group/" + id
+}
+
 // ArtistURL is the artist's page on the official site.
 func ArtistURL(id string) string {
 	return DefaultURL + "/artist/" + id
@@ -137,12 +146,33 @@ type Credit struct {
 
 // CreditName is the credit as the release shows it.
 func (r Release) CreditName() string {
+	return creditName(r.Credits)
+}
+
+func creditName(credits []Credit) string {
 	var name strings.Builder
-	for _, credit := range r.Credits {
+	for _, credit := range credits {
 		name.WriteString(credit.Name)
 		name.WriteString(credit.JoinPhrase)
 	}
 	return name.String()
+}
+
+// creditJSON is one artist of an answer's artist-credit.
+type creditJSON struct {
+	Name       string `json:"name"`
+	JoinPhrase string `json:"joinphrase"`
+	Artist     struct {
+		ID string `json:"id"`
+	} `json:"artist"`
+}
+
+func credits(list []creditJSON) []Credit {
+	var out []Credit
+	for _, credit := range list {
+		out = append(out, Credit{Name: credit.Name, ArtistID: credit.Artist.ID, JoinPhrase: credit.JoinPhrase})
+	}
+	return out
 }
 
 // Service is the client bound to one service URL.
@@ -231,6 +261,77 @@ func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, err
 	return artists, nil
 }
 
+// ReleaseGroup is one album, single or EP a search found, across all its
+// editions.
+type ReleaseGroup struct {
+	ID               string
+	Title            string
+	PrimaryType      string
+	SecondaryTypes   []string
+	FirstReleaseDate string
+	Credits          []Credit
+	// ReleaseCount is how many releases the group has: a well-known album
+	// has many editions, so it ranks equal matches.
+	ReleaseCount int
+	// Score is the search's own relevance, 0 to 100.
+	Score int
+}
+
+// CreditName is the group's artist credit as the service writes it, every
+// name with its join phrase.
+func (g ReleaseGroup) CreditName() string {
+	return creditName(g.Credits)
+}
+
+// SearchReleaseGroups finds the release groups titled title by artist; an
+// empty artist searches by title alone.
+func (s *Service) SearchReleaseGroups(ctx context.Context, title, artist string) ([]ReleaseGroup, error) {
+	query := `releasegroup:"` + Escape(title) + `"`
+	if artist != "" {
+		query += ` AND artist:"` + Escape(artist) + `"`
+	}
+	return s.searchReleaseGroups(ctx, query)
+}
+
+// SearchReleaseGroupsText finds the release groups whose title or artist
+// holds the words of text, for a search typed as "artist album".
+func (s *Service) SearchReleaseGroupsText(ctx context.Context, text string) ([]ReleaseGroup, error) {
+	return s.searchReleaseGroups(ctx, Escape(text))
+}
+
+func (s *Service) searchReleaseGroups(ctx context.Context, query string) ([]ReleaseGroup, error) {
+	var body struct {
+		Groups []struct {
+			ID               string       `json:"id"`
+			Title            string       `json:"title"`
+			PrimaryType      string       `json:"primary-type"`
+			SecondaryTypes   []string     `json:"secondary-types"`
+			FirstReleaseDate string       `json:"first-release-date"`
+			Count            int          `json:"count"`
+			Score            int          `json:"score"`
+			ArtistCredit     []creditJSON `json:"artist-credit"`
+		} `json:"release-groups"`
+	}
+	err := s.get(ctx, "release-group", url.Values{"query": {query}, "limit": {strconv.Itoa(groupSearchLimit)}}, &body)
+	if err != nil {
+		return nil, err
+	}
+	groups := make([]ReleaseGroup, 0, len(body.Groups))
+	for _, found := range body.Groups {
+		groups = append(groups, ReleaseGroup{
+			ID:               found.ID,
+			Title:            found.Title,
+			PrimaryType:      found.PrimaryType,
+			SecondaryTypes:   found.SecondaryTypes,
+			FirstReleaseDate: found.FirstReleaseDate,
+			Credits:          credits(found.ArtistCredit),
+			ReleaseCount:     found.Count,
+			Score:            found.Score,
+		})
+	}
+	return groups, nil
+}
+
 // luceneSpecial is every character the search syntax gives a meaning.
 const luceneSpecial = `+-&|!(){}[]^"~*?:\/`
 
@@ -265,19 +366,13 @@ func (l releaseListJSON) list() []Release {
 }
 
 type releaseJSON struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Status       string `json:"status"`
-	Date         string `json:"date"`
-	Score        int    `json:"score"`
-	TrackCount   int    `json:"track-count"`
-	ArtistCredit []struct {
-		Name       string `json:"name"`
-		JoinPhrase string `json:"joinphrase"`
-		Artist     struct {
-			ID string `json:"id"`
-		} `json:"artist"`
-	} `json:"artist-credit"`
+	ID           string       `json:"id"`
+	Title        string       `json:"title"`
+	Status       string       `json:"status"`
+	Date         string       `json:"date"`
+	Score        int          `json:"score"`
+	TrackCount   int          `json:"track-count"`
+	ArtistCredit []creditJSON `json:"artist-credit"`
 	ReleaseGroup struct {
 		ID             string   `json:"id"`
 		PrimaryType    string   `json:"primary-type"`
@@ -307,8 +402,6 @@ func (r releaseJSON) release() Release {
 			release.TrackCount += medium.TrackCount
 		}
 	}
-	for _, credit := range r.ArtistCredit {
-		release.Credits = append(release.Credits, Credit{Name: credit.Name, ArtistID: credit.Artist.ID, JoinPhrase: credit.JoinPhrase})
-	}
+	release.Credits = credits(r.ArtistCredit)
 	return release
 }

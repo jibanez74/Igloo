@@ -67,3 +67,10 @@ func secure(raw string) string {
 	}
 	return "https://" + rest
 }
+
+// GroupThumbURL is the address of the 250 pixel image of the release group's
+// front cover, for a browser to load. It costs no request; a group with no
+// front cover answers it with 404.
+func GroupThumbURL(groupID string) string {
+	return DefaultURL + "/release-group/" + url.PathEscape(groupID) + "/front-250"
+}

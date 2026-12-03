@@ -102,8 +102,11 @@ export function RefreshLibraryMenuItem({
 type RequestMediaMenuItemProps = {
   /** "Request Album" — also the item's accessible name while it is enabled. */
   label: string;
-  /** Names the provider in the reason a disabled item gives. */
-  provider: "TMDB" | "Spotify";
+  /**
+   * Names the search in the reason a disabled item gives: its provider, or
+   * "Album" for Request Album, which MusicBrainz or Spotify can answer.
+   */
+  provider: "TMDB" | "Spotify" | "Album";
   available: boolean;
   statusLoading: boolean;
   onSelect: () => void;

@@ -791,8 +791,8 @@ of its own, as tall as its text: the size for the two link variants).
     the tree, out of sight, so a group keeps the browser's arrow keys; the
     card is its label, so a click anywhere picks it. `footer` is content
     under the label that is not part of the radio's name (tie it in with
-    `aria-describedby`); `as="li"` when the group is a list. The TMDB and
-    Spotify pickers are its two users.
+    `aria-describedby`); `as="li"` when the group is a list. The TMDB movie
+    picker and the music request picker are its two users.
   - `Skeleton` is one muted box of a loading layout: size, and any radius
     other than the small default, from `className` (`rounded-none` for a
     square one). It has no role and does not pulse; the `SkeletonStatus`
@@ -1330,7 +1330,8 @@ wrap, while "More options" stays at the right end of the title's line; the
 least Refresh Library, which refetches the page's cached queries and toasts —
 Movies adds Request Movie and Music adds Request Album / Request Track beside
 it, each a `RequestMediaMenuItem` that stays disabled (`aria-disabled`, still
-in the arrow-key order) until its provider's status answers and states the
+in the arrow-key order) until its search's status answers (Request Album's
+names the search "Album", since MusicBrainz or Spotify can answer it) and states the
 reason in its accessible name, its tooltip (beside the menu, on focus and
 hover) and an `sr-only` tail, since a disabled menu item otherwise announces
 only its label; the page owns the status query, because one mounted inside the dropdown

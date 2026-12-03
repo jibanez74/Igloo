@@ -41,6 +41,7 @@ import {
   musiciansPaginatedQueryOpts,
   musicStatsQueryOpts,
   playlistsQueryOpts,
+  albumSearchStatusQueryOpts,
   spotifyStatusQueryOpts,
   tracksInfiniteQueryOpts,
   warmLikedTrackIds,
@@ -309,10 +310,16 @@ function MoreMenu() {
   const { data: spotifyStatusData, isLoading: spotifyStatusLoading } = useQuery(
     spotifyStatusQueryOpts(),
   );
+  const { data: albumSearchStatusData, isLoading: albumSearchStatusLoading } =
+    useQuery(albumSearchStatusQueryOpts());
 
   const spotifyAvailable =
     spotifyStatusData?.error === false
       ? spotifyStatusData.data.available
+      : false;
+  const albumSearchAvailable =
+    albumSearchStatusData?.error === false
+      ? albumSearchStatusData.data.available
       : false;
 
   return (
@@ -328,9 +335,9 @@ function MoreMenu() {
         />
         <RequestMediaMenuItem
           label="Request Album"
-          provider="Spotify"
-          available={spotifyAvailable}
-          statusLoading={spotifyStatusLoading}
+          provider="Album"
+          available={albumSearchAvailable}
+          statusLoading={albumSearchStatusLoading}
           onSelect={() => setRequestAlbumOpen(true)}
         />
         <RequestMediaMenuItem

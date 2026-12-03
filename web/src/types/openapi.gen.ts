@@ -585,26 +585,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/spotify/albums/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Search Spotify albums
-         * @description Returns at most 10 results. The Spotify call, token request and retries included, has 15 seconds. A Spotify rate limit with a Retry-After of 5 seconds or less is waited out, up to twice, when the wait ends inside that time, so a search can take several seconds longer; any other rate limit, including one reporting the account's quota spent, fails the request with 502.
-         */
-        post: operations["searchSpotifyAlbums"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/spotify/tracks/search": {
         parameters: {
             query?: never;
@@ -2181,6 +2161,46 @@ export interface paths {
         get: operations["getMusicStats"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/album-search/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Request Album availability
+         * @description Available while enable_musicbrainz is on or Spotify has credentials (spotify_client_id and spotify_client_secret in the general settings). Settings saved there apply at the next request, with no restart.
+         */
+        get: operations["getAlbumSearchStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/album-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search albums to request
+         * @description Backs the Request Album picker; any signed-in user may search. MusicBrainz answers first while enable_musicbrainz is on: release groups titled `title` (by `artist` when given), or, when none is and no artist was given, a MusicBrainz free-text search of `title` (which reads artist credits as well as titles). Equal search scores rank the group with more releases first, and its requests go before the music worker's on the same host. Spotify, when it has credentials, answers only when MusicBrainz found nothing or failed: a field search by title and artist, else a free-text search of the title. Each provider has 10 seconds. Returns at most 10 results, all from one provider.
+         */
+        post: operations["searchAlbumsToRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3912,22 +3932,69 @@ export interface components {
              */
             library_movie_id?: number;
         };
-        SpotifyAlbumSearchResult: {
-            spotify_id: string;
+        AlbumSearchRequest: {
+            /** @description Album title; trimmed, and a blank title returns 400. */
             title: string;
+            /** @description Album artist, optional; trimmed. */
+            artist?: string;
+        };
+        AlbumSearchResult: {
+            /**
+             * @description The service the album came from.
+             * @enum {string}
+             */
+            provider: "musicbrainz" | "spotify";
+            /** @description The MusicBrainz release group id, or the Spotify album id. */
+            provider_id: string;
+            /** @description The album's page: the release group on musicbrainz.org whatever musicbrainz_url says, or the album on Spotify. */
+            provider_url: string;
+            title: string;
+            /** @description The credited artists, in order. */
             artist_names: string[];
+            /** @description The first release date, YYYY, YYYY-MM or YYYY-MM-DD; empty when unknown. */
             release_date: string;
+            /** @description For MusicBrainz, the primary type lowercased, with any secondary types after it in parentheses, such as "album (live)"; for Spotify, its album_type. */
             album_type: string;
-            total_tracks: number;
+            /** @description Spotify's track count; absent for MusicBrainz, whose release group editions differ. */
+            total_tracks?: number;
+            /** @description For MusicBrainz, the Cover Art Archive's 250 pixel front cover of the group, which answers 404 for a group with none; for Spotify, its first image, or empty. */
             cover_url: string;
-            spotify_url: string;
-            /** @description True when a library album has this Spotify id, or, for a library album with no Spotify id (one matched on Apple Music alone, or not at all), the same normalized title and an album artist matching the result's artists joined with ", " or " & ", or, for three or more, as "A, B & C", or any one of them. */
+            /** @description True when a library album carries this release group (MusicBrainz) or Spotify id, or, for a library album carrying none of that provider's ids, the same normalized title and an album artist matching the whole credit as the provider writes it, the artists joined with ", " or " & ", or, for three or more, as "A, B & C", or any one of them. */
             already_in_library: boolean;
             /**
              * Format: int64
              * @description The library album already_in_library found; present only when it is true.
              */
             library_album_id?: number;
+        };
+        AlbumSearchResultsData: {
+            results: components["schemas"]["AlbumSearchResult"][];
+        };
+        AlbumSearchResultsEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["AlbumSearchResultsData"];
+        };
+        AlbumSearchStatusData: {
+            available: boolean;
+        };
+        AlbumSearchStatusEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["AlbumSearchStatusData"];
+        };
+        AlbumSearchSection: {
+            results: components["schemas"]["SimpleAlbum"][];
+            /** Format: int64 */
+            total: number;
+        };
+        AlbumSearchData: {
+            query: string;
+            results: components["schemas"]["SimpleAlbum"][];
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            per_page: number;
+            /** Format: int64 */
+            total_pages: number;
         };
         SpotifyTrackSearchResult: {
             spotify_id: string;
@@ -3943,10 +4010,6 @@ export interface components {
             title?: string;
             year?: number;
             tmdb_id?: number;
-        };
-        SpotifySearchAlbumsRequest: {
-            /** @description Search title; trimmed, and a blank title returns 400. */
-            title: string;
         };
         SpotifySearchTracksRequest: {
             /** @description Search title; trimmed, and a blank title returns 400. */
@@ -3984,12 +4047,6 @@ export interface components {
         };
         SpotifyStatusEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["SpotifyStatusData"];
-        };
-        SpotifyAlbumSearchResultsData: {
-            results: components["schemas"]["SpotifyAlbumSearchResult"][];
-        };
-        SpotifyAlbumSearchResultsEnvelope: components["schemas"]["JsonSuccess"] & {
-            data: components["schemas"]["SpotifyAlbumSearchResultsData"];
         };
         SpotifyTrackSearchResultsData: {
             results: components["schemas"]["SpotifyTrackSearchResult"][];
@@ -4781,11 +4838,6 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
-        AlbumSearchSection: {
-            results: components["schemas"]["SimpleAlbum"][];
-            /** Format: int64 */
-            total: number;
-        };
         MusicianSearchSection: {
             results: components["schemas"]["SimpleMusician"][];
             /** Format: int64 */
@@ -4822,18 +4874,6 @@ export interface components {
         ShowSearchData: {
             query: string;
             results: components["schemas"]["ShowLibraryItem"][];
-            /** Format: int64 */
-            total: number;
-            /** Format: int64 */
-            page: number;
-            /** Format: int64 */
-            per_page: number;
-            /** Format: int64 */
-            total_pages: number;
-        };
-        AlbumSearchData: {
-            query: string;
-            results: components["schemas"]["SimpleAlbum"][];
             /** Format: int64 */
             total: number;
             /** Format: int64 */
@@ -5834,6 +5874,24 @@ export interface components {
                 "application/json": components["schemas"]["TmdbStatusEnvelope"];
             };
         };
+        /** @description Albums to request. */
+        AlbumSearchResultsResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumSearchResultsEnvelope"];
+            };
+        };
+        /** @description Request Album availability response. */
+        AlbumSearchStatusResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumSearchStatusEnvelope"];
+            };
+        };
         /** @description Spotify availability response. */
         SpotifyStatusResponse: {
             headers: {
@@ -5868,15 +5926,6 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["TmdbSearchResultsEnvelope"];
-            };
-        };
-        /** @description Spotify album search results response. */
-        SpotifyAlbumSearchResultsResponse: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["SpotifyAlbumSearchResultsEnvelope"];
             };
         };
         /** @description Spotify track search results response. */
@@ -6888,9 +6937,9 @@ export interface components {
                 "application/json": components["schemas"]["TmdbSearchMoviesRequest"];
             };
         };
-        SpotifySearchAlbumsRequest: {
+        AlbumSearchRequest: {
             content: {
-                "application/json": components["schemas"]["SpotifySearchAlbumsRequest"];
+                "application/json": components["schemas"]["AlbumSearchRequest"];
             };
         };
         SpotifySearchTracksRequest: {
@@ -7563,23 +7612,6 @@ export interface operations {
             200: components["responses"]["SpotifyStatusResponse"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
-        };
-    };
-    searchSpotifyAlbums: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: components["requestBodies"]["SpotifySearchAlbumsRequest"];
-        responses: {
-            200: components["responses"]["SpotifyAlbumSearchResultsResponse"];
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            500: components["responses"]["InternalServerError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["SpotifyNotConfigured"];
         };
     };
     searchSpotifyTracks: {
@@ -9916,6 +9948,53 @@ export interface operations {
             200: components["responses"]["MusicStatsResponse"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
+        };
+    };
+    getAlbumSearchStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AlbumSearchStatusResponse"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    searchAlbumsToRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["AlbumSearchRequest"];
+        responses: {
+            200: components["responses"]["AlbumSearchResultsResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            /** @description Every provider asked failed and none returned an album: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Album search is unavailable: enable_musicbrainz is off and Spotify has no credentials. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getAlbumsAlphabetical: {

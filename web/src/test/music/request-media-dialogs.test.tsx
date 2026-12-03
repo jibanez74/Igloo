@@ -8,7 +8,7 @@ import { AUTH_USER_KEY } from "@/lib/constants";
 import type {
   ApiResponseType,
   CreateNotificationResponseType,
-  SpotifyAlbumSearchResultType,
+  AlbumSearchResultType,
   SpotifyTrackSearchResultType,
 } from "@/types";
 import { authUserData } from "../helpers/fixtures";
@@ -16,7 +16,7 @@ import { createTestQueryClient, renderWithQueryClient } from "../helpers/render"
 
 const apiMocks = vi.hoisted(() => ({
   createNotification: vi.fn(),
-  searchSpotifyAlbums: vi.fn(),
+  searchMusicAlbums: vi.fn(),
   searchSpotifyTracks: vi.fn(),
 }));
 const routerMocks = vi.hoisted(() => ({
@@ -49,8 +49,8 @@ vi.mock("@/lib/api", async () => {
     ...actual,
     createNotification: (...args: unknown[]) =>
       apiMocks.createNotification(...args),
-    searchSpotifyAlbums: (...args: unknown[]) =>
-      apiMocks.searchSpotifyAlbums(...args),
+    searchMusicAlbums: (...args: unknown[]) =>
+      apiMocks.searchMusicAlbums(...args),
     searchSpotifyTracks: (...args: unknown[]) =>
       apiMocks.searchSpotifyTracks(...args),
   };
@@ -80,18 +80,18 @@ function notificationResponse(): CreateNotificationResponseType {
   return { error: false };
 }
 
-function spotifyAlbumResult(
-  overrides: Partial<SpotifyAlbumSearchResultType> = {},
-): SpotifyAlbumSearchResultType {
+function albumResult(
+  overrides: Partial<AlbumSearchResultType> = {},
+): AlbumSearchResultType {
   return {
-    spotify_id: "album123",
+    provider: "musicbrainz",
+    provider_id: "group123",
+    provider_url: "https://musicbrainz.org/release-group/group123",
     title: "Blue Record",
     artist_names: ["The Band"],
     release_date: "2026-01-02",
     album_type: "album",
-    total_tracks: 9,
-    cover_url: "https://i.scdn.co/image/cover.jpg",
-    spotify_url: "https://open.spotify.com/album/album123",
+    cover_url: "https://coverartarchive.org/release-group/group123/front-250",
     already_in_library: false,
     ...overrides,
   };
@@ -158,18 +158,19 @@ const CASES = [
     Dialog: RequestAlbumDialog,
     titleLabel: "Album title",
     dialogName: "Request Album",
-    searchMock: apiMocks.searchSpotifyAlbums,
+    searchButton: "Search",
+    searchAction: "search albums",
+    searchMock: apiMocks.searchMusicAlbums,
     notificationTitle: "album_request",
     toastTitle: "Album request",
     query: "Hazel City",
     results: () => [
-      spotifyAlbumResult({
-        spotify_id: "album456",
+      albumResult({
+        provider_id: "group456",
+        provider_url: "https://musicbrainz.org/release-group/group456",
         title: "Hazel City",
         artist_names: ["Nina Vega"],
         release_date: "2025-09-12",
-        total_tracks: 12,
-        spotify_url: "https://open.spotify.com/album/album456",
       }),
     ],
     message: [
@@ -177,11 +178,10 @@ const CASES = [
       "Album: Hazel City",
       "Artists: Nina Vega",
       "Release date: 2025-09-12",
-      "Total tracks: 12",
-      "Spotify ID: album456",
-      "Spotify URL: https://open.spotify.com/album/album456",
+      "MusicBrainz ID: group456",
+      "MusicBrainz URL: https://musicbrainz.org/release-group/group456",
     ].join("\n"),
-    rejectResults: () => [spotifyAlbumResult()],
+    rejectResults: () => [albumResult()],
     rejectRadio: /Blue Record/i,
   },
   {
@@ -189,6 +189,8 @@ const CASES = [
     Dialog: RequestTrackDialog,
     titleLabel: "Track title",
     dialogName: "Request Track",
+    searchButton: "Search Spotify",
+    searchAction: "search Spotify",
     searchMock: apiMocks.searchSpotifyTracks,
     notificationTitle: "track_request",
     toastTitle: "Track request",
@@ -227,7 +229,7 @@ describe.each(CASES)("$name", (testCase) => {
     expect(screen.getByRole("button", { name: "Send Request" })).toBeDisabled();
   });
 
-  it("searches Spotify and submits the request notification", async () => {
+  it("searches and submits the request notification", async () => {
     testCase.searchMock.mockResolvedValue(
       success({ results: testCase.results() }),
     );
@@ -237,7 +239,7 @@ describe.each(CASES)("$name", (testCase) => {
     const { onOpenChange } = renderDialog(testCase.Dialog);
 
     await user.type(screen.getByLabelText(testCase.titleLabel), testCase.query);
-    await user.click(screen.getByRole("button", { name: "Search Spotify" }));
+    await user.click(screen.getByRole("button", { name: testCase.searchButton }));
 
     await waitFor(() => {
       expect(testCase.searchMock).toHaveBeenCalledWith({
@@ -294,22 +296,22 @@ describe.each(CASES)("$name", (testCase) => {
     });
   });
 
-  it("clears the search loading state when Spotify search rejects", async () => {
+  it("clears the search loading state when the search rejects", async () => {
     testCase.searchMock.mockRejectedValue(new Error("network down"));
 
     const user = userEvent.setup();
     renderDialog(testCase.Dialog);
 
     await user.type(screen.getByLabelText(testCase.titleLabel), "Blue");
-    await user.click(screen.getByRole("button", { name: "Search Spotify" }));
+    await user.click(screen.getByRole("button", { name: testCase.searchButton }));
 
     await waitFor(() => {
       expect(toastMocks.showActionFailed).toHaveBeenCalledWith(
-        "search Spotify",
-        "Unable to complete Spotify search right now.",
+        testCase.searchAction,
+        "Unable to complete this search right now.",
       );
     });
-    expect(screen.getByRole("button", { name: "Search Spotify" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: testCase.searchButton })).toBeEnabled();
   });
 
   it("clears the confirm loading state when sending the request rejects", async () => {
@@ -322,7 +324,7 @@ describe.each(CASES)("$name", (testCase) => {
     renderDialog(testCase.Dialog);
 
     await user.type(screen.getByLabelText(testCase.titleLabel), "Blue");
-    await user.click(screen.getByRole("button", { name: "Search Spotify" }));
+    await user.click(screen.getByRole("button", { name: testCase.searchButton }));
     await user.click(
       await screen.findByRole("radio", { name: testCase.rejectRadio }),
     );
@@ -341,20 +343,87 @@ describe.each(CASES)("$name", (testCase) => {
   });
 });
 
-// The one branch only the album dialog has.
+// The branches only the album dialog has.
 describe("RequestAlbumDialog", () => {
-  it("opens the existing album instead of creating a request", async () => {
-    apiMocks.searchSpotifyAlbums.mockResolvedValue(
+  it("sends the artist when one is typed", async () => {
+    apiMocks.searchMusicAlbums.mockResolvedValue(success({ results: [] }));
+
+    const user = userEvent.setup();
+    renderDialog(RequestAlbumDialog);
+
+    await user.type(screen.getByLabelText("Album title"), " Parachutes ");
+    await user.type(screen.getByLabelText("Artist (optional)"), " Coldplay ");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    await waitFor(() => {
+      expect(apiMocks.searchMusicAlbums).toHaveBeenCalledWith({
+        title: "Parachutes",
+        artist: "Coldplay",
+      });
+    });
+    expect(toastMocks.showInfo).toHaveBeenCalledWith("No album matches found");
+  });
+
+  // Spotify answers when MusicBrainz finds nothing; its albums carry a track
+  // count and its own id lines.
+  it("files a Spotify result with Spotify's lines and its track count", async () => {
+    apiMocks.searchMusicAlbums.mockResolvedValue(
       success({
         results: [
-          spotifyAlbumResult({
-            spotify_id: "album111",
+          albumResult({
+            provider: "spotify",
+            provider_id: "album456",
+            provider_url: "https://open.spotify.com/album/album456",
+            title: "Hazel City",
+            artist_names: ["Nina Vega"],
+            release_date: "2025-09-12",
+            total_tracks: 12,
+          }),
+        ],
+      }),
+    );
+    apiMocks.createNotification.mockResolvedValue(notificationResponse());
+
+    const user = userEvent.setup();
+    renderDialog(RequestAlbumDialog);
+
+    await user.type(screen.getByLabelText("Album title"), "Hazel City");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    const radio = await screen.findByRole("radio", { name: /Hazel City/i });
+    expect(radio).toHaveAccessibleName(/12 tracks/);
+    expect(radio).toHaveAccessibleName(/Spotify ID: album456/);
+
+    await user.click(radio);
+    await user.click(screen.getByRole("button", { name: "Send Request" }));
+
+    await waitFor(() => {
+      expect(apiMocks.createNotification).toHaveBeenCalledWith({
+        title: "album_request",
+        message: [
+          "Requester: Music Fan <music-fan@example.com>",
+          "Album: Hazel City",
+          "Artists: Nina Vega",
+          "Release date: 2025-09-12",
+          "Total tracks: 12",
+          "Spotify ID: album456",
+          "Spotify URL: https://open.spotify.com/album/album456",
+        ].join("\n"),
+      });
+    });
+  });
+
+  it("opens the existing album instead of creating a request", async () => {
+    apiMocks.searchMusicAlbums.mockResolvedValue(
+      success({
+        results: [
+          albumResult({
+            provider_id: "group111",
             title: "Green Light",
             artist_names: ["Mia June"],
             already_in_library: false,
           }),
-          spotifyAlbumResult({
-            spotify_id: "album222",
+          albumResult({
+            provider_id: "group222",
             already_in_library: true,
             library_album_id: 33,
           }),
@@ -366,7 +435,7 @@ describe("RequestAlbumDialog", () => {
     const { onOpenChange } = renderDialog(RequestAlbumDialog);
 
     await user.type(screen.getByLabelText("Album title"), "Blue Record");
-    await user.click(screen.getByRole("button", { name: "Search Spotify" }));
+    await user.click(screen.getByRole("button", { name: "Search" }));
 
     const resultRadios = await screen.findAllByRole("radio");
     const sendRequestButton = screen.getByRole("button", {

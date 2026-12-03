@@ -147,7 +147,6 @@ func (app *Application) registerYouTubeRoutes(r chi.Router) {
 func (app *Application) registerSpotifyRoutes(r chi.Router) {
 	r.Route("/spotify", func(r chi.Router) {
 		r.Get("/status", app.GetSpotifyStatus)
-		r.Post("/albums/search", app.SearchSpotifyAlbums)
 		r.Post("/tracks/search", app.SearchSpotifyTracks)
 	})
 }
@@ -285,6 +284,8 @@ func (app *Application) registerSettingsRoutes(r chi.Router) {
 func (app *Application) registerMusicRoutes(r chi.Router) {
 	r.Route("/music", func(r chi.Router) {
 		r.Get("/stats", app.GetMusicStats)
+		r.Get("/album-search/status", app.GetAlbumSearchStatus)
+		r.Post("/album-search", app.SearchAlbumsToRequest)
 		app.registerAlbumRoutes(r)
 		app.registerMusicianRoutes(r)
 		app.registerTrackRoutes(r)

@@ -1222,39 +1222,6 @@
         }
       }
     },
-    "/api/spotify/albums/search": {
-      "post": {
-        "tags": [
-          "Spotify"
-        ],
-        "summary": "Search Spotify albums",
-        "operationId": "searchSpotifyAlbums",
-        "requestBody": {
-          "$ref": "#/components/requestBodies/SpotifySearchAlbumsRequest"
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/SpotifyAlbumSearchResultsResponse"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/SpotifyNotConfigured"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "description": "Returns at most 10 results. The Spotify call, token request and retries included, has 15 seconds. A Spotify rate limit with a Retry-After of 5 seconds or less is waited out, up to twice, when the wait ends inside that time, so a search can take several seconds longer; any other rate limit, including one reporting the account's quota spent, fails the request with 502."
-      }
-    },
     "/api/spotify/tracks/search": {
       "post": {
         "tags": [
@@ -5216,6 +5183,74 @@
         }
       }
     },
+    "/api/music/album-search/status": {
+      "get": {
+        "tags": [
+          "Music"
+        ],
+        "summary": "Get Request Album availability",
+        "operationId": "getAlbumSearchStatus",
+        "description": "Available while enable_musicbrainz is on or Spotify has credentials (spotify_client_id and spotify_client_secret in the general settings). Settings saved there apply at the next request, with no restart.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AlbumSearchStatusResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/api/music/album-search": {
+      "post": {
+        "tags": [
+          "Music"
+        ],
+        "summary": "Search albums to request",
+        "operationId": "searchAlbumsToRequest",
+        "description": "Backs the Request Album picker; any signed-in user may search. MusicBrainz answers first while enable_musicbrainz is on: release groups titled `title` (by `artist` when given), or, when none is and no artist was given, a MusicBrainz free-text search of `title` (which reads artist credits as well as titles). Equal search scores rank the group with more releases first, and its requests go before the music worker's on the same host. Spotify, when it has credentials, answers only when MusicBrainz found nothing or failed: a field search by title and artist, else a free-text search of the title. Each provider has 10 seconds. Returns at most 10 results, all from one provider.",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/AlbumSearchRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AlbumSearchResultsResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "502": {
+            "description": "Every provider asked failed and none returned an album: a network error, a timeout, a refusal, or an unsuccessful answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Album search is unavailable: enable_musicbrainz is off and Spotify has no credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/api/music/albums": {
       "get": {
         "tags": [
@@ -7202,12 +7237,12 @@
           }
         }
       },
-      "SpotifySearchAlbumsRequest": {
+      "AlbumSearchRequest": {
         "required": true,
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/SpotifySearchAlbumsRequest"
+              "$ref": "#/components/schemas/AlbumSearchRequest"
             }
           }
         }
@@ -7854,6 +7889,26 @@
           }
         }
       },
+      "AlbumSearchResultsResponse": {
+        "description": "Albums to request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AlbumSearchResultsEnvelope"
+            }
+          }
+        }
+      },
+      "AlbumSearchStatusResponse": {
+        "description": "Request Album availability response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AlbumSearchStatusEnvelope"
+            }
+          }
+        }
+      },
       "SpotifyStatusResponse": {
         "description": "Spotify availability response.",
         "content": {
@@ -7890,16 +7945,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/TmdbSearchResultsEnvelope"
-            }
-          }
-        }
-      },
-      "SpotifyAlbumSearchResultsResponse": {
-        "description": "Spotify album search results response.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/SpotifyAlbumSearchResultsEnvelope"
             }
           }
         }
@@ -13389,22 +13434,53 @@
         },
         "additionalProperties": false
       },
-      "SpotifyAlbumSearchResult": {
+      "AlbumSearchRequest": {
         "type": "object",
         "required": [
-          "spotify_id",
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Album title; trimmed, and a blank title returns 400."
+          },
+          "artist": {
+            "type": "string",
+            "description": "Album artist, optional; trimmed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSearchResult": {
+        "type": "object",
+        "required": [
+          "provider",
+          "provider_id",
+          "provider_url",
           "title",
           "artist_names",
           "release_date",
           "album_type",
-          "total_tracks",
           "cover_url",
-          "spotify_url",
           "already_in_library"
         ],
         "properties": {
-          "spotify_id": {
-            "type": "string"
+          "provider": {
+            "type": "string",
+            "enum": [
+              "musicbrainz",
+              "spotify"
+            ],
+            "description": "The service the album came from."
+          },
+          "provider_id": {
+            "type": "string",
+            "description": "The MusicBrainz release group id, or the Spotify album id."
+          },
+          "provider_url": {
+            "type": "string",
+            "description": "The album's page: the release group on musicbrainz.org whatever musicbrainz_url says, or the album on Spotify."
           },
           "title": {
             "type": "string"
@@ -13413,31 +13489,155 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "The credited artists, in order."
           },
           "release_date": {
-            "type": "string"
+            "type": "string",
+            "description": "The first release date, YYYY, YYYY-MM or YYYY-MM-DD; empty when unknown."
           },
           "album_type": {
-            "type": "string"
+            "type": "string",
+            "description": "For MusicBrainz, the primary type lowercased, with any secondary types after it in parentheses, such as \"album (live)\"; for Spotify, its album_type."
           },
           "total_tracks": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Spotify's track count; absent for MusicBrainz, whose release group editions differ."
           },
           "cover_url": {
-            "type": "string"
-          },
-          "spotify_url": {
-            "type": "string"
+            "type": "string",
+            "description": "For MusicBrainz, the Cover Art Archive's 250 pixel front cover of the group, which answers 404 for a group with none; for Spotify, its first image, or empty."
           },
           "already_in_library": {
             "type": "boolean",
-            "description": "True when a library album has this Spotify id, or, for a library album with no Spotify id (one matched on Apple Music alone, or not at all), the same normalized title and an album artist matching the result's artists joined with \", \" or \" & \", or, for three or more, as \"A, B & C\", or any one of them."
+            "description": "True when a library album carries this release group (MusicBrainz) or Spotify id, or, for a library album carrying none of that provider's ids, the same normalized title and an album artist matching the whole credit as the provider writes it, the artists joined with \", \" or \" & \", or, for three or more, as \"A, B & C\", or any one of them."
           },
           "library_album_id": {
             "type": "integer",
             "format": "int64",
             "description": "The library album already_in_library found; present only when it is true."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSearchResultsData": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumSearchResult"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSearchResultsEnvelope": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/JsonSuccess"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/AlbumSearchResultsData"
+              }
+            }
+          }
+        ]
+      },
+      "AlbumSearchStatusData": {
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSearchStatusEnvelope": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/JsonSuccess"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/AlbumSearchStatusData"
+              }
+            }
+          }
+        ]
+      },
+      "AlbumSearchSection": {
+        "type": "object",
+        "required": [
+          "results",
+          "total"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleAlbum"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSearchData": {
+        "type": "object",
+        "required": [
+          "query",
+          "results",
+          "total",
+          "page",
+          "per_page",
+          "total_pages"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleAlbum"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_pages": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -13496,20 +13696,6 @@
           },
           "tmdb_id": {
             "type": "integer"
-          }
-        },
-        "additionalProperties": false
-      },
-      "SpotifySearchAlbumsRequest": {
-        "type": "object",
-        "required": [
-          "title"
-        ],
-        "properties": {
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Search title; trimmed, and a blank title returns 400."
           }
         },
         "additionalProperties": false
@@ -13669,39 +13855,6 @@
             "properties": {
               "data": {
                 "$ref": "#/components/schemas/SpotifyStatusData"
-              }
-            }
-          }
-        ]
-      },
-      "SpotifyAlbumSearchResultsData": {
-        "type": "object",
-        "required": [
-          "results"
-        ],
-        "properties": {
-          "results": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SpotifyAlbumSearchResult"
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "SpotifyAlbumSearchResultsEnvelope": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/JsonSuccess"
-          },
-          {
-            "type": "object",
-            "required": [
-              "data"
-            ],
-            "properties": {
-              "data": {
-                "$ref": "#/components/schemas/SpotifyAlbumSearchResultsData"
               }
             }
           }
@@ -16519,26 +16672,6 @@
         },
         "additionalProperties": false
       },
-      "AlbumSearchSection": {
-        "type": "object",
-        "required": [
-          "results",
-          "total"
-        ],
-        "properties": {
-          "results": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SimpleAlbum"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
-      },
       "MusicianSearchSection": {
         "type": "object",
         "required": [
@@ -16686,45 +16819,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ShowLibraryItem"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "page": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "per_page": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "total_pages": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
-      },
-      "AlbumSearchData": {
-        "type": "object",
-        "required": [
-          "query",
-          "results",
-          "total",
-          "page",
-          "per_page",
-          "total_pages"
-        ],
-        "properties": {
-          "query": {
-            "type": "string"
-          },
-          "results": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SimpleAlbum"
             }
           },
           "total": {
