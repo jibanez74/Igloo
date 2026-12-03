@@ -213,8 +213,9 @@ export function AudioPlayerProvider({
     };
   };
 
-  // A settings save that stops serving the downloaded artwork copies leaves the
-  // queue holding their URLs, outside the query cache. Each such cover is
+  // A settings save that stops serving the downloaded artwork copies, or a
+  // music lookup pass that replaced covers and deleted their old files, leaves
+  // the queue holding their URLs, outside the query cache. Each such cover is
   // replaced by its album's current one, the playing track's first and one
   // album at a time, so playback goes on and later tracks show a cover that
   // exists. A queue started meanwhile was built from fresh data.

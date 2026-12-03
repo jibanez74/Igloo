@@ -131,9 +131,10 @@ export function invalidateLibraryQueries(
 const artworkResetListeners = new Set<() => void>();
 
 /**
- * Calls `listener` whenever invalidateArtworkQueries runs, for state that
- * holds image URLs outside the query cache, such as the audio queue. Returns
- * the unsubscribe function.
+ * Calls `listener` whenever library artwork may have changed its URLs
+ * (invalidateArtworkQueries, notifyArtworkChanged), for state that holds
+ * image URLs outside the query cache, such as the audio queue. Returns the
+ * unsubscribe function.
  */
 export function onArtworkReset(listener: () => void) {
   artworkResetListeners.add(listener);
@@ -153,6 +154,15 @@ export function invalidateArtworkQueries(queryClient: QueryClient) {
   for (const library of Object.keys(LIBRARY_QUERY_KEYS) as Library[]) {
     invalidateLibraryQueries(queryClient, library);
   }
+  notifyArtworkChanged();
+}
+
+/**
+ * Tells the onArtworkReset listeners that artwork URLs may have changed, as
+ * when a music lookup pass replaced covers and deleted their old files; the
+ * caller refreshes the queries itself.
+ */
+export function notifyArtworkChanged() {
   for (const listener of artworkResetListeners) {
     listener();
   }
