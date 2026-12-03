@@ -835,6 +835,10 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 		match = found.miss
 	case found.artist != nil:
 		match = &resolvedMatch{status: musicStatusMatched, candidate: helpers.NullString(found.artist.Name)}
+		// A fixed match fetched again stays the admin's.
+		if row.MatchLocked.String == musicProviderSpotify {
+			match.reason = helpers.NullString(musicReasonManual)
+		}
 	}
 	changed, skipped := false, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {

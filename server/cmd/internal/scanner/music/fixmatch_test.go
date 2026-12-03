@@ -334,6 +334,11 @@ func TestFixMusicianMatchOnSpotify(t *testing.T) {
 	if calls := f.spotify.requests(); !slices.Contains(calls, "artist id sp-artist") || slices.Contains(calls, "artist Test Artist") {
 		t.Fatalf("requests = %v, want the artist fetched by id, not searched", calls)
 	}
+	var reason sql.NullString
+	err = f.s.tx.DB.QueryRow(`SELECT reason FROM music_provider_matches WHERE entity_type = 'musician' AND entity_id = ? AND provider = 'spotify'`, id).Scan(&reason)
+	if err != nil || reason.String != musicReasonManual {
+		t.Fatalf("reason = %v (%v) after a refresh, want the fix's", reason, err)
+	}
 }
 
 // A lookup that finds the album unlocked saves nothing once an admin fixed
