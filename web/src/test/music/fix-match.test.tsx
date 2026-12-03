@@ -172,7 +172,7 @@ describe("album Fix match", () => {
 
   it("searches with the album's title and artist, marks the current match, and applies the pick", async () => {
     const user = userEvent.setup();
-    const search = vi.fn(() => ({
+    const search = vi.fn<(request: StubApiRequest) => unknown>(() => ({
       results: [
         albumMatch({ already_in_library: true, library_album_id: 42 }),
         albumMatch({
@@ -190,7 +190,7 @@ describe("album Fix match", () => {
         }),
       ],
     }));
-    const fix = vi.fn(() => ({}));
+    const fix = vi.fn<(request: StubApiRequest) => unknown>(() => ({}));
     const fetchMock = stubMusic({
       routes: {
         "POST /api/music/albums/42/match/search": search,
@@ -207,7 +207,7 @@ describe("album Fix match", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     expect(search).toHaveBeenCalledOnce();
-    expect(bodyOf(search.mock.calls[0][0] as StubApiRequest)).toEqual({
+    expect(bodyOf(search.mock.calls[0][0])).toEqual({
       title: "Blue Record",
       artist: "The Band",
     });
@@ -230,7 +230,7 @@ describe("album Fix match", () => {
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
 
     await waitFor(() => expect(fix).toHaveBeenCalledOnce());
-    expect(bodyOf(fix.mock.calls[0][0] as StubApiRequest)).toEqual({
+    expect(bodyOf(fix.mock.calls[0][0])).toEqual({
       provider: "spotify",
       provider_id: "sp-free",
     });
@@ -306,7 +306,7 @@ describe("artist Fix match", () => {
 
   it("gives an admin a menu even for an artist with no tracks, and applies a pick", async () => {
     const user = userEvent.setup();
-    const search = vi.fn(() => ({
+    const search = vi.fn<(request: StubApiRequest) => unknown>(() => ({
       results: [
         musicianMatch(),
         musicianMatch({
@@ -318,7 +318,7 @@ describe("artist Fix match", () => {
         }),
       ],
     }));
-    const fix = vi.fn(() => ({}));
+    const fix = vi.fn<(request: StubApiRequest) => unknown>(() => ({}));
     stubMusic({
       routes: {
         "/api/music/musicians/20": musicianDetails("musicbrainz"),
@@ -339,7 +339,7 @@ describe("artist Fix match", () => {
     const dialog = await screen.findByRole("dialog", { name: "Fix Artist Match" });
     expect(within(dialog).getByLabelText("Artist name")).toHaveValue("The Band");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
-    expect(bodyOf(search.mock.calls[0][0] as StubApiRequest)).toEqual({ name: "The Band" });
+    expect(bodyOf(search.mock.calls[0][0])).toEqual({ name: "The Band" });
 
     const results = await within(dialog).findAllByRole("radio");
     expect(within(dialog).getByText("Canadian-American rock group · Group · CA")).toBeInTheDocument();
@@ -348,7 +348,7 @@ describe("artist Fix match", () => {
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
 
     await waitFor(() => expect(fix).toHaveBeenCalledOnce());
-    expect(bodyOf(fix.mock.calls[0][0] as StubApiRequest)).toEqual({
+    expect(bodyOf(fix.mock.calls[0][0])).toEqual({
       provider: "musicbrainz",
       provider_id: "mb-1",
     });
