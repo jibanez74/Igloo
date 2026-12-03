@@ -17,7 +17,7 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Cleanup(server.Close)
 	client := New()
 	client.baseURL = server.URL
-	client.spacing = 0
+	client.pacer.Spacing = 0
 	return client
 }
 
@@ -96,7 +96,7 @@ func TestLookupAlbumsBoundsItsRequest(t *testing.T) {
 
 func TestLookupAlbumsSpacesRequests(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"results":[]}`) })
-	client.spacing = 50 * time.Millisecond
+	client.pacer.Spacing = 50 * time.Millisecond
 	start := time.Now()
 	for range 2 {
 		_, err := client.LookupAlbums(context.Background(), []int64{1})
@@ -105,11 +105,11 @@ func TestLookupAlbumsSpacesRequests(t *testing.T) {
 		}
 	}
 	elapsed := time.Since(start)
-	if elapsed < client.spacing {
-		t.Fatalf("two lookups took %v, want at least %v apart", elapsed, client.spacing)
+	if elapsed < client.pacer.Spacing {
+		t.Fatalf("two lookups took %v, want at least %v apart", elapsed, client.pacer.Spacing)
 	}
 
-	client.spacing = time.Hour
+	client.pacer.Spacing = time.Hour
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := client.LookupAlbums(ctx, []int64{1})

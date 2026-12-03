@@ -10,10 +10,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/providerhttp"
 )
 
 const (
@@ -36,9 +36,7 @@ const (
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
-	spacing    time.Duration
-	mu         sync.Mutex
-	lastSent   time.Time
+	pacer      providerhttp.Pacer
 }
 
 // New returns a client for the US storefront.
@@ -46,7 +44,7 @@ func New() *Client {
 	return &Client{
 		baseURL:    lookupURL,
 		httpClient: &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT},
-		spacing:    requestSpacing,
+		pacer:      providerhttp.Pacer{Spacing: requestSpacing},
 	}
 }
 
@@ -137,7 +135,7 @@ func (c *Client) LookupAlbums(ctx context.Context, ids []int64) (map[int64]Album
 	if err != nil {
 		return nil, err
 	}
-	err = c.wait(ctx)
+	err = c.pacer.Wait(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -177,22 +175,4 @@ func (c *Client) LookupAlbums(ctx context.Context, ids []int64) (map[int64]Album
 		album.Tracks[result.TrackID] = Track{Explicit: result.TrackExplicitness == "explicit"}
 	}
 	return albums, nil
-}
-
-// wait holds a request until the spacing since the previous one has passed.
-func (c *Client) wait(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delay := time.Until(c.lastSent.Add(c.spacing))
-	if delay > 0 {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-		}
-	}
-	c.lastSent = time.Now()
-	return nil
 }

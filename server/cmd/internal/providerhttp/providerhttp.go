@@ -1,7 +1,8 @@
-// Package providerhttp sends the GET requests the keyless music services
+// Package providerhttp sends the GET requests the music lookup services
 // (MusicBrainz, the Cover Art Archive, TheAudioDB, fanart.tv) are read with.
 // Requests to one host go one at a time, spaced as the host asks, and a
 // refused one is retried twice, as Jellyfin does, before the caller moves on.
+// The iTunes client spaces its requests with the same Pacer.
 package providerhttp
 
 import (
@@ -239,10 +240,9 @@ func (p *Pacer) Wait(ctx context.Context) error {
 }
 
 // RetryAfter holds the next request for wait, counted from the refusal
-// rather than from when the refused request left.
-// A shorter wait never cuts a longer one another refusal asked for: two
-// requests can be in flight at once, as a priority one beside a background
-// one.
+// rather than from when the refused request left. A shorter wait never cuts
+// a longer one another refusal asked for: two requests can be in flight at
+// once, as a priority one beside a background one.
 func (p *Pacer) RetryAfter(wait time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
