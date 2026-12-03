@@ -12,8 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -103,7 +101,8 @@ func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint strin
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		if refused(resp.StatusCode) {
-			retryAfter := RetryAfterOf(resp.Header.Get("Retry-After"))
+			// A missing or unreadable header reads as 0, the shortest wait.
+			retryAfter, _ := helpers.RetryAfter(resp.Header, time.Now())
 			closeBody(resp)
 			if retries == MaxRetries {
 				return fmt.Errorf("%s: %w", name, ErrUnavailable)
@@ -146,21 +145,6 @@ func decode(resp *http.Response, name string, out any) error {
 		return fmt.Errorf("%s: decode response: %w", name, err)
 	}
 	return nil
-}
-
-// RetryAfterOf reads a Retry-After header, seconds or an HTTP date; a past
-// date or nothing is 0.
-func RetryAfterOf(value string) time.Duration {
-	value = strings.TrimSpace(value)
-	seconds, err := strconv.Atoi(value)
-	if err == nil {
-		return time.Duration(max(seconds, 0)) * time.Second
-	}
-	date, err := http.ParseTime(value)
-	if err != nil {
-		return 0
-	}
-	return max(time.Until(date), 0)
 }
 
 // Pacer spaces one host's requests by Spacing, and holds the retry of a
