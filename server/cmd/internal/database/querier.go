@@ -128,6 +128,10 @@ type Querier interface {
 	// Delete all video streams for a movie
 	DeleteMovieVideoStreams(ctx context.Context, movieID int64) error
 	DeleteMovieWatchProgress(ctx context.Context, arg DeleteMovieWatchProgressParams) error
+	// Forgets the album's Cover Art Archive and fanart.tv outcomes, as when the
+	// covers they found are dropped for a release group the album no longer has:
+	// should it get that group back, it is asked again.
+	DeleteMusicAlbumArtOutcomes(ctx context.Context, entityID int64) error
 	// Forgets the outcomes of the background worker's lookups of the album and of
 	// its tracks (Spotify's pairings), so its next pass looks the album up again.
 	// Apple's, which a scan settles, stay.

@@ -453,6 +453,12 @@ WHERE id=sqlc.arg(id) AND (
   fanart_source IS NOT (SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id)
   OR thumb_source IS NOT (SELECT CASE musicians.match_locked WHEN 'spotify' THEN COALESCE(spotify_thumb,audiodb_thumb,fanarttv_thumb) ELSE COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) END FROM music_musician_metadata WHERE musician_id=musicians.id));
 
+-- name: DeleteMusicAlbumArtOutcomes :exec
+-- Forgets the album's Cover Art Archive and fanart.tv outcomes, as when the
+-- covers they found are dropped for a release group the album no longer has:
+-- should it get that group back, it is asked again.
+DELETE FROM music_provider_matches WHERE entity_type='album' AND entity_id=? AND provider IN ('coverartarchive','fanarttv');
+
 -- name: DeleteMusicianArtOutcomes :exec
 -- Forgets the artist's TheAudioDB and fanart.tv outcomes, as when it lost the
 -- id they were looked up by: should it get that id back, it is asked again.

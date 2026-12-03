@@ -162,6 +162,18 @@ func (q *Queries) DeleteMergedMusicAlbum(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteMusicAlbumArtOutcomes = `-- name: DeleteMusicAlbumArtOutcomes :exec
+DELETE FROM music_provider_matches WHERE entity_type='album' AND entity_id=? AND provider IN ('coverartarchive','fanarttv')
+`
+
+// Forgets the album's Cover Art Archive and fanart.tv outcomes, as when the
+// covers they found are dropped for a release group the album no longer has:
+// should it get that group back, it is asked again.
+func (q *Queries) DeleteMusicAlbumArtOutcomes(ctx context.Context, entityID int64) error {
+	_, err := q.exec(ctx, q.deleteMusicAlbumArtOutcomesStmt, deleteMusicAlbumArtOutcomes, entityID)
+	return err
+}
+
 const deleteMusicAlbumLookupOutcomes = `-- name: DeleteMusicAlbumLookupOutcomes :exec
 DELETE FROM music_provider_matches WHERE provider<>'apple' AND ((entity_type='album' AND entity_id=?1)
 OR (entity_type='track' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?1)))

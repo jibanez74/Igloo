@@ -255,6 +255,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteMovieWatchProgressStmt, err = db.PrepareContext(ctx, deleteMovieWatchProgress); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMovieWatchProgress: %w", err)
 	}
+	if q.deleteMusicAlbumArtOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicAlbumArtOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicAlbumArtOutcomes: %w", err)
+	}
 	if q.deleteMusicAlbumLookupOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicAlbumLookupOutcomes); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicAlbumLookupOutcomes: %w", err)
 	}
@@ -1816,6 +1819,11 @@ func (q *Queries) Close() error {
 	if q.deleteMovieWatchProgressStmt != nil {
 		if cerr := q.deleteMovieWatchProgressStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteMovieWatchProgressStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicAlbumArtOutcomesStmt != nil {
+		if cerr := q.deleteMusicAlbumArtOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicAlbumArtOutcomesStmt: %w", cerr)
 		}
 	}
 	if q.deleteMusicAlbumLookupOutcomesStmt != nil {
@@ -3889,6 +3897,7 @@ type Queries struct {
 	deleteMovieSubtitlesStmt                       *sql.Stmt
 	deleteMovieVideoStreamsStmt                    *sql.Stmt
 	deleteMovieWatchProgressStmt                   *sql.Stmt
+	deleteMusicAlbumArtOutcomesStmt                *sql.Stmt
 	deleteMusicAlbumLookupOutcomesStmt             *sql.Stmt
 	deleteMusicAlbumTrackMatchesStmt               *sql.Stmt
 	deleteMusicCreditIDsStmt                       *sql.Stmt
@@ -4363,6 +4372,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteMovieSubtitlesStmt:                       q.deleteMovieSubtitlesStmt,
 		deleteMovieVideoStreamsStmt:                    q.deleteMovieVideoStreamsStmt,
 		deleteMovieWatchProgressStmt:                   q.deleteMovieWatchProgressStmt,
+		deleteMusicAlbumArtOutcomesStmt:                q.deleteMusicAlbumArtOutcomesStmt,
 		deleteMusicAlbumLookupOutcomesStmt:             q.deleteMusicAlbumLookupOutcomesStmt,
 		deleteMusicAlbumTrackMatchesStmt:               q.deleteMusicAlbumTrackMatchesStmt,
 		deleteMusicCreditIDsStmt:                       q.deleteMusicCreditIDsStmt,

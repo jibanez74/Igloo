@@ -186,6 +186,14 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		// group the covers are for, so a lookup that fails then keeps them.
 		caa, fanart := current.CaaCover, current.FanarttvCover
 		if group == "" || current.ArtGroup.String != group {
+			// The outcomes that found the dropped covers go with them, so a
+			// group the album gets back is asked again.
+			if caa.Valid || fanart.Valid {
+				err = q.DeleteMusicAlbumArtOutcomes(ctx, row.ID)
+				if err != nil {
+					return err
+				}
+			}
 			caa, fanart = sql.NullString{}, sql.NullString{}
 		}
 		if found.caa != nil && !found.caa.failed {

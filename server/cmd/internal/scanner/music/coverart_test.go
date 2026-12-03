@@ -381,6 +381,19 @@ func testCoverArtStageDropsTheCoversOfALostGroup(t *testing.T, forgotten bool) {
 	if needsCoverArt(row, false, time.Now()) {
 		t.Fatal("the album is still read by every pass")
 	}
+
+	// The group back, its cover comes back too.
+	_, err = f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, testGroup, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.coverArtStage(context.Background(), []int64{album.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if album = f.coverArtAlbum(t, "Album"); album.caaCover.String != caaFront || album.cover.String != caaFront {
+		t.Fatalf("archive %v cover %v, want the regained group's cover back", album.caaCover, album.cover)
+	}
 }
 
 // fanart.tv failing records its own outcome and never stops the stage or
