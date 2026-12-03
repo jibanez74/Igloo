@@ -487,6 +487,41 @@ func TestArtistArtStageDropsTheArtOfALostID(t *testing.T) {
 	}
 }
 
+// Art dropped for another id takes the outcomes that found it along: an id
+// whose fanart.tv background went when the tags named another, which
+// TheAudioDB covered alone, gets it back with the id.
+func TestArtistArtStageAsksAgainForAnIDThatComesBack(t *testing.T) {
+	const other = "a0b1c2d3-0000-4000-8000-0000000000ff"
+	f := newProviderFixture(t)
+	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+	id := testArtistMBID("Band")
+	f.art.audioDB = map[string]theaudiodb.Artist{
+		id:    {Thumb: "https://r2.theaudiodb.com/thumb.jpg"},
+		other: {Thumb: "https://r2.theaudiodb.com/other.jpg", Fanart: "https://r2.theaudiodb.com/other-bg.jpg"},
+	}
+	f.art.fanartArtists = map[string]fanarttv.Artist{id: {Background: "https://assets.fanart.tv/bg.jpg"}}
+	f.scan(t)
+	band := f.artist(t, "Band")
+	if band.fanart.String != "https://assets.fanart.tv/bg.jpg" {
+		t.Fatalf("fanart = %v", band.fanart)
+	}
+
+	for _, mbid := range []string{other, id} {
+		_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = ? WHERE id = ?`, mbid, band.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = f.s.artistArtStage(context.Background(), []int64{band.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if band = f.artist(t, "Band"); band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.fanart.String != "https://assets.fanart.tv/bg.jpg" {
+		t.Fatalf("Band = thumb %v fanart %v, want the returning id's art back", band.thumb, band.fanart)
+	}
+}
+
 // Refresh Metadata forgets the artist's outcomes but not its art: a lookup
 // that then fails keeps the photo, background and biography still found for
 // its id.

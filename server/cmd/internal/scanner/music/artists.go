@@ -377,8 +377,9 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 				}
 			}
 		}
-		// Outcomes kept for the lost id would settle it, should it come back.
-		if id == "" {
+		// Outcomes kept for a lost or replaced id would settle it, should it
+		// come back, with its art gone; this pass saves the outcomes it got.
+		if id == "" || (current.ArtID.Valid && current.ArtID.String != id) {
 			err = q.DeleteMusicianArtOutcomes(ctx, row.ID)
 			if err != nil {
 				return err
