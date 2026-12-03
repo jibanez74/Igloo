@@ -289,7 +289,7 @@ func knownNamePlaceholder(index int) string {
 	return "\x00" + strconv.Itoa(index) + "\x00"
 }
 
-func shouldSplitCompoundArtistCreditsLocally(credits compoundArtistCredits) bool {
+func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {
 	if len(credits.parts) < 2 || !credits.hasComma {
 		return false
 	}

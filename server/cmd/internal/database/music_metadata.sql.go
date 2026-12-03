@@ -60,10 +60,11 @@ const clearMusicAlbumSpotify = `-- name: ClearMusicAlbumSpotify :exec
 UPDATE albums SET spotify_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?
 `
 
-// Drops a match its tracks contradicted: the album's id and the values the
-// match gave; the next two statements drop its tracks' pairings and outcomes,
-// and reconciling the album and applying its art then rebuild its date, type,
-// track count and cover without them.
+// Takes the album's Spotify id away: a match its tracks contradicted, one an
+// admin replaced or reset, or one another album takes. With
+// ClearMusicAlbumSpotifyFallback, which clears the values the match gave, it
+// is followed by the rules that rebuild the album's date, type, track count
+// and cover without them (applyAlbumValues).
 func (q *Queries) ClearMusicAlbumSpotify(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.clearMusicAlbumSpotifyStmt, clearMusicAlbumSpotify, id)
 	return err

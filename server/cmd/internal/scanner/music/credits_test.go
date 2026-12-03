@@ -86,7 +86,7 @@ func TestSplitCompoundArtistCreditsPreservesSuffixes(t *testing.T) {
 	if !slices.Equal(credits.parts, want) {
 		t.Fatalf("parts = %#v, want %#v", credits.parts, want)
 	}
-	if !shouldSplitCompoundArtistCreditsLocally(credits) {
+	if !shouldSplitCompoundArtistCredits(credits) {
 		t.Fatal("expected Hamilton-style credits to split locally")
 	}
 
@@ -99,13 +99,13 @@ func TestSplitCompoundArtistCreditsPreservesSuffixes(t *testing.T) {
 		"Leslie Odom, Jr., Anthony Ramos & Daveed Diggs": {"Leslie Odom, Jr.", "Anthony Ramos", "Daveed Diggs"},
 	} {
 		credits = parseCompoundArtistCredits(input)
-		if !slices.Equal(credits.parts, want) || !shouldSplitCompoundArtistCreditsLocally(credits) {
+		if !slices.Equal(credits.parts, want) || !shouldSplitCompoundArtistCredits(credits) {
 			t.Fatalf("%q: parts = %#v, want %#v split locally", input, credits.parts, want)
 		}
 	}
 
 	credits = parseCompoundArtistCredits("Earth, Wind & Fire")
-	if shouldSplitCompoundArtistCreditsLocally(credits) {
+	if shouldSplitCompoundArtistCredits(credits) {
 		t.Fatal("expected single-word comma/ampersand band name to stay combined locally")
 	}
 }
@@ -421,7 +421,7 @@ func TestCompoundCreditsFindAKnownNameRepeated(t *testing.T) {
 	if len(credits.occurrences) != 3 {
 		t.Fatalf("occurrences = %q, want all three in the tag's order", credits.occurrences)
 	}
-	if !shouldSplitCompoundArtistCreditsLocally(credits) {
+	if !shouldSplitCompoundArtistCredits(credits) {
 		t.Fatal("a repeated known name does not split locally, unlike any other repeated credit")
 	}
 }

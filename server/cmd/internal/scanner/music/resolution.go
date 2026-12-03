@@ -329,7 +329,7 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 // artists it features: whole, unless the compound rules split it.
 func resolveCredit(value, sortValue string) []resolvedMusician {
 	credits := compoundCredits(value)
-	if !shouldSplitCompoundArtistCreditsLocally(credits) {
+	if !shouldSplitCompoundArtistCredits(credits) {
 		return []resolvedMusician{{name: strings.TrimSpace(value), sortName: strings.TrimSpace(sortValue)}}
 	}
 	return creditOccurrences(credits.occurrences, sortValue)

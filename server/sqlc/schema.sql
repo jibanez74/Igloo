@@ -376,7 +376,7 @@ CREATE INDEX IF NOT EXISTS music_credit_metadata_votes ON music_credit_metadata 
 -- The MusicBrainz artist id a track's tags give each credit, paired by
 -- position only when the tag holds one id per credit. Each row is a track's
 -- one vote for musicians.musicbrainz_id: when two credits of a track resolve
--- to one artist, or a merge brings a second id, the first id stays.
+-- to one artist, the first id stays.
 CREATE TABLE IF NOT EXISTS music_credit_ids (
   track_id INTEGER NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
   musician_id INTEGER NOT NULL REFERENCES musicians (id) ON DELETE CASCADE,

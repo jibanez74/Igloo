@@ -33,10 +33,11 @@ type Querier interface {
 	// Drops the covers found for the album's release group, which a new group
 	// makes another album's.
 	ClearMusicAlbumCoverArt(ctx context.Context, albumID int64) error
-	// Drops a match its tracks contradicted: the album's id and the values the
-	// match gave; the next two statements drop its tracks' pairings and outcomes,
-	// and reconciling the album and applying its art then rebuild its date, type,
-	// track count and cover without them.
+	// Takes the album's Spotify id away: a match its tracks contradicted, one an
+	// admin replaced or reset, or one another album takes. With
+	// ClearMusicAlbumSpotifyFallback, which clears the values the match gave, it
+	// is followed by the rules that rebuild the album's date, type, track count
+	// and cover without them (applyAlbumValues).
 	ClearMusicAlbumSpotify(ctx context.Context, id int64) error
 	ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID int64) error
 	// Drops the album's Spotify track pairings; a track Apple paired keeps the

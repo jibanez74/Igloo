@@ -18,10 +18,11 @@ import (
 // The Spotify stages of the background worker run last, and only with
 // Spotify credentials: Spotify is an optional backup for what the keyless
 // providers leave out. The album stage searches Spotify for the albums Apple
-// did not match and MusicBrainz, while its lookups run, found no release for, scored as MusicBrainz's results are, and
-// pairs the tracks of each album it matched with Spotify's track list. The
-// artist stage searches Spotify for the artists neither TheAudioDB nor
-// fanart.tv has a photo for, once they have answered. A match gives the album its Spotify id and, as
+// did not match and MusicBrainz, while its lookups run, found no release
+// for, scored as MusicBrainz's results are, and pairs the tracks of each
+// album it matched with Spotify's track list. The artist stage searches
+// Spotify for the artists neither TheAudioDB nor fanart.tv has a photo for,
+// once they have answered. A match gives the album its Spotify id and, as
 // fallbacks the keyless providers' values win over, its date, type, track
 // count and cover, and the artist its Spotify id and photo. Neither stage
 // merges anything: a Spotify id another album or artist holds is recorded as

@@ -3,6 +3,7 @@ package music
 import (
 	"context"
 	"database/sql"
+
 	"igloo/cmd/internal/database"
 )
 
@@ -10,6 +11,7 @@ import (
 // nullable foreign keys. They are query arguments, not persisted values:
 // helpers.NullInt64 would turn an id of 0 into a NULL scan that matches
 // nothing, so the explicit Valid: true is what keeps the lookup exact.
+
 // mergeMusicAlbum merges redundant into owner, the album that already holds
 // the Apple collection redundant matched.
 func (s *Scanner) mergeMusicAlbum(ctx context.Context, qtx *database.Queries, scan *musicScanContext, redundant, owner int64) error {
