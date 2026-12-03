@@ -249,18 +249,7 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) (int, error
 // lookUpMusicBrainz finds the album's release. An id its tags name that
 // MusicBrainz does not know falls through to the next way.
 func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzService, row database.GetMusicAlbumMusicBrainzLookupRow) (musicBrainzMatch, error) {
-	album := musicmatch.Album{
-		Title:     row.Title,
-		Artist:    row.Musician.String,
-		ArtistIDs: musicBrainzIDs(row.TagAlbumArtistIds),
-		Tracks:    int(row.TrackCount),
-		Year:      int(row.Year.Int64),
-	}
-	// Another provider's count, Apple's else Spotify's, never the earlier
-	// MusicBrainz match's: the tags may name another release now.
-	if row.ProviderTotalTracks.Valid && row.ProviderTotalTracks.Int64 > 0 {
-		album.Tracks = int(row.ProviderTotalTracks.Int64)
-	}
+	album := musicBrainzLocalAlbum(row)
 
 	// A fixed match is fetched again by its release, and only by it.
 	if row.MatchLocked.String == musicProviderMusicBrainz {
@@ -293,6 +282,24 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 		}
 	}
 	return s.searchMusicBrainz(ctx, service, album)
+}
+
+// musicBrainzLocalAlbum is the album as MusicBrainz's releases are scored
+// against it. Its track count is another provider's, Apple's else Spotify's,
+// when one is known, never the earlier MusicBrainz match's: the tags may name
+// another release now.
+func musicBrainzLocalAlbum(row database.GetMusicAlbumMusicBrainzLookupRow) musicmatch.Album {
+	album := musicmatch.Album{
+		Title:     row.Title,
+		Artist:    row.Musician.String,
+		ArtistIDs: musicBrainzIDs(row.TagAlbumArtistIds),
+		Tracks:    int(row.TrackCount),
+		Year:      int(row.Year.Int64),
+	}
+	if row.ProviderTotalTracks.Valid && row.ProviderTotalTracks.Int64 > 0 {
+		album.Tracks = int(row.ProviderTotalTracks.Int64)
+	}
+	return album
 }
 
 // searchMusicBrainz searches by the title's core and the album artist, then,
@@ -432,16 +439,7 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 			params := database.SaveMusicAlbumMusicBrainzParams{AlbumID: row.ID}
 			release := match.release
 			if release != nil {
-				params.ReleaseID = helpers.NullString(release.ID)
-				params.ReleaseGroupID = helpers.NullString(release.GroupID)
-				params.AlbumType = albumTypeValue(musicBrainzAlbumType(*release))
-				if release.TrackCount > 0 {
-					params.TotalTracks = helpers.NullInt64(int64(release.TrackCount))
-				}
-				date, err := helpers.ParseDate(release.Date)
-				if err == nil && date.Year() > 0 {
-					params.ReleaseDate = helpers.NullString(date.Format(time.DateOnly))
-				}
+				params = musicBrainzAlbumParams(row.ID, *release)
 			}
 			err = q.SaveMusicAlbumMusicBrainz(ctx, params)
 			if err != nil {
@@ -465,6 +463,23 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 		return saveProviderOutcome(ctx, q, runID, musicProviderMusicBrainz, musicEntityAlbum, row.ID, &match.outcome)
 	}, nil)
 	return saved, err
+}
+
+// musicBrainzAlbumParams stores the release as the album's MusicBrainz
+// match: its ids, and its type, track count and date as fallbacks.
+func musicBrainzAlbumParams(albumID int64, release musicbrainz.Release) database.SaveMusicAlbumMusicBrainzParams {
+	params := database.SaveMusicAlbumMusicBrainzParams{
+		AlbumID: albumID, ReleaseID: helpers.NullString(release.ID), ReleaseGroupID: helpers.NullString(release.GroupID),
+		AlbumType: albumTypeValue(musicBrainzAlbumType(release)),
+	}
+	if release.TrackCount > 0 {
+		params.TotalTracks = helpers.NullInt64(int64(release.TrackCount))
+	}
+	date, err := helpers.ParseDate(release.Date)
+	if err == nil && date.Year() > 0 {
+		params.ReleaseDate = helpers.NullString(date.Format(time.DateOnly))
+	}
+	return params
 }
 
 // retryLookupsLater asks for a pass over the albums ids after

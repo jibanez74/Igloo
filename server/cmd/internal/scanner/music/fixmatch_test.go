@@ -82,6 +82,31 @@ func TestFixAlbumMatchLocksAMusicBrainzMatch(t *testing.T) {
 	}
 }
 
+// Fix match scores the group's releases against the track count Apple gives,
+// as the worker does, not against the files alone: an album missing tracks
+// still takes the edition Apple lists.
+func TestFixAlbumMatchScoresWithTheProviderTrackCount(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{Date: "2011-01-24"})
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+	_, err := f.s.tx.DB.Exec(`INSERT INTO music_album_metadata (album_id, apple_total_tracks) VALUES (?, 12)
+ON CONFLICT(album_id) DO UPDATE SET apple_total_tracks = 12`, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3), fixedRelease("long", 12)}}
+	err = f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	if album = f.mbAlbum(t, "21"); album.releaseID.String != "long" {
+		t.Fatalf("release = %v, want the 12-track edition Apple's count names", album.releaseID)
+	}
+}
+
 // A refresh fetches a fixed match again by its release, and a reset drops it
 // for the worker to search again.
 func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {

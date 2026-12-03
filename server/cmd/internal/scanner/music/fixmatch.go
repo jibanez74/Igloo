@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -86,9 +85,8 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 	if err != nil {
 		return providerFailed(err)
 	}
-	local := musicmatch.Album{Title: row.Title, Artist: row.Musician.String, ArtistIDs: musicBrainzIDs(row.TagAlbumArtistIds), Tracks: int(row.TrackCount), Year: int(row.Year.Int64)}
 	release := releases[0]
-	closest, _, ok := musicmatch.Closest(local, candidates(releases))
+	closest, _, ok := musicmatch.Closest(musicBrainzLocalAlbum(row), candidates(releases))
 	if ok {
 		release = releaseByID(releases, closest.ID)
 	}
@@ -110,18 +108,7 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 		if err != nil {
 			return err
 		}
-		params := database.SaveMusicAlbumMusicBrainzParams{
-			AlbumID: albumID, ReleaseID: helpers.NullString(release.ID), ReleaseGroupID: helpers.NullString(release.GroupID),
-			AlbumType: albumTypeValue(musicBrainzAlbumType(release)),
-		}
-		if release.TrackCount > 0 {
-			params.TotalTracks = helpers.NullInt64(int64(release.TrackCount))
-		}
-		date, err := helpers.ParseDate(release.Date)
-		if err == nil && date.Year() > 0 {
-			params.ReleaseDate = helpers.NullString(date.Format(time.DateOnly))
-		}
-		err = q.SaveMusicAlbumMusicBrainz(ctx, params)
+		err = q.SaveMusicAlbumMusicBrainz(ctx, musicBrainzAlbumParams(albumID, release))
 		if err != nil {
 			return err
 		}
