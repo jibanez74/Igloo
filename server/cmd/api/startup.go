@@ -238,9 +238,8 @@ func (app *Application) InitSettings(ctx context.Context) error {
 	if strings.TrimSpace(app.Config.MusicBrainzURL) == "" {
 		musicBrainzURL = musicbrainz.DefaultURL
 	} else if err != nil {
-		app.Logger.Warn("MUSICBRAINZ_URL is not an http or https address; seeding the official service",
-			"value", app.Config.MusicBrainzURL,
-		)
+		// No value: a URL refused for its credentials or query would log them.
+		app.Logger.Warn("MUSICBRAINZ_URL is not an http or https address without credentials, query or fragment; seeding the official service")
 		musicBrainzURL = musicbrainz.DefaultURL
 	}
 

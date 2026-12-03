@@ -859,8 +859,10 @@ function TextInput({
 }
 
 /** Whether value is an absolute http or https address, as the server requires. */
+// URL leaves search and hash empty for a bare "?" or "#", which the server
+// refuses too: its path would land after them.
 function isHttpAddress(value: string) {
-  if (!URL.canParse(value)) return false;
+  if (!URL.canParse(value) || /[?#]/.test(value)) return false;
   const url = new URL(value);
   return (url.protocol === "http:" || url.protocol === "https:") && url.host !== "" && url.search === "" && url.hash === "" && url.username === "" && url.password === "";
 }

@@ -542,7 +542,7 @@ func TestNeedsCoverArt(t *testing.T) {
 		fanart bool
 		want   bool
 	}{
-		"settled":               {change: func(*coverArtRow) {}},
+		"settled":                       {change: func(*coverArtRow) {}},
 		"no group, lost group's covers": {change: func(r *coverArtRow) { r.MusicbrainzReleaseGroupID = sql.NullString{} }, want: true},
 		"no group, nothing found": {change: func(r *coverArtRow) {
 			r.MusicbrainzReleaseGroupID, r.CaaCover = sql.NullString{}, sql.NullString{}

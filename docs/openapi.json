@@ -10471,7 +10471,7 @@
           },
           "musicbrainz_url": {
             "type": "string",
-            "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.",
+            "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no credentials, query or fragment (not even an empty `?` or `#`), stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.",
             "format": "uri"
           },
           "theaudiodb_key": {
@@ -10543,7 +10543,7 @@
           },
           "musicbrainz_url": {
             "type": "string",
-            "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400."
+            "description": "The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no credentials, query or fragment (not even an empty `?` or `#`), stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400."
           },
           "theaudiodb_key": {
             "type": "string",

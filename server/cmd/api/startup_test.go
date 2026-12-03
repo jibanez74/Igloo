@@ -565,24 +565,34 @@ func TestInitSettings_UsesEnvVars(t *testing.T) {
 }
 
 // The MusicBrainz URL seed never passes the Settings validation, so one that
-// is no http or https address seeds the official service.
+// is no http or https address, or carries credentials, seeds the official
+// service. The warning leaves the value out: it may hold a secret.
 func TestInitSettings_SeedsTheOfficialMusicBrainzForABadURL(t *testing.T) {
-	app := setupTestApp(t)
-	clearSettingsRow(t, app)
-	clearRuntimeConfigEnv(t)
-	t.Setenv("MUSICBRAINZ_URL", "musicbrainz.org")
-	config, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.Config = config
+	for _, raw := range []string{"musicbrainz.org", "https://user:secret@mirror.lan", "https://mirror.lan/?token=secret"} {
+		t.Run(raw, func(t *testing.T) {
+			app := setupTestApp(t)
+			clearSettingsRow(t, app)
+			clearRuntimeConfigEnv(t)
+			t.Setenv("MUSICBRAINZ_URL", raw)
+			config, err := NewRuntimeConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.Config = config
+			var logs bytes.Buffer
+			app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 
-	err = app.InitSettings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if app.settings.MusicbrainzUrl != "https://musicbrainz.org" {
-		t.Fatalf("seeded %q, want the official service", app.settings.MusicbrainzUrl)
+			err = app.InitSettings(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if app.settings.MusicbrainzUrl != "https://musicbrainz.org" {
+				t.Fatalf("seeded %q, want the official service", app.settings.MusicbrainzUrl)
+			}
+			if !strings.Contains(logs.String(), "MUSICBRAINZ_URL") || strings.Contains(logs.String(), "secret") || strings.Contains(logs.String(), "musicbrainz.org") {
+				t.Fatalf("logs = %s", logs.String())
+			}
+		})
 	}
 }
 

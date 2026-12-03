@@ -92,7 +92,8 @@ func (c *Client) Service(baseURL string) *Service {
 }
 
 // NormalizeBaseURL checks a service URL, an http or https address with no
-// query, and returns it without the trailing slash.
+// credentials, query or fragment, not even an empty one, and returns it
+// without the trailing slash: the service appends its path to it.
 func NormalizeBaseURL(raw string) (string, error) {
 	trimmed := strings.TrimSuffix(strings.TrimSpace(raw), "/")
 	parsed, err := url.Parse(trimmed)
@@ -100,7 +101,7 @@ func NormalizeBaseURL(raw string) (string, error) {
 		return "", fmt.Errorf("musicbrainz url: %w", err)
 	}
 	validScheme := parsed.Scheme == "http" || parsed.Scheme == "https"
-	if !validScheme || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
+	if !validScheme || parsed.Host == "" || parsed.User != nil || strings.ContainsAny(trimmed, "?#") {
 		return "", errors.New("musicbrainz url: want an http or https address with no query")
 	}
 	return trimmed, nil

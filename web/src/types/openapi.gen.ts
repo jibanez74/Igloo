@@ -3129,7 +3129,7 @@ export interface components {
             enable_musicbrainz: boolean;
             /**
              * Format: uri
-             * @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.
+             * @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no credentials, query or fragment (not even an empty `?` or `#`), stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.
              */
             musicbrainz_url: string;
             /** @description TheAudioDB's personal API key, which raises its limit from 30 requests a minute to 100; null reads it with the public key. Read at each background pass; changing it forgets TheAudioDB's earlier outcomes, and while lookups are on starts a pass. */
@@ -3154,7 +3154,7 @@ export interface components {
             enable_apple_lookups: boolean;
             /** @description Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one. */
             enable_musicbrainz: boolean;
-            /** @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no query, stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400. */
+            /** @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no credentials, query or fragment (not even an empty `?` or `#`), stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400. */
             musicbrainz_url: string;
             /** @description TheAudioDB's personal API key; blank, after trimming, stores null, which reads it with the public key. */
             theaudiodb_key: string;

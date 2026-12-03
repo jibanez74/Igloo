@@ -240,6 +240,9 @@ func TestNormalizeBaseURL(t *testing.T) {
 		"musicbrainz.org":                "",
 		"https://musicbrainz.org/?a=1":   "",
 		"https://user:pw@mirror.example": "",
+		"https://mirror.example?":        "",
+		"https://mirror.example/?":       "",
+		"https://mirror.example#":        "",
 		"":                               "",
 	} {
 		got, err := NormalizeBaseURL(raw)

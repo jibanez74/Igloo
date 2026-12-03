@@ -146,7 +146,7 @@ describe("general settings: MusicBrainz", () => {
     await renderRoute("/settings");
 
     const field = await screen.findByLabelText("MusicBrainz server");
-    for (const value of ["musicbrainz.org", "ftp://musicbrainz.org", "https://musicbrainz.org/?q=1"]) {
+    for (const value of ["musicbrainz.org", "ftp://musicbrainz.org", "https://musicbrainz.org/?q=1", "https://mirror.lan?", "https://mirror.lan#"]) {
       await user.clear(field);
       await user.type(field, value);
       await user.click(screen.getByRole("button", { name: "Save settings" }));
