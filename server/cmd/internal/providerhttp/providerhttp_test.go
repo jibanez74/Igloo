@@ -119,6 +119,16 @@ func TestRetryWaitCountsFromTheRefusal(t *testing.T) {
 	}
 }
 
+// A short wait never cuts a longer one an earlier refusal asked for.
+func TestRetryWaitKeepsTheLongerHold(t *testing.T) {
+	p := &Pacer{}
+	p.RetryAfter(15 * time.Second)
+	p.RetryAfter(time.Second)
+	if until := time.Until(p.notBefore); until < 14*time.Second {
+		t.Fatalf("retry allowed in %v, want the 15 s hold kept", until)
+	}
+}
+
 // A priority request that comes after a background one already waiting for
 // the next slot is sent first, and the background one follows a spacing
 // later. The bubble's clock moves only once every goroutine waits, so each

@@ -242,8 +242,14 @@ func (p *Pacer) Wait(ctx context.Context) error {
 
 // RetryAfter holds the next request for wait, counted from the refusal
 // rather than from when the refused request left.
+// A shorter wait never cuts a longer one another refusal asked for: two
+// requests can be in flight at once, as a priority one beside a background
+// one.
 func (p *Pacer) RetryAfter(wait time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.notBefore = time.Now().Add(wait)
+	until := time.Now().Add(wait)
+	if until.After(p.notBefore) {
+		p.notBefore = until
+	}
 }
