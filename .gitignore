@@ -63,10 +63,14 @@
 *.save
 
 # Local assistant tooling
-.claude/
-.codex/
+.claude
+.claude.*
+.codex
+.codex.*
 .playwright-mcp/
 AGENTS.md
 CLAUDE.md
+CLAUDE.local.md
+CODEX.md
 web/.openapi-docs/
 
