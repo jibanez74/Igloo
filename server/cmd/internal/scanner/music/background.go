@@ -229,7 +229,10 @@ func (l *lookups) loop(ctx context.Context) {
 
 		l.mu.Lock()
 		l.cancelPass, l.runningFirst = nil, false
-		if first {
+		// What a first pass left stays first, unless it is a full pass, as a
+		// settings change asks of any pass: a whole library run first would
+		// hold every later admin request back.
+		if first && !rest.full {
 			l.first.merge(rest)
 		} else {
 			l.pending.merge(rest)

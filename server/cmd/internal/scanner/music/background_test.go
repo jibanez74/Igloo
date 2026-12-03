@@ -178,6 +178,54 @@ func TestLookupsRequestFirstRunsBeforeThePendingPass(t *testing.T) {
 	scannertest.WaitForGroup(t, b.wait, 5*time.Second, "lookups")
 }
 
+// A first pass that leaves a full pass, as a settings change during an
+// admin's refresh does, hands it to the pending queue: a later request made
+// first still stops it and runs ahead.
+func TestLookupsFullPassAFirstPassLeftIsNotFirst(t *testing.T) {
+	ctx := context.Background()
+	wait := &sync.WaitGroup{}
+	started := make(chan lookupRequest, 8)
+	results := make(chan lookupRequest)
+	l := &lookups{ctx: func() context.Context { return ctx }, wait: wait, run: func(ctx context.Context, request lookupRequest) lookupRequest {
+		started <- request
+		select {
+		case <-ctx.Done():
+			return request
+		case rest := <-results:
+			return rest
+		}
+	}}
+	next := func() lookupRequest {
+		t.Helper()
+		select {
+		case request := <-started:
+			return request
+		case <-time.After(5 * time.Second):
+			t.Fatal("no pass started")
+			return lookupRequest{}
+		}
+	}
+
+	l.requestFirst(albumsRequest([]int64{7}))
+	if first := next(); !first.albums[7] {
+		t.Fatalf("pass = %+v, want album 7", first)
+	}
+	results <- lookupRequest{full: true}
+	if full := next(); !full.full {
+		t.Fatalf("pass = %+v, want the full pass the first one left", full)
+	}
+	l.requestFirst(albumsRequest([]int64{8}))
+	if first := next(); first.full || !first.albums[8] {
+		t.Fatalf("pass = %+v, want album 8 ahead of the full pass", first)
+	}
+	results <- lookupRequest{}
+	if resumed := next(); !resumed.full {
+		t.Fatalf("pass = %+v, want the stopped full pass back", resumed)
+	}
+	results <- lookupRequest{}
+	scannertest.WaitForGroup(t, wait, 5*time.Second, "lookups")
+}
+
 // A request made first while a scan holds the worker paused runs first once
 // the scan resumes it.
 func TestLookupsRequestFirstWaitsForAPause(t *testing.T) {
