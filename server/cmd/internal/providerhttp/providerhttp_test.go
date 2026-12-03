@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -99,61 +100,68 @@ func TestRetryWaitCountsFromTheRefusal(t *testing.T) {
 
 // A priority request that comes after a background one already waiting for
 // the next slot is sent first, and the background one follows a spacing
-// later.
+// later. The bubble's clock moves only once every goroutine waits, so each
+// request is known to be waiting before the slot opens.
 func TestPriorityRequestsTakeTheNextSlot(t *testing.T) {
-	// The spacing leaves the priority request ample time to join the wait
-	// on a loaded machine.
-	p := &Pacer{Spacing: 500 * time.Millisecond}
-	err := p.Wait(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	sent := make(chan string, 2)
-	go func() {
-		if p.Wait(context.Background()) == nil {
-			sent <- "background"
-		}
-	}()
-	time.Sleep(50 * time.Millisecond)
-	go func() {
-		if p.Wait(WithPriority(context.Background())) == nil {
-			sent <- "priority"
-		}
-	}()
-	first, second := <-sent, <-sent
-	if first != "priority" || second != "background" {
-		t.Fatalf("order = %s, %s; want priority first", first, second)
-	}
-}
-
-// A background request waiting behind a priority one gives up when its
-// context ends, and one waiting after it is sent once the priority request
-// leaves.
-func TestBackgroundRequestsWaitForPriorityOnes(t *testing.T) {
-	p := &Pacer{}
-	p.RetryAfter(60 * time.Millisecond)
-	priorityDone := make(chan error, 1)
-	go func() { priorityDone <- p.Wait(WithPriority(context.Background())) }()
-	time.Sleep(10 * time.Millisecond)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	err := p.Wait(ctx)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("background wait = %v, want its deadline", err)
-	}
-	background := make(chan error, 1)
-	go func() { background <- p.Wait(context.Background()) }()
-	err = <-priorityDone
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err = <-background:
+	synctest.Test(t, func(t *testing.T) {
+		p := &Pacer{Spacing: time.Second}
+		err := p.Wait(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("the background request never left after the priority one")
-	}
+		sent := make(chan string, 2)
+		go func() {
+			if p.Wait(context.Background()) == nil {
+				sent <- "background"
+			}
+		}()
+		synctest.Wait()
+		go func() {
+			if p.Wait(WithPriority(context.Background())) == nil {
+				sent <- "priority"
+			}
+		}()
+		synctest.Wait()
+		first, second := <-sent, <-sent
+		if first != "priority" || second != "background" {
+			t.Fatalf("order = %s, %s; want priority first", first, second)
+		}
+	})
+}
+
+// A background request finds the slot free yet waits while a priority
+// request is waiting, gives up when its context ends, and is sent once the
+// priority request leaves.
+func TestBackgroundRequestsWaitForPriorityOnes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &Pacer{}
+		p.priority = 1
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := p.Wait(ctx)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("background wait = %v, want its deadline", err)
+		}
+		p.priority = 0
+
+		// A real priority request, held by a retry wait, and a background
+		// one waiting behind it.
+		p.RetryAfter(time.Minute)
+		priorityDone := make(chan error, 1)
+		go func() { priorityDone <- p.Wait(WithPriority(context.Background())) }()
+		synctest.Wait()
+		background := make(chan error, 1)
+		go func() { background <- p.Wait(context.Background()) }()
+		synctest.Wait()
+		err = <-priorityDone
+		if err != nil {
+			t.Fatal(err)
+		}
+		// It leaving wakes the background request, which would otherwise
+		// wait forever and fail the bubble.
+		err = <-background
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 }
