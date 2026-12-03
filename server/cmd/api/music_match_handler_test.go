@@ -1,0 +1,316 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/scanner/music"
+	spotifyapi "igloo/cmd/internal/spotify"
+)
+
+// stubMusicMatches records the Fix match calls and answers each with err.
+type stubMusicMatches struct {
+	calls []string
+	err   error
+}
+
+func (s *stubMusicMatches) record(call string) error {
+	s.calls = append(s.calls, call)
+	return s.err
+}
+
+func (s *stubMusicMatches) FixAlbumMatch(_ context.Context, id int64, provider, providerID string) error {
+	return s.record(fmt.Sprintf("fix album %d %s %s", id, provider, providerID))
+}
+
+func (s *stubMusicMatches) ResetAlbumMatch(_ context.Context, id int64) error {
+	return s.record(fmt.Sprintf("reset album %d", id))
+}
+
+func (s *stubMusicMatches) RefreshAlbum(_ context.Context, id int64) error {
+	return s.record(fmt.Sprintf("refresh album %d", id))
+}
+
+func (s *stubMusicMatches) FixMusicianMatch(_ context.Context, id int64, provider, providerID string) error {
+	return s.record(fmt.Sprintf("fix musician %d %s %s", id, provider, providerID))
+}
+
+func (s *stubMusicMatches) ResetMusicianMatch(_ context.Context, id int64) error {
+	return s.record(fmt.Sprintf("reset musician %d", id))
+}
+
+func (s *stubMusicMatches) RefreshMusician(_ context.Context, id int64) error {
+	return s.record(fmt.Sprintf("refresh musician %d", id))
+}
+
+func adminRouter(t *testing.T, app *Application) http.Handler {
+	t.Helper()
+	admin := createTestUser(t, app, "Admin", "admin@example.com", true)
+	return authenticatedRouter(t, app, admin.ID)
+}
+
+// matchExchange sends one Fix match request, checks its status and the
+// contract, and decodes the envelope.
+func matchExchange(t *testing.T, router http.Handler, operation, method, path, body string, wantStatus int) map[string]any {
+	t.Helper()
+	w := httptest.NewRecorder()
+	var req *http.Request
+	if body == "" {
+		req = httptest.NewRequest(method, path, nil)
+	} else {
+		req = newOpenAPIJSONRequest(method, path, body)
+	}
+	router.ServeHTTP(w, req)
+	if w.Code != wantStatus {
+		t.Fatalf("%s %s: status = %d, want %d, body = %s", method, path, w.Code, wantStatus, w.Body.String())
+	}
+	// A request the contract refuses is checked for its answer alone.
+	if wantStatus == http.StatusBadRequest {
+		assertOpenAPIResponse(t, operation, req, w)
+	} else {
+		assertOpenAPIExchange(t, operation, req, w)
+	}
+	var envelope map[string]any
+	err := json.NewDecoder(w.Body).Decode(&envelope)
+	if err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return envelope
+}
+
+func TestMusicMatchRoutesAreAdminOnly(t *testing.T) {
+	app := setupTestApp(t)
+	stub := &stubMusicMatches{}
+	app.MusicMatches = stub
+	router := viewerRouter(t, app)
+
+	requests := []struct{ operation, method, path, body string }{
+		{"searchAlbumMatches", http.MethodPost, "/api/music/albums/1/match/search", `{"title":"Blue"}`},
+		{"fixAlbumMatch", http.MethodPost, "/api/music/albums/1/match", `{"provider":"spotify","provider_id":"x"}`},
+		{"resetAlbumMatch", http.MethodDelete, "/api/music/albums/1/match", ""},
+		{"refreshAlbum", http.MethodPost, "/api/music/albums/1/refresh", ""},
+		{"searchMusicianMatches", http.MethodPost, "/api/music/musicians/1/match/search", `{"name":"Blue"}`},
+		{"fixMusicianMatch", http.MethodPost, "/api/music/musicians/1/match", `{"provider":"spotify","provider_id":"x"}`},
+		{"resetMusicianMatch", http.MethodDelete, "/api/music/musicians/1/match", ""},
+		{"refreshMusician", http.MethodPost, "/api/music/musicians/1/refresh", ""},
+	}
+	for _, r := range requests {
+		matchExchange(t, router, r.operation, r.method, r.path, r.body, http.StatusForbidden)
+	}
+	if len(stub.calls) != 0 {
+		t.Fatalf("a viewer reached the scanner: %v", stub.calls)
+	}
+}
+
+func TestFixAlbumMatch_HTTP(t *testing.T) {
+	app := setupTestApp(t)
+	stub := &stubMusicMatches{}
+	app.MusicMatches = stub
+	router := adminRouter(t, app)
+
+	resp := matchExchange(t, router, "fixAlbumMatch", http.MethodPost, "/api/music/albums/7/match", `{"provider":"musicbrainz","provider_id":" group-1 "}`, http.StatusOK)
+	if resp["message"] != "Album match fixed" {
+		t.Fatalf("response = %v", resp)
+	}
+	matchExchange(t, router, "fixMusicianMatch", http.MethodPost, "/api/music/musicians/8/match", `{"provider":"spotify","provider_id":"artist-1"}`, http.StatusOK)
+	matchExchange(t, router, "resetAlbumMatch", http.MethodDelete, "/api/music/albums/7/match", "", http.StatusOK)
+	matchExchange(t, router, "refreshMusician", http.MethodPost, "/api/music/musicians/8/refresh", "", http.StatusOK)
+	matchExchange(t, router, "resetMusicianMatch", http.MethodDelete, "/api/music/musicians/8/match", "", http.StatusOK)
+	want := []string{"fix album 7 musicbrainz group-1", "fix musician 8 spotify artist-1", "reset album 7", "refresh musician 8", "reset musician 8"}
+	if !slices.Equal(stub.calls, want) {
+		t.Fatalf("calls = %v, want %v", stub.calls, want)
+	}
+
+	stub.calls = nil
+	for _, body := range []string{`{"provider":"tmdb","provider_id":"x"}`, `{"provider":"spotify","provider_id":"  "}`, `not json`} {
+		matchExchange(t, router, "fixAlbumMatch", http.MethodPost, "/api/music/albums/7/match", body, http.StatusBadRequest)
+	}
+	if len(stub.calls) != 0 {
+		t.Fatalf("a bad body reached the scanner: %v", stub.calls)
+	}
+
+	statuses := []struct {
+		err    error
+		status int
+	}{
+		{music.ErrMatchEntityNotFound, http.StatusNotFound},
+		{music.ErrMatchProviderOff, http.StatusServiceUnavailable},
+		{music.ErrMatchUnknown, http.StatusUnprocessableEntity},
+		{music.ErrMatchClaimed, http.StatusConflict},
+		{fmt.Errorf("%w: timeout", music.ErrMatchProviderFailed), http.StatusBadGateway},
+		{errors.New("disk full"), http.StatusInternalServerError},
+	}
+	for _, tc := range statuses {
+		stub.err = tc.err
+		matchExchange(t, router, "fixAlbumMatch", http.MethodPost, "/api/music/albums/7/match", `{"provider":"spotify","provider_id":"x"}`, tc.status)
+		matchExchange(t, router, "fixMusicianMatch", http.MethodPost, "/api/music/musicians/8/match", `{"provider":"musicbrainz","provider_id":"x"}`, tc.status)
+	}
+}
+
+// Reset and refresh run on the real scanner: an unknown entity is a 404,
+// and the details expose the lock.
+func TestResetAndRefreshMatch_HTTP(t *testing.T) {
+	app := setupTestApp(t)
+	router := adminRouter(t, app)
+	id := libraryAlbum(t, app, "Blue Record", "The Band", sql.NullString{}, "")
+	_, err := app.DB.Exec(`UPDATE albums SET match_locked = 'spotify' WHERE id = ?`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	details := func() any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/albums/details/%d", id), nil)
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("details status = %d, body = %s", w.Code, w.Body.String())
+		}
+		assertOpenAPIExchange(t, "getAlbumDetails", req, w)
+		var resp struct {
+			Data struct {
+				Album map[string]any `json:"album"`
+			} `json:"data"`
+		}
+		err := json.NewDecoder(w.Body).Decode(&resp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Data.Album["match_locked"]
+	}
+	if lock := details(); lock != "spotify" {
+		t.Fatalf("match_locked = %v", lock)
+	}
+
+	path := fmt.Sprintf("/api/music/albums/%d", id)
+	matchExchange(t, router, "refreshAlbum", http.MethodPost, path+"/refresh", "", http.StatusOK)
+	matchExchange(t, router, "resetAlbumMatch", http.MethodDelete, path+"/match", "", http.StatusOK)
+	if lock := details(); lock != nil {
+		t.Fatalf("match_locked = %v after a reset", lock)
+	}
+	matchExchange(t, router, "resetAlbumMatch", http.MethodDelete, "/api/music/albums/999/match", "", http.StatusNotFound)
+	matchExchange(t, router, "refreshAlbum", http.MethodPost, "/api/music/albums/999/refresh", "", http.StatusNotFound)
+	matchExchange(t, router, "resetMusicianMatch", http.MethodDelete, "/api/music/musicians/999/match", "", http.StatusNotFound)
+	matchExchange(t, router, "refreshMusician", http.MethodPost, "/api/music/musicians/999/refresh", "", http.StatusNotFound)
+}
+
+type albumMatchResponse struct {
+	Data struct {
+		Results []struct {
+			Provider       string `json:"provider"`
+			ProviderID     string `json:"provider_id"`
+			LibraryAlbumID *int64 `json:"library_album_id"`
+		} `json:"results"`
+	} `json:"data"`
+}
+
+// The album search asks both providers and marks the album's own group and a
+// Spotify album another album holds.
+func TestSearchAlbumMatches_HTTP(t *testing.T) {
+	app := setupTestApp(t)
+	router := adminRouter(t, app)
+	id := libraryAlbum(t, app, "Blue Record", "The Band", sql.NullString{}, "group-own")
+	other := libraryAlbum(t, app, "Other", "The Band", helpers.NullString("sp-held"), "")
+
+	noMusicBrainz(app)
+	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, fmt.Sprintf("/api/music/albums/%d/match/search", id), `{"title":"Blue Record"}`, http.StatusServiceUnavailable)
+
+	fake := &fakeMusicBrainz{answers: map[string][]mbGroup{
+		`releasegroup:"Blue Record" AND artist:"The Band"`: {
+			{id: "group-own", title: "Blue Record", primary: "Album", credit: []string{"The Band"}, score: 100},
+			{id: "group-else", title: "Blue Record", primary: "Single", credit: []string{"The Band"}, score: 90},
+		},
+	}}
+	useMusicBrainz(t, app, fake)
+	stub := &spotifyHandlerStub{albums: []spotifyapi.SimpleAlbum{{ID: "sp-held", Name: "Blue Record"}, {ID: "sp-free", Name: "Blue Record"}}}
+	useSpotify(t, app, stub)
+
+	path := fmt.Sprintf("/api/music/albums/%d/match/search", id)
+	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":" "}`, http.StatusBadRequest)
+	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, "/api/music/albums/999/match/search", `{"title":"Blue Record"}`, http.StatusNotFound)
+
+	w := httptest.NewRecorder()
+	req := newOpenAPIJSONRequest(http.MethodPost, path, `{"title":"Blue Record","artist":"The Band"}`)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	assertOpenAPIExchange(t, "searchAlbumMatches", req, w)
+	var resp albumMatchResponse
+	err := json.NewDecoder(w.Body).Decode(&resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, result := range resp.Data.Results {
+		mark := ""
+		if result.LibraryAlbumID != nil {
+			mark = fmt.Sprintf(" #%d", *result.LibraryAlbumID)
+		}
+		got = append(got, result.Provider+" "+result.ProviderID+mark)
+	}
+	want := []string{
+		fmt.Sprintf("musicbrainz group-own #%d", id), "musicbrainz group-else",
+		fmt.Sprintf("spotify sp-held #%d", other), "spotify sp-free",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("results = %v, want %v", got, want)
+	}
+
+	// One provider failing leaves the other's results; both failing is a 502.
+	stub.searchErr = errors.New("offline")
+	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":"Blue Record","artist":"The Band"}`, http.StatusOK)
+	fake.status = http.StatusServiceUnavailable
+	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":"Blue Record","artist":"The Band"}`, http.StatusBadGateway)
+}
+
+func TestSearchMusicianMatches_HTTP(t *testing.T) {
+	app := setupTestApp(t)
+	router := adminRouter(t, app)
+	musician, err := app.Queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{Name: "The Band", SortName: "The Band"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = app.DB.Exec(`UPDATE musicians SET musicbrainz_id = 'mb-own' WHERE id = ?`, musician.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeMusicBrainz{artists: map[string][]map[string]any{
+		`artist:"The Band"`: {
+			{"id": "mb-own", "name": "The Band", "disambiguation": "Canadian-American rock group", "type": "Group", "country": "CA"},
+			{"id": "mb-else", "name": "The Band"},
+		},
+	}}
+	useMusicBrainz(t, app, fake)
+	useSpotify(t, app, &spotifyHandlerStub{artists: []spotifyapi.FullArtist{
+		{SimpleArtist: spotifyapi.SimpleArtist{ID: "sp-1", Name: "The Band"}, Images: []spotifyapi.Image{{URL: "https://i.scdn.co/image/band"}}},
+	}})
+
+	path := fmt.Sprintf("/api/music/musicians/%d/match/search", musician.ID)
+	matchExchange(t, router, "searchMusicianMatches", http.MethodPost, path, `{"name":""}`, http.StatusBadRequest)
+	resp := matchExchange(t, router, "searchMusicianMatches", http.MethodPost, path, `{"name":"The Band"}`, http.StatusOK)
+	results := resp["data"].(map[string]any)["results"].([]any)
+	if len(results) != 3 {
+		t.Fatalf("results = %v", results)
+	}
+	own := results[0].(map[string]any)
+	if own["details"] != "Canadian-American rock group · Group · CA" || own["library_musician_id"] != float64(musician.ID) {
+		t.Fatalf("own = %v", own)
+	}
+	if _, marked := results[1].(map[string]any)["library_musician_id"]; marked {
+		t.Fatalf("another artist of the name is marked: %v", results[1])
+	}
+	sp := results[2].(map[string]any)
+	if sp["provider"] != "spotify" || sp["image_url"] != "https://i.scdn.co/image/band" || sp["provider_url"] != "https://open.spotify.com/artist/sp-1" {
+		t.Fatalf("spotify = %v", sp)
+	}
+}

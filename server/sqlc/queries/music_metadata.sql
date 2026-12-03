@@ -53,32 +53,34 @@ WHERE albums.id=? AND sort_title IS NOT COALESCE((SELECT m.album_sort FROM music
 WHERE t.album_id=albums.id AND m.album_sort<>'' GROUP BY m.album_sort ORDER BY COUNT(*) DESC,m.album_sort COLLATE BINARY LIMIT 1),title);
 
 -- name: ReconcileMusicAlbumDate :exec
-UPDATE albums SET release_date=COALESCE((SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
+-- The fixed match's date, then the most common valid track date, earliest on
+-- a tie, then the MusicBrainz match's, then the Spotify match's.
+UPDATE albums SET release_date=COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_date WHEN 'spotify' THEN spotify_date END FROM music_album_metadata WHERE album_id=albums.id),(SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
 GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(musicbrainz_date,spotify_date) FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND release_date IS NOT COALESCE((SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
+WHERE albums.id=? AND release_date IS NOT COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_date WHEN 'spotify' THEN spotify_date END FROM music_album_metadata WHERE album_id=albums.id),(SELECT t.release_date FROM tracks t WHERE t.album_id=albums.id AND t.release_date IS NOT NULL
 GROUP BY t.release_date ORDER BY COUNT(*) DESC,t.release_date LIMIT 1),(SELECT COALESCE(musicbrainz_date,spotify_date) FROM music_album_metadata WHERE album_id=albums.id));
 
 -- name: ReconcileMusicArtistMusicBrainzID :exec
--- The id most of the artist's credits carry, ties to the lowest, else the one
--- the background worker found.
-UPDATE musicians SET musicbrainz_id=COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+-- The id of the artist's fixed MusicBrainz match, else the id most of its
+-- credits carry, ties to the lowest, else the one the background worker found.
+UPDATE musicians SET musicbrainz_id=COALESCE((SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id AND musicians.match_locked='musicbrainz'),(SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
 GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id)), updated_at = CURRENT_TIMESTAMP
-WHERE id=? AND musicbrainz_id IS NOT COALESCE((SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
+WHERE id=? AND musicbrainz_id IS NOT COALESCE((SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id AND musicians.match_locked='musicbrainz'),(SELECT musicbrainz_id FROM music_credit_ids WHERE musician_id=musicians.id
 GROUP BY musicbrainz_id ORDER BY COUNT(*) DESC,musicbrainz_id LIMIT 1),(SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id=musicians.id));
 
 -- name: ReconcileMusicAlbumReleaseID :exec
--- The release most of the album's tracks carry, ties to the lowest, else the
--- one the MusicBrainz lookup matched; ReconcileMusicAlbumReleaseGroupID is the
--- same for the release group.
-UPDATE albums SET musicbrainz_release_id=COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+-- The release of the album's fixed MusicBrainz match, else the one most of
+-- its tracks carry, ties to the lowest, else the one the MusicBrainz lookup
+-- matched; ReconcileMusicAlbumReleaseGroupID is the same for the release group.
+UPDATE albums SET musicbrainz_release_id=COALESCE((SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),(SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND musicbrainz_release_id IS NOT COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE albums.id=? AND musicbrainz_release_id IS NOT COALESCE((SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),(SELECT musicbrainz_release_id FROM music_album_metadata WHERE album_id=albums.id));
 
 -- name: ReconcileMusicAlbumReleaseGroupID :exec
-UPDATE albums SET musicbrainz_release_group_id=COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+UPDATE albums SET musicbrainz_release_group_id=COALESCE((SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id)), updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND musicbrainz_release_group_id IS NOT COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE albums.id=? AND musicbrainz_release_group_id IS NOT COALESCE((SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id AND albums.match_locked='musicbrainz'),(SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=albums.id AND m.mb_release_group_id IS NOT NULL GROUP BY m.mb_release_group_id ORDER BY COUNT(*) DESC,m.mb_release_group_id LIMIT 1),(SELECT musicbrainz_release_group_id FROM music_album_metadata WHERE album_id=albums.id));
 
 -- name: SaveMusicAlbumApple :exec
@@ -89,13 +91,16 @@ ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_alb
 apple_total_tracks=COALESCE(excluded.apple_total_tracks, music_album_metadata.apple_total_tracks);
 
 -- name: ReconcileMusicAlbumType :exec
--- Local wins: an album most of whose tracks carry the compilation flag is a
--- compilation whatever its provider says; any other takes the type Apple
--- gives, else MusicBrainz's, else Spotify's.
-UPDATE albums SET album_type=CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
-WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END, updated_at = CURRENT_TIMESTAMP
-WHERE albums.id=? AND album_type IS NOT CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
-WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END;
+-- The fixed match's type first. Then local wins: an album most of whose
+-- tracks carry the compilation flag is a compilation whatever its provider
+-- says; any other takes the type Apple gives, else MusicBrainz's, else
+-- Spotify's.
+UPDATE albums SET album_type=COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_album_type WHEN 'spotify' THEN spotify_album_type END FROM music_album_metadata WHERE album_id=albums.id),
+CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END), updated_at = CURRENT_TIMESTAMP
+WHERE albums.id=? AND album_type IS NOT COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_album_type WHEN 'spotify' THEN spotify_album_type END FROM music_album_metadata WHERE album_id=albums.id),
+CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
+WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END);
 
 -- name: ReconcileMusicAlbumYear :exec
 UPDATE albums SET year=CAST(substr(release_date,1,4) AS INTEGER), updated_at = CURRENT_TIMESTAMP WHERE id=? AND year IS NOT CAST(substr(release_date,1,4) AS INTEGER);
@@ -290,7 +295,7 @@ SELECT id FROM albums WHERE cover_local IS NOT NULL;
 -- file count and the track count Apple or Spotify gives, the release, release
 -- group and album artist ids most of its tracks carry, its MusicBrainz
 -- outcome, and the release and group that outcome stored.
-SELECT a.id, a.title, a.musician, a.year, a.apple_id,
+SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
@@ -317,18 +322,19 @@ musicbrainz_release_group_id=excluded.musicbrainz_release_group_id, musicbrainz_
 musicbrainz_album_type=excluded.musicbrainz_album_type, musicbrainz_total_tracks=excluded.musicbrainz_total_tracks;
 
 -- name: ReconcileMusicAlbumProviderTotal :exec
--- The track count Apple gives, else the album's MusicBrainz release's, else
--- its Spotify match's, else none: the providers are the only source.
-UPDATE albums SET total_tracks=(SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
+-- The fixed match's track count, else the one Apple gives, else the album's
+-- MusicBrainz release's, else its Spotify match's, else none: the providers
+-- are the only source.
+UPDATE albums SET total_tracks=(SELECT COALESCE(CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_total_tracks WHEN 'spotify' THEN spotify_total_tracks END,apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id),
 updated_at=CURRENT_TIMESTAMP
 WHERE id=?
-AND total_tracks IS NOT (SELECT COALESCE(apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id);
+AND total_tracks IS NOT (SELECT COALESCE(CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_total_tracks WHEN 'spotify' THEN spotify_total_tracks END,apple_total_tracks,musicbrainz_total_tracks,spotify_total_tracks) FROM music_album_metadata WHERE album_id=albums.id);
 
 -- name: GetMusicAlbumCoverArtLookup :one
 -- What the cover-art stage reads for one album: its covers and release group,
 -- the covers the lookup stages found, and its Cover Art Archive and fanart.tv
 -- outcomes.
-SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id,
+SELECT a.id, a.cover_source, a.cover_local, a.musicbrainz_release_group_id, a.match_locked,
 md.caa_cover, md.fanarttv_cover, md.spotify_cover, md.art_cover,
 caa.status AS caa_status, caa.candidate AS caa_candidate, caa.retry_after AS caa_retry_after,
 ftv.status AS fanarttv_status, ftv.candidate AS fanarttv_candidate, ftv.retry_after AS fanarttv_retry_after
@@ -348,17 +354,20 @@ ON CONFLICT(album_id) DO UPDATE SET caa_cover=excluded.caa_cover, fanarttv_cover
 
 -- name: ApplyMusicAlbumArtCover :exec
 -- Gives the album the cover the lookup stages found, the Cover Art Archive's
--- first, then fanart.tv's, then Spotify's, unless Apple set another since the
--- stages last gave it one.
-UPDATE albums SET cover_source=(SELECT COALESCE(caa_cover,fanarttv_cover,spotify_cover) FROM music_album_metadata WHERE album_id=albums.id),
+-- first, then fanart.tv's, then Spotify's (Spotify's first for an album whose
+-- match was fixed on Spotify), unless Apple set another since the stages last
+-- gave it one.
+UPDATE albums SET cover_source=(SELECT CASE albums.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END FROM music_album_metadata WHERE album_id=albums.id),
 updated_at=CURRENT_TIMESTAMP
 WHERE id=? AND (cover_source IS NULL OR cover_source IS (SELECT art_cover FROM music_album_metadata WHERE album_id=albums.id))
-AND cover_source IS NOT (SELECT COALESCE(caa_cover,fanarttv_cover,spotify_cover) FROM music_album_metadata WHERE album_id=albums.id);
+AND cover_source IS NOT (SELECT CASE albums.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END FROM music_album_metadata WHERE album_id=albums.id);
 
 -- name: SetMusicAlbumArtCover :exec
 -- Records the cover ApplyMusicAlbumArtCover gave the album, when it holds it.
-UPDATE music_album_metadata SET art_cover=COALESCE(caa_cover,fanarttv_cover,spotify_cover)
-WHERE album_id=sqlc.arg(album_id) AND (SELECT cover_source FROM albums WHERE id=sqlc.arg(album_id)) IS COALESCE(caa_cover,fanarttv_cover,spotify_cover);
+UPDATE music_album_metadata SET art_cover=(SELECT CASE a.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END
+FROM albums a WHERE a.id=music_album_metadata.album_id)
+WHERE album_id=sqlc.arg(album_id) AND (SELECT cover_source FROM albums WHERE id=sqlc.arg(album_id)) IS (SELECT CASE a.match_locked WHEN 'spotify' THEN COALESCE(spotify_cover,caa_cover,fanarttv_cover) ELSE COALESCE(caa_cover,fanarttv_cover,spotify_cover) END
+FROM albums a WHERE a.id=music_album_metadata.album_id);
 
 -- name: ListMusicianIDs :many
 SELECT id FROM musicians ORDER BY id;
@@ -373,7 +382,7 @@ ORDER BY musician_id;
 SELECT album_id FROM musician_albums WHERE musician_id=? ORDER BY album_id;
 
 -- name: ListMusicAlbumMusicians :many
-SELECT m.id, m.name FROM musician_albums ma JOIN musicians m ON m.id=ma.musician_id
+SELECT m.id, m.name, m.match_locked FROM musician_albums ma JOIN musicians m ON m.id=ma.musician_id
 WHERE ma.album_id=? ORDER BY m.id;
 
 -- name: GetMusicianLookup :one
@@ -381,7 +390,7 @@ WHERE ma.album_id=? ORDER BY m.id;
 -- credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB,
 -- fanart.tv and Spotify had, and its outcomes of each.
 SELECT m.id, m.name, CAST(EXISTS(SELECT 1 FROM track_musicians tm WHERE tm.musician_id=m.id) AS BOOLEAN) AS credited,
-m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary,
+m.musicbrainz_id, m.spotify_id, m.thumb_source, m.fanart_source, m.summary, m.match_locked,
 mm.audiodb_thumb, mm.audiodb_fanart, mm.fanarttv_thumb, mm.fanarttv_fanart, mm.spotify_thumb,
 mb.status AS mb_status, mb.candidate AS mb_candidate, mb.retry_after AS mb_retry_after,
 adb.status AS audiodb_status, adb.candidate AS audiodb_candidate, adb.retry_after AS audiodb_retry_after,
@@ -422,14 +431,15 @@ WHERE id=sqlc.arg(id) AND summary IS NOT sqlc.narg(summary);
 
 -- name: ApplyMusicianArt :exec
 -- Gives the artist the photo and background the artist stages found:
--- TheAudioDB's first, then fanart.tv's, then, for a photo, Spotify's.
+-- TheAudioDB's first, then fanart.tv's, then, for a photo, Spotify's
+-- (Spotify's first for an artist whose match was fixed on Spotify).
 UPDATE musicians SET
-thumb_source=(SELECT COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id),
+thumb_source=(SELECT CASE musicians.match_locked WHEN 'spotify' THEN COALESCE(spotify_thumb,audiodb_thumb,fanarttv_thumb) ELSE COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) END FROM music_musician_metadata WHERE musician_id=musicians.id),
 fanart_source=(SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id),
 updated_at=CURRENT_TIMESTAMP
 WHERE id=sqlc.arg(id) AND (
   fanart_source IS NOT (SELECT COALESCE(audiodb_fanart,fanarttv_fanart) FROM music_musician_metadata WHERE musician_id=musicians.id)
-  OR thumb_source IS NOT (SELECT COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) FROM music_musician_metadata WHERE musician_id=musicians.id));
+  OR thumb_source IS NOT (SELECT CASE musicians.match_locked WHEN 'spotify' THEN COALESCE(spotify_thumb,audiodb_thumb,fanarttv_thumb) ELSE COALESCE(audiodb_thumb,fanarttv_thumb,spotify_thumb) END FROM music_musician_metadata WHERE musician_id=musicians.id));
 
 -- name: DeleteMusicProviderOutcomes :exec
 -- Forgets every outcome of one provider, so its next pass looks everything up
@@ -445,7 +455,7 @@ DELETE FROM music_provider_matches WHERE provider = ?;
 -- MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 -- a track waits to be paired with its Spotify match: one without a Spotify
 -- outcome, or with a failed one whose wait has passed.
-SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id,
+SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
 CAST(COALESCE((SELECT SUM(MIN(total, 9999)) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
@@ -482,3 +492,30 @@ INSERT INTO music_musician_metadata(musician_id,spotify_thumb)
 SELECT sqlc.arg(musician_id),sqlc.narg(thumb)
 WHERE EXISTS (SELECT 1 FROM musicians WHERE id=sqlc.arg(musician_id))
 ON CONFLICT(musician_id) DO UPDATE SET spotify_thumb=excluded.spotify_thumb;
+
+-- name: SetMusicAlbumMatchLock :execrows
+UPDATE albums SET match_locked=sqlc.narg(match_locked), updated_at=CURRENT_TIMESTAMP WHERE id=sqlc.arg(id);
+
+-- name: SetMusicianMatchLock :execrows
+UPDATE musicians SET match_locked=sqlc.narg(match_locked), updated_at=CURRENT_TIMESTAMP WHERE id=sqlc.arg(id);
+
+-- name: DeleteMusicAlbumLookupOutcomes :exec
+-- Forgets the outcomes of the background worker's lookups of the album and of
+-- its tracks (Spotify's pairings), so its next pass looks the album up again.
+-- Apple's, which a scan settles, stay.
+DELETE FROM music_provider_matches WHERE provider<>'apple' AND ((entity_type='album' AND entity_id=sqlc.arg(album_id))
+OR (entity_type='track' AND entity_id IN (SELECT id FROM tracks WHERE album_id=sqlc.arg(album_id))));
+
+-- name: DeleteMusicianLookupOutcomes :exec
+DELETE FROM music_provider_matches WHERE entity_type='musician' AND entity_id=?;
+
+-- name: ClearMusicAlbumCoverArt :exec
+-- Drops the covers found for the album's release group, which a new group
+-- makes another album's.
+UPDATE music_album_metadata SET caa_cover=NULL, fanarttv_cover=NULL WHERE album_id=?;
+
+-- name: ClearMusicianLookups :exec
+-- Drops what the worker found for an artist by its MusicBrainz id, and the id:
+-- photos, backgrounds and the biography belong to the artist it named.
+UPDATE music_musician_metadata SET musicbrainz_id=NULL, audiodb_thumb=NULL, audiodb_fanart=NULL, fanarttv_thumb=NULL, fanarttv_fanart=NULL
+WHERE musician_id=?;

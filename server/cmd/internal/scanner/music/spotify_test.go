@@ -28,6 +28,8 @@ type fakeSpotify struct {
 	searches map[string][]spotifyapi.SimpleAlbum
 	byID     map[spotifyapi.ID]*spotifyapi.FullAlbum
 	artists  map[string]*spotifyapi.FullArtist
+	// artistsByID answers artist lookups by id, an absent id being a 404.
+	artistsByID map[spotifyapi.ID]*spotifyapi.FullArtist
 	// byArtist answers a field search by "title | artist" ahead of searches;
 	// plain answers plain-text searches by query.
 	byArtist map[string][]spotifyapi.SimpleAlbum
@@ -42,6 +44,7 @@ func newFakeSpotify() *fakeSpotify {
 	return &fakeSpotify{
 		searches: map[string][]spotifyapi.SimpleAlbum{}, byID: map[spotifyapi.ID]*spotifyapi.FullAlbum{}, artists: map[string]*spotifyapi.FullArtist{},
 		byArtist: map[string][]spotifyapi.SimpleAlbum{}, plain: map[string][]spotifyapi.SimpleAlbum{},
+		artistsByID: map[spotifyapi.ID]*spotifyapi.FullArtist{},
 	}
 }
 
@@ -125,6 +128,20 @@ func (f *fakeSpotify) SearchArtistByName(_ context.Context, name string) (*spoti
 	artist, ok := f.artists[strings.ToLower(name)]
 	if !ok {
 		return nil, &spotifyapi.MatchError{Info: spotifyapi.MatchDebugInfo{Reason: spotifyapi.MatchReasonNoResults}}
+	}
+	return artist, nil
+}
+
+func (f *fakeSpotify) GetArtist(_ context.Context, id spotifyapi.ID) (*spotifyapi.FullArtist, error) {
+	err := f.record("artist id " + id.String())
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	artist, ok := f.artistsByID[id]
+	if !ok {
+		return nil, &spotifyapi.StatusError{StatusCode: http.StatusNotFound, Message: "non existing id"}
 	}
 	return artist, nil
 }

@@ -148,6 +148,54 @@ func TestLookupsRequestsDuringAPassShareTheNextOne(t *testing.T) {
 	}
 }
 
+// A request made first stops the pass that runs, which leaves the rest of its
+// work pending, and runs before it; a second one waits for the first.
+func TestLookupsRequestFirstRunsBeforeThePendingPass(t *testing.T) {
+	b := newBlockingLookups(context.Background())
+	b.l.request(lookupRequest{full: true})
+	if running := b.nextStart(t); !running.full {
+		t.Fatalf("pass = %+v, want the full pass", running)
+	}
+
+	b.l.requestFirst(albumsRequest([]int64{7}))
+	first := b.nextStart(t)
+	if first.full || len(first.albums) != 1 || !first.albums[7] {
+		t.Fatalf("pass = %+v, want album 7 alone, ahead of the full pass", first)
+	}
+	b.l.requestFirst(albumsRequest([]int64{8}))
+	b.noStart(t)
+
+	b.release <- struct{}{}
+	second := b.nextStart(t)
+	if second.full || len(second.albums) != 1 || !second.albums[8] {
+		t.Fatalf("pass = %+v, want album 8 next", second)
+	}
+	b.release <- struct{}{}
+	if resumed := b.nextStart(t); !resumed.full {
+		t.Fatalf("pass = %+v, want the stopped full pass back", resumed)
+	}
+	close(b.release)
+	scannertest.WaitForGroup(t, b.wait, 5*time.Second, "lookups")
+}
+
+// A request made first while a scan holds the worker paused runs first once
+// the scan resumes it.
+func TestLookupsRequestFirstWaitsForAPause(t *testing.T) {
+	b := newBlockingLookups(context.Background())
+	b.l.pause()
+	b.l.requestFirst(albumsRequest([]int64{7}))
+	b.noStart(t)
+	if b.l.state() != LookupPaused {
+		t.Fatalf("state = %s, want paused", b.l.state())
+	}
+	b.l.resume(lookupRequest{full: true})
+	if first := b.nextStart(t); first.full || !first.albums[7] {
+		t.Fatalf("pass = %+v, want album 7 before the full pass", first)
+	}
+	close(b.release)
+	scannertest.WaitForGroup(t, b.wait, 5*time.Second, "lookups")
+}
+
 func TestLookupsStopAtShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b := newBlockingLookups(ctx)

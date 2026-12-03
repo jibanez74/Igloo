@@ -53,6 +53,8 @@ func (g mbGroup) json() map[string]any {
 type fakeMusicBrainz struct {
 	mu      sync.Mutex
 	answers map[string][]mbGroup
+	// artists answers artist searches by their query.
+	artists map[string][]map[string]any
 	queries []string
 	status  int
 }
@@ -60,7 +62,7 @@ type fakeMusicBrainz struct {
 func (f *fakeMusicBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r.URL.Path != "/ws/2/release-group" {
+	if r.URL.Path != "/ws/2/release-group" && r.URL.Path != "/ws/2/artist" {
 		http.NotFound(w, r)
 		return
 	}
@@ -68,6 +70,10 @@ func (f *fakeMusicBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.queries = append(f.queries, query)
 	if f.status != 0 {
 		w.WriteHeader(f.status)
+		return
+	}
+	if r.URL.Path == "/ws/2/artist" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"artists": append([]map[string]any{}, f.artists[query]...)})
 		return
 	}
 	groups := []map[string]any{}

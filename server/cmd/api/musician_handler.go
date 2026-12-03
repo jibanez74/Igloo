@@ -48,6 +48,7 @@ type musicianWithCatalogURLs struct {
 	database.Musician
 	SpotifyURL     *string `json:"spotify_url"`
 	MusicBrainzURL *string `json:"musicbrainz_url"`
+	MatchLocked    *string `json:"match_locked"`
 }
 
 func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +103,7 @@ func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Reques
 				Musician:       musician,
 				SpotifyURL:     catalogURLField(musician.SpotifyID.String, musician.SpotifyID.Valid, spotify.ArtistURL),
 				MusicBrainzURL: catalogURLField(musician.MusicbrainzID.String, musician.MusicbrainzID.Valid, musicbrainz.ArtistURL),
+				MatchLocked:    matchLockedField(musician.MatchLocked),
 			},
 			"albums":         albums,
 			"tracks":         tracks,

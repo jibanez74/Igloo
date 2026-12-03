@@ -1,0 +1,385 @@
+package music
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"testing"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/musicbrainz"
+	spotifyapi "igloo/cmd/internal/spotify"
+	"igloo/cmd/internal/theaudiodb"
+)
+
+func lockOf(t *testing.T, s *Scanner, table string, id int64) sql.NullString {
+	t.Helper()
+	var lock sql.NullString
+	err := s.tx.DB.QueryRow(`SELECT match_locked FROM `+table+` WHERE id = ?`, id).Scan(&lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lock
+}
+
+// fixedRelease is the edition of Pablo Honey a Fix match picks: its group
+// holds a longer edition too.
+func fixedRelease(id string, tracks int) musicbrainz.Release {
+	return musicbrainz.Release{
+		ID: id, Title: "Pablo Honey", Status: "Official", Date: "1993-02-22", GroupID: "group-pablo", PrimaryType: "EP",
+		Credits: []musicbrainz.Credit{{Name: "Adele", ArtistID: "adele-id"}}, TrackCount: tracks,
+	}
+}
+
+// A fixed MusicBrainz match takes the group's release closest to the album's
+// tracks, and its values win over the tags' and the search's; the worker
+// never searches for the album again, and the next scan keeps the match.
+func TestFixAlbumMatchLocksAMusicBrainzMatch(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{Date: "2011-01-24"})
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"21", "Adele"}: {adeleRelease("three", 3, "2011-01-19")}}
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+	if album.releaseID.String != "three" {
+		t.Fatalf("release = %v, want the searched one", album.releaseID)
+	}
+
+	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("long", 12), fixedRelease("short", 3)}}
+	f.mb.reset()
+	err := f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+
+	album = f.mbAlbum(t, "21")
+	if album.releaseID.String != "short" || album.groupID.String != "group-pablo" {
+		t.Fatalf("release = %v group %v, want the 3-track edition of the fixed group", album.releaseID, album.groupID)
+	}
+	if album.releaseDate.String != "1993-02-22" || album.year.Int64 != 1993 || album.albumType.String != "single" || album.totalTracks.Int64 != 3 {
+		t.Fatalf("date %v year %v type %v tracks %v, want the fixed release's over the tags'", album.releaseDate, album.year, album.albumType, album.totalTracks)
+	}
+	if album.status.String != musicStatusMatched || album.reason.String != musicReasonManual || album.candidate.String != "short" {
+		t.Fatalf("outcome = %v %v %v", album.status, album.reason, album.candidate)
+	}
+	if lock := lockOf(t, f.s, "albums", album.id); lock.String != musicProviderMusicBrainz {
+		t.Fatalf("lock = %v", lock)
+	}
+	if calls := f.mb.requests(); !slices.Equal(calls, []string{"group group-pablo"}) {
+		t.Fatalf("requests = %v, want the group alone", calls)
+	}
+
+	f.mb.reset()
+	f.scan(t)
+	if calls := f.mb.requests(); len(calls) != 0 {
+		t.Fatalf("a scan sent %v for a fixed album", calls)
+	}
+	if album = f.mbAlbum(t, "21"); album.releaseID.String != "short" {
+		t.Fatalf("release = %v after a scan", album.releaseID)
+	}
+}
+
+// A refresh fetches a fixed match again by its release, and a reset drops it
+// for the worker to search again.
+func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{Date: "2011-01-24"})
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"21", "Adele"}: {adeleRelease("three", 3, "2011-01-19")}}
+	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3)}}
+	f.scan(t)
+	id := f.mbAlbum(t, "21").id
+	err := f.s.FixAlbumMatch(context.Background(), id, musicProviderMusicBrainz, "group-pablo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+
+	moved := fixedRelease("short", 3)
+	moved.Date = "1994-01-01"
+	f.mb.releases = map[string]musicbrainz.Release{"short": moved}
+	f.mb.reset()
+	err = f.s.RefreshAlbum(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	if calls := f.mb.requests(); !slices.Equal(calls, []string{"release short"}) {
+		t.Fatalf("refresh sent %v, want the fixed release alone", calls)
+	}
+	album := f.mbAlbum(t, "21")
+	if album.releaseDate.String != "1994-01-01" || album.reason.String != musicReasonManual {
+		t.Fatalf("date %v reason %v, want the refetched release", album.releaseDate, album.reason)
+	}
+
+	// MusicBrainz no longer lists the fixed release: the match stays.
+	f.mb.releases = nil
+	err = f.s.RefreshAlbum(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	album = f.mbAlbum(t, "21")
+	if album.releaseID.String != "short" || album.status.String != musicStatusUnmatched {
+		t.Fatalf("release %v outcome %v, want the fixed release kept", album.releaseID, album.status)
+	}
+
+	err = f.s.ResetAlbumMatch(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	album = f.mbAlbum(t, "21")
+	if album.releaseID.String != "three" || album.releaseDate.String != "2011-01-24" || album.reason.String != musicBrainzReasonSearch {
+		t.Fatalf("release %v date %v reason %v, want the search's match under the tags' date", album.releaseID, album.releaseDate, album.reason)
+	}
+	if lock := lockOf(t, f.s, "albums", id); lock.Valid {
+		t.Fatalf("lock = %v after a reset", lock)
+	}
+}
+
+func TestFixAlbumMatchErrors(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.song(t, "Test Artist/Test Album/01.flac", "One", "1")
+	f.tracks(t, "Other Album", "Other", 1, ffprobe.FormatTags{})
+	f.scan(t)
+	id := spotifyAlbumFor(t, f.s, "Test Album").id
+	other := spotifyAlbumFor(t, f.s, "Other Album").id
+	f.spotify.add(testAlbum(spotifyTrack("t1", "One", 1, 1, 180250, false)))
+	ctx := context.Background()
+
+	cases := []struct {
+		name     string
+		album    int64
+		provider string
+		id       string
+		want     error
+	}{
+		{"MusicBrainz off", id, musicProviderMusicBrainz, "group", ErrMatchProviderOff},
+		{"unknown Spotify album", id, musicProviderSpotify, "missing", ErrMatchUnknown},
+		{"missing album", 999, musicProviderSpotify, "album", ErrMatchEntityNotFound},
+	}
+	for _, tc := range cases {
+		err := f.s.FixAlbumMatch(ctx, tc.album, tc.provider, tc.id)
+		if !errors.Is(err, tc.want) {
+			t.Fatalf("%s: err = %v, want %v", tc.name, err, tc.want)
+		}
+	}
+
+	err := f.s.FixAlbumMatch(ctx, other, musicProviderSpotify, "album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	err = f.s.FixAlbumMatch(ctx, id, musicProviderSpotify, "album")
+	if !errors.Is(err, ErrMatchClaimed) {
+		t.Fatalf("err = %v, want the album another one holds refused", err)
+	}
+
+	f.spotify.err = errors.New("offline")
+	err = f.s.FixAlbumMatch(ctx, id, musicProviderSpotify, "album")
+	if !errors.Is(err, ErrMatchProviderFailed) {
+		t.Fatalf("err = %v, want a provider failure", err)
+	}
+	for _, fn := range []func(context.Context, int64) error{f.s.ResetAlbumMatch, f.s.RefreshAlbum} {
+		err = fn(ctx, 999)
+		if !errors.Is(err, ErrMatchEntityNotFound) {
+			t.Fatalf("err = %v, want not found", err)
+		}
+	}
+}
+
+// A fixed Spotify match pairs the album's tracks at once and drops the
+// MusicBrainz match; tracks that disagree with it never drop it, as they drop
+// a match the stage found.
+func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
+	f := newSpotifyFixture(t)
+	paths := []string{
+		f.song(t, "Test Artist/Test Album/01.flac", "Alpha", "1"),
+		f.song(t, "Test Artist/Test Album/02.flac", "Beta", "2"),
+		f.song(t, "Test Artist/Test Album/03.flac", "Gamma", "3"),
+	}
+	f.scan(t)
+	id := spotifyAlbumFor(t, f.s, "Test Album").id
+	_, err := f.s.tx.DB.Exec(`INSERT INTO music_album_metadata(album_id, musicbrainz_release_id, musicbrainz_release_group_id, musicbrainz_date)
+		VALUES (?, 'wrong', 'wrong-group', '1970-01-01') ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='wrong',
+		musicbrainz_release_group_id='wrong-group', musicbrainz_date='1970-01-01'`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Alpha", 1, 1, 180250, true), spotifyTrack("x2", "Other", 1, 2, 999000, false),
+		spotifyTrack("x3", "Else", 1, 3, 999000, false)))
+
+	err = f.s.FixAlbumMatch(context.Background(), id, musicProviderSpotify, "album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.String != "album" || album.reason.String != musicReasonManual || album.releaseDate.String != "2011-09-16" {
+		t.Fatalf("album = %+v, want the fixed Spotify match and its date", album)
+	}
+	assertLinked(t, trackLinkFor(t, f.s, paths[0]), "t1", true, 1)
+	var releaseID sql.NullString
+	err = f.s.tx.DB.QueryRow(`SELECT musicbrainz_release_id FROM albums WHERE id = ?`, id).Scan(&releaseID)
+	if err != nil || releaseID.Valid {
+		t.Fatalf("release = %v (%v), want the MusicBrainz match dropped", releaseID, err)
+	}
+
+	// Two of the three tracks pair with nothing: a match the stage found
+	// would go, a fixed one stays.
+	err = f.s.RefreshAlbum(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	if album = spotifyAlbumFor(t, f.s, "Test Album"); album.spotifyID.String != "album" {
+		t.Fatalf("spotify id = %v after a refresh, want the fixed match kept", album.spotifyID)
+	}
+	assertLinked(t, trackLinkFor(t, f.s, paths[0]), "t1", true, 1)
+}
+
+// A fixed MusicBrainz artist wins over the id the tags carry, and the worker
+// fetches its photo; a reset gives the tags' id back.
+func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
+	f := newProviderFixture(t)
+	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
+	f.art.audioDB = map[string]theaudiodb.Artist{"fixed-id": {Thumb: "https://r2.theaudiodb.com/fixed.jpg", Biography: "The right band."}}
+	f.mb.artists = map[string][]musicbrainz.Artist{"Band": {{ID: "fixed-id", Name: "Band"}}}
+	f.scan(t)
+	band := f.artist(t, "Band")
+
+	f.art.reset()
+	err := f.s.FixMusicianMatch(context.Background(), band.id, musicProviderMusicBrainz, "fixed-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+
+	band = f.artist(t, "Band")
+	if band.musicbrainzID.String != "fixed-id" || band.thumb.String != "https://r2.theaudiodb.com/fixed.jpg" || band.summary.String != "The right band." {
+		t.Fatalf("Band = id %v thumb %v summary %v", band.musicbrainzID, band.thumb, band.summary)
+	}
+	if band.mbStatus.String != musicStatusMatched || band.mbReason.String != musicReasonManual {
+		t.Fatalf("outcome = %v %v", band.mbStatus, band.mbReason)
+	}
+	if calls := f.art.requests(); !slices.Contains(calls, "audiodb fixed-id") {
+		t.Fatalf("requests = %v, want the fixed id's art", calls)
+	}
+
+	err = f.s.FixMusicianMatch(context.Background(), band.id, musicProviderMusicBrainz, "nobody")
+	if !errors.Is(err, ErrMatchUnknown) {
+		t.Fatalf("err = %v, want an unknown artist refused", err)
+	}
+
+	err = f.s.ResetMusicianMatch(context.Background(), band.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	band = f.artist(t, "Band")
+	if band.musicbrainzID.String != testArtistMBID("Band") {
+		t.Fatalf("id = %v after a reset, want the tags'", band.musicbrainzID)
+	}
+	if lock := lockOf(t, f.s, "musicians", band.id); lock.Valid {
+		t.Fatalf("lock = %v after a reset", lock)
+	}
+}
+
+// A fixed Spotify artist's photo comes first, and a refresh fetches it again
+// by its id.
+func TestFixMusicianMatchOnSpotify(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.song(t, "Test Artist/Test Album/01.flac", "One", "1")
+	f.scan(t)
+	var id int64
+	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artist := &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "sp-artist", Name: "Test Artist"}, Images: []spotifyapi.Image{{URL: "https://i.scdn.co/image/one"}}}
+	f.spotify.artistsByID["sp-artist"] = artist
+
+	err = f.s.FixMusicianMatch(context.Background(), id, musicProviderSpotify, "sp-artist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	var spotifyID, thumb sql.NullString
+	read := func() {
+		t.Helper()
+		err := f.s.tx.DB.QueryRow(`SELECT spotify_id, thumb_source FROM musicians WHERE id = ?`, id).Scan(&spotifyID, &thumb)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	if spotifyID.String != "sp-artist" || thumb.String != "https://i.scdn.co/image/one" {
+		t.Fatalf("artist = %v %v", spotifyID, thumb)
+	}
+
+	artist.Images = []spotifyapi.Image{{URL: "https://i.scdn.co/image/two"}}
+	f.spotify.reset()
+	err = f.s.RefreshMusician(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	read()
+	if thumb.String != "https://i.scdn.co/image/two" {
+		t.Fatalf("thumb = %v after a refresh", thumb)
+	}
+	if calls := f.spotify.requests(); !slices.Contains(calls, "artist id sp-artist") || slices.Contains(calls, "artist Test Artist") {
+		t.Fatalf("requests = %v, want the artist fetched by id, not searched", calls)
+	}
+}
+
+// A lookup that finds the album unlocked saves nothing once an admin fixed
+// its match meanwhile.
+func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{})
+	f.scan(t)
+	ctx := context.Background()
+	id := f.mbAlbum(t, "21").id
+	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.queries.SetMusicAlbumMatchLock(ctx, database.SetMusicAlbumMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := f.s.saveMusicBrainz(ctx, 1, row, matchedRelease(adeleRelease("three", 3, "2011-01-19"), musicBrainzReasonSearch, sql.NullInt64{}))
+	if err != nil || saved {
+		t.Fatalf("saved = %v (%v), want nothing saved", saved, err)
+	}
+	if album := f.mbAlbum(t, "21"); album.releaseID.Valid {
+		t.Fatalf("release = %v", album.releaseID)
+	}
+
+	musician, err := f.s.queries.GetMusicianLookup(ctx, f.artistID(t, "Adele"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.queries.SetMusicianMatchLock(ctx, database.SetMusicianMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: musician.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, _, err := f.s.saveArtistSearch(ctx, 1, musician, []musicbrainz.Artist{{ID: "other", Name: "Adele"}}, nil)
+	if err != nil || status != lookupSkipped {
+		t.Fatalf("status = %v (%v), want skipped", status, err)
+	}
+}
+
+func (f *mbFixture) artistID(t *testing.T, name string) int64 {
+	t.Helper()
+	var id int64
+	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = ?`, name).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}

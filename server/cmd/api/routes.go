@@ -300,6 +300,10 @@ func (app *Application) registerAlbumRoutes(r chi.Router) {
 		r.Get("/details/{id}", app.GetAlbumDetails)
 		r.Get("/latest", app.GetLatestAlbums)
 		r.With(app.RequireAdmin).Delete("/{id}", app.DeleteAlbum)
+		r.With(app.RequireAdmin).Post("/{id}/match/search", app.SearchAlbumMatches)
+		r.With(app.RequireAdmin).Post("/{id}/match", app.FixAlbumMatch)
+		r.With(app.RequireAdmin).Delete("/{id}/match", app.ResetAlbumMatch)
+		r.With(app.RequireAdmin).Post("/{id}/refresh", app.RefreshAlbum)
 	})
 }
 
@@ -307,6 +311,10 @@ func (app *Application) registerMusicianRoutes(r chi.Router) {
 	r.Route("/musicians", func(r chi.Router) {
 		r.Get("/", app.GetMusiciansAlphabetical)
 		r.Get("/{id}", app.GetMusicianDetails)
+		r.With(app.RequireAdmin).Post("/{id}/match/search", app.SearchMusicianMatches)
+		r.With(app.RequireAdmin).Post("/{id}/match", app.FixMusicianMatch)
+		r.With(app.RequireAdmin).Delete("/{id}/match", app.ResetMusicianMatch)
+		r.With(app.RequireAdmin).Post("/{id}/refresh", app.RefreshMusician)
 	})
 }
 

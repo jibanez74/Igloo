@@ -223,28 +223,45 @@ func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]R
 	return body.list(), nil
 }
 
-// Artist is one artist a search found.
+// Artist is one artist a search or a lookup found.
 type Artist struct {
 	ID   string
 	Name string
+	// Disambiguation tells apart artists of one name, as "US rapper" does.
+	Disambiguation string
+	// Type is Person, Group, Orchestra and the like; Country its ISO code.
+	Type, Country string
 	// Aliases are the other names the artist is known by.
 	Aliases []string
 	// Score is the search's own relevance, 0 to 100.
 	Score int
 }
 
+type artistJSON struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Disambiguation string `json:"disambiguation"`
+	Type           string `json:"type"`
+	Country        string `json:"country"`
+	Score          int    `json:"score"`
+	Aliases        []struct {
+		Name string `json:"name"`
+	} `json:"aliases"`
+}
+
+func (a artistJSON) artist() Artist {
+	artist := Artist{ID: a.ID, Name: a.Name, Disambiguation: a.Disambiguation, Type: a.Type, Country: a.Country, Score: a.Score}
+	for _, alias := range a.Aliases {
+		artist.Aliases = append(artist.Aliases, alias.Name)
+	}
+	return artist
+}
+
 // SearchArtists finds the artists named name, or known by it.
 func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, error) {
 	query := url.Values{"query": {`artist:"` + Escape(name) + `"`}, "limit": {strconv.Itoa(artistSearchLimit)}}
 	var body struct {
-		Artists []struct {
-			ID      string `json:"id"`
-			Name    string `json:"name"`
-			Score   int    `json:"score"`
-			Aliases []struct {
-				Name string `json:"name"`
-			} `json:"aliases"`
-		} `json:"artists"`
+		Artists []artistJSON `json:"artists"`
 	}
 	err := s.get(ctx, "artist", query, &body)
 	if err != nil {
@@ -252,13 +269,19 @@ func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, err
 	}
 	artists := make([]Artist, 0, len(body.Artists))
 	for _, found := range body.Artists {
-		artist := Artist{ID: found.ID, Name: found.Name, Score: found.Score}
-		for _, alias := range found.Aliases {
-			artist.Aliases = append(artist.Aliases, alias.Name)
-		}
-		artists = append(artists, artist)
+		artists = append(artists, found.artist())
 	}
 	return artists, nil
+}
+
+// Artist looks an artist up by id.
+func (s *Service) Artist(ctx context.Context, id string) (Artist, error) {
+	var body artistJSON
+	err := s.get(ctx, "artist/"+url.PathEscape(id), url.Values{"inc": {"aliases"}}, &body)
+	if err != nil {
+		return Artist{}, err
+	}
+	return body.artist(), nil
 }
 
 // ReleaseGroup is one album, single or EP a search found, across all its

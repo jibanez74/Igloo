@@ -140,6 +140,16 @@ type Application struct {
 		// directory.
 		RequestLookups()
 	}
+	// MusicMatches is the music scanner's Fix match side: it applies, resets
+	// and refreshes album and artist matches beside the background worker.
+	MusicMatches interface {
+		FixAlbumMatch(ctx context.Context, albumID int64, provider, id string) error
+		ResetAlbumMatch(ctx context.Context, albumID int64) error
+		RefreshAlbum(ctx context.Context, albumID int64) error
+		FixMusicianMatch(ctx context.Context, musicianID int64, provider, id string) error
+		ResetMusicianMatch(ctx context.Context, musicianID int64) error
+		RefreshMusician(ctx context.Context, musicianID int64) error
+	}
 	// Watcher follows the library roots while enable_watcher is on; Sync
 	// starts and stops it.
 	Watcher *watch.Watcher
@@ -318,7 +328,7 @@ func (app *Application) initScanners(musicApple music.AppleProvider) {
 	if app.Fanart == nil {
 		app.Fanart = fanarttv.New()
 	}
-	app.MusicScanner = music.New(music.Dependencies{
+	musicScanner := music.New(music.Dependencies{
 		DB:      app.DB,
 		Queries: app.Queries,
 		Logger:  app.Logger,
@@ -374,6 +384,7 @@ func (app *Application) initScanners(musicApple music.AppleProvider) {
 			return app.SpotifyFor(clientID, clientSecret)
 		},
 	})
+	app.MusicScanner, app.MusicMatches = musicScanner, musicScanner
 
 	app.ShowScanner = show.New(show.Dependencies{
 		DB:          app.DB,

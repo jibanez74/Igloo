@@ -80,6 +80,23 @@ func (f *fakeMusicBrainz) SearchArtists(_ context.Context, name string) ([]music
 	return f.artists[name], nil
 }
 
+func (f *fakeMusicBrainz) Artist(_ context.Context, id string) (musicbrainz.Artist, error) {
+	err := f.record("artist " + id)
+	if err != nil {
+		return musicbrainz.Artist{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, found := range f.artists {
+		for _, artist := range found {
+			if artist.ID == id {
+				return artist, nil
+			}
+		}
+	}
+	return musicbrainz.Artist{}, musicbrainz.ErrNotFound
+}
+
 func (f *fakeMusicBrainz) requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -542,6 +559,10 @@ func (h searchHook) GroupReleases(ctx context.Context, id string) ([]musicbrainz
 
 func (h searchHook) SearchArtists(ctx context.Context, name string) ([]musicbrainz.Artist, error) {
 	return h.fake.SearchArtists(ctx, name)
+}
+
+func (h searchHook) Artist(ctx context.Context, id string) (musicbrainz.Artist, error) {
+	return h.fake.Artist(ctx, id)
 }
 
 func (h searchHook) SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error) {

@@ -2284,6 +2284,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/music/albums/{id}/match/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search an album's Fix match candidates
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the album Fix match picker. MusicBrainz release groups titled `title` (by `artist` when given; with no artist and no hit, a free-text search of `title`) while enable_musicbrainz is on, then, when Spotify has credentials, Spotify albums (a field search by title and artist, else a free-text search of the title): both providers answer, each with at most 10 results and 10 seconds, MusicBrainz's first. MusicBrainz requests go before the music worker's on the same host. already_in_library and library_album_id mark only a result that is this album's own release group, or a Spotify album a library album (this one or another) holds; no result is marked by name.
+         */
+        post: operations["searchAlbumMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/albums/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix an album's match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Applies the chosen match at once: for musicbrainz, provider_id is a release group, whose release with the track count closest to the album's files the album takes (its release, group, date, type and track count, and the credits' MusicBrainz artist ids for the album's artists that have no fixed match); for spotify, a Spotify album, whose date, type, track count and cover the album takes and whose track list its tracks pair with. The match locks the album: its values come before the tags' and every other lookup provider's, and the background lookups never search for the album again. It replaces the album's other lookup match (MusicBrainz's or Spotify's); Apple Music's stays. Titles, names and grouping stay the tags'. The album's cover still prefers its own art and Apple Music's; the worker then fetches the release group's cover ahead of its other work.
+         */
+        post: operations["fixAlbumMatch"];
+        /**
+         * Reset an album to its automatic match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Unlocks the album and drops its MusicBrainz and Spotify matches, with the values and track pairings they gave and the outcomes of its background lookups, then hands the album to the worker ahead of its other work, which looks it up again from its tags. Apple Music's match stays.
+         */
+        delete: operations["resetAlbumMatch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/albums/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh an album's metadata
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Forgets the outcomes of the album's background lookups and of its tracks' Spotify pairings, keeping what they gave, and hands the album to the worker ahead of its other work: it reads the album's own art again, then looks it up again, by its tags, or, for a fixed match, by the match's own id. Apple Music's outcome, which a scan settles, stays. The response does not wait for the lookups.
+         */
+        post: operations["refreshAlbum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/music/musicians": {
         parameters: {
             query?: never;
@@ -2315,6 +2379,70 @@ export interface paths {
         get: operations["getMusicianDetails"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/musicians/{id}/match/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search an artist's Fix match candidates
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the artist Fix match picker. MusicBrainz artists named `name`, or known by it, while enable_musicbrainz is on, then, when Spotify has credentials, the artists a Spotify search for `name` lists: both providers answer, each with at most 5 results and 10 seconds, MusicBrainz's first. MusicBrainz requests go before the music worker's on the same host. library_musician_id marks only a result that is this artist's own MusicBrainz id, or a Spotify artist a library artist (this one or another) holds.
+         */
+        post: operations["searchMusicianMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/musicians/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix an artist's match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Applies the chosen match at once: for musicbrainz, provider_id is a MusicBrainz artist, whose photo, background and biography the worker then fetches from TheAudioDB and fanart.tv ahead of its other work; for spotify, a Spotify artist, whose photo comes before the others. The match locks the artist: its values come before the tags' and every other lookup provider's, and the background lookups never search for the artist again. It replaces the artist's other lookup match (MusicBrainz's or Spotify's); Apple Music's stays. Titles, names and grouping stay the tags'. A matched MusicBrainz release's credits no longer give the artist an id.
+         */
+        post: operations["fixMusicianMatch"];
+        /**
+         * Reset an artist to its automatic match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Unlocks the artist and drops its Spotify match, the MusicBrainz id the background lookups found, and the photos, background and biography that came with them, then hands the artist's albums to the worker ahead of its other work, which looks the artist up again from its tags.
+         */
+        delete: operations["resetMusicianMatch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/musicians/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh an artist's metadata
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Forgets the outcomes of the artist's background lookups, keeping what they gave, and hands the artist's albums to the worker ahead of its other work: it fetches the photo, background and biography again by the artist's MusicBrainz id, its Spotify match again by its id, and, for an artist with neither id nor a fixed match, searches by its name. The response does not wait for the lookups.
+         */
+        post: operations["refreshMusician"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3979,6 +4107,46 @@ export interface components {
         AlbumSearchStatusEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["AlbumSearchStatusData"];
         };
+        MusicMatchRequest: {
+            /**
+             * @description The service the match is on.
+             * @enum {string}
+             */
+            provider: "musicbrainz" | "spotify";
+            /** @description The match's id there: for an album, a MusicBrainz release group or a Spotify album; for an artist, a MusicBrainz or Spotify artist. Trimmed. */
+            provider_id: string;
+        };
+        MusicianMatchSearchRequest: {
+            /** @description Artist name; trimmed, and a blank name returns 400. */
+            name: string;
+        };
+        MusicianMatchResult: {
+            /**
+             * @description The service the artist came from.
+             * @enum {string}
+             */
+            provider: "musicbrainz" | "spotify";
+            /** @description The MusicBrainz or Spotify artist id. */
+            provider_id: string;
+            /** @description The artist's page: on musicbrainz.org whatever musicbrainz_url says, or on Spotify. */
+            provider_url: string;
+            name: string;
+            /** @description What tells apart artists of one name: MusicBrainz's disambiguation, type and country, joined with " · "; empty for Spotify and when MusicBrainz gives none. */
+            details: string;
+            /** @description Spotify's first image of the artist; empty for MusicBrainz, which has none, and when Spotify gives none. */
+            image_url: string;
+            /**
+             * Format: int64
+             * @description The library artist this result is the match of: this artist for its own MusicBrainz id, or the artist holding the Spotify id. Absent otherwise.
+             */
+            library_musician_id?: number;
+        };
+        MusicianMatchResultsData: {
+            results: components["schemas"]["MusicianMatchResult"][];
+        };
+        MusicianMatchResultsEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["MusicianMatchResultsData"];
+        };
         AlbumSearchSection: {
             results: components["schemas"]["SimpleAlbum"][];
             /** Format: int64 */
@@ -4228,6 +4396,11 @@ export interface components {
             cover: components["schemas"]["SqlNullString"];
             created_at: string;
             updated_at: string;
+            /**
+             * @description The provider an admin fixed the album's match on (Fix match), musicbrainz or spotify; null while the background lookups choose it.
+             * @enum {string|null}
+             */
+            match_locked: "musicbrainz" | "spotify" | null;
         };
         Track: {
             /** Format: int64 */
@@ -4398,6 +4571,11 @@ export interface components {
             fanart: components["schemas"]["SqlNullString"];
             created_at: string;
             updated_at: string;
+            /**
+             * @description The provider an admin fixed the artist's match on (Fix match), musicbrainz or spotify; null while the background lookups choose it.
+             * @enum {string|null}
+             */
+            match_locked: "musicbrainz" | "spotify" | null;
         };
         MusicianAlbum: {
             /** Format: int64 */
@@ -5892,6 +6070,15 @@ export interface components {
                 "application/json": components["schemas"]["AlbumSearchStatusEnvelope"];
             };
         };
+        /** @description Artists to match. */
+        MusicianMatchResultsResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["MusicianMatchResultsEnvelope"];
+            };
+        };
         /** @description Spotify availability response. */
         SpotifyStatusResponse: {
             headers: {
@@ -6940,6 +7127,16 @@ export interface components {
         AlbumSearchRequest: {
             content: {
                 "application/json": components["schemas"]["AlbumSearchRequest"];
+            };
+        };
+        MusicMatchRequest: {
+            content: {
+                "application/json": components["schemas"]["MusicMatchRequest"];
+            };
+        };
+        MusicianMatchSearchRequest: {
+            content: {
+                "application/json": components["schemas"]["MusicianMatchSearchRequest"];
             };
         };
         SpotifySearchTracksRequest: {
@@ -10067,6 +10264,136 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    searchAlbumMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["AlbumSearchRequest"];
+        responses: {
+            200: components["responses"]["AlbumSearchResultsResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            /** @description Every provider asked failed: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Match search is unavailable: enable_musicbrainz is off and Spotify has no credentials. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fixAlbumMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MusicMatchRequest"];
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another album or artist (as the path names) whose tracks still credit it holds this Spotify id; Spotify ids are unique. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider is not enabled: enable_musicbrainz is off for musicbrainz, or Spotify has no credentials for spotify. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resetAlbumMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    refreshAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     getMusiciansAlphabetical: {
         parameters: {
             query?: {
@@ -10100,6 +10427,136 @@ export interface operations {
             200: components["responses"]["MusicianDetailsResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    searchMusicianMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MusicianMatchSearchRequest"];
+        responses: {
+            200: components["responses"]["MusicianMatchResultsResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            /** @description Every provider asked failed: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Match search is unavailable: enable_musicbrainz is off and Spotify has no credentials. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fixMusicianMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MusicMatchRequest"];
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another album or artist (as the path names) whose tracks still credit it holds this Spotify id; Spotify ids are unique. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider is not enabled: enable_musicbrainz is off for musicbrainz, or Spotify has no credentials for spotify. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resetMusicianMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    refreshMusician: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };

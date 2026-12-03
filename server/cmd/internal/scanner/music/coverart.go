@@ -142,17 +142,25 @@ func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row 
 }
 
 // saveCoverArt stores the covers found and the outcomes, and gives the album
-// the cover. It writes nothing for an album deleted since it was read.
+// the cover. It writes nothing for an album deleted since it was read, or
+// whose release group changed meanwhile.
 func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.GetMusicAlbumCoverArtLookupRow, found coverArtFound) (string, bool, error) {
 	group := row.MusicbrainzReleaseGroupID.String
 	status, changed := musicStatusUnmatched, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumCoverArtLookup(ctx, row.ID)
 		if errors.Is(err, sql.ErrNoRows) {
+			status = lookupSkipped
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		// A match fixed meanwhile gave the album another release group: what
+		// was found for this one is not its.
+		if current.MusicbrainzReleaseGroupID != row.MusicbrainzReleaseGroupID {
+			status = lookupSkipped
+			return nil
 		}
 		// A cover found for another release group than the album's is not its.
 		caa, fanart := current.CaaCover, current.FanarttvCover
@@ -202,7 +210,7 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		}
 		return nil
 	}, nil)
-	if err == nil && found.fanartRefused {
+	if err == nil && found.fanartRefused && status != lookupSkipped {
 		s.retryLookupsLater([]int64{row.ID})
 	}
 	return status, changed, err

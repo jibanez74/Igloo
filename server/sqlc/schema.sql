@@ -136,6 +136,9 @@ CREATE TABLE IF NOT EXISTS musicians (
   -- A wide background image of the artist, from TheAudioDB or fanart.tv.
   fanart TEXT,
   fanart_source TEXT,
+  -- The provider an admin fixed the artist's match on (Fix match); NULL while
+  -- the background lookups choose it. See albums.match_locked.
+  match_locked TEXT CHECK (match_locked IN ('musicbrainz', 'spotify')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -172,6 +175,12 @@ CREATE TABLE IF NOT EXISTS albums (
   -- embedded in a track, under <static_dir>/local/albums/<id>/. It wins over
   -- cover_source, and the artwork syncer never touches it.
   cover_local TEXT,
+  -- The provider an admin fixed the album's match on (Fix match); NULL while
+  -- the background lookups choose it. The locked match's values come before
+  -- the tags' and every other lookup provider's (the album's own art and
+  -- Apple Music's cover still win over its cover), and the lookups never
+  -- search for the album: a refresh fetches the match again by its id.
+  match_locked TEXT CHECK (match_locked IN ('musicbrainz', 'spotify')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

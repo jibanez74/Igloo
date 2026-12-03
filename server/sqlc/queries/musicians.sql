@@ -124,3 +124,11 @@ WHERE tm.musician_id = ?
 ORDER BY
   t.sort_title ASC,
   t.id ASC;
+
+-- name: GetMusiciansBySpotifyIDs :many
+-- Fix match's Spotify results in the library, by artist id.
+SELECT
+  id,
+  spotify_id
+FROM musicians
+WHERE spotify_id IN (sqlc.slice(spotify_ids));

@@ -15,6 +15,7 @@ import (
 // uses; the Request Album search uses the worker's album searches.
 type spotifySearcher interface {
 	SearchTracks(ctx context.Context, title string) ([]spotify.FullTrack, error)
+	SearchArtists(ctx context.Context, name string) ([]spotify.FullArtist, error)
 }
 
 // spotifyClient is the Spotify client as the app uses it: the request
