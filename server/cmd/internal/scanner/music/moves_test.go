@@ -1,6 +1,7 @@
 package music
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -111,6 +112,63 @@ func TestMusicMoveReprocessesATrackRewrittenWithItsTimestampKept(t *testing.T) {
 			reprocessed := probe.Calls() > calls
 			if reprocessed != rewritten {
 				t.Fatalf("probed again: %v, want %v", reprocessed, rewritten)
+			}
+		})
+	}
+}
+
+// A disc folder gives a disc number only to a file whose tags give none: such
+// a file moved into one is resolved again and takes the folder's disc, while
+// a file with a disc tag only records its new fingerprint, keeping its
+// provider pairing.
+func TestMusicMoveIntoADiscFolder(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		disc     string
+		wantDisc int64
+	}{
+		{name: "disc tagged", disc: "1", wantDisc: 1},
+		{name: "no disc tag", wantDisc: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := setupMusicScanner(t)
+			probe := &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Song", Artist: "Artist", Album: "Album", Track: "1", Disc: tt.disc})}
+			s.ffprobe = probe
+			root := t.TempDir()
+			old := scannertest.WriteFile(t, filepath.Join(root, "Artist", "Album", "01 Song.flac"), "song")
+			s.scan(root)
+			db := s.tx.DB
+			_, err := db.Exec("UPDATE tracks SET spotify_id = 'sp1'")
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := probe.Calls()
+
+			moved := filepath.Join(root, "Artist", "Album", "CD 2", "01 Song.flac")
+			err = os.MkdirAll(filepath.Dir(moved), 0o755)
+			if err == nil {
+				err = os.Rename(old, moved)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.scan(root)
+
+			var disc int64
+			var spotifyID sql.NullString
+			err = db.QueryRow("SELECT disc, spotify_id FROM tracks WHERE file_path = ?", moved).Scan(&disc, &spotifyID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if disc != tt.wantDisc {
+				t.Fatalf("disc = %d, want %d", disc, tt.wantDisc)
+			}
+			resolved := probe.Calls() > calls
+			if resolved != (tt.disc == "") {
+				t.Fatalf("resolved again: %v, want %v", resolved, tt.disc == "")
+			}
+			if tt.disc != "" && spotifyID.String != "sp1" {
+				t.Fatalf("spotify_id = %v, want the pairing kept", spotifyID)
 			}
 		})
 	}

@@ -29,9 +29,14 @@ func (q *Queries) DeleteMissingTrack(ctx context.Context, arg DeleteMissingTrack
 
 const forgetTrackFingerprintHash = `-- name: ForgetTrackFingerprintHash :execrows
 UPDATE track_file_fingerprints SET sha256 = zeroblob(32)
-WHERE track_file_fingerprints.track_id = ?1 AND (CAST(?2 AS BOOLEAN) OR EXISTS (
-  SELECT 1 FROM music_track_metadata m WHERE m.track_id = track_file_fingerprints.track_id AND m.path_dependent
-))
+WHERE track_file_fingerprints.track_id = ?1 AND (
+  (CAST(?2 AS BOOLEAN) AND EXISTS (
+    SELECT 1 FROM tracks t WHERE t.id = track_file_fingerprints.track_id AND t.disc = 0
+  ))
+  OR EXISTS (
+    SELECT 1 FROM music_track_metadata m WHERE m.track_id = track_file_fingerprints.track_id AND m.path_dependent
+  )
+)
 `
 
 type ForgetTrackFingerprintHashParams struct {
@@ -40,10 +45,12 @@ type ForgetTrackFingerprintHashParams struct {
 }
 
 // A moved file whose name and folders can give it its title, album, artist or
-// numbers, or one moved into a disc folder (into_disc_folder), forgets its
-// content digest: the next run that reads it resolves it again rather than
-// only recording its new fingerprint. The rest of the fingerprint stays, so a
-// second move is still recognized.
+// numbers, or one without a disc number moved into a disc folder
+// (into_disc_folder), forgets its content digest: the next run that reads it
+// resolves it again rather than only recording its new fingerprint. A disc
+// tag outranks the folder, so a tagged disc keeps its digest, and with it its
+// provider pairing. The rest of the fingerprint stays, so a second move is
+// still recognized.
 func (q *Queries) ForgetTrackFingerprintHash(ctx context.Context, arg ForgetTrackFingerprintHashParams) (int64, error) {
 	result, err := q.exec(ctx, q.forgetTrackFingerprintHashStmt, forgetTrackFingerprintHash, arg.ID, arg.IntoDiscFolder)
 	if err != nil {

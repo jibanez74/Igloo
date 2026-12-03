@@ -177,10 +177,12 @@ type Querier interface {
 	FindMusicArtistIdentity(ctx context.Context, identityKey string) (int64, error)
 	FindMusicGenreIdentity(ctx context.Context, identityKey string) (int64, error)
 	// A moved file whose name and folders can give it its title, album, artist or
-	// numbers, or one moved into a disc folder (into_disc_folder), forgets its
-	// content digest: the next run that reads it resolves it again rather than
-	// only recording its new fingerprint. The rest of the fingerprint stays, so a
-	// second move is still recognized.
+	// numbers, or one without a disc number moved into a disc folder
+	// (into_disc_folder), forgets its content digest: the next run that reads it
+	// resolves it again rather than only recording its new fingerprint. A disc
+	// tag outranks the folder, so a tagged disc keeps its digest, and with it its
+	// provider pairing. The rest of the fingerprint stays, so a second move is
+	// still recognized.
 	ForgetTrackFingerprintHash(ctx context.Context, arg ForgetTrackFingerprintHashParams) (int64, error)
 	GetAdminUser(ctx context.Context) (int64, error)
 	GetAlbumByAppleID(ctx context.Context, appleID sql.NullInt64) (int64, error)
