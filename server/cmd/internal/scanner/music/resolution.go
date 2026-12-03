@@ -145,17 +145,13 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 
 	discUnreadable := false
 	if tags.Disc != "" {
-		disc, total, parseErr := helpers.ParseSlashNumbers(tags.Disc)
+		disc, _, parseErr := helpers.ParseSlashNumbers(tags.Disc)
 		if parseErr == nil {
 			params.Disc = max(disc, 0)
-			extra.discTotal = max(total, 0)
 		} else {
 			discUnreadable = true
 			s.logTagParse(file.Path, "disc", tags.Disc, parseErr)
 		}
-	}
-	if extra.discTotal == 0 {
-		extra.discTotal = tagTotal(tags.DiscTotal)
 	}
 	if params.Disc == 0 && !discUnreadable {
 		disc, numbered := discNumberFromFolder(filepath.Base(filepath.Dir(file.Path)))

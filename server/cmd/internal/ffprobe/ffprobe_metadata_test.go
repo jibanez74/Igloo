@@ -408,7 +408,7 @@ func TestFormatTagsReadMusicFieldsInEachContainerSpelling(t *testing.T) {
 	const artist = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
 	const recording = "6f7a3c0e-2d4b-4f0a-9a43-2f6c1b8e5d21"
 	want := FormatTags{
-		Compilation: "1", TrackTotal: "10", DiscTotal: "2", ISRC: "GBAYE0000351", Label: "Parlophone",
+		Compilation: "1", TrackTotal: "10", ISRC: "GBAYE0000351", Label: "Parlophone",
 		Artists: "Coldplay;Guest", MusicBrainzReleaseID: release, MusicBrainzReleaseGroupID: group,
 		MusicBrainzArtistID: artist, MusicBrainzAlbumArtistID: artist, MusicBrainzRecordingID: recording,
 	}

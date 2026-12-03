@@ -301,7 +301,7 @@ func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 				CodecName: "opus", CodecType: "audio", Channels: 2, ChannelLayout: "stereo",
 				Tags: ffprobe.StreamTags{Music: ffprobe.FormatTags{
 					Title: "Hit", Artist: "Singer Alpha", AlbumArtist: "Various Artists", Album: "Summer Hits 2010",
-					Track: "2", TrackTotal: "3", Disc: "1", DiscTotal: "1", Compilation: "1",
+					Track: "2", TrackTotal: "3", Disc: "1", Compilation: "1",
 				}},
 			}},
 		},
@@ -322,7 +322,7 @@ func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 	if resolved.album == nil || resolved.album.title != "Summer Hits 2010" || resolved.album.albumArtist != "Various Artists" {
 		t.Fatalf("album = %+v, want Summer Hits 2010 by Various Artists", resolved.album)
 	}
-	if resolved.tags.trackTotal != 3 || resolved.tags.discTotal != 1 || !resolved.tags.compilation {
+	if resolved.tags.trackTotal != 3 || !resolved.tags.compilation {
 		t.Fatalf("tags = %+v, want totals 3 and 1 and the compilation flag", resolved.tags)
 	}
 }
@@ -364,7 +364,7 @@ func TestResolveTrackFileReadsStreamTagsOnlyForOggFamilyFiles(t *testing.T) {
 	trackPath := filepath.Join(t.TempDir(), "07 Untitled.m4a")
 	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: {
-			Format: ffprobe.Format{Duration: "3.0", Tags: ffprobe.FormatTags{Disc: "1/-2", DiscTotal: "2", Track: "7/-1"}},
+			Format: ffprobe.Format{Duration: "3.0", Tags: ffprobe.FormatTags{Disc: "1/-2", Track: "7/-1", TrackTotal: "12"}},
 			Streams: []ffprobe.Stream{{
 				CodecName: "aac", CodecType: "audio", Channels: 2,
 				Tags: ffprobe.StreamTags{Title: "Stereo", Music: ffprobe.FormatTags{Title: "Stereo"}},
@@ -380,7 +380,7 @@ func TestResolveTrackFileReadsStreamTagsOnlyForOggFamilyFiles(t *testing.T) {
 		t.Fatalf("title = %q, want the file name, not the stream's own name", resolved.params.Title)
 	}
 	// A negative total after the slash is no total, so the separate key counts.
-	if resolved.tags.discTotal != 2 || resolved.tags.trackTotal != 0 {
-		t.Fatalf("disc total, track total = %d, %d, want 2, 0", resolved.tags.discTotal, resolved.tags.trackTotal)
+	if resolved.tags.trackTotal != 12 || resolved.params.Disc != 1 {
+		t.Fatalf("track total %d, disc %d, want 12 and 1", resolved.tags.trackTotal, resolved.params.Disc)
 	}
 }

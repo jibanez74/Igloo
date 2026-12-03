@@ -676,20 +676,20 @@ func TestTrackMetadataKeepsTheTagsLaterPassesRead(t *testing.T) {
 	})
 
 	var row struct {
-		artists, isrc, label, recording, albumArtists string
-		compilation                                   bool
-		trackTotal, discTotal                         int64
+		isrc, label, recording, albumArtists string
+		compilation                          bool
+		trackTotal                           int64
 	}
-	err := s.tx.DB.QueryRow(`SELECT artists_tag, isrc, label, mb_recording_id, mb_album_artist_ids, compilation, track_total, disc_total
-		FROM music_track_metadata`).Scan(&row.artists, &row.isrc, &row.label, &row.recording, &row.albumArtists, &row.compilation, &row.trackTotal, &row.discTotal)
+	err := s.tx.DB.QueryRow(`SELECT isrc, label, mb_recording_id, mb_album_artist_ids, compilation, track_total
+		FROM music_track_metadata`).Scan(&row.isrc, &row.label, &row.recording, &row.albumArtists, &row.compilation, &row.trackTotal)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := struct {
-		artists, isrc, label, recording, albumArtists string
-		compilation                                   bool
-		trackTotal, discTotal                         int64
-	}{"A;B", "USUM71703861", "Ministry of Sound", recording, albumArtist, true, 12, 2}
+		isrc, label, recording, albumArtists string
+		compilation                          bool
+		trackTotal                           int64
+	}{"USUM71703861", "Ministry of Sound", recording, albumArtist, true, 12}
 	if row != want {
 		t.Fatalf("music_track_metadata = %+v, want %+v", row, want)
 	}
@@ -724,14 +724,6 @@ func TestASingleArtistsValueIsKeptAsTheLeadNotAsCredits(t *testing.T) {
 	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{
 		Title: "One", Artist: "Leslie Odom, Jr. & Lin-Manuel Miranda", Artists: "Leslie Odom, Jr.",
 	})
-	var stored string
-	err := s.tx.DB.QueryRow("SELECT artists_tag FROM music_track_metadata").Scan(&stored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored != "Leslie Odom, Jr." {
-		t.Fatalf("artists_tag = %q, want the lone lead kept", stored)
-	}
 	credits := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians")
 	if credits != 2 {
 		t.Fatalf("credits = %d, want the ARTIST string's two", credits)

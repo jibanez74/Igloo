@@ -333,13 +333,14 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 -- Original tags support enrichment and the votes over an album's or artist's
 -- tracks without probing files again. artist_tag is the artist the scan used,
 -- from the tag or the file's path. The Apple ids are the catalog ids an iTunes
--- Store purchase carries; NULL when the file has none. artists_tag is the
--- ARTISTS tag's names joined with ';': two or more are the track's credits,
--- and a single one names only its lead artist. The MusicBrainz ids are the ones the
--- file's tags carry (lists joined with ';' in credit order), NULL when absent
--- or not UUIDs; the album's ids are their majority. track_total and
--- disc_total are 0 when untagged. picture_stream is the index of the picture
--- the file embeds, its front cover when it marks one; NULL without one.
+-- Store purchase carries; NULL when the file has none. The MusicBrainz ids are
+-- the ones the file's tags carry (the album artists' joined with ';' in credit
+-- order), NULL when absent or not UUIDs; the album's ids are their majority.
+-- The track artists' ids pair with their credits in music_credit_ids.
+-- mb_recording_id, isrc and label are kept for recording-level lookups no
+-- provider makes yet (docs/known-issues.md). track_total is 0 when untagged.
+-- picture_stream is the index of the picture the file embeds, its front cover
+-- when it marks one; NULL without one.
 -- path_dependent marks a file whose name or folders can give it its title,
 -- album, artist or track number, or gave it its disc number: a move resolves
 -- it again (see ForgetTrackFingerprintHash).
@@ -350,17 +351,14 @@ CREATE TABLE IF NOT EXISTS music_track_metadata (
   album_sort TEXT NOT NULL,
   apple_track_id INTEGER,
   apple_album_id INTEGER,
-  artists_tag TEXT NOT NULL DEFAULT '',
   mb_recording_id TEXT,
   mb_release_id TEXT,
   mb_release_group_id TEXT,
-  mb_artist_ids TEXT,
   mb_album_artist_ids TEXT,
   isrc TEXT,
   label TEXT,
   compilation BOOLEAN NOT NULL DEFAULT false,
   track_total INTEGER NOT NULL DEFAULT 0,
-  disc_total INTEGER NOT NULL DEFAULT 0,
   picture_stream INTEGER,
   path_dependent BOOLEAN NOT NULL DEFAULT false
 );

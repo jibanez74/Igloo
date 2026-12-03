@@ -24,8 +24,8 @@ type trackTags struct {
 	artistIDs, albumArtistIDs []string
 	isrc, label               string
 	compilation               bool
-	// trackTotal and discTotal are 0 when untagged.
-	trackTotal, discTotal int64
+	// trackTotal is 0 when untagged.
+	trackTotal int64
 }
 
 var musicBrainzIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

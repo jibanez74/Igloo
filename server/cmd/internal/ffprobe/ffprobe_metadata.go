@@ -148,7 +148,6 @@ type FormatTags struct {
 	// freeform atoms), and normalizeTagKey makes each one key.
 	Compilation string `json:"compilation"`
 	TrackTotal  string `json:"track_total"`
-	DiscTotal   string `json:"disc_total"`
 	ISRC        string `json:"isrc"`
 	Label       string `json:"label"`
 	// Artists is the multi-value ARTISTS tag, which ffprobe joins with ";"
@@ -190,7 +189,6 @@ func formatTagsFrom(values map[string]string) FormatTags {
 		Language:    firstTagValue(values, "language", "lang"),
 		Compilation: firstTagValue(values, "compilation"),
 		TrackTotal:  firstTagValue(values, "tracktotal", "totaltracks"),
-		DiscTotal:   firstTagValue(values, "disctotal", "totaldiscs"),
 		// ffprobe leaves the ID3 ISRC frame under its raw id, TSRC, and maps the
 		// ID3 label frame (TPUB) to publisher; Vorbis also has ORGANIZATION.
 		ISRC:                      firstTagValue(values, "isrc", "tsrc"),
@@ -224,7 +222,7 @@ func (r *FfprobeResult) AudioTags() FormatTags {
 			{&tags.Track, from.Track}, {&tags.Disc, from.Disc}, {&tags.Date, from.Date},
 			{&tags.Copyright, from.Copyright}, {&tags.SortName, from.SortName}, {&tags.SortAlbum, from.SortAlbum},
 			{&tags.SortArtist, from.SortArtist}, {&tags.Language, from.Language}, {&tags.Compilation, from.Compilation},
-			{&tags.TrackTotal, from.TrackTotal}, {&tags.DiscTotal, from.DiscTotal}, {&tags.ISRC, from.ISRC},
+			{&tags.TrackTotal, from.TrackTotal}, {&tags.ISRC, from.ISRC},
 			{&tags.Label, from.Label}, {&tags.Artists, from.Artists},
 			{&tags.MusicBrainzReleaseID, from.MusicBrainzReleaseID}, {&tags.MusicBrainzReleaseGroupID, from.MusicBrainzReleaseGroupID},
 			{&tags.MusicBrainzArtistID, from.MusicBrainzArtistID}, {&tags.MusicBrainzAlbumArtistID, from.MusicBrainzAlbumArtistID},

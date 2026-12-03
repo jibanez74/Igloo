@@ -1608,13 +1608,13 @@ func (q *Queries) SaveMusicGenreIdentity(ctx context.Context, arg SaveMusicGenre
 
 const saveMusicTrackMetadata = `-- name: SaveMusicTrackMetadata :exec
 INSERT INTO music_track_metadata(track_id,artist_tag,artist_sort,album_sort,apple_track_id,apple_album_id,
-artists_tag,mb_recording_id,mb_release_id,mb_release_group_id,mb_artist_ids,mb_album_artist_ids,isrc,label,compilation,track_total,disc_total,picture_stream,path_dependent)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+mb_recording_id,mb_release_id,mb_release_group_id,mb_album_artist_ids,isrc,label,compilation,track_total,picture_stream,path_dependent)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
-apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,artists_tag=excluded.artists_tag,
+apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,
 mb_recording_id=excluded.mb_recording_id,mb_release_id=excluded.mb_release_id,mb_release_group_id=excluded.mb_release_group_id,
-mb_artist_ids=excluded.mb_artist_ids,mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
-compilation=excluded.compilation,track_total=excluded.track_total,disc_total=excluded.disc_total,picture_stream=excluded.picture_stream,
+mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
+compilation=excluded.compilation,track_total=excluded.track_total,picture_stream=excluded.picture_stream,
 path_dependent=excluded.path_dependent
 `
 
@@ -1625,17 +1625,14 @@ type SaveMusicTrackMetadataParams struct {
 	AlbumSort        string         `json:"album_sort"`
 	AppleTrackID     sql.NullInt64  `json:"apple_track_id"`
 	AppleAlbumID     sql.NullInt64  `json:"apple_album_id"`
-	ArtistsTag       string         `json:"artists_tag"`
 	MbRecordingID    sql.NullString `json:"mb_recording_id"`
 	MbReleaseID      sql.NullString `json:"mb_release_id"`
 	MbReleaseGroupID sql.NullString `json:"mb_release_group_id"`
-	MbArtistIds      sql.NullString `json:"mb_artist_ids"`
 	MbAlbumArtistIds sql.NullString `json:"mb_album_artist_ids"`
 	Isrc             sql.NullString `json:"isrc"`
 	Label            sql.NullString `json:"label"`
 	Compilation      bool           `json:"compilation"`
 	TrackTotal       int64          `json:"track_total"`
-	DiscTotal        int64          `json:"disc_total"`
 	PictureStream    sql.NullInt64  `json:"picture_stream"`
 	PathDependent    bool           `json:"path_dependent"`
 }
@@ -1648,17 +1645,14 @@ func (q *Queries) SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrack
 		arg.AlbumSort,
 		arg.AppleTrackID,
 		arg.AppleAlbumID,
-		arg.ArtistsTag,
 		arg.MbRecordingID,
 		arg.MbReleaseID,
 		arg.MbReleaseGroupID,
-		arg.MbArtistIds,
 		arg.MbAlbumArtistIds,
 		arg.Isrc,
 		arg.Label,
 		arg.Compilation,
 		arg.TrackTotal,
-		arg.DiscTotal,
 		arg.PictureStream,
 		arg.PathDependent,
 	)
