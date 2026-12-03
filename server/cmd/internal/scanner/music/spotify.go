@@ -431,7 +431,8 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 		if err != nil {
 			return err
 		}
-		if !sameTracksToLink(rows, current) {
+		// Paired again only when a track, its pairing or its outcome changed.
+		if !slices.Equal(rows, current) {
 			rows, pairing = current, pairAlbumTracks(current, tracks, found.gone, now)
 		}
 		// A list Spotify no longer has says nothing against the match: the
@@ -504,12 +505,6 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 	return status, changed, err
 }
 
-// sameTracksToLink reports whether two reads of an album's tracks to pair
-// agree on every track, its pairing and its outcome.
-func sameTracksToLink(a, b []database.MusicAlbumTracksToLinkRow) bool {
-	return slices.Equal(a, b)
-}
-
 // saveSpotifyAlbumMatch gives the album its Spotify match: the id, and the
 // date, type, track count and cover the keyless providers' values win over.
 func saveSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albumID int64, album *spotifyapi.FullAlbum, match *resolvedMatch) error {
@@ -540,7 +535,7 @@ func saveSpotifyAlbumValues(ctx context.Context, q *database.Queries, albumID in
 	if err != nil {
 		return err
 	}
-	return applySpotifyAlbumValues(ctx, q, albumID)
+	return applyAlbumValues(ctx, q, albumID)
 }
 
 // releaseSpotifyAlbum takes an album's Spotify match away, with the values it
@@ -552,7 +547,7 @@ func releaseSpotifyAlbum(ctx context.Context, q *database.Queries, albumID int64
 			return err
 		}
 	}
-	return applySpotifyAlbumValues(ctx, q, albumID)
+	return applyAlbumValues(ctx, q, albumID)
 }
 
 // relinquishSpotifyAlbum has an album its last track left let go of the
@@ -585,9 +580,9 @@ func relinquishSpotifyArtist(ctx context.Context, q *database.Queries, runID, mu
 	return saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityMusician, musicianID, claimedOutcome(spotifyID))
 }
 
-// applySpotifyAlbumValues runs every rule that reads the album's Spotify
-// values again, after they were saved or cleared.
-func applySpotifyAlbumValues(ctx context.Context, q *database.Queries, albumID int64) error {
+// applyAlbumValues runs every rule that reads the album's lookup values and
+// its lock again, after they were saved or cleared.
+func applyAlbumValues(ctx context.Context, q *database.Queries, albumID int64) error {
 	err := reconcileAlbum(ctx, q, albumID)
 	if err != nil {
 		return err

@@ -252,12 +252,6 @@ func dropAlbumLookupMatches(ctx context.Context, q *database.Queries, albumID in
 	return tracks, nil
 }
 
-// applyAlbumValues runs every rule that reads the album's lookup values and
-// its lock.
-func applyAlbumValues(ctx context.Context, q *database.Queries, albumID int64) error {
-	return applySpotifyAlbumValues(ctx, q, albumID)
-}
-
 // ResetAlbumMatch unlocks the album and drops its lookup matches, for the
 // worker to look it up again from its tags.
 func (s *Scanner) ResetAlbumMatch(ctx context.Context, albumID int64) error {
@@ -451,22 +445,17 @@ func dropMusicianLookupMatches(ctx context.Context, q *database.Queries, current
 	return q.SetMusicianSummary(ctx, database.SetMusicianSummaryParams{ID: current.ID})
 }
 
-// applyMusicianValues runs every rule that reads the artist's lookup values
-// and its lock.
-func applyMusicianValues(ctx context.Context, q *database.Queries, musicianID int64) error {
+// applyMusicianFix runs every rule that reads the artist's lookup values and
+// its lock after a fix or reset, and lists the albums the worker reads the
+// artist from. It reads them in the fix's own transaction, so a failed read
+// rolls the fix back rather than leaving it committed with nothing handed to
+// the worker.
+func applyMusicianFix(ctx context.Context, q *database.Queries, musicianID int64) ([]int64, error) {
 	err := q.ReconcileMusicArtistMusicBrainzID(ctx, musicianID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return q.ApplyMusicianArt(ctx, musicianID)
-}
-
-// applyMusicianFix applies the artist's values after a fix or reset, and
-// lists the albums the worker reads the artist from. It reads them in the
-// fix's own transaction, so a failed read rolls the fix back rather than
-// leaving it committed with nothing handed to the worker.
-func applyMusicianFix(ctx context.Context, q *database.Queries, musicianID int64) ([]int64, error) {
-	err := applyMusicianValues(ctx, q, musicianID)
+	err = q.ApplyMusicianArt(ctx, musicianID)
 	if err != nil {
 		return nil, err
 	}

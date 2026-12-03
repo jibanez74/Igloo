@@ -854,7 +854,7 @@ func TestSpotifyCoverGivesWayToTheCoverArtArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = applySpotifyAlbumValues(ctx, f.s.queries, album.id)
+	err = applyAlbumValues(ctx, f.s.queries, album.id)
 	if err != nil {
 		t.Fatal(err)
 	}

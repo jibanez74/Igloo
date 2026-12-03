@@ -47,12 +47,6 @@ func (r *scanReport) tracksLinked() int {
 	return r.scan.tracksLinked
 }
 
-// metadataChanges is what the catalog revision counts beyond the file and
-// enrichment counters: track pairings.
-func (r *scanReport) metadataChanges() int {
-	return r.tracksLinked()
-}
-
 func (s *Scanner) Status() Status {
 	s.statusMu.RLock()
 	defer s.statusMu.RUnlock()
@@ -79,7 +73,9 @@ func (s *Scanner) publish(report *scanReport) {
 	report.Publish(&report.status.Progress)
 	s.statusMu.Lock()
 	s.status = report.status
-	s.revision.Stamp(&s.status.Progress, s.status.Counts, report.metadataChanges()+report.Moves())
+	// The revision counts track pairings and moves beyond the file and
+	// enrichment counters.
+	s.revision.Stamp(&s.status.Progress, s.status.Counts, report.tracksLinked()+report.Moves())
 	s.statusMu.Unlock()
 }
 
