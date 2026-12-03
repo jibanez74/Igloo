@@ -1540,8 +1540,8 @@ pages load) in a `MUSIC_DETAIL_ACTIONS_CLASS` row, `MusicDetailSkeleton`
 `MUSIC_DETAIL_*` rows, `MusicDetailArtSkeleton` and
 `MusicDetailBackdropSkeleton` as the pages: the album and musician variants
 are one hero geometry with the art shape and the order of the pill rows
-switched, and `withMenu` holds a place for the album's admin "More options"
-button only when the page will show one; the playlist variant mirrors the
+switched, and `withMenu` holds a place for the album's or musician's admin
+"More options" button only when the page will show one; the playlist variant mirrors the
 playlist page instead, which has no backdrop band and no overlap, just a
 square cover beside the title over the rows), and
 `MusicDetailBackNav` (the `nav` "Page navigation" landmark back to the owning
@@ -1549,6 +1549,27 @@ square cover beside the title over the rows), and
 included, guard through `MediaDetailGuard` (§3.4), so a malformed id, a failed
 load and a missing payload each render `MediaNotFound` with a link back to the
 owning tab, never a bare heading or a lone spinner.
+
+The album and musician pages give an admin a "More options" dropdown (an
+`outline` `lg` pill, `aria-label="More options"`, at the end of the actions
+row; on a musician with no tracks it stands alone there). Both start with
+`MusicMatchMenuItems`: **Fix Match…**, **Refresh Metadata** and, only while the
+match is fixed (`match_locked`), **Reset to Automatic**, Title Case like the
+album's destructive **Delete Album**, which follows after a separator. Refresh
+and reset run straight from the menu through `useMusicMatchActions` (no
+confirmation: neither loses anything a new fix cannot restore) and toast. Fix
+Match opens `FixMatchDialog`, which wraps the same `MusicRequestPicker` as
+Request Album: the fields come prefilled (title and album artist, or the
+artist's name), both catalogs' results are one `RadioCard` list driven by
+`handleRadioListKey`, the result count also reaches a screen reader through a
+`LiveAnnouncer`, the entity's own match and a Spotify match another entity
+holds carry a note tied in with `aria-describedby`, and "Use This Match" stays
+disabled until a result is picked. A refused fix keeps the dialog open and
+toasts the server's reason; a fix closes it, refetches the music queries and
+returns focus to "More options". An artist result has no artists row: its
+subtitle is MusicBrainz's disambiguation, type and country, and a Spotify one
+shows none. The picker's root and its results `fieldset` are `min-w-0`, so a
+long title truncates instead of widening the dialog past a phone's edge.
 
 The musician page's band shows the artist's wide background image (`fanart`,
 from TheAudioDB or fanart.tv) when there is one and the photo otherwise, so
