@@ -279,6 +279,30 @@ func TestSearchAlbumsToRequest_MusicBrainzRanksAndFlagsLibraryAlbums(t *testing.
 	}
 }
 
+// Two editions share a release group: the one with tracks answers for it,
+// as an album its last track left keeps its row and group and would open an
+// empty page; of two with tracks, the oldest does.
+func TestSearchAlbumsToRequest_MusicBrainzPrefersAnAlbumWithTracks(t *testing.T) {
+	app := setupTestApp(t)
+	emptied := libraryAlbum(t, app, "Parachutes", "Coldplay", sql.NullString{}, "coldplay-group")
+	playable := libraryAlbum(t, app, "Parachutes (Deluxe)", "Coldplay", sql.NullString{}, "coldplay-group")
+	newer := libraryAlbum(t, app, "Parachutes (Remaster)", "Coldplay", sql.NullString{}, "coldplay-group")
+	musician := createTestMusician(t, app, "Coldplay")
+	createTestTrack(t, app, "Yellow", "/music/yellow.flac", playable, musician)
+	createTestTrack(t, app, "Shiver", "/music/shiver.flac", newer, musician)
+
+	fake := &fakeMusicBrainz{answers: map[string][]mbGroup{`releasegroup:"Parachutes"`: {
+		{id: "coldplay-group", title: "Parachutes", primary: "Album", date: "2000-07-10", credit: []string{"Coldplay"}, count: 39, score: 100},
+	}}}
+	useMusicBrainz(t, app, fake)
+	router := viewerRouter(t, app)
+
+	results := searchAlbums(t, router, `{"title":"Parachutes"}`, http.StatusOK).Data.Results
+	if len(results) != 1 || results[0].LibraryAlbumID == nil || *results[0].LibraryAlbumID != playable {
+		t.Fatalf("results = %+v, want album %d (not the emptied %d or the newer %d)", results, playable, emptied, newer)
+	}
+}
+
 // A title typed as "artist album" matches no title, so the words are
 // searched as free text.
 func TestSearchAlbumsToRequest_MusicBrainzFallsBackToFreeText(t *testing.T) {

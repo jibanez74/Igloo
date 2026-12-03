@@ -191,7 +191,9 @@ type Querier interface {
 	// share a date, year and sort title.
 	GetAlbumsByMusicianID(ctx context.Context, musicianID int64) ([]GetAlbumsByMusicianIDRow, error)
 	// The album search's MusicBrainz results in the library, by release group.
-	// The column is not unique, so the oldest album answers for its group.
+	// The column is not unique, and the caller keeps the last row of a group, so
+	// the oldest album with tracks answers for it: one its last track left keeps
+	// its row and group, and would open an empty page.
 	GetAlbumsByReleaseGroupIDs(ctx context.Context, groupIds []sql.NullString) ([]GetAlbumsByReleaseGroupIDsRow, error)
 	// Batch form of GetAlbumBySpotifyID for the album search's Spotify results:
 	// it only needs the library id per match, not the whole album row.

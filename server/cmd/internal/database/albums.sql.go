@@ -148,7 +148,7 @@ SELECT
   musicbrainz_release_group_id
 FROM albums
 WHERE musicbrainz_release_group_id IN (/*SLICE:group_ids*/?)
-ORDER BY id DESC
+ORDER BY EXISTS (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id), id DESC
 `
 
 type GetAlbumsByReleaseGroupIDsRow struct {
@@ -157,7 +157,9 @@ type GetAlbumsByReleaseGroupIDsRow struct {
 }
 
 // The album search's MusicBrainz results in the library, by release group.
-// The column is not unique, so the oldest album answers for its group.
+// The column is not unique, and the caller keeps the last row of a group, so
+// the oldest album with tracks answers for it: one its last track left keeps
+// its row and group, and would open an empty page.
 func (q *Queries) GetAlbumsByReleaseGroupIDs(ctx context.Context, groupIds []sql.NullString) ([]GetAlbumsByReleaseGroupIDsRow, error) {
 	query := getAlbumsByReleaseGroupIDs
 	var queryParams []interface{}
