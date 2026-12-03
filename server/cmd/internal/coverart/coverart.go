@@ -14,10 +14,6 @@ import (
 // DefaultURL is the archive's service.
 const DefaultURL = "https://coverartarchive.org"
 
-// ErrNotFound is the archive's answer for a release group with no front
-// cover.
-var ErrNotFound = providerhttp.ErrNotFound
-
 // Client reads the archive at its base URL. It is safe for concurrent use.
 type Client struct {
 	http  *providerhttp.Client
@@ -32,7 +28,8 @@ func New() *Client {
 }
 
 // GroupFront returns the 500 pixel image of the release group's front cover:
-// the cover of the release the archive picks for the group.
+// the cover of the release the archive picks for the group. A group with no
+// front cover is providerhttp.ErrNotFound.
 func (c *Client) GroupFront(ctx context.Context, groupID string) (string, error) {
 	var body struct {
 		Images []struct {
@@ -55,7 +52,7 @@ func (c *Client) GroupFront(ctx context.Context, groupID string) (string, error)
 			}
 		}
 	}
-	return "", ErrNotFound
+	return "", providerhttp.ErrNotFound
 }
 
 // secure asks for the archive's https address: its answers still name

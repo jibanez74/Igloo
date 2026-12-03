@@ -42,14 +42,6 @@ const (
 	releaseIncludes  = "artist-credits+release-groups+media"
 )
 
-var (
-	// ErrNotFound is the service's answer for an id it does not know.
-	ErrNotFound = providerhttp.ErrNotFound
-	// ErrUnavailable is a request the service still refused after
-	// providerhttp.MaxRetries retries.
-	ErrUnavailable = providerhttp.ErrUnavailable
-)
-
 // Client paces requests to each host it is given. It is long-lived, so a
 // host's pace outlasts one pass; it is safe for concurrent use.
 type Client struct {

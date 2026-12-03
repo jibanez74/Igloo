@@ -20,9 +20,6 @@ const (
 	spacing = 250 * time.Millisecond
 )
 
-// ErrNotFound is the service's answer for an id it has no images for.
-var ErrNotFound = providerhttp.ErrNotFound
-
 // image is one image of a kind, as the service lists it.
 type image struct {
 	URL   string `json:"url"`
@@ -74,7 +71,8 @@ func (s *Service) get(ctx context.Context, name, path string, out any) error {
 	return s.client.http.GetJSON(ctx, s.client.pacer, name, endpoint, out)
 }
 
-// Artist looks the artist up by its MusicBrainz id.
+// Artist looks the artist up by its MusicBrainz id; an id the service has no
+// images for is providerhttp.ErrNotFound.
 func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	var body struct {
 		Thumbs      []image `json:"artistthumb"`

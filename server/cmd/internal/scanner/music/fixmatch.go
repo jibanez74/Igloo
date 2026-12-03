@@ -9,7 +9,6 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
-	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/musicmatch"
 	spotifyapi "igloo/cmd/internal/spotify"
@@ -93,7 +92,7 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 	lookupCtx, cancel := fixLookupContext(ctx)
 	releases, err := service.GroupReleases(lookupCtx, groupID)
 	cancel()
-	if errors.Is(err, musicbrainz.ErrNotFound) || (err == nil && len(releases) == 0) {
+	if errors.Is(err, providerhttp.ErrNotFound) || (err == nil && len(releases) == 0) {
 		return ErrMatchUnknown
 	}
 	if err != nil {
@@ -324,7 +323,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 		lookupCtx, cancel := fixLookupContext(ctx)
 		artist, err := s.musicBrainz(settings.MusicBrainzURL).Artist(lookupCtx, id)
 		cancel()
-		if errors.Is(err, musicbrainz.ErrNotFound) {
+		if errors.Is(err, providerhttp.ErrNotFound) {
 			return ErrMatchUnknown
 		}
 		if err != nil {

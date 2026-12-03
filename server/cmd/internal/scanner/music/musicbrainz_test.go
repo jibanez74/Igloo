@@ -15,6 +15,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -49,7 +50,7 @@ func (f *fakeMusicBrainz) Release(_ context.Context, id string) (musicbrainz.Rel
 	}
 	release, ok := f.releases[id]
 	if !ok {
-		return musicbrainz.Release{}, musicbrainz.ErrNotFound
+		return musicbrainz.Release{}, providerhttp.ErrNotFound
 	}
 	return release, nil
 }
@@ -94,7 +95,7 @@ func (f *fakeMusicBrainz) Artist(_ context.Context, id string) (musicbrainz.Arti
 			}
 		}
 	}
-	return musicbrainz.Artist{}, musicbrainz.ErrNotFound
+	return musicbrainz.Artist{}, providerhttp.ErrNotFound
 }
 
 func (f *fakeMusicBrainz) requests() []string {
@@ -454,7 +455,7 @@ func TestMusicBrainzStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 	f.s.lookupRetryDelay = time.Hour
 	f.tracks(t, "21", "Adele", 1, ffprobe.FormatTags{})
 	f.tracks(t, "25", "Adele", 1, ffprobe.FormatTags{})
-	f.mb.err = musicbrainz.ErrUnavailable
+	f.mb.err = providerhttp.ErrUnavailable
 
 	f.scan(t)
 
@@ -490,7 +491,7 @@ func TestMusicBrainzRefusalsDoNotStopTheStage(t *testing.T) {
 	for _, title := range titles {
 		f.tracks(t, title, "Band", 1, ffprobe.FormatTags{})
 	}
-	f.mb.err = musicbrainz.ErrUnavailable
+	f.mb.err = providerhttp.ErrUnavailable
 
 	f.scan(t)
 

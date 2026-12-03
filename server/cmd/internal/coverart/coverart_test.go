@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"igloo/cmd/internal/providerhttp"
 )
 
 func testClient(t *testing.T, handler http.HandlerFunc) *Client {
@@ -48,8 +50,8 @@ func TestGroupFrontWithoutAFrontCover(t *testing.T) {
 		},
 	} {
 		_, err := testClient(t, handler).GroupFront(context.Background(), "x")
-		if !errors.Is(err, ErrNotFound) {
-			t.Fatalf("%s: err = %v, want ErrNotFound", name, err)
+		if !errors.Is(err, providerhttp.ErrNotFound) {
+			t.Fatalf("%s: err = %v, want providerhttp.ErrNotFound", name, err)
 		}
 	}
 }

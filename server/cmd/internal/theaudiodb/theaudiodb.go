@@ -25,10 +25,6 @@ const (
 	personalSpacing = 600 * time.Millisecond
 )
 
-// ErrNotFound is the service's answer for an artist it does not know: no
-// artists in a successful response.
-var ErrNotFound = providerhttp.ErrNotFound
-
 // errRejected is the service's 404, its answer for a key it does not accept.
 var errRejected = errors.New("theaudiodb artist: status 404 (is the API key valid?)")
 
@@ -79,7 +75,9 @@ type Service struct {
 	pacer  *providerhttp.Pacer
 }
 
-// Artist looks the artist up by its MusicBrainz id.
+// Artist looks the artist up by its MusicBrainz id. An artist the service
+// does not know, no artists in a successful response, is
+// providerhttp.ErrNotFound.
 func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	var body struct {
 		Artists []struct {
@@ -102,7 +100,7 @@ func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	}
 	// The service answers an id it does not know with no artists.
 	if len(body.Artists) == 0 {
-		return Artist{}, ErrNotFound
+		return Artist{}, providerhttp.ErrNotFound
 	}
 	found := body.Artists[0]
 	biography := strings.TrimSpace(found.BiographyEN)

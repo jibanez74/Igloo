@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"igloo/cmd/internal/providerhttp"
 )
 
 func testService(t *testing.T, key string, handler http.HandlerFunc) *Service {
@@ -58,8 +60,8 @@ func TestArtistTheServiceDoesNotKnow(t *testing.T) {
 	})
 
 	_, err := service.Artist(context.Background(), "00000000-0000-0000-0000-000000000000")
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
+	if !errors.Is(err, providerhttp.ErrNotFound) {
+		t.Fatalf("err = %v, want providerhttp.ErrNotFound", err)
 	}
 }
 
@@ -73,8 +75,8 @@ func TestArtistAKeyTheServiceRejectsIsAFailure(t *testing.T) {
 	})
 
 	_, err := service.Artist(context.Background(), "bc710bcf-8815-42cf-bad2-3f1d12246aeb")
-	if err == nil || errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want a failure that is not ErrNotFound", err)
+	if err == nil || errors.Is(err, providerhttp.ErrNotFound) {
+		t.Fatalf("err = %v, want a failure that is not providerhttp.ErrNotFound", err)
 	}
 }
 

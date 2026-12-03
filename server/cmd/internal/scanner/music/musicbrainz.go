@@ -12,6 +12,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/musicmatch"
 )
 
@@ -152,7 +153,7 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 	// A fixed match is fetched again by its release, and only by it.
 	if row.MatchLocked.String == musicProviderMusicBrainz {
 		release, err := service.Release(ctx, musicBrainzBasis(row))
-		if errors.Is(err, musicbrainz.ErrNotFound) {
+		if errors.Is(err, providerhttp.ErrNotFound) {
 			return musicBrainzMatch{outcome: resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(musicBrainzReasonNoMatch)}}, nil
 		}
 		if err != nil {
@@ -165,13 +166,13 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 		if err == nil {
 			return matchedRelease(release, musicBrainzReasonRelease, sql.NullInt64{}), nil
 		}
-		if !errors.Is(err, musicbrainz.ErrNotFound) {
+		if !errors.Is(err, providerhttp.ErrNotFound) {
 			return musicBrainzMatch{}, err
 		}
 	}
 	if row.TagReleaseGroupID != "" {
 		releases, err := service.GroupReleases(ctx, row.TagReleaseGroupID)
-		if err != nil && !errors.Is(err, musicbrainz.ErrNotFound) {
+		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
 			return musicBrainzMatch{}, err
 		}
 		best, score, ok := musicmatch.Closest(album, candidates(releases))
@@ -233,7 +234,7 @@ func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzServ
 	release := releaseByID(found, best.ID)
 	if album.Tracks > 0 && best.Tracks != album.Tracks && best.Group != "" {
 		group, err := service.GroupReleases(ctx, best.Group)
-		if err != nil && !errors.Is(err, musicbrainz.ErrNotFound) {
+		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
 			return musicBrainzMatch{}, err
 		}
 		closest, closestScore, closer := musicmatch.Closest(album, candidates(group))

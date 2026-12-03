@@ -130,12 +130,12 @@ func TestNotFoundAndErrors(t *testing.T) {
 	})
 
 	_, err := service.Release(context.Background(), "x")
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, providerhttp.ErrNotFound) {
 		t.Fatalf("404 err = %v", err)
 	}
 	status = http.StatusInternalServerError
 	_, err = service.Release(context.Background(), "x")
-	if err == nil || errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnavailable) {
+	if err == nil || errors.Is(err, providerhttp.ErrNotFound) || errors.Is(err, providerhttp.ErrUnavailable) {
 		t.Fatalf("500 err = %v", err)
 	}
 }
@@ -168,8 +168,8 @@ func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 		refuse.Store(1000)
 		statuses = []int{status}
 		_, err = service.Release(context.Background(), "x")
-		if !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("%d: err = %v, want ErrUnavailable", status, err)
+		if !errors.Is(err, providerhttp.ErrUnavailable) {
+			t.Fatalf("%d: err = %v, want providerhttp.ErrUnavailable", status, err)
 		}
 		if calls.Load() != providerhttp.MaxRetries+1 {
 			t.Fatalf("%d: calls = %d, want %d", status, calls.Load(), providerhttp.MaxRetries+1)

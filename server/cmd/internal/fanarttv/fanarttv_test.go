@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"igloo/cmd/internal/providerhttp"
 )
 
 func testService(t *testing.T, handler http.HandlerFunc) *Service {
@@ -76,7 +78,7 @@ func TestNotFound(t *testing.T) {
 	})
 
 	_, err := service.Artist(context.Background(), "x")
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
+	if !errors.Is(err, providerhttp.ErrNotFound) {
+		t.Fatalf("err = %v, want providerhttp.ErrNotFound", err)
 	}
 }
