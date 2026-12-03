@@ -40,6 +40,23 @@ func TestGetJSONDecodesAndLabelsErrors(t *testing.T) {
 	}
 }
 
+// A body past maxResponseBytes is cut off, and fails to decode rather than
+// filling memory.
+func TestGetJSONCapsTheBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"name":"`))
+		_, _ = w.Write([]byte(strings.Repeat("x", maxResponseBytes)))
+		_, _ = w.Write([]byte(`"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	var body struct{ Name string }
+	err := New().GetJSON(context.Background(), &Pacer{}, "thing", server.URL, &body)
+	if err == nil || !strings.Contains(err.Error(), "decode response") {
+		t.Fatalf("err = %v, want a decode failure", err)
+	}
+}
+
 // A failed request's error never shows the URL, which may carry an API key.
 func TestTransportErrorsHideTheURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

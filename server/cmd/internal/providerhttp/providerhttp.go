@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,6 +30,13 @@ const (
 	// retryWaitMin and retryWaitMax.
 	retryWaitMin = time.Second
 	retryWaitMax = 15 * time.Second
+	// maxResponseBytes caps a body: a page of 100 MusicBrainz releases is a
+	// few hundred kilobytes, and musicbrainz_url may name any mirror. A body
+	// cut off here fails to decode.
+	maxResponseBytes = 8 << 20
+	// drainBytes is how much of a body already read or refused is discarded
+	// before it is closed, so an HTTP/1.1 connection can be used again.
+	drainBytes = 64 << 10
 )
 
 var (
@@ -96,7 +104,7 @@ func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint strin
 		}
 		if refused(resp.StatusCode) {
 			retryAfter := RetryAfterOf(resp.Header.Get("Retry-After"))
-			resp.Body.Close()
+			closeBody(resp)
 			if retries == MaxRetries {
 				return fmt.Errorf("%s: %w", name, ErrUnavailable)
 			}
@@ -104,9 +112,15 @@ func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint strin
 			continue
 		}
 		err = decode(resp, name, out)
-		resp.Body.Close()
+		closeBody(resp)
 		return err
 	}
+}
+
+// closeBody discards what is left of a short body, then closes it.
+func closeBody(resp *http.Response) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, drainBytes))
+	resp.Body.Close()
 }
 
 // refused reports an answer that says to try again later: a rate limit, or a
@@ -127,7 +141,7 @@ func decode(resp *http.Response, name string, out any) error {
 	default:
 		return fmt.Errorf("%s: status %d", name, resp.StatusCode)
 	}
-	err := json.NewDecoder(resp.Body).Decode(out)
+	err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(out)
 	if err != nil {
 		return fmt.Errorf("%s: decode response: %w", name, err)
 	}

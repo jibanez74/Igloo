@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +23,9 @@ const (
 	// limit, and spotifyRateLimitMaxWait the Retry-After worth waiting for.
 	spotifyRateLimitRetries = 2
 	spotifyRateLimitMaxWait = 5 * time.Second
+	// maxResponseBytes caps a body: the largest, an album with its first page
+	// of tracks, is well under a megabyte. A body cut off here fails to decode.
+	maxResponseBytes = 8 << 20
 )
 
 // StatusError retains the status of a failed Spotify API request and the
@@ -149,7 +153,7 @@ func (c *Client) getJSONOnce(ctx context.Context, requestURL string, result any)
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusOK {
-		return -1, json.NewDecoder(resp.Body).Decode(result)
+		return -1, json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(result)
 	}
 
 	statusErr := decodeStatusError(resp)
@@ -187,7 +191,7 @@ func decodeStatusError(resp *http.Response) error {
 			Reason  string `json:"reason"`
 		} `json:"error"`
 	}
-	decodeErr := json.NewDecoder(resp.Body).Decode(&body)
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&body)
 
 	message := body.Error.Message
 	if decodeErr != nil || message == "" {
