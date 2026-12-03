@@ -134,7 +134,7 @@ func mapSpotifyTrackSearchResults(tracks []spotify.FullTrack) []spotifyTrackSear
 			AlbumName:   track.Album.Name,
 			ReleaseDate: track.Album.ReleaseDate,
 			DurationMs:  int(track.Duration),
-			CoverURL:    firstSpotifyAlbumImageURL(track.Album.Images),
+			CoverURL:    spotify.FirstImageURL(track.Album.Images),
 			SpotifyURL:  track.ExternalURLs["spotify"],
 		})
 	}
@@ -154,12 +154,4 @@ func spotifyAlbumArtistNames(artists []spotify.SimpleArtist) []string {
 	}
 
 	return names
-}
-
-func firstSpotifyAlbumImageURL(images []spotify.Image) string {
-	if len(images) == 0 {
-		return ""
-	}
-
-	return images[0].URL
 }

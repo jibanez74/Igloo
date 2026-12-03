@@ -136,6 +136,15 @@ type searchResult struct {
 	} `json:"tracks"`
 }
 
+// FirstImageURL is the URL of the first of images, Spotify's largest, and ""
+// for none.
+func FirstImageURL(images []Image) string {
+	if len(images) == 0 {
+		return ""
+	}
+	return images[0].URL
+}
+
 // AlbumURL and ArtistURL are the public Spotify pages for stored catalog ids.
 func AlbumURL(id string) string {
 	return spotifyOpenURL + "/album/" + id

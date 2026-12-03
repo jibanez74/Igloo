@@ -374,7 +374,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 			if err != nil {
 				return err
 			}
-			err = q.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: musicianID, Thumb: helpers.NullString(firstImageURL(artist.Images))})
+			err = q.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: musicianID, Thumb: helpers.NullString(spotifyapi.FirstImageURL(artist.Images))})
 			if err != nil {
 				return err
 			}

@@ -111,15 +111,8 @@ func (app *Application) SearchAlbumMatches(w http.ResponseWriter, r *http.Reques
 		helpers.ErrorJSON(w, errors.New("match search is unavailable"), http.StatusServiceUnavailable)
 		return
 	}
-	var payload albumSearchRequest
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
-		return
-	}
-	title, artist := strings.TrimSpace(payload.Title), strings.TrimSpace(payload.Artist)
-	if title == "" {
-		helpers.ErrorJSON(w, errors.New("title is required"), http.StatusBadRequest)
+	title, artist, ok := readAlbumSearch(w, r)
+	if !ok {
 		return
 	}
 	album, err := app.Queries.GetAlbumByID(r.Context(), id)
@@ -167,24 +160,20 @@ func (app *Application) SearchAlbumMatches(w http.ResponseWriter, r *http.Reques
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"results": results}})
 }
 
-// markSpotifyAlbums marks the Spotify results a library album holds.
+// markSpotifyAlbums marks the Spotify results a library album holds; unlike
+// Request Album's marks, never by name.
 func (app *Application) markSpotifyAlbums(ctx context.Context, results []albumSearchResult) error {
 	if len(results) == 0 {
 		return nil
 	}
-	ids := make([]sql.NullString, 0, len(results))
-	for _, result := range results {
-		ids = append(ids, helpers.NullString(result.ProviderID))
-	}
-	rows, err := app.Queries.GetAlbumsBySpotifyIDs(ctx, ids)
+	byID, err := app.libraryAlbumIDsByProviderID(ctx, albumSearchProviderSpotify, results)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		for i := range results {
-			if results[i].ProviderID == row.SpotifyID.String {
-				results[i].AlreadyInLibrary, results[i].LibraryAlbumID = true, &row.ID
-			}
+	for i := range results {
+		albumID, found := byID[results[i].ProviderID]
+		if found {
+			results[i].AlreadyInLibrary, results[i].LibraryAlbumID = true, &albumID
 		}
 	}
 	return nil
@@ -357,7 +346,7 @@ func searchSpotifyArtists(ctx context.Context, sp spotifyClient, name string) ([
 			ProviderID:  id,
 			ProviderURL: spotify.ArtistURL(id),
 			Name:        artist.Name,
-			ImageURL:    firstSpotifyAlbumImageURL(artist.Images),
+			ImageURL:    spotify.FirstImageURL(artist.Images),
 		})
 	}
 	return results, nil

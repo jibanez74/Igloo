@@ -36,6 +36,23 @@ type albumSearchRequest struct {
 	Artist string `json:"artist"`
 }
 
+// readAlbumSearch reads an albumSearchRequest, trimmed, and answers 400 for
+// a bad body or a blank title.
+func readAlbumSearch(w http.ResponseWriter, r *http.Request) (title, artist string, ok bool) {
+	var payload albumSearchRequest
+	err := helpers.ReadJSON(w, r, &payload)
+	if err != nil {
+		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+		return "", "", false
+	}
+	title, artist = strings.TrimSpace(payload.Title), strings.TrimSpace(payload.Artist)
+	if title == "" {
+		helpers.ErrorJSON(w, errors.New("title is required"), http.StatusBadRequest)
+		return "", "", false
+	}
+	return title, artist, true
+}
+
 // albumSearchResult is one album the picker offers: a MusicBrainz release
 // group, or a Spotify album when MusicBrainz found nothing.
 type albumSearchResult struct {
@@ -85,19 +102,13 @@ func (app *Application) SearchAlbumsToRequest(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	var payload albumSearchRequest
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
-		return
-	}
-	title, artist := strings.TrimSpace(payload.Title), strings.TrimSpace(payload.Artist)
-	if title == "" {
-		helpers.ErrorJSON(w, errors.New("title is required"), http.StatusBadRequest)
+	title, artist, ok := readAlbumSearch(w, r)
+	if !ok {
 		return
 	}
 
 	var results []albumSearchResult
+	var err error
 	answered := false
 	if mb != nil {
 		results, err = searchMusicBrainzAlbums(r.Context(), mb, title, artist)
@@ -217,13 +228,13 @@ func searchSpotifyAlbums(ctx context.Context, sp spotifyClient, title, artist st
 		results = append(results, albumSearchResult{
 			Provider:    albumSearchProviderSpotify,
 			ProviderID:  id,
-			ProviderURL: cmp.Or(album.ExternalURLs["spotify"], "https://open.spotify.com/album/"+id),
+			ProviderURL: cmp.Or(album.ExternalURLs["spotify"], spotify.AlbumURL(id)),
 			Title:       album.Name,
 			ArtistNames: spotifyAlbumArtistNames(album.Artists),
 			ReleaseDate: album.ReleaseDate,
 			AlbumType:   album.AlbumType,
 			TotalTracks: &total,
-			CoverURL:    firstSpotifyAlbumImageURL(album.Images),
+			CoverURL:    spotify.FirstImageURL(album.Images),
 		})
 	}
 	return results, nil
@@ -240,28 +251,9 @@ func (app *Application) markLibraryAlbums(ctx context.Context, results []albumSe
 		return nil
 	}
 	provider := results[0].Provider
-
-	ids := make([]sql.NullString, 0, len(results))
-	for _, result := range results {
-		ids = append(ids, helpers.NullString(result.ProviderID))
-	}
-	byID := make(map[string]int64, len(results))
-	if provider == albumSearchProviderMusicBrainz {
-		rows, err := app.Queries.GetAlbumsByReleaseGroupIDs(ctx, ids)
-		if err != nil {
-			return fmt.Errorf("failed to look up existing albums by release group: %w", err)
-		}
-		for _, row := range rows {
-			byID[row.MusicbrainzReleaseGroupID.String] = row.ID
-		}
-	} else {
-		rows, err := app.Queries.GetAlbumsBySpotifyIDs(ctx, ids)
-		if err != nil {
-			return fmt.Errorf("failed to look up existing albums by spotify id: %w", err)
-		}
-		for _, row := range rows {
-			byID[row.SpotifyID.String] = row.ID
-		}
+	byID, err := app.libraryAlbumIDsByProviderID(ctx, provider, results)
+	if err != nil {
+		return err
 	}
 
 	candidates := make(map[int][][2]string, len(results))
@@ -298,6 +290,34 @@ func (app *Application) markLibraryAlbums(ctx context.Context, results []albumSe
 		}
 	}
 	return nil
+}
+
+// libraryAlbumIDsByProviderID finds the library albums that hold the
+// results' ids of provider, by id.
+func (app *Application) libraryAlbumIDsByProviderID(ctx context.Context, provider string, results []albumSearchResult) (map[string]int64, error) {
+	ids := make([]sql.NullString, 0, len(results))
+	for _, result := range results {
+		ids = append(ids, helpers.NullString(result.ProviderID))
+	}
+	byID := make(map[string]int64, len(results))
+	if provider == albumSearchProviderMusicBrainz {
+		rows, err := app.Queries.GetAlbumsByReleaseGroupIDs(ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("failed to look up existing albums by release group: %w", err)
+		}
+		for _, row := range rows {
+			byID[row.MusicbrainzReleaseGroupID.String] = row.ID
+		}
+		return byID, nil
+	}
+	rows, err := app.Queries.GetAlbumsBySpotifyIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up existing albums by spotify id: %w", err)
+	}
+	for _, row := range rows {
+		byID[row.SpotifyID.String] = row.ID
+	}
+	return byID, nil
 }
 
 // libraryAlbumIDsByName finds the library albums saved under keys that hold

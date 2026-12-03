@@ -523,7 +523,7 @@ func saveSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 // Spotify album gives as the album's fallbacks, and runs the rules that
 // read them.
 func saveSpotifyAlbumValues(ctx context.Context, q *database.Queries, albumID int64, album *spotifyapi.FullAlbum) error {
-	params := database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: albumTypeValue(album.AlbumType), Cover: helpers.NullString(firstImageURL(album.Images))}
+	params := database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: albumTypeValue(album.AlbumType), Cover: helpers.NullString(spotifyapi.FirstImageURL(album.Images))}
 	date := album.ReleaseDateTime()
 	if !date.IsZero() {
 		params.ReleaseDate = helpers.NullString(date.Format(time.DateOnly))
@@ -910,7 +910,7 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 			return nil
 		}
 		if match.status == musicStatusMatched && row.SpotifyID.Valid {
-			err = q.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: row.ID, Thumb: helpers.NullString(firstImageURL(found.artist.Images))})
+			err = q.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: row.ID, Thumb: helpers.NullString(spotifyapi.FirstImageURL(found.artist.Images))})
 			if err != nil {
 				return err
 			}
@@ -947,7 +947,7 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 			if err != nil {
 				return err
 			}
-			err = q.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: row.ID, Thumb: helpers.NullString(firstImageURL(found.artist.Images))})
+			err = q.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: row.ID, Thumb: helpers.NullString(spotifyapi.FirstImageURL(found.artist.Images))})
 			if err != nil {
 				return err
 			}
@@ -1023,11 +1023,4 @@ func musicSpotifyReasonIsUnmatched(reason string) bool {
 func spotifyNotFound(err error) bool {
 	status, ok := errors.AsType[*spotifyapi.StatusError](err)
 	return ok && status.StatusCode == http.StatusNotFound
-}
-
-func firstImageURL(images []spotifyapi.Image) string {
-	if len(images) == 0 {
-		return ""
-	}
-	return images[0].URL
 }
