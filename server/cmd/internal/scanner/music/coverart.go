@@ -180,12 +180,14 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 			status = lookupSkipped
 			return nil
 		}
-		// A cover found for another release group than the album's is not its.
+		// A cover found for another release group than the album's is not
+		// its, nor is any for an album with none, whose outcomes a refresh or
+		// a key change may have forgotten.
 		caa, fanart := current.CaaCover, current.FanarttvCover
-		if current.CaaCandidate.String != group {
+		if group == "" || current.CaaCandidate.String != group {
 			caa = sql.NullString{}
 		}
-		if current.FanarttvCandidate.String != group {
+		if group == "" || current.FanarttvCandidate.String != group {
 			fanart = sql.NullString{}
 		}
 		if found.caa != nil && !found.caa.failed {

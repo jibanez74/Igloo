@@ -328,6 +328,16 @@ func TestCoverArtStageForgetsTheCoversOfAnOldGroup(t *testing.T) {
 // it, keeps no cover found for that group: the stage drops it without asking,
 // and a cover another provider found takes its place.
 func TestCoverArtStageDropsTheCoversOfALostGroup(t *testing.T) {
+	for _, forgotten := range []bool{false, true} {
+		t.Run(map[bool]string{false: "outcomes kept", true: "outcomes forgotten"}[forgotten], func(t *testing.T) {
+			testCoverArtStageDropsTheCoversOfALostGroup(t, forgotten)
+		})
+	}
+}
+
+// forgotten deletes the album's lookup outcomes first, as Refresh Metadata
+// does, so no candidate tells which group the covers were found for.
+func testCoverArtStageDropsTheCoversOfALostGroup(t *testing.T, forgotten bool) {
 	f := newCoverArtFixture(t)
 	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{MusicBrainzReleaseGroupID: testGroup})
 	f.art.caa = map[string]string{testGroup: caaFront}
@@ -335,6 +345,12 @@ func TestCoverArtStageDropsTheCoversOfALostGroup(t *testing.T) {
 	album := f.coverArtAlbum(t, "Album")
 	if album.cover.String != caaFront {
 		t.Fatalf("cover = %v", album.cover)
+	}
+	if forgotten {
+		err := f.s.queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	const spotifyCover = "https://i.scdn.co/image/album"
@@ -357,6 +373,13 @@ func TestCoverArtStageDropsTheCoversOfALostGroup(t *testing.T) {
 	}
 	if requests := f.art.requests(); len(requests) != 0 {
 		t.Fatalf("requests = %v, want none for an album with no group", requests)
+	}
+	row, err := f.s.queries.GetMusicAlbumCoverArtLookup(context.Background(), album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if needsCoverArt(row, false, time.Now()) {
+		t.Fatal("the album is still read by every pass")
 	}
 }
 
