@@ -394,8 +394,9 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 		if err != nil {
 			return err
 		}
-		// Besides this stage only Fix match sets the id, and a scan never
-		// runs beside either.
+		// Besides this stage only Fix match sets the id. A fix can run beside
+		// the stage or a scan, so the album as the stage read it must still
+		// be the album as it is.
 		if album.SpotifyID != row.SpotifyID || album.MatchLocked != row.MatchLocked {
 			return nil
 		}
