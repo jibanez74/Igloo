@@ -346,6 +346,17 @@ func (q *Queries) GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMus
 	return i, err
 }
 
+const getMusicAlbumMatchLock = `-- name: GetMusicAlbumMatchLock :one
+SELECT match_locked FROM albums WHERE id=?
+`
+
+func (q *Queries) GetMusicAlbumMatchLock(ctx context.Context, id int64) (sql.NullString, error) {
+	row := q.queryRow(ctx, q.getMusicAlbumMatchLockStmt, getMusicAlbumMatchLock, id)
+	var match_locked sql.NullString
+	err := row.Scan(&match_locked)
+	return match_locked, err
+}
+
 const getMusicAlbumMusicBrainzLookup = `-- name: GetMusicAlbumMusicBrainzLookup :one
 SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,

@@ -187,7 +187,8 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 
 // claimAppleAlbum matches the album to an Apple collection and returns the
 // album that holds it: a collection another local album already holds merges
-// this album into that one.
+// this album into that one, or, when only this album's match is fixed, that
+// one into this.
 func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, txScan *musicScanContext, albumID int64, collection itunes.Album) (int64, error) {
 	appleID := sql.NullInt64{Int64: collection.ID, Valid: true}
 	owner, err := qtx.GetAlbumByAppleID(ctx, appleID)
@@ -200,7 +201,12 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 		return 0, err
 	}
 	if owner != albumID {
-		err = s.mergeMusicAlbum(ctx, qtx, txScan, albumID, owner)
+		redundant := albumID
+		owner, redundant, err = fixedAlbumKeepsCollection(ctx, qtx, owner, albumID, appleID)
+		if err != nil {
+			return 0, err
+		}
+		err = s.mergeMusicAlbum(ctx, qtx, txScan, redundant, owner)
 		if err != nil {
 			return 0, err
 		}
@@ -217,6 +223,32 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 		}
 	}
 	return owner, saveMusicMatch(ctx, qtx, txScan, musicProviderApple, musicEntityAlbum, owner, &resolvedMatch{status: musicStatusMatched})
+}
+
+// fixedAlbumKeepsCollection returns the owner and the redundant album of a
+// merge into the album that holds the collection. A merge deletes the
+// redundant album with its match lock, so an album an admin fixed takes the
+// collection from a holder whose match is not fixed, and that holder merges
+// into it. Between two fixed albums the holder stays the owner.
+func fixedAlbumKeepsCollection(ctx context.Context, qtx *database.Queries, holder, albumID int64, appleID sql.NullInt64) (int64, int64, error) {
+	lock, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
+	if err != nil || !lock.Valid {
+		return holder, albumID, err
+	}
+	holderLock, err := qtx.GetMusicAlbumMatchLock(ctx, holder)
+	if err != nil || holderLock.Valid {
+		return holder, albumID, err
+	}
+	// apple_id is unique: the holder lets go of it first.
+	err = qtx.SetMusicAlbumAppleID(ctx, database.SetMusicAlbumAppleIDParams{ID: holder})
+	if err != nil {
+		return 0, 0, err
+	}
+	err = qtx.SetMusicAlbumAppleID(ctx, database.SetMusicAlbumAppleIDParams{AppleID: appleID, ID: albumID})
+	if err != nil {
+		return 0, 0, err
+	}
+	return albumID, holder, nil
 }
 
 // pairAppleTracks settles the album's tracks that have no outcome: a file

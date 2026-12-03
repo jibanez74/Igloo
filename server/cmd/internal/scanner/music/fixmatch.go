@@ -396,6 +396,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 // biography the artist has for the MusicBrainz id keepArtFor stay until the
 // worker fetches them again.
 func (s *Scanner) saveMusicianFix(ctx context.Context, musicianID int64, provider, keepArtFor string, save func(*database.Queries) error) error {
+	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, musicianID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -416,12 +417,14 @@ func (s *Scanner) saveMusicianFix(ctx context.Context, musicianID int64, provide
 		if err != nil {
 			return err
 		}
-		return applyMusicianValues(ctx, q, musicianID)
+		albums, err = applyMusicianFix(ctx, q, musicianID)
+		return err
 	}, nil)
 	if err != nil {
 		return err
 	}
-	return s.musicianFixed(ctx, musicianID)
+	s.musicianFixed(albums)
+	return nil
 }
 
 // dropMusicianLookupMatches forgets the outcomes of the artist's lookups, its
@@ -459,9 +462,22 @@ func applyMusicianValues(ctx context.Context, q *database.Queries, musicianID in
 	return q.ApplyMusicianArt(ctx, musicianID)
 }
 
+// applyMusicianFix applies the artist's values after a fix or reset, and
+// lists the albums the worker reads the artist from. It reads them in the
+// fix's own transaction, so a failed read rolls the fix back rather than
+// leaving it committed with nothing handed to the worker.
+func applyMusicianFix(ctx context.Context, q *database.Queries, musicianID int64) ([]int64, error) {
+	err := applyMusicianValues(ctx, q, musicianID)
+	if err != nil {
+		return nil, err
+	}
+	return q.ListMusicianAlbumIDs(ctx, musicianID)
+}
+
 // ResetMusicianMatch unlocks the artist and drops its lookup matches, for the
 // worker to look it up again from its tags.
 func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) error {
+	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, musicianID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -478,12 +494,14 @@ func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) erro
 		if err != nil {
 			return err
 		}
-		return applyMusicianValues(ctx, q, musicianID)
+		albums, err = applyMusicianFix(ctx, q, musicianID)
+		return err
 	}, nil)
 	if err != nil {
 		return err
 	}
-	return s.musicianFixed(ctx, musicianID)
+	s.musicianFixed(albums)
+	return nil
 }
 
 // RefreshMusician forgets the outcomes of the artist's lookups, for the
@@ -491,6 +509,7 @@ func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) erro
 // and biography by its MusicBrainz id, its Spotify match by its id, and, for
 // an artist with no id and no fixed match, a search by its name.
 func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
+	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		musician, err := q.GetMusicianLookup(ctx, musicianID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -506,14 +525,17 @@ func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 		// No stage looks a fixed MusicBrainz artist up again: its outcome
 		// stays the fix's.
 		if musician.MatchLocked.String == musicProviderMusicBrainz && musician.MusicbrainzID.Valid {
-			return saveProviderOutcome(ctx, q, s.now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(musician.MusicbrainzID.String))
+			err = saveProviderOutcome(ctx, q, s.now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(musician.MusicbrainzID.String))
+			if err != nil {
+				return err
+			}
 		}
-		return nil
-	}, nil)
-	if err != nil {
+		// The worker reads artists from their albums. Listing them in the
+		// transaction that drops the outcomes means a failed read drops
+		// nothing.
+		albums, err = q.ListMusicianAlbumIDs(ctx, musicianID)
 		return err
-	}
-	albums, err := s.queries.ListMusicianAlbumIDs(ctx, musicianID)
+	}, nil)
 	if err != nil {
 		return err
 	}
@@ -524,13 +546,8 @@ func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 // musicianFixed tells the rest of the app what a fix or reset changed, and
 // hands the artist's albums, which the worker reads its artists from, to the
 // worker.
-func (s *Scanner) musicianFixed(ctx context.Context, musicianID int64) error {
+func (s *Scanner) musicianFixed(albums []int64) {
 	s.noteLookupChange()
 	s.lookupsChanged()
-	albums, err := s.queries.ListMusicianAlbumIDs(ctx, musicianID)
-	if err != nil {
-		return err
-	}
 	s.lookUpFirst(albums)
-	return nil
 }

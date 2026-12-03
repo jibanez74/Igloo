@@ -9,6 +9,7 @@ import type {
 } from "@/types";
 import {
   countFetchRequests,
+  deferredResponse,
   jsonResponse,
   stubApi,
   type StubApiRequest,
@@ -278,6 +279,42 @@ describe("album Fix match", () => {
     );
     expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Use This Match" })).toBeEnabled();
+  });
+
+  it("leaves a reopened dialog open when an earlier fix lands", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    const fetchMock = stubMusic({
+      routes: {
+        "POST /api/music/albums/42/match/search": { results: [albumMatch()] },
+        "POST /api/music/albums/42/match": () => held.promise,
+      },
+    });
+    await renderRoute("/music/album/42");
+
+    let menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+    let dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    await user.click(within(dialog).getByRole("button", { name: "Search" }));
+    await user.click(await within(dialog).findByRole("radio"));
+    await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
+
+    // Closed while the fix is on its way, and opened again.
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Fix Album Match" })).not.toBeInTheDocument(),
+    );
+    menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+    dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+
+    held.resolve(jsonResponse({ error: false, data: {} }));
+
+    await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(countFetchRequests(fetchMock, "/api/music/albums/details/42")).toBe(2),
+    );
+    expect(screen.getByRole("dialog", { name: "Fix Album Match" })).toBe(dialog);
   });
 
   it("hides the menu from non-admins", async () => {

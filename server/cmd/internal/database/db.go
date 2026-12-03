@@ -531,6 +531,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, getMusicAlbumLocalCover); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicAlbumLocalCover: %w", err)
 	}
+	if q.getMusicAlbumMatchLockStmt, err = db.PrepareContext(ctx, getMusicAlbumMatchLock); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumMatchLock: %w", err)
+	}
 	if q.getMusicAlbumMusicBrainzLookupStmt, err = db.PrepareContext(ctx, getMusicAlbumMusicBrainzLookup); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicAlbumMusicBrainzLookup: %w", err)
 	}
@@ -2257,6 +2260,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getMusicAlbumLocalCoverStmt: %w", cerr)
 		}
 	}
+	if q.getMusicAlbumMatchLockStmt != nil {
+		if cerr := q.getMusicAlbumMatchLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumMatchLockStmt: %w", cerr)
+		}
+	}
 	if q.getMusicAlbumMusicBrainzLookupStmt != nil {
 		if cerr := q.getMusicAlbumMusicBrainzLookupStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusicAlbumMusicBrainzLookupStmt: %w", cerr)
@@ -3925,6 +3933,7 @@ type Queries struct {
 	getMoviesLibraryDescStmt                       *sql.Stmt
 	getMusicAlbumCoverArtLookupStmt                *sql.Stmt
 	getMusicAlbumLocalCoverStmt                    *sql.Stmt
+	getMusicAlbumMatchLockStmt                     *sql.Stmt
 	getMusicAlbumMusicBrainzLookupStmt             *sql.Stmt
 	getMusicAlbumSpotifyLookupStmt                 *sql.Stmt
 	getMusicLibraryCountsStmt                      *sql.Stmt
@@ -4392,6 +4401,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getMoviesLibraryDescStmt:                       q.getMoviesLibraryDescStmt,
 		getMusicAlbumCoverArtLookupStmt:                q.getMusicAlbumCoverArtLookupStmt,
 		getMusicAlbumLocalCoverStmt:                    q.getMusicAlbumLocalCoverStmt,
+		getMusicAlbumMatchLockStmt:                     q.getMusicAlbumMatchLockStmt,
 		getMusicAlbumMusicBrainzLookupStmt:             q.getMusicAlbumMusicBrainzLookupStmt,
 		getMusicAlbumSpotifyLookupStmt:                 q.getMusicAlbumSpotifyLookupStmt,
 		getMusicLibraryCountsStmt:                      q.getMusicLibraryCountsStmt,

@@ -477,8 +477,11 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 		}
 		// A refresh forgot the match's outcome: the list fetched again
 		// records it, the fix's for a fixed match, and a list Spotify no
-		// longer has keeps the match as unmatched.
-		if matched && !row.SpotifyStatus.Valid {
+		// longer has keeps the match as unmatched, and counts it so. A list
+		// Spotify has again replaces that miss; any other outcome stays the
+		// one the match recorded.
+		missed := row.SpotifyStatus.String == musicStatusUnmatched && row.SpotifyReason.String == spotifyReasonNoMatch
+		if matched && (!row.SpotifyStatus.Valid || (missed && found.album != nil)) {
 			outcome := &resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(spotifyReasonNoMatch)}
 			if found.album != nil {
 				outcome = &resolvedMatch{status: musicStatusMatched, candidate: helpers.NullString(found.album.Name)}
@@ -486,6 +489,7 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 					outcome = manualMatch(found.album.Name)
 				}
 			}
+			status = outcome.status
 			err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityAlbum, row.ID, outcome)
 			if err != nil {
 				return err
@@ -746,14 +750,14 @@ func dropSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 // MusicBrainz id it has, then fanart.tv's when its key is set (fanartOn),
 // else MusicBrainz's search finding no artist of its name. An artist that
 // holds a Spotify id is fetched again by it once its outcome is gone, as a
-// refresh leaves it; one whose match an admin fixed on MusicBrainz is never
-// searched for.
+// refresh leaves it, or once a failed fetch's retry time has passed; one
+// whose match an admin fixed on MusicBrainz is never searched for.
 func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn bool, now time.Time) bool {
 	if !row.Credited || row.MatchLocked.String == musicProviderMusicBrainz || musicmatch.IsVariousArtists(row.Name) {
 		return false
 	}
 	if row.SpotifyID.Valid {
-		return !row.SpotifyStatus.Valid
+		return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
 	}
 	if firstValid(row.AudiodbThumb, row.FanarttvThumb).Valid {
 		return false

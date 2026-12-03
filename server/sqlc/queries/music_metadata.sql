@@ -493,6 +493,9 @@ SELECT sqlc.arg(musician_id),sqlc.narg(thumb)
 WHERE EXISTS (SELECT 1 FROM musicians WHERE id=sqlc.arg(musician_id))
 ON CONFLICT(musician_id) DO UPDATE SET spotify_thumb=excluded.spotify_thumb;
 
+-- name: GetMusicAlbumMatchLock :one
+SELECT match_locked FROM albums WHERE id=?;
+
 -- name: SetMusicAlbumMatchLock :execrows
 UPDATE albums SET match_locked=sqlc.narg(match_locked), updated_at=CURRENT_TIMESTAMP WHERE id=sqlc.arg(id);
 

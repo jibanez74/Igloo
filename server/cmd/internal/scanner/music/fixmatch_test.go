@@ -257,6 +257,18 @@ func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
 	if lock := lockOf(t, f.s, "albums", id); lock.String != musicProviderSpotify {
 		t.Fatalf("lock = %v", lock)
 	}
+
+	// Spotify lists the album again, and a new track to pair fetches it: the
+	// miss gives way to the fix's outcome.
+	f.spotify.add(testAlbum(spotifyTrack("t1", "Alpha", 1, 1, 180250, true), spotifyTrack("x2", "Other", 1, 2, 999000, false),
+		spotifyTrack("x3", "Else", 1, 3, 999000, false)))
+	f.song(t, "Test Artist/Test Album/04.flac", "Delta", "4")
+	f.scan(t)
+	f.wait(t)
+	album = spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.String != "album" || album.status.String != musicStatusMatched || album.reason.String != musicReasonManual {
+		t.Fatalf("album = %+v, want the fix's outcome back once Spotify lists the album again", album)
+	}
 }
 
 // A fixed MusicBrainz artist wins over the id the tags carry, and the worker

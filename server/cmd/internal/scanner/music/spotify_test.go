@@ -1030,6 +1030,36 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 	}
 }
 
+// An artist holding a Spotify id is fetched again by it when its outcome is
+// gone or a failed fetch is due again, never while a settled one stands.
+func TestNeedsSpotifyArtistRefetchesAHeldID(t *testing.T) {
+	now := scannertest.SettledNow()
+	past := sql.NullInt64{Int64: now.Add(-time.Minute).Unix(), Valid: true}
+	future := sql.NullInt64{Int64: now.Add(time.Hour).Unix(), Valid: true}
+	for _, tc := range []struct {
+		name       string
+		status     string
+		retryAfter sql.NullInt64
+		want       bool
+	}{
+		{name: "outcome gone", want: true},
+		{name: "failed, retry due", status: musicStatusFailed, retryAfter: past, want: true},
+		{name: "failed, retry not due", status: musicStatusFailed, retryAfter: future},
+		{name: "matched", status: musicStatusMatched},
+		{name: "unmatched", status: musicStatusUnmatched},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := database.GetMusicianLookupRow{
+				Name: "Band", Credited: true, SpotifyID: sql.NullString{String: "artist", Valid: true},
+				SpotifyStatus: sql.NullString{String: tc.status, Valid: tc.status != ""}, SpotifyRetryAfter: tc.retryAfter,
+			}
+			if got := needsSpotifyArtist(row, true, true, now); got != tc.want {
+				t.Fatalf("needsSpotifyArtist = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // An album its last track left keeps no claim on Spotify.
 func TestSpotifyStageSkipsAnAlbumWithNoTracks(t *testing.T) {
 	f := newSpotifyFixture(t)

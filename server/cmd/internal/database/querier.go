@@ -344,6 +344,7 @@ type Querier interface {
 	// outcomes.
 	GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (GetMusicAlbumCoverArtLookupRow, error)
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
+	GetMusicAlbumMatchLock(ctx context.Context, id int64) (sql.NullString, error)
 	// What the MusicBrainz stage reads for one album: its title, artist, year,
 	// file count and the track count Apple or Spotify gives, the release, release
 	// group and album artist ids most of its tracks carry, its MusicBrainz

@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -77,9 +77,21 @@ export default function FixMatchDialog({
   const queryClient = useQueryClient();
   const copy = COPY[target.kind];
   const label = target.kind === "album" ? target.title : target.name;
+  // The fix the dialog is waiting on. Closing the dialog, or showing another
+  // entity, lets go of it, so a fix that lands after the dialog was closed
+  // and opened again saves and refreshes but leaves the new opening alone.
+  const pendingFix = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      pendingFix.current = null;
+    },
+    [open, target.kind, target.id],
+  );
 
   async function applyMatch(provider: MusicMatchProvider, providerId: string) {
     const body = { provider, provider_id: providerId };
+    const request = {};
+    pendingFix.current = request;
     const session = sessionStamp();
     const response =
       target.kind === "album"
@@ -99,7 +111,7 @@ export default function FixMatchDialog({
       copy.toastTitle,
       `"${label}" now uses the ${MUSIC_MATCH_PROVIDER_NAMES[provider]} match.`,
     );
-    onOpenChange(false);
+    if (pendingFix.current === request) onOpenChange(false);
   }
 
   return (
