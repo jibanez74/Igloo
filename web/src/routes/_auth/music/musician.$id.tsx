@@ -1,11 +1,18 @@
+import { useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   Disc3,
   Music,
   ListOrdered,
+  MoreHorizontal,
 } from "lucide-react";
-import { musicianDetailsQueryOpts, warmLikedTrackIds } from "@/lib/query-opts";
+import {
+  authUserFrom,
+  authUserQueryOpts,
+  musicianDetailsQueryOpts,
+  warmLikedTrackIds,
+} from "@/lib/query-opts";
 import { unwrapString, unwrapInt } from "@/lib/nullable";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { parseRouteId } from "@/lib/route-id";
@@ -25,6 +32,15 @@ import MusicDetailBackNav from "@/components/music/MusicDetailBackNav";
 import MusicDetailSkeleton from "@/components/music/MusicDetailSkeleton";
 import CatalogLink from "@/components/music/CatalogLink";
 import MusicianBio from "@/components/music/MusicianBio";
+import FixMatchDialog from "@/components/music/FixMatchDialog";
+import MusicMatchMenuItems from "@/components/music/MusicMatchMenuItems";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useMusicMatchActions } from "@/hooks/useMusicMatchActions";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import TrackItem from "@/components/music/TrackItem";
@@ -94,7 +110,12 @@ export const Route = createFileRoute("/_auth/music/musician/$id")({
 // One skeleton serves the router's pending view, while the loader waits, and
 // the guard's, so the two cannot drift apart (design-system §3.4).
 function MusicianDetailsSkeleton() {
-  return <MusicDetailSkeleton variant="musician" />;
+  // It holds a place for the admin "More options" button only when the loaded
+  // page will show one; _auth's beforeLoad has already cached the user.
+  const { data } = useQuery(authUserQueryOpts());
+  const isAdmin = authUserFrom(data)?.is_admin === true;
+
+  return <MusicDetailSkeleton variant="musician" withMenu={isAdmin} />;
 }
 
 function MusicianDetailsPage() {
@@ -142,6 +163,16 @@ function MusicianDetailsContent({
   const summary = unwrapString(musician.summary);
   const spotifyUrl = musician.spotify_url;
   const musicBrainzUrl = musician.musicbrainz_url;
+
+  const { data: userData } = useQuery(authUserQueryOpts());
+  const isAdmin = authUserFrom(userData)?.is_admin === true;
+  const [isFixMatchOpen, setIsFixMatchOpen] = useState(false);
+  const moreOptionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const matchActions = useMusicMatchActions({
+    kind: "musician",
+    id: musician.id,
+    label: musician.name,
+  });
 
   // A musician's tracks span every album they appear on, so each row carries its
   // own album title and cover. Keep them as PlayableTrackData and hand them to
@@ -274,17 +305,53 @@ function MusicianDetailsContent({
                 <MusicDurationChip ms={total_duration} />
               </MusicStatList>
 
-              {/* Play buttons */}
-              {tracks.length > 0 && (
+              {/* Play buttons, and the admin's options */}
+              {(tracks.length > 0 || isAdmin) && (
                 <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
-                  <PlayShuffleButtons
-                    playLabel="Play All"
-                    playAriaLabel={`Play all ${pluralize(tracks.length, "track")} by ${musician.name}`}
-                    shuffleAriaLabel={`Shuffle play all ${pluralize(tracks.length, "track")} by ${musician.name}`}
-                    onPlay={() => startMusicianQueue(false)}
-                    onShuffle={() => startMusicianQueue(true)}
-                  />
+                  {tracks.length > 0 && (
+                    <PlayShuffleButtons
+                      playLabel="Play All"
+                      playAriaLabel={`Play all ${pluralize(tracks.length, "track")} by ${musician.name}`}
+                      shuffleAriaLabel={`Shuffle play all ${pluralize(tracks.length, "track")} by ${musician.name}`}
+                      onPlay={() => startMusicianQueue(false)}
+                      onShuffle={() => startMusicianQueue(true)}
+                    />
+                  )}
+
+                  {isAdmin && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          ref={moreOptionsButtonRef}
+                          variant="outline"
+                          shape="pill"
+                          size="lg"
+                          className="self-center font-semibold sm:self-auto sm:px-4"
+                          aria-label="More options"
+                        >
+                          <MoreHorizontal className="size-4" aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <MusicMatchMenuItems
+                          actions={matchActions}
+                          locked={musician.match_locked}
+                          onFixMatch={() => setIsFixMatchOpen(true)}
+                        />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
+              )}
+
+              {isAdmin && (
+                <FixMatchDialog
+                  open={isFixMatchOpen}
+                  onOpenChange={setIsFixMatchOpen}
+                  restoreFocusRef={moreOptionsButtonRef}
+                  target={{ kind: "musician", id: musician.id, name: musician.name }}
+                />
               )}
 
               {(spotifyUrl || musicBrainzUrl) && (

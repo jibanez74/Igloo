@@ -1,10 +1,11 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Disc3, Music, Search } from "lucide-react";
+import { Disc3, Music, Search, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { RadioCard } from "@/components/ui/radio-card";
+import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { pluralize } from "@/lib/format";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { handleRadioListKey } from "@/lib/radio-list";
@@ -16,7 +17,7 @@ import type { ApiResponseType } from "@/types";
  * library as unselectable, and rethrows from `onConfirm` where this swallows
  * into a toast. Those are behaviors, not styling.
  */
-export type MusicRequestKind = "album" | "track";
+export type MusicRequestKind = "album" | "track" | "musician";
 
 /** What the picker itself reads off a result; each kind carries more. */
 export type MusicRequestResult = {
@@ -25,7 +26,10 @@ export type MusicRequestResult = {
   cover_url: string;
 };
 
-/** A search: the album kind adds the artist when one was typed. */
+/**
+ * A search: the album kind adds the artist when one was typed; the musician
+ * kind's title is the artist's name.
+ */
 export type MusicRequestSearch = { title: string; artist?: string };
 
 const KIND_COPY = {
@@ -47,12 +51,25 @@ const KIND_COPY = {
     empty: "No Spotify track matches found",
     icon: Music,
   },
+  musician: {
+    label: "Artist name",
+    artistLabel: null,
+    search: "Search",
+    searchAction: "search artists",
+    legend: "Artist results",
+    empty: "No artist matches found",
+    icon: User,
+  },
 } as const;
 
 type MusicRequestPickerProps<T extends MusicRequestResult> = {
   kind: MusicRequestKind;
   confirmLabel: string;
+  /** What the failure toast says could not be done when onConfirm throws. */
+  confirmAction?: string;
   initialTitle: string;
+  /** The album kind's artist field, prefilled. */
+  initialArtist?: string;
   searchFn: (
     body: MusicRequestSearch,
   ) => Promise<ApiResponseType<{ results: T[] }>>;
@@ -63,6 +80,11 @@ type MusicRequestPickerProps<T extends MusicRequestResult> = {
   getProviderLine: (result: T) => string;
   /** Parenthetical after the title: a release year, or a duration. */
   getTitleSuffix: (result: T) => string;
+  /**
+   * The line under the title; the artists by default. An empty string
+   * leaves it out.
+   */
+  getSubtitle?: (result: T) => string;
   /** Muted lines under the artists row, above the provider line. */
   renderDetails?: (result: T) => ReactNode;
   /** Extra content below the card, e.g. an already-in-library note. */
@@ -72,22 +94,28 @@ type MusicRequestPickerProps<T extends MusicRequestResult> = {
 export default function MusicRequestPicker<T extends MusicRequestResult>({
   kind,
   confirmLabel,
+  confirmAction = "send request",
   initialTitle,
+  initialArtist = "",
   searchFn,
   onConfirm,
   getResultId,
   getProviderLine,
   getTitleSuffix,
+  getSubtitle = artistsLine,
   renderDetails,
   renderResultMeta,
 }: MusicRequestPickerProps<T>) {
   const pickerId = useId().replace(/:/g, "");
   const [title, setTitle] = useState(initialTitle);
-  const [artist, setArtist] = useState("");
+  const [artist, setArtist] = useState(initialArtist);
   const [results, setResults] = useState<T[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // The visible count is no live region, so a screen reader hears it here;
+  // empty results and failures are toasts, which announce themselves.
+  const [announcement, setAnnouncement] = useState({ text: "", key: 0 });
 
   const copy = KIND_COPY[kind];
   const trimmedTitle = title.trim();
@@ -130,9 +158,15 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
       if (response.error || !response.data?.results) {
         showActionFailed(copy.searchAction, response.error ? response : undefined);
       } else {
-        setResults(response.data.results);
-        if (response.data.results.length === 0) {
+        const found = response.data.results;
+        setResults(found);
+        if (found.length === 0) {
           showInfo(copy.empty);
+        } else {
+          setAnnouncement(previous => ({
+            text: `${pluralize(found.length, "result")} found`,
+            key: previous.key + 1,
+          }));
         }
       }
     } catch {
@@ -152,14 +186,21 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
     try {
       await onConfirm(selectedResult);
     } catch {
-      showActionFailed("send request", "Unable to complete this action right now.");
+      showActionFailed(confirmAction, "Unable to complete this action right now.");
     }
 
     setConfirming(false);
   }
 
+  // min-w-0 here and on the fieldset: a dialog's grid item and a fieldset are
+  // otherwise as wide as the longest result title, truncated or not, which
+  // pushed the dialog past a phone's edge.
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
+      <LiveAnnouncer
+        message={announcement.text}
+        announcementKey={announcement.key}
+      />
       <div className={copy.artistLabel ? "grid gap-4 sm:grid-cols-2" : undefined}>
         <div>
           <Label htmlFor={titleInputId} tone="muted">
@@ -204,7 +245,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
       </Button>
 
       {results.length > 0 && (
-        <fieldset className="space-y-2">
+        <fieldset className="min-w-0 space-y-2">
           <legend id={resultsLabelId} className="sr-only">
             {copy.legend}
           </legend>
@@ -230,6 +271,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
                   onSelect={() => setSelectedId(id)}
                   providerLine={getProviderLine(result)}
                   result={result}
+                  subtitle={getSubtitle(result)}
                   selected={selectedId === id}
                   titleSuffix={getTitleSuffix(result)}
                 />
@@ -263,6 +305,7 @@ function ResultCard({
   onSelect,
   providerLine,
   result,
+  subtitle,
   selected,
   titleSuffix,
 }: {
@@ -276,16 +319,13 @@ function ResultCard({
   onSelect: () => void;
   providerLine: string;
   result: MusicRequestResult;
+  subtitle: string;
   selected: boolean;
   titleSuffix: string;
 }) {
   // A MusicBrainz group with no cover in the archive answers its URL with
   // 404; the card then shows the icon, as for a result with no URL.
   const [coverFailed, setCoverFailed] = useState(false);
-  const artistsLabel =
-    result.artist_names.length > 0
-      ? result.artist_names.join(", ")
-      : "Unknown artist";
 
   return (
     <RadioCard
@@ -326,9 +366,11 @@ function ResultCard({
               <span className="ml-1 text-muted-foreground">({titleSuffix})</span>
             )}
           </p>
-          <p className="mt-0.5 truncate text-sm text-muted-foreground">
-            {artistsLabel}
-          </p>
+          {subtitle && (
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">
+              {subtitle}
+            </p>
+          )}
           {details}
           <p className="mt-1 text-xs text-muted-foreground">
             {providerLine}
@@ -336,4 +378,10 @@ function ResultCard({
         </div>
     </RadioCard>
   );
+}
+
+function artistsLine(result: MusicRequestResult) {
+  return result.artist_names.length > 0
+    ? result.artist_names.join(", ")
+    : "Unknown artist";
 }

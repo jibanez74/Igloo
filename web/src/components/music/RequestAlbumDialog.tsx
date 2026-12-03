@@ -4,12 +4,8 @@ import MusicRequestDialog from "@/components/music/MusicRequestDialog";
 import { searchMusicAlbums } from "@/lib/api";
 import { catalogYear, pluralize } from "@/lib/format";
 import { showActionFailed } from "@/lib/toast-helpers";
+import { MUSIC_MATCH_PROVIDER_NAMES as PROVIDER_NAMES } from "@/lib/music-match";
 import type { AlbumSearchResultType } from "@/types";
-
-const PROVIDER_NAMES = {
-  musicbrainz: "MusicBrainz",
-  spotify: "Spotify",
-} as const satisfies Record<AlbumSearchResultType["provider"], string>;
 
 type RequestAlbumDialogProps = {
   open: boolean;

@@ -89,6 +89,9 @@ import type {
   AlbumSearchRequest,
   AlbumSearchResponseType,
   AlbumSearchStatusType,
+  MusicMatchRequest,
+  MusicianMatchResponseType,
+  MusicianMatchSearchRequest,
   SpotifyTrackSearchRequest,
   SpotifyTrackSearchResponseType,
   SpotifyStatusType,
@@ -633,6 +636,57 @@ export const searchMusicAlbums = (body: AlbumSearchRequest) =>
   apiRequest<AlbumSearchResponseType>("/api/music/album-search", {
     method: "POST",
     body,
+  });
+
+// Fix match (admin): both providers answer a search, side by side.
+export const searchAlbumMatches = (id: number, body: AlbumSearchRequest) =>
+  apiRequest<AlbumSearchResponseType>(`/api/music/albums/${id}/match/search`, {
+    method: "POST",
+    body,
+  });
+
+export const fixAlbumMatch = (id: number, body: MusicMatchRequest) =>
+  apiRequest<Record<string, never>>(`/api/music/albums/${id}/match`, {
+    method: "POST",
+    body,
+  });
+
+export const resetAlbumMatch = (id: number) =>
+  apiRequest<Record<string, never>>(`/api/music/albums/${id}/match`, {
+    method: "DELETE",
+  });
+
+export const refreshAlbum = (id: number) =>
+  apiRequest<Record<string, never>>(`/api/music/albums/${id}/refresh`, {
+    method: "POST",
+  });
+
+export const searchMusicianMatches = (
+  id: number,
+  body: MusicianMatchSearchRequest,
+) =>
+  apiRequest<MusicianMatchResponseType>(
+    `/api/music/musicians/${id}/match/search`,
+    {
+      method: "POST",
+      body,
+    },
+  );
+
+export const fixMusicianMatch = (id: number, body: MusicMatchRequest) =>
+  apiRequest<Record<string, never>>(`/api/music/musicians/${id}/match`, {
+    method: "POST",
+    body,
+  });
+
+export const resetMusicianMatch = (id: number) =>
+  apiRequest<Record<string, never>>(`/api/music/musicians/${id}/match`, {
+    method: "DELETE",
+  });
+
+export const refreshMusician = (id: number) =>
+  apiRequest<Record<string, never>>(`/api/music/musicians/${id}/refresh`, {
+    method: "POST",
   });
 
 export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>

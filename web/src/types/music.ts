@@ -51,6 +51,16 @@ export type AlbumSearchResultType = Schema["AlbumSearchResult"];
 
 export type AlbumSearchResponseType = Schema["AlbumSearchResultsData"];
 
+export type MusicMatchRequest = Schema["MusicMatchRequest"];
+
+export type MusicMatchProvider = MusicMatchRequest["provider"];
+
+export type MusicianMatchSearchRequest = Schema["MusicianMatchSearchRequest"];
+
+export type MusicianMatchResultType = Schema["MusicianMatchResult"];
+
+export type MusicianMatchResponseType = Schema["MusicianMatchResultsData"];
+
 export type SpotifyTrackSearchRequest = Schema["SpotifySearchTracksRequest"];
 
 export type SpotifyTrackSearchResultType = Schema["SpotifyTrackSearchResult"];

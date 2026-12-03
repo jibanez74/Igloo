@@ -29,6 +29,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
@@ -36,6 +37,9 @@ import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { usePosterFallback } from "@/hooks/usePosterFallback";
 import TrackItem from "@/components/music/TrackItem";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
+import FixMatchDialog from "@/components/music/FixMatchDialog";
+import MusicMatchMenuItems from "@/components/music/MusicMatchMenuItems";
+import { useMusicMatchActions } from "@/hooks/useMusicMatchActions";
 import {
   formatBitRate,
   formatDate,
@@ -181,7 +185,13 @@ function AlbumDetailsContent({
   const isAdmin = user?.is_admin === true;
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isFixMatchOpen, setIsFixMatchOpen] = useState(false);
   const moreOptionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const matchActions = useMusicMatchActions({
+    kind: "album",
+    id: album.id,
+    label: album.title,
+  });
 
   const coverUrl = getMediaImageUrl(unwrapString(album.cover));
   const releaseDate = unwrapString(album.release_date);
@@ -432,6 +442,12 @@ function AlbumDetailsContent({
                     <DropdownMenuContent
                       align="end"
                     >
+                      <MusicMatchMenuItems
+                        actions={matchActions}
+                        locked={album.match_locked}
+                        onFixMatch={() => setIsFixMatchOpen(true)}
+                      />
+                      <DropdownMenuSeparator />
                       <DropdownMenuItem
                         onClick={() => setIsDeleteDialogOpen(true)}
                         variant="destructive"
@@ -443,6 +459,20 @@ function AlbumDetailsContent({
                   </DropdownMenu>
                 )}
               </div>
+
+              {isAdmin && (
+                <FixMatchDialog
+                  open={isFixMatchOpen}
+                  onOpenChange={setIsFixMatchOpen}
+                  restoreFocusRef={moreOptionsButtonRef}
+                  target={{
+                    kind: "album",
+                    id: album.id,
+                    title: album.title,
+                    artist: musicianName ?? "",
+                  }}
+                />
+              )}
 
               <ConfirmDialog
                 open={isDeleteDialogOpen}

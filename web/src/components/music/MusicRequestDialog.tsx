@@ -46,7 +46,7 @@ type MusicRequestDialogProps<T extends MusicRequestResult> = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
-  kind: MusicRequestKind;
+  kind: Exclude<MusicRequestKind, "musician">;
   searchFn: (
     body: MusicRequestSearch,
   ) => Promise<ApiResponseType<{ results: T[] }>>;
