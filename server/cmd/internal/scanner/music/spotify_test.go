@@ -998,6 +998,7 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 	ns := func(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
 	for _, tc := range []struct {
 		name                      string
+		artist                    string
 		uncredited                bool
 		mbid, audioDB, adbFor     string
 		fanart, fanartFor         string
@@ -1006,6 +1007,7 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 	}{
 		{name: "keyless off", want: true},
 		{name: "credited on no track", uncredited: true},
+		{name: "Various Artists", artist: "Various Artists"},
 		{name: "id, TheAudioDB not asked yet", mbid: mbid, keylessOn: true},
 		{name: "id, TheAudioDB failed", mbid: mbid, audioDB: musicStatusFailed, adbFor: mbid, keylessOn: true},
 		{name: "id, TheAudioDB answered for another id", mbid: mbid, audioDB: musicStatusUnmatched, adbFor: "another", keylessOn: true},
@@ -1017,8 +1019,12 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 		{name: "no id, MusicBrainz found no artist", mbStatus: musicStatusUnmatched, mbFor: "Band", keylessOn: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			artist := tc.artist
+			if artist == "" {
+				artist = "Band"
+			}
 			row := database.GetMusicianLookupRow{
-				Name: "Band", Credited: !tc.uncredited, MusicbrainzID: ns(tc.mbid),
+				Name: artist, Credited: !tc.uncredited, MusicbrainzID: ns(tc.mbid),
 				AudiodbStatus: ns(tc.audioDB), AudiodbCandidate: ns(tc.adbFor),
 				FanarttvStatus: ns(tc.fanart), FanarttvCandidate: ns(tc.fanartFor),
 				MbStatus: ns(tc.mbStatus), MbCandidate: ns(tc.mbFor),
@@ -1038,19 +1044,25 @@ func TestNeedsSpotifyArtistRefetchesAHeldID(t *testing.T) {
 	future := sql.NullInt64{Int64: now.Add(time.Hour).Unix(), Valid: true}
 	for _, tc := range []struct {
 		name       string
+		artist     string
 		status     string
 		retryAfter sql.NullInt64
 		want       bool
 	}{
 		{name: "outcome gone", want: true},
+		{name: "Various Artists fixed on Spotify, outcome gone", artist: "Various Artists", want: true},
 		{name: "failed, retry due", status: musicStatusFailed, retryAfter: past, want: true},
 		{name: "failed, retry not due", status: musicStatusFailed, retryAfter: future},
 		{name: "matched", status: musicStatusMatched},
 		{name: "unmatched", status: musicStatusUnmatched},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			artist := tc.artist
+			if artist == "" {
+				artist = "Band"
+			}
 			row := database.GetMusicianLookupRow{
-				Name: "Band", Credited: true, SpotifyID: sql.NullString{String: "artist", Valid: true},
+				Name: artist, Credited: true, SpotifyID: sql.NullString{String: "artist", Valid: true},
 				SpotifyStatus: sql.NullString{String: tc.status, Valid: tc.status != ""}, SpotifyRetryAfter: tc.retryAfter,
 			}
 			if got := needsSpotifyArtist(row, true, true, now); got != tc.want {

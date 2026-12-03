@@ -751,13 +751,18 @@ func dropSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 // else MusicBrainz's search finding no artist of its name. An artist that
 // holds a Spotify id is fetched again by it once its outcome is gone, as a
 // refresh leaves it, or once a failed fetch's retry time has passed; one
-// whose match an admin fixed on MusicBrainz is never searched for.
+// whose match an admin fixed on MusicBrainz is never searched for. Various
+// Artists is never searched for either, but one an admin fixed on Spotify
+// holds its id and is fetched again by it like any other.
 func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn bool, now time.Time) bool {
-	if !row.Credited || row.MatchLocked.String == musicProviderMusicBrainz || musicmatch.IsVariousArtists(row.Name) {
+	if !row.Credited || row.MatchLocked.String == musicProviderMusicBrainz {
 		return false
 	}
 	if row.SpotifyID.Valid {
 		return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
+	}
+	if musicmatch.IsVariousArtists(row.Name) {
+		return false
 	}
 	if firstValid(row.AudiodbThumb, row.FanarttvThumb).Valid {
 		return false
