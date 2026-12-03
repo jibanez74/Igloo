@@ -30,6 +30,9 @@ type resolvedTrack struct {
 	// picture is the stream index of the picture the file embeds; see
 	// embeddedPicture.
 	picture sql.NullInt64
+	// pathDependent marks a file whose name or folders can give it its
+	// title, album, artist or track number, or gave it its disc number.
+	pathDependent bool
 }
 
 // resolvedMusician is one credit of a track: a name, and the sort name its
@@ -77,6 +80,8 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if stemTitle == "" {
 		stemTitle = fileName
 	}
+	// What the tags leave blank, a move can fill otherwise.
+	pathDependent := blankTag(tags.Title) || (blankTag(tags.Album) && blankTag(tags.Artist) && blankTag(tags.Artists) && blankTag(tags.AlbumArtist))
 	stemNumbered := fillTagsFromPath(&tags, root, file.Path, stemTitle)
 	if !stemNumbered {
 		stemTitle = strings.TrimSpace(stem)
@@ -126,6 +131,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	// A title tag that is the whole file stem ("99 Luftballons") holds the
 	// number as part of the title.
 	titleIsStem := strings.TrimSpace(tags.Title) == strings.TrimSpace(stem)
+	pathDependent = pathDependent || (params.TrackIndex == 0 && !trackUnreadable)
 	if params.TrackIndex == 0 && stemNumbered && !trackUnreadable && !titleIsStem {
 		params.TrackIndex = stemIndex
 	}
@@ -154,6 +160,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		disc, numbered := discNumberFromFolder(filepath.Base(filepath.Dir(file.Path)))
 		if numbered {
 			params.Disc = disc
+			pathDependent = true
 		}
 	}
 
@@ -210,7 +217,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		tags:      extra,
 		genreTag:  strings.TrimSpace(tags.Genre),
 		artistTag: tags.Artist, artistSort: tags.SortArtist, albumSort: strings.TrimSpace(tags.SortAlbum),
-		picture: embeddedPicture(info.Streams),
+		picture: embeddedPicture(info.Streams), pathDependent: pathDependent,
 	}
 
 	artistTag := strings.TrimSpace(tags.Artist)

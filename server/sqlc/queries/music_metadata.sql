@@ -18,13 +18,14 @@ INSERT INTO music_genre_identity(identity_key, genre_id) VALUES (?, ?) ON CONFLI
 
 -- name: SaveMusicTrackMetadata :exec
 INSERT INTO music_track_metadata(track_id,artist_tag,artist_sort,album_sort,apple_track_id,apple_album_id,
-artists_tag,mb_recording_id,mb_release_id,mb_release_group_id,mb_artist_ids,mb_album_artist_ids,isrc,label,compilation,track_total,disc_total,picture_stream)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+artists_tag,mb_recording_id,mb_release_id,mb_release_group_id,mb_artist_ids,mb_album_artist_ids,isrc,label,compilation,track_total,disc_total,picture_stream,path_dependent)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
 apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,artists_tag=excluded.artists_tag,
 mb_recording_id=excluded.mb_recording_id,mb_release_id=excluded.mb_release_id,mb_release_group_id=excluded.mb_release_group_id,
 mb_artist_ids=excluded.mb_artist_ids,mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
-compilation=excluded.compilation,track_total=excluded.track_total,disc_total=excluded.disc_total,picture_stream=excluded.picture_stream;
+compilation=excluded.compilation,track_total=excluded.track_total,disc_total=excluded.disc_total,picture_stream=excluded.picture_stream,
+path_dependent=excluded.path_dependent;
 
 -- name: DeleteMusicCreditMetadata :exec
 DELETE FROM music_credit_metadata WHERE track_id=?;

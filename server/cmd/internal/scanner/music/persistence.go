@@ -130,6 +130,7 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 		MbReleaseGroupID: helpers.NullString(tags.releaseGroupID), MbArtistIds: helpers.NullString(joinTagList(tags.artistIDs)),
 		MbAlbumArtistIds: helpers.NullString(joinTagList(tags.albumArtistIDs)), Isrc: helpers.NullString(tags.isrc), Label: helpers.NullString(tags.label),
 		Compilation: tags.compilation, TrackTotal: tags.trackTotal, DiscTotal: tags.discTotal, PictureStream: resolved.picture,
+		PathDependent: resolved.pathDependent,
 	})
 	if err != nil {
 		return 0, err

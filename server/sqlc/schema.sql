@@ -340,6 +340,9 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 -- or not UUIDs; the album's ids are their majority. track_total and
 -- disc_total are 0 when untagged. picture_stream is the index of the picture
 -- the file embeds, its front cover when it marks one; NULL without one.
+-- path_dependent marks a file whose name or folders can give it its title,
+-- album, artist or track number, or gave it its disc number: a move resolves
+-- it again (see ForgetTrackFingerprintHash).
 CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
   artist_tag TEXT NOT NULL,
@@ -358,7 +361,8 @@ CREATE TABLE IF NOT EXISTS music_track_metadata (
   compilation BOOLEAN NOT NULL DEFAULT false,
   track_total INTEGER NOT NULL DEFAULT 0,
   disc_total INTEGER NOT NULL DEFAULT 0,
-  picture_stream INTEGER
+  picture_stream INTEGER,
+  path_dependent BOOLEAN NOT NULL DEFAULT false
 );
 
 -- Explicit credit sort values contribute at most one vote per track and artist.

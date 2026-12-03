@@ -2,6 +2,7 @@ package music
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"path/filepath"
 	"time"
@@ -236,7 +237,9 @@ func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, root 
 	file.Path = filepath.Clean(file.Path)
 	var previous *scanner.FileFingerprint
 	baseline, existed := scan.trackIndex[file.Path]
-	if existed {
+	// A move that forgot the file's digest (applyMoves) has it resolved
+	// again, even when a renamed folder left its metadata as it was.
+	if existed && baseline.SHA256 != ([sha256.Size]byte{}) {
 		previous = &baseline
 	}
 	inspection, err := scanner.InspectFile(ctx, file.Path, previous, s.now, scan.changes.QuietPeriod())

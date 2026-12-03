@@ -366,6 +366,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.findMusicGenreIdentityStmt, err = db.PrepareContext(ctx, findMusicGenreIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query FindMusicGenreIdentity: %w", err)
 	}
+	if q.forgetTrackFingerprintHashStmt, err = db.PrepareContext(ctx, forgetTrackFingerprintHash); err != nil {
+		return nil, fmt.Errorf("error preparing query ForgetTrackFingerprintHash: %w", err)
+	}
 	if q.getAdminUserStmt, err = db.PrepareContext(ctx, getAdminUser); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAdminUser: %w", err)
 	}
@@ -1989,6 +1992,11 @@ func (q *Queries) Close() error {
 	if q.findMusicGenreIdentityStmt != nil {
 		if cerr := q.findMusicGenreIdentityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing findMusicGenreIdentityStmt: %w", cerr)
+		}
+	}
+	if q.forgetTrackFingerprintHashStmt != nil {
+		if cerr := q.forgetTrackFingerprintHashStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing forgetTrackFingerprintHashStmt: %w", cerr)
 		}
 	}
 	if q.getAdminUserStmt != nil {
@@ -3894,6 +3902,7 @@ type Queries struct {
 	findMusicAlbumIdentityStmt                     *sql.Stmt
 	findMusicArtistIdentityStmt                    *sql.Stmt
 	findMusicGenreIdentityStmt                     *sql.Stmt
+	forgetTrackFingerprintHashStmt                 *sql.Stmt
 	getAdminUserStmt                               *sql.Stmt
 	getAlbumByAppleIDStmt                          *sql.Stmt
 	getAlbumByIDStmt                               *sql.Stmt
@@ -4364,6 +4373,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		findMusicAlbumIdentityStmt:                     q.findMusicAlbumIdentityStmt,
 		findMusicArtistIdentityStmt:                    q.findMusicArtistIdentityStmt,
 		findMusicGenreIdentityStmt:                     q.findMusicGenreIdentityStmt,
+		forgetTrackFingerprintHashStmt:                 q.forgetTrackFingerprintHashStmt,
 		getAdminUserStmt:                               q.getAdminUserStmt,
 		getAlbumByAppleIDStmt:                          q.getAlbumByAppleIDStmt,
 		getAlbumByIDStmt:                               q.getAlbumByIDStmt,
