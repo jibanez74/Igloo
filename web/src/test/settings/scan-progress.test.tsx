@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ScanProgress from "@/components/settings/ScanProgress";
 import { useScanStatus } from "@/hooks/useScanStatus";
-import { ALBUMS_PAGINATED_KEY, MOVIES_STATS_KEY, MOVIES_LIBRARY_KEY, MUSIC_STATS_KEY, SHOWS_LIBRARY_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
+import { ALBUM_DETAILS_KEY, ALBUMS_PAGINATED_KEY, MOVIES_STATS_KEY, MOVIES_LIBRARY_KEY, MUSIC_STATS_KEY, SHOWS_LIBRARY_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
 import { moviesLibraryQueryOpts, moviesStatsQueryOpts } from "@/lib/query-opts";
 import { onArtworkReset } from "@/lib/library-cache";
 import type { MusicScanStatus } from "@/types/settings";
@@ -298,33 +298,45 @@ describe("music lookups", () => {
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     // The audio queue holds cover URLs a pass may replace and delete.
-    const artworkChanged = vi.fn();
+    // It reads album details through the cache, so each notice must find
+    // them marked stale; an album page's cached details stand in for them.
+    const details = [ALBUM_DETAILS_KEY, 1];
+    client.setQueryData(details, { cached: true });
+    const detailsMarkedFirst: boolean[] = [];
+    const artworkChanged = vi.fn(() => {
+      detailsMarkedFirst.push(client.getQueryState(details)?.isInvalidated === true);
+    });
+    // Each poll starts from fresh details.
+    const poll = async (ms: number) => {
+      client.setQueryData(details, { cached: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    };
     const unsubscribe = onArtworkReset(artworkChanged);
     renderWithQueryClient(<MusicScanView />, { queryClient: client });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await poll(1);
     invalidate.mockClear();
 
     // A running pass polls at the scan's pace and refreshes at most every 15 s.
     status = musicScanStatus({ ...completed, catalog_revision: 2270, lookups: lookups({ processed: 3, matched: 3 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     status = musicScanStatus({ ...completed, catalog_revision: 2275, lookups: lookups({ processed: 8, matched: 8 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await poll(2_000);
     expect(screen.getByText(/8 of 209 albums checked/)).toBeInTheDocument();
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     status = musicScanStatus({ ...completed, catalog_revision: 2280, lookups: lookups({ processed: 13, matched: 13 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await poll(2_000);
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     // A running pass changes its report at every poll.
     status = musicScanStatus({ ...completed, catalog_revision: 2280, lookups: lookups({ processed: 14, matched: 13, unmatched: 1 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await poll(2_000);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     expect(artworkChanged).not.toHaveBeenCalled();
 
     // The end of the pass refreshes them once more, and the queue's covers.
     invalidate.mockClear();
     status = musicScanStatus({ ...completed, catalog_revision: 2281, lookups: lookups({ state: "idle", stage: null, processed: 209 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await poll(2_000);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     expect(artworkChanged).toHaveBeenCalledTimes(1);
 
@@ -332,13 +344,13 @@ describe("music lookups", () => {
     // shows only as a revision that moved.
     invalidate.mockClear();
     status = musicScanStatus({ ...completed, catalog_revision: 2290, lookups: lookups({ state: "idle", stage: null, processed: 209 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
 
     expect(artworkChanged).toHaveBeenCalledTimes(2);
 
     invalidate.mockClear();
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: [ALBUMS_PAGINATED_KEY] });
     expect(artworkChanged).toHaveBeenCalledTimes(2);
 
@@ -346,28 +358,30 @@ describe("music lookups", () => {
     // as a new run: its own refresh covers the lists, and the queue's covers
     // refresh too.
     status = musicScanStatus({ ...completed, run_id: "watcher-run", scope: "changes", catalog_revision: 2295, lookups: lookups({ state: "idle", stage: null, processed: 3 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(artworkChanged).toHaveBeenCalledTimes(3);
 
     // A run seen running, the worker idle while it holds it paused, whose
     // pass is over by the next poll.
     status = musicScanStatus({ ...completed, run_id: "watcher-run-2", scope: "changes", state: "running", catalog_revision: 2295, lookups: lookups({ state: "idle", stage: null, processed: 3 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(artworkChanged).toHaveBeenCalledTimes(3);
     status = musicScanStatus({ ...completed, run_id: "watcher-run-2", scope: "changes", catalog_revision: 2297, lookups: lookups({ state: "idle", stage: null, processed: 1 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await poll(2_000);
     expect(artworkChanged).toHaveBeenCalledTimes(4);
 
     // A pass between two watcher runs, the next poll already seeing the
     // second run, which changes nothing: the queue refreshes once it ends.
     status = musicScanStatus({ ...completed, run_id: "watcher-run-3", scope: "changes", state: "running", catalog_revision: 2299, lookups: lookups({ state: "idle", stage: null, processed: 1 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(artworkChanged).toHaveBeenCalledTimes(4);
     status = musicScanStatus({ ...completed, run_id: "watcher-run-3", scope: "changes", catalog_revision: 2299, lookups: lookups({ state: "idle", stage: null, processed: 1 }) });
-    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await poll(2_000);
     expect(artworkChanged).toHaveBeenCalledTimes(5);
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await poll(10_000);
     expect(artworkChanged).toHaveBeenCalledTimes(5);
+
+    expect(detailsMarkedFirst).toEqual([true, true, true, true, true]);
     unsubscribe();
     client.clear();
   });

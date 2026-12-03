@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { scanStatusQueryOpts } from "@/lib/query-opts";
-import { MOVIES_STATS_KEY, MUSIC_STATS_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
+import { ALBUM_DETAILS_KEY, MOVIES_STATS_KEY, MUSIC_STATS_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
 import { invalidateLibraryQueries, notifyArtworkChanged, type Library } from "@/lib/library-cache";
 import type { MovieScanStatus, MusicScanStatus, ScanStatuses } from "@/types/settings";
 
@@ -90,18 +90,25 @@ function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: n
     const current = { runId, scanState, lookups, revision, listedAt: last?.listedAt ?? now, listedRevision: last?.listedRevision ?? revision, coveredRevision: last?.coveredRevision ?? revision };
     previous.current = current;
     if (last === null) return;
-    if (lookups === "idle" && scanState !== "running" && revision !== last.coveredRevision) {
-      current.coveredRevision = revision;
-      notifyArtworkChanged();
-    }
+    const coverDue = lookups === "idle" && scanState !== "running" && revision !== last.coveredRevision;
+    if (coverDue) current.coveredRevision = revision;
     const moved = revision !== last.revision;
     const ended = last.lookups !== "idle" && lookups === "idle";
     const due = lookups === "running" && revision !== last.listedRevision && now - last.listedAt >= LOOKUP_REFRESH_MS;
     const passBetweenPolls = runId === last.runId && scanState !== "running" && last.scanState !== "running" && last.lookups === "idle" && lookups === "idle" && moved;
-    if (!ended && !due && !passBetweenPolls) return;
+    // The queue reads album details through the cache, so they are marked
+    // stale before it is told, or it would read the covers the pass deleted.
+    if (!ended && !due && !passBetweenPolls) {
+      if (coverDue) {
+        void queryClient.invalidateQueries({ queryKey: [ALBUM_DETAILS_KEY], refetchType: "none" });
+        notifyArtworkChanged();
+      }
+      return;
+    }
     current.listedAt = now;
     current.listedRevision = revision;
     invalidateLibraryQueries(queryClient, "music");
+    if (coverDue) notifyArtworkChanged();
     // polledAt re-runs this on every poll: an unchanged report keeps its
     // reference, and the throttle still needs to see time pass.
   }, [queryClient, status, runId, scanState, lookups, revision, polledAt]);
