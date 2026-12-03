@@ -22,7 +22,7 @@ func (c *Client) SearchAlbums(ctx context.Context, title string) ([]SimpleAlbum,
 	ctx, cancel := spotifyRequestContext(ctx)
 	defer cancel()
 
-	results, err := c.search(ctx, title, "album", spotifyAlbumRequestSearchLimit)
+	results, err := c.search(ctx, title, "album", spotifyAlbumSearchLimit)
 	if err != nil {
 		return nil, fmt.Errorf("spotify album search failed: %w", err)
 	}

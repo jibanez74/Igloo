@@ -10,15 +10,14 @@ import (
 
 func TestMatchErrorFormatsDebugInfo(t *testing.T) {
 	err := newMatchError(MatchDebugInfo{
-		Lookup:          "album",
-		Input:           "Abbey Road",
-		SearchQuery:     "abbey road query",
-		Strategy:        "album_field_search",
-		CandidateName:   "Abbey Load",
-		CandidateArtist: "The Beetles",
-		Score:           42,
-		Threshold:       76,
-		Reason:          "score_below_threshold",
+		Lookup:        "album",
+		Input:         "Abbey Road",
+		SearchQuery:   "abbey road query",
+		Strategy:      "album_field_search",
+		CandidateName: "Abbey Load",
+		Score:         42,
+		Threshold:     76,
+		Reason:        "score_below_threshold",
 	}, errors.New("boom"))
 
 	msg := err.Error()
@@ -27,7 +26,6 @@ func TestMatchErrorFormatsDebugInfo(t *testing.T) {
 		`input="Abbey Road"`,
 		`search="abbey road query"`,
 		`candidate="Abbey Load"`,
-		`candidate_artist="The Beetles"`,
 		"score=42",
 		"threshold=76",
 		"strategy=album_field_search",
@@ -225,7 +223,7 @@ func TestSelectBestArtistMatch(t *testing.T) {
 				artists = append(artists, artist)
 			}
 
-			artist, info := selectBestArtistMatch(tc.query, artists, strategyArtistSearch)
+			artist, info := selectBestArtistMatch(tc.query, artists)
 			if info.Reason != tc.wantReason || info.CandidateName != tc.wantName {
 				t.Fatalf("info = %+v, want reason %s candidate %q", info, tc.wantReason, tc.wantName)
 			}

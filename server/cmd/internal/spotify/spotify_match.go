@@ -22,7 +22,6 @@ const (
 	MatchReasonScoreBelowThreshold = "score_below_threshold"
 	MatchReasonEmptyQuery          = "empty_query"
 	MatchReasonSearchFailed        = "search_failed"
-	MatchReasonDetailsFailed       = "details_failed"
 	MatchReasonTrackClaimed        = "track_claimed"
 )
 
@@ -39,7 +38,6 @@ const (
 const (
 	spotifyArtistSearchLimit       = 5
 	spotifyAlbumSearchLimit        = 10
-	spotifyAlbumRequestSearchLimit = 10
 	spotifyTrackRequestSearchLimit = 10
 	spotifyArtistThreshold         = 78
 	spotifyTrackThreshold          = 70
@@ -83,7 +81,10 @@ var comparisonTokenAliases = map[string]string{
 	"vol": "volume",
 }
 
-var albumNoiseTokens = map[string]struct{}{
+// titleNoiseTokens note an edition or a release format, as track qualifiers
+// do ("Album Version", "LP Version", "Bonus Track"): a title compares equal
+// without them.
+var titleNoiseTokens = map[string]struct{}{
 	"album":       {},
 	"anniversary": {},
 	"bonus":       {},
@@ -128,15 +129,14 @@ var trackRemasterWords = map[string]struct{}{
 }
 
 type MatchDebugInfo struct {
-	Lookup          string
-	Input           string
-	SearchQuery     string
-	Strategy        string
-	CandidateName   string
-	CandidateArtist string
-	Score           int
-	Threshold       int
-	Reason          string
+	Lookup        string
+	Input         string
+	SearchQuery   string
+	Strategy      string
+	CandidateName string
+	Score         int
+	Threshold     int
+	Reason        string
 }
 
 type MatchError struct {
@@ -156,10 +156,6 @@ func (e *MatchError) Error() string {
 
 	if e.Info.CandidateName != "" {
 		parts = append(parts, fmt.Sprintf("candidate=%q", e.Info.CandidateName))
-	}
-
-	if e.Info.CandidateArtist != "" {
-		parts = append(parts, fmt.Sprintf("candidate_artist=%q", e.Info.CandidateArtist))
 	}
 
 	if e.Info.Score > 0 || e.Info.Threshold > 0 {
@@ -350,8 +346,8 @@ func scoreTitle(query, candidate string) int {
 
 	fullQueryTokens := tokenizeComparisonText(query, nil)
 	fullCandidateTokens := tokenizeComparisonText(candidate, nil)
-	baseQueryTokens := tokenizeComparisonText(query, albumNoiseTokens)
-	baseCandidateTokens := tokenizeComparisonText(candidate, albumNoiseTokens)
+	baseQueryTokens := tokenizeComparisonText(query, titleNoiseTokens)
+	baseCandidateTokens := tokenizeComparisonText(candidate, titleNoiseTokens)
 
 	bestScore := scoreTokenSequence(fullQueryTokens, fullCandidateTokens)
 	bestScore = max(bestScore, scoreTokenSequence(baseQueryTokens, baseCandidateTokens))
@@ -491,12 +487,12 @@ func sanitizeSpotifySearchQueryValue(value string) string {
 	return strings.ReplaceAll(value, `"`, `'`)
 }
 
-func selectBestArtistMatch(query string, artists []FullArtist, strategy string) (*FullArtist, MatchDebugInfo) {
+func selectBestArtistMatch(query string, artists []FullArtist) (*FullArtist, MatchDebugInfo) {
 	info := MatchDebugInfo{
 		Lookup:      lookupArtist,
 		Input:       query,
 		SearchQuery: query,
-		Strategy:    strategy,
+		Strategy:    strategyArtistSearch,
 		Threshold:   spotifyArtistThreshold,
 		Reason:      MatchReasonNoResults,
 	}

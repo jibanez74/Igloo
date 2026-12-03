@@ -68,7 +68,7 @@ func (c *Client) SearchArtistByName(ctx context.Context, artistName string) (*Fu
 	if results.Artists != nil {
 		artists = results.Artists.Items
 	}
-	returned, info := selectBestArtistMatch(artistName, artists, strategyArtistSearch)
+	returned, info := selectBestArtistMatch(artistName, artists)
 	if returned == nil {
 		return nil, newMatchError(info, nil)
 	}
