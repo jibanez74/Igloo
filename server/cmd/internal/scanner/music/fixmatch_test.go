@@ -10,6 +10,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/scanner/scannertest"
 	spotifyapi "igloo/cmd/internal/spotify"
 	"igloo/cmd/internal/theaudiodb"
 )
@@ -136,6 +137,41 @@ func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {
 	}
 	if lock := lockOf(t, f.s, "albums", id); lock.Valid {
 		t.Fatalf("lock = %v after a reset", lock)
+	}
+}
+
+// A fix that takes a Spotify id an empty album or an uncredited artist held,
+// fixed there, clears that fix with the id, as the Spotify stage does.
+func TestFixMatchTakesTheIDAnEmptyFixedHolderKept(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.song(t, "Test Artist/Test Album/01.flac", "One", "1")
+	f.scan(t)
+	_, err := f.s.tx.DB.Exec(`
+		INSERT INTO albums (id, title, sort_title, musician, spotify_id, match_locked) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album', 'spotify');
+		INSERT INTO musicians (id, name, sort_name, spotify_id, match_locked) VALUES (90, 'Old Artist', 'Old Artist', 'sp-artist', 'spotify');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.spotify.add(testAlbum(spotifyTrack("t1", "One", 1, 1, 180250, false)))
+	f.spotify.artistsByID["sp-artist"] = &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "sp-artist", Name: "Test Artist"}}
+	ctx := context.Background()
+
+	err = f.s.FixAlbumMatch(ctx, spotifyAlbumFor(t, f.s, "Test Album").id, musicProviderSpotify, "album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var artistID int64
+	err = f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&artistID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.FixMusicianMatch(ctx, artistID, musicProviderSpotify, "sp-artist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	if kept := scannertest.CountRows(t, f.s.tx.DB, `SELECT (SELECT count(*) FROM albums WHERE id = 90 AND (spotify_id IS NOT NULL OR match_locked IS NOT NULL)) + (SELECT count(*) FROM musicians WHERE id = 90 AND (spotify_id IS NOT NULL OR match_locked IS NOT NULL))`); kept != 0 {
+		t.Fatalf("%d empty holders kept their Spotify id or fix", kept)
 	}
 }
 
