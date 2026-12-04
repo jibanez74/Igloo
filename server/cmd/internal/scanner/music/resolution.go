@@ -314,6 +314,12 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 		}
 		return sortMain, sorts
 	}
+	// A credit after a bracketed clause ("A (feat. B), C") puts the credits out
+	// of the tag's order, so no value of a sort tag without markers can be
+	// placed, not even the whole tag on the main part, which names the guests.
+	if featuredCreditsMoved(artistTag) {
+		return "", sorts
+	}
 	counts := []int{len(compoundCredits(main, "").occurrences)}
 	total := counts[0]
 	for _, clause := range clauses {
@@ -322,7 +328,7 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 		total += count
 	}
 	values := strings.Split(" "+sortArtist+" ", " & ")
-	if len(values) != total || featuredCreditsMoved(artistTag) {
+	if len(values) != total {
 		return sortArtist, sorts
 	}
 	for i := range values {

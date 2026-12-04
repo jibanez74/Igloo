@@ -397,11 +397,11 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 		{"one value per credit", "One, Alpha & Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
 		{"several mains and guests", "a & b & c & d", "A & B feat. C & D", "A & B", []string{"C & D"}, "a & b", []string{"c & d"}},
 		{"a sort of the main part only", "One, Alpha", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{""}},
-		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "a & b & c", []string{""}},
+		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "", []string{""}},
 		{"a clause count that differs", "a feat. b", "A (feat. B) (feat. C)", "A", []string{"B", "C"}, "a", []string{"", ""}},
 		// A value for each name: the repeated guest comes before the main
 		// credits it repeats, so sharing by position would shift them.
-		{"a guest repeated before the main credits", "a & b & b & c", "A (feat. B), B & C", "A, B & C", []string{"B"}, "a & b & b & c", []string{""}},
+		{"a guest repeated before the main credits", "a & b & b & c", "A (feat. B), B & C", "A, B & C", []string{"B"}, "", []string{""}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -488,6 +488,7 @@ func TestAlbumArtistAnchorsACompoundCredit(t *testing.T) {
 		{name: "a sort that writes a name's & another way sorts none", artist: "Tom Petty & The Heartbreakers & Brooks & Dunn", sort: "Petty, Tom and the Heartbreakers & Brooks & Dunn", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Brooks & Dunn"}, wantSorts: []string{"", ""}},
 		{name: "an Oxford comma list's sort beside a known name", artist: "Reba McEntire, Kelly Clarkson, & Brooks & Dunn", sort: "Reba McEntire, Kelly Clarkson, & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Kelly Clarkson", "Brooks & Dunn"}, wantSorts: []string{"", "", ""}},
 		{name: "a known name's sort in a comma list", artist: "Guest Name, Simon & Garfunkel", sort: "Name, Guest & Simon & Garfunkel", want: []string{"Guest Name", "Simon & Garfunkel"}, wantSorts: []string{"Name, Guest", "Simon & Garfunkel"}},
+		{name: "a sort tag beside credits a clause moved sorts none", artist: "Kelly Clarkson & Brooks & Dunn (feat. Vince Gill), Reba McEntire", sort: "Kelly Clarkson & Brooks & Dunn & Vince Gill, Reba McEntire", want: []string{"Kelly Clarkson", "Brooks & Dunn", "Reba McEntire", "Vince Gill"}, wantSorts: []string{"", "", "", ""}},
 		{name: "the album artist's inverted sort is no list", artist: "Stevie Nicks & Tom Petty", sort: "Nicks, Stevie", albumArtist: "Stevie Nicks", want: []string{"Stevie Nicks", "Tom Petty"}, wantSorts: []string{"", ""}},
 		{name: "sort split around an album artist holding a separator", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
 		{name: "the album artist's own sort sorts no guest", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Tom Petty & The Heartbreakers", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"", ""}},
