@@ -394,7 +394,7 @@ CAST(COALESCE((SELECT m.mb_album_artist_ids FROM music_track_metadata m JOIN tra
 WHERE t.album_id=a.id AND m.mb_album_artist_ids IS NOT NULL GROUP BY m.mb_album_artist_ids ORDER BY COUNT(*) DESC,m.mb_album_artist_ids LIMIT 1),'') AS TEXT) AS tag_album_artist_ids,
 o.status, o.candidate, o.retry_after,
 md.musicbrainz_release_id AS matched_release_id, md.musicbrainz_release_group_id AS matched_release_group_id,
-COALESCE(md.apple_total_tracks, md.spotify_total_tracks) AS provider_total_tracks
+COALESCE(md.apple_total_tracks, md.spotify_total_tracks) AS provider_total_tracks, md.apple_total_tracks
 FROM albums a
 LEFT JOIN music_provider_matches o ON o.entity_type='album' AND o.entity_id=a.id AND o.provider='musicbrainz'
 LEFT JOIN music_album_metadata md ON md.album_id=a.id
@@ -417,10 +417,11 @@ type GetMusicAlbumMusicBrainzLookupRow struct {
 	MatchedReleaseID      sql.NullString `json:"matched_release_id"`
 	MatchedReleaseGroupID sql.NullString `json:"matched_release_group_id"`
 	ProviderTotalTracks   sql.NullInt64  `json:"provider_total_tracks"`
+	AppleTotalTracks      sql.NullInt64  `json:"apple_total_tracks"`
 }
 
 // What the MusicBrainz stage reads for one album: its title, artist, year,
-// file count and the track count Apple or Spotify gives, the release, release
+// file count and the track count Apple or Spotify gives (and Apple's alone), the release, release
 // group and album artist ids most of its tracks carry, its MusicBrainz
 // outcome, and the release and group that outcome stored.
 func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error) {
@@ -442,6 +443,7 @@ func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) 
 		&i.MatchedReleaseID,
 		&i.MatchedReleaseGroupID,
 		&i.ProviderTotalTracks,
+		&i.AppleTotalTracks,
 	)
 	return i, err
 }

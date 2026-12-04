@@ -108,6 +108,30 @@ ON CONFLICT(album_id) DO UPDATE SET apple_total_tracks = 12`, album.id)
 	}
 }
 
+// Spotify's count does not pick the fixed release: the fix drops the Spotify
+// match, which may be the wrong edition the admin is correcting.
+func TestFixAlbumMatchIgnoresTheSpotifyCountItDrops(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{Date: "2011-01-24"})
+	f.scan(t)
+	album := f.mbAlbum(t, "21")
+	_, err := f.s.tx.DB.Exec(`INSERT INTO music_album_metadata (album_id, spotify_total_tracks) VALUES (?, 12)
+ON CONFLICT(album_id) DO UPDATE SET spotify_total_tracks = 12`, album.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("long", 12), fixedRelease("short", 3)}}
+	err = f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	if album = f.mbAlbum(t, "21"); album.releaseID.String != "short" {
+		t.Fatalf("release = %v, want the 3-track edition the files are", album.releaseID)
+	}
+}
+
 // deadlineMusicBrainz records the deadline each group request was sent with.
 type deadlineMusicBrainz struct {
 	*fakeMusicBrainz

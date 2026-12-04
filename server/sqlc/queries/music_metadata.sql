@@ -294,7 +294,7 @@ SELECT id FROM albums WHERE cover_local IS NOT NULL;
 
 -- name: GetMusicAlbumMusicBrainzLookup :one
 -- What the MusicBrainz stage reads for one album: its title, artist, year,
--- file count and the track count Apple or Spotify gives, the release, release
+-- file count and the track count Apple or Spotify gives (and Apple's alone), the release, release
 -- group and album artist ids most of its tracks carry, its MusicBrainz
 -- outcome, and the release and group that outcome stored.
 SELECT a.id, a.title, a.musician, a.year, a.match_locked,
@@ -307,7 +307,7 @@ CAST(COALESCE((SELECT m.mb_album_artist_ids FROM music_track_metadata m JOIN tra
 WHERE t.album_id=a.id AND m.mb_album_artist_ids IS NOT NULL GROUP BY m.mb_album_artist_ids ORDER BY COUNT(*) DESC,m.mb_album_artist_ids LIMIT 1),'') AS TEXT) AS tag_album_artist_ids,
 o.status, o.candidate, o.retry_after,
 md.musicbrainz_release_id AS matched_release_id, md.musicbrainz_release_group_id AS matched_release_group_id,
-COALESCE(md.apple_total_tracks, md.spotify_total_tracks) AS provider_total_tracks
+COALESCE(md.apple_total_tracks, md.spotify_total_tracks) AS provider_total_tracks, md.apple_total_tracks
 FROM albums a
 LEFT JOIN music_provider_matches o ON o.entity_type='album' AND o.entity_id=a.id AND o.provider='musicbrainz'
 LEFT JOIN music_album_metadata md ON md.album_id=a.id

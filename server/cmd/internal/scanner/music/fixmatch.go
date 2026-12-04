@@ -98,6 +98,9 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 	if err != nil {
 		return providerFailed(err)
 	}
+	// The fix drops the album's Spotify match, so Spotify's count, which may
+	// be the wrong edition the admin is correcting, does not pick the release.
+	row.ProviderTotalTracks = row.AppleTotalTracks
 	release := releases[0]
 	closest, _, ok := musicmatch.Closest(musicBrainzLocalAlbum(row), candidates(releases))
 	if ok {
