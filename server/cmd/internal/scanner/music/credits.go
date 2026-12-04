@@ -533,8 +533,13 @@ func isArtistSuffix(value string) bool {
 	}
 }
 
+// oxfordCommaPattern is an Oxford comma's ", &" before the last of a list.
+var oxfordCommaPattern = regexp.MustCompile(`[ ]*,[ ]*&[ ]+`)
+
 // parseArtistSortCredits retains positions and repeated values. Ampersands
 // delimit inverted names without treating their internal commas as credits.
+// When neither reading gives count values, an Oxford comma's ", &" is read as
+// one separator ("A, B, & C"), so it leaves no empty position.
 func parseArtistSortCredits(value string, count int) []string {
 	parts := strings.Split(" "+value+" ", " & ")
 	if len(parts) == count {
@@ -554,5 +559,9 @@ func parseArtistSortCredits(value string, count int) []string {
 	if len(parts) == count {
 		return parts
 	}
-	return nil
+	plain := oxfordCommaPattern.ReplaceAllString(value, ", ")
+	if plain == value {
+		return nil
+	}
+	return parseArtistSortCredits(plain, count)
 }

@@ -305,6 +305,8 @@ func TestArtistSortCreditPositions(t *testing.T) {
 		{"First, Jr., Second", 2, []string{"First, Jr.", "Second"}},
 		{"First, Jr. & Second, III", 2, []string{"First, Jr.", "Second, III"}},
 		{"First One, Second Two, Jr. & Third Three", 3, []string{"First One", "Second Two, Jr.", "Third Three"}},
+		{"Alpha One, Beta Two, & Gamma Three", 3, []string{"Alpha One", "Beta Two", "Gamma Three"}},
+		{"First, & Third", 3, []string{"First", "", "Third"}},
 		{"Last, First, Other, Second", 2, nil},
 		{"One & Two & Three", 2, nil},
 	}
