@@ -70,7 +70,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 	_, err := app.DB.Exec(`
  INSERT INTO music_artist_identity(identity_key,musician_id) VALUES('contract artist',?);
  INSERT INTO music_album_identity(title_key,artist_key,album_id) VALUES('contract album','contract artist',?);
- INSERT INTO music_track_metadata(track_id,artist_tag,artist_key,artist_sort,album_sort) VALUES(?,'Contract Artist','contract artist','Artist, Contract','Album, Contract');
+ INSERT INTO music_track_metadata(track_id,artist_tag,artist_sort,album_sort) VALUES(?,'Contract Artist','Artist, Contract','Album, Contract');
  INSERT INTO music_album_metadata(album_id,spotify_date) VALUES(?,'2000-01-01');
  `, musicianID, albumID, trackID, albumID)
 	if err != nil {

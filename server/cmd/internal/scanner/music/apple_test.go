@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
@@ -60,16 +61,32 @@ func cryPrettyTags(title, track string) ffprobe.FormatTags {
 	return ffprobe.FormatTags{Title: title, Artist: "Carrie Underwood", Album: "Cry Pretty", Track: track}
 }
 
-// setupAppleScanner returns a scanner with the Apple stub, a Spotify stub
-// that matches every artist and would match any album, and a probe the
-// tests register their files with.
-func setupAppleScanner(t *testing.T, apple *appleStub) (*Scanner, *musicScannerSpotifyStub, *musicScannerFfprobeByPath) {
+// setupAppleScanner returns a scanner with the Apple stub, a fake Spotify
+// that knows nothing until a test adds to it, and a probe the tests register
+// their files with. The worker's Spotify stages stay off, so its passes look
+// nothing up beside a test: scanAndLookUp turns them on.
+func setupAppleScanner(t *testing.T, apple *appleStub) (*Scanner, *fakeSpotify, *musicScannerFfprobeByPath) {
 	t.Helper()
 	s := setupMusicScanner(t)
-	spotify := &musicScannerSpotifyStub{artist: testArtist(), album: testAlbum()}
+	spotify := newFakeSpotify()
 	probe := newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{})
-	s.spotify, s.apple, s.ffprobe = spotify, apple, probe
+	s.apple, s.ffprobe = apple, probe
+	s.spotify = func(string, string) SpotifyService { return spotify }
 	return s, spotify, probe
+}
+
+// scanAndLookUp runs a library scan with the worker's Spotify stages on and
+// waits for the worker's pass after it, so the fake's requests show what the
+// scan left to the worker. A test that goes on without waiting would let a
+// later scan's pause cancel the pass mid-query, which drops the in-memory
+// database's one connection.
+func scanAndLookUp(t *testing.T, s *Scanner, dir string) {
+	t.Helper()
+	s.lookupSettings = func() LookupSettings {
+		return LookupSettings{SpotifyClientID: "id", SpotifyClientSecret: "secret"}
+	}
+	s.scan(dir)
+	scannertest.WaitForGroup(t, s.launcher.Wait, 5*time.Second, "music lookups")
 }
 
 // writePurchase writes an iTunes purchase carrying ids and registers its
@@ -148,7 +165,7 @@ func TestAppleMatchesAlbumsByCatalogID(t *testing.T) {
 	first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 	second := writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, cryPrettyTags("Ghosts on the Stereo", "2/13"))
 
-	s.scan(dir)
+	scanAndLookUp(t, s, dir)
 
 	album := appleAlbumFor(t, s, "Cry Pretty")
 	want := appleAlbumRow{
@@ -164,50 +181,120 @@ func TestAppleMatchesAlbumsByCatalogID(t *testing.T) {
 	}
 	assertApplePaired(t, appleTrackFor(t, s, first), 101, false)
 	assertApplePaired(t, appleTrackFor(t, s, second), 102, true)
-	if spotify.albumCalls != 0 || spotify.albumFetches != 0 || spotify.artistCalls != 1 {
-		t.Fatalf("Spotify album searches=%d fetches=%d artist searches=%d, want only the artist search", spotify.albumCalls, spotify.albumFetches, spotify.artistCalls)
+	if got := spotify.albumRequests(); len(got) != 0 {
+		t.Fatalf("Spotify requests about albums = %q, want none for an Apple match", got)
 	}
 	if !slices.EqualFunc(apple.lookups, [][]int64{{11}}, slices.Equal) {
 		t.Fatalf("Apple lookups = %v, want one for collection 11", apple.lookups)
 	}
 	status := s.Status()
-	if status.Enriched != 2 || status.EnrichmentFailed != 0 || status.EnrichmentUnmatched != 0 {
-		t.Fatalf("tallies matched=%d failed=%d unmatched=%d, want the artist and the album matched", status.Enriched, status.EnrichmentFailed, status.EnrichmentUnmatched)
+	if status.Enriched != 1 || status.EnrichmentFailed != 0 || status.EnrichmentUnmatched != 0 {
+		t.Fatalf("tallies matched=%d failed=%d unmatched=%d, want the album matched", status.Enriched, status.EnrichmentFailed, status.EnrichmentUnmatched)
 	}
 	assertEnrichmentComplete(t, status)
 }
 
-func TestAppleHandsUnlistedAlbumToSpotify(t *testing.T) {
+// An album whose collection Apple no longer lists is recorded so, and the
+// worker's Spotify stage looks it up after the scan.
+func TestAppleLeavesUnlistedAlbumToTheWorker(t *testing.T) {
 	dir := t.TempDir()
 	apple := &appleStub{}
 	s, spotify, probe := setupAppleScanner(t, apple)
-	spotify.album = testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, true))
+	spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, true)))
 	path := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
 
-	s.scan(dir)
+	scanAndLookUp(t, s, dir)
 
 	album := appleAlbumFor(t, s, "Test Album")
-	if album.appleID.Valid || album.spotifyID.String != "album" || album.provider.String != musicProviderSpotify || album.status.String != musicStatusMatched {
+	if album.appleID.Valid || album.spotifyID.String != "album" {
 		t.Fatalf("album = %+v, want the Spotify match", album)
 	}
-	track := appleTrackFor(t, s, path)
-	if track.appleID.Valid || track.spotifyID.String != "t1" || !track.explicit || track.provider.String != musicProviderSpotify {
+	wantOutcomes := []string{"apple:unmatched:not_listed", "spotify:matched:"}
+	outcomes := albumOutcomes(t, s, "Test Album")
+	if !slices.Equal(outcomes, wantOutcomes) {
+		t.Fatalf("album outcomes = %v, want Apple's kept beside Spotify's match %v", outcomes, wantOutcomes)
+	}
+	track := spotifyTrackPairing(t, s, path)
+	if track.appleID.Valid || track.spotifyID.String != "t1" || !track.explicit {
 		t.Fatalf("track = %+v, want the Spotify pairing", track)
 	}
-	if len(apple.lookups) != 1 || spotify.albumCalls != 1 {
-		t.Fatalf("Apple lookups=%v Spotify album searches=%d, want one of each", apple.lookups, spotify.albumCalls)
-	}
 	status := s.Status()
-	if status.Enriched != 2 || status.EnrichmentUnmatched != 0 {
-		t.Fatalf("tallies matched=%d unmatched=%d, want the album counted once, as matched", status.Enriched, status.EnrichmentUnmatched)
+	if len(apple.lookups) != 1 || status.Enriched != 0 || status.EnrichmentUnmatched != 1 {
+		t.Fatalf("Apple lookups=%v tallies matched=%d unmatched=%d, want the scan to count the album unmatched on Apple", apple.lookups, status.Enriched, status.EnrichmentUnmatched)
 	}
 	assertEnrichmentComplete(t, status)
+
+	// Each outcome settles its own provider: the next scan asks Apple
+	// nothing, and its pass searches Spotify for nothing.
+	spotify.reset()
+	scanAndLookUp(t, s, dir)
+	if len(apple.lookups) != 1 || len(spotify.albumRequests()) != 0 {
+		t.Fatalf("after a rescan Apple lookups=%v Spotify requests=%q, want no new lookup", apple.lookups, spotify.albumRequests())
+	}
+	assertAppleCandidates(t, s, "Apple's outcome", 0)
+	// Spotify's outcome alone leaves the album to Apple.
+	_, err := s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album' AND provider = 'apple'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAppleCandidates(t, s, "Spotify's outcome alone", 1)
+}
+
+// assertAppleCandidates checks how many albums the Apple pass would look up.
+func assertAppleCandidates(t *testing.T, s *Scanner, state string, want int64) {
+	t.Helper()
+	got, err := s.queries.CountMusicAppleAlbumCandidates(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("with %s: Apple candidates=%d, want %d", state, got, want)
+	}
+}
+
+// spotifyTrackPairing reads a track's Apple and Spotify ids.
+func spotifyTrackPairing(t *testing.T, s *Scanner, path string) appleTrackRow {
+	t.Helper()
+	var row appleTrackRow
+	err := s.tx.DB.QueryRow(`SELECT apple_id, spotify_id, explicit FROM tracks WHERE file_path = ?`, path).Scan(&row.appleID, &row.spotifyID, &row.explicit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+// albumOutcomes lists the album's provider outcomes as provider:status:reason,
+// in provider order.
+func albumOutcomes(t *testing.T, s *Scanner, title string) []string {
+	t.Helper()
+	rows, err := s.tx.DB.Query(`
+		SELECT m.provider || ':' || m.status || ':' || coalesce(m.reason, '')
+		FROM albums a JOIN music_provider_matches m ON m.entity_type = 'album' AND m.entity_id = a.id
+		WHERE a.title = ? ORDER BY m.provider`, title)
+	if err != nil {
+		t.Fatalf("album %s outcomes: %v", title, err)
+	}
+	defer rows.Close()
+	var outcomes []string
+	for rows.Next() {
+		var outcome string
+		err = rows.Scan(&outcome)
+		if err != nil {
+			t.Fatalf("album %s outcome: %v", title, err)
+		}
+		outcomes = append(outcomes, outcome)
+	}
+	err = rows.Err()
+	if err != nil {
+		t.Fatalf("album %s outcomes: %v", title, err)
+	}
+	return outcomes
 }
 
 func TestAppleLookupFailureLeavesAlbumForNextScan(t *testing.T) {
 	dir := t.TempDir()
 	apple := &appleStub{err: errors.New("service unavailable")}
-	s, spotify, probe := setupAppleScanner(t, apple)
+	s, _, probe := setupAppleScanner(t, apple)
 	path := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 
 	s.scan(dir)
@@ -216,8 +303,8 @@ func TestAppleLookupFailureLeavesAlbumForNextScan(t *testing.T) {
 	if album.appleID.Valid || album.status.Valid {
 		t.Fatalf("album = %+v, want it left pending", album)
 	}
-	if spotify.albumCalls != 0 || s.Status().EnrichmentFailed != 1 {
-		t.Fatalf("Spotify album searches=%d failed tally=%d, want no search and one failure", spotify.albumCalls, s.Status().EnrichmentFailed)
+	if s.Status().EnrichmentFailed != 1 {
+		t.Fatalf("failed tally=%d, want one failure", s.Status().EnrichmentFailed)
 	}
 
 	apple.err = nil
@@ -228,8 +315,8 @@ func TestAppleLookupFailureLeavesAlbumForNextScan(t *testing.T) {
 		t.Fatal("the next scan did not match the album")
 	}
 	assertApplePaired(t, appleTrackFor(t, s, path), 101, false)
-	if probe.audioCallsFor(path) != 1 || spotify.albumCalls != 0 {
-		t.Fatalf("probes=%d Spotify album searches=%d, want the stored ids reused", probe.audioCallsFor(path), spotify.albumCalls)
+	if probe.audioCallsFor(path) != 1 {
+		t.Fatalf("probes=%d, want the stored ids reused", probe.audioCallsFor(path))
 	}
 }
 
@@ -241,8 +328,8 @@ func TestAppleBreakerStopsAfterThreeFailedRequests(t *testing.T) {
 		INSERT INTO albums(title, sort_title) SELECT 'Album ' || i, 'Album ' || i FROM n;
 		INSERT INTO tracks(title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id)
 		SELECT 'Track', 'Track', '/music/' || id || '.m4a', id || '.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', id FROM albums;
-		INSERT INTO music_track_metadata(track_id, artist_tag, artist_key, artist_sort, album_sort, apple_album_id)
-		SELECT id, '', '', '', '', 1000 + id FROM tracks;`)
+		INSERT INTO music_track_metadata(track_id, artist_tag, artist_sort, album_sort, apple_album_id)
+		SELECT id, '', '', '', 1000 + id FROM tracks;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,18 +356,18 @@ func TestAppleBreakerStopsAfterThreeFailedRequests(t *testing.T) {
 	}
 }
 
-func TestAppleLookupsOffLeaveAlbumsToSpotify(t *testing.T) {
+func TestAppleLookupsOffLeaveAlbumsToTheWorker(t *testing.T) {
 	dir := t.TempDir()
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false})}}
 	s, spotify, probe := setupAppleScanner(t, apple)
 	s.appleLookupsEnabled = func() bool { return false }
-	spotify.album = testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false))
+	spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
 	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, albumTags("Opening Song", "1"))
 
-	s.scan(dir)
+	scanAndLookUp(t, s, dir)
 
-	if len(apple.lookups) != 0 || spotify.albumCalls != 1 {
-		t.Fatalf("Apple lookups=%v Spotify album searches=%d, want Spotify alone", apple.lookups, spotify.albumCalls)
+	if len(apple.lookups) != 0 || len(spotify.albumRequests()) != 2 {
+		t.Fatalf("Apple lookups=%v Spotify requests=%q, want Spotify alone", apple.lookups, spotify.albumRequests())
 	}
 	if appleAlbumFor(t, s, "Test Album").spotifyID.String != "album" {
 		t.Fatal("the album did not match on Spotify")
@@ -294,7 +381,7 @@ func TestAppleLookupsOffLeaveAlbumsToSpotify(t *testing.T) {
 func TestAppleAlbumKeepsFilesWithoutCatalogIDs(t *testing.T) {
 	dir := t.TempDir()
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 103: true})}}
-	s, spotify, probe := setupAppleScanner(t, apple)
+	s, _, probe := setupAppleScanner(t, apple)
 	purchased := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 	// A rip without ids joins the album: it waits for Apple too, and stays
 	// unpaired.
@@ -310,14 +397,13 @@ func TestAppleAlbumKeepsFilesWithoutCatalogIDs(t *testing.T) {
 		t.Fatalf("rip = %+v, want unmatched on Apple without a reason", rip)
 	}
 
-	// A file added later pairs with one more lookup, and still no Spotify
-	// album search.
+	// A file added later pairs with one more lookup.
 	added := writePurchase(t, probe, filepath.Join(dir, "03.m4a"), itunes.CatalogIDs{Track: 103, Album: 11}, cryPrettyTags("Low", "3/13"))
 	s.scan(dir)
 
 	assertApplePaired(t, appleTrackFor(t, s, added), 103, true)
-	if len(apple.lookups) != 2 || spotify.albumCalls != 0 {
-		t.Fatalf("Apple lookups=%v Spotify album searches=%d, want one lookup per scan and no search", apple.lookups, spotify.albumCalls)
+	if len(apple.lookups) != 2 {
+		t.Fatalf("Apple lookups=%v, want one lookup per scan", apple.lookups)
 	}
 	assertEnrichmentComplete(t, s.Status())
 }
@@ -344,18 +430,73 @@ func TestAppleCollectionHeldByAnotherAlbumMergesThem(t *testing.T) {
 	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 	other := cryPrettyTags("Ghosts on the Stereo", "2/13")
 	other.AlbumArtist = "Carrie Underwood & Friends"
+	other.Genre = "Pop"
 	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
 
 	s.scan(dir)
 
+	// The moved tracks bring the merged album's genres to the owner.
+	genres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres ag JOIN albums a ON a.id = ag.album_id JOIN genres g ON g.id = ag.genre_id WHERE a.apple_id = 11 AND g.tag = 'Pop'")
+	if genres != 1 {
+		t.Fatalf("owner's Pop links = %d, want the merged album's genre", genres)
+	}
 	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
 	aliases := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_album_identity i JOIN albums a ON a.id = i.album_id WHERE a.apple_id = 11")
 	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.apple_id = 11 AND t.apple_id IS NOT NULL")
 	if albums != 1 || aliases != 2 || tracks != 2 {
 		t.Fatalf("albums=%d aliases=%d paired tracks=%d, want one album holding both", albums, aliases, tracks)
 	}
-	if s.Status().Enriched != 2 {
-		t.Fatalf("matched tally = %d, want the artist and the merged album once", s.Status().Enriched)
+	if s.Status().Enriched != 1 {
+		t.Fatalf("matched tally = %d, want the merged album once", s.Status().Enriched)
+	}
+}
+
+// A merge never deletes the album an admin fixed: it takes the collection
+// from the album that held it, and keeps its lock and its match.
+func TestAppleMergeKeepsTheFixedAlbum(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
+	s, _, probe := setupAppleScanner(t, apple)
+	appleOn := false
+	s.appleLookupsEnabled = func() bool { return appleOn }
+	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+	other := cryPrettyTags("Ghosts on the Stereo", "2/13")
+	other.AlbumArtist = "Carrie Underwood & Friends"
+	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
+	s.scan(dir)
+
+	// The second album, which Apple reaches after the first one claims the
+	// collection, is fixed on MusicBrainz.
+	var fixed int64
+	err := s.tx.DB.QueryRow(`SELECT MAX(id) FROM albums`).Scan(&fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz' WHERE id=?`, fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.tx.DB.Exec(`INSERT INTO music_album_metadata(album_id, musicbrainz_release_id) VALUES (?, 'fixed')
+		ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='fixed'`, fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	appleOn = true
+	s.scan(dir)
+
+	var id, appleID int64
+	var lock, releaseID sql.NullString
+	err = s.tx.DB.QueryRow(`SELECT id, apple_id, match_locked, musicbrainz_release_id FROM albums`).Scan(&id, &appleID, &lock, &releaseID)
+	if err != nil {
+		t.Fatalf("want one album left: %v", err)
+	}
+	if id != fixed || appleID != 11 || lock.String != musicProviderMusicBrainz || releaseID.String != "fixed" {
+		t.Fatalf("album %d apple %d lock %v release %v, want the fixed album %d holding the collection and its match", id, appleID, lock, releaseID, fixed)
+	}
+	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE album_id = ? AND apple_id IS NOT NULL", fixed)
+	if tracks != 2 {
+		t.Fatalf("paired tracks = %d, want both on the fixed album", tracks)
 	}
 }
 
@@ -385,7 +526,6 @@ func TestAppleMergePairsPendingTracksAcrossOwnerCollections(t *testing.T) {
 	single := itunes.Album{ID: 12, Tracks: map[int64]itunes.Track{201: {Explicit: true}}}
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: true}), 12: single}}
 	s, _, probe := setupAppleScanner(t, apple)
-	s.spotify = nil
 	olderTags := cryPrettyTags("Ghosts on the Stereo", "2/13")
 	olderTags.Album = "Old album tags"
 	older := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{}, olderTags)
@@ -450,8 +590,8 @@ func seedAppleMerge(t *testing.T, s *Scanner, ownerID int64) {
 		VALUES ('album', ?, 'apple', 'matched');
 		INSERT INTO tracks(title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id)
 		SELECT 'Track', 'Track', '/music/' || id || '.m4a', id || '.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', id FROM albums;
-		INSERT INTO music_track_metadata(track_id, artist_tag, artist_key, artist_sort, album_sort, apple_track_id, apple_album_id)
-		SELECT id, '', '', '', '', CASE WHEN album_id = ? THEN 201 ELSE 101 END,
+		INSERT INTO music_track_metadata(track_id, artist_tag, artist_sort, album_sort, apple_track_id, apple_album_id)
+		SELECT id, '', '', '', CASE WHEN album_id = ? THEN 201 ELSE 101 END,
 		CASE WHEN album_id = ? THEN 12 ELSE 11 END FROM tracks;`, ownerID, ownerID, ownerID, ownerID, ownerID)
 	if err != nil {
 		t.Fatal(err)

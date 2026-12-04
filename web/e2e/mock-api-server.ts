@@ -158,6 +158,10 @@ const initialGeneralSettings = (): GeneralSettingsType => ({
   spotify_client_id: null,
   spotify_client_secret: null,
   enable_apple_lookups: true,
+  enable_musicbrainz: true,
+  musicbrainz_url: "https://musicbrainz.org",
+  theaudiodb_key: null,
+  fanarttv_key: null,
   enable_watcher: true,
   download_images: true,
   static_dir: "/tmp/igloo/static",
@@ -429,6 +433,12 @@ function stringField(
 ) {
   const value = body[key];
   return typeof value === "string" ? value : fallback;
+}
+
+function isHttpAddress(value: string) {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (url.protocol === "http:" || url.protocol === "https:") && url.host !== "" && url.search === "" && url.hash === "" && url.username === "" && url.password === "";
 }
 
 function booleanField(
@@ -995,12 +1005,22 @@ async function handleSettingsRoutes(
         current.spotify_client_secret,
       ),
       enable_apple_lookups: booleanField(body, "enable_apple_lookups", current.enable_apple_lookups),
+      enable_musicbrainz: booleanField(body, "enable_musicbrainz", current.enable_musicbrainz),
+      // Normalized, as musicbrainz.NormalizeBaseURL does.
+      musicbrainz_url: stringField(body, "musicbrainz_url", current.musicbrainz_url).trim().replace(/\/$/, ""),
+      theaudiodb_key: nullableStringField(body, "theaudiodb_key", current.theaudiodb_key),
+      fanarttv_key: nullableStringField(body, "fanarttv_key", current.fanarttv_key),
       enable_watcher: booleanField(body, "enable_watcher", current.enable_watcher),
       download_images: booleanField(body, "download_images", current.download_images),
       // Trimmed, as the Go request's values() does.
       static_dir: stringField(body, "static_dir", current.static_dir).trim(),
       transcode_dir: stringField(body, "transcode_dir", current.transcode_dir).trim(),
     };
+    // UpdateGeneralSettings checks the MusicBrainz URL before the directories.
+    if (!isHttpAddress(next.musicbrainz_url)) {
+      sendFailure(response, 400, "MusicBrainz URL must be an http or https address");
+      return true;
+    }
     // UpdateGeneralSettings' directory rules, in its order.
     for (const [field, name] of [
       ["static_dir", "static"],

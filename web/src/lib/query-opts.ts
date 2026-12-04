@@ -65,6 +65,7 @@ import {
   getNotifications,
   getUnreadNotificationCount,
   getUserPin,
+  getAlbumSearchStatus,
   getSpotifyStatus,
   getPlaylistDetails,
   getPlaylists,
@@ -101,6 +102,7 @@ import {
   SHOWS_BY_GENRE_KEY,
   SHOWS_STATS_KEY,
   CONTINUE_WATCHING_KEY,
+  ALBUM_SEARCH_STATUS_KEY,
   SPOTIFY_STATUS_KEY,
   TMDB_STATUS_KEY,
   LIBRARY_MOVIE_DETAILS_KEY,
@@ -334,6 +336,14 @@ export function tmdbStatusQueryOpts() {
   return queryOptions({
     queryKey: [TMDB_STATUS_KEY],
     queryFn: ({ signal }) => getTmdbStatus(signal),
+    staleTime: freshFor(STALE_CATALOG),
+  });
+}
+
+export function albumSearchStatusQueryOpts() {
+  return queryOptions({
+    queryKey: [ALBUM_SEARCH_STATUS_KEY],
+    queryFn: ({ signal }) => getAlbumSearchStatus(signal),
     staleTime: freshFor(STALE_CATALOG),
   });
 }

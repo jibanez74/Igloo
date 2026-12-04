@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS settings (
   -- Apple lookups need no credentials; this turns them off. Read at each music
   -- scan start.
   enable_apple_lookups BOOLEAN NOT NULL DEFAULT true,
+  -- MusicBrainz lookups need no credentials either; the music background
+  -- worker reads both at each pass. The URL may name a mirror.
+  enable_musicbrainz BOOLEAN NOT NULL DEFAULT true,
+  musicbrainz_url TEXT NOT NULL DEFAULT 'https://musicbrainz.org',
+  -- TheAudioDB's personal key; NULL reads it with the public key. The
+  -- fanart.tv key; NULL leaves fanart.tv out. Read at each pass too.
+  theaudiodb_key TEXT,
+  fanarttv_key TEXT,
   hardware_acceleration_device TEXT CHECK (
     hardware_acceleration_device IN ('cpu', 'apple', 'nvidia', 'intel')
   ),
@@ -120,8 +128,17 @@ CREATE TABLE IF NOT EXISTS musicians (
   sort_name TEXT NOT NULL,
   summary TEXT,
   spotify_id TEXT UNIQUE,
+  -- The MusicBrainz artist most of the artist's credits carry in their tags.
+  -- Not unique: tags decide what an artist is, so two artists may share one.
+  musicbrainz_id TEXT,
   thumb TEXT,
   thumb_source TEXT,
+  -- A wide background image of the artist, from TheAudioDB or fanart.tv.
+  fanart TEXT,
+  fanart_source TEXT,
+  -- The provider an admin fixed the artist's match on (Fix match); NULL while
+  -- the background lookups choose it. See albums.match_locked.
+  match_locked TEXT CHECK (match_locked IN ('musicbrainz', 'spotify')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -140,8 +157,13 @@ CREATE TABLE IF NOT EXISTS albums (
   title TEXT NOT NULL,
   sort_title TEXT NOT NULL,
   spotify_id TEXT UNIQUE,
-  -- An album is matched by Apple or by Spotify, never both.
+  -- Apple's match; an album the background lookups matched on Spotify before
+  -- keeps that id too.
   apple_id INTEGER UNIQUE,
+  -- The MusicBrainz release and release group most of the album's tracks carry
+  -- in their tags. Not unique, like musicians.musicbrainz_id.
+  musicbrainz_release_id TEXT,
+  musicbrainz_release_group_id TEXT,
   album_type TEXT CHECK (album_type IN ('album', 'single', 'compilation')),
   musician TEXT,
   release_date TEXT,
@@ -149,6 +171,16 @@ CREATE TABLE IF NOT EXISTS albums (
   total_tracks INTEGER,
   cover TEXT,
   cover_source TEXT,
+  -- The URL of the copy of the album's own art, a folder image or a picture
+  -- embedded in a track, under <static_dir>/local/albums/<id>/. It wins over
+  -- cover_source, and the artwork syncer never touches it.
+  cover_local TEXT,
+  -- The provider an admin fixed the album's match on (Fix match); NULL while
+  -- the background lookups choose it. The locked match's values come before
+  -- the tags' and every other lookup provider's (the album's own art and
+  -- Apple Music's cover still win over its cover), and the lookups never
+  -- search for the album: a refresh fetches the match again by its id.
+  match_locked TEXT CHECK (match_locked IN ('musicbrainz', 'spotify')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -176,9 +208,9 @@ CREATE TABLE IF NOT EXISTS tracks (
   sort_title TEXT NOT NULL,
   file_path TEXT NOT NULL UNIQUE,
   file_name TEXT NOT NULL,
-  container TEXT NOT NULL CHECK (container IN ('mp3', 'flac', 'm4a')),
+  container TEXT NOT NULL CHECK (container IN ('mp3', 'flac', 'm4a', 'opus', 'ogg', 'aiff', 'aif', 'wav')),
   mime_type TEXT NOT NULL CHECK (
-    mime_type IN ('audio/mpeg', 'audio/flac', 'audio/mp4')
+    mime_type IN ('audio/mpeg', 'audio/flac', 'audio/mp4', 'audio/ogg', 'audio/aiff', 'audio/wav')
   ),
   codec TEXT NOT NULL,
   size INTEGER NOT NULL,
@@ -232,18 +264,15 @@ CREATE TABLE IF NOT EXISTS track_musicians (
   FOREIGN KEY (musician_id) REFERENCES musicians (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- track_id second so MusicArtistTrackMetadata pages an artist's tracks in
--- track_id order without a temporary sort.
+-- Finds an artist's tracks, in track_id order, without a scan of the table.
 CREATE INDEX IF NOT EXISTS idx_track_musicians_musician_track ON track_musicians (musician_id, track_id);
 
--- Genre links record their source. Spotify stopped supplying genres to this
--- app in 2026, so the scanner writes only local rows; the provenance column is
--- retained. The same applies to album_genres.
+-- An artist's and an album's genres are their tracks' (the triggers below
+-- keep them in step); no provider supplies genres.
 CREATE TABLE IF NOT EXISTS musician_genres (
   musician_id INTEGER NOT NULL,
   genre_id INTEGER NOT NULL,
-  source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'spotify')),
-  PRIMARY KEY (musician_id, genre_id, source),
+  PRIMARY KEY (musician_id, genre_id),
   FOREIGN KEY (musician_id) REFERENCES musicians (id) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (genre_id) REFERENCES genres (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -269,8 +298,7 @@ CREATE TABLE IF NOT EXISTS track_genres (
 CREATE TABLE IF NOT EXISTS album_genres (
   album_id INTEGER NOT NULL,
   genre_id INTEGER NOT NULL,
-  source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'spotify')),
-  PRIMARY KEY (album_id, genre_id, source),
+  PRIMARY KEY (album_id, genre_id),
   FOREIGN KEY (album_id) REFERENCES albums (id) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (genre_id) REFERENCES genres (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -294,26 +322,42 @@ CREATE TABLE IF NOT EXISTS music_album_identity (
 
 CREATE INDEX IF NOT EXISTS music_album_identity_owner ON music_album_identity (album_id);
 
--- The artist retry candidates reach an artist's albums through artist_key
--- alone, which the primary key cannot serve: title_key leads it.
-CREATE INDEX IF NOT EXISTS music_album_identity_artist ON music_album_identity (artist_key, album_id);
-
 CREATE TABLE IF NOT EXISTS music_genre_identity (
   identity_key TEXT PRIMARY KEY,
   genre_id INTEGER NOT NULL REFERENCES genres (id) ON DELETE CASCADE
 );
 
--- Original tags support enrichment retries and credit reconciliation
--- without probing files again. The Apple ids are the catalog ids an iTunes
--- Store purchase carries; NULL when the file has none.
+-- Original tags support enrichment and the votes over an album's or artist's
+-- tracks without probing files again. artist_tag is the artist the scan used,
+-- from the tag or the file's path. The Apple ids are the catalog ids an iTunes
+-- Store purchase carries; NULL when the file has none. The MusicBrainz ids are
+-- the ones the file's tags carry (the album artists' joined with ';' in credit
+-- order), NULL when absent or not UUIDs; the album's ids are their majority.
+-- The track artists' ids pair with their credits in music_credit_ids.
+-- mb_recording_id, isrc and label are kept for recording-level lookups no
+-- provider makes yet (docs/known-issues.md). track_total is 0 when untagged.
+-- picture_stream is the index of the picture the file embeds, its front cover
+-- when it marks one; NULL without one.
+-- path_dependent marks a file whose name or folders can give it its title,
+-- album, artist or track number, or gave it its disc number: a move resolves
+-- it again (see ForgetTrackFingerprintHash).
 CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
   artist_tag TEXT NOT NULL,
-  artist_key TEXT NOT NULL,
   artist_sort TEXT NOT NULL,
   album_sort TEXT NOT NULL,
   apple_track_id INTEGER,
-  apple_album_id INTEGER
+  apple_album_id INTEGER,
+  mb_recording_id TEXT,
+  mb_release_id TEXT,
+  mb_release_group_id TEXT,
+  mb_album_artist_ids TEXT,
+  isrc TEXT,
+  label TEXT,
+  compilation BOOLEAN NOT NULL DEFAULT false,
+  track_total INTEGER NOT NULL DEFAULT 0,
+  picture_stream INTEGER,
+  path_dependent BOOLEAN NOT NULL DEFAULT false
 );
 
 -- Explicit credit sort values contribute at most one vote per track and artist.
@@ -329,30 +373,100 @@ CREATE TABLE IF NOT EXISTS music_credit_metadata (
 -- track, and this order hands them over already grouped instead of sorting them.
 CREATE INDEX IF NOT EXISTS music_credit_metadata_votes ON music_credit_metadata (musician_id, track_id, sort_name);
 
--- Spotify dates are a fallback when no valid local track date remains.
+-- The MusicBrainz artist id a track's tags give each credit, paired by
+-- position only when the tag holds one id per credit. Each row is a track's
+-- one vote for musicians.musicbrainz_id: when two credits of a track resolve
+-- to one artist, the first id stays.
+CREATE TABLE IF NOT EXISTS music_credit_ids (
+  track_id INTEGER NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+  musician_id INTEGER NOT NULL REFERENCES musicians (id) ON DELETE CASCADE,
+  musicbrainz_id TEXT NOT NULL,
+  FOREIGN KEY (track_id, musician_id) REFERENCES track_musicians (track_id, musician_id) ON DELETE CASCADE,
+  PRIMARY KEY (track_id, musician_id)
+);
+
+-- The id vote reads one artist's rows.
+CREATE INDEX IF NOT EXISTS music_credit_ids_votes ON music_credit_ids (musician_id, musicbrainz_id);
+
+-- Provider values are fallbacks for what the album's tracks leave out, the
+-- keyless ones first: the MusicBrainz date, then the Spotify one, when no
+-- valid local track date remains; the release and release group MusicBrainz
+-- matched when no track carries one; and the type and track count Apple, then
+-- MusicBrainz, then Spotify give. Spotify, the optional backup, is asked only
+-- about albums neither Apple nor MusicBrainz matched.
+-- local_cover_fingerprint hashes the static directory albums.cover_local's
+-- copy is in and every source up to the one it was copied from (path, size,
+-- modification time and, for a folder image, its permissions), so an unchanged choice is not copied again.
 CREATE TABLE IF NOT EXISTS music_album_metadata (
   album_id INTEGER PRIMARY KEY REFERENCES albums (id) ON DELETE CASCADE,
-  spotify_date TEXT
+  -- The album type and track count Apple gives; albums.album_type takes the
+  -- type unless most of the album's tracks carry the compilation flag.
+  apple_album_type TEXT CHECK (apple_album_type IN ('album', 'single', 'compilation')),
+  apple_total_tracks INTEGER,
+  local_cover_fingerprint TEXT,
+  musicbrainz_release_id TEXT,
+  musicbrainz_release_group_id TEXT,
+  musicbrainz_date TEXT,
+  -- Apple's type wins over this one.
+  musicbrainz_album_type TEXT CHECK (musicbrainz_album_type IN ('album', 'single', 'compilation')),
+  musicbrainz_total_tracks INTEGER,
+  -- What the album's Spotify match gives; Apple's and MusicBrainz's win.
+  spotify_date TEXT,
+  spotify_album_type TEXT CHECK (spotify_album_type IN ('album', 'single', 'compilation')),
+  spotify_total_tracks INTEGER,
+  -- The covers the Cover Art Archive and fanart.tv have for the album's
+  -- release group, and the one its Spotify match has, and the one of them the
+  -- lookup stages last gave albums.cover_source: an album with no other cover
+  -- takes the first found, in that order, and a cover Apple set since stays.
+  caa_cover TEXT,
+  fanarttv_cover TEXT,
+  spotify_cover TEXT,
+  art_cover TEXT,
+  -- The release group caa_cover and fanarttv_cover were found for. It
+  -- outlives the outcomes a refresh or a key change forgets, so a lookup
+  -- that then fails keeps covers still the album's group's.
+  art_group TEXT
 );
 
--- Album-credit adoption targets survive provider failures and scan interruption.
-CREATE TABLE IF NOT EXISTS music_spotify_adoptions (
-  musician_id INTEGER PRIMARY KEY NOT NULL REFERENCES musicians(id) ON DELETE CASCADE,
-  spotify_id TEXT NOT NULL CHECK (spotify_id <> '')
+-- What the background worker found for an artist beyond its tags.
+CREATE TABLE IF NOT EXISTS music_musician_metadata (
+  musician_id INTEGER PRIMARY KEY REFERENCES musicians (id) ON DELETE CASCADE,
+  -- The MusicBrainz artist a matched release credits under the artist's
+  -- name, or the one artist a search by name found; the id most of the
+  -- artist's tagged credits carry wins over it.
+  musicbrainz_id TEXT,
+  -- The photos and backgrounds TheAudioDB and fanart.tv have for the artist,
+  -- and the photo of its Spotify match; musicians.thumb_source and
+  -- fanart_source take the first found, in that order.
+  audiodb_thumb TEXT,
+  audiodb_fanart TEXT,
+  fanarttv_thumb TEXT,
+  fanarttv_fanart TEXT,
+  spotify_thumb TEXT,
+  -- The MusicBrainz artist id the TheAudioDB and fanart.tv values, and the
+  -- biography, were found for. It outlives the outcomes a refresh or a key
+  -- change forgets, so a lookup that then fails keeps what is still the
+  -- artist's, and an artist that lost its id loses them.
+  art_id TEXT
 );
 
--- Cached provider outcomes survive rescans, one per entity: provider names the
--- catalog that settled it. Entity type determines the owner; maintenance
--- triggers remove entries when that owner is deleted. A miss keeps the best
--- candidate's name and score so it can be explained. attempts counts the scans
--- in a row whose lookup failed, failed_at is the start (unix milliseconds) of
--- the latest of them, so one scan counts once, and from the second,
--- retry_after (unix seconds) holds the entity back from the scan's retry pass
--- until then.
+-- Cached provider outcomes survive rescans, one per entity and provider, so
+-- each provider's lookups keep their own status, reason and backoff. Apple,
+-- which a scan looks albums up on, is the one provider that decides what an
+-- album is: two local albums of one Apple collection merge. The providers the
+-- background worker asks, MusicBrainz, the art services and Spotify, never
+-- merge anything: a Spotify id another album or artist holds is recorded as
+-- unmatched, reason claimed.
+-- Entity type determines the owner; maintenance triggers remove entries when that owner is
+-- deleted. A miss keeps the best
+-- candidate's name and score so it can be explained. attempts counts the runs
+-- (scans or worker passes) in a row whose lookup failed, failed_at is the
+-- start (unix milliseconds) of the latest of them, so one run counts once, and
+-- from the second, retry_after (unix seconds) holds the entity back until then.
 CREATE TABLE IF NOT EXISTS music_provider_matches (
   entity_type TEXT NOT NULL CHECK (entity_type IN ('album', 'musician', 'track')),
   entity_id INTEGER NOT NULL,
-  provider TEXT NOT NULL CHECK (provider IN ('spotify', 'apple')),
+  provider TEXT NOT NULL CHECK (provider IN ('spotify', 'apple', 'musicbrainz', 'coverartarchive', 'theaudiodb', 'fanarttv')),
   status TEXT NOT NULL CHECK (status IN ('matched', 'failed', 'unmatched')),
   reason TEXT,
   candidate TEXT,
@@ -360,7 +474,7 @@ CREATE TABLE IF NOT EXISTS music_provider_matches (
   attempts INTEGER NOT NULL DEFAULT 0,
   failed_at INTEGER,
   retry_after INTEGER,
-  PRIMARY KEY (entity_type, entity_id)
+  PRIMARY KEY (entity_type, entity_id, provider)
 );
 
 -- Successful scanner baselines; size remains on the catalog row. Filesystem
@@ -1146,8 +1260,8 @@ BEGIN
   INSERT INTO musician_albums (musician_id, album_id)
   SELECT NEW.musician_id, album_id FROM tracks
   WHERE id = NEW.track_id AND album_id IS NOT NULL ON CONFLICT DO NOTHING;
-  INSERT INTO musician_genres (musician_id, genre_id, source)
-  SELECT NEW.musician_id, genre_id, 'local' FROM track_genres
+  INSERT INTO musician_genres (musician_id, genre_id)
+  SELECT NEW.musician_id, genre_id FROM track_genres
   WHERE track_id = NEW.track_id ON CONFLICT DO NOTHING;
 END;
 
@@ -1158,7 +1272,7 @@ BEGIN
     SELECT 1 FROM tracks t JOIN track_musicians tm ON tm.track_id = t.id
     WHERE tm.musician_id = musician_albums.musician_id AND t.album_id = musician_albums.album_id
   );
-  DELETE FROM musician_genres WHERE source = 'local' AND musician_id = OLD.musician_id AND NOT EXISTS (
+  DELETE FROM musician_genres WHERE musician_id = OLD.musician_id AND NOT EXISTS (
     SELECT 1 FROM track_musicians tm JOIN track_genres tg ON tg.track_id = tm.track_id
     WHERE tm.musician_id = musician_genres.musician_id AND tg.genre_id = musician_genres.genre_id
   );
@@ -1167,24 +1281,24 @@ END;
 CREATE TRIGGER IF NOT EXISTS music_track_genres_insert_relationships
 AFTER INSERT ON track_genres
 BEGIN
-  INSERT INTO musician_genres (musician_id, genre_id, source)
-  SELECT musician_id, NEW.genre_id, 'local' FROM track_musicians
+  INSERT INTO musician_genres (musician_id, genre_id)
+  SELECT musician_id, NEW.genre_id FROM track_musicians
   WHERE track_id = NEW.track_id ON CONFLICT DO NOTHING;
-  INSERT INTO album_genres (album_id, genre_id, source)
-  SELECT album_id, NEW.genre_id, 'local' FROM tracks
+  INSERT INTO album_genres (album_id, genre_id)
+  SELECT album_id, NEW.genre_id FROM tracks
   WHERE id = NEW.track_id AND album_id IS NOT NULL ON CONFLICT DO NOTHING;
 END;
 
 CREATE TRIGGER IF NOT EXISTS music_track_genres_delete_relationships
 AFTER DELETE ON track_genres
 BEGIN
-  DELETE FROM musician_genres WHERE source = 'local' AND genre_id = OLD.genre_id
+  DELETE FROM musician_genres WHERE genre_id = OLD.genre_id
   AND musician_id IN (SELECT musician_id FROM track_musicians WHERE track_id = OLD.track_id)
   AND NOT EXISTS (
     SELECT 1 FROM track_musicians tm JOIN track_genres tg ON tg.track_id = tm.track_id
     WHERE tm.musician_id = musician_genres.musician_id AND tg.genre_id = musician_genres.genre_id
   );
-  DELETE FROM album_genres WHERE source = 'local' AND genre_id = OLD.genre_id
+  DELETE FROM album_genres WHERE genre_id = OLD.genre_id
   AND album_id = (SELECT album_id FROM tracks WHERE id = OLD.track_id)
   AND NOT EXISTS (
     SELECT 1 FROM tracks t JOIN track_genres tg ON tg.track_id = t.id
@@ -1204,19 +1318,19 @@ BEGIN
   INSERT INTO musician_albums (musician_id, album_id)
   SELECT musician_id, NEW.album_id FROM track_musicians
   WHERE track_id = NEW.id AND NEW.album_id IS NOT NULL ON CONFLICT DO NOTHING;
-  DELETE FROM album_genres WHERE source = 'local' AND album_id = OLD.album_id AND NOT EXISTS (
+  DELETE FROM album_genres WHERE album_id = OLD.album_id AND NOT EXISTS (
     SELECT 1 FROM tracks t JOIN track_genres tg ON tg.track_id = t.id
     WHERE t.album_id = album_genres.album_id AND tg.genre_id = album_genres.genre_id
   );
-  INSERT INTO album_genres (album_id, genre_id, source)
-  SELECT NEW.album_id, genre_id, 'local' FROM track_genres
+  INSERT INTO album_genres (album_id, genre_id)
+  SELECT NEW.album_id, genre_id FROM track_genres
   WHERE track_id = NEW.id AND NEW.album_id IS NOT NULL ON CONFLICT DO NOTHING;
 END;
 
 CREATE TRIGGER IF NOT EXISTS music_tracks_delete_album_genres
 AFTER DELETE ON tracks
 BEGIN
-  DELETE FROM album_genres WHERE source = 'local' AND album_id = OLD.album_id AND NOT EXISTS (
+  DELETE FROM album_genres WHERE album_id = OLD.album_id AND NOT EXISTS (
     SELECT 1 FROM tracks t JOIN track_genres tg ON tg.track_id = t.id
     WHERE t.album_id = album_genres.album_id AND tg.genre_id = album_genres.genre_id
   );
@@ -1244,6 +1358,29 @@ BEGIN
       GROUP BY m.track_id
     ) GROUP BY vote ORDER BY COUNT(*) DESC, vote COLLATE BINARY LIMIT 1
   ), name);
+END;
+
+-- Album deletion cascades away the MusicBrainz id votes of its tracks' credits
+-- too: the artists credited on it vote again without them, as
+-- ReconcileMusicArtistMusicBrainzID does, a fixed MusicBrainz match first.
+CREATE TRIGGER IF NOT EXISTS music_album_delete_artist_ids
+BEFORE DELETE ON albums
+BEGIN
+  UPDATE musicians SET musicbrainz_id = COALESCE(
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id AND musicians.match_locked = 'musicbrainz'),
+    (SELECT c.musicbrainz_id FROM music_credit_ids c JOIN tracks t ON t.id = c.track_id
+      WHERE c.musician_id = musicians.id AND t.album_id IS NOT OLD.id
+      GROUP BY c.musicbrainz_id ORDER BY COUNT(*) DESC, c.musicbrainz_id LIMIT 1),
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id)
+  ), updated_at = CURRENT_TIMESTAMP
+  WHERE id IN (SELECT tm.musician_id FROM track_musicians tm JOIN tracks t ON t.id = tm.track_id WHERE t.album_id = OLD.id)
+  AND musicbrainz_id IS NOT COALESCE(
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id AND musicians.match_locked = 'musicbrainz'),
+    (SELECT c.musicbrainz_id FROM music_credit_ids c JOIN tracks t ON t.id = c.track_id
+      WHERE c.musician_id = musicians.id AND t.album_id IS NOT OLD.id
+      GROUP BY c.musicbrainz_id ORDER BY COUNT(*) DESC, c.musicbrainz_id LIMIT 1),
+    (SELECT musicbrainz_id FROM music_musician_metadata WHERE musician_id = musicians.id)
+  );
 END;
 
 -- TV catalog: directories own shows; physical files own technical metadata.
@@ -1660,7 +1797,8 @@ CREATE TABLE IF NOT EXISTS library_mount_points (
 ) WITHOUT ROWID;
 
 -- Library artwork. Each image column holds the value the API returns, and its
--- _source column the provider reference (a TMDB path, or a Spotify or Apple
+-- _source column the provider reference (a TMDB path, or a Spotify, Apple,
+-- Cover Art Archive, TheAudioDB or fanart.tv
 -- URL) that the scanners and the movie editor write. A new source becomes the
 -- returned value; writing the same source again keeps a downloaded copy that
 -- replaced it, an /api/static/... URL. The triggers leave updated_at alone,
@@ -1771,25 +1909,26 @@ BEGIN
   UPDATE networks SET logo = new.logo_source WHERE id = new.id;
 END;
 
+-- An album's own art wins over its provider's.
 CREATE TRIGGER IF NOT EXISTS albums_artwork_ai
 AFTER INSERT ON albums
-WHEN new.cover_source IS NOT NULL
+WHEN COALESCE(new.cover_local, new.cover_source) IS NOT NULL
 BEGIN
-  UPDATE albums SET cover = new.cover_source WHERE id = new.id;
+  UPDATE albums SET cover = COALESCE(new.cover_local, new.cover_source) WHERE id = new.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS albums_artwork_au
-AFTER UPDATE OF cover_source ON albums
-WHEN new.cover_source IS NOT old.cover_source
+AFTER UPDATE OF cover_source, cover_local ON albums
+WHEN new.cover_source IS NOT old.cover_source OR new.cover_local IS NOT old.cover_local
 BEGIN
-  UPDATE albums SET cover = new.cover_source WHERE id = new.id;
+  UPDATE albums SET cover = COALESCE(new.cover_local, new.cover_source) WHERE id = new.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_ai
 AFTER INSERT ON musicians
-WHEN new.thumb_source IS NOT NULL
+WHEN new.thumb_source IS NOT NULL OR new.fanart_source IS NOT NULL
 BEGIN
-  UPDATE musicians SET thumb = new.thumb_source WHERE id = new.id;
+  UPDATE musicians SET thumb = new.thumb_source, fanart = new.fanart_source WHERE id = new.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_au
@@ -1797,6 +1936,13 @@ AFTER UPDATE OF thumb_source ON musicians
 WHEN new.thumb_source IS NOT old.thumb_source
 BEGIN
   UPDATE musicians SET thumb = new.thumb_source WHERE id = new.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS musicians_fanart_artwork_au
+AFTER UPDATE OF fanart_source ON musicians
+WHEN new.fanart_source IS NOT old.fanart_source
+BEGIN
+  UPDATE musicians SET fanart = new.fanart_source WHERE id = new.id;
 END;
 
 -- A copy lives in the folder of its row's provider ID, so a new ID returns
@@ -1837,19 +1983,28 @@ BEGIN
   UPDATE networks SET logo = logo_source WHERE id = new.id AND logo LIKE '/api/static/%';
 END;
 
--- An album's folder is its Spotify ID, or its Apple ID without one.
+-- An album's folder is its Spotify ID, else its Apple ID, else its
+-- MusicBrainz release group, an empty ID naming none (providerKey in
+-- internal/artwork, and SetAlbumCoverArtwork). Only a change of that folder
+-- sends a copy back to its source: a release group found for an album Spotify
+-- names keeps its copy. Its own art lives in a folder of its own and stays.
 CREATE TRIGGER IF NOT EXISTS albums_artwork_key_au
-AFTER UPDATE OF spotify_id, apple_id ON albums
-WHEN new.spotify_id IS NOT old.spotify_id OR new.apple_id IS NOT old.apple_id
+AFTER UPDATE OF spotify_id, apple_id, musicbrainz_release_group_id ON albums
+WHEN COALESCE(NULLIF(new.spotify_id, ''), CAST(new.apple_id AS TEXT), NULLIF(new.musicbrainz_release_group_id, ''))
+  IS NOT COALESCE(NULLIF(old.spotify_id, ''), CAST(old.apple_id AS TEXT), NULLIF(old.musicbrainz_release_group_id, ''))
 BEGIN
-  UPDATE albums SET cover = cover_source WHERE id = new.id AND cover LIKE '/api/static/%';
+  UPDATE albums SET cover = cover_source WHERE id = new.id AND cover_local IS NULL AND cover LIKE '/api/static/%';
 END;
 
+-- A musician's folder is its Spotify ID, else its MusicBrainz artist, as
+-- albums_artwork_key_au reads it.
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_key_au
-AFTER UPDATE OF spotify_id ON musicians
-WHEN new.spotify_id IS NOT old.spotify_id
+AFTER UPDATE OF spotify_id, musicbrainz_id ON musicians
+WHEN COALESCE(NULLIF(new.spotify_id, ''), NULLIF(new.musicbrainz_id, ''))
+  IS NOT COALESCE(NULLIF(old.spotify_id, ''), NULLIF(old.musicbrainz_id, ''))
 BEGIN
   UPDATE musicians SET thumb = thumb_source WHERE id = new.id AND thumb LIKE '/api/static/%';
+  UPDATE musicians SET fanart = fanart_source WHERE id = new.id AND fanart LIKE '/api/static/%';
 END;
 
 -- The image columns that still return their source: new rows and sources, and
@@ -1883,4 +2038,5 @@ CREATE INDEX IF NOT EXISTS idx_albums_artwork_pending ON albums (id)
 WHERE cover_source IS NOT NULL AND cover IS cover_source;
 
 CREATE INDEX IF NOT EXISTS idx_musicians_artwork_pending ON musicians (id)
-WHERE thumb_source IS NOT NULL AND thumb IS thumb_source;
+WHERE (thumb_source IS NOT NULL AND thumb IS thumb_source)
+   OR (fanart_source IS NOT NULL AND fanart IS fanart_source);

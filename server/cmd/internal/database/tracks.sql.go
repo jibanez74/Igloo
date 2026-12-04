@@ -27,6 +27,38 @@ func (q *Queries) DeleteMissingTrack(ctx context.Context, arg DeleteMissingTrack
 	return result.RowsAffected()
 }
 
+const forgetTrackFingerprintHash = `-- name: ForgetTrackFingerprintHash :execrows
+UPDATE track_file_fingerprints SET sha256 = zeroblob(32)
+WHERE track_file_fingerprints.track_id = ?1 AND (
+  (CAST(?2 AS BOOLEAN) AND EXISTS (
+    SELECT 1 FROM tracks t WHERE t.id = track_file_fingerprints.track_id AND t.disc = 0
+  ))
+  OR EXISTS (
+    SELECT 1 FROM music_track_metadata m WHERE m.track_id = track_file_fingerprints.track_id AND m.path_dependent
+  )
+)
+`
+
+type ForgetTrackFingerprintHashParams struct {
+	ID             int64 `json:"id"`
+	IntoDiscFolder bool  `json:"into_disc_folder"`
+}
+
+// A moved file whose name and folders can give it its title, album, artist or
+// numbers, or one without a disc number moved into a disc folder
+// (into_disc_folder), forgets its content digest: the next run that reads it
+// resolves it again rather than only recording its new fingerprint. A disc
+// tag outranks the folder, so a tagged disc keeps its digest, and with it its
+// provider pairing. The rest of the fingerprint stays, so a second move is
+// still recognized.
+func (q *Queries) ForgetTrackFingerprintHash(ctx context.Context, arg ForgetTrackFingerprintHashParams) (int64, error) {
+	result, err := q.exec(ctx, q.forgetTrackFingerprintHashStmt, forgetTrackFingerprintHash, arg.ID, arg.IntoDiscFolder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAlbumsCount = `-- name: GetAlbumsCount :one
 SELECT
   COUNT(*)
@@ -500,33 +532,23 @@ const linkMusicTrackSpotify = `-- name: LinkMusicTrackSpotify :exec
 UPDATE tracks
 SET
   spotify_id = ?1,
-  explicit = ?2,
-  track_index = CASE WHEN track_index = 0 THEN ?3 ELSE track_index END,
+  explicit = CASE WHEN apple_id IS NULL THEN ?2 ELSE explicit END,
   updated_at = CURRENT_TIMESTAMP
-WHERE id = ?4
-  AND (
-    spotify_id IS NOT ?1
-    OR explicit IS NOT ?2
-    OR (track_index = 0 AND ?3 <> 0)
-  )
+WHERE id = ?3
+  AND (spotify_id IS NOT ?1 OR (apple_id IS NULL AND explicit IS NOT ?2))
 `
 
 type LinkMusicTrackSpotifyParams struct {
-	SpotifyID  sql.NullString `json:"spotify_id"`
-	Explicit   bool           `json:"explicit"`
-	TrackIndex int64          `json:"track_index"`
-	ID         int64          `json:"id"`
+	SpotifyID sql.NullString `json:"spotify_id"`
+	Explicit  bool           `json:"explicit"`
+	ID        int64          `json:"id"`
 }
 
-// Guarded so an unchanged link does not advance updated_at. A track number is
-// only ever filled in, never replaced: the file's own tag wins when it has one.
+// Guarded so an unchanged link does not advance updated_at. The track number
+// stays the file's: a match never changes an album's structure, and a track
+// Apple paired keeps the explicit flag Apple gave it.
 func (q *Queries) LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error {
-	_, err := q.exec(ctx, q.linkMusicTrackSpotifyStmt, linkMusicTrackSpotify,
-		arg.SpotifyID,
-		arg.Explicit,
-		arg.TrackIndex,
-		arg.ID,
-	)
+	_, err := q.exec(ctx, q.linkMusicTrackSpotifyStmt, linkMusicTrackSpotify, arg.SpotifyID, arg.Explicit, arg.ID)
 	return err
 }
 

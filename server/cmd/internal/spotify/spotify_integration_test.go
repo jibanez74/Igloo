@@ -35,12 +35,7 @@ func newIntegrationClient(t *testing.T) *Client {
 		t.Fatal("SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET must be set")
 	}
 
-	client, err := New(context.Background(), clientID, clientSecret)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	return client
+	return New(clientID, clientSecret)
 }
 
 // Popularity, followers and genres are not decoded: Spotify stopped sending
@@ -59,10 +54,17 @@ func TestSpotifyIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("matches an album and loads its details with every track", func(t *testing.T) {
-		album, err := client.MatchAlbum(ctx, AlbumQuery{Title: "OK Computer", Artist: "Radiohead", Year: 1997, TotalTracks: 12})
+	t.Run("finds an album by title and artist and loads every track", func(t *testing.T) {
+		found, err := client.SearchAlbumsByArtist(ctx, "OK Computer", "Radiohead")
 		if err != nil {
-			t.Fatalf("MatchAlbum: %v", err)
+			t.Fatalf("SearchAlbumsByArtist: %v", err)
+		}
+		if len(found) == 0 {
+			t.Fatal("SearchAlbumsByArtist found no album")
+		}
+		album, err := client.GetAlbum(ctx, found[0].ID)
+		if err != nil {
+			t.Fatalf("GetAlbum: %v", err)
 		}
 		if album.ID == "" || !strings.HasPrefix(album.Name, "OK Computer") || album.TotalTracks == 0 || len(album.Images) == 0 || album.AlbumType != "album" {
 			t.Fatalf("album = %+v, want the OK Computer album with tracks and a cover", album)
@@ -78,16 +80,8 @@ func TestSpotifyIntegration(t *testing.T) {
 		if first.ID == "" || first.Name == "" || first.TrackNumber != 1 || first.DiscNumber != 1 || first.Duration == 0 {
 			t.Fatalf("first track = %+v, want id, name, position and length", first)
 		}
-		if len(album.Artists) == 0 || album.Artists[0].ID == "" {
-			t.Fatalf("artists = %+v, want the credited artist with an id", album.Artists)
-		}
-
-		artist, err := client.GetArtist(ctx, album.Artists[0].ID)
-		if err != nil {
-			t.Fatalf("GetArtist: %v", err)
-		}
-		if artist.Name != "Radiohead" || len(artist.Images) == 0 {
-			t.Fatalf("artist = %+v, want Radiohead with an image", artist)
+		if len(album.Artists) == 0 || album.Artists[0].Name != "Radiohead" {
+			t.Fatalf("artists = %+v, want Radiohead credited", album.Artists)
 		}
 	})
 
@@ -102,15 +96,10 @@ func TestSpotifyIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("reports an unmatched album as a match error", func(t *testing.T) {
-		_, err := client.MatchAlbum(ctx, AlbumQuery{Title: "Qzxv Wplk Nonexistent Album 4417", Artist: "Nobody Qzxv"})
-		matchErr, ok := errors.AsType[*MatchError](err)
-		if !ok {
-			t.Fatalf("err = %v, want a MatchError", err)
-		}
-		unmatched := matchErr.Info.Reason == MatchReasonNoResults || matchErr.Info.Reason == MatchReasonScoreBelowThreshold
-		if !unmatched {
-			t.Fatalf("reason = %q, want no_results or score_below_threshold", matchErr.Info.Reason)
+	t.Run("finds no album for a title nobody released", func(t *testing.T) {
+		found, err := client.SearchAlbumsByArtist(ctx, "Qzxv Wplk Nonexistent Album 4417", "Nobody Qzxv")
+		if err != nil || len(found) != 0 {
+			t.Fatalf("found = %+v, err = %v, want no albums", found, err)
 		}
 	})
 

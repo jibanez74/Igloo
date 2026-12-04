@@ -585,26 +585,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/spotify/albums/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Search Spotify albums
-         * @description Returns at most 10 results. The Spotify call, token request and retries included, has 15 seconds. A Spotify rate limit with a Retry-After of 5 seconds or less is waited out, up to twice, when the wait ends inside that time, so a search can take several seconds longer; any other rate limit, including one reporting the account's quota spent, fails the request with 502.
-         */
-        post: operations["searchSpotifyAlbums"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/spotify/tracks/search": {
         parameters: {
             query?: never;
@@ -2099,7 +2079,7 @@ export interface paths {
         };
         /**
          * Get library scan progress
-         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns the current/latest in-memory report of each library scanner (movies, shows, music) in one response, so a client polls one route for all three. No persistent history. Each report is read under its own scanner's lock, one after another, so the three are not one atomic snapshot. Interrupted scans retain committed work and report canceled or failed, never successful completion. Movie reports keep local and enrichment counts separate. TV show reports count physical files locally and entities (shows, seasons, and episodes) during enrichment, so the two do not add up. Music discovery and processing are interleaved, so total grows while the local phase runs, and music enrichment tallies count unique artists and albums, one outcome each, across Apple Music and Spotify.
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns the current/latest in-memory report of each library scanner (movies, shows, music) in one response, so a client polls one route for all three. No persistent history. Each report is read under its own scanner's lock, one after another, so the three are not one atomic snapshot. Interrupted scans retain committed work and report canceled or failed, never successful completion. Movie reports keep local and enrichment counts separate. TV show reports count physical files locally and entities (shows, seasons, and episodes) during enrichment, so the two do not add up. Music discovery and processing are interleaved, so total grows while the local phase runs, and music enrichment tallies count unique albums, one outcome each, of the Apple Music pass.
          */
         get: operations["getScanStatus"];
         put?: never;
@@ -2121,7 +2101,7 @@ export interface paths {
         put?: never;
         /**
          * Trigger a music library scan
-         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The scan runs asynchronously; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when no music directory is configured. Files are inspected by cleaned catalog path using persisted filesystem fingerprints and full-file SHA-256. Matching filesystem metadata skips hashing and probing; identical bytes with changed metadata update only the fingerprint. New or changed bytes are processed after a 60-second quiet period from the later of modification and status-change time. Recent, future-dated, or unstable files preserve their previous records and retry on the next startup or manual scan; deferred totals are logged separately from failures. New and changed m4a files have the Apple catalog ids of an iTunes purchase read and kept. When Apple lookups are enabled, albums whose files carry an Apple collection id are looked up on Apple Music after the walk, in batches, and their tracks paired by catalog id; an album Apple no longer lists falls back to Spotify in the same scan. When Spotify is available, other missing or failed artist and album enrichment is retried from catalog metadata even for unchanged files, without probing them again; confirmed matches and non-matches are retained. Local sort tags and album dates are reconciled from current track contributions, with Spotify dates used only when no valid local date remains. Music identities normalize surrounding whitespace and case; Apple Music and Spotify id collisions retain the existing owner and preserve track IDs. Track changes and deletions reconcile local artist, album, and genre relationships and derived sorting and dates. Missing-file cleanup runs before the Apple Music and Spotify passes. Startup and manual scans remove confirmed missing catalog files, including broken symlink targets and rows without fingerprints, only within the directory captured at scan start. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports an issue per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Cleanup follows a successful walk and final batch; files seen during the scan remain protected even if processing fails or is deferred. Cancellation, fatal walk failures, and unavailable or replaced roots prevent cleanup. Permission and I/O failures and symlink loops preserve records. Root accessibility and identity and file absence are rechecked before each deletion commits; runtime caches are invalidated after commit. Unreferenced shared metadata remains. A file renamed or moved within the library keeps its catalog row, paired with it by inode, size and modification time once its old path is confirmed missing, so watch progress, likes, playlist entries and its match survive; a copy that leaves the original in place is imported on its own. No forced refresh is performed. GET /api/settings/scan returns the current/latest in-memory report; duplicate protection lasts for the entire run. Completion logs include local, cleanup and enrichment counts.
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The scan runs asynchronously; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when no music directory is configured. Files are inspected by cleaned catalog path using persisted filesystem fingerprints and full-file SHA-256. Matching filesystem metadata skips hashing and probing; identical bytes with changed metadata update only the fingerprint. New or changed bytes are processed after a 60-second quiet period from the later of modification and status-change time. Recent, future-dated, or unstable files preserve their previous records and retry on the next startup or manual scan; deferred totals are logged separately from failures. Tracks are mp3, flac, m4a, opus, ogg, aiff, aif and wav files; macOS ._ companion files, system folders such as .Trashes, .fseventsd and @eaDir, and iTunes LP (.itlp) bundles are skipped. Tags are read from the container and, where the container has none (Opus, Ogg Vorbis), from the audio stream, including MusicBrainz ids, whose per-track majority becomes the album's and artist's. New and changed m4a files have the Apple catalog ids of an iTunes purchase read and kept. When Apple lookups are enabled, albums whose files carry an Apple collection id are looked up on Apple Music after the walk, in batches, and their tracks paired by catalog id; an album Apple no longer lists is left to the background lookups. Local sort tags and album dates are reconciled from current track contributions, with the MusicBrainz, then the Spotify release date used only when no valid local date remains. Music identities normalize surrounding whitespace and case; an Apple Music collection two albums share merges them into the existing owner, preserving track IDs, and nothing else merges. Track changes and deletions reconcile local artist, album, and genre relationships and derived sorting and dates. Missing-file cleanup runs before the Apple Music pass. Spotify, an optional backup, is asked only by the background lookups after the scan. Startup and manual scans remove confirmed missing catalog files, including broken symlink targets and rows without fingerprints, only within the directory captured at scan start. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports an issue per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Cleanup follows a successful walk and final batch; files seen during the scan remain protected even if processing fails or is deferred. Cancellation, fatal walk failures, and unavailable or replaced roots prevent cleanup. Permission and I/O failures and symlink loops preserve records. Root accessibility and identity and file absence are rechecked before each deletion commits; runtime caches are invalidated after commit. Unreferenced shared metadata remains. A file renamed or moved within the library keeps its catalog row, paired with it by inode, size and modification time once its old path is confirmed missing, so watch progress, likes, playlist entries and its match survive; a copy that leaves the original in place is imported on its own. No forced refresh is performed. GET /api/settings/scan returns the current/latest in-memory report; duplicate protection lasts for the entire run. Completion logs include local, cleanup and enrichment counts.
          */
         post: operations["triggerMusicScan"];
         delete?: never;
@@ -2181,6 +2161,46 @@ export interface paths {
         get: operations["getMusicStats"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/album-search/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Request Album availability
+         * @description Available while enable_musicbrainz is on or Spotify has credentials (spotify_client_id and spotify_client_secret in the general settings). Settings saved there apply at the next request, with no restart.
+         */
+        get: operations["getAlbumSearchStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/album-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search albums to request
+         * @description Backs the Request Album picker; any signed-in user may search. MusicBrainz answers first while enable_musicbrainz is on: release groups titled `title` (by `artist` when given), or, when none is and no artist was given, a MusicBrainz free-text search of `title` (which reads artist credits as well as titles). Equal search scores rank the group with more releases first, and its requests go before the music worker's on the same host. Spotify, when it has credentials, answers only when MusicBrainz found nothing or failed: a field search by title and artist, else a free-text search of the title. Each provider has 10 seconds. Returns at most 10 results, all from one provider.
+         */
+        post: operations["searchAlbumsToRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2264,6 +2284,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/music/albums/{id}/match/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search an album's Fix match candidates
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the album Fix match picker. MusicBrainz release groups titled `title` (by `artist` when given; with no artist and no hit, a free-text search of `title`) while enable_musicbrainz is on, then, when Spotify has credentials, Spotify albums (a field search by title and artist, else a free-text search of the title): both providers answer, each with at most 10 results and 10 seconds, MusicBrainz's first. MusicBrainz requests go before the music worker's on the same host. already_in_library and library_album_id mark only a result that is this album's own release group, or a Spotify album a library album (this one or another) holds; no result is marked by name.
+         */
+        post: operations["searchAlbumMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/albums/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix an album's match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Applies the chosen match at once: for musicbrainz, provider_id is a release group, whose release that agrees best with the album's files (as for a release group its tags name, except that the track count of the Spotify match the fix drops is not used) the album takes (its release, group, date, type and track count, and the credits' MusicBrainz artist ids for the album's artists that have no fixed match); for spotify, a Spotify album, whose date, type, track count and cover the album takes and whose track list its tracks pair with. The match locks the album: its values come before the tags' and every other lookup provider's, and the background lookups never search for the album again. It replaces the album's other lookup match (MusicBrainz's or Spotify's); Apple Music's stays. Titles, names and grouping stay the tags'. The album's cover still prefers its own art and Apple Music's; the worker then fetches the release group's cover ahead of its other work.
+         */
+        post: operations["fixAlbumMatch"];
+        /**
+         * Reset an album to its automatic match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Unlocks the album and drops its MusicBrainz and Spotify matches, with the values and track pairings they gave and the outcomes of its background lookups, then hands the album to the worker ahead of its other work, which looks it up again from its tags. Apple Music's match stays.
+         */
+        delete: operations["resetAlbumMatch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/albums/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh an album's metadata
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Forgets the outcomes of the album's background lookups and of its tracks' Spotify pairings, keeping what they gave, and hands the album to the worker ahead of its other work: it reads the album's own art again, then looks it up again, by its tags, or, for a fixed match, by the match's own id. Apple Music's outcome, which a scan settles, stays. The response does not wait for the lookups.
+         */
+        post: operations["refreshAlbum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/music/musicians": {
         parameters: {
             query?: never;
@@ -2295,6 +2379,70 @@ export interface paths {
         get: operations["getMusicianDetails"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/musicians/{id}/match/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search an artist's Fix match candidates
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the artist Fix match picker. MusicBrainz artists named `name`, or known by it, while enable_musicbrainz is on, then, when Spotify has credentials, the artists a Spotify search for `name` lists: both providers answer, each with at most 5 results and 10 seconds, MusicBrainz's first. MusicBrainz requests go before the music worker's on the same host. library_musician_id marks only a result that is this artist's own MusicBrainz id, or a Spotify artist a library artist (this one or another) holds.
+         */
+        post: operations["searchMusicianMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/musicians/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix an artist's match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Applies the chosen match at once: for musicbrainz, provider_id is a MusicBrainz artist, whose photo, background and biography the worker then fetches from TheAudioDB and fanart.tv ahead of its other work; for spotify, a Spotify artist, whose photo comes before the others. The match locks the artist: its values come before the tags' and every other lookup provider's, and the background lookups never search for the artist again. It replaces the artist's other lookup match (MusicBrainz's or Spotify's); Apple Music's stays. Titles, names and grouping stay the tags'. A matched MusicBrainz release's credits no longer give the artist an id.
+         */
+        post: operations["fixMusicianMatch"];
+        /**
+         * Reset an artist to its automatic match
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Unlocks the artist and drops its Spotify match, the MusicBrainz id the background lookups found, and the photos, background and biography that came with them, then hands the artist's albums to the worker ahead of its other work, which looks the artist up again from its tags.
+         */
+        delete: operations["resetMusicianMatch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/musicians/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh an artist's metadata
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Forgets the outcomes of the artist's background lookups, keeping what they gave, and hands the artist's albums to the worker ahead of its other work: it fetches the photo, background and biography again by the artist's MusicBrainz id, its Spotify match again by its id, and, for an artist with neither id nor a fixed match, searches by its name. The response does not wait for the lookups.
+         */
+        post: operations["refreshMusician"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2971,15 +3119,26 @@ export interface components {
         GeneralSettings: {
             /** @description Read when the server starts; a change takes effect after a restart. */
             tmdb_key: string | null;
-            /** @description Read when the server starts; a change takes effect after a restart. */
+            /** @description Spotify, an optional backup: with both credentials set, the music background lookups ask Spotify last, for the albums neither Apple Music nor MusicBrainz matched and the artists with no photo from TheAudioDB or fanart.tv, and the request pickers search it. Read at each lookup pass and each search, so a change applies without a restart. */
             spotify_client_id: string | null;
-            /** @description Read when the server starts; a change takes effect after a restart. */
+            /** @description The secret of spotify_client_id's app; see spotify_client_id. */
             spotify_client_secret: string | null;
             /** @description Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart. */
             enable_apple_lookups: boolean;
+            /** @description Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one. */
+            enable_musicbrainz: boolean;
+            /**
+             * Format: uri
+             * @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no credentials, query or fragment (not even an empty `?` or `#`), stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass.
+             */
+            musicbrainz_url: string;
+            /** @description TheAudioDB's personal API key, which raises its limit from 30 requests a minute to 100; null reads it with the public key. Read at each background pass; changing it forgets TheAudioDB's earlier outcomes, and while lookups are on starts a pass. */
+            theaudiodb_key: string | null;
+            /** @description The fanart.tv API key; null leaves fanart.tv out. With it, the lookups take from fanart.tv the album covers the Cover Art Archive lacks and the artist photos and backgrounds TheAudioDB lacks. Read at each background pass; changing it forgets fanart.tv's earlier outcomes, and while lookups are on starts a pass. */
+            fanarttv_key: string | null;
             /** @description When true, the server watches the configured movie, show and music directories and applies each media file that is created, rewritten, moved or deleted through the scanner within seconds, without a library scan: inotify on local Linux filesystems, a directory poll every few minutes on network shares, FUSE mounts and macOS. Turning it on walks each library once; turning it off stops all watching before the response is sent. A library whose directory, or a mount inside it, disappears is paused rather than emptied. The ENABLE_WATCHER environment value seeds this only for a new database. */
             enable_watcher: boolean;
-            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
+            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos and backgrounds into static_dir and returns the downloaded copies in place of the TMDB paths and music provider URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
             download_images: boolean;
             /** @description Directory /api/static serves files from, where avatar uploads and, while download_images is on, downloaded library artwork are written. Read on each request. Changing it moves nothing: downloaded artwork is fetched again into the new directory (see download_images), but uploaded avatars stay behind, so their URLs return 404 until each user uploads again. */
             static_dir: string;
@@ -2993,9 +3152,17 @@ export interface components {
             spotify_client_secret: string;
             /** @description Whether music scans look albums up on Apple Music by the catalog ids iTunes purchases carry. Needs no credentials; read when each music scan starts, so a change applies from the next scan without a restart. */
             enable_apple_lookups: boolean;
+            /** @description Whether the music background lookups run: each album's release on MusicBrainz, the Cover Art Archive's cover for an album with none, each artist's MusicBrainz id, and its photo, background and English biography from TheAudioDB, with fanart.tv too when fanarttv_key is set. Needs no credentials; read at each background pass, and turning it on starts one. */
+            enable_musicbrainz: boolean;
+            /** @description The MusicBrainz service the lookups read, https://musicbrainz.org or a mirror: an http or https address with no credentials, query or fragment (not even an empty `?` or `#`), stored without a trailing slash. The official service is read at most once a second; a mirror is not spaced. Changing it while lookups are on starts a pass. Anything else is a 400. */
+            musicbrainz_url: string;
+            /** @description TheAudioDB's personal API key; blank, after trimming, stores null, which reads it with the public key. */
+            theaudiodb_key: string;
+            /** @description The fanart.tv API key; blank, after trimming, stores null, which leaves fanart.tv out. */
+            fanarttv_key: string;
             /** @description When true, the server watches the configured movie, show and music directories and applies each media file that is created, rewritten, moved or deleted through the scanner within seconds, without a library scan: inotify on local Linux filesystems, a directory poll every few minutes on network shares, FUSE mounts and macOS. Turning it on walks each library once; turning it off stops all watching before the response is sent. A library whose directory, or a mount inside it, disappears is paused rather than emptied. The ENABLE_WATCHER environment value seeds this only for a new database. */
             enable_watcher: boolean;
-            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos into static_dir and returns the downloaded copies in place of the TMDB paths and Spotify or Apple URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
+            /** @description While true, the server downloads movie, show, season and episode images, cast and crew photos, network logos, album covers, and musician photos and backgrounds into static_dir and returns the downloaded copies in place of the TMDB paths and music provider URLs, as the API description explains; images not downloaded yet keep those. Turning it off returns them before the response is sent and deletes the downloaded copies in the background; turning it on downloads them in the background. Changing static_dir while it is on also returns them before the response, then downloads the copies again into the new directory. */
             download_images: boolean;
             /** @description Required. Created when missing; 400 when it cannot be created or accessed. */
             static_dir: string;
@@ -3010,7 +3177,7 @@ export interface components {
         };
         UpdateGeneralSettingsData: {
             settings: components["schemas"]["GeneralSettings"];
-            /** @description True when this request changed the stored TMDB key or Spotify credentials compared with the previous save. Those clients are built when the server starts, so the change takes effect after a restart. Every other general setting, Apple lookups included, applies without a restart. */
+            /** @description True when this request changed the stored TMDB key compared with the previous save. That client is built when the server starts, so the change takes effect after a restart. Every other general setting, Apple lookups and Spotify credentials included, applies without a restart. */
             restart_required: boolean;
         };
         UpdateGeneralSettingsEnvelope: components["schemas"]["JsonSuccess"] & {
@@ -3893,22 +4060,109 @@ export interface components {
              */
             library_movie_id?: number;
         };
-        SpotifyAlbumSearchResult: {
-            spotify_id: string;
+        AlbumSearchRequest: {
+            /** @description Album title; trimmed, and a blank title returns 400. */
             title: string;
+            /** @description Album artist, optional; trimmed. */
+            artist?: string;
+        };
+        AlbumSearchResult: {
+            /**
+             * @description The service the album came from.
+             * @enum {string}
+             */
+            provider: "musicbrainz" | "spotify";
+            /** @description The MusicBrainz release group id, or the Spotify album id. */
+            provider_id: string;
+            /** @description The album's page: the release group on musicbrainz.org whatever musicbrainz_url says, or the album on Spotify. */
+            provider_url: string;
+            title: string;
+            /** @description The credited artists, in order. */
             artist_names: string[];
+            /** @description The first release date, YYYY, YYYY-MM or YYYY-MM-DD; empty when unknown. */
             release_date: string;
+            /** @description For MusicBrainz, the primary type lowercased, with any secondary types after it in parentheses, such as "album (live)"; for Spotify, its album_type. */
             album_type: string;
-            total_tracks: number;
+            /** @description Spotify's track count; absent for MusicBrainz, whose release group editions differ. */
+            total_tracks?: number;
+            /** @description For MusicBrainz, the Cover Art Archive's 250 pixel front cover of the group, which answers 404 for a group with none; for Spotify, its first image, or empty. */
             cover_url: string;
-            spotify_url: string;
-            /** @description True when a library album has this Spotify id, or, for a library album matched on Apple Music or not at all, the same normalized title and an album artist matching the result's artists joined with ", " or " & ", or, for three or more, as "A, B & C", or any one of them. */
+            /** @description True when a library album carries this release group (MusicBrainz) or Spotify id, or, for a library album carrying none of that provider's ids, the same normalized title and an album artist matching the whole credit as the provider writes it, the artists joined with ", " or " & ", or, for three or more, as "A, B & C", or any one of them. */
             already_in_library: boolean;
             /**
              * Format: int64
              * @description The library album already_in_library found; present only when it is true.
              */
             library_album_id?: number;
+        };
+        AlbumSearchResultsData: {
+            results: components["schemas"]["AlbumSearchResult"][];
+        };
+        AlbumSearchResultsEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["AlbumSearchResultsData"];
+        };
+        AlbumSearchStatusData: {
+            available: boolean;
+        };
+        AlbumSearchStatusEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["AlbumSearchStatusData"];
+        };
+        MusicMatchRequest: {
+            /**
+             * @description The service the match is on.
+             * @enum {string}
+             */
+            provider: "musicbrainz" | "spotify";
+            /** @description The match's id there: for an album, a MusicBrainz release group or a Spotify album; for an artist, a MusicBrainz or Spotify artist. Trimmed. */
+            provider_id: string;
+        };
+        MusicianMatchSearchRequest: {
+            /** @description Artist name; trimmed, and a blank name returns 400. */
+            name: string;
+        };
+        MusicianMatchResult: {
+            /**
+             * @description The service the artist came from.
+             * @enum {string}
+             */
+            provider: "musicbrainz" | "spotify";
+            /** @description The MusicBrainz or Spotify artist id. */
+            provider_id: string;
+            /** @description The artist's page: on musicbrainz.org whatever musicbrainz_url says, or on Spotify. */
+            provider_url: string;
+            name: string;
+            /** @description What tells apart artists of one name: MusicBrainz's disambiguation, type and country, joined with " · "; empty for Spotify and when MusicBrainz gives none. */
+            details: string;
+            /** @description Spotify's first image of the artist; empty for MusicBrainz, which has none, and when Spotify gives none. */
+            image_url: string;
+            /**
+             * Format: int64
+             * @description The library artist this result is the match of: this artist for its own MusicBrainz id, or the artist holding the Spotify id. Absent otherwise.
+             */
+            library_musician_id?: number;
+        };
+        MusicianMatchResultsData: {
+            results: components["schemas"]["MusicianMatchResult"][];
+        };
+        MusicianMatchResultsEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["MusicianMatchResultsData"];
+        };
+        AlbumSearchSection: {
+            results: components["schemas"]["SimpleAlbum"][];
+            /** Format: int64 */
+            total: number;
+        };
+        AlbumSearchData: {
+            query: string;
+            results: components["schemas"]["SimpleAlbum"][];
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            per_page: number;
+            /** Format: int64 */
+            total_pages: number;
         };
         SpotifyTrackSearchResult: {
             spotify_id: string;
@@ -3924,10 +4178,6 @@ export interface components {
             title?: string;
             year?: number;
             tmdb_id?: number;
-        };
-        SpotifySearchAlbumsRequest: {
-            /** @description Search title; trimmed, and a blank title returns 400. */
-            title: string;
         };
         SpotifySearchTracksRequest: {
             /** @description Search title; trimmed, and a blank title returns 400. */
@@ -3965,12 +4215,6 @@ export interface components {
         };
         SpotifyStatusEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["SpotifyStatusData"];
-        };
-        SpotifyAlbumSearchResultsData: {
-            results: components["schemas"]["SpotifyAlbumSearchResult"][];
-        };
-        SpotifyAlbumSearchResultsEnvelope: components["schemas"]["JsonSuccess"] & {
-            data: components["schemas"]["SpotifyAlbumSearchResultsData"];
         };
         SpotifyTrackSearchResultsData: {
             results: components["schemas"]["SpotifyTrackSearchResult"][];
@@ -4120,18 +4364,18 @@ export interface components {
             /** Format: int64 */
             id: number;
             title: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             cover: components["schemas"]["SqlNullString"];
             musician: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
         };
-        /** @description Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then Spotify as fallback; year follows that date. */
+        /** @description Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then the MusicBrainz release's, then the Spotify match's, as fallbacks; year follows that date. An album takes its track count from Apple Music, else its MusicBrainz release, else its Spotify match, and its type from Apple Music, else MusicBrainz, else Spotify, unless most of its tracks carry the compilation flag. */
         Album: {
             /** Format: int64 */
             id: number;
             title: string;
             sort_title: string;
-            /** @description The matched Spotify album. Valid is false for an album matched on Apple Music: an album is matched by one provider, never both. */
+            /** @description The matched Spotify album, which the background lookups search for only when neither Apple Music nor MusicBrainz matched the album; valid is false until such a match. An album Apple Music or MusicBrainz matches later keeps it, though Spotify no longer pairs its tracks once Apple Music matched it. */
             spotify_id: components["schemas"]["SqlNullString"];
             /** @description The Apple Music collection the album matched, by the collection id its iTunes purchases carry. Valid once the album matched on Apple Music; a later scan does not clear it. */
             apple_id: components["schemas"]["SqlNullInt64"];
@@ -4139,6 +4383,8 @@ export interface components {
             apple_url: string | null;
             /** @description The album's page on Spotify, built from spotify_id; null until a Spotify match. */
             spotify_url: string | null;
+            /** @description The album's release page on musicbrainz.org, built from the release most of its tracks name in their tags, else the one the background MusicBrainz lookup matched; null without either. It points at the official site even when lookups read a mirror. */
+            musicbrainz_url: string | null;
             /** @description The matched provider's album type: album, single or compilation. Valid is false until a match reports one. */
             album_type: components["schemas"]["SqlNullString"];
             musician: components["schemas"]["SqlNullString"];
@@ -4150,6 +4396,11 @@ export interface components {
             cover: components["schemas"]["SqlNullString"];
             created_at: string;
             updated_at: string;
+            /**
+             * @description The provider an admin fixed the album's match on (Fix match), musicbrainz or spotify; null while the background lookups choose it.
+             * @enum {string|null}
+             */
+            match_locked: "musicbrainz" | "spotify" | null;
         };
         Track: {
             /** Format: int64 */
@@ -4164,7 +4415,7 @@ export interface components {
             size: number;
             /**
              * Format: int64
-             * @description The track number from the file's tag, or 0 when it has none. Pairing the album with Spotify fills in a 0 from the Spotify track list; a rescan that rewrites the track from its file restores the tag's value.
+             * @description The track number from the file's tag or name, or 0 when neither gives one; no provider match changes it.
              */
             track_index: number;
             /**
@@ -4209,7 +4460,7 @@ export interface components {
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_id: components["schemas"]["SqlNullInt64"];
             musician_name: components["schemas"]["SqlNullString"];
@@ -4218,7 +4469,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
             /**
              * Format: int64
@@ -4263,7 +4514,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
         };
         /** @description One genre tag carried by one track of the album; a track with several genres contributes several rows. */
@@ -4307,21 +4558,30 @@ export interface components {
             id: number;
             name: string;
             sort_name: string;
-            /** @description No longer written: it was built from popularity and follower figures Spotify stopped reporting to this app in 2026, so Valid is false. */
+            /** @description The artist's English biography from TheAudioDB, which the music background lookups fill once they know the artist's MusicBrainz id; Valid is false without one. */
             summary: components["schemas"]["SqlNullString"];
             spotify_id: components["schemas"]["SqlNullString"];
             /** @description The artist's page on Spotify, built from spotify_id; null until a Spotify match. */
             spotify_url: string | null;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description The artist's page on musicbrainz.org, built from the MusicBrainz id its tags carry, else the one a matched release credits under its name, else the one artist a search by its name found; null without one. */
+            musicbrainz_url: string | null;
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
+            /** @description A wide background image of the artist: a TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            fanart: components["schemas"]["SqlNullString"];
             created_at: string;
             updated_at: string;
+            /**
+             * @description The provider an admin fixed the artist's match on (Fix match), musicbrainz or spotify; null while the background lookups choose it.
+             * @enum {string|null}
+             */
+            match_locked: "musicbrainz" | "spotify" | null;
         };
         MusicianAlbum: {
             /** Format: int64 */
             id: number;
             title: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             cover: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
             release_date: components["schemas"]["SqlNullString"];
@@ -4346,7 +4606,7 @@ export interface components {
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
         };
         MusicianDetailsData: {
@@ -4486,7 +4746,7 @@ export interface components {
             album_id: components["schemas"]["SqlNullInt64"];
             musician_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_name: components["schemas"]["SqlNullString"];
         };
@@ -4640,7 +4900,7 @@ export interface components {
             duration: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_id: components["schemas"]["SqlNullInt64"];
             musician_name: components["schemas"]["SqlNullString"];
@@ -4662,7 +4922,7 @@ export interface components {
             duration: number;
             album_id: components["schemas"]["SqlNullInt64"];
             album_title: components["schemas"]["SqlNullString"];
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             album_cover: components["schemas"]["SqlNullString"];
             musician_id: components["schemas"]["SqlNullInt64"];
             musician_name: components["schemas"]["SqlNullString"];
@@ -4680,7 +4940,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             thumb: components["schemas"]["SqlNullString"];
             total_play_count: components["schemas"]["SqlNullFloat64"];
             /** @description Sum of duration_played, in seconds. */
@@ -4718,7 +4978,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             title: string;
-            /** @description Spotify or Apple image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
+            /** @description Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. */
             cover: components["schemas"]["SqlNullString"];
             musician: components["schemas"]["SqlNullString"];
             year: components["schemas"]["SqlNullInt64"];
@@ -4753,11 +5013,6 @@ export interface components {
         };
         ShowSearchSection: {
             results: components["schemas"]["ShowLibraryItem"][];
-            /** Format: int64 */
-            total: number;
-        };
-        AlbumSearchSection: {
-            results: components["schemas"]["SimpleAlbum"][];
             /** Format: int64 */
             total: number;
         };
@@ -4797,18 +5052,6 @@ export interface components {
         ShowSearchData: {
             query: string;
             results: components["schemas"]["ShowLibraryItem"][];
-            /** Format: int64 */
-            total: number;
-            /** Format: int64 */
-            page: number;
-            /** Format: int64 */
-            per_page: number;
-            /** Format: int64 */
-            total_pages: number;
-        };
-        AlbumSearchData: {
-            query: string;
-            results: components["schemas"]["SimpleAlbum"][];
             /** Format: int64 */
             total: number;
             /** Format: int64 */
@@ -4955,7 +5198,7 @@ export interface components {
             codec: string;
             /**
              * Format: int64
-             * @description The track number from the file's tag, or 0 when it has none. Pairing the album with Spotify fills in a 0 from the Spotify track list; a rescan that rewrites the track from its file restores the tag's value.
+             * @description The track number from the file's tag or name, or 0 when neither gives one; no provider match changes it.
              */
             track_index: number;
             /** Format: int64 */
@@ -5126,24 +5369,48 @@ export interface components {
             deferred: number;
             /** @description Confirmed missing catalog files removed during cleanup. */
             deleted: number;
-            /** @description Albums queued for the Apple Music pass, then artists and albums queued for the Spotify retry and track-pairing passes, each counted when its pass starts. Zero when no provider is available. */
+            /** @description Albums queued for the Apple Music pass, counted when the pass starts. Zero when Apple lookups are off. */
             enrichment_total: number;
-            /** @description Enrichment candidates handled so far in this run, across the Apple Music and Spotify passes. */
+            /** @description Albums the Apple Music pass has handled so far in this run. */
             enrichment_processed: number;
-            /** @description Unique artists and albums matched during this run, one outcome each: albums on Apple Music or Spotify, artists on Spotify, across inline resolution and the enrichment passes. */
+            /** @description Unique albums matched on Apple Music during this run, one outcome each. */
             enriched: number;
-            /** @description Unique artists and albums whose lookup failed during this run, on Apple Music or Spotify. */
+            /** @description Unique albums whose Apple Music lookup failed during this run. */
             enrichment_failed: number;
-            /** @description Unique artists and albums with a definitive no-match during this run. An album Apple Music no longer lists is counted by its Spotify outcome, or as unmatched when Spotify cannot search that run (not configured or temporarily refused). */
+            /** @description Unique albums with a definitive no-match on Apple Music during this run, an album Apple Music no longer lists included. */
             enrichment_unmatched: number;
             /** @description Outstanding issues. A run of changes (scope "changes") also lists, after its own, those the previous run left at paths outside its own, or at or beneath a path it could not read (for files it did not see and that still exist), that stay true until a run looks at them again: files that failed or were deferred, and disks kept because they were not mounted. Carried issues do not make its state completed-with-issues; discovery and enrichment issues stay with the run that raised them. */
             issue_count: number;
             issues: components["schemas"]["ScanIssue"][];
             /**
              * Format: int64
-             * @description Running count of the catalog changes this scanner has made since the server started: files imported, updated or deleted, artists and albums enriched, committed Apple Music or Spotify track pairings, and album matches dropped because their tracks contradicted them, summed across runs. Track pairings count even for unchanged files or fingerprint-only updates; they do not increase enriched. A dropped match counts even though it lowers enriched. Rolled-back pairings and repeated publication of the same committed changes add nothing. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server.
+             * @description Running count of the catalog changes this scanner has made since the server started: files imported, updated or deleted, albums enriched and committed Apple Music track pairings, summed across runs, plus each catalog change the background lookups made between runs (a cover, id, photo, background, biography, Spotify match or track pairing). Track pairings count even for unchanged files or fingerprint-only updates; they do not increase enriched. Rolled-back pairings and repeated publication of the same committed changes add nothing. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server.
              */
             catalog_revision: number;
+            lookups: components["schemas"]["MusicLookupStatusData"];
+        };
+        /** @description The background lookups that run between music scans, after the scan run ends; a scan pauses them until it finishes. A pass runs its stages in turn, and the counters describe the current stage, or the last one of the latest pass, and count albums, or artists in the artist stages; a full pass a scan interrupted resumes as a new pass over the albums it had left, which its counters then count. */
+        MusicLookupStatusData: {
+            /**
+             * @description running: a pass is reading albums; paused: a music scan is running and the pass resumes after it; idle: no pass is waiting.
+             * @enum {string}
+             */
+            state: "idle" | "running" | "paused";
+            /**
+             * @description The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on. cover-art gives an album with no cover of its own and none from Apple the front cover of its MusicBrainz release group from the Cover Art Archive, else from fanart.tv when fanarttv_key is set; either wins over a Spotify cover. artists finds the MusicBrainz id of each artist whose tags name none and no matched release credits, by a search for its name, taking only the one found artist whose name agrees; an artist several found artists share the name of stays without one. artist-art gives each artist with a MusicBrainz id its photo, background and English biography from TheAudioDB, and the photo or background TheAudioDB lacks from fanart.tv when fanarttv_key is set; either photo wins over a Spotify one. The stages from musicbrainz to artist-art run only while enable_musicbrainz is on, and read only what is not looked up yet, a failed lookup once its wait has passed, and one whose release group or artist id changed. spotify and spotify-artists run last, only while spotify_client_id and spotify_client_secret are both set: spotify searches for each album neither Apple Music nor MusicBrainz matched, once musicbrainz, while it runs, found no release for it by the ids its tags name now, scored as musicbrainz scores, and pairs the tracks of the albums it matched, unless Apple Music matched them since, with Spotify's track list; spotify-artists searches for each artist with no Spotify match and no photo from TheAudioDB or fanart.tv, once, while enable_musicbrainz is on, TheAudioDB (and fanart.tv when fanarttv_key is set) answered for its MusicBrainz id or MusicBrainz found no artist of its name. Neither merges anything: a Spotify album or artist another one already holds is recorded as unmatched, and looked up again once no one holds it. Each reads only what has no Spotify outcome, or a failed one whose wait has passed, and a matched album with tracks to pair.
+             * @enum {string|null}
+             */
+            stage: "local-art" | "musicbrainz" | "cover-art" | "artists" | "artist-art" | "spotify" | "spotify-artists" | null;
+            /** @description Albums, or artists, the stage has read so far. */
+            processed: number;
+            /** @description Albums, or artists, the stage reads. */
+            total: number;
+            /** @description local-art: albums that show art of their own. musicbrainz: albums whose release was found. cover-art: albums that show the cover found. artists: artists whose MusicBrainz id was found. artist-art: artists with a photo or background found. spotify: albums matched, or whose new tracks paired, on Spotify. spotify-artists: artists matched on Spotify. */
+            matched: number;
+            /** @description local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first; an artist credited on no album waits for the next full pass. spotify and spotify-artists: albums or artists whose search, or whose matched album's track list, failed, retried as above after a wait from the second failure. When Spotify rejects the credentials or reports its quota spent, or three lookups in a row fail transiently (rate limits, server errors, transport failures), the stage stops: what it did not reach is counted nowhere and waits for that twelve-hour pass with nothing recorded. */
+            failed: number;
+            /** @description local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. cover-art: albums whose release group has no cover. artists: artists no search found, or found several of. artist-art: artists neither TheAudioDB nor fanart.tv has a photo or background for. spotify: albums no search result agrees with, whose tracks contradict the match, or whose match another album holds. spotify-artists: artists no search found, or whose match another artist holds. */
+            unmatched: number;
         };
         /** @description One episode's catalog metadata (TMDB fields only). */
         ShowEpisodeSummary: {
@@ -5785,6 +6052,33 @@ export interface components {
                 "application/json": components["schemas"]["TmdbStatusEnvelope"];
             };
         };
+        /** @description Albums to request. */
+        AlbumSearchResultsResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumSearchResultsEnvelope"];
+            };
+        };
+        /** @description Request Album availability response. */
+        AlbumSearchStatusResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumSearchStatusEnvelope"];
+            };
+        };
+        /** @description Artists to match. */
+        MusicianMatchResultsResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["MusicianMatchResultsEnvelope"];
+            };
+        };
         /** @description Spotify availability response. */
         SpotifyStatusResponse: {
             headers: {
@@ -5819,15 +6113,6 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["TmdbSearchResultsEnvelope"];
-            };
-        };
-        /** @description Spotify album search results response. */
-        SpotifyAlbumSearchResultsResponse: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["SpotifyAlbumSearchResultsEnvelope"];
             };
         };
         /** @description Spotify track search results response. */
@@ -5940,6 +6225,9 @@ export interface components {
                 "audio/mpeg": string;
                 "audio/flac": string;
                 "audio/mp4": string;
+                "audio/ogg": string;
+                "audio/aiff": string;
+                "audio/wav": string;
                 "application/octet-stream": string;
             };
         };
@@ -5967,6 +6255,9 @@ export interface components {
                 "audio/mpeg": string;
                 "audio/flac": string;
                 "audio/mp4": string;
+                "audio/ogg": string;
+                "audio/aiff": string;
+                "audio/wav": string;
                 "application/octet-stream": string;
                 "multipart/byteranges": string;
             };
@@ -6600,7 +6891,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Spotify is unavailable: no client was built at startup, because spotify_client_id or spotify_client_secret was unset or the startup token request failed. Set valid credentials in the general settings and restart the server. */
+        /** @description Spotify is unavailable: spotify_client_id or spotify_client_secret is unset in the general settings. Credentials saved there apply at the next request, with no restart; ones Spotify rejects fail the search with 502. */
         SpotifyNotConfigured: {
             headers: {
                 [name: string]: unknown;
@@ -6833,9 +7124,19 @@ export interface components {
                 "application/json": components["schemas"]["TmdbSearchMoviesRequest"];
             };
         };
-        SpotifySearchAlbumsRequest: {
+        AlbumSearchRequest: {
             content: {
-                "application/json": components["schemas"]["SpotifySearchAlbumsRequest"];
+                "application/json": components["schemas"]["AlbumSearchRequest"];
+            };
+        };
+        MusicMatchRequest: {
+            content: {
+                "application/json": components["schemas"]["MusicMatchRequest"];
+            };
+        };
+        MusicianMatchSearchRequest: {
+            content: {
+                "application/json": components["schemas"]["MusicianMatchSearchRequest"];
             };
         };
         SpotifySearchTracksRequest: {
@@ -7508,23 +7809,6 @@ export interface operations {
             200: components["responses"]["SpotifyStatusResponse"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
-        };
-    };
-    searchSpotifyAlbums: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: components["requestBodies"]["SpotifySearchAlbumsRequest"];
-        responses: {
-            200: components["responses"]["SpotifyAlbumSearchResultsResponse"];
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            500: components["responses"]["InternalServerError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["SpotifyNotConfigured"];
         };
     };
     searchSpotifyTracks: {
@@ -9863,6 +10147,53 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    getAlbumSearchStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AlbumSearchStatusResponse"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    searchAlbumsToRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["AlbumSearchRequest"];
+        responses: {
+            200: components["responses"]["AlbumSearchResultsResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            /** @description Every provider asked failed and none returned an album: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Album search is unavailable: enable_musicbrainz is off and Spotify has no credentials. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getAlbumsAlphabetical: {
         parameters: {
             query?: {
@@ -9933,6 +10264,136 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    searchAlbumMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["AlbumSearchRequest"];
+        responses: {
+            200: components["responses"]["AlbumSearchResultsResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            /** @description Every provider asked failed: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Match search is unavailable: enable_musicbrainz is off and Spotify has no credentials. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fixAlbumMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MusicMatchRequest"];
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another album or artist (as the path names) whose tracks still credit it holds this Spotify id; Spotify ids are unique. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider is not enabled: enable_musicbrainz is off for musicbrainz, or Spotify has no credentials for spotify. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resetAlbumMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    refreshAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     getMusiciansAlphabetical: {
         parameters: {
             query?: {
@@ -9966,6 +10427,136 @@ export interface operations {
             200: components["responses"]["MusicianDetailsResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    searchMusicianMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MusicianMatchSearchRequest"];
+        responses: {
+            200: components["responses"]["MusicianMatchResultsResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            /** @description Every provider asked failed: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Match search is unavailable: enable_musicbrainz is off and Spotify has no credentials. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fixMusicianMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MusicMatchRequest"];
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another album or artist (as the path names) whose tracks still credit it holds this Spotify id; Spotify ids are unique. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider is not enabled: enable_musicbrainz is off for musicbrainz, or Spotify has no credentials for spotify. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resetMusicianMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    refreshMusician: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };

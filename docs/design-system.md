@@ -72,7 +72,7 @@ The system is implemented with:
   loading screen in a `bg-muted` orb tinted `text-primary`. Never stand in a
   lucide glyph or a letter for the logo — one mark everywhere, as the
   streaming apps do. The second is **third-party service marks** (Spotify,
-  Apple Music): their paths come verbatim from Simple Icons (CC0) at a
+  Apple Music, MusicBrainz): their paths come verbatim from Simple Icons (CC0) at a
   pinned version noted beside each, they are `aria-hidden`, and they only
   ever sit beside the service's visible name.
 
@@ -147,9 +147,9 @@ Rules:
   `dark:`-variant, literal white/slate in light and `background`-token in dark.
 - One deliberate brand exception exists: the `SPOTIFY_BRAND_*` constants in
   `lib/constants.ts` (Spotify green, documented there, carried past the lint
-  ban with inline `eslint-disable` comments). The Apple Music mark takes no
-  brand colour: it is drawn in `text-foreground`, like Apple's monochrome
-  badges, so no second brand colour enters the palette.
+  ban with inline `eslint-disable` comments). The Apple Music and MusicBrainz
+  marks take no brand colour: they are drawn in `text-foreground`, like
+  Apple's monochrome badges, so no second brand colour enters the palette.
 - **A border is a quiet line.** It separates two surfaces and never outranks
   what they hold: against the canvas and against a card it sits between
   1.2:1 and 1.55:1 in both themes, and `contrast.test.ts` pins both ends, so
@@ -791,8 +791,8 @@ of its own, as tall as its text: the size for the two link variants).
     the tree, out of sight, so a group keeps the browser's arrow keys; the
     card is its label, so a click anywhere picks it. `footer` is content
     under the label that is not part of the radio's name (tie it in with
-    `aria-describedby`); `as="li"` when the group is a list. The TMDB and
-    Spotify pickers are its two users.
+    `aria-describedby`); `as="li"` when the group is a list. The TMDB movie
+    picker and the music request picker are its two users.
   - `Skeleton` is one muted box of a loading layout: size, and any radius
     other than the small default, from `className` (`rounded-none` for a
     square one). It has no role and does not pulse; the `SkeletonStatus`
@@ -1330,7 +1330,8 @@ wrap, while "More options" stays at the right end of the title's line; the
 least Refresh Library, which refetches the page's cached queries and toasts —
 Movies adds Request Movie and Music adds Request Album / Request Track beside
 it, each a `RequestMediaMenuItem` that stays disabled (`aria-disabled`, still
-in the arrow-key order) until its provider's status answers and states the
+in the arrow-key order) until its search's status answers (Request Album's
+names the search "Album", since MusicBrainz or Spotify can answer it) and states the
 reason in its accessible name, its tooltip (beside the menu, on focus and
 hover) and an `sr-only` tail, since a disabled menu item otherwise announces
 only its label; the page owns the status query, because one mounted inside the dropdown
@@ -1539,8 +1540,8 @@ pages load) in a `MUSIC_DETAIL_ACTIONS_CLASS` row, `MusicDetailSkeleton`
 `MUSIC_DETAIL_*` rows, `MusicDetailArtSkeleton` and
 `MusicDetailBackdropSkeleton` as the pages: the album and musician variants
 are one hero geometry with the art shape and the order of the pill rows
-switched, and `withMenu` holds a place for the album's admin "More options"
-button only when the page will show one; the playlist variant mirrors the
+switched, and `withMenu` holds a place for the album's or musician's admin
+"More options" button only when the page will show one; the playlist variant mirrors the
 playlist page instead, which has no backdrop band and no overlap, just a
 square cover beside the title over the rows), and
 `MusicDetailBackNav` (the `nav` "Page navigation" landmark back to the owning
@@ -1549,18 +1550,56 @@ included, guard through `MediaDetailGuard` (§3.4), so a malformed id, a failed
 load and a missing payload each render `MediaNotFound` with a link back to the
 owning tab, never a bare heading or a lone spinner.
 
+The album and musician pages give an admin a "More options" dropdown (an
+`outline` `lg` pill, `aria-label="More options"`, at the end of the actions
+row; on a musician with no tracks it stands alone there). Both start with
+`MusicMatchMenuItems`: **Fix Match…**, **Refresh Metadata** and, only while the
+match is fixed (`match_locked`), **Reset to Automatic**, Title Case like the
+album's destructive **Delete Album**, which follows after a separator. Refresh
+and reset run straight from the menu through `useMusicMatchActions` (no
+confirmation: neither loses anything a new fix cannot restore) and toast. Fix
+Match opens `FixMatchDialog`, which wraps the same `MusicRequestPicker` as
+Request Album: the fields come prefilled (title and album artist, or the
+artist's name), both catalogs' results are one `RadioCard` list driven by
+`handleRadioListKey`, the result count also reaches a screen reader through a
+`LiveAnnouncer`, the entity's own match and a Spotify match another entity
+holds carry a note tied in with `aria-describedby`, and "Use This Match" stays
+disabled until a result is picked. A refused fix keeps the dialog open and
+toasts the server's reason; a fix closes it, refetches the music queries and
+returns focus to "More options". An artist result has no artists row: its
+subtitle is MusicBrainz's disambiguation, type and country, and a Spotify one
+shows none. The picker's root and its results `fieldset` are `min-w-0`, so a
+long title truncates instead of widening the dialog past a phone's edge.
+
+The musician page's band shows the artist's wide background image (`fanart`,
+from TheAudioDB or fanart.tv) when there is one and the photo otherwise, so
+the band and the round photo beside the name differ whenever they can. Its
+biography is `MusicianBio`: the text in `text-muted-foreground`, paragraphs
+kept (`whitespace-pre-line`), clamped to four lines with `line-clamp-4`. A
+text taller than those four lines, measured while clamped and again as the
+width changes, gets a `link` `inline` Button under it, "Show more" and then
+"Show less", with `aria-expanded` and `aria-controls` naming the text; a text
+that fits gets no button. The clamp only hides the overflow, so a screen reader
+reads the whole biography either way.
+
 A catalog match shows up in three places, each absent when there is no
-match. An album is matched on Apple Music or on Spotify, never both; a
-musician only ever on Spotify. `CatalogLink` ("Open on Spotify" with the
-`SpotifyGlyph` in the brand green, or "Open in Apple Music" with the Apple
-Music mark in `text-foreground`, beside underlined primary text) opens the
-matched album's or artist's page in a new tab and, like the people page's
-external links, carries the destination and new-tab behaviour in its
-accessible name ("Blue Record on Spotify (opens in a new tab)", "Blue Record
-on Apple Music (opens in a new tab)"); the album page keeps it as an "Apple
-Music" or "Spotify" row in the Album Details list, the musician page under
-its stat pills. A single or compilation, as whichever catalog matched the
-album reports it, earns one more `MusicStatChip` ("Single", "Compilation") at
+match. An album may be matched on Apple Music, on Spotify (the optional
+backup, asked only about albums neither Apple Music nor MusicBrainz matched)
+or, once Apple Music matches a Spotify-matched album, on both, and may also
+have a MusicBrainz release, which identifies it rather than matching it and so
+sits beside them; a musician may be on Spotify and have a MusicBrainz artist,
+side by side. `CatalogLink`
+("Open on Spotify" with the `SpotifyGlyph` in the brand green, or "Open in
+Apple Music" or "Open on MusicBrainz" with that service's mark in
+`text-foreground`, beside underlined primary text) opens the matched album's
+or artist's page in a new tab and, like the people page's external links,
+carries the destination and new-tab behaviour in its accessible name ("Blue
+Record on Spotify (opens in a new tab)", "Blue Record on Apple Music (opens
+in a new tab)", "Blue Record on MusicBrainz (opens in a new tab)"); the album
+page keeps each as an "Apple Music", "Spotify" or "MusicBrainz" row in the
+Album Details list, in that order, the musician page in one wrapping row
+under its stat pills, Spotify first. A single or compilation, as the album's type rule reports it
+(Apple Music's type, else MusicBrainz's, else Spotify's), earns one more `MusicStatChip` ("Single", "Compilation") at
 the head of the album's stat pills; a plain album gets no label. An explicit
 track, flagged by the catalog that matched its album, wears a small outline
 `Badge` after its title in `TrackItem`: a visible "E" that is `aria-hidden`,
@@ -2094,7 +2133,10 @@ require the full playback test pass.
     "Profile"; the title is gone and its description is the hint
     (`settings/PlaybackField.tsx`). A heading stays where it groups several
     fields (a provider in External services, a library in Libraries) or
-    names a read-only value (`PlaybackSection`).
+    names a read-only value (`PlaybackSection`). A secret field's hint says
+    what leaving it blank does: "Leave blank to clear this value." by
+    default, and for an optional key such as TheAudioDB's or fanart.tv's,
+    what the key adds and what blank falls back to.
   - **The visible label is the accessible name.** A control with a
     `<Label htmlFor>` takes no `aria-label`: one that differs ("Your display
     name" over a visible "Name") breaks voice control and WCAG 2.5.3, and one
@@ -2119,10 +2161,15 @@ require the full playback test pass.
   server refusal goes to the field it is about (a refused new password to
   New password, a 401 to Current password), and a failure that is about no
   field marks none: the toast alone reports it.
+- **An optional service says so in its section title** ("Spotify (optional
+  backup)") and what it adds: in the hint of its one field, as the TheAudioDB
+  and fanart.tv keys do, or, for a service of several fields, in one
+  description under the title ("Leave both blank to skip Spotify."), so the
+  fields keep their own hints and their inputs stay level.
 - **Settings copy is sentence case**: card titles, sub-headings, labels,
   buttons and dialog titles ("Application behavior", "Current password",
   "Save settings", "Add user"). Names keep their capitals (Quick Connect,
-  Apple Music, TMDB, Spotify, PIN). A description is a sentence and ends with
+  Apple Music, MusicBrainz, TMDB, Spotify, PIN). A description is a sentence and ends with
   a period.
 - **The Save bar (`SettingsSaveBar`) is opaque, always there, and sticky only
   while dirty.** It renders at the end of every server-saved form on a solid
@@ -2152,6 +2199,21 @@ require the full playback test pass.
   `gap-4 p-4` and `text-2xl` return. TV Shows counts Shows, Seasons and
   Episodes from `GET /api/shows/stats`: library totals, distinct from the scan
   panel's per-run "local episodes" figure.
+- **The music scan panel adds one line for the background lookups**, after
+  the scan's own lines and outside its live region, named for the stage its
+  counts describe: "Album art: 12 of 209 albums checked · 10 found · 1 failed
+  · 1 without art", "MusicBrainz: 40 of 209 albums checked · 31 matched ·
+  2 failed · 7 not found", "Cover art: … albums checked · … found · … without
+  a cover", "MusicBrainz artists: … artists checked · … matched · … not
+  found", "Artist photos: … artists checked · … found · … without a photo",
+  "Spotify albums: … albums checked · … matched · … not found" or "Spotify
+  artists: … artists checked · … matched · … not found", with "· paused until
+  the scan finishes" while a scan holds the pass. It shows whatever the scan's state, since the pass
+  runs after the scan ends, and keeps the latest stage's tallies until the
+  next one; it is hidden while the pass has no
+  album to read, including a request still waiting behind the first scan. It
+  is not announced: it changes at every poll for minutes at a time, and the
+  scan's own status line already announces the scan.
 - **Card section titles are real headings**: render `CardTitle` with `asChild`
   wrapping an `<h2>` (login's is the page `<h1>`) so card-sectioned pages are
   navigable by heading.
@@ -2207,10 +2269,15 @@ require the full playback test pass.
   reads against it: `bg-accent` is near-white in light and hid the thumb.
 - **A service that needs no credentials gets a switch, not an empty
   section.** In General → External Services each provider has a
-  `ServiceSection`; one without credentials (Apple Music) holds a
+  `ServiceSection`; one without credentials (Apple Music, MusicBrainz) holds a
   `SwitchField` instead of secret inputs, saved by the card's Save bar like
   the fields around it. Its description says that no account is needed and
-  when the change applies ("applies from the next scan").
+  when the change applies ("applies from the next scan", "after music
+  scans"). An advanced value such as the MusicBrainz server stays in the
+  section as a plain labelled text field below the switch, its hint opening
+  with "Advanced:" and saying when to change it; the form refuses an address
+  that is not http or https in the Save bar's status line, and the server's
+  refusal marks the same field.
 - **A setting the server may not honor says what is in force.** Under the
   Server card's hardware acceleration select, a notice read from the saved
   settings (not the form) names the device transcodes actually run on:

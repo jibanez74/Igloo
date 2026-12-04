@@ -6,6 +6,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/spotify"
 	"net/http"
 )
@@ -52,12 +53,24 @@ func (app *Application) GetLatestAlbums(w http.ResponseWriter, r *http.Request) 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"albums": albums}})
 }
 
-// albumWithCatalogURLs is the album row plus its pages on Spotify and Apple
-// Music, derived from the stored ids so clients need not know the URL shapes.
+// albumWithCatalogURLs is the album row plus its pages on Spotify, Apple
+// Music and MusicBrainz, derived from the stored ids so clients need not know
+// the URL shapes.
 type albumWithCatalogURLs struct {
 	database.Album
-	SpotifyURL *string `json:"spotify_url"`
-	AppleURL   *string `json:"apple_url"`
+	SpotifyURL     *string `json:"spotify_url"`
+	AppleURL       *string `json:"apple_url"`
+	MusicBrainzURL *string `json:"musicbrainz_url"`
+	// MatchLocked is the provider an admin fixed the match on, nil for none.
+	MatchLocked *string `json:"match_locked"`
+}
+
+// matchLockedField is a fixed match's provider, or nil.
+func matchLockedField(lock sql.NullString) *string {
+	if !lock.Valid {
+		return nil
+	}
+	return &lock.String
 }
 
 // catalogURLField is a provider's public page for a stored catalog id, or nil
@@ -138,6 +151,10 @@ func (app *Application) GetAlbumDetails(w http.ResponseWriter, r *http.Request) 
 				Album:      album,
 				SpotifyURL: catalogURLField(album.SpotifyID.String, album.SpotifyID.Valid, spotify.AlbumURL),
 				AppleURL:   catalogURLField(album.AppleID.Int64, album.AppleID.Valid, itunes.AlbumURL),
+				// The release page is on the official site even when lookups
+				// read a mirror.
+				MusicBrainzURL: catalogURLField(album.MusicbrainzReleaseID.String, album.MusicbrainzReleaseID.Valid, musicbrainz.ReleaseURL),
+				MatchLocked:    matchLockedField(album.MatchLocked),
 			},
 			"tracks":         tracks,
 			"artists":        artists,

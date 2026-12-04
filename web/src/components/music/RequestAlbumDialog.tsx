@@ -1,10 +1,11 @@
 import type { RefObject } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import SpotifyRequestDialog from "@/components/music/SpotifyRequestDialog";
-import { searchSpotifyAlbums } from "@/lib/api";
+import MusicRequestDialog from "@/components/music/MusicRequestDialog";
+import { searchMusicAlbums } from "@/lib/api";
 import { catalogYear, pluralize } from "@/lib/format";
 import { showActionFailed } from "@/lib/toast-helpers";
-import type { SpotifyAlbumSearchResultType } from "@/types";
+import { MUSIC_MATCH_PROVIDER_NAMES as PROVIDER_NAMES } from "@/lib/music-match";
+import type { AlbumSearchResultType } from "@/types";
 
 type RequestAlbumDialogProps = {
   open: boolean;
@@ -21,7 +22,7 @@ export default function RequestAlbumDialog({
 
   // An album the library already has is not worth an admin's attention, so
   // picking it opens the album instead of filing a request.
-  function openExistingAlbum(result: SpotifyAlbumSearchResultType) {
+  function openExistingAlbum(result: AlbumSearchResultType) {
     if (!result.already_in_library) return false;
 
     if (result.library_album_id == null) {
@@ -41,17 +42,21 @@ export default function RequestAlbumDialog({
   }
 
   return (
-    <SpotifyRequestDialog
+    <MusicRequestDialog
       open={open}
       onOpenChange={onOpenChange}
       restoreFocusRef={restoreFocusRef}
       kind="album"
-      searchFn={searchSpotifyAlbums}
+      searchFn={searchMusicAlbums}
+      getResultId={result => `${result.provider}-${result.provider_id}`}
+      getProviderLine={result =>
+        `${PROVIDER_NAMES[result.provider]} ID: ${result.provider_id}`
+      }
       getTitleSuffix={result => String(catalogYear(result.release_date) ?? "")}
       renderDetails={result => (
         <p className="mt-1 text-xs text-muted-foreground">
           {result.album_type || "album"}
-          {result.total_tracks > 0
+          {result.total_tracks
             ? ` - ${pluralize(result.total_tracks, "track")}`
             : ""}
         </p>
@@ -69,7 +74,9 @@ export default function RequestAlbumDialog({
           ? `Artists: ${result.artist_names.join(", ")}`
           : null,
         result.release_date ? `Release date: ${result.release_date}` : null,
-        result.total_tracks > 0 ? `Total tracks: ${result.total_tracks}` : null,
+        result.total_tracks ? `Total tracks: ${result.total_tracks}` : null,
+        `${PROVIDER_NAMES[result.provider]} ID: ${result.provider_id}`,
+        `${PROVIDER_NAMES[result.provider]} URL: ${result.provider_url}`,
       ]}
       interceptConfirm={openExistingAlbum}
     />

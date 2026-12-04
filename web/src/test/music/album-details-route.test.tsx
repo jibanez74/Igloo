@@ -438,6 +438,33 @@ describe("album details content", () => {
     expect(screen.getByText("Explicit")).toHaveClass("sr-only");
   });
 
+  // MusicBrainz identifies the release beside whichever catalog matched it.
+  it("links the album's MusicBrainz release beside its Apple Music page", async () => {
+    const album = albumDetailsResponse(42, "Blue Record", "The Band", "Alabaster");
+    album.album.spotify_id = nullableString(null);
+    album.album.spotify_url = null;
+    album.album.apple_url = "https://music.apple.com/us/album/1432044881";
+    album.album.musicbrainz_url = "https://musicbrainz.org/release/4bbe0f83-844a-4c02-9d7e-91d006f2c24f";
+
+    await renderAlbumDetailsRoute("/music/album/42", {
+      additionalAlbums: [[42, album]],
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Blue Record" }),
+    ).toBeInTheDocument();
+    const details = within(screen.getByRole("region", { name: "Album Details" }));
+    const link = details.getByRole("link", {
+      name: "Blue Record on MusicBrainz (opens in a new tab)",
+    });
+    expect(link).toHaveTextContent("Open on MusicBrainz");
+    expect(link).toHaveAttribute("href", "https://musicbrainz.org/release/4bbe0f83-844a-4c02-9d7e-91d006f2c24f");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(details.getByText("MusicBrainz")).toBeInTheDocument();
+    expect(details.getByRole("link", { name: /on Apple Music/ })).toBeInTheDocument();
+  });
+
   it("omits the Spotify link, type label and explicit markers for an unmatched album", async () => {
     const local = albumDetailsResponse(42, "Blue Record", "The Band", "Alabaster");
     local.album.spotify_id = nullableString(null);
@@ -456,6 +483,9 @@ describe("album details content", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /on Apple Music/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /on MusicBrainz/ }),
     ).not.toBeInTheDocument();
     const stats = within(screen.getByRole("list", { name: "Album details" }));
     expect(stats.queryByText("Single")).not.toBeInTheDocument();
@@ -502,6 +532,7 @@ describe("album details deletion", () => {
           total_pages: 0,
         },
         "/api/spotify/status": { available: false },
+        "/api/music/album-search/status": { available: false },
       },
     });
     const { router, queryClient } = await renderRoute("/music/album/42");

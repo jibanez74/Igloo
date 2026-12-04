@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"testing"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/scanner/scannertest"
-	spotifyapi "igloo/cmd/internal/spotify"
 )
 
 func TestMusicNormalizedIdentityAndMutableMetadata(t *testing.T) {
@@ -88,19 +86,20 @@ func TestMusicNormalizedIdentityAndMutableMetadata(t *testing.T) {
 	}
 }
 
-func TestMusicRelationshipsAndSpotifyDateFallback(t *testing.T) {
+func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	fixtureDir := t.TempDir()
 	s := setupMusicScanner(t)
-	s.spotify = &musicScannerSpotifyStub{artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "artist"}}, album: &spotifyapi.FullAlbum{SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album", ReleaseDate: "2000", ReleaseDatePrecision: "year"}}}
 	scan := newMusicScanContext(nil)
 	tags := ffprobe.FormatTags{Title: "Track", Artist: "Artist", Album: "Album", Genre: "Rock", Date: "2022"}
 	scanTaggedTrack(t, s, scan, fixtureDir+"/one", 1, tags)
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 1, tags)
-	// Spotify no longer supplies genres, so every link is local.
-	localMusicianGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE source='local'")
-	spotifyGenres := scannertest.CountRows(t, s.tx.DB, "SELECT (SELECT count(*) FROM musician_genres WHERE source='spotify') + (SELECT count(*) FROM album_genres WHERE source='spotify')")
-	if localMusicianGenres != 1 || spotifyGenres != 0 {
-		t.Fatalf("genre provenance: local=%d spotify=%d", localMusicianGenres, spotifyGenres)
+	err := s.queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "2000-01-01", Valid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localMusicianGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
+	if localMusicianGenres != 1 {
+		t.Fatalf("musician genres = %d, want the track's one", localMusicianGenres)
 	}
 	genres, err := s.queries.GetGenresByMusicianID(context.Background(), 1)
 	if err != nil || len(genres) != 1 {
@@ -121,16 +120,16 @@ func TestMusicRelationshipsAndSpotifyDateFallback(t *testing.T) {
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 2, tags)
 	datedAlbums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE release_date='2000-01-01' AND year=2000")
 	if datedAlbums != 1 {
-		t.Fatal("missing Spotify date fallback")
+		t.Fatal("missing provider date fallback")
 	}
 	remainingGenres := scannertest.CountRows(t, s.tx.DB, "SELECT (SELECT count(*) FROM musician_genres) + (SELECT count(*) FROM album_genres)")
 	if remainingGenres != 0 {
-		t.Fatal("genre provenance removal")
+		t.Fatalf("genre links = %d after their tracks lost the genre, want none", remainingGenres)
 	}
 	tags.Genre = "Rock"
 	tags.SortArtist = "Sort"
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 3, tags)
-	restoredLocalGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE source='local'")
+	restoredLocalGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
 	if restoredLocalGenres != 1 {
 		t.Fatal("local genre not restored within scan")
 	}
@@ -138,7 +137,7 @@ func TestMusicRelationshipsAndSpotifyDateFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	localGenresAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE source='local'")
+	localGenresAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
 	albumLinksAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
 	if albumLinksAfterDelete != 0 || localGenresAfterDelete != 0 {
 		t.Fatal("album deletion left local relationships")
@@ -146,113 +145,6 @@ func TestMusicRelationshipsAndSpotifyDateFallback(t *testing.T) {
 	fallbackSortMusicians := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians WHERE sort_name=name")
 	if fallbackSortMusicians != 1 {
 		t.Fatal("album deletion left sort contribution")
-	}
-}
-
-func TestSpotifyMergesPreserveTracksAndRollback(t *testing.T) {
-	fixtureDir := t.TempDir()
-	s := setupMusicScanner(t)
-	ctx := context.Background()
-	for i := 1; i <= 2; i++ {
-		scanTaggedTrack(t, s, newMusicScanContext(nil), fmt.Sprintf(fixtureDir+"/%d", i), 1, ffprobe.FormatTags{Title: "Track", Artist: fmt.Sprintf("Artist %d", i), Album: fmt.Sprintf("Album %d", i), SortArtist: fmt.Sprintf("Sort %d", i), Genre: fmt.Sprintf("Genre %d", i)})
-	}
-	_, err := s.tx.DB.Exec("INSERT INTO users(id,email,password,name) VALUES(1,'test@example.com','hash','Test')")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.tx.DB.Exec("INSERT INTO playlists(id,name,user_id) VALUES(1,'Music',1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.tx.DB.Exec("INSERT INTO playlist_tracks(playlist_id,track_id,added_by,position) VALUES(1,2,1,0)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.tx.DB.Exec("INSERT INTO user_play_history(user_id,track_id,duration_played) VALUES(1,2,60)")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s.spotify = &musicScannerSpotifyStub{artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "artist"}}, album: &spotifyapi.FullAlbum{SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album"}}}
-	scan := newMusicScanContext(nil)
-	// Enrich the first owner before forcing the second merge to roll back.
-	artist, err := s.resolveMusician(ctx, scan, "Artist 1", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.persistEnrichment(ctx, scan, func(q *database.Queries, txScan *musicScanContext) error {
-		_, e := s.persistMusician(ctx, q, txScan, *artist)
-		return e
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.tx.DB.Exec("CREATE TRIGGER reject_merge BEFORE DELETE ON musicians WHEN OLD.id=2 BEGIN SELECT RAISE(ABORT,'merge failure'); END")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := s.resolveMusician(ctx, scan, "Artist 2", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.persistEnrichment(ctx, scan, func(q *database.Queries, txScan *musicScanContext) error {
-		_, e := s.persistMusician(ctx, q, txScan, *second)
-		return e
-	})
-	if err == nil {
-		t.Fatal("expected merge rollback")
-	}
-	secondIdentities := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_artist_identity WHERE musician_id=2")
-	secondTracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE id=2 AND musician_id=2")
-	if secondTracks != 1 || secondIdentities != 1 {
-		t.Fatal("merge rollback changed references")
-	}
-	_, err = s.tx.DB.Exec("DROP TRIGGER reject_merge")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.retrySpotify(ctx, scan, newScanReport(Status{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, table := range []string{"musicians", "albums"} {
-		tableRows := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+table)
-		if tableRows != 1 {
-			t.Fatalf("merge left duplicate %s", table)
-		}
-	}
-	playlistTracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM playlist_tracks WHERE track_id=2")
-	mergedTracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE id IN (1,2) AND musician_id=1 AND album_id=1")
-	if mergedTracks != 2 || playlistTracks != 1 {
-		t.Fatal("merge changed track identity or playlist")
-	}
-	albumAliases := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_album_identity WHERE album_id=1")
-	artistAliases := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_artist_identity WHERE musician_id=1")
-	if artistAliases != 2 || albumAliases != 2 {
-		t.Fatal("aliases not retained")
-	}
-	// The redundant artist's genres and credits move to the owner and its
-	// Spotify match row goes with it, so nothing keeps pointing at the merged
-	// row.
-	ownerGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres WHERE musician_id=1")
-	ownerCredits := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians WHERE musician_id=1")
-	redundantRefs := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians WHERE musician_id=2") + scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_provider_matches WHERE entity_type='musician' AND entity_id=2")
-	if ownerGenres != 2 || ownerCredits != 2 || redundantRefs != 0 {
-		t.Fatalf("merge moved genres=%d credits=%d, redundant references=%d", ownerGenres, ownerCredits, redundantRefs)
-	}
-	scanTaggedTrack(t, s, scan, fixtureDir+"/3", 1, ffprobe.FormatTags{Title: "Later", Artist: "Artist 2", Album: "Album 2"})
-	laterTracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE musician_id=1 AND album_id=1")
-	if laterTracks != 3 {
-		t.Fatal("stale cached IDs after merge")
-	}
-	historyCount := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM user_play_history WHERE track_id=2 AND duration_played=60")
-	if historyCount != 1 {
-		t.Fatal("merge lost history")
-	}
-
-	violations := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM pragma_foreign_key_check")
-	if violations != 0 {
-		t.Fatalf("foreign keys: %d violations", violations)
 	}
 }
 
@@ -273,7 +165,7 @@ func TestMusicAlbumMoveReconcilesBothSides(t *testing.T) {
 	first := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE title='First' AND release_date='2019-01-01' AND sort_title='First'")
 	second := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE title='Second' AND release_date='2021-01-01'")
 	links := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
-	localGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres WHERE source='local'")
+	localGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres")
 	if first != 1 || second != 1 || links != 2 || localGenres != 2 {
 		t.Fatalf("move: first=%d second=%d links=%d genres=%d", first, second, links, localGenres)
 	}
@@ -282,60 +174,9 @@ func TestMusicAlbumMoveReconcilesBothSides(t *testing.T) {
 	tags.Genre = ""
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 2, tags)
 	links = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
-	localGenres = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres WHERE source='local'")
+	localGenres = scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres")
 	if links != 1 || localGenres != 1 {
 		t.Fatal("last supporting track left stale relationships")
-	}
-}
-
-func TestSpotifyAlbumMergeRollback(t *testing.T) {
-	fixtureDir := t.TempDir()
-	s := setupMusicScanner(t)
-	ctx := context.Background()
-	scan := newMusicScanContext(nil)
-	for i := 1; i <= 2; i++ {
-		scanTaggedTrack(t, s, scan, fmt.Sprintf(fixtureDir+"/%d", i), 1, ffprobe.FormatTags{Title: "Track", Album: fmt.Sprintf("Album %d", i), Date: fmt.Sprintf("200%d", i)})
-	}
-	s.spotify = &musicScannerSpotifyStub{album: &spotifyapi.FullAlbum{SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album"}}}
-	scan = newMusicScanContext(nil)
-	owner, err := s.resolveAlbum(ctx, scan, albumQuery{title: "Album 1", sortTitle: "Album 1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.persistEnrichment(ctx, scan, func(q *database.Queries, txScan *musicScanContext) error {
-		_, e := s.persistAlbum(ctx, q, txScan, *owner)
-		return e
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.tx.DB.Exec("CREATE TRIGGER reject_album_merge BEFORE DELETE ON albums WHEN OLD.id=2 BEGIN SELECT RAISE(ABORT,'album merge failure'); END")
-	if err != nil {
-		t.Fatal(err)
-	}
-	invalidations := 0
-	s.invalidateCommittedTrack = func(int64) { invalidations++ }
-	err = s.retrySpotify(ctx, scan, newScanReport(Status{}))
-	if err == nil {
-		t.Fatal("expected album merge failure")
-	}
-	oldTrack := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE id=2 AND album_id=2")
-	oldAlias := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_album_identity WHERE album_id=2")
-	if oldTrack != 1 || oldAlias != 1 || invalidations != 0 {
-		t.Fatal("album rollback changed references or cache")
-	}
-	_, err = s.tx.DB.Exec("DROP TRIGGER reject_album_merge")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.retrySpotify(ctx, scan, newScanReport(Status{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE album_id=1")
-	dates := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE id=1 AND release_date='2001-01-01'")
-	if tracks != 2 || dates != 1 || invalidations != 1 {
-		t.Fatalf("merge tracks=%d dates=%d invalidations=%d", tracks, dates, invalidations)
 	}
 }
 
@@ -356,8 +197,12 @@ func TestMusicUnchangedDerivedMetadataDoesNotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	scanTaggedTrack(t, s, scan, fixtureDir+"/one", 2, tags)
-	s.spotify = &musicScannerSpotifyStub{artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "artist"}}, album: &spotifyapi.FullAlbum{SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album", ReleaseDate: "1999", ReleaseDatePrecision: "year"}}}
-	err = s.retrySpotify(context.Background(), newMusicScanContext(nil), newScanReport(Status{}))
+	// A provider date the track's own date wins over changes nothing either.
+	err = s.queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "1999-01-01", Valid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = reconcileAlbum(context.Background(), s.queries, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,56 +210,5 @@ func TestMusicUnchangedDerivedMetadataDoesNotWrite(t *testing.T) {
 	count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM derived_writes")
 	if count != 0 {
 		t.Fatalf("unchanged derived metadata caused %d writes", count)
-	}
-}
-
-// Persisting one compound credit can merge its local artist into the existing
-// row that already owns the Spotify identity, deleting the local row while
-// later credits are still being written. persistMusicians re-reads the aliases
-// whenever a merge happened, so every credit lands on the surviving owner.
-func TestCompoundCreditMergeRepointsEarlierCredits(t *testing.T) {
-	s := setupMusicScanner(t)
-	ctx := context.Background()
-
-	// One local artist row aliased by both credited names, and a separate row
-	// that already owns the Spotify identity the second credit resolves to.
-	local, err := s.queries.UpsertMusician(ctx, database.UpsertMusicianParams{Name: "Artist One", SortName: "Artist One"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner, err := s.queries.UpsertMusician(ctx, database.UpsertMusicianParams{
-		Name: "Canonical Two", SortName: "Canonical Two", SpotifyID: sql.NullString{String: "s2", Valid: true},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.queries.SaveMusicArtistIdentity(ctx, database.SaveMusicArtistIdentityParams{IdentityKey: "artist one", MusicianID: local.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s.spotify = &musicScannerSpotifyStub{
-		artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "s2", Name: "Canonical Two"}},
-	}
-	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1,
-		ffprobe.FormatTags{Title: "One", Artist: "Artist One, Artist Two"})
-
-	if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians WHERE id = ?", local.ID) != 0 {
-		t.Fatal("the redundant artist was not merged away")
-	}
-	credited := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians WHERE musician_id = ?", owner.ID)
-	if credited != 1 {
-		t.Fatalf("track credits pointing at the surviving owner = %d, want 1", credited)
-	}
-	if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians") != 1 {
-		t.Fatal("track kept a credit for the merged-away artist")
-	}
-	var primary sql.NullInt64
-	err = s.tx.DB.QueryRow("SELECT musician_id FROM tracks").Scan(&primary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !primary.Valid || primary.Int64 != owner.ID {
-		t.Fatalf("primary artist = %#v, want the surviving owner %d", primary, owner.ID)
 	}
 }

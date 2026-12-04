@@ -6,11 +6,14 @@ import (
 
 // Status is the current or latest run. The counters mirror docs/openapi.json.
 // Discovery and processing are interleaved, so Total grows during the local
-// phase. The provider tallies count unique artists and albums, one outcome
-// each per scan, across inline resolution and the enrichment passes.
+// phase. The provider tallies count the albums the Apple pass settled, one
+// outcome each per scan.
 type Status struct {
 	scanner.Progress
 	scanner.Counts
+	// Lookups is the background worker's current or latest pass, which runs
+	// between scans.
+	Lookups LookupStatus `json:"lookups"`
 }
 
 // scanReport is owned by the scan goroutine. The provider tallies are not kept
@@ -35,8 +38,8 @@ func (r *scanReport) syncCounts() {
 	r.status.EnrichmentUnmatched = r.scan.enrichmentCounts[musicStatusUnmatched]
 }
 
-// tracksLinked is the number of tracks paired with an Apple Music or Spotify
-// track this run, for catalog revisions and the completion log.
+// tracksLinked is the number of tracks paired with an Apple Music track this
+// run, for catalog revisions and the completion log.
 func (r *scanReport) tracksLinked() int {
 	if r.scan == nil {
 		return 0
@@ -44,21 +47,17 @@ func (r *scanReport) tracksLinked() int {
 	return r.scan.tracksLinked
 }
 
-// metadataChanges is what the catalog revision counts beyond the file and
-// enrichment counters: track pairings, dropped album matches, and the
-// matched tallies those drops took back out of Enriched.
-func (r *scanReport) metadataChanges() int {
-	if r.scan == nil {
-		return 0
-	}
-	return r.scan.tracksLinked + r.scan.matchesDropped + r.scan.matchesRevoked
-}
-
 func (s *Scanner) Status() Status {
 	s.statusMu.RLock()
 	defer s.statusMu.RUnlock()
 	result := s.status
 	result.Progress = result.Progress.Clone()
+	result.Lookups = s.lookupStatus
+	result.Lookups.State = s.lookups.state()
+	if result.Lookups.Stage != nil {
+		stage := *result.Lookups.Stage
+		result.Lookups.Stage = &stage
+	}
 	return result
 }
 
@@ -74,7 +73,9 @@ func (s *Scanner) publish(report *scanReport) {
 	report.Publish(&report.status.Progress)
 	s.statusMu.Lock()
 	s.status = report.status
-	s.revision.Stamp(&s.status.Progress, s.status.Counts, report.metadataChanges()+report.Moves())
+	// The revision counts track pairings and moves beyond the file and
+	// enrichment counters.
+	s.revision.Stamp(&s.status.Progress, s.status.Counts, report.tracksLinked()+report.Moves())
 	s.statusMu.Unlock()
 }
 

@@ -1,0 +1,182 @@
+{
+ "count": 31,
+ "releases": [
+  {
+   "id": "7fb66278-4cff-3fe8-9ed5-4e95cdee3bbb",
+   "title": "21",
+   "status": "Official",
+   "date": "2011-02-22",
+   "score": 100,
+   "track-count": 15,
+   "artist-credit": [
+    {
+     "name": "Adele",
+     "joinphrase": "",
+     "artist": {
+      "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+      "name": "Adele"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+    "title": "21",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 11
+    },
+    {
+     "format": "CD",
+     "track-count": 4
+    }
+   ]
+  },
+  {
+   "id": "4bbe0f83-844a-4c02-9d7e-91d006f2c24f",
+   "title": "21",
+   "status": "Official",
+   "date": "2011-02-22",
+   "score": 100,
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Adele",
+     "joinphrase": "",
+     "artist": {
+      "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+      "name": "Adele"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+    "title": "21",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 11
+    }
+   ]
+  },
+  {
+   "id": "2c8c8c15-e106-4584-9e51-963c480d8d89",
+   "title": "21",
+   "status": "Official",
+   "date": "2011-01-19",
+   "score": 100,
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Adele",
+     "joinphrase": "",
+     "artist": {
+      "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+      "name": "Adele"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+    "title": "21",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 11
+    }
+   ]
+  },
+  {
+   "id": "52d73bb5-4346-432e-9b31-5dd779ec87e1",
+   "title": "21",
+   "status": "Official",
+   "score": 100,
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Adele",
+     "joinphrase": "",
+     "artist": {
+      "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+      "name": "Adele"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+    "title": "21",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 11
+    }
+   ]
+  },
+  {
+   "id": "7c01f4fc-ae9e-4c62-8e04-efb86ec8ef02",
+   "title": "21",
+   "status": "Official",
+   "date": "2020-12-14",
+   "score": 100,
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Adele",
+     "joinphrase": "",
+     "artist": {
+      "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+      "name": "Adele"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+    "title": "21",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 11
+    }
+   ]
+  },
+  {
+   "id": "c6c20289-af04-487f-9744-2e04ad413f91",
+   "title": "21",
+   "status": "Official",
+   "date": "2011",
+   "score": 100,
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Adele",
+     "joinphrase": "",
+     "artist": {
+      "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+      "name": "Adele"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+    "title": "21",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 11
+    }
+   ]
+  }
+ ]
+}

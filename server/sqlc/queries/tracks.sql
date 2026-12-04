@@ -129,20 +129,16 @@ WHERE id = sqlc.arg(id)
   AND (apple_id IS NOT sqlc.arg(apple_id) OR explicit IS NOT sqlc.arg(explicit));
 
 -- name: LinkMusicTrackSpotify :exec
--- Guarded so an unchanged link does not advance updated_at. A track number is
--- only ever filled in, never replaced: the file's own tag wins when it has one.
+-- Guarded so an unchanged link does not advance updated_at. The track number
+-- stays the file's: a match never changes an album's structure, and a track
+-- Apple paired keeps the explicit flag Apple gave it.
 UPDATE tracks
 SET
   spotify_id = sqlc.arg(spotify_id),
-  explicit = sqlc.arg(explicit),
-  track_index = CASE WHEN track_index = 0 THEN sqlc.arg(track_index) ELSE track_index END,
+  explicit = CASE WHEN apple_id IS NULL THEN sqlc.arg(explicit) ELSE explicit END,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id)
-  AND (
-    spotify_id IS NOT sqlc.arg(spotify_id)
-    OR explicit IS NOT sqlc.arg(explicit)
-    OR (track_index = 0 AND sqlc.arg(track_index) <> 0)
-  );
+  AND (spotify_id IS NOT sqlc.arg(spotify_id) OR (apple_id IS NULL AND explicit IS NOT sqlc.arg(explicit)));
 
 -- name: GetTracksByAlbumID :many
 SELECT
@@ -283,3 +279,21 @@ DELETE FROM tracks WHERE id = ? AND file_path = ?;
 -- likes and playlist entries.
 UPDATE tracks SET file_path = sqlc.arg(new_path), file_name = sqlc.arg(file_name)
 WHERE id = sqlc.arg(id) AND file_path = sqlc.arg(file_path);
+
+-- name: ForgetTrackFingerprintHash :execrows
+-- A moved file whose name and folders can give it its title, album, artist or
+-- numbers, or one without a disc number moved into a disc folder
+-- (into_disc_folder), forgets its content digest: the next run that reads it
+-- resolves it again rather than only recording its new fingerprint. A disc
+-- tag outranks the folder, so a tagged disc keeps its digest, and with it its
+-- provider pairing. The rest of the fingerprint stays, so a second move is
+-- still recognized.
+UPDATE track_file_fingerprints SET sha256 = zeroblob(32)
+WHERE track_file_fingerprints.track_id = sqlc.arg(id) AND (
+  (CAST(sqlc.arg(into_disc_folder) AS BOOLEAN) AND EXISTS (
+    SELECT 1 FROM tracks t WHERE t.id = track_file_fingerprints.track_id AND t.disc = 0
+  ))
+  OR EXISTS (
+    SELECT 1 FROM music_track_metadata m WHERE m.track_id = track_file_fingerprints.track_id AND m.path_dependent
+  )
+);

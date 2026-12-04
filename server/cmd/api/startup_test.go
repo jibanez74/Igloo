@@ -462,6 +462,9 @@ func TestInitSettings_CreatesDefaultSettings(t *testing.T) {
 	if !app.settings.EnableAppleLookups {
 		t.Error("Expected EnableAppleLookups to be true by default")
 	}
+	if !app.settings.EnableMusicbrainz || app.settings.MusicbrainzUrl != "https://musicbrainz.org" {
+		t.Errorf("Expected MusicBrainz on the official service by default, got %v %q", app.settings.EnableMusicbrainz, app.settings.MusicbrainzUrl)
+	}
 	if app.settings.DownloadImages != false {
 		t.Error("Expected DownloadImages to be false by default")
 	}
@@ -500,6 +503,10 @@ func TestInitSettings_UsesEnvVars(t *testing.T) {
 	t.Setenv("ENABLE_WATCHER", "true")
 	t.Setenv("DOWNLOAD_IMAGES", "true")
 	t.Setenv("ENABLE_APPLE_LOOKUPS", "false")
+	t.Setenv("ENABLE_MUSICBRAINZ", "false")
+	t.Setenv("MUSICBRAINZ_URL", "http://mirror.lan:5000/")
+	t.Setenv("THEAUDIODB_API_KEY", " audiodb-key ")
+	t.Setenv("FANARTTV_API_KEY", "fanart-key")
 	t.Setenv("MOVIES_DIR", "/host/movies")
 	t.Setenv("SHOWS_DIR", "/host/shows")
 	t.Setenv("MUSIC_DIR", "/host/music")
@@ -548,6 +555,44 @@ func TestInitSettings_UsesEnvVars(t *testing.T) {
 	}
 	if app.settings.EnableAppleLookups {
 		t.Error("Expected EnableAppleLookups to be false")
+	}
+	if app.settings.EnableMusicbrainz || app.settings.MusicbrainzUrl != "http://mirror.lan:5000" {
+		t.Errorf("Expected MusicBrainz off on the mirror, got %v %q", app.settings.EnableMusicbrainz, app.settings.MusicbrainzUrl)
+	}
+	if app.settings.TheaudiodbKey.String != "audiodb-key" || app.settings.FanarttvKey.String != "fanart-key" {
+		t.Errorf("Expected the TheAudioDB and fanart.tv keys seeded, got %q %q", app.settings.TheaudiodbKey.String, app.settings.FanarttvKey.String)
+	}
+}
+
+// The MusicBrainz URL seed never passes the Settings validation, so one that
+// is no http or https address, or carries credentials, seeds the official
+// service. The warning leaves the value out: it may hold a secret.
+func TestInitSettings_SeedsTheOfficialMusicBrainzForABadURL(t *testing.T) {
+	for _, raw := range []string{"musicbrainz.org", "https://user:secret@mirror.lan", "https://mirror.lan/?token=secret"} {
+		t.Run(raw, func(t *testing.T) {
+			app := setupTestApp(t)
+			clearSettingsRow(t, app)
+			clearRuntimeConfigEnv(t)
+			t.Setenv("MUSICBRAINZ_URL", raw)
+			config, err := NewRuntimeConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.Config = config
+			var logs bytes.Buffer
+			app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+			err = app.InitSettings(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if app.settings.MusicbrainzUrl != "https://musicbrainz.org" {
+				t.Fatalf("seeded %q, want the official service", app.settings.MusicbrainzUrl)
+			}
+			if !strings.Contains(logs.String(), "MUSICBRAINZ_URL") || strings.Contains(logs.String(), "secret") || strings.Contains(logs.String(), "musicbrainz.org") {
+				t.Fatalf("logs = %s", logs.String())
+			}
+		})
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -23,67 +22,29 @@ const (
 	MatchReasonScoreBelowThreshold = "score_below_threshold"
 	MatchReasonEmptyQuery          = "empty_query"
 	MatchReasonSearchFailed        = "search_failed"
-	MatchReasonDetailsFailed       = "details_failed"
 	MatchReasonTrackClaimed        = "track_claimed"
 )
 
 // Lookup and strategy names describe which Spotify query produced a match.
 // They are diagnostic only; nothing outside this package branches on them.
 const (
-	lookupArtist             = "artist"
-	lookupAlbum              = "album"
-	lookupTrack              = "track"
-	strategyArtistSearch     = "artist_search"
-	strategyAlbumFieldSearch = "album_field_search"
-	strategyAlbumFallback    = "album_fallback_search"
-	strategyTrackPosition    = "track_position"
-	strategyTrackTitle       = "track_title"
+	lookupArtist          = "artist"
+	lookupTrack           = "track"
+	strategyArtistSearch  = "artist_search"
+	strategyTrackPosition = "track_position"
+	strategyTrackTitle    = "track_title"
 )
 
 const (
 	spotifyArtistSearchLimit       = 5
-	spotifyAlbumSearchLimit        = 5
-	spotifyAlbumRequestSearchLimit = 10
+	spotifyAlbumSearchLimit        = 10
 	spotifyTrackRequestSearchLimit = 10
 	spotifyArtistThreshold         = 78
-	spotifyAlbumThreshold          = 76
 	spotifyTrackThreshold          = 70
-	// uncreditedAlbumArtistScore stands in for the artist score when a
-	// candidate names no artists, or names one that is not the known artist.
-	uncreditedAlbumArtistScore = 70
-	// artistAdoptionThreshold accepts an album's credited artist as the local
-	// artist whose own search missed. It sits below the search threshold
-	// because the album match already corroborates the name.
-	artistAdoptionThreshold = 60
-	// Editions of one album score alike on title and artist; a release year
-	// and a track count that agree with the file's tags separate them.
-	albumYearBonus       = 3
-	albumTrackTotalBonus = 3
-	// A release with fewer than half the tracks the file's tags count is a
-	// single or EP from the album, not the album; the penalty outweighs both
-	// bonuses and a few ranks of Spotify's order.
-	albumSizePenalty = 6
 	// Two recordings at the same album position within this many
 	// milliseconds are the same track however the file titles it.
 	trackDurationToleranceMs = 2000
 )
-
-// AlbumQuery describes a local album. Artist is the album artist; ArtistID is
-// its Spotify id when already known, which makes a candidate crediting that id
-// a certain artist match and one crediting a same-named artist without it a
-// doubtful one. ArtistCredits are the names a compound album artist credits,
-// such as "A, B & C", each of which may be the one Spotify credits. Year and
-// TotalTracks come from the files' tags; they break ties between editions,
-// and TotalTracks also marks down a release too small to be the album. Zero
-// means unknown.
-type AlbumQuery struct {
-	Title         string
-	Artist        string
-	ArtistCredits []string
-	ArtistID      ID
-	Year          int
-	TotalTracks   int
-}
 
 // TrackQuery describes a local track being paired with one of its album's
 // Spotify tracks. Disc and Number are the file's tags, zero when untagged;
@@ -120,11 +81,10 @@ var comparisonTokenAliases = map[string]string{
 	"vol": "volume",
 }
 
-// variousArtists is how compilations credit their artist, locally and on
-// Spotify; it names no artist, so it cannot confirm or deny one.
-const variousArtists = "various artists"
-
-var albumNoiseTokens = map[string]struct{}{
+// titleNoiseTokens note an edition or a release format, as track qualifiers
+// do ("Album Version", "LP Version", "Bonus Track"): a title compares equal
+// without them.
+var titleNoiseTokens = map[string]struct{}{
 	"album":       {},
 	"anniversary": {},
 	"bonus":       {},
@@ -169,15 +129,14 @@ var trackRemasterWords = map[string]struct{}{
 }
 
 type MatchDebugInfo struct {
-	Lookup          string
-	Input           string
-	SearchQuery     string
-	Strategy        string
-	CandidateName   string
-	CandidateArtist string
-	Score           int
-	Threshold       int
-	Reason          string
+	Lookup        string
+	Input         string
+	SearchQuery   string
+	Strategy      string
+	CandidateName string
+	Score         int
+	Threshold     int
+	Reason        string
 }
 
 type MatchError struct {
@@ -197,10 +156,6 @@ func (e *MatchError) Error() string {
 
 	if e.Info.CandidateName != "" {
 		parts = append(parts, fmt.Sprintf("candidate=%q", e.Info.CandidateName))
-	}
-
-	if e.Info.CandidateArtist != "" {
-		parts = append(parts, fmt.Sprintf("candidate_artist=%q", e.Info.CandidateArtist))
 	}
 
 	if e.Info.Score > 0 || e.Info.Threshold > 0 {
@@ -391,8 +346,8 @@ func scoreTitle(query, candidate string) int {
 
 	fullQueryTokens := tokenizeComparisonText(query, nil)
 	fullCandidateTokens := tokenizeComparisonText(candidate, nil)
-	baseQueryTokens := tokenizeComparisonText(query, albumNoiseTokens)
-	baseCandidateTokens := tokenizeComparisonText(candidate, albumNoiseTokens)
+	baseQueryTokens := tokenizeComparisonText(query, titleNoiseTokens)
+	baseCandidateTokens := tokenizeComparisonText(candidate, titleNoiseTokens)
 
 	bestScore := scoreTokenSequence(fullQueryTokens, fullCandidateTokens)
 	bestScore = max(bestScore, scoreTokenSequence(baseQueryTokens, baseCandidateTokens))
@@ -444,28 +399,6 @@ func scoreTrackTitle(query, candidate string) int {
 		score = min(score, spotifyTrackThreshold-1)
 	}
 	return score
-}
-
-// scoreAlbumTitle scores an album title the way scoreTitle does, and also
-// without the qualifiers that note a remaster, keeping the better score:
-// "Virtuoso (OJC Remaster)" is "Virtuoso (Remastered 2025)".
-func scoreAlbumTitle(query, candidate string) int {
-	return max(scoreTitle(query, candidate), scoreTitle(albumTitleCore(query), albumTitleCore(candidate)))
-}
-
-// albumTitleCore drops every bracketed or " - " qualifier that mentions a
-// remaster. Only the remaster words count: "version" alone would also drop
-// "(Taylor's Version)", which names a different album.
-func albumTitleCore(title string) string {
-	base, qualifiers := titleParts(title)
-	core := []string{base}
-	for _, qualifier := range qualifiers {
-		words := strings.Fields(normalizeComparisonText(qualifier))
-		if !slices.Contains(words, "remaster") && !slices.Contains(words, "remastered") {
-			core = append(core, qualifier)
-		}
-	}
-	return strings.Join(core, " ")
 }
 
 // trackTitleCore drops the qualifiers that name no different recording and
@@ -550,86 +483,16 @@ func trackQualifierDropped(words []string) bool {
 	return true
 }
 
-// scoreAlbumArtist scores a candidate's credits against the query artist and
-// each of its credits. A candidate without credits keeps a lenient score so
-// the title can still decide, and so does a side credited to "Various
-// Artists" against a named artist; when the artist's Spotify id is known, a
-// candidate crediting it is certain and one crediting only a same-named artist
-// is held to that same leniency, since it is probably another artist of that
-// name.
-func scoreAlbumArtist(query AlbumQuery, candidateArtists []SimpleArtist) (int, string) {
-	hasKnownID := query.ArtistID != ""
-	if hasKnownID {
-		for _, candidateArtist := range candidateArtists {
-			if candidateArtist.ID == query.ArtistID {
-				return 100, candidateArtist.Name
-			}
-		}
-	}
-
-	if strings.TrimSpace(query.Artist) == "" {
-		return 100, ""
-	}
-
-	if len(candidateArtists) == 0 {
-		return uncreditedAlbumArtistScore, ""
-	}
-
-	bestScore := 0
-	bestName := ""
-
-	for _, candidateArtist := range candidateArtists {
-		score := scoreArtistName(query.Artist, candidateArtist.Name)
-		for _, credit := range query.ArtistCredits {
-			score = max(score, scoreArtistName(credit, candidateArtist.Name))
-		}
-		if score <= bestScore {
-			continue
-		}
-
-		bestScore = score
-		bestName = candidateArtist.Name
-	}
-
-	if hasKnownID {
-		bestScore = min(bestScore, uncreditedAlbumArtistScore)
-	}
-	if isVariousArtists(query.Artist) || slices.ContainsFunc(candidateArtists, func(artist SimpleArtist) bool { return isVariousArtists(artist.Name) }) {
-		bestScore = max(bestScore, uncreditedAlbumArtistScore)
-	}
-
-	return bestScore, bestName
-}
-
-func isVariousArtists(name string) bool {
-	return normalizeComparisonText(name) == variousArtists
-}
-
-func trimAlbumSearchTitle(title string) string {
-	searchTitle := strings.TrimSpace(title)
-	lowerSearchTitle := strings.ToLower(searchTitle)
-	for _, suffix := range []string{" - single", " - ep", " - lp", " - album"} {
-		if !strings.HasSuffix(lowerSearchTitle, suffix) {
-			continue
-		}
-
-		searchTitle = strings.TrimSpace(searchTitle[:len(searchTitle)-len(suffix)])
-		break
-	}
-
-	return searchTitle
-}
-
 func sanitizeSpotifySearchQueryValue(value string) string {
 	return strings.ReplaceAll(value, `"`, `'`)
 }
 
-func selectBestArtistMatch(query string, artists []FullArtist, strategy string) (*FullArtist, MatchDebugInfo) {
+func selectBestArtistMatch(query string, artists []FullArtist) (*FullArtist, MatchDebugInfo) {
 	info := MatchDebugInfo{
 		Lookup:      lookupArtist,
 		Input:       query,
 		SearchQuery: query,
-		Strategy:    strategy,
+		Strategy:    strategyArtistSearch,
 		Threshold:   spotifyArtistThreshold,
 		Reason:      MatchReasonNoResults,
 	}
@@ -662,89 +525,6 @@ func selectBestArtistMatch(query string, artists []FullArtist, strategy string) 
 	info.Reason = MatchReasonAccepted
 
 	return &artists[bestIndex], info
-}
-
-func selectBestAlbumMatch(query AlbumQuery, albums []SimpleAlbum, searchQuery, strategy string) (*SimpleAlbum, MatchDebugInfo) {
-	info := MatchDebugInfo{
-		Lookup:      lookupAlbum,
-		Input:       query.Title,
-		SearchQuery: searchQuery,
-		Strategy:    strategy,
-		Threshold:   spotifyAlbumThreshold,
-		Reason:      MatchReasonNoResults,
-	}
-
-	if len(albums) == 0 {
-		return nil, info
-	}
-
-	// Later results pay one point per rank, so a tie keeps Spotify's order.
-	hasArtist := strings.TrimSpace(query.Artist) != ""
-	bestScore, bestIndex, bestArtistName := math.MinInt, 0, ""
-	for index, album := range albums {
-		titleScore := scoreAlbumTitle(query.Title, album.Name)
-		artistScore, candidateArtistName := scoreAlbumArtist(query, album.Artists)
-		score := (titleScore*3+artistScore)/4 + albumTagBonus(query, album) - index
-		if hasArtist && artistScore < 60 {
-			score -= 12
-		}
-		if score <= bestScore {
-			continue
-		}
-
-		bestScore, bestIndex, bestArtistName = score, index, candidateArtistName
-	}
-
-	info.CandidateName = albums[bestIndex].Name
-	info.CandidateArtist = bestArtistName
-	info.Score = bestScore
-
-	if bestScore < spotifyAlbumThreshold {
-		info.Reason = MatchReasonScoreBelowThreshold
-		return nil, info
-	}
-
-	info.Reason = MatchReasonAccepted
-
-	return &albums[bestIndex], info
-}
-
-func chooseBetterMatchInfo(current, candidate MatchDebugInfo) MatchDebugInfo {
-	if candidate.Score > current.Score {
-		return candidate
-	}
-
-	if candidate.Score == current.Score && current.Reason == MatchReasonNoResults {
-		return candidate
-	}
-
-	return current
-}
-
-// albumTagBonus weighs a candidate against the file's tags: a release year and
-// a track count that agree add to its score, and a release too small to be
-// the tagged album takes away.
-func albumTagBonus(query AlbumQuery, album SimpleAlbum) int {
-	bonus := 0
-	yearAgrees := query.Year > 0 && album.ReleaseDateTime().Year() == query.Year
-	if yearAgrees {
-		bonus += albumYearBonus
-	}
-	trackTotalAgrees := query.TotalTracks > 0 && int(album.TotalTracks) == query.TotalTracks
-	if trackTotalAgrees {
-		bonus += albumTrackTotalBonus
-	}
-	if int(album.TotalTracks)*2 < query.TotalTracks {
-		bonus -= albumSizePenalty
-	}
-	return bonus
-}
-
-// ArtistNamesAgree reports whether candidate plausibly names the artist a
-// local credit calls local, loosely enough to adopt an album's credited artist
-// when the name search itself missed.
-func ArtistNamesAgree(local, candidate string) bool {
-	return scoreArtistName(local, candidate) >= artistAdoptionThreshold
 }
 
 // trackEdge is one acceptable pairing of a pending local track with a

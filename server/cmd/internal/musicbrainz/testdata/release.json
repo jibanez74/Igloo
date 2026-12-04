@@ -1,0 +1,29 @@
+{
+ "id": "4bbe0f83-844a-4c02-9d7e-91d006f2c24f",
+ "title": "21",
+ "status": "Official",
+ "date": "2011-02-22",
+ "artist-credit": [
+  {
+   "name": "Adele",
+   "joinphrase": "",
+   "artist": {
+    "id": "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493",
+    "name": "Adele"
+   }
+  }
+ ],
+ "release-group": {
+  "id": "e4174758-d333-4a8e-a31f-dd0edd51518e",
+  "title": "21",
+  "primary-type": "Album",
+  "secondary-types": []
+ },
+ "media": [
+  {
+   "position": 1,
+   "format": "Digital Media",
+   "track-count": 11
+  }
+ ]
+}

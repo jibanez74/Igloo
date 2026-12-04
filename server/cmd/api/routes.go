@@ -147,7 +147,6 @@ func (app *Application) registerYouTubeRoutes(r chi.Router) {
 func (app *Application) registerSpotifyRoutes(r chi.Router) {
 	r.Route("/spotify", func(r chi.Router) {
 		r.Get("/status", app.GetSpotifyStatus)
-		r.Post("/albums/search", app.SearchSpotifyAlbums)
 		r.Post("/tracks/search", app.SearchSpotifyTracks)
 	})
 }
@@ -285,6 +284,8 @@ func (app *Application) registerSettingsRoutes(r chi.Router) {
 func (app *Application) registerMusicRoutes(r chi.Router) {
 	r.Route("/music", func(r chi.Router) {
 		r.Get("/stats", app.GetMusicStats)
+		r.Get("/album-search/status", app.GetAlbumSearchStatus)
+		r.Post("/album-search", app.SearchAlbumsToRequest)
 		app.registerAlbumRoutes(r)
 		app.registerMusicianRoutes(r)
 		app.registerTrackRoutes(r)
@@ -299,6 +300,10 @@ func (app *Application) registerAlbumRoutes(r chi.Router) {
 		r.Get("/details/{id}", app.GetAlbumDetails)
 		r.Get("/latest", app.GetLatestAlbums)
 		r.With(app.RequireAdmin).Delete("/{id}", app.DeleteAlbum)
+		r.With(app.RequireAdmin).Post("/{id}/match/search", app.SearchAlbumMatches)
+		r.With(app.RequireAdmin).Post("/{id}/match", app.FixAlbumMatch)
+		r.With(app.RequireAdmin).Delete("/{id}/match", app.ResetAlbumMatch)
+		r.With(app.RequireAdmin).Post("/{id}/refresh", app.RefreshAlbum)
 	})
 }
 
@@ -306,6 +311,10 @@ func (app *Application) registerMusicianRoutes(r chi.Router) {
 	r.Route("/musicians", func(r chi.Router) {
 		r.Get("/", app.GetMusiciansAlphabetical)
 		r.Get("/{id}", app.GetMusicianDetails)
+		r.With(app.RequireAdmin).Post("/{id}/match/search", app.SearchMusicianMatches)
+		r.With(app.RequireAdmin).Post("/{id}/match", app.FixMusicianMatch)
+		r.With(app.RequireAdmin).Delete("/{id}/match", app.ResetMusicianMatch)
+		r.With(app.RequireAdmin).Post("/{id}/refresh", app.RefreshMusician)
 	})
 }
 

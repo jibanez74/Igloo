@@ -7,10 +7,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import SpotifyPicker, {
-  type SpotifyPickerKind,
-  type SpotifySearchResult,
-} from "@/components/music/SpotifyPicker";
+import MusicRequestPicker, {
+  type MusicRequestKind,
+  type MusicRequestResult,
+  type MusicRequestSearch,
+} from "@/components/music/MusicRequestPicker";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
@@ -26,11 +27,10 @@ const KIND_COPY = {
   album: {
     heading: "Request Album",
     description:
-      "Search Spotify, pick the exact album you want, and send the request to an admin.",
+      "Search for the album, pick the one you want, and send the request to an admin.",
     notificationTitle: NOTIFICATION_TITLES.ALBUM_REQUEST,
     toastTitle: "Album request",
     failureAction: "send album request",
-    spotifyPath: "album",
   },
   track: {
     heading: "Request Track",
@@ -39,24 +39,25 @@ const KIND_COPY = {
     notificationTitle: NOTIFICATION_TITLES.TRACK_REQUEST,
     toastTitle: "Track request",
     failureAction: "send track request",
-    spotifyPath: "track",
   },
 } as const;
 
-type SpotifyRequestDialogProps<T extends SpotifySearchResult> = {
+type MusicRequestDialogProps<T extends MusicRequestResult> = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
-  kind: SpotifyPickerKind;
-  searchFn: (body: {
-    title: string;
-  }) => Promise<ApiResponseType<{ results: T[] }>>;
+  kind: Exclude<MusicRequestKind, "musician">;
+  searchFn: (
+    body: MusicRequestSearch,
+  ) => Promise<ApiResponseType<{ results: T[] }>>;
+  getResultId: (result: T) => string;
+  getProviderLine: (result: T) => string;
   getTitleSuffix: (result: T) => string;
   renderDetails?: (result: T) => ReactNode;
   renderResultMeta?: (result: T) => ReactNode;
   /**
-   * The lines describing the thing itself, between the requester and the
-   * Spotify id — falsy entries are dropped.
+   * The lines describing the thing itself and where it was found, after the
+   * requester — falsy entries are dropped.
    */
   buildDetailLines: (result: T) => (string | null)[];
   /**
@@ -67,22 +68,25 @@ type SpotifyRequestDialogProps<T extends SpotifySearchResult> = {
 };
 
 /**
- * "Request Album" / "Request Track": search Spotify, pick one result, and file
- * it in the admin notification queue. The two differ only in what they call the
- * thing and which lines describe it.
+ * "Request Album" / "Request Track": search, pick one result, and file it in
+ * the admin notification queue. Albums are searched on MusicBrainz, then on
+ * Spotify when MusicBrainz finds none; tracks on Spotify. The two differ only
+ * in what they call the thing and which lines describe it.
  */
-export default function SpotifyRequestDialog<T extends SpotifySearchResult>({
+export default function MusicRequestDialog<T extends MusicRequestResult>({
   open,
   onOpenChange,
   restoreFocusRef,
   kind,
   searchFn,
+  getResultId,
+  getProviderLine,
   getTitleSuffix,
   renderDetails,
   renderResultMeta,
   buildDetailLines,
   interceptConfirm,
-}: SpotifyRequestDialogProps<T>) {
+}: MusicRequestDialogProps<T>) {
   const queryClient = useQueryClient();
   const { data: authData } = useQuery(authUserQueryOpts());
   const copy = KIND_COPY[kind];
@@ -99,15 +103,9 @@ export default function SpotifyRequestDialog<T extends SpotifySearchResult>({
     }
 
     const requester = authData.data.user;
-    const spotifyURL =
-      selectedResult.spotify_url
-      || `https://open.spotify.com/${copy.spotifyPath}/${selectedResult.spotify_id}`;
-
     const lines = [
       `Requester: ${requester.name} <${requester.email}>`,
       ...buildDetailLines(selectedResult),
-      `Spotify ID: ${selectedResult.spotify_id}`,
-      `Spotify URL: ${spotifyURL}`,
     ].filter(Boolean);
 
     const session = sessionStamp();
@@ -153,12 +151,14 @@ export default function SpotifyRequestDialog<T extends SpotifySearchResult>({
           </DialogDescription>
         </DialogHeader>
 
-        <SpotifyPicker
+        <MusicRequestPicker
           kind={kind}
           confirmLabel="Send Request"
           initialTitle=""
           searchFn={searchFn}
           onConfirm={handleConfirm}
+          getResultId={getResultId}
+          getProviderLine={getProviderLine}
           getTitleSuffix={getTitleSuffix}
           renderDetails={renderDetails}
           renderResultMeta={renderResultMeta}

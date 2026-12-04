@@ -86,8 +86,8 @@ async function mockMusicApi(page: Page) {
         return true;
       }
 
-      // The library menu's Spotify request items read this on every tab.
-      if (url.pathname === "/api/spotify/status") {
+      // The library menu's request items read these on every tab.
+      if (url.pathname === "/api/spotify/status" || url.pathname === "/api/music/album-search/status") {
         await fulfillJSON(route, apiResponse({ available: false }));
         return true;
       }

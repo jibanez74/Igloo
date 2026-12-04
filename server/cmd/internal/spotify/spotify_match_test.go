@@ -10,15 +10,14 @@ import (
 
 func TestMatchErrorFormatsDebugInfo(t *testing.T) {
 	err := newMatchError(MatchDebugInfo{
-		Lookup:          "album",
-		Input:           "Abbey Road",
-		SearchQuery:     "abbey road query",
-		Strategy:        "album_field_search",
-		CandidateName:   "Abbey Load",
-		CandidateArtist: "The Beetles",
-		Score:           42,
-		Threshold:       76,
-		Reason:          "score_below_threshold",
+		Lookup:        "album",
+		Input:         "Abbey Road",
+		SearchQuery:   "abbey road query",
+		Strategy:      "album_field_search",
+		CandidateName: "Abbey Load",
+		Score:         42,
+		Threshold:     76,
+		Reason:        "score_below_threshold",
 	}, errors.New("boom"))
 
 	msg := err.Error()
@@ -27,7 +26,6 @@ func TestMatchErrorFormatsDebugInfo(t *testing.T) {
 		`input="Abbey Road"`,
 		`search="abbey road query"`,
 		`candidate="Abbey Load"`,
-		`candidate_artist="The Beetles"`,
 		"score=42",
 		"threshold=76",
 		"strategy=album_field_search",
@@ -131,25 +129,25 @@ func TestScoreTitle(t *testing.T) {
 	}
 
 	got = scoreTitle("Meteora (Deluxe Edition)", "Meteora")
-	if got < spotifyAlbumThreshold {
-		t.Fatalf("noise-token edition variant = %d, want >= threshold %d", got, spotifyAlbumThreshold)
+	if got < spotifyTrackThreshold {
+		t.Fatalf("noise-token edition variant = %d, want >= threshold %d", got, spotifyTrackThreshold)
 	}
 
 	// A candidate missing real (non-noise) query tokens is a different release and
 	// must stay below the threshold.
 	got = scoreTitle("Meteora Live Around the World", "Meteora")
-	if got >= spotifyAlbumThreshold || got == 0 {
-		t.Fatalf("truncated candidate = %d, want partial score < threshold %d", got, spotifyAlbumThreshold)
+	if got >= spotifyTrackThreshold || got == 0 {
+		t.Fatalf("truncated candidate = %d, want partial score < threshold %d", got, spotifyTrackThreshold)
 	}
 
 	got = scoreTitle("My Album", "Completely Different")
-	if got >= spotifyAlbumThreshold {
-		t.Fatalf("unrelated candidate = %d, want < threshold %d", got, spotifyAlbumThreshold)
+	if got >= spotifyTrackThreshold {
+		t.Fatalf("unrelated candidate = %d, want < threshold %d", got, spotifyTrackThreshold)
 	}
 
 	got = scoreTitle("Road Abbey", "Abbey Road")
-	if got < spotifyAlbumThreshold {
-		t.Fatalf("out-of-order full token overlap = %d, want >= threshold %d", got, spotifyAlbumThreshold)
+	if got < spotifyTrackThreshold {
+		t.Fatalf("out-of-order full token overlap = %d, want >= threshold %d", got, spotifyTrackThreshold)
 	}
 
 	// A title made only of noise tokens has nothing left to compare against.
@@ -190,85 +188,6 @@ func TestScoreTrackTitle(t *testing.T) {
 
 // The accepted cases are albums from a library scan that Spotify lists
 // under a slightly different title.
-func TestScoreAlbumTitle(t *testing.T) {
-	tests := []struct {
-		query, candidate string
-		accepted         bool
-	}{
-		{"Virtuoso (OJC Remaster)", "Virtuoso (Remastered 2025)", true},
-		{"Buena Vista Social Club (25th Anniversary Edition) [2021 Remaster]", "Buena Vista Social Club (25th Anniversary Edition)", true},
-		{"Greatest Hits, Vol. One: The Singles", "Greatest Hits Volume One - The Singles", true},
-		// "Version" alone notes no remaster.
-		{"Red (Taylor's Version)", "Red", false},
-	}
-	for _, tc := range tests {
-		got := scoreAlbumTitle(tc.query, tc.candidate)
-		if (got >= spotifyAlbumThreshold) != tc.accepted {
-			t.Errorf("scoreAlbumTitle(%q, %q) = %d, want accepted=%v at threshold %d", tc.query, tc.candidate, got, tc.accepted, spotifyAlbumThreshold)
-		}
-	}
-}
-
-func TestScoreAlbumArtist(t *testing.T) {
-	// No artist in the query: neutral perfect score so title alone decides.
-	score, name := scoreAlbumArtist(AlbumQuery{}, []SimpleArtist{{Name: "Someone"}})
-	if score != 100 || name != "" {
-		t.Fatalf("empty query artist = (%d, %q), want (100, \"\")", score, name)
-	}
-
-	// Candidate without artist credits: lenient score that keeps the match viable.
-	score, name = scoreAlbumArtist(AlbumQuery{Artist: "The Beatles"}, nil)
-	if score != 70 || name != "" {
-		t.Fatalf("candidate without artists = (%d, %q), want (70, \"\")", score, name)
-	}
-
-	score, name = scoreAlbumArtist(AlbumQuery{Artist: "The Beatles"}, []SimpleArtist{
-		{Name: "Wrong Artist"},
-		{Name: "The Beatles"},
-	})
-	if score != 100 || name != "The Beatles" {
-		t.Fatalf("best candidate artist = (%d, %q), want (100, \"The Beatles\")", score, name)
-	}
-
-	// A credited artist carrying the known Spotify id is certain whatever it is called.
-	score, name = scoreAlbumArtist(AlbumQuery{Artist: "The Beatles", ArtistID: "beatles1"}, []SimpleArtist{
-		{ID: "other1", Name: "The Beatles"},
-		{ID: "beatles1", Name: "Beatles, The"},
-	})
-	if score != 100 || name != "Beatles, The" {
-		t.Fatalf("known artist id = (%d, %q), want (100, \"Beatles, The\")", score, name)
-	}
-
-	// A same-named credit without the known id is held to the uncredited score.
-	score, name = scoreAlbumArtist(AlbumQuery{Artist: "The Beatles", ArtistID: "beatles1"}, []SimpleArtist{{ID: "other1", Name: "The Beatles"}})
-	if score != uncreditedAlbumArtistScore || name != "The Beatles" {
-		t.Fatalf("same-named credit without the known id = (%d, %q), want (%d, \"The Beatles\")", score, name, uncreditedAlbumArtistScore)
-	}
-
-	// A compound album artist agrees with a candidate crediting any one of its names.
-	score, name = scoreAlbumArtist(AlbumQuery{
-		Artist:        "Mark Keali'i Ho'omalu, Iam Tongi & Dan Romer",
-		ArtistCredits: []string{"Mark Keali'i Ho'omalu", "Iam Tongi", "Dan Romer"},
-	}, []SimpleArtist{{Name: "Disney"}, {Name: "Mark Keali'i Ho'omalu"}})
-	if score != 100 || name != "Mark Keali'i Ho'omalu" {
-		t.Fatalf("compound artist credit = (%d, %q), want (100, \"Mark Keali'i Ho'omalu\")", score, name)
-	}
-
-	// "Various Artists" on either side names no artist, so it keeps the uncredited score.
-	score, _ = scoreAlbumArtist(AlbumQuery{Artist: "Various Artists"}, []SimpleArtist{{Name: "Bridgerton"}})
-	if score != uncreditedAlbumArtistScore {
-		t.Fatalf("local compilation = %d, want %d", score, uncreditedAlbumArtistScore)
-	}
-	score, _ = scoreAlbumArtist(AlbumQuery{Artist: "Elton John & Tim Rice, Hans Zimmer"}, []SimpleArtist{{Name: "Various Artists"}})
-	if score != uncreditedAlbumArtistScore {
-		t.Fatalf("candidate compilation = %d, want %d", score, uncreditedAlbumArtistScore)
-	}
-	score, _ = scoreAlbumArtist(AlbumQuery{Artist: "Various Artists"}, []SimpleArtist{{Name: "Various Artists"}})
-	if score != 100 {
-		t.Fatalf("compilation on both sides = %d, want 100", score)
-	}
-}
-
 func TestTokenizeComparisonTextDropsEmptyInput(t *testing.T) {
 	got := tokenizeComparisonText("!!!", nil)
 	if got != nil {
@@ -304,7 +223,7 @@ func TestSelectBestArtistMatch(t *testing.T) {
 				artists = append(artists, artist)
 			}
 
-			artist, info := selectBestArtistMatch(tc.query, artists, strategyArtistSearch)
+			artist, info := selectBestArtistMatch(tc.query, artists)
 			if info.Reason != tc.wantReason || info.CandidateName != tc.wantName {
 				t.Fatalf("info = %+v, want reason %s candidate %q", info, tc.wantReason, tc.wantName)
 			}
@@ -316,165 +235,6 @@ func TestSelectBestArtistMatch(t *testing.T) {
 				t.Fatalf("artist.Name = %q, want %q", artist.Name, tc.wantName)
 			}
 		})
-	}
-}
-
-func TestSelectBestAlbumMatch(t *testing.T) {
-	album := func(id, name string, artists ...string) SimpleAlbum {
-		candidate := SimpleAlbum{ID: ID(id), Name: name}
-		for _, artist := range artists {
-			candidate.Artists = append(candidate.Artists, SimpleArtist{Name: artist})
-		}
-		return candidate
-	}
-
-	edition := func(id, name, releaseDate string, totalTracks int) SimpleAlbum {
-		return SimpleAlbum{ID: ID(id), Name: name, ReleaseDate: releaseDate, ReleaseDatePrecision: "day", TotalTracks: Numeric(totalTracks)}
-	}
-
-	tests := []struct {
-		name       string
-		query      AlbumQuery
-		albums     []SimpleAlbum
-		wantID     string
-		wantReason string
-	}{
-		{"no candidates", AlbumQuery{Title: "Greatest Hits", Artist: "Artist B"}, nil, "", MatchReasonNoResults},
-		{
-			"later candidate with the matching artist wins",
-			AlbumQuery{Title: "Greatest Hits", Artist: "Artist B"},
-			[]SimpleAlbum{album("wrong123", "Greatest Hits", "Artist A"), album("right123", "Greatest Hits", "Artist B")},
-			"right123", MatchReasonAccepted,
-		},
-		{
-			"unicode-bearing title matches its ascii query",
-			AlbumQuery{Title: "Love Yourself Answer", Artist: "BTS"},
-			[]SimpleAlbum{album("answer123", "Love Yourself 結 'Answer'", "BTS")},
-			"answer123", MatchReasonAccepted,
-		},
-		{
-			"all-negative scores keep the first candidate as the best",
-			AlbumQuery{Title: "Target Title", Artist: "Expected Artist"},
-			[]SimpleAlbum{album("bad123", "Completely Different", "Wrong Artist"), album("worse123", "Nothing Related", "Another Artist")},
-			"bad123", MatchReasonScoreBelowThreshold,
-		},
-		{
-			"the known artist id outranks an earlier same-named credit",
-			AlbumQuery{Title: "Greatest Hits", Artist: "Nirvana", ArtistID: "nirvana1"},
-			[]SimpleAlbum{
-				{ID: "cover123", Name: "Greatest Hits", Artists: []SimpleArtist{{ID: "cover1", Name: "Nirvana"}}},
-				{ID: "real123", Name: "Greatest Hits", Artists: []SimpleArtist{{ID: "nirvana1", Name: "Nirvana"}}},
-			},
-			"real123", MatchReasonAccepted,
-		},
-		{
-			"the release year breaks a tie between editions",
-			AlbumQuery{Title: "Meteora", Year: 2003},
-			[]SimpleAlbum{edition("remaster123", "Meteora", "2023-04-07", 34), edition("original123", "Meteora", "2003-03-25", 13)},
-			"original123", MatchReasonAccepted,
-		},
-		{
-			"the track total breaks a tie between editions",
-			AlbumQuery{Title: "Meteora", TotalTracks: 13},
-			[]SimpleAlbum{edition("remaster123", "Meteora", "2023-04-07", 34), edition("original123", "Meteora", "2003-03-25", 13)},
-			"original123", MatchReasonAccepted,
-		},
-		{
-			"a release too small for the tagged album loses to the album",
-			AlbumQuery{Title: "Cry Pretty", Artist: "Carrie Underwood", Year: 2018, TotalTracks: 12},
-			[]SimpleAlbum{
-				{ID: "single123", Name: "Cry Pretty", Artists: []SimpleArtist{{Name: "Carrie Underwood"}}, ReleaseDate: "2018-04-11", ReleaseDatePrecision: "day", TotalTracks: 1},
-				{ID: "album123", Name: "Cry Pretty", Artists: []SimpleArtist{{Name: "Carrie Underwood"}}, ReleaseDate: "2018-09-14", ReleaseDatePrecision: "day", TotalTracks: 13},
-			},
-			"album123", MatchReasonAccepted,
-		},
-		{
-			"a compound album artist matches through one of its credits",
-			AlbumQuery{
-				Title:         "Hamilton: An American Musical (Original Broadway Cast Recording)",
-				Artist:        "Lin-Manuel Miranda, Leslie Odom, Jr., Phillipa Soo, Daveed Diggs & Christopher Jackson",
-				ArtistCredits: []string{"Lin-Manuel Miranda", "Leslie Odom, Jr.", "Phillipa Soo", "Daveed Diggs", "Christopher Jackson"},
-				Year:          2015,
-				TotalTracks:   23,
-			},
-			[]SimpleAlbum{
-				{ID: "hamilton123", Name: "Hamilton (Original Broadway Cast Recording)", Artists: []SimpleArtist{{Name: "Lin-Manuel Miranda"}}, ReleaseDate: "2015-09-25", ReleaseDatePrecision: "day", TotalTracks: 46},
-				album("mixtape123", "The Hamilton Mixtape", "Lin-Manuel Miranda"),
-			},
-			"hamilton123", MatchReasonAccepted,
-		},
-		{
-			"without tag evidence the earlier edition keeps Spotify's order",
-			AlbumQuery{Title: "Meteora"},
-			[]SimpleAlbum{edition("remaster123", "Meteora", "2023-04-07", 34), edition("original123", "Meteora", "2003-03-25", 13)},
-			"remaster123", MatchReasonAccepted,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			matched, info := selectBestAlbumMatch(tc.query, tc.albums, "query", strategyAlbumFieldSearch)
-			if info.Reason != tc.wantReason {
-				t.Fatalf("reason = %q, want %q (%+v)", info.Reason, tc.wantReason, info)
-			}
-			accepted := matched != nil
-			if accepted != (tc.wantReason == MatchReasonAccepted) {
-				t.Fatalf("album = %v for reason %s", matched, info.Reason)
-			}
-			if accepted && string(matched.ID) != tc.wantID {
-				t.Fatalf("album.ID = %q, want %q", matched.ID, tc.wantID)
-			}
-			if tc.wantReason == MatchReasonScoreBelowThreshold {
-				if info.CandidateName != tc.albums[0].Name || info.Score >= 0 {
-					t.Fatalf("info = %+v, want the first candidate with a negative score", info)
-				}
-			}
-		})
-	}
-}
-
-func TestChooseBetterMatchInfo(t *testing.T) {
-	noResults := MatchDebugInfo{Reason: MatchReasonNoResults, Strategy: strategyAlbumFieldSearch}
-	lowScore := MatchDebugInfo{Reason: MatchReasonScoreBelowThreshold, Strategy: strategyAlbumFieldSearch, Score: 40}
-	higherScore := MatchDebugInfo{Reason: MatchReasonScoreBelowThreshold, Strategy: strategyAlbumFallback, Score: 55}
-	tiedFallback := MatchDebugInfo{Reason: MatchReasonScoreBelowThreshold, Strategy: strategyAlbumFallback, Score: 40}
-
-	tests := []struct {
-		name      string
-		current   MatchDebugInfo
-		candidate MatchDebugInfo
-		want      MatchDebugInfo
-	}{
-		{"higher score replaces current", lowScore, higherScore, higherScore},
-		{"lower score keeps current", higherScore, lowScore, higherScore},
-		{"tie replaces a no_results placeholder", noResults, tiedFallback, tiedFallback},
-		{"tie keeps a scored current", lowScore, tiedFallback, lowScore},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := chooseBetterMatchInfo(tc.current, tc.candidate)
-			if got != tc.want {
-				t.Fatalf("chooseBetterMatchInfo = %+v, want %+v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestArtistNamesAgree(t *testing.T) {
-	tests := []struct {
-		local, candidate string
-		want             bool
-	}{
-		{"Beatles", "The Beatles", true},
-		{"Red Hot Chili Peppers", "Red Hot Chili Peppers", true},
-		{"A & B", "A", false},
-		{"Someone", "Various Artists", false},
-		{"", "Anyone", false},
-	}
-	for _, tc := range tests {
-		got := ArtistNamesAgree(tc.local, tc.candidate)
-		if got != tc.want {
-			t.Errorf("ArtistNamesAgree(%q, %q) = %v, want %v", tc.local, tc.candidate, got, tc.want)
-		}
 	}
 }
 

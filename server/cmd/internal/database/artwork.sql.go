@@ -43,9 +43,9 @@ func (q *Queries) GetArtworkStaticDir(ctx context.Context) (string, error) {
 }
 
 const listAlbumArtwork = `-- name: ListAlbumArtwork :many
-SELECT id, spotify_id, apple_id, title, cover, cover_source
+SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums
-WHERE id > ?1 AND (cover IS NOT NULL OR cover_source IS NOT NULL)
+WHERE id > ?1 AND (cover IS NOT NULL OR cover_source IS NOT NULL) AND cover_local IS NULL
 ORDER BY id
 LIMIT ?2
 `
@@ -56,16 +56,18 @@ type ListAlbumArtworkParams struct {
 }
 
 type ListAlbumArtworkRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	AppleID     sql.NullInt64  `json:"apple_id"`
-	Title       string         `json:"title"`
-	Cover       sql.NullString `json:"cover"`
-	CoverSource sql.NullString `json:"-"`
+	ID                        int64          `json:"id"`
+	SpotifyID                 sql.NullString `json:"spotify_id"`
+	AppleID                   sql.NullInt64  `json:"apple_id"`
+	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+	Title                     string         `json:"title"`
+	Cover                     sql.NullString `json:"cover"`
+	CoverSource               sql.NullString `json:"-"`
 }
 
-// An album is matched by Spotify or by Apple, never both; the ID of the one
-// that matched it names its folder.
+// The ID of the provider that matched an album names its folder: Spotify's,
+// else Apple's, else its MusicBrainz release group. An album with art of its
+// own shows that, so the syncer leaves it out.
 func (q *Queries) ListAlbumArtwork(ctx context.Context, arg ListAlbumArtworkParams) ([]ListAlbumArtworkRow, error) {
 	rows, err := q.query(ctx, q.listAlbumArtworkStmt, listAlbumArtwork, arg.AfterID, arg.PageSize)
 	if err != nil {
@@ -79,6 +81,7 @@ func (q *Queries) ListAlbumArtwork(ctx context.Context, arg ListAlbumArtworkPara
 			&i.ID,
 			&i.SpotifyID,
 			&i.AppleID,
+			&i.MusicbrainzReleaseGroupID,
 			&i.Title,
 			&i.Cover,
 			&i.CoverSource,
@@ -97,24 +100,26 @@ func (q *Queries) ListAlbumArtwork(ctx context.Context, arg ListAlbumArtworkPara
 }
 
 const listAlbumArtworkInFolders = `-- name: ListAlbumArtworkInFolders :many
-SELECT id, spotify_id, apple_id, title, cover, cover_source
+SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums
 WHERE (spotify_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-    OR apple_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT))))
-  AND (cover IS NOT NULL OR cover_source IS NOT NULL)
+    OR apple_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+    OR musicbrainz_release_group_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT))))
+  AND (cover IS NOT NULL OR cover_source IS NOT NULL) AND cover_local IS NULL
 ORDER BY id
 `
 
 type ListAlbumArtworkInFoldersRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	AppleID     sql.NullInt64  `json:"apple_id"`
-	Title       string         `json:"title"`
-	Cover       sql.NullString `json:"cover"`
-	CoverSource sql.NullString `json:"-"`
+	ID                        int64          `json:"id"`
+	SpotifyID                 sql.NullString `json:"spotify_id"`
+	AppleID                   sql.NullInt64  `json:"apple_id"`
+	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+	Title                     string         `json:"title"`
+	Cover                     sql.NullString `json:"cover"`
+	CoverSource               sql.NullString `json:"-"`
 }
 
-// Either ID may name a folder, so both are matched; the syncer keeps the
+// Any of the IDs may name a folder, so all are matched; the syncer keeps the
 // albums whose own folder it asked for.
 func (q *Queries) ListAlbumArtworkInFolders(ctx context.Context, keys string) ([]ListAlbumArtworkInFoldersRow, error) {
 	rows, err := q.query(ctx, q.listAlbumArtworkInFoldersStmt, listAlbumArtworkInFolders, keys)
@@ -129,6 +134,7 @@ func (q *Queries) ListAlbumArtworkInFolders(ctx context.Context, keys string) ([
 			&i.ID,
 			&i.SpotifyID,
 			&i.AppleID,
+			&i.MusicbrainzReleaseGroupID,
 			&i.Title,
 			&i.Cover,
 			&i.CoverSource,
@@ -346,9 +352,9 @@ func (q *Queries) ListMovieArtworkInFolders(ctx context.Context, keys string) ([
 }
 
 const listMusicianArtwork = `-- name: ListMusicianArtwork :many
-SELECT id, spotify_id, name, thumb, thumb_source
+SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians
-WHERE id > ?1 AND (thumb IS NOT NULL OR thumb_source IS NOT NULL)
+WHERE id > ?1 AND (thumb IS NOT NULL OR thumb_source IS NOT NULL OR fanart IS NOT NULL OR fanart_source IS NOT NULL)
 ORDER BY id
 LIMIT ?2
 `
@@ -359,13 +365,17 @@ type ListMusicianArtworkParams struct {
 }
 
 type ListMusicianArtworkRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	Name        string         `json:"name"`
-	Thumb       sql.NullString `json:"thumb"`
-	ThumbSource sql.NullString `json:"-"`
+	ID            int64          `json:"id"`
+	SpotifyID     sql.NullString `json:"spotify_id"`
+	MusicbrainzID sql.NullString `json:"-"`
+	Name          string         `json:"name"`
+	Thumb         sql.NullString `json:"thumb"`
+	ThumbSource   sql.NullString `json:"-"`
+	Fanart        sql.NullString `json:"fanart"`
+	FanartSource  sql.NullString `json:"-"`
 }
 
+// A musician's folder is its Spotify ID, else its MusicBrainz artist.
 func (q *Queries) ListMusicianArtwork(ctx context.Context, arg ListMusicianArtworkParams) ([]ListMusicianArtworkRow, error) {
 	rows, err := q.query(ctx, q.listMusicianArtworkStmt, listMusicianArtwork, arg.AfterID, arg.PageSize)
 	if err != nil {
@@ -378,9 +388,12 @@ func (q *Queries) ListMusicianArtwork(ctx context.Context, arg ListMusicianArtwo
 		if err := rows.Scan(
 			&i.ID,
 			&i.SpotifyID,
+			&i.MusicbrainzID,
 			&i.Name,
 			&i.Thumb,
 			&i.ThumbSource,
+			&i.Fanart,
+			&i.FanartSource,
 		); err != nil {
 			return nil, err
 		}
@@ -396,19 +409,23 @@ func (q *Queries) ListMusicianArtwork(ctx context.Context, arg ListMusicianArtwo
 }
 
 const listMusicianArtworkInFolders = `-- name: ListMusicianArtworkInFolders :many
-SELECT id, spotify_id, name, thumb, thumb_source
+SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians
-WHERE spotify_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-  AND (thumb IS NOT NULL OR thumb_source IS NOT NULL)
+WHERE (spotify_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+    OR musicbrainz_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT))))
+  AND (thumb IS NOT NULL OR thumb_source IS NOT NULL OR fanart IS NOT NULL OR fanart_source IS NOT NULL)
 ORDER BY id
 `
 
 type ListMusicianArtworkInFoldersRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	Name        string         `json:"name"`
-	Thumb       sql.NullString `json:"thumb"`
-	ThumbSource sql.NullString `json:"-"`
+	ID            int64          `json:"id"`
+	SpotifyID     sql.NullString `json:"spotify_id"`
+	MusicbrainzID sql.NullString `json:"-"`
+	Name          string         `json:"name"`
+	Thumb         sql.NullString `json:"thumb"`
+	ThumbSource   sql.NullString `json:"-"`
+	Fanart        sql.NullString `json:"fanart"`
+	FanartSource  sql.NullString `json:"-"`
 }
 
 func (q *Queries) ListMusicianArtworkInFolders(ctx context.Context, keys string) ([]ListMusicianArtworkInFoldersRow, error) {
@@ -423,9 +440,12 @@ func (q *Queries) ListMusicianArtworkInFolders(ctx context.Context, keys string)
 		if err := rows.Scan(
 			&i.ID,
 			&i.SpotifyID,
+			&i.MusicbrainzID,
 			&i.Name,
 			&i.Thumb,
 			&i.ThumbSource,
+			&i.Fanart,
+			&i.FanartSource,
 		); err != nil {
 			return nil, err
 		}
@@ -536,9 +556,9 @@ func (q *Queries) ListNetworkArtworkInFolders(ctx context.Context, keys string) 
 }
 
 const listPendingAlbumArtwork = `-- name: ListPendingAlbumArtwork :many
-SELECT id, spotify_id, apple_id, title, cover, cover_source
+SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums INDEXED BY idx_albums_artwork_pending
-WHERE id > ?1 AND cover_source IS NOT NULL AND cover IS cover_source
+WHERE id > ?1 AND cover_source IS NOT NULL AND cover IS cover_source AND cover_local IS NULL
 ORDER BY id
 LIMIT ?2
 `
@@ -549,12 +569,13 @@ type ListPendingAlbumArtworkParams struct {
 }
 
 type ListPendingAlbumArtworkRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	AppleID     sql.NullInt64  `json:"apple_id"`
-	Title       string         `json:"title"`
-	Cover       sql.NullString `json:"cover"`
-	CoverSource sql.NullString `json:"-"`
+	ID                        int64          `json:"id"`
+	SpotifyID                 sql.NullString `json:"spotify_id"`
+	AppleID                   sql.NullInt64  `json:"apple_id"`
+	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+	Title                     string         `json:"title"`
+	Cover                     sql.NullString `json:"cover"`
+	CoverSource               sql.NullString `json:"-"`
 }
 
 func (q *Queries) ListPendingAlbumArtwork(ctx context.Context, arg ListPendingAlbumArtworkParams) ([]ListPendingAlbumArtworkRow, error) {
@@ -570,6 +591,7 @@ func (q *Queries) ListPendingAlbumArtwork(ctx context.Context, arg ListPendingAl
 			&i.ID,
 			&i.SpotifyID,
 			&i.AppleID,
+			&i.MusicbrainzReleaseGroupID,
 			&i.Title,
 			&i.Cover,
 			&i.CoverSource,
@@ -694,9 +716,11 @@ func (q *Queries) ListPendingMovieArtwork(ctx context.Context, arg ListPendingMo
 }
 
 const listPendingMusicianArtwork = `-- name: ListPendingMusicianArtwork :many
-SELECT id, spotify_id, name, thumb, thumb_source
+SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians INDEXED BY idx_musicians_artwork_pending
-WHERE id > ?1 AND thumb_source IS NOT NULL AND thumb IS thumb_source
+WHERE id > ?1
+  AND ((thumb_source IS NOT NULL AND thumb IS thumb_source)
+   OR (fanart_source IS NOT NULL AND fanart IS fanart_source))
 ORDER BY id
 LIMIT ?2
 `
@@ -707,11 +731,14 @@ type ListPendingMusicianArtworkParams struct {
 }
 
 type ListPendingMusicianArtworkRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	Name        string         `json:"name"`
-	Thumb       sql.NullString `json:"thumb"`
-	ThumbSource sql.NullString `json:"-"`
+	ID            int64          `json:"id"`
+	SpotifyID     sql.NullString `json:"spotify_id"`
+	MusicbrainzID sql.NullString `json:"-"`
+	Name          string         `json:"name"`
+	Thumb         sql.NullString `json:"thumb"`
+	ThumbSource   sql.NullString `json:"-"`
+	Fanart        sql.NullString `json:"fanart"`
+	FanartSource  sql.NullString `json:"-"`
 }
 
 func (q *Queries) ListPendingMusicianArtwork(ctx context.Context, arg ListPendingMusicianArtworkParams) ([]ListPendingMusicianArtworkRow, error) {
@@ -726,9 +753,12 @@ func (q *Queries) ListPendingMusicianArtwork(ctx context.Context, arg ListPendin
 		if err := rows.Scan(
 			&i.ID,
 			&i.SpotifyID,
+			&i.MusicbrainzID,
 			&i.Name,
 			&i.Thumb,
 			&i.ThumbSource,
+			&i.Fanart,
+			&i.FanartSource,
 		); err != nil {
 			return nil, err
 		}
@@ -1260,7 +1290,7 @@ func (q *Queries) ListShowSeasonArtworkInFolders(ctx context.Context, keys strin
 }
 
 const revertAlbumCoverArtwork = `-- name: RevertAlbumCoverArtwork :execrows
-UPDATE albums SET cover = cover_source WHERE cover LIKE '/api/static/%'
+UPDATE albums SET cover = cover_source WHERE cover LIKE '/api/static/%' AND cover_local IS NULL
 `
 
 func (q *Queries) RevertAlbumCoverArtwork(ctx context.Context) (int64, error) {
@@ -1301,6 +1331,18 @@ UPDATE movies SET poster_path = poster_path_source WHERE poster_path LIKE '/api/
 
 func (q *Queries) RevertMoviePosterArtwork(ctx context.Context) (int64, error) {
 	result, err := q.exec(ctx, q.revertMoviePosterArtworkStmt, revertMoviePosterArtwork)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const revertMusicianFanartArtwork = `-- name: RevertMusicianFanartArtwork :execrows
+UPDATE musicians SET fanart = fanart_source WHERE fanart LIKE '/api/static/%'
+`
+
+func (q *Queries) RevertMusicianFanartArtwork(ctx context.Context) (int64, error) {
+	result, err := q.exec(ctx, q.revertMusicianFanartArtworkStmt, revertMusicianFanartArtwork)
 	if err != nil {
 		return 0, err
 	}
@@ -1380,8 +1422,9 @@ func (q *Queries) RevertShowSeasonPosterArtwork(ctx context.Context) (int64, err
 }
 
 const setAlbumCoverArtwork = `-- name: SetAlbumCoverArtwork :execrows
-UPDATE albums SET cover = ?1 WHERE id = ?2 AND cover_source IS ?3
-  AND (?1 IS ?3 OR spotify_id IS CAST(?4 AS TEXT) OR CAST(apple_id AS TEXT) IS CAST(?4 AS TEXT))
+UPDATE albums SET cover = ?1 WHERE id = ?2 AND cover_source IS ?3 AND cover_local IS NULL
+  AND (?1 IS ?3
+    OR COALESCE(NULLIF(spotify_id, ''), CAST(apple_id AS TEXT), NULLIF(musicbrainz_release_group_id, '')) IS CAST(?4 AS TEXT))
 `
 
 type SetAlbumCoverArtworkParams struct {
@@ -1391,6 +1434,9 @@ type SetAlbumCoverArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
+// A copy is published only while key is still the folder the row names, by
+// the precedence albumImages reads (an empty ID names no folder, as in
+// providerKey): a match found meanwhile moves it.
 func (q *Queries) SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setAlbumCoverArtworkStmt, setAlbumCoverArtwork,
 		arg.Value,
@@ -1493,9 +1539,34 @@ func (q *Queries) SetMoviePosterArtwork(ctx context.Context, arg SetMoviePosterA
 	return result.RowsAffected()
 }
 
+const setMusicianFanartArtwork = `-- name: SetMusicianFanartArtwork :execrows
+UPDATE musicians SET fanart = ?1 WHERE id = ?2 AND fanart_source IS ?3
+  AND (?1 IS ?3 OR COALESCE(NULLIF(spotify_id, ''), NULLIF(musicbrainz_id, '')) IS CAST(?4 AS TEXT))
+`
+
+type SetMusicianFanartArtworkParams struct {
+	Value  sql.NullString `json:"value"`
+	ID     int64          `json:"id"`
+	Source sql.NullString `json:"-"`
+	Key    string         `json:"key"`
+}
+
+func (q *Queries) SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianFanartArtworkParams) (int64, error) {
+	result, err := q.exec(ctx, q.setMusicianFanartArtworkStmt, setMusicianFanartArtwork,
+		arg.Value,
+		arg.ID,
+		arg.Source,
+		arg.Key,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setMusicianThumbArtwork = `-- name: SetMusicianThumbArtwork :execrows
 UPDATE musicians SET thumb = ?1 WHERE id = ?2 AND thumb_source IS ?3
-  AND (?1 IS ?3 OR spotify_id IS CAST(?4 AS TEXT))
+  AND (?1 IS ?3 OR COALESCE(NULLIF(spotify_id, ''), NULLIF(musicbrainz_id, '')) IS CAST(?4 AS TEXT))
 `
 
 type SetMusicianThumbArtworkParams struct {
@@ -1505,6 +1576,7 @@ type SetMusicianThumbArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
+// As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 func (q *Queries) SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setMusicianThumbArtworkStmt, setMusicianThumbArtwork,
 		arg.Value,

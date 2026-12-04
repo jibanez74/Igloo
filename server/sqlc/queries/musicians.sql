@@ -4,14 +4,6 @@ FROM musicians
 WHERE spotify_id = ?
 LIMIT 1;
 
--- name: UpdateMusicianSpotifyThumb :one
-UPDATE musicians
-SET
-  thumb_source = ?,
-  updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, spotify_id, thumb_source;
-
 -- name: UpsertMusician :one
 INSERT INTO musicians (
   name,
@@ -132,3 +124,11 @@ WHERE tm.musician_id = ?
 ORDER BY
   t.sort_title ASC,
   t.id ASC;
+
+-- name: GetMusiciansBySpotifyIDs :many
+-- Fix match's Spotify results in the library, by artist id.
+SELECT
+  id,
+  spotify_id
+FROM musicians
+WHERE spotify_id IN (sqlc.slice(spotify_ids));

@@ -44,6 +44,16 @@ func IsImageExtension(ext string) bool {
 	return false
 }
 
+// ImageExtension is the extension SaveImage gives an image whose bytes start
+// with prefix, or ErrUnsupportedImageType for a type outside imageExtensions.
+func ImageExtension(prefix []byte) (string, error) {
+	ext, ok := imageExtensions[http.DetectContentType(prefix)]
+	if !ok {
+		return "", ErrUnsupportedImageType
+	}
+	return ext, nil
+}
+
 // SaveImage stores the image src carries as name, plus the extension of the
 // type its bytes sniff as, in dir, which it creates if needed, and returns the
 // full path of the saved file. A type outside imageExtensions returns
@@ -64,9 +74,9 @@ func SaveImage(dir, name string, src io.Reader, maxBytes int64) (string, error) 
 	}
 	prefix = prefix[:n]
 
-	ext, ok := imageExtensions[http.DetectContentType(prefix)]
-	if !ok {
-		return "", ErrUnsupportedImageType
+	ext, err := ImageExtension(prefix)
+	if err != nil {
+		return "", err
 	}
 
 	_, err = GetOrCreateDir(dir)

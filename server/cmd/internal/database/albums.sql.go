@@ -27,7 +27,7 @@ func (q *Queries) DeleteAlbum(ctx context.Context, id int64) (string, error) {
 
 const getAlbumByID = `-- name: GetAlbumByID :one
 SELECT
-  id, title, sort_title, spotify_id, apple_id, album_type, musician, release_date, year, total_tracks, cover, cover_source, created_at, updated_at
+  id, title, sort_title, spotify_id, apple_id, musicbrainz_release_id, musicbrainz_release_group_id, album_type, musician, release_date, year, total_tracks, cover, cover_source, cover_local, match_locked, created_at, updated_at
 FROM albums
 WHERE id = ?
 LIMIT 1
@@ -42,6 +42,8 @@ func (q *Queries) GetAlbumByID(ctx context.Context, id int64) (Album, error) {
 		&i.SortTitle,
 		&i.SpotifyID,
 		&i.AppleID,
+		&i.MusicbrainzReleaseID,
+		&i.MusicbrainzReleaseGroupID,
 		&i.AlbumType,
 		&i.Musician,
 		&i.ReleaseDate,
@@ -49,6 +51,8 @@ func (q *Queries) GetAlbumByID(ctx context.Context, id int64) (Album, error) {
 		&i.TotalTracks,
 		&i.Cover,
 		&i.CoverSource,
+		&i.CoverLocal,
+		&i.MatchLocked,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -138,6 +142,57 @@ func (q *Queries) GetAlbumsAlphabetical(ctx context.Context, arg GetAlbumsAlphab
 	return items, nil
 }
 
+const getAlbumsByReleaseGroupIDs = `-- name: GetAlbumsByReleaseGroupIDs :many
+SELECT
+  id,
+  musicbrainz_release_group_id
+FROM albums
+WHERE musicbrainz_release_group_id IN (/*SLICE:group_ids*/?)
+ORDER BY EXISTS (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id), id DESC
+`
+
+type GetAlbumsByReleaseGroupIDsRow struct {
+	ID                        int64          `json:"id"`
+	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+}
+
+// The album search's MusicBrainz results in the library, by release group.
+// The column is not unique, and the caller keeps the last row of a group, so
+// the oldest album with tracks answers for it: one its last track left keeps
+// its row and group, and would open an empty page.
+func (q *Queries) GetAlbumsByReleaseGroupIDs(ctx context.Context, groupIds []sql.NullString) ([]GetAlbumsByReleaseGroupIDsRow, error) {
+	query := getAlbumsByReleaseGroupIDs
+	var queryParams []interface{}
+	if len(groupIds) > 0 {
+		for _, v := range groupIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:group_ids*/?", strings.Repeat(",?", len(groupIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:group_ids*/?", "NULL", 1)
+	}
+	rows, err := q.query(ctx, nil, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetAlbumsByReleaseGroupIDsRow{}
+	for rows.Next() {
+		var i GetAlbumsByReleaseGroupIDsRow
+		if err := rows.Scan(&i.ID, &i.MusicbrainzReleaseGroupID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAlbumsBySpotifyIDs = `-- name: GetAlbumsBySpotifyIDs :many
 SELECT
   id,
@@ -151,8 +206,8 @@ type GetAlbumsBySpotifyIDsRow struct {
 	SpotifyID sql.NullString `json:"spotify_id"`
 }
 
-// Batch form of GetAlbumBySpotifyID for the Spotify album search results
-// mapper: it only needs the library id per match, not the whole album row.
+// Batch form of GetAlbumBySpotifyID for the album search's Spotify results:
+// it only needs the library id per match, not the whole album row.
 func (q *Queries) GetAlbumsBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetAlbumsBySpotifyIDsRow, error) {
 	query := getAlbumsBySpotifyIDs
 	var queryParams []interface{}
@@ -186,6 +241,43 @@ func (q *Queries) GetAlbumsBySpotifyIDs(ctx context.Context, spotifyIds []sql.Nu
 	return items, nil
 }
 
+const getAlbumsWithoutReleaseGroupByIdentityKeys = `-- name: GetAlbumsWithoutReleaseGroupByIdentityKeys :many
+SELECT i.title_key, i.artist_key, i.album_id
+FROM json_each(CAST(?1 AS TEXT)) AS k
+JOIN music_album_identity AS i
+  ON i.title_key = json_extract(k.value, '$[0]')
+  AND i.artist_key = json_extract(k.value, '$[1]')
+JOIN albums AS a
+  ON a.id = i.album_id
+WHERE a.musicbrainz_release_group_id IS NULL
+`
+
+// Name fallback for the MusicBrainz results, as
+// GetAlbumsWithoutSpotifyIDByIdentityKeys is for Spotify's: library albums
+// with no release group, by the (title, artist) alias keys of the results.
+func (q *Queries) GetAlbumsWithoutReleaseGroupByIdentityKeys(ctx context.Context, identityKeys string) ([]MusicAlbumIdentity, error) {
+	rows, err := q.query(ctx, q.getAlbumsWithoutReleaseGroupByIdentityKeysStmt, getAlbumsWithoutReleaseGroupByIdentityKeys, identityKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MusicAlbumIdentity{}
+	for rows.Next() {
+		var i MusicAlbumIdentity
+		if err := rows.Scan(&i.TitleKey, &i.ArtistKey, &i.AlbumID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAlbumsWithoutSpotifyIDByIdentityKeys = `-- name: GetAlbumsWithoutSpotifyIDByIdentityKeys :many
 SELECT i.title_key, i.artist_key, i.album_id
 FROM json_each(CAST(?1 AS TEXT)) AS k
@@ -197,7 +289,7 @@ JOIN albums AS a
 WHERE a.spotify_id IS NULL
 `
 
-// Name fallback for the same mapper: library albums without a Spotify id, by
+// Name fallback for the same results: library albums without a Spotify id, by
 // the (title, artist) alias keys derived from a page of results. The pairs
 // arrive as a JSON array of two-element arrays, like GetRandomTracks's
 // exclusions, so the statement stays preparable; each pair is a primary-key

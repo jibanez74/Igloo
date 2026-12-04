@@ -39,20 +39,38 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.adminUpdateUserStmt, err = db.PrepareContext(ctx, adminUpdateUser); err != nil {
 		return nil, fmt.Errorf("error preparing query AdminUpdateUser: %w", err)
 	}
+	if q.applyMusicAlbumArtCoverStmt, err = db.PrepareContext(ctx, applyMusicAlbumArtCover); err != nil {
+		return nil, fmt.Errorf("error preparing query ApplyMusicAlbumArtCover: %w", err)
+	}
+	if q.applyMusicianArtStmt, err = db.PrepareContext(ctx, applyMusicianArt); err != nil {
+		return nil, fmt.Errorf("error preparing query ApplyMusicianArt: %w", err)
+	}
 	if q.clearArtworkStaticDirStmt, err = db.PrepareContext(ctx, clearArtworkStaticDir); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearArtworkStaticDir: %w", err)
 	}
 	if q.clearMovieTmdbRetryStmt, err = db.PrepareContext(ctx, clearMovieTmdbRetry); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearMovieTmdbRetry: %w", err)
 	}
+	if q.clearMusicAlbumCoverArtStmt, err = db.PrepareContext(ctx, clearMusicAlbumCoverArt); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicAlbumCoverArt: %w", err)
+	}
 	if q.clearMusicAlbumSpotifyStmt, err = db.PrepareContext(ctx, clearMusicAlbumSpotify); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearMusicAlbumSpotify: %w", err)
 	}
-	if q.clearMusicAlbumSpotifyDateStmt, err = db.PrepareContext(ctx, clearMusicAlbumSpotifyDate); err != nil {
-		return nil, fmt.Errorf("error preparing query ClearMusicAlbumSpotifyDate: %w", err)
+	if q.clearMusicAlbumSpotifyFallbackStmt, err = db.PrepareContext(ctx, clearMusicAlbumSpotifyFallback); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicAlbumSpotifyFallback: %w", err)
 	}
 	if q.clearMusicAlbumTrackLinksStmt, err = db.PrepareContext(ctx, clearMusicAlbumTrackLinks); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearMusicAlbumTrackLinks: %w", err)
+	}
+	if q.clearMusicArtistSpotifyStmt, err = db.PrepareContext(ctx, clearMusicArtistSpotify); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicArtistSpotify: %w", err)
+	}
+	if q.clearMusicTrackSpotifyStmt, err = db.PrepareContext(ctx, clearMusicTrackSpotify); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicTrackSpotify: %w", err)
+	}
+	if q.clearMusicianLookupsStmt, err = db.PrepareContext(ctx, clearMusicianLookups); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearMusicianLookups: %w", err)
 	}
 	if q.clearShowEpisodeRetryStmt, err = db.PrepareContext(ctx, clearShowEpisodeRetry); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearShowEpisodeRetry: %w", err)
@@ -72,17 +90,11 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.countMoviesPendingEnrichmentStmt, err = db.PrepareContext(ctx, countMoviesPendingEnrichment); err != nil {
 		return nil, fmt.Errorf("error preparing query CountMoviesPendingEnrichment: %w", err)
 	}
-	if q.countMusicAlbumRetryCandidatesStmt, err = db.PrepareContext(ctx, countMusicAlbumRetryCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query CountMusicAlbumRetryCandidates: %w", err)
+	if q.countMusicAlbumTracksStmt, err = db.PrepareContext(ctx, countMusicAlbumTracks); err != nil {
+		return nil, fmt.Errorf("error preparing query CountMusicAlbumTracks: %w", err)
 	}
 	if q.countMusicAppleAlbumCandidatesStmt, err = db.PrepareContext(ctx, countMusicAppleAlbumCandidates); err != nil {
 		return nil, fmt.Errorf("error preparing query CountMusicAppleAlbumCandidates: %w", err)
-	}
-	if q.countMusicArtistRetryCandidatesStmt, err = db.PrepareContext(ctx, countMusicArtistRetryCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query CountMusicArtistRetryCandidates: %w", err)
-	}
-	if q.countMusicTrackLinkAlbumCandidatesStmt, err = db.PrepareContext(ctx, countMusicTrackLinkAlbumCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query CountMusicTrackLinkAlbumCandidates: %w", err)
 	}
 	if q.countPlaylistMoviesStmt, err = db.PrepareContext(ctx, countPlaylistMovies); err != nil {
 		return nil, fmt.Errorf("error preparing query CountPlaylistMovies: %w", err)
@@ -198,9 +210,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteMergedMusicAlbumStmt, err = db.PrepareContext(ctx, deleteMergedMusicAlbum); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMergedMusicAlbum: %w", err)
 	}
-	if q.deleteMergedMusicArtistStmt, err = db.PrepareContext(ctx, deleteMergedMusicArtist); err != nil {
-		return nil, fmt.Errorf("error preparing query DeleteMergedMusicArtist: %w", err)
-	}
 	if q.deleteMissingMovieStmt, err = db.PrepareContext(ctx, deleteMissingMovie); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMissingMovie: %w", err)
 	}
@@ -246,17 +255,32 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteMovieWatchProgressStmt, err = db.PrepareContext(ctx, deleteMovieWatchProgress); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMovieWatchProgress: %w", err)
 	}
+	if q.deleteMusicAlbumArtOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicAlbumArtOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicAlbumArtOutcomes: %w", err)
+	}
+	if q.deleteMusicAlbumLookupOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicAlbumLookupOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicAlbumLookupOutcomes: %w", err)
+	}
 	if q.deleteMusicAlbumTrackMatchesStmt, err = db.PrepareContext(ctx, deleteMusicAlbumTrackMatches); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicAlbumTrackMatches: %w", err)
+	}
+	if q.deleteMusicCreditIDsStmt, err = db.PrepareContext(ctx, deleteMusicCreditIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicCreditIDs: %w", err)
 	}
 	if q.deleteMusicCreditMetadataStmt, err = db.PrepareContext(ctx, deleteMusicCreditMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteMusicCreditMetadata: %w", err)
 	}
-	if q.deleteMusicProviderMatchStmt, err = db.PrepareContext(ctx, deleteMusicProviderMatch); err != nil {
-		return nil, fmt.Errorf("error preparing query DeleteMusicProviderMatch: %w", err)
+	if q.deleteMusicProviderMatchesStmt, err = db.PrepareContext(ctx, deleteMusicProviderMatches); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicProviderMatches: %w", err)
 	}
-	if q.deleteMusicSpotifyAdoptionStmt, err = db.PrepareContext(ctx, deleteMusicSpotifyAdoption); err != nil {
-		return nil, fmt.Errorf("error preparing query DeleteMusicSpotifyAdoption: %w", err)
+	if q.deleteMusicProviderOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicProviderOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicProviderOutcomes: %w", err)
+	}
+	if q.deleteMusicianArtOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicianArtOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicianArtOutcomes: %w", err)
+	}
+	if q.deleteMusicianLookupOutcomesStmt, err = db.PrepareContext(ctx, deleteMusicianLookupOutcomes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteMusicianLookupOutcomes: %w", err)
 	}
 	if q.deleteNotificationForUserStmt, err = db.PrepareContext(ctx, deleteNotificationForUser); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteNotificationForUser: %w", err)
@@ -345,6 +369,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.findMusicGenreIdentityStmt, err = db.PrepareContext(ctx, findMusicGenreIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query FindMusicGenreIdentity: %w", err)
 	}
+	if q.forgetTrackFingerprintHashStmt, err = db.PrepareContext(ctx, forgetTrackFingerprintHash); err != nil {
+		return nil, fmt.Errorf("error preparing query ForgetTrackFingerprintHash: %w", err)
+	}
 	if q.getAdminUserStmt, err = db.PrepareContext(ctx, getAdminUser); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAdminUser: %w", err)
 	}
@@ -366,11 +393,17 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getAlbumsByMusicianIDStmt, err = db.PrepareContext(ctx, getAlbumsByMusicianID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAlbumsByMusicianID: %w", err)
 	}
+	if q.getAlbumsByReleaseGroupIDsStmt, err = db.PrepareContext(ctx, getAlbumsByReleaseGroupIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query GetAlbumsByReleaseGroupIDs: %w", err)
+	}
 	if q.getAlbumsBySpotifyIDsStmt, err = db.PrepareContext(ctx, getAlbumsBySpotifyIDs); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAlbumsBySpotifyIDs: %w", err)
 	}
 	if q.getAlbumsCountStmt, err = db.PrepareContext(ctx, getAlbumsCount); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAlbumsCount: %w", err)
+	}
+	if q.getAlbumsWithoutReleaseGroupByIdentityKeysStmt, err = db.PrepareContext(ctx, getAlbumsWithoutReleaseGroupByIdentityKeys); err != nil {
+		return nil, fmt.Errorf("error preparing query GetAlbumsWithoutReleaseGroupByIdentityKeys: %w", err)
 	}
 	if q.getAlbumsWithoutSpotifyIDByIdentityKeysStmt, err = db.PrepareContext(ctx, getAlbumsWithoutSpotifyIDByIdentityKeys); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAlbumsWithoutSpotifyIDByIdentityKeys: %w", err)
@@ -501,17 +534,26 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getMoviesLibraryDescStmt, err = db.PrepareContext(ctx, getMoviesLibraryDesc); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMoviesLibraryDesc: %w", err)
 	}
+	if q.getMusicAlbumCoverArtLookupStmt, err = db.PrepareContext(ctx, getMusicAlbumCoverArtLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumCoverArtLookup: %w", err)
+	}
+	if q.getMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, getMusicAlbumLocalCover); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumLocalCover: %w", err)
+	}
+	if q.getMusicAlbumMatchLockStmt, err = db.PrepareContext(ctx, getMusicAlbumMatchLock); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumMatchLock: %w", err)
+	}
+	if q.getMusicAlbumMusicBrainzLookupStmt, err = db.PrepareContext(ctx, getMusicAlbumMusicBrainzLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumMusicBrainzLookup: %w", err)
+	}
+	if q.getMusicAlbumSpotifyLookupStmt, err = db.PrepareContext(ctx, getMusicAlbumSpotifyLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicAlbumSpotifyLookup: %w", err)
+	}
 	if q.getMusicLibraryCountsStmt, err = db.PrepareContext(ctx, getMusicLibraryCounts); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicLibraryCounts: %w", err)
 	}
-	if q.getMusicProviderMatchStmt, err = db.PrepareContext(ctx, getMusicProviderMatch); err != nil {
-		return nil, fmt.Errorf("error preparing query GetMusicProviderMatch: %w", err)
-	}
 	if q.getMusicProviderMatchFailureStmt, err = db.PrepareContext(ctx, getMusicProviderMatchFailure); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicProviderMatchFailure: %w", err)
-	}
-	if q.getMusicSpotifyAdoptionStmt, err = db.PrepareContext(ctx, getMusicSpotifyAdoption); err != nil {
-		return nil, fmt.Errorf("error preparing query GetMusicSpotifyAdoption: %w", err)
 	}
 	if q.getMusicianByIDStmt, err = db.PrepareContext(ctx, getMusicianByID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicianByID: %w", err)
@@ -519,11 +561,17 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getMusicianBySpotifyIDStmt, err = db.PrepareContext(ctx, getMusicianBySpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusicianBySpotifyID: %w", err)
 	}
+	if q.getMusicianLookupStmt, err = db.PrepareContext(ctx, getMusicianLookup); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusicianLookup: %w", err)
+	}
 	if q.getMusiciansAlphabeticalStmt, err = db.PrepareContext(ctx, getMusiciansAlphabetical); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusiciansAlphabetical: %w", err)
 	}
 	if q.getMusiciansByAlbumIDStmt, err = db.PrepareContext(ctx, getMusiciansByAlbumID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusiciansByAlbumID: %w", err)
+	}
+	if q.getMusiciansBySpotifyIDsStmt, err = db.PrepareContext(ctx, getMusiciansBySpotifyIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMusiciansBySpotifyIDs: %w", err)
 	}
 	if q.getMusiciansCountStmt, err = db.PrepareContext(ctx, getMusiciansCount); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMusiciansCount: %w", err)
@@ -843,17 +891,44 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listMovieArtworkInFoldersStmt, err = db.PrepareContext(ctx, listMovieArtworkInFolders); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMovieArtworkInFolders: %w", err)
 	}
+	if q.listMusicAlbumArtTracksStmt, err = db.PrepareContext(ctx, listMusicAlbumArtTracks); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumArtTracks: %w", err)
+	}
+	if q.listMusicAlbumIDsStmt, err = db.PrepareContext(ctx, listMusicAlbumIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumIDs: %w", err)
+	}
+	if q.listMusicAlbumMusiciansStmt, err = db.PrepareContext(ctx, listMusicAlbumMusicians); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumMusicians: %w", err)
+	}
+	if q.listMusicAlbumsMusicianIDsStmt, err = db.PrepareContext(ctx, listMusicAlbumsMusicianIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumsMusicianIDs: %w", err)
+	}
+	if q.listMusicAlbumsWithLocalCoverStmt, err = db.PrepareContext(ctx, listMusicAlbumsWithLocalCover); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicAlbumsWithLocalCover: %w", err)
+	}
+	if q.listMusicTrackAlbumsUnderStmt, err = db.PrepareContext(ctx, listMusicTrackAlbumsUnder); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicTrackAlbumsUnder: %w", err)
+	}
 	if q.listMusicTrackScanIndexStmt, err = db.PrepareContext(ctx, listMusicTrackScanIndex); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicTrackScanIndex: %w", err)
 	}
 	if q.listMusicTrackScanIndexUnderStmt, err = db.PrepareContext(ctx, listMusicTrackScanIndexUnder); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicTrackScanIndexUnder: %w", err)
 	}
+	if q.listMusicianAlbumIDsStmt, err = db.PrepareContext(ctx, listMusicianAlbumIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicianAlbumIDs: %w", err)
+	}
 	if q.listMusicianArtworkStmt, err = db.PrepareContext(ctx, listMusicianArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicianArtwork: %w", err)
 	}
 	if q.listMusicianArtworkInFoldersStmt, err = db.PrepareContext(ctx, listMusicianArtworkInFolders); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMusicianArtworkInFolders: %w", err)
+	}
+	if q.listMusicianIDsStmt, err = db.PrepareContext(ctx, listMusicianIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusicianIDs: %w", err)
+	}
+	if q.listMusiciansAlbumIDsStmt, err = db.PrepareContext(ctx, listMusiciansAlbumIDs); err != nil {
+		return nil, fmt.Errorf("error preparing query ListMusiciansAlbumIDs: %w", err)
 	}
 	if q.listNetworkArtworkStmt, err = db.PrepareContext(ctx, listNetworkArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query ListNetworkArtwork: %w", err)
@@ -963,26 +1038,8 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.moveMusicAlbumFallbackStmt, err = db.PrepareContext(ctx, moveMusicAlbumFallback); err != nil {
 		return nil, fmt.Errorf("error preparing query MoveMusicAlbumFallback: %w", err)
 	}
-	if q.moveMusicAlbumGenresStmt, err = db.PrepareContext(ctx, moveMusicAlbumGenres); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicAlbumGenres: %w", err)
-	}
 	if q.moveMusicAlbumTracksStmt, err = db.PrepareContext(ctx, moveMusicAlbumTracks); err != nil {
 		return nil, fmt.Errorf("error preparing query MoveMusicAlbumTracks: %w", err)
-	}
-	if q.moveMusicArtistAliasesStmt, err = db.PrepareContext(ctx, moveMusicArtistAliases); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicArtistAliases: %w", err)
-	}
-	if q.moveMusicArtistContributionsStmt, err = db.PrepareContext(ctx, moveMusicArtistContributions); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicArtistContributions: %w", err)
-	}
-	if q.moveMusicArtistCreditsStmt, err = db.PrepareContext(ctx, moveMusicArtistCredits); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicArtistCredits: %w", err)
-	}
-	if q.moveMusicArtistGenresStmt, err = db.PrepareContext(ctx, moveMusicArtistGenres); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicArtistGenres: %w", err)
-	}
-	if q.moveMusicArtistTracksStmt, err = db.PrepareContext(ctx, moveMusicArtistTracks); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicArtistTracks: %w", err)
 	}
 	if q.moveShowDirectoryStmt, err = db.PrepareContext(ctx, moveShowDirectory); err != nil {
 		return nil, fmt.Errorf("error preparing query MoveShowDirectory: %w", err)
@@ -999,18 +1056,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.musicAlbumAppleCollectionsStmt, err = db.PrepareContext(ctx, musicAlbumAppleCollections); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicAlbumAppleCollections: %w", err)
 	}
-	if q.musicAlbumHasAppleHintStmt, err = db.PrepareContext(ctx, musicAlbumHasAppleHint); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicAlbumHasAppleHint: %w", err)
-	}
-	if q.musicAlbumIdentityKeysStmt, err = db.PrepareContext(ctx, musicAlbumIdentityKeys); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicAlbumIdentityKeys: %w", err)
-	}
-	if q.musicAlbumRetryCandidatesStmt, err = db.PrepareContext(ctx, musicAlbumRetryCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicAlbumRetryCandidates: %w", err)
-	}
-	if q.musicAlbumRetryCandidatesInStmt, err = db.PrepareContext(ctx, musicAlbumRetryCandidatesIn); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicAlbumRetryCandidatesIn: %w", err)
-	}
 	if q.musicAlbumTrackIDsStmt, err = db.PrepareContext(ctx, musicAlbumTrackIDs); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicAlbumTrackIDs: %w", err)
 	}
@@ -1026,32 +1071,11 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.musicAppleAlbumCandidatesInStmt, err = db.PrepareContext(ctx, musicAppleAlbumCandidatesIn); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicAppleAlbumCandidatesIn: %w", err)
 	}
-	if q.musicArtistRetryCandidatesStmt, err = db.PrepareContext(ctx, musicArtistRetryCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicArtistRetryCandidates: %w", err)
-	}
-	if q.musicArtistRetryCandidatesInStmt, err = db.PrepareContext(ctx, musicArtistRetryCandidatesIn); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicArtistRetryCandidatesIn: %w", err)
-	}
-	if q.musicArtistTrackIDsStmt, err = db.PrepareContext(ctx, musicArtistTrackIDs); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicArtistTrackIDs: %w", err)
-	}
-	if q.musicArtistTrackMetadataStmt, err = db.PrepareContext(ctx, musicArtistTrackMetadata); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicArtistTrackMetadata: %w", err)
-	}
-	if q.musicCompoundReconciliationCandidatesStmt, err = db.PrepareContext(ctx, musicCompoundReconciliationCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicCompoundReconciliationCandidates: %w", err)
-	}
-	if q.musicCompoundReconciliationCandidatesInStmt, err = db.PrepareContext(ctx, musicCompoundReconciliationCandidatesIn); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicCompoundReconciliationCandidatesIn: %w", err)
-	}
 	if q.musicTrackAffectedStmt, err = db.PrepareContext(ctx, musicTrackAffected); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicTrackAffected: %w", err)
 	}
-	if q.musicTrackLinkAlbumCandidatesStmt, err = db.PrepareContext(ctx, musicTrackLinkAlbumCandidates); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicTrackLinkAlbumCandidates: %w", err)
-	}
-	if q.musicTrackLinkAlbumCandidatesInStmt, err = db.PrepareContext(ctx, musicTrackLinkAlbumCandidatesIn); err != nil {
-		return nil, fmt.Errorf("error preparing query MusicTrackLinkAlbumCandidatesIn: %w", err)
+	if q.musicianIsCreditedStmt, err = db.PrepareContext(ctx, musicianIsCredited); err != nil {
+		return nil, fmt.Errorf("error preparing query MusicianIsCredited: %w", err)
 	}
 	if q.pruneShowStmt, err = db.PrepareContext(ctx, pruneShow); err != nil {
 		return nil, fmt.Errorf("error preparing query PruneShow: %w", err)
@@ -1065,11 +1089,26 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.reconcileMusicAlbumDateStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumDate); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumDate: %w", err)
 	}
+	if q.reconcileMusicAlbumProviderTotalStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumProviderTotal); err != nil {
+		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumProviderTotal: %w", err)
+	}
+	if q.reconcileMusicAlbumReleaseGroupIDStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumReleaseGroupID); err != nil {
+		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumReleaseGroupID: %w", err)
+	}
+	if q.reconcileMusicAlbumReleaseIDStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumReleaseID); err != nil {
+		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumReleaseID: %w", err)
+	}
 	if q.reconcileMusicAlbumSortStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumSort); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumSort: %w", err)
 	}
+	if q.reconcileMusicAlbumTypeStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumType); err != nil {
+		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumType: %w", err)
+	}
 	if q.reconcileMusicAlbumYearStmt, err = db.PrepareContext(ctx, reconcileMusicAlbumYear); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcileMusicAlbumYear: %w", err)
+	}
+	if q.reconcileMusicArtistMusicBrainzIDStmt, err = db.PrepareContext(ctx, reconcileMusicArtistMusicBrainzID); err != nil {
+		return nil, fmt.Errorf("error preparing query ReconcileMusicArtistMusicBrainzID: %w", err)
 	}
 	if q.reconcileMusicArtistSortStmt, err = db.PrepareContext(ctx, reconcileMusicArtistSort); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcileMusicArtistSort: %w", err)
@@ -1082,6 +1121,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.recordShowTmdbMissStmt, err = db.PrepareContext(ctx, recordShowTmdbMiss); err != nil {
 		return nil, fmt.Errorf("error preparing query RecordShowTmdbMiss: %w", err)
+	}
+	if q.releaseMusicAlbumSpotifyLockStmt, err = db.PrepareContext(ctx, releaseMusicAlbumSpotifyLock); err != nil {
+		return nil, fmt.Errorf("error preparing query ReleaseMusicAlbumSpotifyLock: %w", err)
+	}
+	if q.releaseMusicianSpotifyLockStmt, err = db.PrepareContext(ctx, releaseMusicianSpotifyLock); err != nil {
+		return nil, fmt.Errorf("error preparing query ReleaseMusicianSpotifyLock: %w", err)
 	}
 	if q.removeCollaboratorStmt, err = db.PrepareContext(ctx, removeCollaborator); err != nil {
 		return nil, fmt.Errorf("error preparing query RemoveCollaborator: %w", err)
@@ -1110,6 +1155,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.revertMoviePosterArtworkStmt, err = db.PrepareContext(ctx, revertMoviePosterArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertMoviePosterArtwork: %w", err)
 	}
+	if q.revertMusicianFanartArtworkStmt, err = db.PrepareContext(ctx, revertMusicianFanartArtwork); err != nil {
+		return nil, fmt.Errorf("error preparing query RevertMusicianFanartArtwork: %w", err)
+	}
 	if q.revertMusicianThumbArtworkStmt, err = db.PrepareContext(ctx, revertMusicianThumbArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertMusicianThumbArtwork: %w", err)
 	}
@@ -1128,14 +1176,29 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.revertShowSeasonPosterArtworkStmt, err = db.PrepareContext(ctx, revertShowSeasonPosterArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertShowSeasonPosterArtwork: %w", err)
 	}
-	if q.saveMusicAlbumDateStmt, err = db.PrepareContext(ctx, saveMusicAlbumDate); err != nil {
-		return nil, fmt.Errorf("error preparing query SaveMusicAlbumDate: %w", err)
+	if q.saveMusicAlbumAppleStmt, err = db.PrepareContext(ctx, saveMusicAlbumApple); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumApple: %w", err)
+	}
+	if q.saveMusicAlbumCoverArtStmt, err = db.PrepareContext(ctx, saveMusicAlbumCoverArt); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumCoverArt: %w", err)
 	}
 	if q.saveMusicAlbumIdentityStmt, err = db.PrepareContext(ctx, saveMusicAlbumIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicAlbumIdentity: %w", err)
 	}
+	if q.saveMusicAlbumLocalCoverFingerprintStmt, err = db.PrepareContext(ctx, saveMusicAlbumLocalCoverFingerprint); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumLocalCoverFingerprint: %w", err)
+	}
+	if q.saveMusicAlbumMusicBrainzStmt, err = db.PrepareContext(ctx, saveMusicAlbumMusicBrainz); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumMusicBrainz: %w", err)
+	}
+	if q.saveMusicAlbumSpotifyStmt, err = db.PrepareContext(ctx, saveMusicAlbumSpotify); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicAlbumSpotify: %w", err)
+	}
 	if q.saveMusicArtistIdentityStmt, err = db.PrepareContext(ctx, saveMusicArtistIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicArtistIdentity: %w", err)
+	}
+	if q.saveMusicCreditIDStmt, err = db.PrepareContext(ctx, saveMusicCreditID); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicCreditID: %w", err)
 	}
 	if q.saveMusicCreditMetadataStmt, err = db.PrepareContext(ctx, saveMusicCreditMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicCreditMetadata: %w", err)
@@ -1143,11 +1206,20 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.saveMusicGenreIdentityStmt, err = db.PrepareContext(ctx, saveMusicGenreIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicGenreIdentity: %w", err)
 	}
-	if q.saveMusicSpotifyAdoptionStmt, err = db.PrepareContext(ctx, saveMusicSpotifyAdoption); err != nil {
-		return nil, fmt.Errorf("error preparing query SaveMusicSpotifyAdoption: %w", err)
-	}
 	if q.saveMusicTrackMetadataStmt, err = db.PrepareContext(ctx, saveMusicTrackMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query SaveMusicTrackMetadata: %w", err)
+	}
+	if q.saveMusicianAudioDBStmt, err = db.PrepareContext(ctx, saveMusicianAudioDB); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianAudioDB: %w", err)
+	}
+	if q.saveMusicianFanartTVStmt, err = db.PrepareContext(ctx, saveMusicianFanartTV); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianFanartTV: %w", err)
+	}
+	if q.saveMusicianMusicBrainzIDStmt, err = db.PrepareContext(ctx, saveMusicianMusicBrainzID); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianMusicBrainzID: %w", err)
+	}
+	if q.saveMusicianSpotifyStmt, err = db.PrepareContext(ctx, saveMusicianSpotify); err != nil {
+		return nil, fmt.Errorf("error preparing query SaveMusicianSpotify: %w", err)
 	}
 	if q.setAlbumCoverArtworkStmt, err = db.PrepareContext(ctx, setAlbumCoverArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query SetAlbumCoverArtwork: %w", err)
@@ -1167,11 +1239,32 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.setMusicAlbumAppleIDStmt, err = db.PrepareContext(ctx, setMusicAlbumAppleID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicAlbumAppleID: %w", err)
 	}
+	if q.setMusicAlbumArtCoverStmt, err = db.PrepareContext(ctx, setMusicAlbumArtCover); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicAlbumArtCover: %w", err)
+	}
+	if q.setMusicAlbumLocalCoverStmt, err = db.PrepareContext(ctx, setMusicAlbumLocalCover); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicAlbumLocalCover: %w", err)
+	}
+	if q.setMusicAlbumMatchLockStmt, err = db.PrepareContext(ctx, setMusicAlbumMatchLock); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicAlbumMatchLock: %w", err)
+	}
 	if q.setMusicAlbumSpotifyIDStmt, err = db.PrepareContext(ctx, setMusicAlbumSpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicAlbumSpotifyID: %w", err)
 	}
 	if q.setMusicArtistSpotifyIDStmt, err = db.PrepareContext(ctx, setMusicArtistSpotifyID); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicArtistSpotifyID: %w", err)
+	}
+	if q.setMusicianArtIDStmt, err = db.PrepareContext(ctx, setMusicianArtID); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianArtID: %w", err)
+	}
+	if q.setMusicianFanartArtworkStmt, err = db.PrepareContext(ctx, setMusicianFanartArtwork); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianFanartArtwork: %w", err)
+	}
+	if q.setMusicianMatchLockStmt, err = db.PrepareContext(ctx, setMusicianMatchLock); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianMatchLock: %w", err)
+	}
+	if q.setMusicianSummaryStmt, err = db.PrepareContext(ctx, setMusicianSummary); err != nil {
+		return nil, fmt.Errorf("error preparing query SetMusicianSummary: %w", err)
 	}
 	if q.setMusicianThumbArtworkStmt, err = db.PrepareContext(ctx, setMusicianThumbArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query SetMusicianThumbArtwork: %w", err)
@@ -1223,15 +1316,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.updateMovieTmdbMetadataStmt, err = db.PrepareContext(ctx, updateMovieTmdbMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateMovieTmdbMetadata: %w", err)
-	}
-	if q.updateMusicAlbumEnrichmentStmt, err = db.PrepareContext(ctx, updateMusicAlbumEnrichment); err != nil {
-		return nil, fmt.Errorf("error preparing query UpdateMusicAlbumEnrichment: %w", err)
-	}
-	if q.updateMusicTrackPrimaryArtistStmt, err = db.PrepareContext(ctx, updateMusicTrackPrimaryArtist); err != nil {
-		return nil, fmt.Errorf("error preparing query UpdateMusicTrackPrimaryArtist: %w", err)
-	}
-	if q.updateMusicianSpotifyThumbStmt, err = db.PrepareContext(ctx, updateMusicianSpotifyThumb); err != nil {
-		return nil, fmt.Errorf("error preparing query UpdateMusicianSpotifyThumb: %w", err)
 	}
 	if q.updatePlaybackServerSettingsStmt, err = db.PrepareContext(ctx, updatePlaybackServerSettings); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdatePlaybackServerSettings: %w", err)
@@ -1374,6 +1458,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing adminUpdateUserStmt: %w", cerr)
 		}
 	}
+	if q.applyMusicAlbumArtCoverStmt != nil {
+		if cerr := q.applyMusicAlbumArtCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing applyMusicAlbumArtCoverStmt: %w", cerr)
+		}
+	}
+	if q.applyMusicianArtStmt != nil {
+		if cerr := q.applyMusicianArtStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing applyMusicianArtStmt: %w", cerr)
+		}
+	}
 	if q.clearArtworkStaticDirStmt != nil {
 		if cerr := q.clearArtworkStaticDirStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearArtworkStaticDirStmt: %w", cerr)
@@ -1384,19 +1478,39 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing clearMovieTmdbRetryStmt: %w", cerr)
 		}
 	}
+	if q.clearMusicAlbumCoverArtStmt != nil {
+		if cerr := q.clearMusicAlbumCoverArtStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicAlbumCoverArtStmt: %w", cerr)
+		}
+	}
 	if q.clearMusicAlbumSpotifyStmt != nil {
 		if cerr := q.clearMusicAlbumSpotifyStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearMusicAlbumSpotifyStmt: %w", cerr)
 		}
 	}
-	if q.clearMusicAlbumSpotifyDateStmt != nil {
-		if cerr := q.clearMusicAlbumSpotifyDateStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing clearMusicAlbumSpotifyDateStmt: %w", cerr)
+	if q.clearMusicAlbumSpotifyFallbackStmt != nil {
+		if cerr := q.clearMusicAlbumSpotifyFallbackStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicAlbumSpotifyFallbackStmt: %w", cerr)
 		}
 	}
 	if q.clearMusicAlbumTrackLinksStmt != nil {
 		if cerr := q.clearMusicAlbumTrackLinksStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearMusicAlbumTrackLinksStmt: %w", cerr)
+		}
+	}
+	if q.clearMusicArtistSpotifyStmt != nil {
+		if cerr := q.clearMusicArtistSpotifyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicArtistSpotifyStmt: %w", cerr)
+		}
+	}
+	if q.clearMusicTrackSpotifyStmt != nil {
+		if cerr := q.clearMusicTrackSpotifyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicTrackSpotifyStmt: %w", cerr)
+		}
+	}
+	if q.clearMusicianLookupsStmt != nil {
+		if cerr := q.clearMusicianLookupsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearMusicianLookupsStmt: %w", cerr)
 		}
 	}
 	if q.clearShowEpisodeRetryStmt != nil {
@@ -1429,24 +1543,14 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing countMoviesPendingEnrichmentStmt: %w", cerr)
 		}
 	}
-	if q.countMusicAlbumRetryCandidatesStmt != nil {
-		if cerr := q.countMusicAlbumRetryCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing countMusicAlbumRetryCandidatesStmt: %w", cerr)
+	if q.countMusicAlbumTracksStmt != nil {
+		if cerr := q.countMusicAlbumTracksStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countMusicAlbumTracksStmt: %w", cerr)
 		}
 	}
 	if q.countMusicAppleAlbumCandidatesStmt != nil {
 		if cerr := q.countMusicAppleAlbumCandidatesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countMusicAppleAlbumCandidatesStmt: %w", cerr)
-		}
-	}
-	if q.countMusicArtistRetryCandidatesStmt != nil {
-		if cerr := q.countMusicArtistRetryCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing countMusicArtistRetryCandidatesStmt: %w", cerr)
-		}
-	}
-	if q.countMusicTrackLinkAlbumCandidatesStmt != nil {
-		if cerr := q.countMusicTrackLinkAlbumCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing countMusicTrackLinkAlbumCandidatesStmt: %w", cerr)
 		}
 	}
 	if q.countPlaylistMoviesStmt != nil {
@@ -1639,11 +1743,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteMergedMusicAlbumStmt: %w", cerr)
 		}
 	}
-	if q.deleteMergedMusicArtistStmt != nil {
-		if cerr := q.deleteMergedMusicArtistStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing deleteMergedMusicArtistStmt: %w", cerr)
-		}
-	}
 	if q.deleteMissingMovieStmt != nil {
 		if cerr := q.deleteMissingMovieStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteMissingMovieStmt: %w", cerr)
@@ -1719,9 +1818,24 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteMovieWatchProgressStmt: %w", cerr)
 		}
 	}
+	if q.deleteMusicAlbumArtOutcomesStmt != nil {
+		if cerr := q.deleteMusicAlbumArtOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicAlbumArtOutcomesStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicAlbumLookupOutcomesStmt != nil {
+		if cerr := q.deleteMusicAlbumLookupOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicAlbumLookupOutcomesStmt: %w", cerr)
+		}
+	}
 	if q.deleteMusicAlbumTrackMatchesStmt != nil {
 		if cerr := q.deleteMusicAlbumTrackMatchesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteMusicAlbumTrackMatchesStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicCreditIDsStmt != nil {
+		if cerr := q.deleteMusicCreditIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicCreditIDsStmt: %w", cerr)
 		}
 	}
 	if q.deleteMusicCreditMetadataStmt != nil {
@@ -1729,14 +1843,24 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteMusicCreditMetadataStmt: %w", cerr)
 		}
 	}
-	if q.deleteMusicProviderMatchStmt != nil {
-		if cerr := q.deleteMusicProviderMatchStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing deleteMusicProviderMatchStmt: %w", cerr)
+	if q.deleteMusicProviderMatchesStmt != nil {
+		if cerr := q.deleteMusicProviderMatchesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicProviderMatchesStmt: %w", cerr)
 		}
 	}
-	if q.deleteMusicSpotifyAdoptionStmt != nil {
-		if cerr := q.deleteMusicSpotifyAdoptionStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing deleteMusicSpotifyAdoptionStmt: %w", cerr)
+	if q.deleteMusicProviderOutcomesStmt != nil {
+		if cerr := q.deleteMusicProviderOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicProviderOutcomesStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicianArtOutcomesStmt != nil {
+		if cerr := q.deleteMusicianArtOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicianArtOutcomesStmt: %w", cerr)
+		}
+	}
+	if q.deleteMusicianLookupOutcomesStmt != nil {
+		if cerr := q.deleteMusicianLookupOutcomesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteMusicianLookupOutcomesStmt: %w", cerr)
 		}
 	}
 	if q.deleteNotificationForUserStmt != nil {
@@ -1884,6 +2008,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing findMusicGenreIdentityStmt: %w", cerr)
 		}
 	}
+	if q.forgetTrackFingerprintHashStmt != nil {
+		if cerr := q.forgetTrackFingerprintHashStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing forgetTrackFingerprintHashStmt: %w", cerr)
+		}
+	}
 	if q.getAdminUserStmt != nil {
 		if cerr := q.getAdminUserStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getAdminUserStmt: %w", cerr)
@@ -1919,6 +2048,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getAlbumsByMusicianIDStmt: %w", cerr)
 		}
 	}
+	if q.getAlbumsByReleaseGroupIDsStmt != nil {
+		if cerr := q.getAlbumsByReleaseGroupIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getAlbumsByReleaseGroupIDsStmt: %w", cerr)
+		}
+	}
 	if q.getAlbumsBySpotifyIDsStmt != nil {
 		if cerr := q.getAlbumsBySpotifyIDsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getAlbumsBySpotifyIDsStmt: %w", cerr)
@@ -1927,6 +2061,11 @@ func (q *Queries) Close() error {
 	if q.getAlbumsCountStmt != nil {
 		if cerr := q.getAlbumsCountStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getAlbumsCountStmt: %w", cerr)
+		}
+	}
+	if q.getAlbumsWithoutReleaseGroupByIdentityKeysStmt != nil {
+		if cerr := q.getAlbumsWithoutReleaseGroupByIdentityKeysStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getAlbumsWithoutReleaseGroupByIdentityKeysStmt: %w", cerr)
 		}
 	}
 	if q.getAlbumsWithoutSpotifyIDByIdentityKeysStmt != nil {
@@ -2144,24 +2283,39 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getMoviesLibraryDescStmt: %w", cerr)
 		}
 	}
+	if q.getMusicAlbumCoverArtLookupStmt != nil {
+		if cerr := q.getMusicAlbumCoverArtLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumCoverArtLookupStmt: %w", cerr)
+		}
+	}
+	if q.getMusicAlbumLocalCoverStmt != nil {
+		if cerr := q.getMusicAlbumLocalCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumLocalCoverStmt: %w", cerr)
+		}
+	}
+	if q.getMusicAlbumMatchLockStmt != nil {
+		if cerr := q.getMusicAlbumMatchLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumMatchLockStmt: %w", cerr)
+		}
+	}
+	if q.getMusicAlbumMusicBrainzLookupStmt != nil {
+		if cerr := q.getMusicAlbumMusicBrainzLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumMusicBrainzLookupStmt: %w", cerr)
+		}
+	}
+	if q.getMusicAlbumSpotifyLookupStmt != nil {
+		if cerr := q.getMusicAlbumSpotifyLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicAlbumSpotifyLookupStmt: %w", cerr)
+		}
+	}
 	if q.getMusicLibraryCountsStmt != nil {
 		if cerr := q.getMusicLibraryCountsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusicLibraryCountsStmt: %w", cerr)
 		}
 	}
-	if q.getMusicProviderMatchStmt != nil {
-		if cerr := q.getMusicProviderMatchStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getMusicProviderMatchStmt: %w", cerr)
-		}
-	}
 	if q.getMusicProviderMatchFailureStmt != nil {
 		if cerr := q.getMusicProviderMatchFailureStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusicProviderMatchFailureStmt: %w", cerr)
-		}
-	}
-	if q.getMusicSpotifyAdoptionStmt != nil {
-		if cerr := q.getMusicSpotifyAdoptionStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getMusicSpotifyAdoptionStmt: %w", cerr)
 		}
 	}
 	if q.getMusicianByIDStmt != nil {
@@ -2174,6 +2328,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getMusicianBySpotifyIDStmt: %w", cerr)
 		}
 	}
+	if q.getMusicianLookupStmt != nil {
+		if cerr := q.getMusicianLookupStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusicianLookupStmt: %w", cerr)
+		}
+	}
 	if q.getMusiciansAlphabeticalStmt != nil {
 		if cerr := q.getMusiciansAlphabeticalStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusiciansAlphabeticalStmt: %w", cerr)
@@ -2182,6 +2341,11 @@ func (q *Queries) Close() error {
 	if q.getMusiciansByAlbumIDStmt != nil {
 		if cerr := q.getMusiciansByAlbumIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMusiciansByAlbumIDStmt: %w", cerr)
+		}
+	}
+	if q.getMusiciansBySpotifyIDsStmt != nil {
+		if cerr := q.getMusiciansBySpotifyIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMusiciansBySpotifyIDsStmt: %w", cerr)
 		}
 	}
 	if q.getMusiciansCountStmt != nil {
@@ -2714,6 +2878,36 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listMovieArtworkInFoldersStmt: %w", cerr)
 		}
 	}
+	if q.listMusicAlbumArtTracksStmt != nil {
+		if cerr := q.listMusicAlbumArtTracksStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumArtTracksStmt: %w", cerr)
+		}
+	}
+	if q.listMusicAlbumIDsStmt != nil {
+		if cerr := q.listMusicAlbumIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumIDsStmt: %w", cerr)
+		}
+	}
+	if q.listMusicAlbumMusiciansStmt != nil {
+		if cerr := q.listMusicAlbumMusiciansStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumMusiciansStmt: %w", cerr)
+		}
+	}
+	if q.listMusicAlbumsMusicianIDsStmt != nil {
+		if cerr := q.listMusicAlbumsMusicianIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumsMusicianIDsStmt: %w", cerr)
+		}
+	}
+	if q.listMusicAlbumsWithLocalCoverStmt != nil {
+		if cerr := q.listMusicAlbumsWithLocalCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicAlbumsWithLocalCoverStmt: %w", cerr)
+		}
+	}
+	if q.listMusicTrackAlbumsUnderStmt != nil {
+		if cerr := q.listMusicTrackAlbumsUnderStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicTrackAlbumsUnderStmt: %w", cerr)
+		}
+	}
 	if q.listMusicTrackScanIndexStmt != nil {
 		if cerr := q.listMusicTrackScanIndexStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listMusicTrackScanIndexStmt: %w", cerr)
@@ -2724,6 +2918,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listMusicTrackScanIndexUnderStmt: %w", cerr)
 		}
 	}
+	if q.listMusicianAlbumIDsStmt != nil {
+		if cerr := q.listMusicianAlbumIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicianAlbumIDsStmt: %w", cerr)
+		}
+	}
 	if q.listMusicianArtworkStmt != nil {
 		if cerr := q.listMusicianArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listMusicianArtworkStmt: %w", cerr)
@@ -2732,6 +2931,16 @@ func (q *Queries) Close() error {
 	if q.listMusicianArtworkInFoldersStmt != nil {
 		if cerr := q.listMusicianArtworkInFoldersStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listMusicianArtworkInFoldersStmt: %w", cerr)
+		}
+	}
+	if q.listMusicianIDsStmt != nil {
+		if cerr := q.listMusicianIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusicianIDsStmt: %w", cerr)
+		}
+	}
+	if q.listMusiciansAlbumIDsStmt != nil {
+		if cerr := q.listMusiciansAlbumIDsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listMusiciansAlbumIDsStmt: %w", cerr)
 		}
 	}
 	if q.listNetworkArtworkStmt != nil {
@@ -2914,39 +3123,9 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing moveMusicAlbumFallbackStmt: %w", cerr)
 		}
 	}
-	if q.moveMusicAlbumGenresStmt != nil {
-		if cerr := q.moveMusicAlbumGenresStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicAlbumGenresStmt: %w", cerr)
-		}
-	}
 	if q.moveMusicAlbumTracksStmt != nil {
 		if cerr := q.moveMusicAlbumTracksStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing moveMusicAlbumTracksStmt: %w", cerr)
-		}
-	}
-	if q.moveMusicArtistAliasesStmt != nil {
-		if cerr := q.moveMusicArtistAliasesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicArtistAliasesStmt: %w", cerr)
-		}
-	}
-	if q.moveMusicArtistContributionsStmt != nil {
-		if cerr := q.moveMusicArtistContributionsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicArtistContributionsStmt: %w", cerr)
-		}
-	}
-	if q.moveMusicArtistCreditsStmt != nil {
-		if cerr := q.moveMusicArtistCreditsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicArtistCreditsStmt: %w", cerr)
-		}
-	}
-	if q.moveMusicArtistGenresStmt != nil {
-		if cerr := q.moveMusicArtistGenresStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicArtistGenresStmt: %w", cerr)
-		}
-	}
-	if q.moveMusicArtistTracksStmt != nil {
-		if cerr := q.moveMusicArtistTracksStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicArtistTracksStmt: %w", cerr)
 		}
 	}
 	if q.moveShowDirectoryStmt != nil {
@@ -2974,26 +3153,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing musicAlbumAppleCollectionsStmt: %w", cerr)
 		}
 	}
-	if q.musicAlbumHasAppleHintStmt != nil {
-		if cerr := q.musicAlbumHasAppleHintStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicAlbumHasAppleHintStmt: %w", cerr)
-		}
-	}
-	if q.musicAlbumIdentityKeysStmt != nil {
-		if cerr := q.musicAlbumIdentityKeysStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicAlbumIdentityKeysStmt: %w", cerr)
-		}
-	}
-	if q.musicAlbumRetryCandidatesStmt != nil {
-		if cerr := q.musicAlbumRetryCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicAlbumRetryCandidatesStmt: %w", cerr)
-		}
-	}
-	if q.musicAlbumRetryCandidatesInStmt != nil {
-		if cerr := q.musicAlbumRetryCandidatesInStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicAlbumRetryCandidatesInStmt: %w", cerr)
-		}
-	}
 	if q.musicAlbumTrackIDsStmt != nil {
 		if cerr := q.musicAlbumTrackIDsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing musicAlbumTrackIDsStmt: %w", cerr)
@@ -3019,49 +3178,14 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing musicAppleAlbumCandidatesInStmt: %w", cerr)
 		}
 	}
-	if q.musicArtistRetryCandidatesStmt != nil {
-		if cerr := q.musicArtistRetryCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicArtistRetryCandidatesStmt: %w", cerr)
-		}
-	}
-	if q.musicArtistRetryCandidatesInStmt != nil {
-		if cerr := q.musicArtistRetryCandidatesInStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicArtistRetryCandidatesInStmt: %w", cerr)
-		}
-	}
-	if q.musicArtistTrackIDsStmt != nil {
-		if cerr := q.musicArtistTrackIDsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicArtistTrackIDsStmt: %w", cerr)
-		}
-	}
-	if q.musicArtistTrackMetadataStmt != nil {
-		if cerr := q.musicArtistTrackMetadataStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicArtistTrackMetadataStmt: %w", cerr)
-		}
-	}
-	if q.musicCompoundReconciliationCandidatesStmt != nil {
-		if cerr := q.musicCompoundReconciliationCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicCompoundReconciliationCandidatesStmt: %w", cerr)
-		}
-	}
-	if q.musicCompoundReconciliationCandidatesInStmt != nil {
-		if cerr := q.musicCompoundReconciliationCandidatesInStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicCompoundReconciliationCandidatesInStmt: %w", cerr)
-		}
-	}
 	if q.musicTrackAffectedStmt != nil {
 		if cerr := q.musicTrackAffectedStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing musicTrackAffectedStmt: %w", cerr)
 		}
 	}
-	if q.musicTrackLinkAlbumCandidatesStmt != nil {
-		if cerr := q.musicTrackLinkAlbumCandidatesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicTrackLinkAlbumCandidatesStmt: %w", cerr)
-		}
-	}
-	if q.musicTrackLinkAlbumCandidatesInStmt != nil {
-		if cerr := q.musicTrackLinkAlbumCandidatesInStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing musicTrackLinkAlbumCandidatesInStmt: %w", cerr)
+	if q.musicianIsCreditedStmt != nil {
+		if cerr := q.musicianIsCreditedStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing musicianIsCreditedStmt: %w", cerr)
 		}
 	}
 	if q.pruneShowStmt != nil {
@@ -3084,14 +3208,39 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing reconcileMusicAlbumDateStmt: %w", cerr)
 		}
 	}
+	if q.reconcileMusicAlbumProviderTotalStmt != nil {
+		if cerr := q.reconcileMusicAlbumProviderTotalStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing reconcileMusicAlbumProviderTotalStmt: %w", cerr)
+		}
+	}
+	if q.reconcileMusicAlbumReleaseGroupIDStmt != nil {
+		if cerr := q.reconcileMusicAlbumReleaseGroupIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing reconcileMusicAlbumReleaseGroupIDStmt: %w", cerr)
+		}
+	}
+	if q.reconcileMusicAlbumReleaseIDStmt != nil {
+		if cerr := q.reconcileMusicAlbumReleaseIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing reconcileMusicAlbumReleaseIDStmt: %w", cerr)
+		}
+	}
 	if q.reconcileMusicAlbumSortStmt != nil {
 		if cerr := q.reconcileMusicAlbumSortStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing reconcileMusicAlbumSortStmt: %w", cerr)
 		}
 	}
+	if q.reconcileMusicAlbumTypeStmt != nil {
+		if cerr := q.reconcileMusicAlbumTypeStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing reconcileMusicAlbumTypeStmt: %w", cerr)
+		}
+	}
 	if q.reconcileMusicAlbumYearStmt != nil {
 		if cerr := q.reconcileMusicAlbumYearStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing reconcileMusicAlbumYearStmt: %w", cerr)
+		}
+	}
+	if q.reconcileMusicArtistMusicBrainzIDStmt != nil {
+		if cerr := q.reconcileMusicArtistMusicBrainzIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing reconcileMusicArtistMusicBrainzIDStmt: %w", cerr)
 		}
 	}
 	if q.reconcileMusicArtistSortStmt != nil {
@@ -3112,6 +3261,16 @@ func (q *Queries) Close() error {
 	if q.recordShowTmdbMissStmt != nil {
 		if cerr := q.recordShowTmdbMissStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing recordShowTmdbMissStmt: %w", cerr)
+		}
+	}
+	if q.releaseMusicAlbumSpotifyLockStmt != nil {
+		if cerr := q.releaseMusicAlbumSpotifyLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing releaseMusicAlbumSpotifyLockStmt: %w", cerr)
+		}
+	}
+	if q.releaseMusicianSpotifyLockStmt != nil {
+		if cerr := q.releaseMusicianSpotifyLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing releaseMusicianSpotifyLockStmt: %w", cerr)
 		}
 	}
 	if q.removeCollaboratorStmt != nil {
@@ -3159,6 +3318,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing revertMoviePosterArtworkStmt: %w", cerr)
 		}
 	}
+	if q.revertMusicianFanartArtworkStmt != nil {
+		if cerr := q.revertMusicianFanartArtworkStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing revertMusicianFanartArtworkStmt: %w", cerr)
+		}
+	}
 	if q.revertMusicianThumbArtworkStmt != nil {
 		if cerr := q.revertMusicianThumbArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing revertMusicianThumbArtworkStmt: %w", cerr)
@@ -3189,9 +3353,14 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing revertShowSeasonPosterArtworkStmt: %w", cerr)
 		}
 	}
-	if q.saveMusicAlbumDateStmt != nil {
-		if cerr := q.saveMusicAlbumDateStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing saveMusicAlbumDateStmt: %w", cerr)
+	if q.saveMusicAlbumAppleStmt != nil {
+		if cerr := q.saveMusicAlbumAppleStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumAppleStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicAlbumCoverArtStmt != nil {
+		if cerr := q.saveMusicAlbumCoverArtStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumCoverArtStmt: %w", cerr)
 		}
 	}
 	if q.saveMusicAlbumIdentityStmt != nil {
@@ -3199,9 +3368,29 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing saveMusicAlbumIdentityStmt: %w", cerr)
 		}
 	}
+	if q.saveMusicAlbumLocalCoverFingerprintStmt != nil {
+		if cerr := q.saveMusicAlbumLocalCoverFingerprintStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumLocalCoverFingerprintStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicAlbumMusicBrainzStmt != nil {
+		if cerr := q.saveMusicAlbumMusicBrainzStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumMusicBrainzStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicAlbumSpotifyStmt != nil {
+		if cerr := q.saveMusicAlbumSpotifyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicAlbumSpotifyStmt: %w", cerr)
+		}
+	}
 	if q.saveMusicArtistIdentityStmt != nil {
 		if cerr := q.saveMusicArtistIdentityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing saveMusicArtistIdentityStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicCreditIDStmt != nil {
+		if cerr := q.saveMusicCreditIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicCreditIDStmt: %w", cerr)
 		}
 	}
 	if q.saveMusicCreditMetadataStmt != nil {
@@ -3214,14 +3403,29 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing saveMusicGenreIdentityStmt: %w", cerr)
 		}
 	}
-	if q.saveMusicSpotifyAdoptionStmt != nil {
-		if cerr := q.saveMusicSpotifyAdoptionStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing saveMusicSpotifyAdoptionStmt: %w", cerr)
-		}
-	}
 	if q.saveMusicTrackMetadataStmt != nil {
 		if cerr := q.saveMusicTrackMetadataStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing saveMusicTrackMetadataStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicianAudioDBStmt != nil {
+		if cerr := q.saveMusicianAudioDBStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianAudioDBStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicianFanartTVStmt != nil {
+		if cerr := q.saveMusicianFanartTVStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianFanartTVStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicianMusicBrainzIDStmt != nil {
+		if cerr := q.saveMusicianMusicBrainzIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianMusicBrainzIDStmt: %w", cerr)
+		}
+	}
+	if q.saveMusicianSpotifyStmt != nil {
+		if cerr := q.saveMusicianSpotifyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing saveMusicianSpotifyStmt: %w", cerr)
 		}
 	}
 	if q.setAlbumCoverArtworkStmt != nil {
@@ -3254,6 +3458,21 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing setMusicAlbumAppleIDStmt: %w", cerr)
 		}
 	}
+	if q.setMusicAlbumArtCoverStmt != nil {
+		if cerr := q.setMusicAlbumArtCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicAlbumArtCoverStmt: %w", cerr)
+		}
+	}
+	if q.setMusicAlbumLocalCoverStmt != nil {
+		if cerr := q.setMusicAlbumLocalCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicAlbumLocalCoverStmt: %w", cerr)
+		}
+	}
+	if q.setMusicAlbumMatchLockStmt != nil {
+		if cerr := q.setMusicAlbumMatchLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicAlbumMatchLockStmt: %w", cerr)
+		}
+	}
 	if q.setMusicAlbumSpotifyIDStmt != nil {
 		if cerr := q.setMusicAlbumSpotifyIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setMusicAlbumSpotifyIDStmt: %w", cerr)
@@ -3262,6 +3481,26 @@ func (q *Queries) Close() error {
 	if q.setMusicArtistSpotifyIDStmt != nil {
 		if cerr := q.setMusicArtistSpotifyIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setMusicArtistSpotifyIDStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianArtIDStmt != nil {
+		if cerr := q.setMusicianArtIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianArtIDStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianFanartArtworkStmt != nil {
+		if cerr := q.setMusicianFanartArtworkStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianFanartArtworkStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianMatchLockStmt != nil {
+		if cerr := q.setMusicianMatchLockStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianMatchLockStmt: %w", cerr)
+		}
+	}
+	if q.setMusicianSummaryStmt != nil {
+		if cerr := q.setMusicianSummaryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setMusicianSummaryStmt: %w", cerr)
 		}
 	}
 	if q.setMusicianThumbArtworkStmt != nil {
@@ -3347,21 +3586,6 @@ func (q *Queries) Close() error {
 	if q.updateMovieTmdbMetadataStmt != nil {
 		if cerr := q.updateMovieTmdbMetadataStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing updateMovieTmdbMetadataStmt: %w", cerr)
-		}
-	}
-	if q.updateMusicAlbumEnrichmentStmt != nil {
-		if cerr := q.updateMusicAlbumEnrichmentStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing updateMusicAlbumEnrichmentStmt: %w", cerr)
-		}
-	}
-	if q.updateMusicTrackPrimaryArtistStmt != nil {
-		if cerr := q.updateMusicTrackPrimaryArtistStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing updateMusicTrackPrimaryArtistStmt: %w", cerr)
-		}
-	}
-	if q.updateMusicianSpotifyThumbStmt != nil {
-		if cerr := q.updateMusicianSpotifyThumbStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing updateMusicianSpotifyThumbStmt: %w", cerr)
 		}
 	}
 	if q.updatePlaybackServerSettingsStmt != nil {
@@ -3586,893 +3810,949 @@ func (q *Queries) queryRow(ctx context.Context, stmt *sql.Stmt, query string, ar
 }
 
 type Queries struct {
-	db                                          DBTX
-	tx                                          *sql.Tx
-	addCollaboratorStmt                         *sql.Stmt
-	addMovieToPlaylistStmt                      *sql.Stmt
-	addTrackToPlaylistStmt                      *sql.Stmt
-	addWatchRoomMemberStmt                      *sql.Stmt
-	adminUpdateUserStmt                         *sql.Stmt
-	clearArtworkStaticDirStmt                   *sql.Stmt
-	clearMovieTmdbRetryStmt                     *sql.Stmt
-	clearMusicAlbumSpotifyStmt                  *sql.Stmt
-	clearMusicAlbumSpotifyDateStmt              *sql.Stmt
-	clearMusicAlbumTrackLinksStmt               *sql.Stmt
-	clearShowEpisodeRetryStmt                   *sql.Stmt
-	clearShowRetryStmt                          *sql.Stmt
-	clearShowSeasonRetryStmt                    *sql.Stmt
-	countAdminsStmt                             *sql.Stmt
-	countMoviesForGenreStmt                     *sql.Stmt
-	countMoviesPendingEnrichmentStmt            *sql.Stmt
-	countMusicAlbumRetryCandidatesStmt          *sql.Stmt
-	countMusicAppleAlbumCandidatesStmt          *sql.Stmt
-	countMusicArtistRetryCandidatesStmt         *sql.Stmt
-	countMusicTrackLinkAlbumCandidatesStmt      *sql.Stmt
-	countPlaylistMoviesStmt                     *sql.Stmt
-	countPlaylistTracksStmt                     *sql.Stmt
-	countShowRetriesStmt                        *sql.Stmt
-	countShowsForGenreStmt                      *sql.Stmt
-	countUserLikedMoviesStmt                    *sql.Stmt
-	countUserLikedTracksStmt                    *sql.Stmt
-	countUsersByIDsStmt                         *sql.Stmt
-	createDeviceStmt                            *sql.Stmt
-	createMovieExtraVideoStmt                   *sql.Stmt
-	createMovieGenreStmt                        *sql.Stmt
-	createMoviePlaylistStmt                     *sql.Stmt
-	createMovieProductionCompanyStmt            *sql.Stmt
-	createNotificationStmt                      *sql.Stmt
-	createPlaylistStmt                          *sql.Stmt
-	createSettingsStmt                          *sql.Stmt
-	createShowCastStmt                          *sql.Stmt
-	createShowCreatorStmt                       *sql.Stmt
-	createShowCrewStmt                          *sql.Stmt
-	createShowEpisodeCrewStmt                   *sql.Stmt
-	createShowEpisodeGuestCastStmt              *sql.Stmt
-	createShowExtraVideoStmt                    *sql.Stmt
-	createShowGenreStmt                         *sql.Stmt
-	createShowNetworkStmt                       *sql.Stmt
-	createShowProductionCompanyStmt             *sql.Stmt
-	createShowSeasonCastStmt                    *sql.Stmt
-	createShowSeasonCrewStmt                    *sql.Stmt
-	createShowSeasonExtraVideoStmt              *sql.Stmt
-	createTrackGenreStmt                        *sql.Stmt
-	createTrackMusicianStmt                     *sql.Stmt
-	createUserStmt                              *sql.Stmt
-	createWatchRoomStmt                         *sql.Stmt
-	deleteAlbumStmt                             *sql.Stmt
-	deleteDeviceStmt                            *sql.Stmt
-	deleteDeviceForUserStmt                     *sql.Stmt
-	deleteDevicesForUserStmt                    *sql.Stmt
-	deleteDevicesUnusedSinceStmt                *sql.Stmt
-	deleteLibraryMountPointsStmt                *sql.Stmt
-	deleteMergedMusicAlbumStmt                  *sql.Stmt
-	deleteMergedMusicArtistStmt                 *sql.Stmt
-	deleteMissingMovieStmt                      *sql.Stmt
-	deleteMissingShowFileStmt                   *sql.Stmt
-	deleteMissingTrackStmt                      *sql.Stmt
-	deleteMovieStmt                             *sql.Stmt
-	deleteMovieAudioStreamsStmt                 *sql.Stmt
-	deleteMovieCastStmt                         *sql.Stmt
-	deleteMovieChaptersStmt                     *sql.Stmt
-	deleteMovieCrewStmt                         *sql.Stmt
-	deleteMovieExtraVideosStmt                  *sql.Stmt
-	deleteMovieGenresStmt                       *sql.Stmt
-	deleteMovieProductionCompaniesStmt          *sql.Stmt
-	deleteMovieRemuxSafetyVerdictsStmt          *sql.Stmt
-	deleteMovieSubtitlesStmt                    *sql.Stmt
-	deleteMovieVideoStreamsStmt                 *sql.Stmt
-	deleteMovieWatchProgressStmt                *sql.Stmt
-	deleteMusicAlbumTrackMatchesStmt            *sql.Stmt
-	deleteMusicCreditMetadataStmt               *sql.Stmt
-	deleteMusicProviderMatchStmt                *sql.Stmt
-	deleteMusicSpotifyAdoptionStmt              *sql.Stmt
-	deleteNotificationForUserStmt               *sql.Stmt
-	deletePlaylistStmt                          *sql.Stmt
-	deleteShowCastStmt                          *sql.Stmt
-	deleteShowCreatorStmt                       *sql.Stmt
-	deleteShowCrewStmt                          *sql.Stmt
-	deleteShowEpisodeCrewStmt                   *sql.Stmt
-	deleteShowEpisodeGuestCastStmt              *sql.Stmt
-	deleteShowEpisodeWatchProgressStmt          *sql.Stmt
-	deleteShowExtraVideoStmt                    *sql.Stmt
-	deleteShowFileAudioStreamsStmt              *sql.Stmt
-	deleteShowFileChaptersStmt                  *sql.Stmt
-	deleteShowFileLinksStmt                     *sql.Stmt
-	deleteShowFileSubtitlesStmt                 *sql.Stmt
-	deleteShowFileVideoStreamsStmt              *sql.Stmt
-	deleteShowGenreStmt                         *sql.Stmt
-	deleteShowNetworkStmt                       *sql.Stmt
-	deleteShowProductionCompanyStmt             *sql.Stmt
-	deleteShowSeasonCastStmt                    *sql.Stmt
-	deleteShowSeasonCrewStmt                    *sql.Stmt
-	deleteShowSeasonExtraVideoStmt              *sql.Stmt
-	deleteTrackGenresStmt                       *sql.Stmt
-	deleteTrackGenresExceptStmt                 *sql.Stmt
-	deleteTrackMusiciansStmt                    *sql.Stmt
-	deleteTrackMusiciansExceptStmt              *sql.Stmt
-	deleteUserStmt                              *sql.Stmt
-	deleteWatchRoomStmt                         *sql.Stmt
-	findMusicAlbumIdentityStmt                  *sql.Stmt
-	findMusicArtistIdentityStmt                 *sql.Stmt
-	findMusicGenreIdentityStmt                  *sql.Stmt
-	getAdminUserStmt                            *sql.Stmt
-	getAlbumByAppleIDStmt                       *sql.Stmt
-	getAlbumByIDStmt                            *sql.Stmt
-	getAlbumBySpotifyIDStmt                     *sql.Stmt
-	getAlbumGenresStmt                          *sql.Stmt
-	getAlbumsAlphabeticalStmt                   *sql.Stmt
-	getAlbumsByMusicianIDStmt                   *sql.Stmt
-	getAlbumsBySpotifyIDsStmt                   *sql.Stmt
-	getAlbumsCountStmt                          *sql.Stmt
-	getAlbumsWithoutSpotifyIDByIdentityKeysStmt *sql.Stmt
-	getAllUsersStmt                             *sql.Stmt
-	getArtistByTmdbIDStmt                       *sql.Stmt
-	getArtworkStaticDirStmt                     *sql.Stmt
-	getAudioStreamsByMovieIDStmt                *sql.Stmt
-	getCastByMovieIDStmt                        *sql.Stmt
-	getCastByShowIDStmt                         *sql.Stmt
-	getChaptersByMovieIDStmt                    *sql.Stmt
-	getContinueWatchingEpisodesStmt             *sql.Stmt
-	getContinueWatchingMoviesStmt               *sql.Stmt
-	getCreatorsByShowIDStmt                     *sql.Stmt
-	getCrewByMovieIDStmt                        *sql.Stmt
-	getCrewByShowIDStmt                         *sql.Stmt
-	getDeviceByTokenHashStmt                    *sql.Stmt
-	getDevicesByUserStmt                        *sql.Stmt
-	getGenresByAlbumIDStmt                      *sql.Stmt
-	getGenresByMovieIDStmt                      *sql.Stmt
-	getGenresByMusicianIDStmt                   *sql.Stmt
-	getGenresByShowIDStmt                       *sql.Stmt
-	getLatestAlbumsStmt                         *sql.Stmt
-	getLatestMoviesStmt                         *sql.Stmt
-	getLatestShowsStmt                          *sql.Stmt
-	getLikedMoviesForUserAscStmt                *sql.Stmt
-	getLikedMoviesForUserDescStmt               *sql.Stmt
-	getLikedTrackIDsByUserIDStmt                *sql.Stmt
-	getLikedTracksForUserStmt                   *sql.Stmt
-	getMovieByIDStmt                            *sql.Stmt
-	getMovieByPathStmt                          *sql.Stmt
-	getMovieDetailsStmt                         *sql.Stmt
-	getMovieExtraVideosStmt                     *sql.Stmt
-	getMovieFileFingerprintStmt                 *sql.Stmt
-	getMovieForDirectStreamStmt                 *sql.Stmt
-	getMovieGenresWithCountsStmt                *sql.Stmt
-	getMoviePlaylistsWithCollaboratorAccessStmt *sql.Stmt
-	getMovieScanIndexStmt                       *sql.Stmt
-	getMovieScanIndexUnderStmt                  *sql.Stmt
-	getMovieWatchProgressStmt                   *sql.Stmt
-	getMoviesByGenreAscStmt                     *sql.Stmt
-	getMoviesByGenreDescStmt                    *sql.Stmt
-	getMoviesByTmdbIDsStmt                      *sql.Stmt
-	getMoviesCountStmt                          *sql.Stmt
-	getMoviesLibraryAscStmt                     *sql.Stmt
-	getMoviesLibraryDescStmt                    *sql.Stmt
-	getMusicLibraryCountsStmt                   *sql.Stmt
-	getMusicProviderMatchStmt                   *sql.Stmt
-	getMusicProviderMatchFailureStmt            *sql.Stmt
-	getMusicSpotifyAdoptionStmt                 *sql.Stmt
-	getMusicianByIDStmt                         *sql.Stmt
-	getMusicianBySpotifyIDStmt                  *sql.Stmt
-	getMusiciansAlphabeticalStmt                *sql.Stmt
-	getMusiciansByAlbumIDStmt                   *sql.Stmt
-	getMusiciansCountStmt                       *sql.Stmt
-	getNetworksByShowIDStmt                     *sql.Stmt
-	getNotificationBadgeForUserStmt             *sql.Stmt
-	getOrCreateGenreStmt                        *sql.Stmt
-	getPendingShowsStmt                         *sql.Stmt
-	getPersonLocalCreditsStmt                   *sql.Stmt
-	getPlaylistCollaboratorsStmt                *sql.Stmt
-	getPlaylistMoviesPaginatedAscStmt           *sql.Stmt
-	getPlaylistMoviesPaginatedDescStmt          *sql.Stmt
-	getPlaylistTrackSummaryStmt                 *sql.Stmt
-	getPlaylistTracksInfiniteStmt               *sql.Stmt
-	getPlaylistWithAccessStmt                   *sql.Stmt
-	getPlaylistsWithCollaboratorAccessStmt      *sql.Stmt
-	getProductionCompaniesByMovieIDStmt         *sql.Stmt
-	getProductionCompaniesByShowIDStmt          *sql.Stmt
-	getRandomLibraryTrailersStmt                *sql.Stmt
-	getRandomTracksStmt                         *sql.Stmt
-	getRemuxSafetyVerdictStmt                   *sql.Stmt
-	getSettingsStmt                             *sql.Stmt
-	getShowStmt                                 *sql.Stmt
-	getShowAudioStreamsByFileIDStmt             *sql.Stmt
-	getShowChaptersByFileIDStmt                 *sql.Stmt
-	getShowDetailsStmt                          *sql.Stmt
-	getShowEpisodeStmt                          *sql.Stmt
-	getShowEpisodePlaybackDetailsStmt           *sql.Stmt
-	getShowEpisodeWatchProgressStmt             *sql.Stmt
-	getShowEpisodesStmt                         *sql.Stmt
-	getShowEpisodesBySeasonNumberStmt           *sql.Stmt
-	getShowExtraVideosStmt                      *sql.Stmt
-	getShowFileByPathStmt                       *sql.Stmt
-	getShowFileEpisodeIDsStmt                   *sql.Stmt
-	getShowFileForEpisodeStmt                   *sql.Stmt
-	getShowGenresWithCountsStmt                 *sql.Stmt
-	getShowNextEpisodeStmt                      *sql.Stmt
-	getShowPendingEpisodeIDsStmt                *sql.Stmt
-	getShowPendingSeasonIDsStmt                 *sql.Stmt
-	getShowRemuxSafetyVerdictStmt               *sql.Stmt
-	getShowScanEpisodeLinksStmt                 *sql.Stmt
-	getShowScanEpisodeLinksUnderStmt            *sql.Stmt
-	getShowScanIndexStmt                        *sql.Stmt
-	getShowScanIndexUnderStmt                   *sql.Stmt
-	getShowSeasonStmt                           *sql.Stmt
-	getShowSeasonSummariesStmt                  *sql.Stmt
-	getShowSeasonSummaryByNumberStmt            *sql.Stmt
-	getShowSeasonsStmt                          *sql.Stmt
-	getShowSubtitlesByFileIDStmt                *sql.Stmt
-	getShowVideoStreamsByFileIDStmt             *sql.Stmt
-	getShowsByGenreAscStmt                      *sql.Stmt
-	getShowsByGenreDescStmt                     *sql.Stmt
-	getShowsByTmdbIDsStmt                       *sql.Stmt
-	getShowsCountStmt                           *sql.Stmt
-	getShowsLibraryAscStmt                      *sql.Stmt
-	getShowsLibraryCountsStmt                   *sql.Stmt
-	getShowsLibraryDescStmt                     *sql.Stmt
-	getSubtitlesByMovieIDStmt                   *sql.Stmt
-	getTrackStmt                                *sql.Stmt
-	getTrackForDirectStreamStmt                 *sql.Stmt
-	getTracksAlphabeticalStmt                   *sql.Stmt
-	getTracksByAlbumIDStmt                      *sql.Stmt
-	getTracksByMusicianIDStmt                   *sql.Stmt
-	getTracksCountStmt                          *sql.Stmt
-	getUserStmt                                 *sql.Stmt
-	getUserByEmailStmt                          *sql.Stmt
-	getUserIsAdminStmt                          *sql.Stmt
-	getUserListeningStatsStmt                   *sql.Stmt
-	getUserPinStmt                              *sql.Stmt
-	getUserPreferencesStmt                      *sql.Stmt
-	getUserRecentlyPlayedStmt                   *sql.Stmt
-	getUserSessionVersionStmt                   *sql.Stmt
-	getUserSummaryStmt                          *sql.Stmt
-	getUserTopAlbumsStmt                        *sql.Stmt
-	getUserTopGenresStmt                        *sql.Stmt
-	getUserTopMusiciansStmt                     *sql.Stmt
-	getUserTopTracksStmt                        *sql.Stmt
-	getUsersExcludingStmt                       *sql.Stmt
-	getVideoStreamsByMovieIDStmt                *sql.Stmt
-	getWatchRoomByIDStmt                        *sql.Stmt
-	getWatchRoomForMemberStmt                   *sql.Stmt
-	getWatchRoomForMemberWithSummaryStmt        *sql.Stmt
-	getWatchRoomMembersStmt                     *sql.Stmt
-	getWatchRoomMembersByRoomIDsStmt            *sql.Stmt
-	getWatchRoomsForUserStmt                    *sql.Stmt
-	hasMovieTmdbRetryStmt                       *sql.Stmt
-	insertAudioStreamStmt                       *sql.Stmt
-	insertChapterStmt                           *sql.Stmt
-	insertLibraryMountPointStmt                 *sql.Stmt
-	insertShowAudioStreamStmt                   *sql.Stmt
-	insertShowChapterStmt                       *sql.Stmt
-	insertShowSubtitleStmt                      *sql.Stmt
-	insertShowVideoStreamStmt                   *sql.Stmt
-	insertSubtitleStmt                          *sql.Stmt
-	insertVideoStreamStmt                       *sql.Stmt
-	isMovieLikedStmt                            *sql.Stmt
-	isWatchRoomMemberStmt                       *sql.Stmt
-	likeMovieStmt                               *sql.Stmt
-	likeTrackStmt                               *sql.Stmt
-	linkMusicTrackAppleStmt                     *sql.Stmt
-	linkMusicTrackSpotifyStmt                   *sql.Stmt
-	linkShowEpisodeFileStmt                     *sql.Stmt
-	listAlbumArtworkStmt                        *sql.Stmt
-	listAlbumArtworkInFoldersStmt               *sql.Stmt
-	listArtistArtworkStmt                       *sql.Stmt
-	listArtistArtworkInFoldersStmt              *sql.Stmt
-	listLibraryMountPointsStmt                  *sql.Stmt
-	listMovieArtworkStmt                        *sql.Stmt
-	listMovieArtworkInFoldersStmt               *sql.Stmt
-	listMusicTrackScanIndexStmt                 *sql.Stmt
-	listMusicTrackScanIndexUnderStmt            *sql.Stmt
-	listMusicianArtworkStmt                     *sql.Stmt
-	listMusicianArtworkInFoldersStmt            *sql.Stmt
-	listNetworkArtworkStmt                      *sql.Stmt
-	listNetworkArtworkInFoldersStmt             *sql.Stmt
-	listNotificationsForUserStmt                *sql.Stmt
-	listPendingAlbumArtworkStmt                 *sql.Stmt
-	listPendingArtistArtworkStmt                *sql.Stmt
-	listPendingMovieArtworkStmt                 *sql.Stmt
-	listPendingMusicianArtworkStmt              *sql.Stmt
-	listPendingNetworkArtworkStmt               *sql.Stmt
-	listPendingShowArtworkStmt                  *sql.Stmt
-	listPendingShowEpisodeArtworkStmt           *sql.Stmt
-	listPendingShowSeasonArtworkStmt            *sql.Stmt
-	listShowArtworkStmt                         *sql.Stmt
-	listShowArtworkInFoldersStmt                *sql.Stmt
-	listShowEpisodeArtworkStmt                  *sql.Stmt
-	listShowEpisodeArtworkInFoldersStmt         *sql.Stmt
-	listShowSeasonArtworkStmt                   *sql.Stmt
-	listShowSeasonArtworkInFoldersStmt          *sql.Stmt
-	listWatchRoomIDsByMemberIDStmt              *sql.Stmt
-	listWatchRoomIDsByMovieIDStmt               *sql.Stmt
-	listWatchRoomIDsByOwnerIDStmt               *sql.Stmt
-	listWatchRoomMemberIDsStmt                  *sql.Stmt
-	markAllNotificationsReadForUserStmt         *sql.Stmt
-	markMovieTmdbRetryStmt                      *sql.Stmt
-	markMovieUnwatchedStmt                      *sql.Stmt
-	markMovieWatchedStmt                        *sql.Stmt
-	markMovieWatchedFromProgressStmt            *sql.Stmt
-	markNotificationReadForUserStmt             *sql.Stmt
-	markShowEpisodeRetryStmt                    *sql.Stmt
-	markShowEpisodeUnwatchedStmt                *sql.Stmt
-	markShowEpisodeWatchedStmt                  *sql.Stmt
-	markShowEpisodeWatchedFromProgressStmt      *sql.Stmt
-	markShowRetryStmt                           *sql.Stmt
-	markShowSeasonRetryStmt                     *sql.Stmt
-	moveMovieFileStmt                           *sql.Stmt
-	moveMusicAlbumAliasesStmt                   *sql.Stmt
-	moveMusicAlbumFallbackStmt                  *sql.Stmt
-	moveMusicAlbumGenresStmt                    *sql.Stmt
-	moveMusicAlbumTracksStmt                    *sql.Stmt
-	moveMusicArtistAliasesStmt                  *sql.Stmt
-	moveMusicArtistContributionsStmt            *sql.Stmt
-	moveMusicArtistCreditsStmt                  *sql.Stmt
-	moveMusicArtistGenresStmt                   *sql.Stmt
-	moveMusicArtistTracksStmt                   *sql.Stmt
-	moveShowDirectoryStmt                       *sql.Stmt
-	moveShowFileStmt                            *sql.Stmt
-	moveTrackFileStmt                           *sql.Stmt
-	movieExistsStmt                             *sql.Stmt
-	musicAlbumAppleCollectionsStmt              *sql.Stmt
-	musicAlbumHasAppleHintStmt                  *sql.Stmt
-	musicAlbumIdentityKeysStmt                  *sql.Stmt
-	musicAlbumRetryCandidatesStmt               *sql.Stmt
-	musicAlbumRetryCandidatesInStmt             *sql.Stmt
-	musicAlbumTrackIDsStmt                      *sql.Stmt
-	musicAlbumTracksToLinkStmt                  *sql.Stmt
-	musicAlbumTracksToPairAppleStmt             *sql.Stmt
-	musicAppleAlbumCandidatesStmt               *sql.Stmt
-	musicAppleAlbumCandidatesInStmt             *sql.Stmt
-	musicArtistRetryCandidatesStmt              *sql.Stmt
-	musicArtistRetryCandidatesInStmt            *sql.Stmt
-	musicArtistTrackIDsStmt                     *sql.Stmt
-	musicArtistTrackMetadataStmt                *sql.Stmt
-	musicCompoundReconciliationCandidatesStmt   *sql.Stmt
-	musicCompoundReconciliationCandidatesInStmt *sql.Stmt
-	musicTrackAffectedStmt                      *sql.Stmt
-	musicTrackLinkAlbumCandidatesStmt           *sql.Stmt
-	musicTrackLinkAlbumCandidatesInStmt         *sql.Stmt
-	pruneShowStmt                               *sql.Stmt
-	pruneShowSeasonStmt                         *sql.Stmt
-	pruneShowSeasonEpisodesStmt                 *sql.Stmt
-	reconcileMusicAlbumDateStmt                 *sql.Stmt
-	reconcileMusicAlbumSortStmt                 *sql.Stmt
-	reconcileMusicAlbumYearStmt                 *sql.Stmt
-	reconcileMusicArtistSortStmt                *sql.Stmt
-	recordMovieTmdbMissStmt                     *sql.Stmt
-	recordPlayEventStmt                         *sql.Stmt
-	recordShowTmdbMissStmt                      *sql.Stmt
-	removeCollaboratorStmt                      *sql.Stmt
-	removeMovieFromPlaylistStmt                 *sql.Stmt
-	removeTrackFromPlaylistStmt                 *sql.Stmt
-	removeWatchRoomMemberStmt                   *sql.Stmt
-	renameDeviceStmt                            *sql.Stmt
-	revertAlbumCoverArtworkStmt                 *sql.Stmt
-	revertArtistProfileArtworkStmt              *sql.Stmt
-	revertMovieBackdropArtworkStmt              *sql.Stmt
-	revertMoviePosterArtworkStmt                *sql.Stmt
-	revertMusicianThumbArtworkStmt              *sql.Stmt
-	revertNetworkLogoArtworkStmt                *sql.Stmt
-	revertShowBackdropArtworkStmt               *sql.Stmt
-	revertShowEpisodeStillArtworkStmt           *sql.Stmt
-	revertShowPosterArtworkStmt                 *sql.Stmt
-	revertShowSeasonPosterArtworkStmt           *sql.Stmt
-	saveMusicAlbumDateStmt                      *sql.Stmt
-	saveMusicAlbumIdentityStmt                  *sql.Stmt
-	saveMusicArtistIdentityStmt                 *sql.Stmt
-	saveMusicCreditMetadataStmt                 *sql.Stmt
-	saveMusicGenreIdentityStmt                  *sql.Stmt
-	saveMusicSpotifyAdoptionStmt                *sql.Stmt
-	saveMusicTrackMetadataStmt                  *sql.Stmt
-	setAlbumCoverArtworkStmt                    *sql.Stmt
-	setArtistProfileArtworkStmt                 *sql.Stmt
-	setArtworkStaticDirStmt                     *sql.Stmt
-	setMovieBackdropArtworkStmt                 *sql.Stmt
-	setMoviePosterArtworkStmt                   *sql.Stmt
-	setMusicAlbumAppleIDStmt                    *sql.Stmt
-	setMusicAlbumSpotifyIDStmt                  *sql.Stmt
-	setMusicArtistSpotifyIDStmt                 *sql.Stmt
-	setMusicianThumbArtworkStmt                 *sql.Stmt
-	setNetworkLogoArtworkStmt                   *sql.Stmt
-	setShowBackdropArtworkStmt                  *sql.Stmt
-	setShowEpisodeStillArtworkStmt              *sql.Stmt
-	setShowPosterArtworkStmt                    *sql.Stmt
-	setShowSeasonPosterArtworkStmt              *sql.Stmt
-	showEpisodeExistsStmt                       *sql.Stmt
-	trackExistsStmt                             *sql.Stmt
-	unlikeMovieStmt                             *sql.Stmt
-	unlikeTrackStmt                             *sql.Stmt
-	updateAlbumCoverStmt                        *sql.Stmt
-	updateDeviceLastUsedStmt                    *sql.Stmt
-	updateGeneralSettingsStmt                   *sql.Stmt
-	updateLibrarySettingsStmt                   *sql.Stmt
-	updateMovieStmt                             *sql.Stmt
-	updateMoviePlaylistStmt                     *sql.Stmt
-	updateMovieTmdbMetadataStmt                 *sql.Stmt
-	updateMusicAlbumEnrichmentStmt              *sql.Stmt
-	updateMusicTrackPrimaryArtistStmt           *sql.Stmt
-	updateMusicianSpotifyThumbStmt              *sql.Stmt
-	updatePlaybackServerSettingsStmt            *sql.Stmt
-	updatePlaylistStmt                          *sql.Stmt
-	updatePlaylistTimestampStmt                 *sql.Stmt
-	updateShowEpisodeMetadataStmt               *sql.Stmt
-	updateShowMetadataStmt                      *sql.Stmt
-	updateShowSeasonMetadataStmt                *sql.Stmt
-	updateTrackPositionStmt                     *sql.Stmt
-	updateUserAvatarStmt                        *sql.Stmt
-	updateUserEmailStmt                         *sql.Stmt
-	updateUserNameStmt                          *sql.Stmt
-	updateUserPasswordStmt                      *sql.Stmt
-	updateUserPinStmt                           *sql.Stmt
-	upsertAlbumStmt                             *sql.Stmt
-	upsertArtistStmt                            *sql.Stmt
-	upsertCastStmt                              *sql.Stmt
-	upsertCrewStmt                              *sql.Stmt
-	upsertExtraVideoStmt                        *sql.Stmt
-	upsertLocalShowStmt                         *sql.Stmt
-	upsertLocalShowEpisodeStmt                  *sql.Stmt
-	upsertLocalShowSeasonStmt                   *sql.Stmt
-	upsertMovieStmt                             *sql.Stmt
-	upsertMovieFileFingerprintStmt              *sql.Stmt
-	upsertMovieWatchProgressStmt                *sql.Stmt
-	upsertMusicProviderMatchStmt                *sql.Stmt
-	upsertMusicianStmt                          *sql.Stmt
-	upsertNetworkStmt                           *sql.Stmt
-	upsertProductionCompanyStmt                 *sql.Stmt
-	upsertRemuxSafetyVerdictStmt                *sql.Stmt
-	upsertShowEpisodeWatchProgressStmt          *sql.Stmt
-	upsertShowFileStmt                          *sql.Stmt
-	upsertShowFingerprintStmt                   *sql.Stmt
-	upsertShowRemuxSafetyVerdictStmt            *sql.Stmt
-	upsertTrackStmt                             *sql.Stmt
-	upsertTrackFileFingerprintStmt              *sql.Stmt
-	upsertUserPreferencesStmt                   *sql.Stmt
-	upsertUserTrackStatsStmt                    *sql.Stmt
-	userExistsStmt                              *sql.Stmt
+	db                                             DBTX
+	tx                                             *sql.Tx
+	addCollaboratorStmt                            *sql.Stmt
+	addMovieToPlaylistStmt                         *sql.Stmt
+	addTrackToPlaylistStmt                         *sql.Stmt
+	addWatchRoomMemberStmt                         *sql.Stmt
+	adminUpdateUserStmt                            *sql.Stmt
+	applyMusicAlbumArtCoverStmt                    *sql.Stmt
+	applyMusicianArtStmt                           *sql.Stmt
+	clearArtworkStaticDirStmt                      *sql.Stmt
+	clearMovieTmdbRetryStmt                        *sql.Stmt
+	clearMusicAlbumCoverArtStmt                    *sql.Stmt
+	clearMusicAlbumSpotifyStmt                     *sql.Stmt
+	clearMusicAlbumSpotifyFallbackStmt             *sql.Stmt
+	clearMusicAlbumTrackLinksStmt                  *sql.Stmt
+	clearMusicArtistSpotifyStmt                    *sql.Stmt
+	clearMusicTrackSpotifyStmt                     *sql.Stmt
+	clearMusicianLookupsStmt                       *sql.Stmt
+	clearShowEpisodeRetryStmt                      *sql.Stmt
+	clearShowRetryStmt                             *sql.Stmt
+	clearShowSeasonRetryStmt                       *sql.Stmt
+	countAdminsStmt                                *sql.Stmt
+	countMoviesForGenreStmt                        *sql.Stmt
+	countMoviesPendingEnrichmentStmt               *sql.Stmt
+	countMusicAlbumTracksStmt                      *sql.Stmt
+	countMusicAppleAlbumCandidatesStmt             *sql.Stmt
+	countPlaylistMoviesStmt                        *sql.Stmt
+	countPlaylistTracksStmt                        *sql.Stmt
+	countShowRetriesStmt                           *sql.Stmt
+	countShowsForGenreStmt                         *sql.Stmt
+	countUserLikedMoviesStmt                       *sql.Stmt
+	countUserLikedTracksStmt                       *sql.Stmt
+	countUsersByIDsStmt                            *sql.Stmt
+	createDeviceStmt                               *sql.Stmt
+	createMovieExtraVideoStmt                      *sql.Stmt
+	createMovieGenreStmt                           *sql.Stmt
+	createMoviePlaylistStmt                        *sql.Stmt
+	createMovieProductionCompanyStmt               *sql.Stmt
+	createNotificationStmt                         *sql.Stmt
+	createPlaylistStmt                             *sql.Stmt
+	createSettingsStmt                             *sql.Stmt
+	createShowCastStmt                             *sql.Stmt
+	createShowCreatorStmt                          *sql.Stmt
+	createShowCrewStmt                             *sql.Stmt
+	createShowEpisodeCrewStmt                      *sql.Stmt
+	createShowEpisodeGuestCastStmt                 *sql.Stmt
+	createShowExtraVideoStmt                       *sql.Stmt
+	createShowGenreStmt                            *sql.Stmt
+	createShowNetworkStmt                          *sql.Stmt
+	createShowProductionCompanyStmt                *sql.Stmt
+	createShowSeasonCastStmt                       *sql.Stmt
+	createShowSeasonCrewStmt                       *sql.Stmt
+	createShowSeasonExtraVideoStmt                 *sql.Stmt
+	createTrackGenreStmt                           *sql.Stmt
+	createTrackMusicianStmt                        *sql.Stmt
+	createUserStmt                                 *sql.Stmt
+	createWatchRoomStmt                            *sql.Stmt
+	deleteAlbumStmt                                *sql.Stmt
+	deleteDeviceStmt                               *sql.Stmt
+	deleteDeviceForUserStmt                        *sql.Stmt
+	deleteDevicesForUserStmt                       *sql.Stmt
+	deleteDevicesUnusedSinceStmt                   *sql.Stmt
+	deleteLibraryMountPointsStmt                   *sql.Stmt
+	deleteMergedMusicAlbumStmt                     *sql.Stmt
+	deleteMissingMovieStmt                         *sql.Stmt
+	deleteMissingShowFileStmt                      *sql.Stmt
+	deleteMissingTrackStmt                         *sql.Stmt
+	deleteMovieStmt                                *sql.Stmt
+	deleteMovieAudioStreamsStmt                    *sql.Stmt
+	deleteMovieCastStmt                            *sql.Stmt
+	deleteMovieChaptersStmt                        *sql.Stmt
+	deleteMovieCrewStmt                            *sql.Stmt
+	deleteMovieExtraVideosStmt                     *sql.Stmt
+	deleteMovieGenresStmt                          *sql.Stmt
+	deleteMovieProductionCompaniesStmt             *sql.Stmt
+	deleteMovieRemuxSafetyVerdictsStmt             *sql.Stmt
+	deleteMovieSubtitlesStmt                       *sql.Stmt
+	deleteMovieVideoStreamsStmt                    *sql.Stmt
+	deleteMovieWatchProgressStmt                   *sql.Stmt
+	deleteMusicAlbumArtOutcomesStmt                *sql.Stmt
+	deleteMusicAlbumLookupOutcomesStmt             *sql.Stmt
+	deleteMusicAlbumTrackMatchesStmt               *sql.Stmt
+	deleteMusicCreditIDsStmt                       *sql.Stmt
+	deleteMusicCreditMetadataStmt                  *sql.Stmt
+	deleteMusicProviderMatchesStmt                 *sql.Stmt
+	deleteMusicProviderOutcomesStmt                *sql.Stmt
+	deleteMusicianArtOutcomesStmt                  *sql.Stmt
+	deleteMusicianLookupOutcomesStmt               *sql.Stmt
+	deleteNotificationForUserStmt                  *sql.Stmt
+	deletePlaylistStmt                             *sql.Stmt
+	deleteShowCastStmt                             *sql.Stmt
+	deleteShowCreatorStmt                          *sql.Stmt
+	deleteShowCrewStmt                             *sql.Stmt
+	deleteShowEpisodeCrewStmt                      *sql.Stmt
+	deleteShowEpisodeGuestCastStmt                 *sql.Stmt
+	deleteShowEpisodeWatchProgressStmt             *sql.Stmt
+	deleteShowExtraVideoStmt                       *sql.Stmt
+	deleteShowFileAudioStreamsStmt                 *sql.Stmt
+	deleteShowFileChaptersStmt                     *sql.Stmt
+	deleteShowFileLinksStmt                        *sql.Stmt
+	deleteShowFileSubtitlesStmt                    *sql.Stmt
+	deleteShowFileVideoStreamsStmt                 *sql.Stmt
+	deleteShowGenreStmt                            *sql.Stmt
+	deleteShowNetworkStmt                          *sql.Stmt
+	deleteShowProductionCompanyStmt                *sql.Stmt
+	deleteShowSeasonCastStmt                       *sql.Stmt
+	deleteShowSeasonCrewStmt                       *sql.Stmt
+	deleteShowSeasonExtraVideoStmt                 *sql.Stmt
+	deleteTrackGenresStmt                          *sql.Stmt
+	deleteTrackGenresExceptStmt                    *sql.Stmt
+	deleteTrackMusiciansStmt                       *sql.Stmt
+	deleteTrackMusiciansExceptStmt                 *sql.Stmt
+	deleteUserStmt                                 *sql.Stmt
+	deleteWatchRoomStmt                            *sql.Stmt
+	findMusicAlbumIdentityStmt                     *sql.Stmt
+	findMusicArtistIdentityStmt                    *sql.Stmt
+	findMusicGenreIdentityStmt                     *sql.Stmt
+	forgetTrackFingerprintHashStmt                 *sql.Stmt
+	getAdminUserStmt                               *sql.Stmt
+	getAlbumByAppleIDStmt                          *sql.Stmt
+	getAlbumByIDStmt                               *sql.Stmt
+	getAlbumBySpotifyIDStmt                        *sql.Stmt
+	getAlbumGenresStmt                             *sql.Stmt
+	getAlbumsAlphabeticalStmt                      *sql.Stmt
+	getAlbumsByMusicianIDStmt                      *sql.Stmt
+	getAlbumsByReleaseGroupIDsStmt                 *sql.Stmt
+	getAlbumsBySpotifyIDsStmt                      *sql.Stmt
+	getAlbumsCountStmt                             *sql.Stmt
+	getAlbumsWithoutReleaseGroupByIdentityKeysStmt *sql.Stmt
+	getAlbumsWithoutSpotifyIDByIdentityKeysStmt    *sql.Stmt
+	getAllUsersStmt                                *sql.Stmt
+	getArtistByTmdbIDStmt                          *sql.Stmt
+	getArtworkStaticDirStmt                        *sql.Stmt
+	getAudioStreamsByMovieIDStmt                   *sql.Stmt
+	getCastByMovieIDStmt                           *sql.Stmt
+	getCastByShowIDStmt                            *sql.Stmt
+	getChaptersByMovieIDStmt                       *sql.Stmt
+	getContinueWatchingEpisodesStmt                *sql.Stmt
+	getContinueWatchingMoviesStmt                  *sql.Stmt
+	getCreatorsByShowIDStmt                        *sql.Stmt
+	getCrewByMovieIDStmt                           *sql.Stmt
+	getCrewByShowIDStmt                            *sql.Stmt
+	getDeviceByTokenHashStmt                       *sql.Stmt
+	getDevicesByUserStmt                           *sql.Stmt
+	getGenresByAlbumIDStmt                         *sql.Stmt
+	getGenresByMovieIDStmt                         *sql.Stmt
+	getGenresByMusicianIDStmt                      *sql.Stmt
+	getGenresByShowIDStmt                          *sql.Stmt
+	getLatestAlbumsStmt                            *sql.Stmt
+	getLatestMoviesStmt                            *sql.Stmt
+	getLatestShowsStmt                             *sql.Stmt
+	getLikedMoviesForUserAscStmt                   *sql.Stmt
+	getLikedMoviesForUserDescStmt                  *sql.Stmt
+	getLikedTrackIDsByUserIDStmt                   *sql.Stmt
+	getLikedTracksForUserStmt                      *sql.Stmt
+	getMovieByIDStmt                               *sql.Stmt
+	getMovieByPathStmt                             *sql.Stmt
+	getMovieDetailsStmt                            *sql.Stmt
+	getMovieExtraVideosStmt                        *sql.Stmt
+	getMovieFileFingerprintStmt                    *sql.Stmt
+	getMovieForDirectStreamStmt                    *sql.Stmt
+	getMovieGenresWithCountsStmt                   *sql.Stmt
+	getMoviePlaylistsWithCollaboratorAccessStmt    *sql.Stmt
+	getMovieScanIndexStmt                          *sql.Stmt
+	getMovieScanIndexUnderStmt                     *sql.Stmt
+	getMovieWatchProgressStmt                      *sql.Stmt
+	getMoviesByGenreAscStmt                        *sql.Stmt
+	getMoviesByGenreDescStmt                       *sql.Stmt
+	getMoviesByTmdbIDsStmt                         *sql.Stmt
+	getMoviesCountStmt                             *sql.Stmt
+	getMoviesLibraryAscStmt                        *sql.Stmt
+	getMoviesLibraryDescStmt                       *sql.Stmt
+	getMusicAlbumCoverArtLookupStmt                *sql.Stmt
+	getMusicAlbumLocalCoverStmt                    *sql.Stmt
+	getMusicAlbumMatchLockStmt                     *sql.Stmt
+	getMusicAlbumMusicBrainzLookupStmt             *sql.Stmt
+	getMusicAlbumSpotifyLookupStmt                 *sql.Stmt
+	getMusicLibraryCountsStmt                      *sql.Stmt
+	getMusicProviderMatchFailureStmt               *sql.Stmt
+	getMusicianByIDStmt                            *sql.Stmt
+	getMusicianBySpotifyIDStmt                     *sql.Stmt
+	getMusicianLookupStmt                          *sql.Stmt
+	getMusiciansAlphabeticalStmt                   *sql.Stmt
+	getMusiciansByAlbumIDStmt                      *sql.Stmt
+	getMusiciansBySpotifyIDsStmt                   *sql.Stmt
+	getMusiciansCountStmt                          *sql.Stmt
+	getNetworksByShowIDStmt                        *sql.Stmt
+	getNotificationBadgeForUserStmt                *sql.Stmt
+	getOrCreateGenreStmt                           *sql.Stmt
+	getPendingShowsStmt                            *sql.Stmt
+	getPersonLocalCreditsStmt                      *sql.Stmt
+	getPlaylistCollaboratorsStmt                   *sql.Stmt
+	getPlaylistMoviesPaginatedAscStmt              *sql.Stmt
+	getPlaylistMoviesPaginatedDescStmt             *sql.Stmt
+	getPlaylistTrackSummaryStmt                    *sql.Stmt
+	getPlaylistTracksInfiniteStmt                  *sql.Stmt
+	getPlaylistWithAccessStmt                      *sql.Stmt
+	getPlaylistsWithCollaboratorAccessStmt         *sql.Stmt
+	getProductionCompaniesByMovieIDStmt            *sql.Stmt
+	getProductionCompaniesByShowIDStmt             *sql.Stmt
+	getRandomLibraryTrailersStmt                   *sql.Stmt
+	getRandomTracksStmt                            *sql.Stmt
+	getRemuxSafetyVerdictStmt                      *sql.Stmt
+	getSettingsStmt                                *sql.Stmt
+	getShowStmt                                    *sql.Stmt
+	getShowAudioStreamsByFileIDStmt                *sql.Stmt
+	getShowChaptersByFileIDStmt                    *sql.Stmt
+	getShowDetailsStmt                             *sql.Stmt
+	getShowEpisodeStmt                             *sql.Stmt
+	getShowEpisodePlaybackDetailsStmt              *sql.Stmt
+	getShowEpisodeWatchProgressStmt                *sql.Stmt
+	getShowEpisodesStmt                            *sql.Stmt
+	getShowEpisodesBySeasonNumberStmt              *sql.Stmt
+	getShowExtraVideosStmt                         *sql.Stmt
+	getShowFileByPathStmt                          *sql.Stmt
+	getShowFileEpisodeIDsStmt                      *sql.Stmt
+	getShowFileForEpisodeStmt                      *sql.Stmt
+	getShowGenresWithCountsStmt                    *sql.Stmt
+	getShowNextEpisodeStmt                         *sql.Stmt
+	getShowPendingEpisodeIDsStmt                   *sql.Stmt
+	getShowPendingSeasonIDsStmt                    *sql.Stmt
+	getShowRemuxSafetyVerdictStmt                  *sql.Stmt
+	getShowScanEpisodeLinksStmt                    *sql.Stmt
+	getShowScanEpisodeLinksUnderStmt               *sql.Stmt
+	getShowScanIndexStmt                           *sql.Stmt
+	getShowScanIndexUnderStmt                      *sql.Stmt
+	getShowSeasonStmt                              *sql.Stmt
+	getShowSeasonSummariesStmt                     *sql.Stmt
+	getShowSeasonSummaryByNumberStmt               *sql.Stmt
+	getShowSeasonsStmt                             *sql.Stmt
+	getShowSubtitlesByFileIDStmt                   *sql.Stmt
+	getShowVideoStreamsByFileIDStmt                *sql.Stmt
+	getShowsByGenreAscStmt                         *sql.Stmt
+	getShowsByGenreDescStmt                        *sql.Stmt
+	getShowsByTmdbIDsStmt                          *sql.Stmt
+	getShowsCountStmt                              *sql.Stmt
+	getShowsLibraryAscStmt                         *sql.Stmt
+	getShowsLibraryCountsStmt                      *sql.Stmt
+	getShowsLibraryDescStmt                        *sql.Stmt
+	getSubtitlesByMovieIDStmt                      *sql.Stmt
+	getTrackStmt                                   *sql.Stmt
+	getTrackForDirectStreamStmt                    *sql.Stmt
+	getTracksAlphabeticalStmt                      *sql.Stmt
+	getTracksByAlbumIDStmt                         *sql.Stmt
+	getTracksByMusicianIDStmt                      *sql.Stmt
+	getTracksCountStmt                             *sql.Stmt
+	getUserStmt                                    *sql.Stmt
+	getUserByEmailStmt                             *sql.Stmt
+	getUserIsAdminStmt                             *sql.Stmt
+	getUserListeningStatsStmt                      *sql.Stmt
+	getUserPinStmt                                 *sql.Stmt
+	getUserPreferencesStmt                         *sql.Stmt
+	getUserRecentlyPlayedStmt                      *sql.Stmt
+	getUserSessionVersionStmt                      *sql.Stmt
+	getUserSummaryStmt                             *sql.Stmt
+	getUserTopAlbumsStmt                           *sql.Stmt
+	getUserTopGenresStmt                           *sql.Stmt
+	getUserTopMusiciansStmt                        *sql.Stmt
+	getUserTopTracksStmt                           *sql.Stmt
+	getUsersExcludingStmt                          *sql.Stmt
+	getVideoStreamsByMovieIDStmt                   *sql.Stmt
+	getWatchRoomByIDStmt                           *sql.Stmt
+	getWatchRoomForMemberStmt                      *sql.Stmt
+	getWatchRoomForMemberWithSummaryStmt           *sql.Stmt
+	getWatchRoomMembersStmt                        *sql.Stmt
+	getWatchRoomMembersByRoomIDsStmt               *sql.Stmt
+	getWatchRoomsForUserStmt                       *sql.Stmt
+	hasMovieTmdbRetryStmt                          *sql.Stmt
+	insertAudioStreamStmt                          *sql.Stmt
+	insertChapterStmt                              *sql.Stmt
+	insertLibraryMountPointStmt                    *sql.Stmt
+	insertShowAudioStreamStmt                      *sql.Stmt
+	insertShowChapterStmt                          *sql.Stmt
+	insertShowSubtitleStmt                         *sql.Stmt
+	insertShowVideoStreamStmt                      *sql.Stmt
+	insertSubtitleStmt                             *sql.Stmt
+	insertVideoStreamStmt                          *sql.Stmt
+	isMovieLikedStmt                               *sql.Stmt
+	isWatchRoomMemberStmt                          *sql.Stmt
+	likeMovieStmt                                  *sql.Stmt
+	likeTrackStmt                                  *sql.Stmt
+	linkMusicTrackAppleStmt                        *sql.Stmt
+	linkMusicTrackSpotifyStmt                      *sql.Stmt
+	linkShowEpisodeFileStmt                        *sql.Stmt
+	listAlbumArtworkStmt                           *sql.Stmt
+	listAlbumArtworkInFoldersStmt                  *sql.Stmt
+	listArtistArtworkStmt                          *sql.Stmt
+	listArtistArtworkInFoldersStmt                 *sql.Stmt
+	listLibraryMountPointsStmt                     *sql.Stmt
+	listMovieArtworkStmt                           *sql.Stmt
+	listMovieArtworkInFoldersStmt                  *sql.Stmt
+	listMusicAlbumArtTracksStmt                    *sql.Stmt
+	listMusicAlbumIDsStmt                          *sql.Stmt
+	listMusicAlbumMusiciansStmt                    *sql.Stmt
+	listMusicAlbumsMusicianIDsStmt                 *sql.Stmt
+	listMusicAlbumsWithLocalCoverStmt              *sql.Stmt
+	listMusicTrackAlbumsUnderStmt                  *sql.Stmt
+	listMusicTrackScanIndexStmt                    *sql.Stmt
+	listMusicTrackScanIndexUnderStmt               *sql.Stmt
+	listMusicianAlbumIDsStmt                       *sql.Stmt
+	listMusicianArtworkStmt                        *sql.Stmt
+	listMusicianArtworkInFoldersStmt               *sql.Stmt
+	listMusicianIDsStmt                            *sql.Stmt
+	listMusiciansAlbumIDsStmt                      *sql.Stmt
+	listNetworkArtworkStmt                         *sql.Stmt
+	listNetworkArtworkInFoldersStmt                *sql.Stmt
+	listNotificationsForUserStmt                   *sql.Stmt
+	listPendingAlbumArtworkStmt                    *sql.Stmt
+	listPendingArtistArtworkStmt                   *sql.Stmt
+	listPendingMovieArtworkStmt                    *sql.Stmt
+	listPendingMusicianArtworkStmt                 *sql.Stmt
+	listPendingNetworkArtworkStmt                  *sql.Stmt
+	listPendingShowArtworkStmt                     *sql.Stmt
+	listPendingShowEpisodeArtworkStmt              *sql.Stmt
+	listPendingShowSeasonArtworkStmt               *sql.Stmt
+	listShowArtworkStmt                            *sql.Stmt
+	listShowArtworkInFoldersStmt                   *sql.Stmt
+	listShowEpisodeArtworkStmt                     *sql.Stmt
+	listShowEpisodeArtworkInFoldersStmt            *sql.Stmt
+	listShowSeasonArtworkStmt                      *sql.Stmt
+	listShowSeasonArtworkInFoldersStmt             *sql.Stmt
+	listWatchRoomIDsByMemberIDStmt                 *sql.Stmt
+	listWatchRoomIDsByMovieIDStmt                  *sql.Stmt
+	listWatchRoomIDsByOwnerIDStmt                  *sql.Stmt
+	listWatchRoomMemberIDsStmt                     *sql.Stmt
+	markAllNotificationsReadForUserStmt            *sql.Stmt
+	markMovieTmdbRetryStmt                         *sql.Stmt
+	markMovieUnwatchedStmt                         *sql.Stmt
+	markMovieWatchedStmt                           *sql.Stmt
+	markMovieWatchedFromProgressStmt               *sql.Stmt
+	markNotificationReadForUserStmt                *sql.Stmt
+	markShowEpisodeRetryStmt                       *sql.Stmt
+	markShowEpisodeUnwatchedStmt                   *sql.Stmt
+	markShowEpisodeWatchedStmt                     *sql.Stmt
+	markShowEpisodeWatchedFromProgressStmt         *sql.Stmt
+	markShowRetryStmt                              *sql.Stmt
+	markShowSeasonRetryStmt                        *sql.Stmt
+	moveMovieFileStmt                              *sql.Stmt
+	moveMusicAlbumAliasesStmt                      *sql.Stmt
+	moveMusicAlbumFallbackStmt                     *sql.Stmt
+	moveMusicAlbumTracksStmt                       *sql.Stmt
+	moveShowDirectoryStmt                          *sql.Stmt
+	moveShowFileStmt                               *sql.Stmt
+	moveTrackFileStmt                              *sql.Stmt
+	movieExistsStmt                                *sql.Stmt
+	musicAlbumAppleCollectionsStmt                 *sql.Stmt
+	musicAlbumTrackIDsStmt                         *sql.Stmt
+	musicAlbumTracksToLinkStmt                     *sql.Stmt
+	musicAlbumTracksToPairAppleStmt                *sql.Stmt
+	musicAppleAlbumCandidatesStmt                  *sql.Stmt
+	musicAppleAlbumCandidatesInStmt                *sql.Stmt
+	musicTrackAffectedStmt                         *sql.Stmt
+	musicianIsCreditedStmt                         *sql.Stmt
+	pruneShowStmt                                  *sql.Stmt
+	pruneShowSeasonStmt                            *sql.Stmt
+	pruneShowSeasonEpisodesStmt                    *sql.Stmt
+	reconcileMusicAlbumDateStmt                    *sql.Stmt
+	reconcileMusicAlbumProviderTotalStmt           *sql.Stmt
+	reconcileMusicAlbumReleaseGroupIDStmt          *sql.Stmt
+	reconcileMusicAlbumReleaseIDStmt               *sql.Stmt
+	reconcileMusicAlbumSortStmt                    *sql.Stmt
+	reconcileMusicAlbumTypeStmt                    *sql.Stmt
+	reconcileMusicAlbumYearStmt                    *sql.Stmt
+	reconcileMusicArtistMusicBrainzIDStmt          *sql.Stmt
+	reconcileMusicArtistSortStmt                   *sql.Stmt
+	recordMovieTmdbMissStmt                        *sql.Stmt
+	recordPlayEventStmt                            *sql.Stmt
+	recordShowTmdbMissStmt                         *sql.Stmt
+	releaseMusicAlbumSpotifyLockStmt               *sql.Stmt
+	releaseMusicianSpotifyLockStmt                 *sql.Stmt
+	removeCollaboratorStmt                         *sql.Stmt
+	removeMovieFromPlaylistStmt                    *sql.Stmt
+	removeTrackFromPlaylistStmt                    *sql.Stmt
+	removeWatchRoomMemberStmt                      *sql.Stmt
+	renameDeviceStmt                               *sql.Stmt
+	revertAlbumCoverArtworkStmt                    *sql.Stmt
+	revertArtistProfileArtworkStmt                 *sql.Stmt
+	revertMovieBackdropArtworkStmt                 *sql.Stmt
+	revertMoviePosterArtworkStmt                   *sql.Stmt
+	revertMusicianFanartArtworkStmt                *sql.Stmt
+	revertMusicianThumbArtworkStmt                 *sql.Stmt
+	revertNetworkLogoArtworkStmt                   *sql.Stmt
+	revertShowBackdropArtworkStmt                  *sql.Stmt
+	revertShowEpisodeStillArtworkStmt              *sql.Stmt
+	revertShowPosterArtworkStmt                    *sql.Stmt
+	revertShowSeasonPosterArtworkStmt              *sql.Stmt
+	saveMusicAlbumAppleStmt                        *sql.Stmt
+	saveMusicAlbumCoverArtStmt                     *sql.Stmt
+	saveMusicAlbumIdentityStmt                     *sql.Stmt
+	saveMusicAlbumLocalCoverFingerprintStmt        *sql.Stmt
+	saveMusicAlbumMusicBrainzStmt                  *sql.Stmt
+	saveMusicAlbumSpotifyStmt                      *sql.Stmt
+	saveMusicArtistIdentityStmt                    *sql.Stmt
+	saveMusicCreditIDStmt                          *sql.Stmt
+	saveMusicCreditMetadataStmt                    *sql.Stmt
+	saveMusicGenreIdentityStmt                     *sql.Stmt
+	saveMusicTrackMetadataStmt                     *sql.Stmt
+	saveMusicianAudioDBStmt                        *sql.Stmt
+	saveMusicianFanartTVStmt                       *sql.Stmt
+	saveMusicianMusicBrainzIDStmt                  *sql.Stmt
+	saveMusicianSpotifyStmt                        *sql.Stmt
+	setAlbumCoverArtworkStmt                       *sql.Stmt
+	setArtistProfileArtworkStmt                    *sql.Stmt
+	setArtworkStaticDirStmt                        *sql.Stmt
+	setMovieBackdropArtworkStmt                    *sql.Stmt
+	setMoviePosterArtworkStmt                      *sql.Stmt
+	setMusicAlbumAppleIDStmt                       *sql.Stmt
+	setMusicAlbumArtCoverStmt                      *sql.Stmt
+	setMusicAlbumLocalCoverStmt                    *sql.Stmt
+	setMusicAlbumMatchLockStmt                     *sql.Stmt
+	setMusicAlbumSpotifyIDStmt                     *sql.Stmt
+	setMusicArtistSpotifyIDStmt                    *sql.Stmt
+	setMusicianArtIDStmt                           *sql.Stmt
+	setMusicianFanartArtworkStmt                   *sql.Stmt
+	setMusicianMatchLockStmt                       *sql.Stmt
+	setMusicianSummaryStmt                         *sql.Stmt
+	setMusicianThumbArtworkStmt                    *sql.Stmt
+	setNetworkLogoArtworkStmt                      *sql.Stmt
+	setShowBackdropArtworkStmt                     *sql.Stmt
+	setShowEpisodeStillArtworkStmt                 *sql.Stmt
+	setShowPosterArtworkStmt                       *sql.Stmt
+	setShowSeasonPosterArtworkStmt                 *sql.Stmt
+	showEpisodeExistsStmt                          *sql.Stmt
+	trackExistsStmt                                *sql.Stmt
+	unlikeMovieStmt                                *sql.Stmt
+	unlikeTrackStmt                                *sql.Stmt
+	updateAlbumCoverStmt                           *sql.Stmt
+	updateDeviceLastUsedStmt                       *sql.Stmt
+	updateGeneralSettingsStmt                      *sql.Stmt
+	updateLibrarySettingsStmt                      *sql.Stmt
+	updateMovieStmt                                *sql.Stmt
+	updateMoviePlaylistStmt                        *sql.Stmt
+	updateMovieTmdbMetadataStmt                    *sql.Stmt
+	updatePlaybackServerSettingsStmt               *sql.Stmt
+	updatePlaylistStmt                             *sql.Stmt
+	updatePlaylistTimestampStmt                    *sql.Stmt
+	updateShowEpisodeMetadataStmt                  *sql.Stmt
+	updateShowMetadataStmt                         *sql.Stmt
+	updateShowSeasonMetadataStmt                   *sql.Stmt
+	updateTrackPositionStmt                        *sql.Stmt
+	updateUserAvatarStmt                           *sql.Stmt
+	updateUserEmailStmt                            *sql.Stmt
+	updateUserNameStmt                             *sql.Stmt
+	updateUserPasswordStmt                         *sql.Stmt
+	updateUserPinStmt                              *sql.Stmt
+	upsertAlbumStmt                                *sql.Stmt
+	upsertArtistStmt                               *sql.Stmt
+	upsertCastStmt                                 *sql.Stmt
+	upsertCrewStmt                                 *sql.Stmt
+	upsertExtraVideoStmt                           *sql.Stmt
+	upsertLocalShowStmt                            *sql.Stmt
+	upsertLocalShowEpisodeStmt                     *sql.Stmt
+	upsertLocalShowSeasonStmt                      *sql.Stmt
+	upsertMovieStmt                                *sql.Stmt
+	upsertMovieFileFingerprintStmt                 *sql.Stmt
+	upsertMovieWatchProgressStmt                   *sql.Stmt
+	upsertMusicProviderMatchStmt                   *sql.Stmt
+	upsertMusicianStmt                             *sql.Stmt
+	upsertNetworkStmt                              *sql.Stmt
+	upsertProductionCompanyStmt                    *sql.Stmt
+	upsertRemuxSafetyVerdictStmt                   *sql.Stmt
+	upsertShowEpisodeWatchProgressStmt             *sql.Stmt
+	upsertShowFileStmt                             *sql.Stmt
+	upsertShowFingerprintStmt                      *sql.Stmt
+	upsertShowRemuxSafetyVerdictStmt               *sql.Stmt
+	upsertTrackStmt                                *sql.Stmt
+	upsertTrackFileFingerprintStmt                 *sql.Stmt
+	upsertUserPreferencesStmt                      *sql.Stmt
+	upsertUserTrackStatsStmt                       *sql.Stmt
+	userExistsStmt                                 *sql.Stmt
 }
 
 func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 	return &Queries{
-		db:                                          tx,
-		tx:                                          tx,
-		addCollaboratorStmt:                         q.addCollaboratorStmt,
-		addMovieToPlaylistStmt:                      q.addMovieToPlaylistStmt,
-		addTrackToPlaylistStmt:                      q.addTrackToPlaylistStmt,
-		addWatchRoomMemberStmt:                      q.addWatchRoomMemberStmt,
-		adminUpdateUserStmt:                         q.adminUpdateUserStmt,
-		clearArtworkStaticDirStmt:                   q.clearArtworkStaticDirStmt,
-		clearMovieTmdbRetryStmt:                     q.clearMovieTmdbRetryStmt,
-		clearMusicAlbumSpotifyStmt:                  q.clearMusicAlbumSpotifyStmt,
-		clearMusicAlbumSpotifyDateStmt:              q.clearMusicAlbumSpotifyDateStmt,
-		clearMusicAlbumTrackLinksStmt:               q.clearMusicAlbumTrackLinksStmt,
-		clearShowEpisodeRetryStmt:                   q.clearShowEpisodeRetryStmt,
-		clearShowRetryStmt:                          q.clearShowRetryStmt,
-		clearShowSeasonRetryStmt:                    q.clearShowSeasonRetryStmt,
-		countAdminsStmt:                             q.countAdminsStmt,
-		countMoviesForGenreStmt:                     q.countMoviesForGenreStmt,
-		countMoviesPendingEnrichmentStmt:            q.countMoviesPendingEnrichmentStmt,
-		countMusicAlbumRetryCandidatesStmt:          q.countMusicAlbumRetryCandidatesStmt,
-		countMusicAppleAlbumCandidatesStmt:          q.countMusicAppleAlbumCandidatesStmt,
-		countMusicArtistRetryCandidatesStmt:         q.countMusicArtistRetryCandidatesStmt,
-		countMusicTrackLinkAlbumCandidatesStmt:      q.countMusicTrackLinkAlbumCandidatesStmt,
-		countPlaylistMoviesStmt:                     q.countPlaylistMoviesStmt,
-		countPlaylistTracksStmt:                     q.countPlaylistTracksStmt,
-		countShowRetriesStmt:                        q.countShowRetriesStmt,
-		countShowsForGenreStmt:                      q.countShowsForGenreStmt,
-		countUserLikedMoviesStmt:                    q.countUserLikedMoviesStmt,
-		countUserLikedTracksStmt:                    q.countUserLikedTracksStmt,
-		countUsersByIDsStmt:                         q.countUsersByIDsStmt,
-		createDeviceStmt:                            q.createDeviceStmt,
-		createMovieExtraVideoStmt:                   q.createMovieExtraVideoStmt,
-		createMovieGenreStmt:                        q.createMovieGenreStmt,
-		createMoviePlaylistStmt:                     q.createMoviePlaylistStmt,
-		createMovieProductionCompanyStmt:            q.createMovieProductionCompanyStmt,
-		createNotificationStmt:                      q.createNotificationStmt,
-		createPlaylistStmt:                          q.createPlaylistStmt,
-		createSettingsStmt:                          q.createSettingsStmt,
-		createShowCastStmt:                          q.createShowCastStmt,
-		createShowCreatorStmt:                       q.createShowCreatorStmt,
-		createShowCrewStmt:                          q.createShowCrewStmt,
-		createShowEpisodeCrewStmt:                   q.createShowEpisodeCrewStmt,
-		createShowEpisodeGuestCastStmt:              q.createShowEpisodeGuestCastStmt,
-		createShowExtraVideoStmt:                    q.createShowExtraVideoStmt,
-		createShowGenreStmt:                         q.createShowGenreStmt,
-		createShowNetworkStmt:                       q.createShowNetworkStmt,
-		createShowProductionCompanyStmt:             q.createShowProductionCompanyStmt,
-		createShowSeasonCastStmt:                    q.createShowSeasonCastStmt,
-		createShowSeasonCrewStmt:                    q.createShowSeasonCrewStmt,
-		createShowSeasonExtraVideoStmt:              q.createShowSeasonExtraVideoStmt,
-		createTrackGenreStmt:                        q.createTrackGenreStmt,
-		createTrackMusicianStmt:                     q.createTrackMusicianStmt,
-		createUserStmt:                              q.createUserStmt,
-		createWatchRoomStmt:                         q.createWatchRoomStmt,
-		deleteAlbumStmt:                             q.deleteAlbumStmt,
-		deleteDeviceStmt:                            q.deleteDeviceStmt,
-		deleteDeviceForUserStmt:                     q.deleteDeviceForUserStmt,
-		deleteDevicesForUserStmt:                    q.deleteDevicesForUserStmt,
-		deleteDevicesUnusedSinceStmt:                q.deleteDevicesUnusedSinceStmt,
-		deleteLibraryMountPointsStmt:                q.deleteLibraryMountPointsStmt,
-		deleteMergedMusicAlbumStmt:                  q.deleteMergedMusicAlbumStmt,
-		deleteMergedMusicArtistStmt:                 q.deleteMergedMusicArtistStmt,
-		deleteMissingMovieStmt:                      q.deleteMissingMovieStmt,
-		deleteMissingShowFileStmt:                   q.deleteMissingShowFileStmt,
-		deleteMissingTrackStmt:                      q.deleteMissingTrackStmt,
-		deleteMovieStmt:                             q.deleteMovieStmt,
-		deleteMovieAudioStreamsStmt:                 q.deleteMovieAudioStreamsStmt,
-		deleteMovieCastStmt:                         q.deleteMovieCastStmt,
-		deleteMovieChaptersStmt:                     q.deleteMovieChaptersStmt,
-		deleteMovieCrewStmt:                         q.deleteMovieCrewStmt,
-		deleteMovieExtraVideosStmt:                  q.deleteMovieExtraVideosStmt,
-		deleteMovieGenresStmt:                       q.deleteMovieGenresStmt,
-		deleteMovieProductionCompaniesStmt:          q.deleteMovieProductionCompaniesStmt,
-		deleteMovieRemuxSafetyVerdictsStmt:          q.deleteMovieRemuxSafetyVerdictsStmt,
-		deleteMovieSubtitlesStmt:                    q.deleteMovieSubtitlesStmt,
-		deleteMovieVideoStreamsStmt:                 q.deleteMovieVideoStreamsStmt,
-		deleteMovieWatchProgressStmt:                q.deleteMovieWatchProgressStmt,
-		deleteMusicAlbumTrackMatchesStmt:            q.deleteMusicAlbumTrackMatchesStmt,
-		deleteMusicCreditMetadataStmt:               q.deleteMusicCreditMetadataStmt,
-		deleteMusicProviderMatchStmt:                q.deleteMusicProviderMatchStmt,
-		deleteMusicSpotifyAdoptionStmt:              q.deleteMusicSpotifyAdoptionStmt,
-		deleteNotificationForUserStmt:               q.deleteNotificationForUserStmt,
-		deletePlaylistStmt:                          q.deletePlaylistStmt,
-		deleteShowCastStmt:                          q.deleteShowCastStmt,
-		deleteShowCreatorStmt:                       q.deleteShowCreatorStmt,
-		deleteShowCrewStmt:                          q.deleteShowCrewStmt,
-		deleteShowEpisodeCrewStmt:                   q.deleteShowEpisodeCrewStmt,
-		deleteShowEpisodeGuestCastStmt:              q.deleteShowEpisodeGuestCastStmt,
-		deleteShowEpisodeWatchProgressStmt:          q.deleteShowEpisodeWatchProgressStmt,
-		deleteShowExtraVideoStmt:                    q.deleteShowExtraVideoStmt,
-		deleteShowFileAudioStreamsStmt:              q.deleteShowFileAudioStreamsStmt,
-		deleteShowFileChaptersStmt:                  q.deleteShowFileChaptersStmt,
-		deleteShowFileLinksStmt:                     q.deleteShowFileLinksStmt,
-		deleteShowFileSubtitlesStmt:                 q.deleteShowFileSubtitlesStmt,
-		deleteShowFileVideoStreamsStmt:              q.deleteShowFileVideoStreamsStmt,
-		deleteShowGenreStmt:                         q.deleteShowGenreStmt,
-		deleteShowNetworkStmt:                       q.deleteShowNetworkStmt,
-		deleteShowProductionCompanyStmt:             q.deleteShowProductionCompanyStmt,
-		deleteShowSeasonCastStmt:                    q.deleteShowSeasonCastStmt,
-		deleteShowSeasonCrewStmt:                    q.deleteShowSeasonCrewStmt,
-		deleteShowSeasonExtraVideoStmt:              q.deleteShowSeasonExtraVideoStmt,
-		deleteTrackGenresStmt:                       q.deleteTrackGenresStmt,
-		deleteTrackGenresExceptStmt:                 q.deleteTrackGenresExceptStmt,
-		deleteTrackMusiciansStmt:                    q.deleteTrackMusiciansStmt,
-		deleteTrackMusiciansExceptStmt:              q.deleteTrackMusiciansExceptStmt,
-		deleteUserStmt:                              q.deleteUserStmt,
-		deleteWatchRoomStmt:                         q.deleteWatchRoomStmt,
-		findMusicAlbumIdentityStmt:                  q.findMusicAlbumIdentityStmt,
-		findMusicArtistIdentityStmt:                 q.findMusicArtistIdentityStmt,
-		findMusicGenreIdentityStmt:                  q.findMusicGenreIdentityStmt,
-		getAdminUserStmt:                            q.getAdminUserStmt,
-		getAlbumByAppleIDStmt:                       q.getAlbumByAppleIDStmt,
-		getAlbumByIDStmt:                            q.getAlbumByIDStmt,
-		getAlbumBySpotifyIDStmt:                     q.getAlbumBySpotifyIDStmt,
-		getAlbumGenresStmt:                          q.getAlbumGenresStmt,
-		getAlbumsAlphabeticalStmt:                   q.getAlbumsAlphabeticalStmt,
-		getAlbumsByMusicianIDStmt:                   q.getAlbumsByMusicianIDStmt,
-		getAlbumsBySpotifyIDsStmt:                   q.getAlbumsBySpotifyIDsStmt,
-		getAlbumsCountStmt:                          q.getAlbumsCountStmt,
-		getAlbumsWithoutSpotifyIDByIdentityKeysStmt: q.getAlbumsWithoutSpotifyIDByIdentityKeysStmt,
-		getAllUsersStmt:                             q.getAllUsersStmt,
-		getArtistByTmdbIDStmt:                       q.getArtistByTmdbIDStmt,
-		getArtworkStaticDirStmt:                     q.getArtworkStaticDirStmt,
-		getAudioStreamsByMovieIDStmt:                q.getAudioStreamsByMovieIDStmt,
-		getCastByMovieIDStmt:                        q.getCastByMovieIDStmt,
-		getCastByShowIDStmt:                         q.getCastByShowIDStmt,
-		getChaptersByMovieIDStmt:                    q.getChaptersByMovieIDStmt,
-		getContinueWatchingEpisodesStmt:             q.getContinueWatchingEpisodesStmt,
-		getContinueWatchingMoviesStmt:               q.getContinueWatchingMoviesStmt,
-		getCreatorsByShowIDStmt:                     q.getCreatorsByShowIDStmt,
-		getCrewByMovieIDStmt:                        q.getCrewByMovieIDStmt,
-		getCrewByShowIDStmt:                         q.getCrewByShowIDStmt,
-		getDeviceByTokenHashStmt:                    q.getDeviceByTokenHashStmt,
-		getDevicesByUserStmt:                        q.getDevicesByUserStmt,
-		getGenresByAlbumIDStmt:                      q.getGenresByAlbumIDStmt,
-		getGenresByMovieIDStmt:                      q.getGenresByMovieIDStmt,
-		getGenresByMusicianIDStmt:                   q.getGenresByMusicianIDStmt,
-		getGenresByShowIDStmt:                       q.getGenresByShowIDStmt,
-		getLatestAlbumsStmt:                         q.getLatestAlbumsStmt,
-		getLatestMoviesStmt:                         q.getLatestMoviesStmt,
-		getLatestShowsStmt:                          q.getLatestShowsStmt,
-		getLikedMoviesForUserAscStmt:                q.getLikedMoviesForUserAscStmt,
-		getLikedMoviesForUserDescStmt:               q.getLikedMoviesForUserDescStmt,
-		getLikedTrackIDsByUserIDStmt:                q.getLikedTrackIDsByUserIDStmt,
-		getLikedTracksForUserStmt:                   q.getLikedTracksForUserStmt,
-		getMovieByIDStmt:                            q.getMovieByIDStmt,
-		getMovieByPathStmt:                          q.getMovieByPathStmt,
-		getMovieDetailsStmt:                         q.getMovieDetailsStmt,
-		getMovieExtraVideosStmt:                     q.getMovieExtraVideosStmt,
-		getMovieFileFingerprintStmt:                 q.getMovieFileFingerprintStmt,
-		getMovieForDirectStreamStmt:                 q.getMovieForDirectStreamStmt,
-		getMovieGenresWithCountsStmt:                q.getMovieGenresWithCountsStmt,
-		getMoviePlaylistsWithCollaboratorAccessStmt: q.getMoviePlaylistsWithCollaboratorAccessStmt,
-		getMovieScanIndexStmt:                       q.getMovieScanIndexStmt,
-		getMovieScanIndexUnderStmt:                  q.getMovieScanIndexUnderStmt,
-		getMovieWatchProgressStmt:                   q.getMovieWatchProgressStmt,
-		getMoviesByGenreAscStmt:                     q.getMoviesByGenreAscStmt,
-		getMoviesByGenreDescStmt:                    q.getMoviesByGenreDescStmt,
-		getMoviesByTmdbIDsStmt:                      q.getMoviesByTmdbIDsStmt,
-		getMoviesCountStmt:                          q.getMoviesCountStmt,
-		getMoviesLibraryAscStmt:                     q.getMoviesLibraryAscStmt,
-		getMoviesLibraryDescStmt:                    q.getMoviesLibraryDescStmt,
-		getMusicLibraryCountsStmt:                   q.getMusicLibraryCountsStmt,
-		getMusicProviderMatchStmt:                   q.getMusicProviderMatchStmt,
-		getMusicProviderMatchFailureStmt:            q.getMusicProviderMatchFailureStmt,
-		getMusicSpotifyAdoptionStmt:                 q.getMusicSpotifyAdoptionStmt,
-		getMusicianByIDStmt:                         q.getMusicianByIDStmt,
-		getMusicianBySpotifyIDStmt:                  q.getMusicianBySpotifyIDStmt,
-		getMusiciansAlphabeticalStmt:                q.getMusiciansAlphabeticalStmt,
-		getMusiciansByAlbumIDStmt:                   q.getMusiciansByAlbumIDStmt,
-		getMusiciansCountStmt:                       q.getMusiciansCountStmt,
-		getNetworksByShowIDStmt:                     q.getNetworksByShowIDStmt,
-		getNotificationBadgeForUserStmt:             q.getNotificationBadgeForUserStmt,
-		getOrCreateGenreStmt:                        q.getOrCreateGenreStmt,
-		getPendingShowsStmt:                         q.getPendingShowsStmt,
-		getPersonLocalCreditsStmt:                   q.getPersonLocalCreditsStmt,
-		getPlaylistCollaboratorsStmt:                q.getPlaylistCollaboratorsStmt,
-		getPlaylistMoviesPaginatedAscStmt:           q.getPlaylistMoviesPaginatedAscStmt,
-		getPlaylistMoviesPaginatedDescStmt:          q.getPlaylistMoviesPaginatedDescStmt,
-		getPlaylistTrackSummaryStmt:                 q.getPlaylistTrackSummaryStmt,
-		getPlaylistTracksInfiniteStmt:               q.getPlaylistTracksInfiniteStmt,
-		getPlaylistWithAccessStmt:                   q.getPlaylistWithAccessStmt,
-		getPlaylistsWithCollaboratorAccessStmt:      q.getPlaylistsWithCollaboratorAccessStmt,
-		getProductionCompaniesByMovieIDStmt:         q.getProductionCompaniesByMovieIDStmt,
-		getProductionCompaniesByShowIDStmt:          q.getProductionCompaniesByShowIDStmt,
-		getRandomLibraryTrailersStmt:                q.getRandomLibraryTrailersStmt,
-		getRandomTracksStmt:                         q.getRandomTracksStmt,
-		getRemuxSafetyVerdictStmt:                   q.getRemuxSafetyVerdictStmt,
-		getSettingsStmt:                             q.getSettingsStmt,
-		getShowStmt:                                 q.getShowStmt,
-		getShowAudioStreamsByFileIDStmt:             q.getShowAudioStreamsByFileIDStmt,
-		getShowChaptersByFileIDStmt:                 q.getShowChaptersByFileIDStmt,
-		getShowDetailsStmt:                          q.getShowDetailsStmt,
-		getShowEpisodeStmt:                          q.getShowEpisodeStmt,
-		getShowEpisodePlaybackDetailsStmt:           q.getShowEpisodePlaybackDetailsStmt,
-		getShowEpisodeWatchProgressStmt:             q.getShowEpisodeWatchProgressStmt,
-		getShowEpisodesStmt:                         q.getShowEpisodesStmt,
-		getShowEpisodesBySeasonNumberStmt:           q.getShowEpisodesBySeasonNumberStmt,
-		getShowExtraVideosStmt:                      q.getShowExtraVideosStmt,
-		getShowFileByPathStmt:                       q.getShowFileByPathStmt,
-		getShowFileEpisodeIDsStmt:                   q.getShowFileEpisodeIDsStmt,
-		getShowFileForEpisodeStmt:                   q.getShowFileForEpisodeStmt,
-		getShowGenresWithCountsStmt:                 q.getShowGenresWithCountsStmt,
-		getShowNextEpisodeStmt:                      q.getShowNextEpisodeStmt,
-		getShowPendingEpisodeIDsStmt:                q.getShowPendingEpisodeIDsStmt,
-		getShowPendingSeasonIDsStmt:                 q.getShowPendingSeasonIDsStmt,
-		getShowRemuxSafetyVerdictStmt:               q.getShowRemuxSafetyVerdictStmt,
-		getShowScanEpisodeLinksStmt:                 q.getShowScanEpisodeLinksStmt,
-		getShowScanEpisodeLinksUnderStmt:            q.getShowScanEpisodeLinksUnderStmt,
-		getShowScanIndexStmt:                        q.getShowScanIndexStmt,
-		getShowScanIndexUnderStmt:                   q.getShowScanIndexUnderStmt,
-		getShowSeasonStmt:                           q.getShowSeasonStmt,
-		getShowSeasonSummariesStmt:                  q.getShowSeasonSummariesStmt,
-		getShowSeasonSummaryByNumberStmt:            q.getShowSeasonSummaryByNumberStmt,
-		getShowSeasonsStmt:                          q.getShowSeasonsStmt,
-		getShowSubtitlesByFileIDStmt:                q.getShowSubtitlesByFileIDStmt,
-		getShowVideoStreamsByFileIDStmt:             q.getShowVideoStreamsByFileIDStmt,
-		getShowsByGenreAscStmt:                      q.getShowsByGenreAscStmt,
-		getShowsByGenreDescStmt:                     q.getShowsByGenreDescStmt,
-		getShowsByTmdbIDsStmt:                       q.getShowsByTmdbIDsStmt,
-		getShowsCountStmt:                           q.getShowsCountStmt,
-		getShowsLibraryAscStmt:                      q.getShowsLibraryAscStmt,
-		getShowsLibraryCountsStmt:                   q.getShowsLibraryCountsStmt,
-		getShowsLibraryDescStmt:                     q.getShowsLibraryDescStmt,
-		getSubtitlesByMovieIDStmt:                   q.getSubtitlesByMovieIDStmt,
-		getTrackStmt:                                q.getTrackStmt,
-		getTrackForDirectStreamStmt:                 q.getTrackForDirectStreamStmt,
-		getTracksAlphabeticalStmt:                   q.getTracksAlphabeticalStmt,
-		getTracksByAlbumIDStmt:                      q.getTracksByAlbumIDStmt,
-		getTracksByMusicianIDStmt:                   q.getTracksByMusicianIDStmt,
-		getTracksCountStmt:                          q.getTracksCountStmt,
-		getUserStmt:                                 q.getUserStmt,
-		getUserByEmailStmt:                          q.getUserByEmailStmt,
-		getUserIsAdminStmt:                          q.getUserIsAdminStmt,
-		getUserListeningStatsStmt:                   q.getUserListeningStatsStmt,
-		getUserPinStmt:                              q.getUserPinStmt,
-		getUserPreferencesStmt:                      q.getUserPreferencesStmt,
-		getUserRecentlyPlayedStmt:                   q.getUserRecentlyPlayedStmt,
-		getUserSessionVersionStmt:                   q.getUserSessionVersionStmt,
-		getUserSummaryStmt:                          q.getUserSummaryStmt,
-		getUserTopAlbumsStmt:                        q.getUserTopAlbumsStmt,
-		getUserTopGenresStmt:                        q.getUserTopGenresStmt,
-		getUserTopMusiciansStmt:                     q.getUserTopMusiciansStmt,
-		getUserTopTracksStmt:                        q.getUserTopTracksStmt,
-		getUsersExcludingStmt:                       q.getUsersExcludingStmt,
-		getVideoStreamsByMovieIDStmt:                q.getVideoStreamsByMovieIDStmt,
-		getWatchRoomByIDStmt:                        q.getWatchRoomByIDStmt,
-		getWatchRoomForMemberStmt:                   q.getWatchRoomForMemberStmt,
-		getWatchRoomForMemberWithSummaryStmt:        q.getWatchRoomForMemberWithSummaryStmt,
-		getWatchRoomMembersStmt:                     q.getWatchRoomMembersStmt,
-		getWatchRoomMembersByRoomIDsStmt:            q.getWatchRoomMembersByRoomIDsStmt,
-		getWatchRoomsForUserStmt:                    q.getWatchRoomsForUserStmt,
-		hasMovieTmdbRetryStmt:                       q.hasMovieTmdbRetryStmt,
-		insertAudioStreamStmt:                       q.insertAudioStreamStmt,
-		insertChapterStmt:                           q.insertChapterStmt,
-		insertLibraryMountPointStmt:                 q.insertLibraryMountPointStmt,
-		insertShowAudioStreamStmt:                   q.insertShowAudioStreamStmt,
-		insertShowChapterStmt:                       q.insertShowChapterStmt,
-		insertShowSubtitleStmt:                      q.insertShowSubtitleStmt,
-		insertShowVideoStreamStmt:                   q.insertShowVideoStreamStmt,
-		insertSubtitleStmt:                          q.insertSubtitleStmt,
-		insertVideoStreamStmt:                       q.insertVideoStreamStmt,
-		isMovieLikedStmt:                            q.isMovieLikedStmt,
-		isWatchRoomMemberStmt:                       q.isWatchRoomMemberStmt,
-		likeMovieStmt:                               q.likeMovieStmt,
-		likeTrackStmt:                               q.likeTrackStmt,
-		linkMusicTrackAppleStmt:                     q.linkMusicTrackAppleStmt,
-		linkMusicTrackSpotifyStmt:                   q.linkMusicTrackSpotifyStmt,
-		linkShowEpisodeFileStmt:                     q.linkShowEpisodeFileStmt,
-		listAlbumArtworkStmt:                        q.listAlbumArtworkStmt,
-		listAlbumArtworkInFoldersStmt:               q.listAlbumArtworkInFoldersStmt,
-		listArtistArtworkStmt:                       q.listArtistArtworkStmt,
-		listArtistArtworkInFoldersStmt:              q.listArtistArtworkInFoldersStmt,
-		listLibraryMountPointsStmt:                  q.listLibraryMountPointsStmt,
-		listMovieArtworkStmt:                        q.listMovieArtworkStmt,
-		listMovieArtworkInFoldersStmt:               q.listMovieArtworkInFoldersStmt,
-		listMusicTrackScanIndexStmt:                 q.listMusicTrackScanIndexStmt,
-		listMusicTrackScanIndexUnderStmt:            q.listMusicTrackScanIndexUnderStmt,
-		listMusicianArtworkStmt:                     q.listMusicianArtworkStmt,
-		listMusicianArtworkInFoldersStmt:            q.listMusicianArtworkInFoldersStmt,
-		listNetworkArtworkStmt:                      q.listNetworkArtworkStmt,
-		listNetworkArtworkInFoldersStmt:             q.listNetworkArtworkInFoldersStmt,
-		listNotificationsForUserStmt:                q.listNotificationsForUserStmt,
-		listPendingAlbumArtworkStmt:                 q.listPendingAlbumArtworkStmt,
-		listPendingArtistArtworkStmt:                q.listPendingArtistArtworkStmt,
-		listPendingMovieArtworkStmt:                 q.listPendingMovieArtworkStmt,
-		listPendingMusicianArtworkStmt:              q.listPendingMusicianArtworkStmt,
-		listPendingNetworkArtworkStmt:               q.listPendingNetworkArtworkStmt,
-		listPendingShowArtworkStmt:                  q.listPendingShowArtworkStmt,
-		listPendingShowEpisodeArtworkStmt:           q.listPendingShowEpisodeArtworkStmt,
-		listPendingShowSeasonArtworkStmt:            q.listPendingShowSeasonArtworkStmt,
-		listShowArtworkStmt:                         q.listShowArtworkStmt,
-		listShowArtworkInFoldersStmt:                q.listShowArtworkInFoldersStmt,
-		listShowEpisodeArtworkStmt:                  q.listShowEpisodeArtworkStmt,
-		listShowEpisodeArtworkInFoldersStmt:         q.listShowEpisodeArtworkInFoldersStmt,
-		listShowSeasonArtworkStmt:                   q.listShowSeasonArtworkStmt,
-		listShowSeasonArtworkInFoldersStmt:          q.listShowSeasonArtworkInFoldersStmt,
-		listWatchRoomIDsByMemberIDStmt:              q.listWatchRoomIDsByMemberIDStmt,
-		listWatchRoomIDsByMovieIDStmt:               q.listWatchRoomIDsByMovieIDStmt,
-		listWatchRoomIDsByOwnerIDStmt:               q.listWatchRoomIDsByOwnerIDStmt,
-		listWatchRoomMemberIDsStmt:                  q.listWatchRoomMemberIDsStmt,
-		markAllNotificationsReadForUserStmt:         q.markAllNotificationsReadForUserStmt,
-		markMovieTmdbRetryStmt:                      q.markMovieTmdbRetryStmt,
-		markMovieUnwatchedStmt:                      q.markMovieUnwatchedStmt,
-		markMovieWatchedStmt:                        q.markMovieWatchedStmt,
-		markMovieWatchedFromProgressStmt:            q.markMovieWatchedFromProgressStmt,
-		markNotificationReadForUserStmt:             q.markNotificationReadForUserStmt,
-		markShowEpisodeRetryStmt:                    q.markShowEpisodeRetryStmt,
-		markShowEpisodeUnwatchedStmt:                q.markShowEpisodeUnwatchedStmt,
-		markShowEpisodeWatchedStmt:                  q.markShowEpisodeWatchedStmt,
-		markShowEpisodeWatchedFromProgressStmt:      q.markShowEpisodeWatchedFromProgressStmt,
-		markShowRetryStmt:                           q.markShowRetryStmt,
-		markShowSeasonRetryStmt:                     q.markShowSeasonRetryStmt,
-		moveMovieFileStmt:                           q.moveMovieFileStmt,
-		moveMusicAlbumAliasesStmt:                   q.moveMusicAlbumAliasesStmt,
-		moveMusicAlbumFallbackStmt:                  q.moveMusicAlbumFallbackStmt,
-		moveMusicAlbumGenresStmt:                    q.moveMusicAlbumGenresStmt,
-		moveMusicAlbumTracksStmt:                    q.moveMusicAlbumTracksStmt,
-		moveMusicArtistAliasesStmt:                  q.moveMusicArtistAliasesStmt,
-		moveMusicArtistContributionsStmt:            q.moveMusicArtistContributionsStmt,
-		moveMusicArtistCreditsStmt:                  q.moveMusicArtistCreditsStmt,
-		moveMusicArtistGenresStmt:                   q.moveMusicArtistGenresStmt,
-		moveMusicArtistTracksStmt:                   q.moveMusicArtistTracksStmt,
-		moveShowDirectoryStmt:                       q.moveShowDirectoryStmt,
-		moveShowFileStmt:                            q.moveShowFileStmt,
-		moveTrackFileStmt:                           q.moveTrackFileStmt,
-		movieExistsStmt:                             q.movieExistsStmt,
-		musicAlbumAppleCollectionsStmt:              q.musicAlbumAppleCollectionsStmt,
-		musicAlbumHasAppleHintStmt:                  q.musicAlbumHasAppleHintStmt,
-		musicAlbumIdentityKeysStmt:                  q.musicAlbumIdentityKeysStmt,
-		musicAlbumRetryCandidatesStmt:               q.musicAlbumRetryCandidatesStmt,
-		musicAlbumRetryCandidatesInStmt:             q.musicAlbumRetryCandidatesInStmt,
-		musicAlbumTrackIDsStmt:                      q.musicAlbumTrackIDsStmt,
-		musicAlbumTracksToLinkStmt:                  q.musicAlbumTracksToLinkStmt,
-		musicAlbumTracksToPairAppleStmt:             q.musicAlbumTracksToPairAppleStmt,
-		musicAppleAlbumCandidatesStmt:               q.musicAppleAlbumCandidatesStmt,
-		musicAppleAlbumCandidatesInStmt:             q.musicAppleAlbumCandidatesInStmt,
-		musicArtistRetryCandidatesStmt:              q.musicArtistRetryCandidatesStmt,
-		musicArtistRetryCandidatesInStmt:            q.musicArtistRetryCandidatesInStmt,
-		musicArtistTrackIDsStmt:                     q.musicArtistTrackIDsStmt,
-		musicArtistTrackMetadataStmt:                q.musicArtistTrackMetadataStmt,
-		musicCompoundReconciliationCandidatesStmt:   q.musicCompoundReconciliationCandidatesStmt,
-		musicCompoundReconciliationCandidatesInStmt: q.musicCompoundReconciliationCandidatesInStmt,
-		musicTrackAffectedStmt:                      q.musicTrackAffectedStmt,
-		musicTrackLinkAlbumCandidatesStmt:           q.musicTrackLinkAlbumCandidatesStmt,
-		musicTrackLinkAlbumCandidatesInStmt:         q.musicTrackLinkAlbumCandidatesInStmt,
-		pruneShowStmt:                               q.pruneShowStmt,
-		pruneShowSeasonStmt:                         q.pruneShowSeasonStmt,
-		pruneShowSeasonEpisodesStmt:                 q.pruneShowSeasonEpisodesStmt,
-		reconcileMusicAlbumDateStmt:                 q.reconcileMusicAlbumDateStmt,
-		reconcileMusicAlbumSortStmt:                 q.reconcileMusicAlbumSortStmt,
-		reconcileMusicAlbumYearStmt:                 q.reconcileMusicAlbumYearStmt,
-		reconcileMusicArtistSortStmt:                q.reconcileMusicArtistSortStmt,
-		recordMovieTmdbMissStmt:                     q.recordMovieTmdbMissStmt,
-		recordPlayEventStmt:                         q.recordPlayEventStmt,
-		recordShowTmdbMissStmt:                      q.recordShowTmdbMissStmt,
-		removeCollaboratorStmt:                      q.removeCollaboratorStmt,
-		removeMovieFromPlaylistStmt:                 q.removeMovieFromPlaylistStmt,
-		removeTrackFromPlaylistStmt:                 q.removeTrackFromPlaylistStmt,
-		removeWatchRoomMemberStmt:                   q.removeWatchRoomMemberStmt,
-		renameDeviceStmt:                            q.renameDeviceStmt,
-		revertAlbumCoverArtworkStmt:                 q.revertAlbumCoverArtworkStmt,
-		revertArtistProfileArtworkStmt:              q.revertArtistProfileArtworkStmt,
-		revertMovieBackdropArtworkStmt:              q.revertMovieBackdropArtworkStmt,
-		revertMoviePosterArtworkStmt:                q.revertMoviePosterArtworkStmt,
-		revertMusicianThumbArtworkStmt:              q.revertMusicianThumbArtworkStmt,
-		revertNetworkLogoArtworkStmt:                q.revertNetworkLogoArtworkStmt,
-		revertShowBackdropArtworkStmt:               q.revertShowBackdropArtworkStmt,
-		revertShowEpisodeStillArtworkStmt:           q.revertShowEpisodeStillArtworkStmt,
-		revertShowPosterArtworkStmt:                 q.revertShowPosterArtworkStmt,
-		revertShowSeasonPosterArtworkStmt:           q.revertShowSeasonPosterArtworkStmt,
-		saveMusicAlbumDateStmt:                      q.saveMusicAlbumDateStmt,
-		saveMusicAlbumIdentityStmt:                  q.saveMusicAlbumIdentityStmt,
-		saveMusicArtistIdentityStmt:                 q.saveMusicArtistIdentityStmt,
-		saveMusicCreditMetadataStmt:                 q.saveMusicCreditMetadataStmt,
-		saveMusicGenreIdentityStmt:                  q.saveMusicGenreIdentityStmt,
-		saveMusicSpotifyAdoptionStmt:                q.saveMusicSpotifyAdoptionStmt,
-		saveMusicTrackMetadataStmt:                  q.saveMusicTrackMetadataStmt,
-		setAlbumCoverArtworkStmt:                    q.setAlbumCoverArtworkStmt,
-		setArtistProfileArtworkStmt:                 q.setArtistProfileArtworkStmt,
-		setArtworkStaticDirStmt:                     q.setArtworkStaticDirStmt,
-		setMovieBackdropArtworkStmt:                 q.setMovieBackdropArtworkStmt,
-		setMoviePosterArtworkStmt:                   q.setMoviePosterArtworkStmt,
-		setMusicAlbumAppleIDStmt:                    q.setMusicAlbumAppleIDStmt,
-		setMusicAlbumSpotifyIDStmt:                  q.setMusicAlbumSpotifyIDStmt,
-		setMusicArtistSpotifyIDStmt:                 q.setMusicArtistSpotifyIDStmt,
-		setMusicianThumbArtworkStmt:                 q.setMusicianThumbArtworkStmt,
-		setNetworkLogoArtworkStmt:                   q.setNetworkLogoArtworkStmt,
-		setShowBackdropArtworkStmt:                  q.setShowBackdropArtworkStmt,
-		setShowEpisodeStillArtworkStmt:              q.setShowEpisodeStillArtworkStmt,
-		setShowPosterArtworkStmt:                    q.setShowPosterArtworkStmt,
-		setShowSeasonPosterArtworkStmt:              q.setShowSeasonPosterArtworkStmt,
-		showEpisodeExistsStmt:                       q.showEpisodeExistsStmt,
-		trackExistsStmt:                             q.trackExistsStmt,
-		unlikeMovieStmt:                             q.unlikeMovieStmt,
-		unlikeTrackStmt:                             q.unlikeTrackStmt,
-		updateAlbumCoverStmt:                        q.updateAlbumCoverStmt,
-		updateDeviceLastUsedStmt:                    q.updateDeviceLastUsedStmt,
-		updateGeneralSettingsStmt:                   q.updateGeneralSettingsStmt,
-		updateLibrarySettingsStmt:                   q.updateLibrarySettingsStmt,
-		updateMovieStmt:                             q.updateMovieStmt,
-		updateMoviePlaylistStmt:                     q.updateMoviePlaylistStmt,
-		updateMovieTmdbMetadataStmt:                 q.updateMovieTmdbMetadataStmt,
-		updateMusicAlbumEnrichmentStmt:              q.updateMusicAlbumEnrichmentStmt,
-		updateMusicTrackPrimaryArtistStmt:           q.updateMusicTrackPrimaryArtistStmt,
-		updateMusicianSpotifyThumbStmt:              q.updateMusicianSpotifyThumbStmt,
-		updatePlaybackServerSettingsStmt:            q.updatePlaybackServerSettingsStmt,
-		updatePlaylistStmt:                          q.updatePlaylistStmt,
-		updatePlaylistTimestampStmt:                 q.updatePlaylistTimestampStmt,
-		updateShowEpisodeMetadataStmt:               q.updateShowEpisodeMetadataStmt,
-		updateShowMetadataStmt:                      q.updateShowMetadataStmt,
-		updateShowSeasonMetadataStmt:                q.updateShowSeasonMetadataStmt,
-		updateTrackPositionStmt:                     q.updateTrackPositionStmt,
-		updateUserAvatarStmt:                        q.updateUserAvatarStmt,
-		updateUserEmailStmt:                         q.updateUserEmailStmt,
-		updateUserNameStmt:                          q.updateUserNameStmt,
-		updateUserPasswordStmt:                      q.updateUserPasswordStmt,
-		updateUserPinStmt:                           q.updateUserPinStmt,
-		upsertAlbumStmt:                             q.upsertAlbumStmt,
-		upsertArtistStmt:                            q.upsertArtistStmt,
-		upsertCastStmt:                              q.upsertCastStmt,
-		upsertCrewStmt:                              q.upsertCrewStmt,
-		upsertExtraVideoStmt:                        q.upsertExtraVideoStmt,
-		upsertLocalShowStmt:                         q.upsertLocalShowStmt,
-		upsertLocalShowEpisodeStmt:                  q.upsertLocalShowEpisodeStmt,
-		upsertLocalShowSeasonStmt:                   q.upsertLocalShowSeasonStmt,
-		upsertMovieStmt:                             q.upsertMovieStmt,
-		upsertMovieFileFingerprintStmt:              q.upsertMovieFileFingerprintStmt,
-		upsertMovieWatchProgressStmt:                q.upsertMovieWatchProgressStmt,
-		upsertMusicProviderMatchStmt:                q.upsertMusicProviderMatchStmt,
-		upsertMusicianStmt:                          q.upsertMusicianStmt,
-		upsertNetworkStmt:                           q.upsertNetworkStmt,
-		upsertProductionCompanyStmt:                 q.upsertProductionCompanyStmt,
-		upsertRemuxSafetyVerdictStmt:                q.upsertRemuxSafetyVerdictStmt,
-		upsertShowEpisodeWatchProgressStmt:          q.upsertShowEpisodeWatchProgressStmt,
-		upsertShowFileStmt:                          q.upsertShowFileStmt,
-		upsertShowFingerprintStmt:                   q.upsertShowFingerprintStmt,
-		upsertShowRemuxSafetyVerdictStmt:            q.upsertShowRemuxSafetyVerdictStmt,
-		upsertTrackStmt:                             q.upsertTrackStmt,
-		upsertTrackFileFingerprintStmt:              q.upsertTrackFileFingerprintStmt,
-		upsertUserPreferencesStmt:                   q.upsertUserPreferencesStmt,
-		upsertUserTrackStatsStmt:                    q.upsertUserTrackStatsStmt,
-		userExistsStmt:                              q.userExistsStmt,
+		db:                                             tx,
+		tx:                                             tx,
+		addCollaboratorStmt:                            q.addCollaboratorStmt,
+		addMovieToPlaylistStmt:                         q.addMovieToPlaylistStmt,
+		addTrackToPlaylistStmt:                         q.addTrackToPlaylistStmt,
+		addWatchRoomMemberStmt:                         q.addWatchRoomMemberStmt,
+		adminUpdateUserStmt:                            q.adminUpdateUserStmt,
+		applyMusicAlbumArtCoverStmt:                    q.applyMusicAlbumArtCoverStmt,
+		applyMusicianArtStmt:                           q.applyMusicianArtStmt,
+		clearArtworkStaticDirStmt:                      q.clearArtworkStaticDirStmt,
+		clearMovieTmdbRetryStmt:                        q.clearMovieTmdbRetryStmt,
+		clearMusicAlbumCoverArtStmt:                    q.clearMusicAlbumCoverArtStmt,
+		clearMusicAlbumSpotifyStmt:                     q.clearMusicAlbumSpotifyStmt,
+		clearMusicAlbumSpotifyFallbackStmt:             q.clearMusicAlbumSpotifyFallbackStmt,
+		clearMusicAlbumTrackLinksStmt:                  q.clearMusicAlbumTrackLinksStmt,
+		clearMusicArtistSpotifyStmt:                    q.clearMusicArtistSpotifyStmt,
+		clearMusicTrackSpotifyStmt:                     q.clearMusicTrackSpotifyStmt,
+		clearMusicianLookupsStmt:                       q.clearMusicianLookupsStmt,
+		clearShowEpisodeRetryStmt:                      q.clearShowEpisodeRetryStmt,
+		clearShowRetryStmt:                             q.clearShowRetryStmt,
+		clearShowSeasonRetryStmt:                       q.clearShowSeasonRetryStmt,
+		countAdminsStmt:                                q.countAdminsStmt,
+		countMoviesForGenreStmt:                        q.countMoviesForGenreStmt,
+		countMoviesPendingEnrichmentStmt:               q.countMoviesPendingEnrichmentStmt,
+		countMusicAlbumTracksStmt:                      q.countMusicAlbumTracksStmt,
+		countMusicAppleAlbumCandidatesStmt:             q.countMusicAppleAlbumCandidatesStmt,
+		countPlaylistMoviesStmt:                        q.countPlaylistMoviesStmt,
+		countPlaylistTracksStmt:                        q.countPlaylistTracksStmt,
+		countShowRetriesStmt:                           q.countShowRetriesStmt,
+		countShowsForGenreStmt:                         q.countShowsForGenreStmt,
+		countUserLikedMoviesStmt:                       q.countUserLikedMoviesStmt,
+		countUserLikedTracksStmt:                       q.countUserLikedTracksStmt,
+		countUsersByIDsStmt:                            q.countUsersByIDsStmt,
+		createDeviceStmt:                               q.createDeviceStmt,
+		createMovieExtraVideoStmt:                      q.createMovieExtraVideoStmt,
+		createMovieGenreStmt:                           q.createMovieGenreStmt,
+		createMoviePlaylistStmt:                        q.createMoviePlaylistStmt,
+		createMovieProductionCompanyStmt:               q.createMovieProductionCompanyStmt,
+		createNotificationStmt:                         q.createNotificationStmt,
+		createPlaylistStmt:                             q.createPlaylistStmt,
+		createSettingsStmt:                             q.createSettingsStmt,
+		createShowCastStmt:                             q.createShowCastStmt,
+		createShowCreatorStmt:                          q.createShowCreatorStmt,
+		createShowCrewStmt:                             q.createShowCrewStmt,
+		createShowEpisodeCrewStmt:                      q.createShowEpisodeCrewStmt,
+		createShowEpisodeGuestCastStmt:                 q.createShowEpisodeGuestCastStmt,
+		createShowExtraVideoStmt:                       q.createShowExtraVideoStmt,
+		createShowGenreStmt:                            q.createShowGenreStmt,
+		createShowNetworkStmt:                          q.createShowNetworkStmt,
+		createShowProductionCompanyStmt:                q.createShowProductionCompanyStmt,
+		createShowSeasonCastStmt:                       q.createShowSeasonCastStmt,
+		createShowSeasonCrewStmt:                       q.createShowSeasonCrewStmt,
+		createShowSeasonExtraVideoStmt:                 q.createShowSeasonExtraVideoStmt,
+		createTrackGenreStmt:                           q.createTrackGenreStmt,
+		createTrackMusicianStmt:                        q.createTrackMusicianStmt,
+		createUserStmt:                                 q.createUserStmt,
+		createWatchRoomStmt:                            q.createWatchRoomStmt,
+		deleteAlbumStmt:                                q.deleteAlbumStmt,
+		deleteDeviceStmt:                               q.deleteDeviceStmt,
+		deleteDeviceForUserStmt:                        q.deleteDeviceForUserStmt,
+		deleteDevicesForUserStmt:                       q.deleteDevicesForUserStmt,
+		deleteDevicesUnusedSinceStmt:                   q.deleteDevicesUnusedSinceStmt,
+		deleteLibraryMountPointsStmt:                   q.deleteLibraryMountPointsStmt,
+		deleteMergedMusicAlbumStmt:                     q.deleteMergedMusicAlbumStmt,
+		deleteMissingMovieStmt:                         q.deleteMissingMovieStmt,
+		deleteMissingShowFileStmt:                      q.deleteMissingShowFileStmt,
+		deleteMissingTrackStmt:                         q.deleteMissingTrackStmt,
+		deleteMovieStmt:                                q.deleteMovieStmt,
+		deleteMovieAudioStreamsStmt:                    q.deleteMovieAudioStreamsStmt,
+		deleteMovieCastStmt:                            q.deleteMovieCastStmt,
+		deleteMovieChaptersStmt:                        q.deleteMovieChaptersStmt,
+		deleteMovieCrewStmt:                            q.deleteMovieCrewStmt,
+		deleteMovieExtraVideosStmt:                     q.deleteMovieExtraVideosStmt,
+		deleteMovieGenresStmt:                          q.deleteMovieGenresStmt,
+		deleteMovieProductionCompaniesStmt:             q.deleteMovieProductionCompaniesStmt,
+		deleteMovieRemuxSafetyVerdictsStmt:             q.deleteMovieRemuxSafetyVerdictsStmt,
+		deleteMovieSubtitlesStmt:                       q.deleteMovieSubtitlesStmt,
+		deleteMovieVideoStreamsStmt:                    q.deleteMovieVideoStreamsStmt,
+		deleteMovieWatchProgressStmt:                   q.deleteMovieWatchProgressStmt,
+		deleteMusicAlbumArtOutcomesStmt:                q.deleteMusicAlbumArtOutcomesStmt,
+		deleteMusicAlbumLookupOutcomesStmt:             q.deleteMusicAlbumLookupOutcomesStmt,
+		deleteMusicAlbumTrackMatchesStmt:               q.deleteMusicAlbumTrackMatchesStmt,
+		deleteMusicCreditIDsStmt:                       q.deleteMusicCreditIDsStmt,
+		deleteMusicCreditMetadataStmt:                  q.deleteMusicCreditMetadataStmt,
+		deleteMusicProviderMatchesStmt:                 q.deleteMusicProviderMatchesStmt,
+		deleteMusicProviderOutcomesStmt:                q.deleteMusicProviderOutcomesStmt,
+		deleteMusicianArtOutcomesStmt:                  q.deleteMusicianArtOutcomesStmt,
+		deleteMusicianLookupOutcomesStmt:               q.deleteMusicianLookupOutcomesStmt,
+		deleteNotificationForUserStmt:                  q.deleteNotificationForUserStmt,
+		deletePlaylistStmt:                             q.deletePlaylistStmt,
+		deleteShowCastStmt:                             q.deleteShowCastStmt,
+		deleteShowCreatorStmt:                          q.deleteShowCreatorStmt,
+		deleteShowCrewStmt:                             q.deleteShowCrewStmt,
+		deleteShowEpisodeCrewStmt:                      q.deleteShowEpisodeCrewStmt,
+		deleteShowEpisodeGuestCastStmt:                 q.deleteShowEpisodeGuestCastStmt,
+		deleteShowEpisodeWatchProgressStmt:             q.deleteShowEpisodeWatchProgressStmt,
+		deleteShowExtraVideoStmt:                       q.deleteShowExtraVideoStmt,
+		deleteShowFileAudioStreamsStmt:                 q.deleteShowFileAudioStreamsStmt,
+		deleteShowFileChaptersStmt:                     q.deleteShowFileChaptersStmt,
+		deleteShowFileLinksStmt:                        q.deleteShowFileLinksStmt,
+		deleteShowFileSubtitlesStmt:                    q.deleteShowFileSubtitlesStmt,
+		deleteShowFileVideoStreamsStmt:                 q.deleteShowFileVideoStreamsStmt,
+		deleteShowGenreStmt:                            q.deleteShowGenreStmt,
+		deleteShowNetworkStmt:                          q.deleteShowNetworkStmt,
+		deleteShowProductionCompanyStmt:                q.deleteShowProductionCompanyStmt,
+		deleteShowSeasonCastStmt:                       q.deleteShowSeasonCastStmt,
+		deleteShowSeasonCrewStmt:                       q.deleteShowSeasonCrewStmt,
+		deleteShowSeasonExtraVideoStmt:                 q.deleteShowSeasonExtraVideoStmt,
+		deleteTrackGenresStmt:                          q.deleteTrackGenresStmt,
+		deleteTrackGenresExceptStmt:                    q.deleteTrackGenresExceptStmt,
+		deleteTrackMusiciansStmt:                       q.deleteTrackMusiciansStmt,
+		deleteTrackMusiciansExceptStmt:                 q.deleteTrackMusiciansExceptStmt,
+		deleteUserStmt:                                 q.deleteUserStmt,
+		deleteWatchRoomStmt:                            q.deleteWatchRoomStmt,
+		findMusicAlbumIdentityStmt:                     q.findMusicAlbumIdentityStmt,
+		findMusicArtistIdentityStmt:                    q.findMusicArtistIdentityStmt,
+		findMusicGenreIdentityStmt:                     q.findMusicGenreIdentityStmt,
+		forgetTrackFingerprintHashStmt:                 q.forgetTrackFingerprintHashStmt,
+		getAdminUserStmt:                               q.getAdminUserStmt,
+		getAlbumByAppleIDStmt:                          q.getAlbumByAppleIDStmt,
+		getAlbumByIDStmt:                               q.getAlbumByIDStmt,
+		getAlbumBySpotifyIDStmt:                        q.getAlbumBySpotifyIDStmt,
+		getAlbumGenresStmt:                             q.getAlbumGenresStmt,
+		getAlbumsAlphabeticalStmt:                      q.getAlbumsAlphabeticalStmt,
+		getAlbumsByMusicianIDStmt:                      q.getAlbumsByMusicianIDStmt,
+		getAlbumsByReleaseGroupIDsStmt:                 q.getAlbumsByReleaseGroupIDsStmt,
+		getAlbumsBySpotifyIDsStmt:                      q.getAlbumsBySpotifyIDsStmt,
+		getAlbumsCountStmt:                             q.getAlbumsCountStmt,
+		getAlbumsWithoutReleaseGroupByIdentityKeysStmt: q.getAlbumsWithoutReleaseGroupByIdentityKeysStmt,
+		getAlbumsWithoutSpotifyIDByIdentityKeysStmt:    q.getAlbumsWithoutSpotifyIDByIdentityKeysStmt,
+		getAllUsersStmt:                                q.getAllUsersStmt,
+		getArtistByTmdbIDStmt:                          q.getArtistByTmdbIDStmt,
+		getArtworkStaticDirStmt:                        q.getArtworkStaticDirStmt,
+		getAudioStreamsByMovieIDStmt:                   q.getAudioStreamsByMovieIDStmt,
+		getCastByMovieIDStmt:                           q.getCastByMovieIDStmt,
+		getCastByShowIDStmt:                            q.getCastByShowIDStmt,
+		getChaptersByMovieIDStmt:                       q.getChaptersByMovieIDStmt,
+		getContinueWatchingEpisodesStmt:                q.getContinueWatchingEpisodesStmt,
+		getContinueWatchingMoviesStmt:                  q.getContinueWatchingMoviesStmt,
+		getCreatorsByShowIDStmt:                        q.getCreatorsByShowIDStmt,
+		getCrewByMovieIDStmt:                           q.getCrewByMovieIDStmt,
+		getCrewByShowIDStmt:                            q.getCrewByShowIDStmt,
+		getDeviceByTokenHashStmt:                       q.getDeviceByTokenHashStmt,
+		getDevicesByUserStmt:                           q.getDevicesByUserStmt,
+		getGenresByAlbumIDStmt:                         q.getGenresByAlbumIDStmt,
+		getGenresByMovieIDStmt:                         q.getGenresByMovieIDStmt,
+		getGenresByMusicianIDStmt:                      q.getGenresByMusicianIDStmt,
+		getGenresByShowIDStmt:                          q.getGenresByShowIDStmt,
+		getLatestAlbumsStmt:                            q.getLatestAlbumsStmt,
+		getLatestMoviesStmt:                            q.getLatestMoviesStmt,
+		getLatestShowsStmt:                             q.getLatestShowsStmt,
+		getLikedMoviesForUserAscStmt:                   q.getLikedMoviesForUserAscStmt,
+		getLikedMoviesForUserDescStmt:                  q.getLikedMoviesForUserDescStmt,
+		getLikedTrackIDsByUserIDStmt:                   q.getLikedTrackIDsByUserIDStmt,
+		getLikedTracksForUserStmt:                      q.getLikedTracksForUserStmt,
+		getMovieByIDStmt:                               q.getMovieByIDStmt,
+		getMovieByPathStmt:                             q.getMovieByPathStmt,
+		getMovieDetailsStmt:                            q.getMovieDetailsStmt,
+		getMovieExtraVideosStmt:                        q.getMovieExtraVideosStmt,
+		getMovieFileFingerprintStmt:                    q.getMovieFileFingerprintStmt,
+		getMovieForDirectStreamStmt:                    q.getMovieForDirectStreamStmt,
+		getMovieGenresWithCountsStmt:                   q.getMovieGenresWithCountsStmt,
+		getMoviePlaylistsWithCollaboratorAccessStmt:    q.getMoviePlaylistsWithCollaboratorAccessStmt,
+		getMovieScanIndexStmt:                          q.getMovieScanIndexStmt,
+		getMovieScanIndexUnderStmt:                     q.getMovieScanIndexUnderStmt,
+		getMovieWatchProgressStmt:                      q.getMovieWatchProgressStmt,
+		getMoviesByGenreAscStmt:                        q.getMoviesByGenreAscStmt,
+		getMoviesByGenreDescStmt:                       q.getMoviesByGenreDescStmt,
+		getMoviesByTmdbIDsStmt:                         q.getMoviesByTmdbIDsStmt,
+		getMoviesCountStmt:                             q.getMoviesCountStmt,
+		getMoviesLibraryAscStmt:                        q.getMoviesLibraryAscStmt,
+		getMoviesLibraryDescStmt:                       q.getMoviesLibraryDescStmt,
+		getMusicAlbumCoverArtLookupStmt:                q.getMusicAlbumCoverArtLookupStmt,
+		getMusicAlbumLocalCoverStmt:                    q.getMusicAlbumLocalCoverStmt,
+		getMusicAlbumMatchLockStmt:                     q.getMusicAlbumMatchLockStmt,
+		getMusicAlbumMusicBrainzLookupStmt:             q.getMusicAlbumMusicBrainzLookupStmt,
+		getMusicAlbumSpotifyLookupStmt:                 q.getMusicAlbumSpotifyLookupStmt,
+		getMusicLibraryCountsStmt:                      q.getMusicLibraryCountsStmt,
+		getMusicProviderMatchFailureStmt:               q.getMusicProviderMatchFailureStmt,
+		getMusicianByIDStmt:                            q.getMusicianByIDStmt,
+		getMusicianBySpotifyIDStmt:                     q.getMusicianBySpotifyIDStmt,
+		getMusicianLookupStmt:                          q.getMusicianLookupStmt,
+		getMusiciansAlphabeticalStmt:                   q.getMusiciansAlphabeticalStmt,
+		getMusiciansByAlbumIDStmt:                      q.getMusiciansByAlbumIDStmt,
+		getMusiciansBySpotifyIDsStmt:                   q.getMusiciansBySpotifyIDsStmt,
+		getMusiciansCountStmt:                          q.getMusiciansCountStmt,
+		getNetworksByShowIDStmt:                        q.getNetworksByShowIDStmt,
+		getNotificationBadgeForUserStmt:                q.getNotificationBadgeForUserStmt,
+		getOrCreateGenreStmt:                           q.getOrCreateGenreStmt,
+		getPendingShowsStmt:                            q.getPendingShowsStmt,
+		getPersonLocalCreditsStmt:                      q.getPersonLocalCreditsStmt,
+		getPlaylistCollaboratorsStmt:                   q.getPlaylistCollaboratorsStmt,
+		getPlaylistMoviesPaginatedAscStmt:              q.getPlaylistMoviesPaginatedAscStmt,
+		getPlaylistMoviesPaginatedDescStmt:             q.getPlaylistMoviesPaginatedDescStmt,
+		getPlaylistTrackSummaryStmt:                    q.getPlaylistTrackSummaryStmt,
+		getPlaylistTracksInfiniteStmt:                  q.getPlaylistTracksInfiniteStmt,
+		getPlaylistWithAccessStmt:                      q.getPlaylistWithAccessStmt,
+		getPlaylistsWithCollaboratorAccessStmt:         q.getPlaylistsWithCollaboratorAccessStmt,
+		getProductionCompaniesByMovieIDStmt:            q.getProductionCompaniesByMovieIDStmt,
+		getProductionCompaniesByShowIDStmt:             q.getProductionCompaniesByShowIDStmt,
+		getRandomLibraryTrailersStmt:                   q.getRandomLibraryTrailersStmt,
+		getRandomTracksStmt:                            q.getRandomTracksStmt,
+		getRemuxSafetyVerdictStmt:                      q.getRemuxSafetyVerdictStmt,
+		getSettingsStmt:                                q.getSettingsStmt,
+		getShowStmt:                                    q.getShowStmt,
+		getShowAudioStreamsByFileIDStmt:                q.getShowAudioStreamsByFileIDStmt,
+		getShowChaptersByFileIDStmt:                    q.getShowChaptersByFileIDStmt,
+		getShowDetailsStmt:                             q.getShowDetailsStmt,
+		getShowEpisodeStmt:                             q.getShowEpisodeStmt,
+		getShowEpisodePlaybackDetailsStmt:              q.getShowEpisodePlaybackDetailsStmt,
+		getShowEpisodeWatchProgressStmt:                q.getShowEpisodeWatchProgressStmt,
+		getShowEpisodesStmt:                            q.getShowEpisodesStmt,
+		getShowEpisodesBySeasonNumberStmt:              q.getShowEpisodesBySeasonNumberStmt,
+		getShowExtraVideosStmt:                         q.getShowExtraVideosStmt,
+		getShowFileByPathStmt:                          q.getShowFileByPathStmt,
+		getShowFileEpisodeIDsStmt:                      q.getShowFileEpisodeIDsStmt,
+		getShowFileForEpisodeStmt:                      q.getShowFileForEpisodeStmt,
+		getShowGenresWithCountsStmt:                    q.getShowGenresWithCountsStmt,
+		getShowNextEpisodeStmt:                         q.getShowNextEpisodeStmt,
+		getShowPendingEpisodeIDsStmt:                   q.getShowPendingEpisodeIDsStmt,
+		getShowPendingSeasonIDsStmt:                    q.getShowPendingSeasonIDsStmt,
+		getShowRemuxSafetyVerdictStmt:                  q.getShowRemuxSafetyVerdictStmt,
+		getShowScanEpisodeLinksStmt:                    q.getShowScanEpisodeLinksStmt,
+		getShowScanEpisodeLinksUnderStmt:               q.getShowScanEpisodeLinksUnderStmt,
+		getShowScanIndexStmt:                           q.getShowScanIndexStmt,
+		getShowScanIndexUnderStmt:                      q.getShowScanIndexUnderStmt,
+		getShowSeasonStmt:                              q.getShowSeasonStmt,
+		getShowSeasonSummariesStmt:                     q.getShowSeasonSummariesStmt,
+		getShowSeasonSummaryByNumberStmt:               q.getShowSeasonSummaryByNumberStmt,
+		getShowSeasonsStmt:                             q.getShowSeasonsStmt,
+		getShowSubtitlesByFileIDStmt:                   q.getShowSubtitlesByFileIDStmt,
+		getShowVideoStreamsByFileIDStmt:                q.getShowVideoStreamsByFileIDStmt,
+		getShowsByGenreAscStmt:                         q.getShowsByGenreAscStmt,
+		getShowsByGenreDescStmt:                        q.getShowsByGenreDescStmt,
+		getShowsByTmdbIDsStmt:                          q.getShowsByTmdbIDsStmt,
+		getShowsCountStmt:                              q.getShowsCountStmt,
+		getShowsLibraryAscStmt:                         q.getShowsLibraryAscStmt,
+		getShowsLibraryCountsStmt:                      q.getShowsLibraryCountsStmt,
+		getShowsLibraryDescStmt:                        q.getShowsLibraryDescStmt,
+		getSubtitlesByMovieIDStmt:                      q.getSubtitlesByMovieIDStmt,
+		getTrackStmt:                                   q.getTrackStmt,
+		getTrackForDirectStreamStmt:                    q.getTrackForDirectStreamStmt,
+		getTracksAlphabeticalStmt:                      q.getTracksAlphabeticalStmt,
+		getTracksByAlbumIDStmt:                         q.getTracksByAlbumIDStmt,
+		getTracksByMusicianIDStmt:                      q.getTracksByMusicianIDStmt,
+		getTracksCountStmt:                             q.getTracksCountStmt,
+		getUserStmt:                                    q.getUserStmt,
+		getUserByEmailStmt:                             q.getUserByEmailStmt,
+		getUserIsAdminStmt:                             q.getUserIsAdminStmt,
+		getUserListeningStatsStmt:                      q.getUserListeningStatsStmt,
+		getUserPinStmt:                                 q.getUserPinStmt,
+		getUserPreferencesStmt:                         q.getUserPreferencesStmt,
+		getUserRecentlyPlayedStmt:                      q.getUserRecentlyPlayedStmt,
+		getUserSessionVersionStmt:                      q.getUserSessionVersionStmt,
+		getUserSummaryStmt:                             q.getUserSummaryStmt,
+		getUserTopAlbumsStmt:                           q.getUserTopAlbumsStmt,
+		getUserTopGenresStmt:                           q.getUserTopGenresStmt,
+		getUserTopMusiciansStmt:                        q.getUserTopMusiciansStmt,
+		getUserTopTracksStmt:                           q.getUserTopTracksStmt,
+		getUsersExcludingStmt:                          q.getUsersExcludingStmt,
+		getVideoStreamsByMovieIDStmt:                   q.getVideoStreamsByMovieIDStmt,
+		getWatchRoomByIDStmt:                           q.getWatchRoomByIDStmt,
+		getWatchRoomForMemberStmt:                      q.getWatchRoomForMemberStmt,
+		getWatchRoomForMemberWithSummaryStmt:           q.getWatchRoomForMemberWithSummaryStmt,
+		getWatchRoomMembersStmt:                        q.getWatchRoomMembersStmt,
+		getWatchRoomMembersByRoomIDsStmt:               q.getWatchRoomMembersByRoomIDsStmt,
+		getWatchRoomsForUserStmt:                       q.getWatchRoomsForUserStmt,
+		hasMovieTmdbRetryStmt:                          q.hasMovieTmdbRetryStmt,
+		insertAudioStreamStmt:                          q.insertAudioStreamStmt,
+		insertChapterStmt:                              q.insertChapterStmt,
+		insertLibraryMountPointStmt:                    q.insertLibraryMountPointStmt,
+		insertShowAudioStreamStmt:                      q.insertShowAudioStreamStmt,
+		insertShowChapterStmt:                          q.insertShowChapterStmt,
+		insertShowSubtitleStmt:                         q.insertShowSubtitleStmt,
+		insertShowVideoStreamStmt:                      q.insertShowVideoStreamStmt,
+		insertSubtitleStmt:                             q.insertSubtitleStmt,
+		insertVideoStreamStmt:                          q.insertVideoStreamStmt,
+		isMovieLikedStmt:                               q.isMovieLikedStmt,
+		isWatchRoomMemberStmt:                          q.isWatchRoomMemberStmt,
+		likeMovieStmt:                                  q.likeMovieStmt,
+		likeTrackStmt:                                  q.likeTrackStmt,
+		linkMusicTrackAppleStmt:                        q.linkMusicTrackAppleStmt,
+		linkMusicTrackSpotifyStmt:                      q.linkMusicTrackSpotifyStmt,
+		linkShowEpisodeFileStmt:                        q.linkShowEpisodeFileStmt,
+		listAlbumArtworkStmt:                           q.listAlbumArtworkStmt,
+		listAlbumArtworkInFoldersStmt:                  q.listAlbumArtworkInFoldersStmt,
+		listArtistArtworkStmt:                          q.listArtistArtworkStmt,
+		listArtistArtworkInFoldersStmt:                 q.listArtistArtworkInFoldersStmt,
+		listLibraryMountPointsStmt:                     q.listLibraryMountPointsStmt,
+		listMovieArtworkStmt:                           q.listMovieArtworkStmt,
+		listMovieArtworkInFoldersStmt:                  q.listMovieArtworkInFoldersStmt,
+		listMusicAlbumArtTracksStmt:                    q.listMusicAlbumArtTracksStmt,
+		listMusicAlbumIDsStmt:                          q.listMusicAlbumIDsStmt,
+		listMusicAlbumMusiciansStmt:                    q.listMusicAlbumMusiciansStmt,
+		listMusicAlbumsMusicianIDsStmt:                 q.listMusicAlbumsMusicianIDsStmt,
+		listMusicAlbumsWithLocalCoverStmt:              q.listMusicAlbumsWithLocalCoverStmt,
+		listMusicTrackAlbumsUnderStmt:                  q.listMusicTrackAlbumsUnderStmt,
+		listMusicTrackScanIndexStmt:                    q.listMusicTrackScanIndexStmt,
+		listMusicTrackScanIndexUnderStmt:               q.listMusicTrackScanIndexUnderStmt,
+		listMusicianAlbumIDsStmt:                       q.listMusicianAlbumIDsStmt,
+		listMusicianArtworkStmt:                        q.listMusicianArtworkStmt,
+		listMusicianArtworkInFoldersStmt:               q.listMusicianArtworkInFoldersStmt,
+		listMusicianIDsStmt:                            q.listMusicianIDsStmt,
+		listMusiciansAlbumIDsStmt:                      q.listMusiciansAlbumIDsStmt,
+		listNetworkArtworkStmt:                         q.listNetworkArtworkStmt,
+		listNetworkArtworkInFoldersStmt:                q.listNetworkArtworkInFoldersStmt,
+		listNotificationsForUserStmt:                   q.listNotificationsForUserStmt,
+		listPendingAlbumArtworkStmt:                    q.listPendingAlbumArtworkStmt,
+		listPendingArtistArtworkStmt:                   q.listPendingArtistArtworkStmt,
+		listPendingMovieArtworkStmt:                    q.listPendingMovieArtworkStmt,
+		listPendingMusicianArtworkStmt:                 q.listPendingMusicianArtworkStmt,
+		listPendingNetworkArtworkStmt:                  q.listPendingNetworkArtworkStmt,
+		listPendingShowArtworkStmt:                     q.listPendingShowArtworkStmt,
+		listPendingShowEpisodeArtworkStmt:              q.listPendingShowEpisodeArtworkStmt,
+		listPendingShowSeasonArtworkStmt:               q.listPendingShowSeasonArtworkStmt,
+		listShowArtworkStmt:                            q.listShowArtworkStmt,
+		listShowArtworkInFoldersStmt:                   q.listShowArtworkInFoldersStmt,
+		listShowEpisodeArtworkStmt:                     q.listShowEpisodeArtworkStmt,
+		listShowEpisodeArtworkInFoldersStmt:            q.listShowEpisodeArtworkInFoldersStmt,
+		listShowSeasonArtworkStmt:                      q.listShowSeasonArtworkStmt,
+		listShowSeasonArtworkInFoldersStmt:             q.listShowSeasonArtworkInFoldersStmt,
+		listWatchRoomIDsByMemberIDStmt:                 q.listWatchRoomIDsByMemberIDStmt,
+		listWatchRoomIDsByMovieIDStmt:                  q.listWatchRoomIDsByMovieIDStmt,
+		listWatchRoomIDsByOwnerIDStmt:                  q.listWatchRoomIDsByOwnerIDStmt,
+		listWatchRoomMemberIDsStmt:                     q.listWatchRoomMemberIDsStmt,
+		markAllNotificationsReadForUserStmt:            q.markAllNotificationsReadForUserStmt,
+		markMovieTmdbRetryStmt:                         q.markMovieTmdbRetryStmt,
+		markMovieUnwatchedStmt:                         q.markMovieUnwatchedStmt,
+		markMovieWatchedStmt:                           q.markMovieWatchedStmt,
+		markMovieWatchedFromProgressStmt:               q.markMovieWatchedFromProgressStmt,
+		markNotificationReadForUserStmt:                q.markNotificationReadForUserStmt,
+		markShowEpisodeRetryStmt:                       q.markShowEpisodeRetryStmt,
+		markShowEpisodeUnwatchedStmt:                   q.markShowEpisodeUnwatchedStmt,
+		markShowEpisodeWatchedStmt:                     q.markShowEpisodeWatchedStmt,
+		markShowEpisodeWatchedFromProgressStmt:         q.markShowEpisodeWatchedFromProgressStmt,
+		markShowRetryStmt:                              q.markShowRetryStmt,
+		markShowSeasonRetryStmt:                        q.markShowSeasonRetryStmt,
+		moveMovieFileStmt:                              q.moveMovieFileStmt,
+		moveMusicAlbumAliasesStmt:                      q.moveMusicAlbumAliasesStmt,
+		moveMusicAlbumFallbackStmt:                     q.moveMusicAlbumFallbackStmt,
+		moveMusicAlbumTracksStmt:                       q.moveMusicAlbumTracksStmt,
+		moveShowDirectoryStmt:                          q.moveShowDirectoryStmt,
+		moveShowFileStmt:                               q.moveShowFileStmt,
+		moveTrackFileStmt:                              q.moveTrackFileStmt,
+		movieExistsStmt:                                q.movieExistsStmt,
+		musicAlbumAppleCollectionsStmt:                 q.musicAlbumAppleCollectionsStmt,
+		musicAlbumTrackIDsStmt:                         q.musicAlbumTrackIDsStmt,
+		musicAlbumTracksToLinkStmt:                     q.musicAlbumTracksToLinkStmt,
+		musicAlbumTracksToPairAppleStmt:                q.musicAlbumTracksToPairAppleStmt,
+		musicAppleAlbumCandidatesStmt:                  q.musicAppleAlbumCandidatesStmt,
+		musicAppleAlbumCandidatesInStmt:                q.musicAppleAlbumCandidatesInStmt,
+		musicTrackAffectedStmt:                         q.musicTrackAffectedStmt,
+		musicianIsCreditedStmt:                         q.musicianIsCreditedStmt,
+		pruneShowStmt:                                  q.pruneShowStmt,
+		pruneShowSeasonStmt:                            q.pruneShowSeasonStmt,
+		pruneShowSeasonEpisodesStmt:                    q.pruneShowSeasonEpisodesStmt,
+		reconcileMusicAlbumDateStmt:                    q.reconcileMusicAlbumDateStmt,
+		reconcileMusicAlbumProviderTotalStmt:           q.reconcileMusicAlbumProviderTotalStmt,
+		reconcileMusicAlbumReleaseGroupIDStmt:          q.reconcileMusicAlbumReleaseGroupIDStmt,
+		reconcileMusicAlbumReleaseIDStmt:               q.reconcileMusicAlbumReleaseIDStmt,
+		reconcileMusicAlbumSortStmt:                    q.reconcileMusicAlbumSortStmt,
+		reconcileMusicAlbumTypeStmt:                    q.reconcileMusicAlbumTypeStmt,
+		reconcileMusicAlbumYearStmt:                    q.reconcileMusicAlbumYearStmt,
+		reconcileMusicArtistMusicBrainzIDStmt:          q.reconcileMusicArtistMusicBrainzIDStmt,
+		reconcileMusicArtistSortStmt:                   q.reconcileMusicArtistSortStmt,
+		recordMovieTmdbMissStmt:                        q.recordMovieTmdbMissStmt,
+		recordPlayEventStmt:                            q.recordPlayEventStmt,
+		recordShowTmdbMissStmt:                         q.recordShowTmdbMissStmt,
+		releaseMusicAlbumSpotifyLockStmt:               q.releaseMusicAlbumSpotifyLockStmt,
+		releaseMusicianSpotifyLockStmt:                 q.releaseMusicianSpotifyLockStmt,
+		removeCollaboratorStmt:                         q.removeCollaboratorStmt,
+		removeMovieFromPlaylistStmt:                    q.removeMovieFromPlaylistStmt,
+		removeTrackFromPlaylistStmt:                    q.removeTrackFromPlaylistStmt,
+		removeWatchRoomMemberStmt:                      q.removeWatchRoomMemberStmt,
+		renameDeviceStmt:                               q.renameDeviceStmt,
+		revertAlbumCoverArtworkStmt:                    q.revertAlbumCoverArtworkStmt,
+		revertArtistProfileArtworkStmt:                 q.revertArtistProfileArtworkStmt,
+		revertMovieBackdropArtworkStmt:                 q.revertMovieBackdropArtworkStmt,
+		revertMoviePosterArtworkStmt:                   q.revertMoviePosterArtworkStmt,
+		revertMusicianFanartArtworkStmt:                q.revertMusicianFanartArtworkStmt,
+		revertMusicianThumbArtworkStmt:                 q.revertMusicianThumbArtworkStmt,
+		revertNetworkLogoArtworkStmt:                   q.revertNetworkLogoArtworkStmt,
+		revertShowBackdropArtworkStmt:                  q.revertShowBackdropArtworkStmt,
+		revertShowEpisodeStillArtworkStmt:              q.revertShowEpisodeStillArtworkStmt,
+		revertShowPosterArtworkStmt:                    q.revertShowPosterArtworkStmt,
+		revertShowSeasonPosterArtworkStmt:              q.revertShowSeasonPosterArtworkStmt,
+		saveMusicAlbumAppleStmt:                        q.saveMusicAlbumAppleStmt,
+		saveMusicAlbumCoverArtStmt:                     q.saveMusicAlbumCoverArtStmt,
+		saveMusicAlbumIdentityStmt:                     q.saveMusicAlbumIdentityStmt,
+		saveMusicAlbumLocalCoverFingerprintStmt:        q.saveMusicAlbumLocalCoverFingerprintStmt,
+		saveMusicAlbumMusicBrainzStmt:                  q.saveMusicAlbumMusicBrainzStmt,
+		saveMusicAlbumSpotifyStmt:                      q.saveMusicAlbumSpotifyStmt,
+		saveMusicArtistIdentityStmt:                    q.saveMusicArtistIdentityStmt,
+		saveMusicCreditIDStmt:                          q.saveMusicCreditIDStmt,
+		saveMusicCreditMetadataStmt:                    q.saveMusicCreditMetadataStmt,
+		saveMusicGenreIdentityStmt:                     q.saveMusicGenreIdentityStmt,
+		saveMusicTrackMetadataStmt:                     q.saveMusicTrackMetadataStmt,
+		saveMusicianAudioDBStmt:                        q.saveMusicianAudioDBStmt,
+		saveMusicianFanartTVStmt:                       q.saveMusicianFanartTVStmt,
+		saveMusicianMusicBrainzIDStmt:                  q.saveMusicianMusicBrainzIDStmt,
+		saveMusicianSpotifyStmt:                        q.saveMusicianSpotifyStmt,
+		setAlbumCoverArtworkStmt:                       q.setAlbumCoverArtworkStmt,
+		setArtistProfileArtworkStmt:                    q.setArtistProfileArtworkStmt,
+		setArtworkStaticDirStmt:                        q.setArtworkStaticDirStmt,
+		setMovieBackdropArtworkStmt:                    q.setMovieBackdropArtworkStmt,
+		setMoviePosterArtworkStmt:                      q.setMoviePosterArtworkStmt,
+		setMusicAlbumAppleIDStmt:                       q.setMusicAlbumAppleIDStmt,
+		setMusicAlbumArtCoverStmt:                      q.setMusicAlbumArtCoverStmt,
+		setMusicAlbumLocalCoverStmt:                    q.setMusicAlbumLocalCoverStmt,
+		setMusicAlbumMatchLockStmt:                     q.setMusicAlbumMatchLockStmt,
+		setMusicAlbumSpotifyIDStmt:                     q.setMusicAlbumSpotifyIDStmt,
+		setMusicArtistSpotifyIDStmt:                    q.setMusicArtistSpotifyIDStmt,
+		setMusicianArtIDStmt:                           q.setMusicianArtIDStmt,
+		setMusicianFanartArtworkStmt:                   q.setMusicianFanartArtworkStmt,
+		setMusicianMatchLockStmt:                       q.setMusicianMatchLockStmt,
+		setMusicianSummaryStmt:                         q.setMusicianSummaryStmt,
+		setMusicianThumbArtworkStmt:                    q.setMusicianThumbArtworkStmt,
+		setNetworkLogoArtworkStmt:                      q.setNetworkLogoArtworkStmt,
+		setShowBackdropArtworkStmt:                     q.setShowBackdropArtworkStmt,
+		setShowEpisodeStillArtworkStmt:                 q.setShowEpisodeStillArtworkStmt,
+		setShowPosterArtworkStmt:                       q.setShowPosterArtworkStmt,
+		setShowSeasonPosterArtworkStmt:                 q.setShowSeasonPosterArtworkStmt,
+		showEpisodeExistsStmt:                          q.showEpisodeExistsStmt,
+		trackExistsStmt:                                q.trackExistsStmt,
+		unlikeMovieStmt:                                q.unlikeMovieStmt,
+		unlikeTrackStmt:                                q.unlikeTrackStmt,
+		updateAlbumCoverStmt:                           q.updateAlbumCoverStmt,
+		updateDeviceLastUsedStmt:                       q.updateDeviceLastUsedStmt,
+		updateGeneralSettingsStmt:                      q.updateGeneralSettingsStmt,
+		updateLibrarySettingsStmt:                      q.updateLibrarySettingsStmt,
+		updateMovieStmt:                                q.updateMovieStmt,
+		updateMoviePlaylistStmt:                        q.updateMoviePlaylistStmt,
+		updateMovieTmdbMetadataStmt:                    q.updateMovieTmdbMetadataStmt,
+		updatePlaybackServerSettingsStmt:               q.updatePlaybackServerSettingsStmt,
+		updatePlaylistStmt:                             q.updatePlaylistStmt,
+		updatePlaylistTimestampStmt:                    q.updatePlaylistTimestampStmt,
+		updateShowEpisodeMetadataStmt:                  q.updateShowEpisodeMetadataStmt,
+		updateShowMetadataStmt:                         q.updateShowMetadataStmt,
+		updateShowSeasonMetadataStmt:                   q.updateShowSeasonMetadataStmt,
+		updateTrackPositionStmt:                        q.updateTrackPositionStmt,
+		updateUserAvatarStmt:                           q.updateUserAvatarStmt,
+		updateUserEmailStmt:                            q.updateUserEmailStmt,
+		updateUserNameStmt:                             q.updateUserNameStmt,
+		updateUserPasswordStmt:                         q.updateUserPasswordStmt,
+		updateUserPinStmt:                              q.updateUserPinStmt,
+		upsertAlbumStmt:                                q.upsertAlbumStmt,
+		upsertArtistStmt:                               q.upsertArtistStmt,
+		upsertCastStmt:                                 q.upsertCastStmt,
+		upsertCrewStmt:                                 q.upsertCrewStmt,
+		upsertExtraVideoStmt:                           q.upsertExtraVideoStmt,
+		upsertLocalShowStmt:                            q.upsertLocalShowStmt,
+		upsertLocalShowEpisodeStmt:                     q.upsertLocalShowEpisodeStmt,
+		upsertLocalShowSeasonStmt:                      q.upsertLocalShowSeasonStmt,
+		upsertMovieStmt:                                q.upsertMovieStmt,
+		upsertMovieFileFingerprintStmt:                 q.upsertMovieFileFingerprintStmt,
+		upsertMovieWatchProgressStmt:                   q.upsertMovieWatchProgressStmt,
+		upsertMusicProviderMatchStmt:                   q.upsertMusicProviderMatchStmt,
+		upsertMusicianStmt:                             q.upsertMusicianStmt,
+		upsertNetworkStmt:                              q.upsertNetworkStmt,
+		upsertProductionCompanyStmt:                    q.upsertProductionCompanyStmt,
+		upsertRemuxSafetyVerdictStmt:                   q.upsertRemuxSafetyVerdictStmt,
+		upsertShowEpisodeWatchProgressStmt:             q.upsertShowEpisodeWatchProgressStmt,
+		upsertShowFileStmt:                             q.upsertShowFileStmt,
+		upsertShowFingerprintStmt:                      q.upsertShowFingerprintStmt,
+		upsertShowRemuxSafetyVerdictStmt:               q.upsertShowRemuxSafetyVerdictStmt,
+		upsertTrackStmt:                                q.upsertTrackStmt,
+		upsertTrackFileFingerprintStmt:                 q.upsertTrackFileFingerprintStmt,
+		upsertUserPreferencesStmt:                      q.upsertUserPreferencesStmt,
+		upsertUserTrackStatsStmt:                       q.upsertUserTrackStatsStmt,
+		userExistsStmt:                                 q.userExistsStmt,
 	}
 }

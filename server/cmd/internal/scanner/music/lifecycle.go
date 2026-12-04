@@ -2,6 +2,7 @@ package music
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"path/filepath"
 	"time"
@@ -13,9 +14,8 @@ import (
 )
 
 const (
-	reasonFailed         = "Unable to inspect, probe, or save this track. Any previous record was preserved."
-	reasonSpotifyStopped = "Spotify lookups stopped after provider failures. Pending artists, albums and tracks will retry on a later scan."
-	reasonAppleStopped   = "Apple Music lookups stopped after provider failures. Pending albums will retry on a later scan."
+	reasonFailed       = "Unable to inspect, probe, or save this track. Any previous record was preserved."
+	reasonAppleStopped = "Apple Music lookups stopped after provider failures. Pending albums will retry on a later scan."
 )
 
 // Start launches a scan asynchronously when configured and no music scan is running.
@@ -31,6 +31,19 @@ func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
 // runMusicScan expects beginReport to have published the run it continues.
 // changes is nil for a library scan.
 func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
+	// The background worker never writes beside a scan. It resumes once the
+	// run is over with the albums the run touched, or with every album after
+	// a library scan or a run that stopped before it knew them.
+	s.lookups.pause()
+	var scanned *musicScanContext
+	defer func() {
+		resume := lookupRequest{full: true}
+		hasScope := changes.Scoped() && scanned != nil && scanned.scope != nil
+		if hasScope {
+			resume = albumsRequest(scanned.scope.albums)
+		}
+		s.lookups.resume(resume)
+	}()
 	report := newScanReport(s.Status())
 	ctx := s.scanContext
 	stopProgressLog := scanner.StartProgressLog(scanner.ProgressLogInterval, func() {
@@ -74,6 +87,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		return
 	}
 	scan := newMusicScanContext(scanIndex)
+	scanned = scan
 	scan.changes = changes
 	scan.appleEnabled = s.apple != nil && s.appleLookupsEnabled()
 	report.scan = scan
@@ -98,6 +112,10 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		report.Issue(path, scanner.PhaseDiscovery, scanner.ReasonDiscoveryEntry)
 	}
 	onFile := func(file scanner.ScanFile) error {
+		skipped := skipFile(file.Path)
+		if skipped {
+			return nil
+		}
 		reconciliation.MarkSeen(file.Path)
 		batch = append(batch, file)
 		report.status.Total++
@@ -108,7 +126,8 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 
 		return nil
 	}
-	err = scanner.WalkRun(ctx, directory, changes, paths, helpers.ValidAudioExtensions, onError, onFile, nil)
+	allowed := func(path string) bool { return AllowDirectory(directory, path) }
+	err = scanner.WalkRun(ctx, directory, changes, paths, helpers.ValidAudioExtensions, onError, onFile, allowed)
 	if err != nil {
 		fail(err, scanner.ReasonDiscoveryInterrupted)
 		return
@@ -140,7 +159,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	if changes.Scoped() {
 		scan.scope, err = s.touchedScope(ctx, scan.touched)
 		if err != nil {
-			fail(err, "Unable to read the touched albums and artists.")
+			fail(err, "Unable to read the touched albums.")
 			return
 		}
 		// Merges of the local phase are already in the scope.
@@ -149,13 +168,20 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 
 	s.phase(report, scanner.PhaseEnrichment)
 	err = s.enrichFromApple(ctx, scan, report)
+	// The worker's pass after the run reads the albums the Apple pass merged
+	// touched ones into, also when the pass stopped after a merge.
+	refreshErr := s.refreshScope(ctx, scan)
+	if refreshErr != nil {
+		// The scope may name albums a merge deleted: the worker resumes
+		// with every album instead.
+		scan.scope = nil
+	}
 	if err != nil {
 		fail(err, "Apple Music lookups stopped after an error; remaining albums are retried on the next scan.")
 		return
 	}
-	err = s.retrySpotify(ctx, scan, report)
-	if err != nil {
-		fail(err, "Spotify retries stopped after an error; remaining artists and albums are retried on the next scan.")
+	if refreshErr != nil {
+		fail(refreshErr, "Unable to read the touched albums.")
 	}
 }
 
@@ -166,7 +192,7 @@ func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext,
 	for _, file := range files {
 		report.Activate(file.Path)
 		s.publish(report)
-		outcome, existed, err := s.processFile(ctx, scan, file)
+		outcome, existed, err := s.processFile(ctx, scan, root, file)
 		report.Deactivate(file.Path)
 		contextErr := ctx.Err()
 		if contextErr != nil {
@@ -200,18 +226,20 @@ func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext,
 			report.status.Imported++
 			scan.touch(file.Path)
 		}
-		s.noteSpotifyStop(scan, report)
 		s.publish(report)
 	}
 }
 
 // processFile returns the file outcome and whether the cleaned path was in
 // the catalog when the scan started, which decides imported versus updated.
-func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, file scanner.ScanFile) (outcome scanner.FileOutcome, existed bool, err error) {
+// root is the library folder the file was found under.
+func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, root string, file scanner.ScanFile) (outcome scanner.FileOutcome, existed bool, err error) {
 	file.Path = filepath.Clean(file.Path)
 	var previous *scanner.FileFingerprint
 	baseline, existed := scan.trackIndex[file.Path]
-	if existed {
+	// A move that forgot the file's digest (applyMoves) has it resolved
+	// again, even when a renamed folder left its metadata as it was.
+	if existed && baseline.SHA256 != ([sha256.Size]byte{}) {
 		previous = &baseline
 	}
 	inspection, err := scanner.InspectFile(ctx, file.Path, previous, s.now, scan.changes.QuietPeriod())
@@ -233,7 +261,7 @@ func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, file 
 	}
 	file.Size = inspection.Fingerprint.Size
 	catalog := s.readCatalogIDs(ctx, file, inspection)
-	resolved, resolveErr := s.resolveTrackFile(ctx, scan, file, catalog)
+	resolved, resolveErr := s.resolveTrackFile(ctx, root, file, catalog)
 	err = inspection.Validate(ctx)
 	if err != nil {
 		return outcome, existed, err

@@ -15,7 +15,6 @@ import (
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
-	spotifyapi "igloo/cmd/internal/spotify"
 )
 
 func TestProcessMusicBatchSkipsBadTrackAndCommitsGoodTrack(t *testing.T) {
@@ -71,42 +70,6 @@ func TestProcessMusicBatchSkipsBadTrackAndCommitsGoodTrack(t *testing.T) {
 	}
 	if ffprobeStub.Calls() != 2 {
 		t.Fatalf("ffprobe calls = %d, want 2", ffprobeStub.Calls())
-	}
-}
-
-func TestProcessMusicBatchUsesScanLocalEntityCaches(t *testing.T) {
-	app := setupMusicScanner(t)
-
-	spotifyStub := &musicScannerSpotifyStub{
-		artistErr: errors.New("artist unavailable"),
-		albumErr:  errors.New("album unavailable"),
-	}
-	app.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	app.spotify = spotifyStub
-
-	dir := t.TempDir()
-	files := []scanner.ScanFile{
-		{
-			Path: filepath.Join(dir, "Track One.m4a"),
-			Ext:  "m4a",
-			Size: 5,
-		},
-		{
-			Path: filepath.Join(dir, "Track Two.m4a"),
-			Ext:  "m4a",
-			Size: 6,
-		},
-	}
-
-	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), files)
-	if scanned != 2 || skipped != 0 || errCount != 0 {
-		t.Fatalf("scan result scanned=%d skipped=%d errors=%d, want 2/0/0", scanned, skipped, errCount)
-	}
-	if spotifyStub.artistCalls != 1 {
-		t.Fatalf("artist calls = %d, want 1", spotifyStub.artistCalls)
-	}
-	if spotifyStub.albumCalls != 1 {
-		t.Fatalf("album calls = %d, want 1", spotifyStub.albumCalls)
 	}
 }
 
@@ -401,6 +364,7 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	resolved := &resolvedTrack{
 		params:    database.UpsertTrackParams{FilePath: musicDir + "/track.m4a", FileName: "track.m4a", Title: "Track", Size: 4, Container: "m4a", MimeType: "audio/mp4"},
 		musicians: []resolvedMusician{{name: "Artist", sortName: "Artist"}},
+		genreTag:  "Genre",
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
 	inspection, inspectErr := scanner.InspectFile(ctx, resolved.params.FilePath, nil, s.now, scanner.FileQuietPeriod)
@@ -421,7 +385,7 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 		if exists {
 			t.Error("track index updated before invalidation")
 		}
-		_, cached := scan.musicianIDs.Get(scanner.NormalizedScanCacheKey("Artist"))
+		_, cached := scan.genreIDs.Get(scanner.NormalizedScanCacheKey("Genre", "music"))
 		if cached {
 			t.Error("entity caches merged before invalidation")
 		}
@@ -455,9 +419,9 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	if !exists {
 		t.Error("committed track missing from scan index")
 	}
-	_, cached := scan.musicianIDs.Get(scanner.NormalizedScanCacheKey("Artist"))
+	_, cached := scan.genreIDs.Get(scanner.NormalizedScanCacheKey("Genre", "music"))
 	if !cached {
-		t.Error("committed musician missing from scan cache")
+		t.Error("committed genre missing from scan cache")
 	}
 }
 
@@ -465,14 +429,12 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 	musicDir := t.TempDir()
 	cases := []struct {
 		name, table, when string
-		spotify           bool
 	}{
 		{name: "musician album", table: "musician_albums"},
 		{name: "track musician", table: "track_musicians"},
 		{name: "track genre", table: "track_genres"},
 		{name: "musician genre", table: "musician_genres"},
 		{name: "album genre", table: "album_genres"},
-		{name: "Spotify bookkeeping", table: "music_provider_matches", spotify: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -486,9 +448,6 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			metadata := testMusicMetadata()
 			metadata.Format.Tags.Genre = "Local Genre"
 			s.ffprobe = &scannertest.CountingProbe{Default: metadata}
-			if tc.spotify {
-				s.spotify = &musicScannerSpotifyStub{artist: &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "artist"}}, album: &spotifyapi.FullAlbum{SimpleAlbum: spotifyapi.SimpleAlbum{ID: "album"}}}
-			}
 			scan := newMusicScanContext(nil)
 			invalidations := 0
 			s.invalidateCommittedTrack = func(int64) { invalidations++ }
@@ -510,17 +469,11 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			if count != 1 {
 				t.Fatal("original track changed on rollback")
 			}
-			// External lookup outcomes survive rollback; database IDs never do.
+			// Database IDs never survive rollback.
 			expected := newMusicScanContext(nil)
 			expected.startedAt = scan.startedAt
-			expected.artistAttempts = scan.artistAttempts
-			expected.albumAttempts = scan.albumAttempts
 			expected.enrichmentCounts = scan.enrichmentCounts
 			expected.enrichmentOutcome = scan.enrichmentOutcome
-			expected.artistAttemptsByID = scan.artistAttemptsByID
-			expected.albumAttemptsByID = scan.albumAttemptsByID
-			expected.albumTracks = scan.albumTracks
-			expected.breaker = scan.breaker
 			expected.appleBreaker = scan.appleBreaker
 			if !reflect.DeepEqual(scan, expected) {
 				t.Fatalf("failed transaction published cache entries: %+v", scan)
@@ -591,5 +544,188 @@ func TestUniqueIDsPreservesOrderAndDropsRepeats(t *testing.T) {
 	present := validIDs(sql.NullInt64{}, sql.NullInt64{Int64: 5, Valid: true})
 	if !reflect.DeepEqual(present, []int64{5}) {
 		t.Fatalf("validIDs = %v, want only the valid id", present)
+	}
+}
+
+func TestAlbumMusicBrainzIDsFollowTheMajorityOfTheirTracks(t *testing.T) {
+	s := setupMusicScanner(t)
+	dir := t.TempDir()
+	const releaseA = "0a000000-0000-4000-8000-000000000000"
+	const releaseB = "0b000000-0000-4000-8000-000000000000"
+	const group = "0c000000-0000-4000-8000-000000000000"
+	tagged := func(title, release string) ffprobe.FormatTags {
+		return ffprobe.FormatTags{Title: title, Artist: "Coldplay", Album: "Parachutes", MusicBrainzReleaseID: release, MusicBrainzReleaseGroupID: group}
+	}
+	albumIDs := func() (string, string) {
+		t.Helper()
+		var release, releaseGroup sql.NullString
+		err := s.tx.DB.QueryRow("SELECT musicbrainz_release_id, musicbrainz_release_group_id FROM albums").Scan(&release, &releaseGroup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return release.String, releaseGroup.String
+	}
+
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "one"), 1, tagged("One", releaseB))
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "two"), 1, tagged("Two", releaseA))
+	release, releaseGroup := albumIDs()
+	if release != releaseA || releaseGroup != group {
+		t.Fatalf("tied album ids = %q, %q, want the lowest release %q and %q", release, releaseGroup, releaseA, group)
+	}
+
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "three"), 1, tagged("Three", releaseB))
+	release, _ = albumIDs()
+	if release != releaseB {
+		t.Fatalf("album release = %q, want the majority %q", release, releaseB)
+	}
+
+	// Changing a track's tags takes its vote back.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "three"), 2, tagged("Three", ""))
+	release, _ = albumIDs()
+	if release != releaseA {
+		t.Fatalf("album release after a vote went away = %q, want %q", release, releaseA)
+	}
+}
+
+func TestArtistMusicBrainzIDsPairWithCreditsOnlyOnePerCredit(t *testing.T) {
+	s := setupMusicScanner(t)
+	dir := t.TempDir()
+	const lead = "1a000000-0000-4000-8000-000000000000"
+	const guest = "1b000000-0000-4000-8000-000000000000"
+	musicianIDs := func() map[string]string {
+		t.Helper()
+		rows, err := s.tx.DB.Query("SELECT name, COALESCE(musicbrainz_id, '') FROM musicians")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		ids := map[string]string{}
+		for rows.Next() {
+			var name, id string
+			err = rows.Scan(&name, &id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[name] = id
+		}
+		return ids
+	}
+
+	// The ARTISTS tag names two credits and the id tag gives one id each.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "one"), 1, ffprobe.FormatTags{
+		Title: "One", Artist: "Lead feat. Guest", Artists: "Lead;Guest", MusicBrainzArtistID: lead + ";" + guest,
+	})
+	got := musicianIDs()
+	if got["Lead"] != lead || got["Guest"] != guest || len(got) != 2 {
+		t.Fatalf("musician ids = %v, want Lead %s and Guest %s", got, lead, guest)
+	}
+
+	// One credit and two ids: the positions cannot be trusted, so no vote.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "two"), 1, ffprobe.FormatTags{
+		Title: "Two", Artist: "Solo", MusicBrainzArtistID: lead + ";" + guest,
+	})
+	got = musicianIDs()
+	if got["Solo"] != "" {
+		t.Fatalf("Solo musicbrainz_id = %q, want none from an unpaired id list", got["Solo"])
+	}
+
+	// A lone credit that reads as two names, beside one id: ffprobe may have
+	// cut an m4a's (MP4) list to its first id, which is one of the two artists'.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "three"), 1, ffprobe.FormatTags{
+		Title: "Three", Artist: "Sonny Rollins & Coleman Hawkins", MusicBrainzArtistID: lead,
+	})
+	got = musicianIDs()
+	if got["Sonny Rollins & Coleman Hawkins"] != "" {
+		t.Fatalf("Sonny Rollins & Coleman Hawkins musicbrainz_id = %q, want none for a lone compound credit in an m4a", got["Sonny Rollins & Coleman Hawkins"])
+	}
+	// A Vorbis comment list is never cut, so a FLAC's one id is the duo's.
+	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{
+		Title: "Four", Artist: "Hall & Oates", MusicBrainzArtistID: guest,
+	})}
+	imported, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: filepath.Join(dir, "four.flac"), Ext: "flac", Size: 1}})
+	if imported != 1 || failures != 0 {
+		t.Fatalf("scan four.flac: %d imported, %d failed", imported, failures)
+	}
+	got = musicianIDs()
+	if got["Hall & Oates"] != guest {
+		t.Fatalf("Hall & Oates musicbrainz_id = %q, want %q from a whole Vorbis list", got["Hall & Oates"], guest)
+	}
+
+	// Removing the only voting track clears the artist's id.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(dir, "one"), 2, ffprobe.FormatTags{
+		Title: "One", Artist: "Lead feat. Guest", Artists: "Lead;Guest",
+	})
+	got = musicianIDs()
+	if got["Lead"] != "" || got["Guest"] != "" {
+		t.Fatalf("musician ids after the votes went away = %v, want none", got)
+	}
+	votes := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_credit_ids c JOIN tracks t ON t.id = c.track_id WHERE t.file_path = ?", filepath.Join(dir, "one"))
+	if votes != 0 {
+		t.Fatalf("music_credit_ids rows for the rescanned track = %d, want 0", votes)
+	}
+}
+
+func TestTrackMetadataKeepsTheTagsLaterPassesRead(t *testing.T) {
+	s := setupMusicScanner(t)
+	const recording = "2a000000-0000-4000-8000-000000000000"
+	const albumArtist = "2b000000-0000-4000-8000-000000000000"
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{
+		Title: "One", Artist: "A", Album: "Pure Dance", Track: "2", TrackTotal: "12", Disc: "1/2",
+		Compilation: "1", ISRC: "usum71703861", Label: "Ministry of Sound", Artists: "A;B",
+		MusicBrainzRecordingID: recording, MusicBrainzAlbumArtistID: albumArtist,
+	})
+
+	var row struct {
+		isrc, label, recording, albumArtists string
+		compilation                          bool
+		trackTotal                           int64
+	}
+	err := s.tx.DB.QueryRow(`SELECT isrc, label, mb_recording_id, mb_album_artist_ids, compilation, track_total
+		FROM music_track_metadata`).Scan(&row.isrc, &row.label, &row.recording, &row.albumArtists, &row.compilation, &row.trackTotal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := struct {
+		isrc, label, recording, albumArtists string
+		compilation                          bool
+		trackTotal                           int64
+	}{"USUM71703861", "Ministry of Sound", recording, albumArtist, true, 12}
+	if row != want {
+		t.Fatalf("music_track_metadata = %+v, want %+v", row, want)
+	}
+}
+
+func TestArtistMusicBrainzIDGetsOneVotePerTrack(t *testing.T) {
+	s := setupMusicScanner(t)
+	const first = "6a000000-0000-4000-8000-000000000000"
+	const repeat = "6b000000-0000-4000-8000-000000000000"
+	const other = "6c000000-0000-4000-8000-000000000000"
+	// The repeated credit's second id does not out-vote its first.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{
+		Title: "One", Artist: "Artist One, Artist Two, Artist One", MusicBrainzArtistID: first + ";" + other + ";" + repeat,
+	})
+	votes := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_credit_ids")
+	if votes != 2 {
+		t.Fatalf("music_credit_ids rows = %d, want one per credited artist", votes)
+	}
+	var id string
+	err := s.tx.DB.QueryRow("SELECT musicbrainz_id FROM musicians WHERE name = 'Artist One'").Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != first {
+		t.Fatalf("Artist One musicbrainz_id = %q, want the first credit's %q", id, first)
+	}
+}
+
+func TestASingleArtistsValueIsKeptAsTheLeadNotAsCredits(t *testing.T) {
+	s := setupMusicScanner(t)
+	// The ID3 list was cut to its first value: the lead, not the credits.
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "one"), 1, ffprobe.FormatTags{
+		Title: "One", Artist: "Leslie Odom, Jr. & Lin-Manuel Miranda", Artists: "Leslie Odom, Jr.",
+	})
+	credits := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_musicians")
+	if credits != 2 {
+		t.Fatalf("credits = %d, want the ARTIST string's two", credits)
 	}
 }

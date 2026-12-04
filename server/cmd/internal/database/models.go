@@ -9,20 +9,24 @@ import (
 )
 
 type Album struct {
-	ID          int64          `json:"id"`
-	Title       string         `json:"title"`
-	SortTitle   string         `json:"sort_title"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	AppleID     sql.NullInt64  `json:"apple_id"`
-	AlbumType   sql.NullString `json:"album_type"`
-	Musician    sql.NullString `json:"musician"`
-	ReleaseDate sql.NullString `json:"release_date"`
-	Year        sql.NullInt64  `json:"year"`
-	TotalTracks sql.NullInt64  `json:"total_tracks"`
-	Cover       sql.NullString `json:"cover"`
-	CoverSource sql.NullString `json:"-"`
-	CreatedAt   string         `json:"created_at"`
-	UpdatedAt   string         `json:"updated_at"`
+	ID                        int64          `json:"id"`
+	Title                     string         `json:"title"`
+	SortTitle                 string         `json:"sort_title"`
+	SpotifyID                 sql.NullString `json:"spotify_id"`
+	AppleID                   sql.NullInt64  `json:"apple_id"`
+	MusicbrainzReleaseID      sql.NullString `json:"-"`
+	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
+	AlbumType                 sql.NullString `json:"album_type"`
+	Musician                  sql.NullString `json:"musician"`
+	ReleaseDate               sql.NullString `json:"release_date"`
+	Year                      sql.NullInt64  `json:"year"`
+	TotalTracks               sql.NullInt64  `json:"total_tracks"`
+	Cover                     sql.NullString `json:"cover"`
+	CoverSource               sql.NullString `json:"-"`
+	CoverLocal                sql.NullString `json:"-"`
+	MatchLocked               sql.NullString `json:"-"`
+	CreatedAt                 string         `json:"created_at"`
+	UpdatedAt                 string         `json:"updated_at"`
 }
 
 type Artist struct {
@@ -93,15 +97,19 @@ type MusicAlbumIdentity struct {
 }
 
 type Musician struct {
-	ID          int64          `json:"id"`
-	Name        string         `json:"name"`
-	SortName    string         `json:"sort_name"`
-	Summary     sql.NullString `json:"summary"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	Thumb       sql.NullString `json:"thumb"`
-	ThumbSource sql.NullString `json:"-"`
-	CreatedAt   string         `json:"created_at"`
-	UpdatedAt   string         `json:"updated_at"`
+	ID            int64          `json:"id"`
+	Name          string         `json:"name"`
+	SortName      string         `json:"sort_name"`
+	Summary       sql.NullString `json:"summary"`
+	SpotifyID     sql.NullString `json:"spotify_id"`
+	MusicbrainzID sql.NullString `json:"-"`
+	Thumb         sql.NullString `json:"thumb"`
+	ThumbSource   sql.NullString `json:"-"`
+	Fanart        sql.NullString `json:"fanart"`
+	FanartSource  sql.NullString `json:"-"`
+	MatchLocked   sql.NullString `json:"-"`
+	CreatedAt     string         `json:"created_at"`
+	UpdatedAt     string         `json:"updated_at"`
 }
 
 type Playlist struct {
@@ -132,6 +140,10 @@ type Setting struct {
 	SpotifyClientID            sql.NullString  `json:"spotify_client_id"`
 	SpotifyClientSecret        sql.NullString  `json:"spotify_client_secret"`
 	EnableAppleLookups         bool            `json:"enable_apple_lookups"`
+	EnableMusicbrainz          bool            `json:"enable_musicbrainz"`
+	MusicbrainzUrl             string          `json:"musicbrainz_url"`
+	TheaudiodbKey              sql.NullString  `json:"theaudiodb_key"`
+	FanarttvKey                sql.NullString  `json:"fanarttv_key"`
 	HardwareAccelerationDevice sql.NullString  `json:"hardware_acceleration_device"`
 	EnableWatcher              bool            `json:"enable_watcher"`
 	DownloadImages             bool            `json:"download_images"`

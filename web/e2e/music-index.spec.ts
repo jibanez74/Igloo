@@ -27,6 +27,38 @@ import {
   trackListItem,
 } from "./fixtures/music";
 
+type AlbumSearchRequest = { title: string; artist?: string };
+
+type CreateNotificationRequest = { title: string; message: string };
+
+// The Request Album search's answer: a MusicBrainz release group the
+// library lacks, and one it holds.
+const albumSearchResults = [
+  {
+    provider: "musicbrainz",
+    provider_id: "1dc4c347-a1db-32aa-b14f-bc9cc507b843",
+    provider_url: "https://musicbrainz.org/release-group/1dc4c347-a1db-32aa-b14f-bc9cc507b843",
+    title: "Parachutes",
+    artist_names: ["Coldplay"],
+    release_date: "2000-07-10",
+    album_type: "album",
+    cover_url: "",
+    already_in_library: false,
+  },
+  {
+    provider: "musicbrainz",
+    provider_id: "b5f5c2bb-2a44-4c8d-8a1b-0e7c2f7a6c11",
+    provider_url: "https://musicbrainz.org/release-group/b5f5c2bb-2a44-4c8d-8a1b-0e7c2f7a6c11",
+    title: "First Mock Album",
+    artist_names: ["Aurora Pines"],
+    release_date: "2021",
+    album_type: "album (live)",
+    cover_url: "",
+    already_in_library: true,
+    library_album_id: 1,
+  },
+];
+
 type CreatePlaylistRequest = {
   name: string;
   description?: string;
@@ -133,6 +165,8 @@ async function mockMusicIndexApi(
   const movieRequests: URL[] = [];
   const inTheatersRequests: URL[] = [];
   const createdPlaylists: CreatePlaylistRequest[] = [];
+  const albumSearches: AlbumSearchRequest[] = [];
+  const notifications: CreateNotificationRequest[] = [];
 
   await mockApi(page, {
     user: { is_admin: true },
@@ -148,6 +182,23 @@ async function mockMusicIndexApi(
 
       if (url.pathname === "/api/spotify/status" && method === "GET") {
         await fulfillJSON(route, apiResponse({ available: true }));
+        return true;
+      }
+
+      if (url.pathname === "/api/music/album-search/status" && method === "GET") {
+        await fulfillJSON(route, apiResponse({ available: true }));
+        return true;
+      }
+
+      if (url.pathname === "/api/music/album-search" && method === "POST") {
+        albumSearches.push(route.request().postDataJSON() as AlbumSearchRequest);
+        await fulfillJSON(route, apiResponse({ results: albumSearchResults }));
+        return true;
+      }
+
+      if (url.pathname === "/api/notifications" && method === "POST") {
+        notifications.push(route.request().postDataJSON() as CreateNotificationRequest);
+        await fulfillJSON(route, { error: false }, 201);
         return true;
       }
 
@@ -313,6 +364,8 @@ async function mockMusicIndexApi(
     inTheatersRequests,
     createdPlaylists,
     addedTracks,
+    albumSearches,
+    notifications,
   };
 }
 
@@ -562,4 +615,47 @@ test("playlists tab opens liked tracks subview with URL-backed pagination", asyn
   await expect(page).toHaveURL(/tab=playlists/);
   await expect(page.getByRole("button", { name: "View liked tracks" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create new playlist" })).toBeVisible();
+});
+
+test("Request Album searches MusicBrainz and files the picked album for an admin", async ({ page }) => {
+  const { albumSearches, notifications } = await mockMusicIndexApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto("/music");
+
+  const moreOptions = page.getByRole("button", { name: "More options" });
+  await moreOptions.click();
+  await page.getByRole("menuitem", { name: "Request Album" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Request Album" });
+  await expect(dialog.getByLabel("Album title")).toBeFocused();
+  await dialog.getByLabel("Album title").fill("Parachutes");
+  await dialog.getByLabel("Artist (optional)").fill("Coldplay");
+  await dialog.getByRole("button", { name: "Search", exact: true }).click();
+
+  await expect.poll(() => albumSearches).toEqual([{ title: "Parachutes", artist: "Coldplay" }]);
+  await expect(dialog.getByText("2 results found")).toBeVisible();
+  await expect(
+    dialog.getByText("This album is already in your library. Submitting will open the existing album page."),
+  ).toBeVisible();
+  const parachutes = dialog.getByRole("radio", { name: /Parachutes/ });
+  await expect(dialog.getByText("MusicBrainz ID: 1dc4c347-a1db-32aa-b14f-bc9cc507b843")).toBeVisible();
+
+  // The radio itself is visually hidden; its card, the label, is what a
+  // person clicks.
+  await dialog.getByText("Coldplay", { exact: true }).click();
+  await expect(parachutes).toBeChecked();
+  await dialog.getByRole("button", { name: "Send Request" }).click();
+
+  await expect.poll(() => notifications.map(notification => notification.title)).toEqual(["album_request"]);
+  const lines = notifications[0].message.split("\n");
+  expect(lines.slice(1)).toEqual([
+    "Album: Parachutes",
+    "Artists: Coldplay",
+    "Release date: 2000-07-10",
+    "MusicBrainz ID: 1dc4c347-a1db-32aa-b14f-bc9cc507b843",
+    "MusicBrainz URL: https://musicbrainz.org/release-group/1dc4c347-a1db-32aa-b14f-bc9cc507b843",
+  ]);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('"Parachutes" was sent to the admin notification queue.')).toBeVisible();
+  await expect(moreOptions).toBeFocused();
 });

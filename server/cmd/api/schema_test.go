@@ -501,8 +501,6 @@ func TestInitTables_Idempotent(t *testing.T) {
 		INSERT INTO genres (id, tag, genre_type) VALUES (1, 'Pop', 'music');
 		INSERT INTO track_musicians (track_id, musician_id) VALUES (1, 1);
 		INSERT INTO track_genres (track_id, genre_id) VALUES (1, 1);
-		INSERT INTO album_genres (album_id, genre_id, source) VALUES (1, 1, 'spotify');
-		INSERT INTO musician_genres (musician_id, genre_id, source) VALUES (1, 1, 'spotify');
 		INSERT INTO music_artist_identity (identity_key, musician_id) VALUES ('aurora', 1);
 		INSERT INTO music_album_identity (title_key, artist_key, album_id) VALUES ('daylight', 'aurora', 1);
 		INSERT INTO music_credit_metadata (track_id, musician_id, sort_name) VALUES (1, 1, 'aurora');
@@ -525,8 +523,8 @@ func TestInitTables_Idempotent(t *testing.T) {
 		{"track credit", `SELECT track_id || ':' || musician_id FROM track_musicians`, "1:1"},
 		{"track genre", `SELECT track_id || ':' || genre_id FROM track_genres`, "1:1"},
 		{"derived musician album", `SELECT musician_id || ':' || album_id FROM musician_albums`, "1:1"},
-		{"musician genre provenance", `SELECT group_concat(source) FROM (SELECT source FROM musician_genres WHERE musician_id = 1 AND genre_id = 1 ORDER BY source)`, "local,spotify"},
-		{"album genre provenance", `SELECT group_concat(source) FROM (SELECT source FROM album_genres WHERE album_id = 1 AND genre_id = 1 ORDER BY source)`, "local,spotify"},
+		{"derived musician genre", `SELECT musician_id || ':' || genre_id FROM musician_genres`, "1:1"},
+		{"derived album genre", `SELECT album_id || ':' || genre_id FROM album_genres`, "1:1"},
 		{"artist alias", `SELECT identity_key || ':' || musician_id FROM music_artist_identity`, "aurora:1"},
 		{"album alias", `SELECT title_key || ':' || artist_key || ':' || album_id FROM music_album_identity`, "daylight:aurora:1"},
 		{"sort contribution", `SELECT track_id || ':' || musician_id || ':' || sort_name FROM music_credit_metadata`, "1:1:aurora"},
@@ -977,6 +975,56 @@ func TestSchema_ArtworkSourceDecidesTheReturnedImage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An album's own art wins over its provider's cover, and a new Spotify or
+// Apple ID, which moves the provider copy's folder, leaves it in place.
+func TestSchema_AlbumLocalCoverWinsOverItsSource(t *testing.T) {
+	db := newTestDBApp(t).DB
+	const local = "/api/static/local/albums/1/cover.jpg?v=1a2b3c4d"
+	const downloaded = "/api/static/albums/abc/daylight_cover.jpg?v=5e6f7a8b"
+
+	cover := func() sql.NullString {
+		t.Helper()
+		var value sql.NullString
+		err := db.QueryRow(`SELECT cover FROM albums WHERE id = 1`).Scan(&value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(query, args...)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+
+	exec(`INSERT INTO albums (id, title, sort_title, cover_source, cover_local) VALUES (1, 'Daylight', 'daylight', '/first.jpg', ?)`, local)
+	if got := cover(); got.String != local {
+		t.Fatalf("after insert cover = %+v, want the local cover", got)
+	}
+	steps := []struct {
+		name  string
+		query string
+		args  []any
+		want  sql.NullString
+	}{
+		{"a new source keeps the local cover", `UPDATE albums SET cover_source = '/second.jpg' WHERE id = 1`, nil, sql.NullString{String: local, Valid: true}},
+		{"a new provider ID keeps it", `UPDATE albums SET spotify_id = 'abc' WHERE id = 1`, nil, sql.NullString{String: local, Valid: true}},
+		{"clearing it returns the source", `UPDATE albums SET cover_local = NULL WHERE id = 1`, nil, sql.NullString{String: "/second.jpg", Valid: true}},
+		{"a downloaded copy is the syncer's", `UPDATE albums SET cover = ? WHERE id = 1`, []any{downloaded}, sql.NullString{String: downloaded, Valid: true}},
+		{"a local cover replaces the copy", `UPDATE albums SET cover_local = ? WHERE id = 1`, []any{local}, sql.NullString{String: local, Valid: true}},
+		{"without a source it is the cover", `UPDATE albums SET cover_source = NULL WHERE id = 1`, nil, sql.NullString{String: local, Valid: true}},
+		{"and clearing it leaves none", `UPDATE albums SET cover_local = NULL WHERE id = 1`, nil, sql.NullString{}},
+	}
+	for _, step := range steps {
+		exec(step.query, step.args...)
+		if got := cover(); got != step.want {
+			t.Errorf("%s: cover = %+v, want %+v", step.name, got, step.want)
+		}
 	}
 }
 

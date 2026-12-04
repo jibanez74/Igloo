@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +32,10 @@ func generalSettingsBodyWithWatcher(staticDir string, watcher bool) string {
 		"spotify_client_id": "spotify-id",
 		"spotify_client_secret": "spotify-secret",
 		"enable_apple_lookups": false,
+		"enable_musicbrainz": false,
+		"musicbrainz_url": "https://mirror.example/mb/",
+		"theaudiodb_key": " audiodb-key ",
+		"fanarttv_key": "fanart-key",
 		"enable_watcher": %t,
 		"download_images": true,
 		"static_dir": %q,
@@ -62,6 +68,9 @@ func TestUpdateGeneralSettings_UpdatesDatabaseAndApplicationSettings(t *testing.
 	if settings.SpotifyClientSecret.String != "spotify-secret" || !settings.SpotifyClientSecret.Valid {
 		t.Fatalf("expected Spotify client secret to be saved, got %q valid=%v", settings.SpotifyClientSecret.String, settings.SpotifyClientSecret.Valid)
 	}
+	if settings.TheaudiodbKey.String != "audiodb-key" || settings.FanarttvKey.String != "fanart-key" {
+		t.Fatalf("expected the TheAudioDB and fanart.tv keys to be saved trimmed, got %q %q", settings.TheaudiodbKey.String, settings.FanarttvKey.String)
+	}
 	if !settings.EnableWatcher || !settings.DownloadImages {
 		t.Fatal("expected boolean general settings to be enabled")
 	}
@@ -89,6 +98,10 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
 	artwork := &artworkRequests{}
 	app.Artwork = artwork
+	// Albums' own art lives in the static directory too, so moving it asks
+	// the music worker to copy it again.
+	music := &musicLookupRequests{musicStartFunc: func() scanner.StartResult { return scanner.StartResult{} }}
+	app.MusicScanner = music
 	staticDir := filepath.Join(t.TempDir(), "static")
 	otherStaticDir := filepath.Join(t.TempDir(), "static")
 
@@ -102,13 +115,14 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 		body        string
 		wantPasses  int32
 		wantReverts int32
+		wantLookups int32
 	}{
-		{"turning downloads on", generalSettingsBody(staticDir), 1, 0},
-		{"saving the same values", generalSettingsBody(staticDir), 1, 0},
-		{"changing another setting", generalSettingsBodyWithWatcher(staticDir, false), 1, 0},
-		{"moving the static directory", generalSettingsBody(otherStaticDir), 2, 1},
-		{"turning downloads off", downloadsOff(otherStaticDir), 3, 2},
-		{"moving the directory while off", downloadsOff(staticDir), 4, 2},
+		{"turning downloads on", generalSettingsBody(staticDir), 1, 0, 1},
+		{"saving the same values", generalSettingsBody(staticDir), 1, 0, 1},
+		{"changing another setting", generalSettingsBodyWithWatcher(staticDir, false), 1, 0, 1},
+		{"moving the static directory", generalSettingsBody(otherStaticDir), 2, 1, 2},
+		{"turning downloads off", downloadsOff(otherStaticDir), 3, 2, 2},
+		{"moving the directory while off", downloadsOff(staticDir), 4, 2, 3},
 	}
 	for _, step := range steps {
 		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", step.body)
@@ -118,8 +132,159 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 		if artwork.count.Load() != step.wantPasses || artwork.reverts.Load() != step.wantReverts {
 			t.Fatalf("%s: passes = %d, reverts = %d; want %d and %d", step.name, artwork.count.Load(), artwork.reverts.Load(), step.wantPasses, step.wantReverts)
 		}
+		if music.lookups.Load() != step.wantLookups {
+			t.Fatalf("%s: music lookup passes = %d, want %d", step.name, music.lookups.Load(), step.wantLookups)
+		}
 	}
 }
+
+// A save that changes what the lookup stages read asks the music worker for
+// a pass while a stage is on: MusicBrainz, or Spotify with its credentials.
+// The URL is stored normalized and anything but an http or https address is
+// refused.
+func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
+	app := setupSessionTestApp(t)
+	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
+	app.Artwork = &artworkRequests{}
+	music := &musicLookupRequests{musicStartFunc: func() scanner.StartResult { return scanner.StartResult{} }}
+	app.MusicScanner = music
+	staticDir := filepath.Join(t.TempDir(), "static")
+	body := func(enabled bool, url string) string {
+		value := strings.Replace(generalSettingsBody(staticDir), `"enable_musicbrainz": false`, fmt.Sprintf(`"enable_musicbrainz": %t`, enabled), 1)
+		return strings.Replace(value, `"https://mirror.example/mb/"`, strconv.Quote(url), 1)
+	}
+	withFanartKey := func(body, key string) string {
+		return strings.Replace(body, `"fanarttv_key": "fanart-key"`, `"fanarttv_key": `+strconv.Quote(key), 1)
+	}
+	withoutSpotify := func(body string) string {
+		return strings.Replace(body, `"spotify_client_secret": "spotify-secret"`, `"spotify_client_secret": ""`, 1)
+	}
+
+	steps := []struct {
+		name        string
+		body        string
+		wantURL     string
+		wantEnabled bool
+		wantLookups int32
+	}{
+		// The first save also moves the static directory, which asks for one.
+		{"off, on a mirror", withoutSpotify(body(false, " https://mirror.example/mb/ ")), "https://mirror.example/mb", false, 1},
+		{"turning it on", withoutSpotify(body(true, "https://mirror.example/mb")), "https://mirror.example/mb", true, 2},
+		{"saving the same values", withoutSpotify(body(true, "https://mirror.example/mb/")), "https://mirror.example/mb", true, 2},
+		{"moving to the official service", withoutSpotify(body(true, "https://musicbrainz.org")), "https://musicbrainz.org", true, 3},
+		// Another key asks for a pass: fanart.tv has more to look up.
+		{"a new fanart.tv key", withoutSpotify(withFanartKey(body(true, "https://musicbrainz.org"), "other")), "https://musicbrainz.org", true, 4},
+		// With every stage off, nothing is left to look up.
+		{"turning it off", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 4},
+		{"moving while off", withoutSpotify(body(false, "http://10.0.0.2:5000")), "http://10.0.0.2:5000", false, 4},
+		{"a new key while off", withoutSpotify(withFanartKey(body(false, "http://10.0.0.2:5000"), "")), "http://10.0.0.2:5000", false, 4},
+		// Spotify credentials turn its stages on, and while they are on any
+		// change asks again: it stopped whichever stage was running.
+		{"Spotify credentials", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 5},
+		{"moving while only Spotify is on", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 6},
+		{"removing the credentials", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 6},
+	}
+	for _, step := range steps {
+		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", step.body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", step.name, w.Code, w.Body.String())
+		}
+		stored := app.CurrentSettings()
+		if stored.MusicbrainzUrl != step.wantURL || stored.EnableMusicbrainz != step.wantEnabled {
+			t.Fatalf("%s: stored %q enabled %v, want %q %v", step.name, stored.MusicbrainzUrl, stored.EnableMusicbrainz, step.wantURL, step.wantEnabled)
+		}
+		if !strings.Contains(w.Body.String(), `"musicbrainz_url":"`+step.wantURL+`"`) {
+			t.Fatalf("%s: response = %s", step.name, w.Body.String())
+		}
+		if music.lookups.Load() != step.wantLookups {
+			t.Fatalf("%s: music lookup passes = %d, want %d", step.name, music.lookups.Load(), step.wantLookups)
+		}
+	}
+
+	before := *app.CurrentSettings()
+	for _, url := range []string{"", "musicbrainz.org", "ftp://musicbrainz.org", "https://musicbrainz.org/?x=1"} {
+		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body(true, url))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "MusicBrainz URL") {
+			t.Fatalf("url %q: status %d: %s", url, w.Code, w.Body.String())
+		}
+	}
+	if *app.CurrentSettings() != before {
+		t.Fatal("a refused URL changed the settings")
+	}
+}
+
+// A new TheAudioDB or fanart.tv key forgets that provider's outcomes, so the
+// pass it asks for looks everything up again; other providers keep theirs.
+func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) {
+	app := setupSessionTestApp(t)
+	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
+	app.MusicScanner = &musicLookupRequests{musicStartFunc: func() scanner.StartResult { return scanner.StartResult{} }}
+	staticDir := filepath.Join(t.TempDir(), "static")
+	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
+	if w.Code != http.StatusOK {
+		t.Fatalf("seed: status %d: %s", w.Code, w.Body.String())
+	}
+	_, err := app.DB.Exec(`INSERT INTO musicians (id, name, sort_name) VALUES (1, 'Band', 'Band')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{"theaudiodb", "fanarttv", "musicbrainz"} {
+		_, err = app.DB.Exec(`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status) VALUES ('musician', 1, ?, 'unmatched')`, provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	providers := func() []string {
+		rows, err := app.DB.Query(`SELECT provider FROM music_provider_matches ORDER BY provider`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var names []string
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, name)
+		}
+		return names
+	}
+
+	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
+	if got := providers(); w.Code != http.StatusOK || strings.Join(got, ",") != "fanarttv,musicbrainz,theaudiodb" {
+		t.Fatalf("saving the same keys: status %d, outcomes %v", w.Code, got)
+	}
+	body := strings.Replace(generalSettingsBody(staticDir), `"theaudiodb_key": " audiodb-key "`, `"theaudiodb_key": "new-key"`, 1)
+	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body)
+	if got := providers(); w.Code != http.StatusOK || strings.Join(got, ",") != "fanarttv,musicbrainz" {
+		t.Fatalf("a new TheAudioDB key: status %d, outcomes %v", w.Code, got)
+	}
+
+	// The key and the forgetting commit together: a failed delete saves no
+	// key, so saving it again still forgets the old key's outcomes.
+	_, err = app.DB.Exec(`CREATE TRIGGER fail_outcome_delete BEFORE DELETE ON music_provider_matches BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = strings.Replace(generalSettingsBody(staticDir), `"fanarttv_key": "fanart-key"`, `"fanarttv_key": "other-key"`, 1)
+	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body)
+	var stored string
+	err = app.DB.QueryRow(`SELECT fanarttv_key FROM settings`).Scan(&stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusInternalServerError || stored != "fanart-key" || app.CurrentSettings().FanarttvKey.String != "fanart-key" {
+		t.Fatalf("a failed forget: status %d, stored key %q, current %q", w.Code, stored, app.CurrentSettings().FanarttvKey.String)
+	}
+}
+
+type musicLookupRequests struct {
+	musicStartFunc
+	lookups atomic.Int32
+}
+
+func (m *musicLookupRequests) RequestLookups() { m.lookups.Add(1) }
 
 func TestGeneralSettingsRestartRequired_OnlyForStartupClients(t *testing.T) {
 	previous := database.Setting{
@@ -133,8 +298,8 @@ func TestGeneralSettingsRestartRequired_OnlyForStartupClients(t *testing.T) {
 		want   bool
 	}{
 		{"tmdb key", func(s *database.Setting) { s.TmdbKey.String = "rotated" }, true},
-		{"spotify client id", func(s *database.Setting) { s.SpotifyClientID = sql.NullString{String: "id", Valid: true} }, true},
-		{"spotify client secret", func(s *database.Setting) { s.SpotifyClientSecret = sql.NullString{String: "secret", Valid: true} }, true},
+		{"spotify client id", func(s *database.Setting) { s.SpotifyClientID = sql.NullString{String: "id", Valid: true} }, false},
+		{"spotify client secret", func(s *database.Setting) { s.SpotifyClientSecret = sql.NullString{String: "secret", Valid: true} }, false},
 		{"static dir", func(s *database.Setting) { s.StaticDir = "/elsewhere/static" }, false},
 		{"transcode dir", func(s *database.Setting) { s.TranscodeDir = "/elsewhere/transcode" }, false},
 		{"download images flag", func(s *database.Setting) { s.DownloadImages = true }, false},
@@ -216,6 +381,10 @@ func TestUpdateGeneralSettings_ClearsOptionalStringSettings(t *testing.T) {
 		"spotify_client_id": "",
 		"spotify_client_secret": "",
 		"enable_apple_lookups": true,
+		"enable_musicbrainz": false,
+		"musicbrainz_url": "https://musicbrainz.org",
+		"theaudiodb_key": " ",
+		"fanarttv_key": "",
 		"enable_watcher": false,
 		"download_images": false,
 		"static_dir": %q,
@@ -230,7 +399,7 @@ func TestUpdateGeneralSettings_ClearsOptionalStringSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings after clear: %v", err)
 	}
-	if settings.TmdbKey.Valid || settings.SpotifyClientID.Valid || settings.SpotifyClientSecret.Valid {
+	if settings.TmdbKey.Valid || settings.SpotifyClientID.Valid || settings.SpotifyClientSecret.Valid || settings.TheaudiodbKey.Valid || settings.FanarttvKey.Valid {
 		t.Fatal("expected optional string settings to be cleared")
 	}
 }

@@ -162,6 +162,21 @@ test("artist links navigate to the musician details page", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Aurora Pines" })).toBeVisible();
 });
 
+// MusicBrainz names the release beside the catalog that matched the album.
+test("album details link the album's MusicBrainz release", async ({ page }) => {
+  await mockAlbumDetailsApi(page);
+
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
+
+  const details = page.getByRole("region", { name: "Album Details" });
+  const musicBrainz = details.getByRole("link", { name: "Glacier Sessions on MusicBrainz (opens in a new tab)" });
+  await expect(musicBrainz).toHaveText("Open on MusicBrainz");
+  await expect(musicBrainz).toHaveAttribute("href", "https://musicbrainz.org/release/0f0c2a6e-6c1e-4e0a-9d5e-2a7b1f5c9e11");
+  await expect(musicBrainz).toHaveAttribute("target", "_blank");
+  await expect(details.getByRole("link", { name: "Glacier Sessions on Spotify (opens in a new tab)" })).toBeVisible();
+});
+
 test("a slow detail load shows the page's skeleton inside the app shell", async ({ page }) => {
   await mockAlbumDetailsApi(page);
 

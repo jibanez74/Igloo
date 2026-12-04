@@ -27,7 +27,7 @@ The web app includes light and dark themes. The Go server serves it in a product
 - Watch rooms support movies, not TV episodes.
 - Photos are a coming-soon page.
 - The library watcher (**Settings → General**) applies added, changed, moved, and deleted files within seconds on local Linux disks; libraries on network shares or FUSE mounts, and every library on macOS, are polled every few minutes instead. With it off, use a startup or manual scan after adding files.
-- TMDB and Spotify are optional. Local scanning still works without their credentials, with less descriptive metadata and artwork. Apple Music lookups need no credentials and are on by default; they contact Apple only for files that carry iTunes catalog IDs. Turn them off in Settings, or set `ENABLE_APPLE_LOOKUPS=false` before the first start.
+- TMDB and Spotify are optional. Local scanning still works without their credentials, with less descriptive metadata and artwork. Apple Music lookups need no credentials and are on by default; they contact Apple only for files that carry iTunes catalog IDs. Turn them off in Settings, or set `ENABLE_APPLE_LOOKUPS=false` before the first start. MusicBrainz lookups also need no credentials and are on by default: after each music scan, a background pass finds each album's release on MusicBrainz, at most one request a second. Turn them off in Settings, or set `ENABLE_MUSICBRAINZ=false` before the first start.
 
 ## Get started from source
 
@@ -86,9 +86,9 @@ Some values apply every time the server starts:
 Other values seed **Settings only when the database has no Settings row**. After the first start, change them in the app:
 
 - `MOVIES_DIR`, `SHOWS_DIR`, and `MUSIC_DIR` choose library paths. `STATIC_DIR` and `TRANSCODE_DIR` choose artwork/upload storage and temporary HLS storage.
-- `TMDB_API_KEY` enables movie and TV metadata enrichment. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` enable music enrichment and Spotify search. `ENABLE_APPLE_LOOKUPS` (default `true`) controls matching iTunes Store purchases on Apple Music, which needs no credentials.
+- `TMDB_API_KEY` enables movie and TV metadata enrichment. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` enable music enrichment and Spotify search. `ENABLE_APPLE_LOOKUPS` (default `true`) controls matching iTunes Store purchases on Apple Music, which needs no credentials. `ENABLE_MUSICBRAINZ` (default `true`) controls the keyless MusicBrainz lookups, with album covers from the Cover Art Archive and artist photos, backgrounds and biographies from TheAudioDB, and `MUSICBRAINZ_URL` (default `https://musicbrainz.org`) may name a mirror. `THEAUDIODB_API_KEY` is an optional personal TheAudioDB key (blank uses the public one), and `FANARTTV_API_KEY` adds fanart.tv covers, photos and backgrounds.
 - `HARDWARE_ACCELERATION_DEVICE` defaults to `cpu`; `apple`, `intel`, and `nvidia` select supported host acceleration when FFmpeg and drivers allow it.
-- `ENABLE_WATCHER` turns on the library watcher for a new database; afterwards the Settings switch decides. `DOWNLOAD_IMAGES` does the same for downloading movie, TV and music artwork, cast and crew photos, and network logos into `STATIC_DIR`, which Igloo then serves instead of the TMDB, Spotify and Apple images; turning it off deletes them.
+- `ENABLE_WATCHER` turns on the library watcher for a new database; afterwards the Settings switch decides. `DOWNLOAD_IMAGES` does the same for downloading movie, TV and music artwork, cast and crew photos, and network logos into `STATIC_DIR`, which Igloo then serves instead of the TMDB and music provider images; turning it off deletes them.
 
 The `DEFAULT_ADMIN_*` values are used when there is no administrator; changing them later does not reset an existing account. Igloo creates application storage directories as needed, but it does not create media library directories. Make sure the process can write its database, static files, logs, and transcode directory.
 

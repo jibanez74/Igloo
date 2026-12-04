@@ -61,8 +61,24 @@ func TestAlbumHandlers_RejectBadIDsUnknownRowsAndNonAdmins(t *testing.T) {
 	}
 }
 
-// spotify_url is derived from the stored id, and album_type is whatever the
-// Spotify match reported; both are null for an unmatched album.
+// setProviderAlbumType stores a provider's album type the way a match does:
+// as the album's fallback, which the type rule then copies onto the album.
+func setProviderAlbumType(t *testing.T, app *Application, albumID int64, albumType string) {
+	t.Helper()
+	ctx := context.Background()
+	err := app.Queries.SaveMusicAlbumApple(ctx, database.SaveMusicAlbumAppleParams{AlbumID: albumID, AppleAlbumType: sql.NullString{String: albumType, Valid: true}})
+	if err != nil {
+		t.Fatalf("save provider album type: %v", err)
+	}
+	err = app.Queries.ReconcileMusicAlbumType(ctx, albumID)
+	if err != nil {
+		t.Fatalf("reconcile album type: %v", err)
+	}
+}
+
+// spotify_url is derived from the stored id, and album_type is the album's
+// stored type (its provider's here, unless its tracks' compilation flag
+// decides); both are null for an unmatched album without the flag.
 func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)
@@ -78,31 +94,34 @@ func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create matched album: %v", err)
 	}
-	err = app.Queries.UpdateMusicAlbumEnrichment(ctx, database.UpdateMusicAlbumEnrichmentParams{ID: matched.ID, AlbumType: sql.NullString{String: "single", Valid: true}})
-	if err != nil {
-		t.Fatalf("set album type: %v", err)
-	}
+	setProviderAlbumType(t, app, matched.ID, "single")
 	appleID := createTestAlbum(t, app, "Cry Pretty", "Carrie Underwood")
 	err = app.Queries.SetMusicAlbumAppleID(ctx, database.SetMusicAlbumAppleIDParams{ID: appleID, AppleID: sql.NullInt64{Int64: 1432044881, Valid: true}})
 	if err != nil {
 		t.Fatalf("set apple id: %v", err)
 	}
-	err = app.Queries.UpdateMusicAlbumEnrichment(ctx, database.UpdateMusicAlbumEnrichmentParams{ID: appleID, AlbumType: sql.NullString{String: "album", Valid: true}})
-	if err != nil {
-		t.Fatalf("set album type: %v", err)
-	}
+	setProviderAlbumType(t, app, appleID, "album")
 	unmatchedID := createTestAlbum(t, app, "Local Album", "Local Artist")
+	// The release id comes from the tags or the MusicBrainz lookup; either
+	// way the link is to the official site.
+	releaseID := createTestAlbum(t, app, "21", "Adele")
+	_, err = app.DB.ExecContext(ctx, `UPDATE albums SET musicbrainz_release_id = '4bbe0f83-844a-4c02-9d7e-91d006f2c24f' WHERE id = ?`, releaseID)
+	if err != nil {
+		t.Fatalf("set release id: %v", err)
+	}
 
 	tests := []struct {
-		name           string
-		albumID        int64
-		wantSpotifyURL any
-		wantAppleURL   any
-		wantAlbumType  map[string]any
+		name               string
+		albumID            int64
+		wantSpotifyURL     any
+		wantAppleURL       any
+		wantMusicBrainzURL any
+		wantAlbumType      map[string]any
 	}{
-		{"Spotify album", matched.ID, "https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE", nil, map[string]any{"String": "single", "Valid": true}},
-		{"Apple Music album", appleID, nil, "https://music.apple.com/us/album/1432044881", map[string]any{"String": "album", "Valid": true}},
-		{"unmatched album", unmatchedID, nil, nil, map[string]any{"String": "", "Valid": false}},
+		{"Spotify album", matched.ID, "https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE", nil, nil, map[string]any{"String": "single", "Valid": true}},
+		{"Apple Music album", appleID, nil, "https://music.apple.com/us/album/1432044881", nil, map[string]any{"String": "album", "Valid": true}},
+		{"MusicBrainz release", releaseID, nil, nil, "https://musicbrainz.org/release/4bbe0f83-844a-4c02-9d7e-91d006f2c24f", map[string]any{"String": "", "Valid": false}},
+		{"unmatched album", unmatchedID, nil, nil, nil, map[string]any{"String": "", "Valid": false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,7 +141,7 @@ func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 			if err != nil {
 				t.Fatalf("decode response: %v", err)
 			}
-			for field, want := range map[string]any{"spotify_url": tt.wantSpotifyURL, "apple_url": tt.wantAppleURL} {
+			for field, want := range map[string]any{"spotify_url": tt.wantSpotifyURL, "apple_url": tt.wantAppleURL, "musicbrainz_url": tt.wantMusicBrainzURL} {
 				got, present := resp.Data.Album[field]
 				if !present || got != want {
 					t.Fatalf("%s = %v (present %v), want %v", field, got, present, want)

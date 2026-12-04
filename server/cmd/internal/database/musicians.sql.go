@@ -8,6 +8,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const getAlbumsByMusicianID = `-- name: GetAlbumsByMusicianID :many
@@ -81,7 +82,7 @@ func (q *Queries) GetAlbumsByMusicianID(ctx context.Context, musicianID int64) (
 
 const getMusicianByID = `-- name: GetMusicianByID :one
 SELECT
-  id, name, sort_name, summary, spotify_id, thumb, thumb_source, created_at, updated_at
+  id, name, sort_name, summary, spotify_id, musicbrainz_id, thumb, thumb_source, fanart, fanart_source, match_locked, created_at, updated_at
 FROM musicians
 WHERE id = ?
 LIMIT 1
@@ -96,8 +97,12 @@ func (q *Queries) GetMusicianByID(ctx context.Context, id int64) (Musician, erro
 		&i.SortName,
 		&i.Summary,
 		&i.SpotifyID,
+		&i.MusicbrainzID,
 		&i.Thumb,
 		&i.ThumbSource,
+		&i.Fanart,
+		&i.FanartSource,
+		&i.MatchLocked,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -243,6 +248,53 @@ func (q *Queries) GetMusiciansByAlbumID(ctx context.Context, albumID int64) ([]G
 	return items, nil
 }
 
+const getMusiciansBySpotifyIDs = `-- name: GetMusiciansBySpotifyIDs :many
+SELECT
+  id,
+  spotify_id
+FROM musicians
+WHERE spotify_id IN (/*SLICE:spotify_ids*/?)
+`
+
+type GetMusiciansBySpotifyIDsRow struct {
+	ID        int64          `json:"id"`
+	SpotifyID sql.NullString `json:"spotify_id"`
+}
+
+// Fix match's Spotify results in the library, by artist id.
+func (q *Queries) GetMusiciansBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetMusiciansBySpotifyIDsRow, error) {
+	query := getMusiciansBySpotifyIDs
+	var queryParams []interface{}
+	if len(spotifyIds) > 0 {
+		for _, v := range spotifyIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:spotify_ids*/?", strings.Repeat(",?", len(spotifyIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:spotify_ids*/?", "NULL", 1)
+	}
+	rows, err := q.query(ctx, nil, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetMusiciansBySpotifyIDsRow{}
+	for rows.Next() {
+		var i GetMusiciansBySpotifyIDsRow
+		if err := rows.Scan(&i.ID, &i.SpotifyID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getTracksByMusicianID = `-- name: GetTracksByMusicianID :many
 SELECT
   t.id,
@@ -307,33 +359,6 @@ func (q *Queries) GetTracksByMusicianID(ctx context.Context, musicianID int64) (
 		return nil, err
 	}
 	return items, nil
-}
-
-const updateMusicianSpotifyThumb = `-- name: UpdateMusicianSpotifyThumb :one
-UPDATE musicians
-SET
-  thumb_source = ?,
-  updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, spotify_id, thumb_source
-`
-
-type UpdateMusicianSpotifyThumbParams struct {
-	ThumbSource sql.NullString `json:"-"`
-	ID          int64          `json:"id"`
-}
-
-type UpdateMusicianSpotifyThumbRow struct {
-	ID          int64          `json:"id"`
-	SpotifyID   sql.NullString `json:"spotify_id"`
-	ThumbSource sql.NullString `json:"-"`
-}
-
-func (q *Queries) UpdateMusicianSpotifyThumb(ctx context.Context, arg UpdateMusicianSpotifyThumbParams) (UpdateMusicianSpotifyThumbRow, error) {
-	row := q.queryRow(ctx, q.updateMusicianSpotifyThumbStmt, updateMusicianSpotifyThumb, arg.ThumbSource, arg.ID)
-	var i UpdateMusicianSpotifyThumbRow
-	err := row.Scan(&i.ID, &i.SpotifyID, &i.ThumbSource)
-	return i, err
 }
 
 const upsertMusician = `-- name: UpsertMusician :one

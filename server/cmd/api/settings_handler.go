@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/scanner"
 	"net/http"
 	"strings"
@@ -16,6 +17,10 @@ type generalSettingsResponse struct {
 	SpotifyClientID     *string `json:"spotify_client_id"`
 	SpotifyClientSecret *string `json:"spotify_client_secret"`
 	EnableAppleLookups  bool    `json:"enable_apple_lookups"`
+	EnableMusicBrainz   bool    `json:"enable_musicbrainz"`
+	MusicBrainzURL      string  `json:"musicbrainz_url"`
+	TheAudioDBKey       *string `json:"theaudiodb_key"`
+	FanartTVKey         *string `json:"fanarttv_key"`
 	EnableWatcher       bool    `json:"enable_watcher"`
 	DownloadImages      bool    `json:"download_images"`
 	StaticDir           string  `json:"static_dir"`
@@ -30,6 +35,10 @@ type updateGeneralSettingsRequest struct {
 	SpotifyClientID     *string `json:"spotify_client_id"`
 	SpotifyClientSecret *string `json:"spotify_client_secret"`
 	EnableAppleLookups  *bool   `json:"enable_apple_lookups"`
+	EnableMusicBrainz   *bool   `json:"enable_musicbrainz"`
+	MusicBrainzURL      *string `json:"musicbrainz_url"`
+	TheAudioDBKey       *string `json:"theaudiodb_key"`
+	FanartTVKey         *string `json:"fanarttv_key"`
 	EnableWatcher       *bool   `json:"enable_watcher"`
 	DownloadImages      *bool   `json:"download_images"`
 	StaticDir           *string `json:"static_dir"`
@@ -38,8 +47,8 @@ type updateGeneralSettingsRequest struct {
 
 // generalSettingsValues is the request with every field present and trimmed.
 type generalSettingsValues struct {
-	tmdbKey, spotifyClientID, spotifyClientSecret, staticDir, transcodeDir string
-	enableAppleLookups, enableWatcher, downloadImages                      bool
+	tmdbKey, spotifyClientID, spotifyClientSecret, musicBrainzURL, audioDBKey, fanartKey, staticDir, transcodeDir string
+	enableAppleLookups, enableMusicBrainz, enableWatcher, downloadImages                                          bool
 }
 
 // missingField names the first required field the request
@@ -52,6 +61,9 @@ func (req *updateGeneralSettingsRequest) missingField() string {
 		{"tmdb_key", req.TmdbKey},
 		{"spotify_client_id", req.SpotifyClientID},
 		{"spotify_client_secret", req.SpotifyClientSecret},
+		{"musicbrainz_url", req.MusicBrainzURL},
+		{"theaudiodb_key", req.TheAudioDBKey},
+		{"fanarttv_key", req.FanartTVKey},
 		{"static_dir", req.StaticDir},
 		{"transcode_dir", req.TranscodeDir},
 	}
@@ -62,6 +74,9 @@ func (req *updateGeneralSettingsRequest) missingField() string {
 	}
 	if req.EnableAppleLookups == nil {
 		return "enable_apple_lookups"
+	}
+	if req.EnableMusicBrainz == nil {
+		return "enable_musicbrainz"
 	}
 	if req.EnableWatcher == nil {
 		return "enable_watcher"
@@ -78,9 +93,13 @@ func (req *updateGeneralSettingsRequest) values() generalSettingsValues {
 		tmdbKey:             strings.TrimSpace(*req.TmdbKey),
 		spotifyClientID:     strings.TrimSpace(*req.SpotifyClientID),
 		spotifyClientSecret: strings.TrimSpace(*req.SpotifyClientSecret),
+		musicBrainzURL:      strings.TrimSpace(*req.MusicBrainzURL),
+		audioDBKey:          strings.TrimSpace(*req.TheAudioDBKey),
+		fanartKey:           strings.TrimSpace(*req.FanartTVKey),
 		staticDir:           strings.TrimSpace(*req.StaticDir),
 		transcodeDir:        strings.TrimSpace(*req.TranscodeDir),
 		enableAppleLookups:  *req.EnableAppleLookups,
+		enableMusicBrainz:   *req.EnableMusicBrainz,
 		enableWatcher:       *req.EnableWatcher,
 		downloadImages:      *req.DownloadImages,
 	}
@@ -99,6 +118,10 @@ func mapGeneralSettingsResponse(settings database.Setting) generalSettingsRespon
 		SpotifyClientID:     helpers.StringPtrFromNull(settings.SpotifyClientID),
 		SpotifyClientSecret: helpers.StringPtrFromNull(settings.SpotifyClientSecret),
 		EnableAppleLookups:  settings.EnableAppleLookups,
+		EnableMusicBrainz:   settings.EnableMusicbrainz,
+		MusicBrainzURL:      settings.MusicbrainzUrl,
+		TheAudioDBKey:       helpers.StringPtrFromNull(settings.TheaudiodbKey),
+		FanartTVKey:         helpers.StringPtrFromNull(settings.FanarttvKey),
 		EnableWatcher:       settings.EnableWatcher,
 		DownloadImages:      settings.DownloadImages,
 		StaticDir:           settings.StaticDir,
@@ -197,6 +220,12 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	musicBrainzURL, err := musicbrainz.NormalizeBaseURL(values.musicBrainzURL)
+	if err != nil {
+		helpers.ErrorJSON(w, errors.New("MusicBrainz URL must be an http or https address"), http.StatusBadRequest)
+		return
+	}
+
 	_, err = helpers.GetOrCreateDir(values.staticDir)
 	if err != nil {
 		app.Logger.Error("failed to validate static directory", "error", err, "path", values.staticDir)
@@ -217,16 +246,47 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	var previous database.Setting
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
-		updated, err := app.Queries.UpdateGeneralSettings(r.Context(), database.UpdateGeneralSettingsParams{
+		// The new keys and the forgetting of the old keys' outcomes commit
+		// together: a key saved with its old outcomes left would never look
+		// them up again, as saving it once more changes nothing.
+		tx, err := app.DB.BeginTx(r.Context(), nil)
+		if err != nil {
+			return database.Setting{}, err
+		}
+		defer tx.Rollback()
+		qtx := app.Queries.WithTx(tx)
+		updated, err := qtx.UpdateGeneralSettings(r.Context(), database.UpdateGeneralSettingsParams{
 			TmdbKey:             helpers.NullString(values.tmdbKey),
 			SpotifyClientID:     helpers.NullString(values.spotifyClientID),
 			SpotifyClientSecret: helpers.NullString(values.spotifyClientSecret),
 			EnableAppleLookups:  values.enableAppleLookups,
+			EnableMusicbrainz:   values.enableMusicBrainz,
+			MusicbrainzUrl:      musicBrainzURL,
+			TheaudiodbKey:       helpers.NullString(values.audioDBKey),
+			FanarttvKey:         helpers.NullString(values.fanartKey),
 			EnableWatcher:       values.enableWatcher,
 			DownloadImages:      values.downloadImages,
 			StaticDir:           values.staticDir,
 			TranscodeDir:        values.transcodeDir,
 		})
+		if err != nil {
+			return database.Setting{}, err
+		}
+		// Outcomes recorded under another key, failures and misses alike, are
+		// looked up again with the new one.
+		for provider, changed := range map[string]bool{
+			"theaudiodb": current.TheaudiodbKey != updated.TheaudiodbKey,
+			"fanarttv":   current.FanarttvKey != updated.FanarttvKey,
+		} {
+			if !changed {
+				continue
+			}
+			err = qtx.DeleteMusicProviderOutcomes(r.Context(), provider)
+			if err != nil {
+				return database.Setting{}, err
+			}
+		}
+		err = tx.Commit()
 		if err != nil {
 			return database.Setting{}, err
 		}
@@ -256,6 +316,22 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	if artworkChanged {
 		app.syncArtwork()
 	}
+	// Albums' own art is copied into the static directory whatever the
+	// download setting, so a new one needs the copies made again. A change to
+	// anything the lookup stages read stops the stage running, which asks for
+	// no pass of its own: while a stage is still on, lookups turned on, moved
+	// to another MusicBrainz service or given other keys or Spotify
+	// credentials look up what they have not, and the stages take up what the
+	// stopped one left.
+	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
+		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
+		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||
+		previous.SpotifyClientID != updatedSettings.SpotifyClientID || previous.SpotifyClientSecret != updatedSettings.SpotifyClientSecret
+	spotifyOn := updatedSettings.SpotifyClientID.String != "" && updatedSettings.SpotifyClientSecret.String != ""
+	lookupsChanged := lookupSettingsChanged && (updatedSettings.EnableMusicbrainz || spotifyOn)
+	if previous.StaticDir != updatedSettings.StaticDir || lookupsChanged {
+		app.MusicScanner.RequestLookups()
+	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Message: "Settings updated",
@@ -278,15 +354,14 @@ func (app *Application) syncWatcher() {
 }
 
 // generalSettingsRestartRequired reports whether a change only takes effect
-// after a restart: the TMDB and Spotify clients are built once at startup.
-// The static and transcode directories are read live, Apple lookups are read
-// at each music scan start, the watcher starts and stops with its flag, and
-// a change to the image-download flag or the static directory starts an
-// artwork pass.
+// after a restart: the TMDB client is built once at startup. The static and
+// transcode directories are read live, Apple lookups are read at each music
+// scan start, MusicBrainz, TheAudioDB, fanart.tv and Spotify lookups at each
+// background pass, the Spotify request pickers at each search, the watcher
+// starts and stops with its flag, and a change to the image-download flag or
+// the static directory starts an artwork pass.
 func generalSettingsRestartRequired(previous *database.Setting, next database.Setting) bool {
-	return previous.TmdbKey != next.TmdbKey ||
-		previous.SpotifyClientID != next.SpotifyClientID ||
-		previous.SpotifyClientSecret != next.SpotifyClientSecret
+	return previous.TmdbKey != next.TmdbKey
 }
 
 func (app *Application) UpdateLibrarySettings(w http.ResponseWriter, r *http.Request) {

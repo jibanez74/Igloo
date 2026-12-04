@@ -10,19 +10,22 @@ import (
 	"sync"
 
 	"igloo/cmd/internal/artwork"
+	"igloo/cmd/internal/coverart"
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fanarttv"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
 	applogger "igloo/cmd/internal/logger"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/preroll"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/movie"
 	"igloo/cmd/internal/scanner/music"
 	"igloo/cmd/internal/scanner/show"
 	"igloo/cmd/internal/scanner/watch"
-	"igloo/cmd/internal/spotify"
+	"igloo/cmd/internal/theaudiodb"
 	"igloo/cmd/internal/tmdb"
 
 	"github.com/alexedwards/scs/v2"
@@ -49,15 +52,26 @@ type Application struct {
 	// FrontendAssets is the filesystem ServeFrontend serves the SPA from:
 	// the embedded webdist in production, a test filesystem in tests. The
 	// decoded assets are cached per application on first use.
-	FrontendAssets          fs.FS
-	frontendAssetsOnce      sync.Once
-	frontendAssets          map[string]*frontendAsset
-	Logger                  applogger.LoggerInterface
-	LoggerCloser            func() error
-	Ffprobe                 ffprobe.FfprobeInterface
-	FFmpeg                  ffmpeg.FFmpegInterface
-	Spotify                 spotifySearcher
-	Tmdb                    tmdb.TmdbInterface
+	FrontendAssets     fs.FS
+	frontendAssetsOnce sync.Once
+	frontendAssets     map[string]*frontendAsset
+	Logger             applogger.LoggerInterface
+	LoggerCloser       func() error
+	Ffprobe            ffprobe.FfprobeInterface
+	FFmpeg             ffmpeg.FFmpegInterface
+	// SpotifyFor returns the Spotify client for a pair of app credentials.
+	// The request pickers and the music worker read the credentials from the
+	// current settings at each use, so new ones need no restart.
+	SpotifyFor func(clientID, clientSecret string) spotifyClient
+	Tmdb       tmdb.TmdbInterface
+	// MusicBrainz is long-lived so the pacing its hosts built up outlasts a
+	// pass; the settings pick the service URL at each one.
+	MusicBrainz *musicbrainz.Client
+	// CoverArt, AudioDB and Fanart read the art and biographies the music
+	// worker looks up after MusicBrainz; AudioDB paces each key it is given.
+	CoverArt                *coverart.Client
+	AudioDB                 *theaudiodb.Client
+	Fanart                  *fanarttv.Client
 	PrerollTheaters         *preroll.TheatersPool
 	TmdbImageBaseURL        string
 	TmdbImageHTTPClient     *http.Client
@@ -121,6 +135,20 @@ type Application struct {
 		Start() scanner.StartResult
 		StartChanges(scanner.Changes) scanner.StartResult
 		Status() music.Status
+		// RequestLookups asks the background worker for a pass over every
+		// album, which copies each album's own art under the static
+		// directory.
+		RequestLookups()
+	}
+	// MusicMatches is the music scanner's Fix match side: it applies, resets
+	// and refreshes album and artist matches beside the background worker.
+	MusicMatches interface {
+		FixAlbumMatch(ctx context.Context, albumID int64, provider, id string) error
+		ResetAlbumMatch(ctx context.Context, albumID int64) error
+		RefreshAlbum(ctx context.Context, albumID int64) error
+		FixMusicianMatch(ctx context.Context, musicianID int64, provider, id string) error
+		ResetMusicianMatch(ctx context.Context, musicianID int64) error
+		RefreshMusician(ctx context.Context, musicianID int64) error
 	}
 	// Watcher follows the library roots while enable_watcher is on; Sync
 	// starts and stops it.
@@ -267,26 +295,7 @@ func InitApp() (initializedApp *Application, err error) {
 		}
 	}
 
-	// The one client serves the request pickers through app.Spotify and the
-	// music scanner through its own narrower view. Both stay nil interfaces
-	// when Spotify is not configured; a typed nil would read as available.
-	var musicSpotify music.SpotifyProvider
-	if settings.SpotifyClientID.Valid && settings.SpotifyClientID.String != "" &&
-		settings.SpotifyClientSecret.Valid && settings.SpotifyClientSecret.String != "" {
-		spotifyClient, err := spotify.New(
-			ctx,
-			settings.SpotifyClientID.String,
-			settings.SpotifyClientSecret.String,
-		)
-
-		if err != nil {
-			app.Logger.Warn("failed to initialize spotify client", "error", err)
-		} else {
-			app.Spotify = spotifyClient
-			musicSpotify = spotifyClient
-			app.Logger.Info("spotify client initialized successfully")
-		}
-	}
+	app.SpotifyFor = (&spotifyClients{}).get
 
 	app.initRuntimeCaches()
 	app.ScanContext, app.ScanCancel = context.WithCancel(context.Background())
@@ -294,7 +303,7 @@ func InitApp() (initializedApp *Application, err error) {
 	app.initArtwork()
 	// Apple lookups take no credentials, so the client always exists; the
 	// enable_apple_lookups setting gates its use at each music scan.
-	app.initScanners(musicSpotify, itunes.New())
+	app.initScanners(itunes.New())
 
 	app.InitRouter()
 
@@ -306,14 +315,27 @@ func InitApp() (initializedApp *Application, err error) {
 // Spotify and iTunes clients, the scan context and the runtime caches. The
 // scanners capture those dependencies at construction, so swapping one
 // afterwards means calling this again.
-func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicApple music.AppleProvider) {
-	app.MusicScanner = music.New(music.Dependencies{
+func (app *Application) initScanners(musicApple music.AppleProvider) {
+	if app.MusicBrainz == nil {
+		app.MusicBrainz = musicbrainz.New()
+	}
+	if app.CoverArt == nil {
+		app.CoverArt = coverart.New()
+	}
+	if app.AudioDB == nil {
+		app.AudioDB = theaudiodb.New()
+	}
+	if app.Fanart == nil {
+		app.Fanart = fanarttv.New()
+	}
+	musicScanner := music.New(music.Dependencies{
 		DB:      app.DB,
 		Queries: app.Queries,
 		Logger:  app.Logger,
 		Ffprobe: app.Ffprobe,
-		Spotify: musicSpotify,
 		Apple:   musicApple,
+		// Album art embedded in tracks is copied with FFmpeg.
+		Pictures: app.FFmpeg,
 		AppleLookupsEnabled: func() bool {
 			return app.CurrentSettings().EnableAppleLookups
 		},
@@ -327,7 +349,42 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 			app.StreamFileCache.invalidate(trackStreamFileKey(trackID))
 		},
 		ScanFinished: app.scanFinished,
+		StaticDir: func() string {
+			return app.CurrentSettings().StaticDir
+		},
+		LibraryDirs: app.libraryDirs,
+		// The worker hands covers back to their provider when an album's own
+		// art goes away; the artwork pass downloads those.
+		LookupsChanged: func() { app.syncArtworkAfterScan(true) },
+		MusicBrainz: func(baseURL string) music.MusicBrainzService {
+			return app.MusicBrainz.Service(baseURL)
+		},
+		LookupSettings: func() music.LookupSettings {
+			settings := app.CurrentSettings()
+			return music.LookupSettings{
+				Enabled:             settings.EnableMusicbrainz,
+				MusicBrainzURL:      settings.MusicbrainzUrl,
+				AudioDBKey:          settings.TheaudiodbKey.String,
+				FanartKey:           settings.FanarttvKey.String,
+				SpotifyClientID:     settings.SpotifyClientID.String,
+				SpotifyClientSecret: settings.SpotifyClientSecret.String,
+			}
+		},
+		CoverArt: app.CoverArt,
+		AudioDB: func(key string) music.AudioDBService {
+			return app.AudioDB.Service(key)
+		},
+		Fanart: func(key string) music.FanartService {
+			return app.Fanart.Service(key)
+		},
+		Spotify: func(clientID, clientSecret string) music.SpotifyService {
+			if app.SpotifyFor == nil {
+				return nil
+			}
+			return app.SpotifyFor(clientID, clientSecret)
+		},
 	})
+	app.MusicScanner, app.MusicMatches = musicScanner, musicScanner
 
 	app.ShowScanner = show.New(show.Dependencies{
 		DB:          app.DB,
@@ -383,10 +440,11 @@ func (app *Application) initScanners(musicSpotify music.SpotifyProvider, musicAp
 				StartChanges:   func(changes scanner.Changes) scanner.StartResult { return app.ShowScanner.StartChanges(changes) },
 			},
 			{
-				Name:         musicLibrary.directory,
-				Directory:    func() sql.NullString { return app.CurrentSettings().MusicDir },
-				Extensions:   helpers.ValidAudioExtensions,
-				StartChanges: func(changes scanner.Changes) scanner.StartResult { return app.MusicScanner.StartChanges(changes) },
+				Name:           musicLibrary.directory,
+				Directory:      func() sql.NullString { return app.CurrentSettings().MusicDir },
+				Extensions:     helpers.ValidAudioExtensions,
+				AllowDirectory: music.AllowDirectory,
+				StartChanges:   func(changes scanner.Changes) scanner.StartResult { return app.MusicScanner.StartChanges(changes) },
 			},
 		},
 	})
@@ -408,19 +466,22 @@ func (app *Application) initArtwork() {
 		StaticDir: func() string {
 			return app.CurrentSettings().StaticDir
 		},
-		LibraryDirs: func() []string {
-			settings := app.CurrentSettings()
-			var dirs []string
-			for _, dir := range []sql.NullString{settings.MoviesDir, settings.ShowsDir, settings.MusicDir} {
-				if dir.Valid && dir.String != "" {
-					dirs = append(dirs, dir.String)
-				}
-			}
-			return dirs
-		},
+		LibraryDirs:      app.libraryDirs,
 		TmdbImageBaseURL: app.tmdbImageBaseURL,
 		HTTPClient:       app.TmdbImageHTTPClient,
 	})
+}
+
+// libraryDirs lists the configured library roots.
+func (app *Application) libraryDirs() []string {
+	settings := app.CurrentSettings()
+	var dirs []string
+	for _, dir := range []sql.NullString{settings.MoviesDir, settings.ShowsDir, settings.MusicDir} {
+		if dir.Valid && dir.String != "" {
+			dirs = append(dirs, dir.String)
+		}
+	}
+	return dirs
 }
 
 // syncArtwork requests an artwork pass, which downloads what is missing while
