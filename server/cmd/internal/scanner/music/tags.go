@@ -111,21 +111,30 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 // soleArtistLeads reports a single ARTISTS value that names the first
 // credit, or, outside Vorbis comments, every credit in order joined with
 // '/', as ID3v2.3 taggers (Picard) join a list. ARTISTS is never split on
-// '/' itself: names like AC/DC hold one.
+// '/' itself: names like AC/DC hold one, so the value is compared with the
+// credits joined rather than split.
 func soleArtistLeads(sole, container string, credits []resolvedMusician) bool {
 	if scanner.NormalizedScanCacheKey(sole) == scanner.NormalizedScanCacheKey(credits[0].name) {
 		return true
 	}
-	parts := strings.Split(sole, "/")
-	if vorbisCommentContainers[container] || len(parts) != len(credits) {
+	if vorbisCommentContainers[container] || len(credits) < 2 {
 		return false
 	}
-	for i, part := range parts {
-		if scanner.NormalizedScanCacheKey(part) != scanner.NormalizedScanCacheKey(credits[i].name) {
-			return false
-		}
+	names := make([]string, len(credits))
+	for i, credit := range credits {
+		names[i] = credit.name
 	}
-	return true
+	return slashListKey(sole) == slashListKey(strings.Join(names, "/"))
+}
+
+// slashListKey normalizes each '/'-separated part of value, so "A / B" and
+// "a/b" compare equal.
+func slashListKey(value string) string {
+	parts := strings.Split(value, "/")
+	for i, part := range parts {
+		parts[i] = scanner.NormalizedScanCacheKey(part)
+	}
+	return strings.Join(parts, "/")
 }
 
 // musicBrainzID returns the first of a tag's values when it is a MusicBrainz
