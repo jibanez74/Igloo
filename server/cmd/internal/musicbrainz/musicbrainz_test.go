@@ -92,6 +92,27 @@ func TestGroupReleasesBrowsesTheGroup(t *testing.T) {
 	}
 }
 
+func TestReleaseKeepsTheArtistsOwnNameBesideTheCredit(t *testing.T) {
+	service, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"releases":[{"id":"r","title":"Need You Now","artist-credit":[
+			{"name":"Lady Antebellum","joinphrase":" feat. ","artist":{"id":"a","name":"Lady A"}},
+			{"name":"Guest","joinphrase":"","artist":{"id":"b","name":"Guest"}}]}]}`))
+	})
+
+	releases, err := service.SearchReleases(context.Background(), "Need You Now", "Lady A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(releases) != 1 {
+		t.Fatalf("releases = %+v", releases)
+	}
+	credited, own := releases[0].CreditName(), releases[0].ArtistName()
+	if credited != "Lady Antebellum feat. Guest" || own != "Lady A feat. Guest" {
+		t.Fatalf("credit = %q, artists' own names = %q", credited, own)
+	}
+}
+
 func TestSearchReleasesEscapesTheQuery(t *testing.T) {
 	var query string
 	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +127,7 @@ func TestSearchReleasesEscapesTheQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `release:"AC\/DC\: \"Live\"" AND artist:"AC\/DC"`
+	want := `release:"AC\/DC\: \"Live\"" AND (artist:"AC\/DC" OR artistname:"AC\/DC")`
 	if query != want {
 		t.Fatalf("query = %s, want %s", query, want)
 	}

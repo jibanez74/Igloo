@@ -186,25 +186,33 @@ func (s *Scanner) lookUpMusicBrainz(ctx context.Context, service MusicBrainzServ
 // musicBrainzLocalAlbum is the album as MusicBrainz's releases are scored
 // against it. Its track count is another provider's, Apple's else Spotify's,
 // when one is known, never the earlier MusicBrainz match's: the tags may name
-// another release now.
+// another release now. With neither it is the tracks the album is known to
+// have, each disc's files or the total its tags give, so two files of a
+// thirteen-track album are not taken for the album's two-track single; a
+// disc counted by its files leaves the count a lower bound.
 func musicBrainzLocalAlbum(row database.GetMusicAlbumMusicBrainzLookupRow) musicmatch.Album {
 	album := musicmatch.Album{
-		Title:     row.Title,
-		Artist:    row.Musician.String,
-		ArtistIDs: musicBrainzIDs(row.TagAlbumArtistIds),
-		Tracks:    int(row.TrackCount),
-		Year:      int(row.Year.Int64),
+		Title:         row.Title,
+		Artist:        row.Musician.String,
+		ArtistIDs:     musicBrainzIDs(row.TagAlbumArtistIds),
+		Tracks:        int(row.KnownTracks),
+		TracksAtLeast: row.CountedByFiles,
+		Year:          int(row.Year.Int64),
 	}
 	if row.ProviderTotalTracks.Valid && row.ProviderTotalTracks.Int64 > 0 {
-		album.Tracks = int(row.ProviderTotalTracks.Int64)
+		album.Tracks, album.TracksAtLeast = int(row.ProviderTotalTracks.Int64), false
 	}
 	return album
 }
 
 // searchMusicBrainz searches by the title's core and the album artist, then,
-// when that finds nothing that agrees, by the title alone. A best match whose
-// track count differs from the album's is compared with the rest of its
-// release group, which a search seldom returns whole.
+// when that finds nothing that agrees, by the title alone; results of another
+// kind than the album never count (likelyReleases). A best match whose track
+// count differs from the album's is compared with the rest of its release
+// group, which a search seldom returns whole. When no result counts, the
+// group of the best one left out of either search is read instead: the
+// album's own edition may be one the searches did not return. Either way the group's editions
+// count as the results do.
 func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzService, album musicmatch.Album) (musicBrainzMatch, error) {
 	core := musicmatch.ParseTitle(album.Title).Core
 	artists := []string{album.Artist}
@@ -213,36 +221,101 @@ func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzServ
 	} else {
 		artists = append(artists, "")
 	}
-	var found []musicbrainz.Release
-	var best musicmatch.Candidate
-	var score int
-	ok := false
+	var release musicbrainz.Release
+	score, matched := 0, false
+	groupID, leftOutScore := "", 0
 	for _, artist := range artists {
 		releases, err := service.SearchReleases(ctx, core, artist)
 		if err != nil {
 			return musicBrainzMatch{}, err
 		}
-		found = releases
-		best, score, ok = musicmatch.Best(album, candidates(releases))
+		likely := likelyReleases(album, releases)
+		best, bestScore, ok := musicmatch.Best(album, candidates(likely))
 		if ok {
+			release, score, matched = releaseByID(likely, best.ID), bestScore, true
+			groupID = ""
+			if album.Tracks > 0 && best.Tracks != album.Tracks {
+				groupID = best.Group
+			}
 			break
 		}
+		// None that counts agrees, so the best of all is one left out; the
+		// better of the two searches' names the group to read.
+		leftOut, points, agrees := musicmatch.Best(album, candidates(releases))
+		better := agrees && (groupID == "" || points > leftOutScore)
+		if better {
+			groupID, leftOutScore = leftOut.Group, points
+		}
 	}
-	if !ok {
-		return musicBrainzMatch{outcome: resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(musicBrainzReasonNoMatch)}}, nil
-	}
-	release := releaseByID(found, best.ID)
-	if album.Tracks > 0 && best.Tracks != album.Tracks && best.Group != "" {
-		group, err := service.GroupReleases(ctx, best.Group)
+	if groupID != "" {
+		group, err := service.GroupReleases(ctx, groupID)
 		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
 			return musicBrainzMatch{}, err
 		}
-		closest, closestScore, closer := musicmatch.Closest(album, candidates(group))
-		if closer && closestScore > score {
-			release, score = releaseByID(group, closest.ID), closestScore
+		editions := likelyReleases(album, group)
+		closest, closestScore, ok := musicmatch.Closest(album, candidates(editions))
+		closer := ok && (!matched || closestScore > score)
+		if closer {
+			release, score, matched = releaseByID(editions, closest.ID), closestScore, true
 		}
 	}
+	if !matched {
+		return musicBrainzMatch{outcome: resolvedMatch{status: musicStatusUnmatched, reason: helpers.NullString(musicBrainzReasonNoMatch)}}, nil
+	}
 	return matchedRelease(release, musicBrainzReasonSearch, helpers.NullInt64(int64(score))), nil
+}
+
+// searchTrackTolerance is how far a release's track count may be from
+// the album's before its kind rules it out: the scorer rewards a count no
+// further off.
+const searchTrackTolerance = 2
+
+// likelyReleases leaves out the releases that share the album's title and
+// artist but are another kind of release, as an album's title single, a
+// promotional sampler or a studio album named like a live one are. A release
+// is one when its track count is further than searchTrackTolerance from the
+// album's and it is a single or an EP while the album's title names neither,
+// a promotional or bootleg release, or no live release while the title says
+// live. A count that near keeps the release: MusicBrainz leaves types out, and
+// a promotional single is the single. So does a longer release when the
+// album's count is only its files: the library may hold part of it.
+func likelyReleases(album musicmatch.Album, releases []musicbrainz.Release) []musicbrainz.Release {
+	title := musicmatch.ParseTitle(album.Title)
+	likely := make([]musicbrainz.Release, 0, len(releases))
+	for _, release := range releases {
+		gap := release.TrackCount - album.Tracks
+		mayBeWhole := album.TracksAtLeast && gap > 0
+		if gap < 0 {
+			gap = -gap
+		}
+		counted := release.TrackCount > 0 && album.Tracks > 0
+		far := counted && gap > searchTrackTolerance && !mayBeWhole
+		otherKind := far && isOtherKind(title, release)
+		if !otherKind {
+			likely = append(likely, release)
+		}
+	}
+	return likely
+}
+
+// isOtherKind reports a release whose type, status or missing live note
+// disagrees with what the album's title says it is.
+func isOtherKind(title musicmatch.Title, release musicbrainz.Release) bool {
+	short := strings.EqualFold(release.PrimaryType, "Single") || strings.EqualFold(release.PrimaryType, "EP")
+	if short && !title.Single {
+		return true
+	}
+	unofficial := release.Status == "Promotion" || release.Status == "Bootleg"
+	if unofficial {
+		return true
+	}
+	if !title.Live {
+		return false
+	}
+	liveType := slices.ContainsFunc(release.SecondaryTypes, func(secondary string) bool {
+		return strings.EqualFold(secondary, "Live")
+	})
+	return !liveType && !musicmatch.ParseTitle(release.Title).Live
 }
 
 func matchedRelease(release musicbrainz.Release, reason string, score sql.NullInt64) musicBrainzMatch {
@@ -266,15 +339,16 @@ func candidates(releases []musicbrainz.Release) []musicmatch.Candidate {
 	out := make([]musicmatch.Candidate, 0, len(releases))
 	for _, release := range releases {
 		candidate := musicmatch.Candidate{
-			ID:        release.ID,
-			Title:     release.Title,
-			Artist:    release.CreditName(),
-			Tracks:    release.TrackCount,
-			Year:      releaseYear(release.Date),
-			Official:  release.Status == "Official",
-			Type:      strings.ToLower(release.PrimaryType),
-			Relevance: release.Score,
-			Group:     release.GroupID,
+			ID:         release.ID,
+			Title:      release.Title,
+			Artist:     release.CreditName(),
+			ArtistName: release.ArtistName(),
+			Tracks:     release.TrackCount,
+			Year:       releaseYear(release.Date),
+			Official:   release.Status == "Official",
+			Type:       strings.ToLower(release.PrimaryType),
+			Relevance:  release.Score,
+			Group:      release.GroupID,
 		}
 		for _, credit := range release.Credits {
 			candidate.ArtistIDs = append(candidate.ArtistIDs, credit.ArtistID)

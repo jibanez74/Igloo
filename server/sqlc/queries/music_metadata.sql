@@ -290,12 +290,17 @@ SELECT id FROM albums WHERE cover_local IS NOT NULL;
 
 -- name: GetMusicAlbumMusicBrainzLookup :one
 -- What the MusicBrainz stage reads for one album: its title, artist, year,
--- file count, the track count Apple, else Spotify, gives and Apple's own,
--- which Fix match scores with, the release, release group and album artist
--- ids most of its tracks carry, its MusicBrainz outcome, and the release and
--- group that outcome stored.
+-- the tracks it is known to have (counted as the Spotify stage counts them)
+-- and whether a disc was counted by its files, having more of them than its
+-- tags total, which leaves the count a lower bound, the track count Apple,
+-- else Spotify, gives and Apple's own, which Fix match scores with, the
+-- release, release group and album artist ids most of its tracks carry, its
+-- MusicBrainz outcome, and the release and group that outcome stored.
 SELECT a.id, a.title, a.musician, a.year, a.match_locked,
-CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
+CAST(COALESCE((SELECT SUM(MAX(files, MIN(total, 9999))) FROM (SELECT COUNT(*) AS files, MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS known_tracks,
+CAST(EXISTS(SELECT 1 FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END HAVING COUNT(*)>MAX(m.track_total)) AS BOOLEAN) AS counted_by_files,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
 CAST(COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
@@ -469,17 +474,18 @@ DELETE FROM music_provider_matches WHERE provider = ?;
 
 -- name: GetMusicAlbumSpotifyLookup :one
 -- What the Spotify stage reads for one album: its title, artist and year, its
--- track count and the one its tags give (each disc's largest total, summed:
--- taggers count a disc's tracks; a track with no disc number is on disc 1;
--- a total past 9999 is a broken tag, read as 9999),
--- its Apple and Spotify ids, the release its
+-- file count and the tracks it is known to have (each disc's files or the
+-- largest total its tags give, whichever is more, summed: taggers count a
+-- disc's tracks, and a disc with no totals still holds its files; a track
+-- with no disc number is on disc 1; a total past 9999 is a broken tag, read
+-- as 9999), its Apple and Spotify ids, the release its
 -- MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 -- a track waits to be paired with its Spotify match: one without a Spotify
 -- outcome, or with a failed one whose wait has passed.
 SELECT a.id, a.title, a.musician, a.year, a.apple_id, a.spotify_id, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
-CAST(COALESCE((SELECT SUM(MIN(total, 9999)) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
-WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
+CAST(COALESCE((SELECT SUM(MAX(files, MIN(total, 9999))) FROM (SELECT COUNT(*) AS files, MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS known_tracks,
 md.musicbrainz_release_id AS matched_release_id,
 mb.status AS mb_status,
 sp.status AS spotify_status, sp.reason AS spotify_reason, sp.candidate AS spotify_candidate, sp.retry_after AS spotify_retry_after,

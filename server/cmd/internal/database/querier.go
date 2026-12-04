@@ -364,16 +364,19 @@ type Querier interface {
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
 	GetMusicAlbumMatchLock(ctx context.Context, id int64) (sql.NullString, error)
 	// What the MusicBrainz stage reads for one album: its title, artist, year,
-	// file count, the track count Apple, else Spotify, gives and Apple's own,
-	// which Fix match scores with, the release, release group and album artist
-	// ids most of its tracks carry, its MusicBrainz outcome, and the release and
-	// group that outcome stored.
+	// the tracks it is known to have (counted as the Spotify stage counts them)
+	// and whether a disc was counted by its files, having more of them than its
+	// tags total, which leaves the count a lower bound, the track count Apple,
+	// else Spotify, gives and Apple's own, which Fix match scores with, the
+	// release, release group and album artist ids most of its tracks carry, its
+	// MusicBrainz outcome, and the release and group that outcome stored.
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
 	// What the Spotify stage reads for one album: its title, artist and year, its
-	// track count and the one its tags give (each disc's largest total, summed:
-	// taggers count a disc's tracks; a track with no disc number is on disc 1;
-	// a total past 9999 is a broken tag, read as 9999),
-	// its Apple and Spotify ids, the release its
+	// file count and the tracks it is known to have (each disc's files or the
+	// largest total its tags give, whichever is more, summed: taggers count a
+	// disc's tracks, and a disc with no totals still holds its files; a track
+	// with no disc number is on disc 1; a total past 9999 is a broken tag, read
+	// as 9999), its Apple and Spotify ids, the release its
 	// MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
 	// a track waits to be paired with its Spotify match: one without a Spotify
 	// outcome, or with a failed one whose wait has passed.

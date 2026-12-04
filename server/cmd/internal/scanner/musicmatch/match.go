@@ -23,20 +23,26 @@ type Album struct {
 	Artist string
 	// ArtistIDs are the album artist's MusicBrainz ids its tags carry.
 	ArtistIDs []string
-	// Tracks is the album's track count, 0 when unknown.
-	Tracks int
-	Year   int
+	// Tracks is the album's track count, 0 when unknown. TracksAtLeast marks
+	// a count of the files present, which the album may have more than;
+	// scoring does not read it.
+	Tracks        int
+	TracksAtLeast bool
+	Year          int
 }
 
 // Candidate is one of a catalog's albums.
 type Candidate struct {
-	ID        string
-	Title     string
-	Artist    string
-	ArtistIDs []string
-	Tracks    int
-	Year      int
-	Official  bool
+	ID     string
+	Title  string
+	Artist string
+	// ArtistName is the credit written with each artist's own name, which a
+	// catalog may tell from the credited one; blank when it gives none.
+	ArtistName string
+	ArtistIDs  []string
+	Tracks     int
+	Year       int
+	Official   bool
 	// Type is the primary type, lower case: album, single, ep, broadcast or
 	// other; SecondaryTypes are the lower-case secondary ones, such as live,
 	// soundtrack, compilation or remix.
@@ -271,13 +277,25 @@ func breaksTie(a, b Candidate) bool {
 // artistsAgree compares names: a compilation's credit must be Various
 // Artists, and any other credit must contain the album artist or be
 // contained in it, so "Blake Shelton" agrees with "Blake Shelton feat. Trace
-// Adkins" and "Elton John & Tim Rice" with "Elton John".
+// Adkins" and "Elton John & Tim Rice" with "Elton John". The credit agrees as
+// the release writes it or by the artists' own names, so "Lady A" agrees with
+// a release that still credits Lady Antebellum.
 func artistsAgree(artist string, candidate Candidate) bool {
 	remote := Key(candidate.Artist)
 	if IsVariousArtists(artist) {
 		return remote == "variousartists" || slices.Contains(candidate.ArtistIDs, VariousArtistsID)
 	}
 	local := Key(artist)
+	credited := namesAgree(local, remote)
+	if credited {
+		return true
+	}
+	return namesAgree(local, Key(candidate.ArtistName))
+}
+
+// namesAgree compares two name keys: equal, or one of at least three
+// characters inside the other.
+func namesAgree(local, remote string) bool {
 	if local == remote {
 		return true
 	}
