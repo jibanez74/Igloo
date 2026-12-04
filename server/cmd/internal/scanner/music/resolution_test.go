@@ -415,7 +415,7 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses)
+			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses, nil)
 			if main != tc.wantMain || !slices.Equal(clauses, tc.wantClauses) {
 				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
 			}
@@ -483,6 +483,8 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "an ARTISTS lead and an album artist that list the same artists", artist: "Tony Bennett, Lady Gaga", albumArtist: "Tony Bennett, Lady Gaga", lead: "Tony Bennett, Lady Gaga", want: []string{"Tony Bennett", "Lady Gaga"}},
 		{name: "a known name its sort writes without &", artist: "Kool & The Gang feat. Guest", sort: "Kool and the Gang & Guest", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool and the Gang", "Guest"}},
 		{name: "a known name's own sort sorts no guest", artist: "Kool & The Gang feat. Guest", sort: "Kool & The Gang", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool & The Gang", ""}},
+		{name: "an album artist holding a comma shares its sort with a guest", artist: "Emerson, Lake & Powell feat. Guest Name", sort: "Emerson, Lake & Powell & Name, Guest", albumArtist: "Emerson, Lake & Powell", want: []string{"Emerson, Lake & Powell", "Guest Name"}, wantSorts: []string{"Emerson, Lake & Powell", "Name, Guest"}},
+		{name: "an album artist with a separator its sort writes another way", artist: "Tom Petty & The Heartbreakers feat. Stevie Nicks", sort: "Petty, Tom and the Heartbreakers & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom and the Heartbreakers", "Nicks, Stevie"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))

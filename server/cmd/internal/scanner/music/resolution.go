@@ -274,7 +274,7 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 		}
 		return resolveCredit(main, sortArtist, anchors)
 	}
-	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses)
+	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses, anchors)
 	musicians := resolveCredit(main, sortMain, anchors)
 	credited := make(map[string]bool, len(musicians))
 	for _, musician := range musicians {
@@ -302,10 +302,11 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // any other goes to the main part whole, as it would to a credit without
 // guests. Each credit takes as many values as sortWidths gives it, since a sort
 // tag writes the " & " of a name kept whole ("Sonny & Cher"), or one value
-// when the tag has one per credit and names more than the main part; anchors
-// are not kept whole here, so an album artist that holds " & " counts its
-// " & " too.
-func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
+// when the tag has one per credit and names more than the main part. anchors,
+// the track's own names, are kept whole as resolveCredit keeps them, so an
+// album artist that holds a comma ("Emerson, Lake & Powell") is one credit
+// here too.
+func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors creditAnchors) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
 	if len(sortClauses) > 0 {
@@ -324,7 +325,7 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 	names := make([]int, 0, 1+len(clauses))
 	total, credits := 0, 0
 	for _, part := range append([]string{main}, clauses...) {
-		occurrences := compoundCredits(part, nil).occurrences
+		occurrences := compoundCredits(part, anchors).occurrences
 		widths, _ := sortWidths(occurrences)
 		count := 0
 		for _, width := range widths {
