@@ -478,6 +478,35 @@ func TestMusicBrainzStageBrowsesTheGroupOfARejectedEdition(t *testing.T) {
 	}
 }
 
+// The group read is the one of the best release left out of either search.
+func TestMusicBrainzStageBrowsesTheGroupOfTheBestRejectedEdition(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Need You Now", "Lady A", 12, ffprobe.FormatTags{TrackTotal: "12"})
+	sampler := needYouNow("sampler", "Promotion", 3)
+	sampler.GroupID = "sampler-group"
+	promo := needYouNow("promo", "Promotion", 8)
+	f.mb.search = map[[2]string][]musicbrainz.Release{
+		{"Need You Now", "Lady A"}: {sampler},
+		{"Need You Now", ""}:       {sampler, promo},
+	}
+	f.mb.groups = map[string][]musicbrainz.Release{
+		"sampler-group": {sampler},
+		"album-group":   {promo, needYouNow("official", "Official", 12)},
+	}
+
+	f.scan(t)
+
+	calls := f.mb.requests()
+	want := []string{`search "Need You Now" "Lady A"`, `search "Need You Now" ""`, "group album-group"}
+	if fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Fatalf("requests = %v, want %v", calls, want)
+	}
+	album := f.mbAlbum(t, "Need You Now")
+	if album.releaseID.String != "official" {
+		t.Fatalf("release = %v, want the official edition of the closer promo's group", album.releaseID)
+	}
+}
+
 // A disc whose files carry no total still counts them, beside the total
 // another disc's tags give.
 func TestMusicBrainzLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {

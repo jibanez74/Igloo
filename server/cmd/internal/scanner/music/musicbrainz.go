@@ -210,8 +210,8 @@ func musicBrainzLocalAlbum(row database.GetMusicAlbumMusicBrainzLookupRow) music
 // kind than the album never count (likelyReleases). A best match whose track
 // count differs from the album's is compared with the rest of its release
 // group, which a search seldom returns whole. When no result counts, the
-// group of the best one left out is read instead: the album's own edition
-// may be one the searches did not return. Either way the group's editions
+// group of the best one left out of either search is read instead: the
+// album's own edition may be one the searches did not return. Either way the group's editions
 // count as the results do.
 func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzService, album musicmatch.Album) (musicBrainzMatch, error) {
 	core := musicmatch.ParseTitle(album.Title).Core
@@ -223,7 +223,7 @@ func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzServ
 	}
 	var release musicbrainz.Release
 	score, matched := 0, false
-	groupID := ""
+	groupID, leftOutScore := "", 0
 	for _, artist := range artists {
 		releases, err := service.SearchReleases(ctx, core, artist)
 		if err != nil {
@@ -239,10 +239,12 @@ func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzServ
 			}
 			break
 		}
-		if groupID == "" {
-			// None that counts agrees, so the best of all is one left out.
-			leftOut, _, _ := musicmatch.Best(album, candidates(releases))
-			groupID = leftOut.Group
+		// None that counts agrees, so the best of all is one left out; the
+		// better of the two searches' names the group to read.
+		leftOut, points, agrees := musicmatch.Best(album, candidates(releases))
+		better := agrees && (groupID == "" || points > leftOutScore)
+		if better {
+			groupID, leftOutScore = leftOut.Group, points
 		}
 	}
 	if groupID != "" {
