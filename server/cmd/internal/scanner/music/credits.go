@@ -227,7 +227,20 @@ func knownArtistName(value string) bool {
 // separator ("Tom Petty & The Heartbreakers") stays one credit beside its
 // guests.
 func compoundCredits(credit string, anchors creditAnchors) compoundArtistCredits {
-	protected, names := protectKnownNames(strings.TrimSpace(credit), anchors)
+	return protectedCredits(credit, anchors, false)
+}
+
+// creditsWithCompanions is compoundCredits for a credit being resolved: a
+// leader's own group (companionCredit) stays with the name " & " joins it to,
+// so the comma rule reads "Duke Ellington & His Orchestra, Ella Fitzgerald" as
+// two names. What asks whether a text reads as several names (a single
+// ARTISTS value, a lone credit beside one id) keeps compoundCredits.
+func creditsWithCompanions(credit string, anchors creditAnchors) compoundArtistCredits {
+	return protectedCredits(credit, anchors, true)
+}
+
+func protectedCredits(credit string, anchors creditAnchors, companions bool) compoundArtistCredits {
+	protected, names := protectKnownNames(strings.TrimSpace(credit), anchors, companions)
 	credits := parseCompoundArtistCredits(protected)
 	if len(names) == 0 {
 		return credits
@@ -263,8 +276,11 @@ var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
 // longest first; names holds them in placeholder order. Each of anchors counts
-// as a known name.
-func protectKnownNames(value string, anchors creditAnchors) (string, []string) {
+// as a known name. With companions, a name, known or not, also takes each
+// companionCredit that " & " joins to it, unless the companion is an anchor
+// or opens a known name: "The Band" beside "Bob Dylan" is an artist on The
+// Band's own album.
+func protectKnownNames(value string, anchors creditAnchors, companions bool) (string, []string) {
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
 	if len(separators) == 0 {
 		return value, nil
@@ -277,23 +293,45 @@ func protectKnownNames(value string, anchors creditAnchors) (string, []string) {
 	}
 	ends = append(ends, len(value))
 
+	// knownEnd is the last segment of the longest known name that starts at
+	// segment i and spans a separator, i when none does.
+	knownEnd := func(i int) int {
+		for j := len(starts) - 1; j > i; j-- {
+			candidate := value[starts[i]:ends[j]]
+			known := knownArtistName(candidate) || anchors.has(candidate)
+			if known {
+				return j
+			}
+		}
+		return i
+	}
+
 	var protected strings.Builder
 	var names []string
 	written := 0
 	for i := 0; i < len(starts); i++ {
-		for j := len(starts) - 1; j > i; j-- {
-			candidate := value[starts[i]:ends[j]]
-			known := knownArtistName(candidate) || anchors.has(candidate)
-			if !known {
-				continue
+		last := knownEnd(i)
+		for companions && last+1 < len(starts) {
+			next := last + 1
+			leader := value[starts[i]:ends[last]]
+			separator := value[ends[last]:starts[next]]
+			name := value[starts[next]:ends[next]]
+			joined := leader != "" && !strings.Contains(separator, ",")
+			artist := anchors.has(name) || knownEnd(next) > next
+			companion := joined && !artist && companionCredit(name)
+			if !companion {
+				break
 			}
-			protected.WriteString(value[written:starts[i]])
-			protected.WriteString(knownNamePlaceholder(len(names)))
-			names = append(names, candidate)
-			written = ends[j]
-			i = j
-			break
+			last = next
 		}
+		if last == i {
+			continue
+		}
+		protected.WriteString(value[written:starts[i]])
+		protected.WriteString(knownNamePlaceholder(len(names)))
+		names = append(names, value[starts[i]:ends[last]])
+		written = ends[last]
+		i = last
 	}
 	protected.WriteString(value[written:])
 	return protected.String(), names
@@ -322,7 +360,7 @@ func newCreditAnchors(albumArtist, lead string) creditAnchors {
 		}
 	}
 	if strings.TrimSpace(albumArtist) != "" {
-		credits := compoundCredits(albumArtist, nil)
+		credits := creditsWithCompanions(albumArtist, nil)
 		if shouldSplitCompoundArtistCredits(credits) {
 			for _, part := range credits.parts {
 				add(part)

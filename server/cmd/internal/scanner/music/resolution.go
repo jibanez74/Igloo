@@ -325,7 +325,7 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 	names := make([]int, 0, 1+len(clauses))
 	total, credits := 0, 0
 	for _, part := range append([]string{main}, clauses...) {
-		occurrences := compoundCredits(part, anchors).occurrences
+		occurrences := creditsWithCompanions(part, anchors).occurrences
 		widths, _ := sortWidths(occurrences)
 		count := 0
 		for _, width := range widths {
@@ -364,7 +364,7 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 // artists it features: whole, unless the compound rules split it or it names
 // one of anchors, the track's own names, beside others.
 func resolveCredit(value, sortValue string, anchors creditAnchors) []resolvedMusician {
-	credits := compoundCredits(value, anchors)
+	credits := creditsWithCompanions(value, anchors)
 	compound := shouldSplitCompoundArtistCredits(credits)
 	anchored := !compound && anchoredSplit(credits, value, anchors)
 	if !compound && !anchored {

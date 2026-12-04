@@ -485,6 +485,20 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "a known name's own sort sorts no guest", artist: "Kool & The Gang feat. Guest", sort: "Kool & The Gang", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool & The Gang", ""}},
 		{name: "an album artist holding a comma shares its sort with a guest", artist: "Emerson, Lake & Powell feat. Guest Name", sort: "Emerson, Lake & Powell & Name, Guest", albumArtist: "Emerson, Lake & Powell", want: []string{"Emerson, Lake & Powell", "Guest Name"}, wantSorts: []string{"Emerson, Lake & Powell", "Name, Guest"}},
 		{name: "an album artist with a separator its sort writes another way", artist: "Tom Petty & The Heartbreakers feat. Stevie Nicks", sort: "Petty, Tom and the Heartbreakers & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom and the Heartbreakers", "Nicks, Stevie"}},
+		{name: "a leader's orchestra in a comma list", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra in a comma list on the leader's album", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra in a comma list that is the album artist", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", albumArtist: "Duke Ellington & His Orchestra, Ella Fitzgerald", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra in a comma list takes two sort values", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", sort: "Ellington, Duke & His Orchestra & Fitzgerald, Ella", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}, wantSorts: []string{"Ellington, Duke & His Orchestra", "Fitzgerald, Ella"}},
+		{name: "a leader's one-word group in a comma list", artist: "Willie Nelson & Family, Guest Name", want: []string{"Willie Nelson & Family", "Guest Name"}},
+		{name: "a leader's group after a list", artist: "Tony Bennett, Lady Gaga & Friends", want: []string{"Tony Bennett", "Lady Gaga & Friends"}},
+		{name: "a group word after a comma joins nothing", artist: "Willie Nelson, Family", want: []string{"Willie Nelson, Family"}},
+		{name: "an album artist named like a group in a comma list", artist: "Bob Dylan & The Band, Guest Name", albumArtist: "The Band", want: []string{"Bob Dylan", "The Band", "Guest Name"}},
+		{name: "a group word that opens the album artist's name", artist: "Bob Dylan & The Band & The Staples", albumArtist: "The Band & The Staples", want: []string{"Bob Dylan", "The Band & The Staples"}},
+		{name: "a known name takes the group after it", artist: "Kool & The Gang & Friends, Guest Name", want: []string{"Kool & The Gang & Friends", "Guest Name"}},
+		{name: "a guest's group on the album artist's album", artist: "Anitta, Shakira & Friends", albumArtist: "Anitta", want: []string{"Anitta", "Shakira & Friends"}},
+		{name: "a leader's group beside a guest on the leader's album", artist: "Anitta & Friends & Shakira", albumArtist: "Anitta", want: []string{"Anitta & Friends & Shakira"}},
+		{name: "an ARTISTS lead with a leader's orchestra beside a guest", artist: "Duke Ellington & His Orchestra & Ella Fitzgerald", albumArtist: "Duke Ellington", lead: "Duke Ellington & His Orchestra", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra with a guest shares its sort by widths", artist: "Duke Ellington & His Orchestra feat. Ella Fitzgerald", sort: "Ellington, Duke & His Orchestra & Fitzgerald, Ella", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}, wantSorts: []string{"Ellington, Duke & His Orchestra", "Fitzgerald, Ella"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))
