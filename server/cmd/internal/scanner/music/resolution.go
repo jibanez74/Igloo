@@ -298,14 +298,15 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // main part and each clause its counterpart when the clause counts match. One
 // without markers whose " & "-separated values are one per credit, with the
 // credits in the tag's order, is shared out by position. One without markers
-// beside credits a bracketed clause moved out of the tag's order sorts none;
-// any other goes to the main part whole, as it would to a credit without
-// guests. Each credit takes as many values as sortWidths gives it, since a sort
-// tag writes the " & " of a name kept whole ("Sonny & Cher"), or one value
-// when the tag has one per credit and names more than the main part. anchors,
-// the track's own names, are kept whole as resolveCredit keeps them, so an
-// album artist that holds a comma ("Emerson, Lake & Powell") is one credit
-// here too.
+// beside credits a bracketed clause moved out of the tag's order sorts none,
+// unless it is one value beside a main part of one credit, which takes it; any
+// other goes to the main part whole, as it would to a credit without guests.
+// Each credit takes as many values as sortWidths gives it, since a sort tag
+// writes the " & " of a name kept whole ("Sonny & Cher"), or one value when
+// the tag has one per credit and names more than the main part. anchors, the
+// track's own names, are kept whole as resolveCredit keeps them, so an album
+// artist that holds a comma ("Emerson, Lake & Powell") is one credit here
+// too.
 func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors creditAnchors) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
@@ -318,7 +319,16 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 	// A credit after a bracketed clause ("A (feat. B), C") puts the credits out
 	// of the tag's order, so no value of a sort tag without markers can be
 	// placed, not even the whole tag on the main part, which names the guests.
-	if featuredCreditsMoved(artistTag) {
+	// A tag of one value names no guest, so beside a main part of one credit,
+	// whose name a clause only interrupts ("A (feat. B) [Live]"), it is that
+	// credit's.
+	moved := featuredCreditsMoved(artistTag)
+	if moved {
+		lone := len(creditsWithCompanions(main, anchors).occurrences) == 1
+		single := !strings.Contains(" "+sortArtist+" ", " & ")
+		if lone && single {
+			return sortArtist, sorts
+		}
 		return "", sorts
 	}
 	counts := make([]int, 0, 1+len(clauses))

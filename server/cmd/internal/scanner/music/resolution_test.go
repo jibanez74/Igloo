@@ -412,6 +412,11 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 		{"a guest that is a known name written without &", "Lead & Simon and Garfunkel", "Lead feat. Simon & Garfunkel", "Lead", []string{"Simon & Garfunkel"}, "Lead", []string{"Simon and Garfunkel"}},
 		{"a known name's own sort", "Kool & The Gang", "Kool & The Gang feat. Guest", "Kool & The Gang", []string{"Guest"}, "Kool & The Gang", []string{""}},
 		{"a known name's own inverted sort", "Hall, Daryl & Oates, John", "Daryl Hall & John Oates feat. Guest", "Daryl Hall & John Oates", []string{"Guest"}, "Hall, Daryl & Oates, John", []string{""}},
+		// One value names no guest: a clause that only interrupts the main
+		// part's name leaves it that part's sort, a list still sorts none.
+		{"one value beside a name a clause interrupts", "Clarkson, Kelly", "Kelly Clarkson (feat. Vince Gill) [Live]", "Kelly Clarkson [Live]", []string{"Vince Gill"}, "Clarkson, Kelly", []string{""}},
+		{"a list beside a name a clause interrupts", "Clarkson, Kelly & Gill, Vince", "Kelly Clarkson (feat. Vince Gill) [Live]", "Kelly Clarkson [Live]", []string{"Vince Gill"}, "", []string{""}},
+		{"one value beside main credits a clause moved", "One, Alpha", "Alpha One (feat. Beta Two), Gamma Three", "Alpha One, Gamma Three", []string{"Beta Two"}, "", []string{""}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -499,6 +504,9 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "a leader's group beside a guest on the leader's album", artist: "Anitta & Friends & Shakira", albumArtist: "Anitta", want: []string{"Anitta & Friends & Shakira"}},
 		{name: "an ARTISTS lead with a leader's orchestra beside a guest", artist: "Duke Ellington & His Orchestra & Ella Fitzgerald", albumArtist: "Duke Ellington", lead: "Duke Ellington & His Orchestra", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
 		{name: "a leader's orchestra with a guest shares its sort by widths", artist: "Duke Ellington & His Orchestra feat. Ella Fitzgerald", sort: "Ellington, Duke & His Orchestra & Fitzgerald, Ella", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}, wantSorts: []string{"Ellington, Duke & His Orchestra", "Fitzgerald, Ella"}},
+		{name: "text after a bracketed clause that is no credit keeps the lead's sort", artist: "Kelly Clarkson (feat. Vince Gill) [Live]", sort: "Clarkson, Kelly", want: []string{"Kelly Clarkson [Live]", "Vince Gill"}, wantSorts: []string{"Clarkson, Kelly", ""}},
+		{name: "a sort list beside a name a clause interrupts sorts none", artist: "Kelly Clarkson (feat. Vince Gill) [Live]", sort: "Clarkson, Kelly & Gill, Vince", want: []string{"Kelly Clarkson [Live]", "Vince Gill"}, wantSorts: []string{"", ""}},
+		{name: "a one-value sort beside main credits a clause moved sorts none", artist: "Alpha One (feat. Beta Two), Gamma Three", sort: "One, Alpha", want: []string{"Alpha One", "Gamma Three", "Beta Two"}, wantSorts: []string{"", "", ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))
