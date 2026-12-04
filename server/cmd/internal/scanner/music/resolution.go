@@ -225,7 +225,13 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if hasCredits {
 		// One id in a tag that lists every value says the credit is one artist.
 		oneArtist := len(extra.artistIDs) == 1 && vorbisCommentContainers[file.Ext]
-		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, strings.TrimSpace(tags.AlbumArtist))
+		// A single ARTISTS value that is the whole credit names one artist, so
+		// the album artist does not split it ("Duke Ellington & His Orchestra").
+		anchor := strings.TrimSpace(tags.AlbumArtist)
+		if extra.soleArtist != "" && scanner.NormalizedScanCacheKey(extra.soleArtist) == scanner.NormalizedScanCacheKey(artistTag) {
+			anchor = ""
+		}
+		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, anchor)
 	}
 
 	albumTag := strings.TrimSpace(tags.Album)
@@ -338,7 +344,59 @@ func resolveCredit(value, sortValue, albumArtist string) []resolvedMusician {
 	if !split {
 		return []resolvedMusician{{name: strings.TrimSpace(value), sortName: strings.TrimSpace(sortValue)}}
 	}
+	if widths, ok := anchorSortWidths(credits.occurrences, albumArtist); ok {
+		return anchoredOccurrences(credits.occurrences, sortValue, widths)
+	}
 	return creditOccurrences(credits.occurrences, sortValue)
+}
+
+// anchorSortWidths gives the number of " & "-separated sort values each
+// credit takes when one of them is an album artist that holds " & " ("Tom
+// Petty & The Heartbreakers" sorts as "Petty, Tom & Heartbreakers, The"), and
+// false when none does.
+func anchorSortWidths(occurrences []string, anchor string) ([]int, bool) {
+	if !strings.Contains(anchor, " & ") {
+		return nil, false
+	}
+	anchorKey := scanner.NormalizedScanCacheKey(anchor)
+	widths := make([]int, len(occurrences))
+	found := false
+	for i, occurrence := range occurrences {
+		widths[i] = 1
+		if scanner.NormalizedScanCacheKey(occurrence) == anchorKey {
+			widths[i] += strings.Count(occurrence, " & ")
+			found = true
+		}
+	}
+	return widths, found
+}
+
+// anchoredOccurrences is creditOccurrences for credits that hold an album
+// artist with " & " in it: the sort tag's " & "-separated values go to the
+// credits by widths, and a sort tag with any other count sorts none, so no
+// value lands on the wrong credit.
+func anchoredOccurrences(occurrences []string, sortValue string, widths []int) []resolvedMusician {
+	total := 0
+	for _, width := range widths {
+		total += width
+	}
+	values := strings.Split(" "+sortValue+" ", " & ")
+	paired := strings.TrimSpace(sortValue) != "" && len(values) == total
+	musicians := make([]resolvedMusician, 0, len(occurrences))
+	next := 0
+	for i, occurrence := range occurrences {
+		sortName := ""
+		if paired {
+			taken := values[next : next+widths[i]]
+			for j := range taken {
+				taken[j] = strings.TrimSpace(taken[j])
+			}
+			sortName = strings.Join(taken, " & ")
+			next += widths[i]
+		}
+		musicians = append(musicians, resolvedMusician{name: strings.TrimSpace(occurrence), sortName: sortName})
+	}
+	return musicians
 }
 
 // creditOccurrences resolves each credit of a split, pairing it with

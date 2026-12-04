@@ -473,7 +473,14 @@ func TestAlbumArtistAnchorsACompoundCredit(t *testing.T) {
 		{name: "positional sort tag", artist: "Anitta & Shakira", sort: "Anitta & Shakira, Sort", albumArtist: "Anitta", want: []string{"Anitta", "Shakira"}, wantSorts: []string{"Anitta", "Shakira, Sort"}},
 		{name: "sort shared with an album artist holding a separator", artist: "Tom Petty & The Heartbreakers feat. Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
 		{name: "one MusicBrainz id keeps it whole", artist: "Anitta & Shakira", albumArtist: "Anitta", oneArtist: true, want: []string{"Anitta & Shakira"}},
-		{name: "listed ARTISTS win", artist: "Anitta & Shakira", albumArtist: "Anitta", listed: []string{"Anitta & Shakira"}, want: []string{"Anitta & Shakira"}},
+		{name: "listed ARTISTS win", artist: "Anitta & Shakira feat. Maluma", albumArtist: "Anitta", listed: []string{"Anitta & Shakira", "Maluma"}, want: []string{"Anitta & Shakira", "Maluma"}},
+		{name: "a leader's orchestra", artist: "Duke Ellington & His Orchestra", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra"}},
+		{name: "a leader's band", artist: "Her Band & Lucinda Williams", albumArtist: "lucinda williams", want: []string{"Her Band & Lucinda Williams"}},
+		{name: "a leader's friends", artist: "Willie Nelson & Friends", albumArtist: "Willie Nelson", want: []string{"Willie Nelson & Friends"}},
+		{name: "Oxford comma", artist: "Anitta, Shakira, & Maluma", albumArtist: "Anitta", want: []string{"Anitta", "Shakira", "Maluma"}},
+		{name: "sort split around an album artist holding a separator", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
+		{name: "the album artist's own sort sorts no guest", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Tom Petty & The Heartbreakers", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"", ""}},
+		{name: "positional sort beside a separator album artist and a clause", artist: "Tom Petty & The Heartbreakers & Stevie Nicks feat. Joe Walsh", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie & Walsh, Joe", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks", "Joe Walsh"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie", "Walsh, Joe"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, tc.albumArtist)
@@ -514,11 +521,27 @@ func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T)
 	}
 }
 
-// Two MusicBrainz artist ids pair with the two credits the anchor gives.
+// A single ARTISTS value that is the whole credit names one artist, so the
+// album artist does not split it.
+func TestProcessMusicBatchKeepsACreditTheARTISTSTagNamesWhole(t *testing.T) {
+	s := setupMusicScanner(t)
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Take the A Train", Artist: "Duke Ellington & The Washingtonians", Artists: "Duke Ellington & The Washingtonians", AlbumArtist: "Duke Ellington", Album: "Early Ellington"})
+	if got, want := trackCreditNames(t, s), []string{"Duke Ellington & The Washingtonians"}; !slices.Equal(got, want) {
+		t.Fatalf("credits = %q, want %q", got, want)
+	}
+}
+
+// Two MusicBrainz artist ids in a Vorbis list, which keeps every id, pair with
+// the two credits the anchor gives.
 func TestAnchoredCreditsPairTheirArtistIDs(t *testing.T) {
 	s := setupMusicScanner(t)
 	anitta, shakira := testArtistMBID("Anitta"), testArtistMBID("Shakira")
-	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Choka Choka", Artist: "Anitta & Shakira", AlbumArtist: "Anitta", Album: "EQUILIBRIVM", MusicBrainzArtistID: anitta + ";" + shakira})
+	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Choka Choka", Artist: "Anitta & Shakira", AlbumArtist: "Anitta", Album: "EQUILIBRIVM", MusicBrainzArtistID: anitta + ";" + shakira})}
+	path := filepath.Join(t.TempDir(), "track.flac")
+	n, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: "flac", Size: 1}})
+	if n != 1 || failures != 0 {
+		t.Fatalf("scanned=%d failures=%d", n, failures)
+	}
 	for name, id := range map[string]string{"Anitta": anitta, "Shakira": shakira} {
 		n := scannertest.CountRows(t, s.tx.DB, "SELECT COUNT(*) FROM music_credit_ids c JOIN musicians m ON m.id = c.musician_id WHERE m.name = ? AND c.musicbrainz_id = ?", name, id)
 		if n != 1 {

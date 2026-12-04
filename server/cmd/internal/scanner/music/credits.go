@@ -24,6 +24,8 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	seen := make(map[string]struct{}, len(commaParts))
 
 	for _, commaPart := range commaParts {
+		// An Oxford comma leaves the last name its " & " ("A, B, & C").
+		commaPart = strings.TrimPrefix(commaPart, "& ")
 		ampersandParts := strings.SplitSeq(commaPart, " & ")
 		for rawPart := range ampersandParts {
 			part := strings.TrimSpace(rawPart)
@@ -300,7 +302,9 @@ func knownNamePlaceholder(index int) string {
 // because one of them is anchor, the track's album artist: a guest on the
 // artist's own album ("Anitta & Shakira" on Anitta's album) is two artists,
 // whatever the compound rule says. A credit that is the album artist itself
-// ("Brooks & Dunn" on Brooks & Dunn's album) stays whole.
+// ("Brooks & Dunn" on Brooks & Dunn's album) stays whole, and so does one
+// whose other name is the anchor's own band ("Duke Ellington & His
+// Orchestra", companionCredit).
 func anchoredSplit(credits compoundArtistCredits, value, anchor string) bool {
 	if strings.TrimSpace(anchor) == "" || len(credits.parts) < 2 {
 		return false
@@ -309,8 +313,28 @@ func anchoredSplit(credits compoundArtistCredits, value, anchor string) bool {
 	if scanner.NormalizedScanCacheKey(value) == anchorKey {
 		return false
 	}
+	anchored := false
 	for _, part := range credits.parts {
+		if companionCredit(part) {
+			return false
+		}
 		if scanner.NormalizedScanCacheKey(part) == anchorKey {
+			anchored = true
+		}
+	}
+	return anchored
+}
+
+// companionCredit reports a name that is no artist apart from the one it
+// follows: a leader's "His Orchestra", "Her Band", "Their Friends" or
+// "Friends". Split off, every leader's would become one shared artist.
+func companionCredit(part string) bool {
+	name := strings.ToLower(strings.TrimSpace(part))
+	if name == "friends" {
+		return true
+	}
+	for _, possessive := range []string{"his ", "her ", "their "} {
+		if strings.HasPrefix(name, possessive) {
 			return true
 		}
 	}
