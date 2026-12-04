@@ -127,9 +127,12 @@ type Release struct {
 	Score int
 }
 
-// Credit is one artist of a release's credit, in order.
+// Credit is one artist of a release's credit, in order: Name as the release
+// writes it, ArtistName as the artist is called, which differs for an artist
+// credited by an earlier or another name.
 type Credit struct {
 	Name       string
+	ArtistName string
 	ArtistID   string
 	JoinPhrase string
 }
@@ -137,6 +140,17 @@ type Credit struct {
 // CreditName is the credit as the release shows it.
 func (r Release) CreditName() string {
 	return creditName(r.Credits)
+}
+
+// ArtistName is the credit with each artist's own name in place of the
+// credited one.
+func (r Release) ArtistName() string {
+	var name strings.Builder
+	for _, credit := range r.Credits {
+		name.WriteString(credit.ArtistName)
+		name.WriteString(credit.JoinPhrase)
+	}
+	return name.String()
 }
 
 func creditName(credits []Credit) string {
@@ -153,14 +167,15 @@ type creditJSON struct {
 	Name       string `json:"name"`
 	JoinPhrase string `json:"joinphrase"`
 	Artist     struct {
-		ID string `json:"id"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
 	} `json:"artist"`
 }
 
 func credits(list []creditJSON) []Credit {
 	var out []Credit
 	for _, credit := range list {
-		out = append(out, Credit{Name: credit.Name, ArtistID: credit.Artist.ID, JoinPhrase: credit.JoinPhrase})
+		out = append(out, Credit{Name: credit.Name, ArtistName: credit.Artist.Name, ArtistID: credit.Artist.ID, JoinPhrase: credit.JoinPhrase})
 	}
 	return out
 }
@@ -198,12 +213,15 @@ func (s *Service) GroupReleases(ctx context.Context, groupID string) ([]Release,
 	return body.list(), nil
 }
 
-// SearchReleases finds the releases titled title by artist; an empty artist
+// SearchReleases finds the releases titled title by artist, whether the
+// release credits the artist by that name or the artist is called it: a
+// renamed artist's earlier releases keep the earlier credit. An empty artist
 // searches by title alone.
 func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]Release, error) {
 	query := `release:"` + Escape(title) + `"`
 	if artist != "" {
-		query += ` AND artist:"` + Escape(artist) + `"`
+		name := Escape(artist)
+		query += ` AND (artist:"` + name + `" OR artistname:"` + name + `")`
 	}
 	var body releaseListJSON
 	err := s.get(ctx, "release", url.Values{"query": {query}, "limit": {strconv.Itoa(searchLimit)}}, &body)

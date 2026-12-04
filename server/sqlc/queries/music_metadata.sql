@@ -290,12 +290,15 @@ SELECT id FROM albums WHERE cover_local IS NOT NULL;
 
 -- name: GetMusicAlbumMusicBrainzLookup :one
 -- What the MusicBrainz stage reads for one album: its title, artist, year,
--- file count, the track count Apple, else Spotify, gives and Apple's own,
+-- file count and the track count its tags give (summed as the Spotify
+-- stage's), the track count Apple, else Spotify, gives and Apple's own,
 -- which Fix match scores with, the release, release group and album artist
 -- ids most of its tracks carry, its MusicBrainz outcome, and the release and
 -- group that outcome stored.
 SELECT a.id, a.title, a.musician, a.year, a.match_locked,
 CAST((SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS INTEGER) AS track_count,
+CAST(COALESCE((SELECT SUM(MIN(total, 9999)) FROM (SELECT MAX(m.track_total) AS total FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
+WHERE t.album_id=a.id GROUP BY CASE WHEN t.disc=0 THEN 1 ELSE t.disc END)),0) AS INTEGER) AS tag_total_tracks,
 CAST(COALESCE((SELECT m.mb_release_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id
 WHERE t.album_id=a.id AND m.mb_release_id IS NOT NULL GROUP BY m.mb_release_id ORDER BY COUNT(*) DESC,m.mb_release_id LIMIT 1),'') AS TEXT) AS tag_release_id,
 CAST(COALESCE((SELECT m.mb_release_group_id FROM music_track_metadata m JOIN tracks t ON t.id=m.track_id

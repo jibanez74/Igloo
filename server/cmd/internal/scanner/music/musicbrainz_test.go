@@ -16,6 +16,7 @@ import (
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/providerhttp"
+	"igloo/cmd/internal/scanner/musicmatch"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -389,6 +390,85 @@ func TestMusicBrainzStageComparesTheBestMatchWithItsGroup(t *testing.T) {
 
 	if album := f.mbAlbum(t, "21"); album.releaseID.String != "two" {
 		t.Fatalf("release = %v, want the group's 2-track edition", album.releaseID)
+	}
+}
+
+func TestMusicBrainzStageCountsAPartialAlbumByItsTagTotal(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Have a Nice Day", "Bon Jovi", 2, ffprobe.FormatTags{TrackTotal: "13"})
+	single := musicbrainz.Release{ID: "single", Title: "Have a Nice Day", Status: "Official", Date: "2005", GroupID: "single-group", PrimaryType: "Single",
+		Credits: []musicbrainz.Credit{{Name: "Bon Jovi"}}, TrackCount: 2, Score: 100}
+	album := single
+	album.ID, album.GroupID, album.PrimaryType, album.TrackCount = "album", "album-group", "Album", 13
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"Have a Nice Day", "Bon Jovi"}: {single, album}}
+
+	f.scan(t)
+
+	got := f.mbAlbum(t, "Have a Nice Day")
+	if got.releaseID.String != "album" || got.groupID.String != "album-group" || got.albumType.String != "album" {
+		t.Fatalf("release = %v group %v type %v, want the 13-track album", got.releaseID, got.groupID, got.albumType)
+	}
+	if calls := f.mb.requests(); len(calls) != 1 {
+		t.Fatalf("requests = %v, want the one search", calls)
+	}
+}
+
+func TestMusicBrainzStageLeavesAStudioNamesakeOfALiveAlbumUnmatched(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Paula Fernandes (Ao Vivo)", "Paula Fernandes", 17, ffprobe.FormatTags{})
+	debut := musicbrainz.Release{ID: "debut", Title: "Paula Fernandes", Status: "Official", Date: "1993", GroupID: "debut-group", PrimaryType: "Album",
+		Credits: []musicbrainz.Credit{{Name: "Paula Fernandes"}}, TrackCount: 10, Score: 100}
+	f.mb.search = map[[2]string][]musicbrainz.Release{
+		{"Paula Fernandes", "Paula Fernandes"}: {debut},
+		{"Paula Fernandes", ""}:                {debut},
+	}
+
+	f.scan(t)
+
+	calls := f.mb.requests()
+	want := []string{`search "Paula Fernandes" "Paula Fernandes"`, `search "Paula Fernandes" ""`}
+	if fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Fatalf("requests = %v, want %v", calls, want)
+	}
+	album := f.mbAlbum(t, "Paula Fernandes (Ao Vivo)")
+	if album.status.String != musicStatusUnmatched || album.reason.String != musicBrainzReasonNoMatch || album.releaseID.Valid {
+		t.Fatalf("album = %+v, want no match", album)
+	}
+}
+
+func TestLikelyReleasesLeavesOutAnotherKindOfRelease(t *testing.T) {
+	cases := []struct {
+		name    string
+		title   string
+		tracks  int
+		release musicbrainz.Release
+		likely  bool
+	}{
+		{"an album's title single", "Have a Nice Day", 13, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 2}, false},
+		{"an EP far shorter than the album", "Need You Now", 12, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 4}, false},
+		{"an EP one track short", "Mount Pleasant", 7, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 6}, true},
+		{"a single for a store single", "Zombie - Single", 1, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 4}, true},
+		{"an EP for a store EP", "Sessions - EP", 5, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 9}, true},
+		{"a promotional sampler", "Need You Now", 12, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 3}, false},
+		{"a promotional single that is the single", "Hell Right - Single", 1, musicbrainz.Release{PrimaryType: "Single", Status: "Promotion", TrackCount: 1}, true},
+		{"a promotional copy of the album", "Lost Highway", 12, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 12}, true},
+		{"a bootleg with extras", "Have a Nice Day", 13, musicbrainz.Release{PrimaryType: "Album", Status: "Bootleg", TrackCount: 18}, false},
+		{"a studio namesake of a live album", "Paula Fernandes (Ao Vivo)", 17, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 10}, false},
+		{"a live album MusicBrainz types no live", "MTV Unplugged (Live)", 12, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 12}, true},
+		{"another edition of the live album", "MTV Unplugged (Live)", 12, musicbrainz.Release{PrimaryType: "Album", SecondaryTypes: []string{"Live"}, Status: "Official", TrackCount: 22}, true},
+		{"a live album by its title", "MTV Unplugged (Live)", 12, musicbrainz.Release{Title: "MTV Unplugged (live)", PrimaryType: "Album", Status: "Official", TrackCount: 22}, true},
+		{"another edition of a studio album", "21", 11, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 15}, true},
+		{"a single of unknown length", "Have a Nice Day", 13, musicbrainz.Release{PrimaryType: "Single", Status: "Official"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			album := musicmatch.Album{Title: tc.title, Tracks: tc.tracks}
+			kept := likelyReleases(album, []musicbrainz.Release{tc.release})
+			likely := len(kept) == 1
+			if likely != tc.likely {
+				t.Fatalf("likely = %v, want %v", likely, tc.likely)
+			}
+		})
 	}
 }
 

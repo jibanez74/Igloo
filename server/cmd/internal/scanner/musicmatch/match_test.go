@@ -154,6 +154,10 @@ func TestArtistAgreement(t *testing.T) {
 		// An id the tags carry agrees even under another name.
 		{"Lady A", []string{"lady-a"}, Candidate{Title: "T", Artist: "Lady Antebellum", ArtistIDs: []string{"lady-a"}}, true},
 		{"Prince", []string{"prince"}, Candidate{Title: "T", Artist: "The Artist", ArtistIDs: []string{"prince"}}, true},
+		// The artist's own name agrees under another credit.
+		{"Kanye West", nil, Candidate{Title: "T", Artist: "Ye", ArtistName: "Kanye West"}, true},
+		{"Kanye West", nil, Candidate{Title: "T", Artist: "Ye"}, false},
+		{"Kanye West", nil, Candidate{Title: "T", Artist: "Ye", ArtistName: "Ye"}, false},
 		// Two letters are too few to contain.
 		{"U2", nil, Candidate{Title: "T", Artist: "U2 Tribute Band"}, false},
 		{"U2", nil, Candidate{Title: "T", Artist: "U2"}, true},
