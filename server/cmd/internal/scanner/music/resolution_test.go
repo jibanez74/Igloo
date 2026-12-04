@@ -412,10 +412,15 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 		{"a guest that is a known name written without &", "Lead & Simon and Garfunkel", "Lead feat. Simon & Garfunkel", "Lead", []string{"Simon & Garfunkel"}, "Lead", []string{"Simon and Garfunkel"}},
 		{"a known name's own sort", "Kool & The Gang", "Kool & The Gang feat. Guest", "Kool & The Gang", []string{"Guest"}, "Kool & The Gang", []string{""}},
 		{"a known name's own inverted sort", "Hall, Daryl & Oates, John", "Daryl Hall & John Oates feat. Guest", "Daryl Hall & John Oates", []string{"Guest"}, "Hall, Daryl & Oates, John", []string{""}},
+		// One value names no guest: a clause that only interrupts the main
+		// part's name leaves it that part's sort, a list still sorts none.
+		{"one value beside a name a clause interrupts", "Clarkson, Kelly", "Kelly Clarkson (feat. Vince Gill) [Live]", "Kelly Clarkson [Live]", []string{"Vince Gill"}, "Clarkson, Kelly", []string{""}},
+		{"a list beside a name a clause interrupts", "Clarkson, Kelly & Gill, Vince", "Kelly Clarkson (feat. Vince Gill) [Live]", "Kelly Clarkson [Live]", []string{"Vince Gill"}, "", []string{""}},
+		{"one value beside main credits a clause moved", "One, Alpha", "Alpha One (feat. Beta Two), Gamma Three", "Alpha One, Gamma Three", []string{"Beta Two"}, "", []string{""}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses)
+			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses, nil)
 			if main != tc.wantMain || !slices.Equal(clauses, tc.wantClauses) {
 				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
 			}
@@ -483,6 +488,31 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "an ARTISTS lead and an album artist that list the same artists", artist: "Tony Bennett, Lady Gaga", albumArtist: "Tony Bennett, Lady Gaga", lead: "Tony Bennett, Lady Gaga", want: []string{"Tony Bennett", "Lady Gaga"}},
 		{name: "a known name its sort writes without &", artist: "Kool & The Gang feat. Guest", sort: "Kool and the Gang & Guest", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool and the Gang", "Guest"}},
 		{name: "a known name's own sort sorts no guest", artist: "Kool & The Gang feat. Guest", sort: "Kool & The Gang", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool & The Gang", ""}},
+		{name: "an album artist holding a comma shares its sort with a guest", artist: "Emerson, Lake & Powell feat. Guest Name", sort: "Emerson, Lake & Powell & Name, Guest", albumArtist: "Emerson, Lake & Powell", want: []string{"Emerson, Lake & Powell", "Guest Name"}, wantSorts: []string{"Emerson, Lake & Powell", "Name, Guest"}},
+		{name: "an album artist with a separator its sort writes another way", artist: "Tom Petty & The Heartbreakers feat. Stevie Nicks", sort: "Petty, Tom and the Heartbreakers & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom and the Heartbreakers", "Nicks, Stevie"}},
+		{name: "a leader's orchestra in a comma list", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra in a comma list on the leader's album", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra in a comma list that is the album artist", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", albumArtist: "Duke Ellington & His Orchestra, Ella Fitzgerald", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra in a comma list takes two sort values", artist: "Duke Ellington & His Orchestra, Ella Fitzgerald", sort: "Ellington, Duke & His Orchestra & Fitzgerald, Ella", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}, wantSorts: []string{"Ellington, Duke & His Orchestra", "Fitzgerald, Ella"}},
+		{name: "a leader's one-word group in a comma list", artist: "Willie Nelson & Family, Guest Name", want: []string{"Willie Nelson & Family", "Guest Name"}},
+		{name: "a leader's group after a list", artist: "Tony Bennett, Lady Gaga & Friends", want: []string{"Tony Bennett", "Lady Gaga & Friends"}},
+		{name: "a group word after a comma joins nothing", artist: "Willie Nelson, Family", want: []string{"Willie Nelson, Family"}},
+		{name: "an album artist named like a group in a comma list", artist: "Bob Dylan & The Band, Guest Name", albumArtist: "The Band", want: []string{"Bob Dylan", "The Band", "Guest Name"}},
+		{name: "a group word that opens the album artist's name", artist: "Bob Dylan & The Band & The Staples", albumArtist: "The Band & The Staples", want: []string{"Bob Dylan", "The Band & The Staples"}},
+		{name: "a known name takes the group after it", artist: "Kool & The Gang & Friends, Guest Name", want: []string{"Kool & The Gang & Friends", "Guest Name"}},
+		{name: "a guest's group on the album artist's album", artist: "Anitta, Shakira & Friends", albumArtist: "Anitta", want: []string{"Anitta", "Shakira & Friends"}},
+		{name: "a leader's group beside a guest on the leader's album", artist: "Anitta & Friends & Shakira", albumArtist: "Anitta", want: []string{"Anitta & Friends & Shakira"}},
+		{name: "an ARTISTS lead with a leader's orchestra beside a guest", artist: "Duke Ellington & His Orchestra & Ella Fitzgerald", albumArtist: "Duke Ellington", lead: "Duke Ellington & His Orchestra", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}},
+		{name: "a leader's orchestra with a guest shares its sort by widths", artist: "Duke Ellington & His Orchestra feat. Ella Fitzgerald", sort: "Ellington, Duke & His Orchestra & Fitzgerald, Ella", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra", "Ella Fitzgerald"}, wantSorts: []string{"Ellington, Duke & His Orchestra", "Fitzgerald, Ella"}},
+		{name: "text after a bracketed clause that is no credit keeps the lead's sort", artist: "Kelly Clarkson (feat. Vince Gill) [Live]", sort: "Clarkson, Kelly", want: []string{"Kelly Clarkson [Live]", "Vince Gill"}, wantSorts: []string{"Clarkson, Kelly", ""}},
+		{name: "a sort list beside a name a clause interrupts sorts none", artist: "Kelly Clarkson (feat. Vince Gill) [Live]", sort: "Clarkson, Kelly & Gill, Vince", want: []string{"Kelly Clarkson [Live]", "Vince Gill"}, wantSorts: []string{"", ""}},
+		{name: "a one-value sort beside main credits a clause moved sorts none", artist: "Alpha One (feat. Beta Two), Gamma Three", sort: "One, Alpha", want: []string{"Alpha One", "Gamma Three", "Beta Two"}, wantSorts: []string{"", "", ""}},
+		{name: "an Oxford comma list's sort", artist: "Alpha One, Beta Two, & Gamma Three", sort: "Alpha One, Beta Two, & Gamma Three", want: []string{"Alpha One", "Beta Two", "Gamma Three"}, wantSorts: []string{"Alpha One", "Beta Two", "Gamma Three"}},
+		{name: "a name that opens with &", artist: "& Juliet Cast, Guest Name", want: []string{"& Juliet Cast", "Guest Name"}},
+		{name: "the album artist splits a featured clause beside an ARTISTS lead", artist: "Duke Ellington & The Washingtonians feat. Ella Fitzgerald & Louis Armstrong", albumArtist: "Ella Fitzgerald", lead: "Duke Ellington & The Washingtonians", want: []string{"Duke Ellington & The Washingtonians", "Ella Fitzgerald", "Louis Armstrong"}},
+		{name: "an album artist holding a comma beside a guest and a clause", artist: "ACME, Inc. & Guest Name feat. Other Name", sort: "ACME, Inc. & Name, Guest & Name, Other", albumArtist: "ACME, Inc.", want: []string{"ACME, Inc.", "Guest Name", "Other Name"}, wantSorts: []string{"ACME, Inc.", "Name, Guest", "Name, Other"}},
+		{name: "a known name's inverted sort sorts no guest", artist: "Simon & Garfunkel feat. Guest", sort: "Simon, Paul & Garfunkel, Art", want: []string{"Simon & Garfunkel", "Guest"}, wantSorts: []string{"Simon, Paul & Garfunkel, Art", ""}},
+		{name: "a leader's group after an Oxford comma list", artist: "Tony Bennett, Lady Gaga, & Friends", want: []string{"Tony Bennett", "Lady Gaga & Friends"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))

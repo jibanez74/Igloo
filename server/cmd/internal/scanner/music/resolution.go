@@ -274,7 +274,7 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 		}
 		return resolveCredit(main, sortArtist, anchors)
 	}
-	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses)
+	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses, anchors)
 	musicians := resolveCredit(main, sortMain, anchors)
 	credited := make(map[string]bool, len(musicians))
 	for _, musician := range musicians {
@@ -298,14 +298,16 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // main part and each clause its counterpart when the clause counts match. One
 // without markers whose " & "-separated values are one per credit, with the
 // credits in the tag's order, is shared out by position. One without markers
-// beside credits a bracketed clause moved out of the tag's order sorts none;
-// any other goes to the main part whole, as it would to a credit without
-// guests. Each credit takes as many values as sortWidths gives it, since a sort
-// tag writes the " & " of a name kept whole ("Sonny & Cher"), or one value
-// when the tag has one per credit and names more than the main part; anchors
-// are not kept whole here, so an album artist that holds " & " counts its
-// " & " too.
-func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
+// beside credits a bracketed clause moved out of the tag's order sorts none,
+// unless it is one value beside a main part of one credit, which takes it; any
+// other goes to the main part whole, as it would to a credit without guests.
+// Each credit takes as many values as sortWidths gives it, since a sort tag
+// writes the " & " of a name kept whole ("Sonny & Cher"), or one value when
+// the tag has one per credit and names more than the main part. anchors, the
+// track's own names, are kept whole as resolveCredit keeps them, so an album
+// artist that holds a comma ("Emerson, Lake & Powell") is one credit here
+// too.
+func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors creditAnchors) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
 	if len(sortClauses) > 0 {
@@ -317,14 +319,24 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 	// A credit after a bracketed clause ("A (feat. B), C") puts the credits out
 	// of the tag's order, so no value of a sort tag without markers can be
 	// placed, not even the whole tag on the main part, which names the guests.
-	if featuredCreditsMoved(artistTag) {
+	// A tag of one value names no guest, so beside a main part of one credit,
+	// whose name a clause only interrupts ("A (feat. B) [Live]"), it is that
+	// credit's.
+	moved := featuredCreditsMoved(artistTag)
+	if moved {
+		lone := len(creditsWithCompanions(main, anchors).occurrences) == 1
+		single := !strings.Contains(" "+sortArtist+" ", " & ")
+		if lone && single {
+			return sortArtist, sorts
+		}
 		return "", sorts
 	}
 	counts := make([]int, 0, 1+len(clauses))
 	names := make([]int, 0, 1+len(clauses))
-	total, credits := 0, 0
+	var credits []string
+	total := 0
 	for _, part := range append([]string{main}, clauses...) {
-		occurrences := compoundCredits(part, nil).occurrences
+		occurrences := creditsWithCompanions(part, anchors).occurrences
 		widths, _ := sortWidths(occurrences)
 		count := 0
 		for _, width := range widths {
@@ -333,14 +345,19 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 		counts = append(counts, count)
 		total += count
 		names = append(names, len(occurrences))
-		credits += len(occurrences)
+		credits = append(credits, occurrences...)
 	}
 	values := strings.Split(" "+sortArtist+" ", " & ")
 	byWidth := len(values) == total
 	// A sort tag may write a name kept whole without its " & " ("Kool and the
 	// Gang & Guest"), one value per credit. One made of the main part's words
-	// alone ("Kool & The Gang") is the main part's own sort, not a list.
-	perCredit := !byWidth && len(values) == credits && !wordsWithin(sortArtist, main)
+	// alone ("Kool & The Gang") is the main part's own sort, not a list, and
+	// one whose values do not each share a word with their credit is the main
+	// part's sort written another way ("Simon, Paul & Garfunkel, Art").
+	perCredit := !byWidth && len(values) == len(credits) && !wordsWithin(sortArtist, main)
+	for i := 0; perCredit && i < len(values); i++ {
+		perCredit = sharesWord(values[i], credits[i])
+	}
 	if perCredit {
 		counts = names
 	}
@@ -363,7 +380,7 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 // artists it features: whole, unless the compound rules split it or it names
 // one of anchors, the track's own names, beside others.
 func resolveCredit(value, sortValue string, anchors creditAnchors) []resolvedMusician {
-	credits := compoundCredits(value, anchors)
+	credits := creditsWithCompanions(value, anchors)
 	compound := shouldSplitCompoundArtistCredits(credits)
 	anchored := !compound && anchoredSplit(credits, value, anchors)
 	if !compound && !anchored {

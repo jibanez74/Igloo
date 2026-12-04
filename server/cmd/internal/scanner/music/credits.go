@@ -25,9 +25,12 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	}
 	seen := make(map[string]struct{}, len(commaParts))
 
-	for _, commaPart := range commaParts {
-		// An Oxford comma leaves the last name its " & " ("A, B, & C").
-		commaPart = strings.TrimPrefix(commaPart, "& ")
+	for i, commaPart := range commaParts {
+		// An Oxford comma leaves the last name its " & " ("A, B, & C"). A first
+		// name that opens with one ("& Juliet Cast") keeps it.
+		if i > 0 {
+			commaPart = strings.TrimPrefix(commaPart, "& ")
+		}
 		ampersandParts := strings.SplitSeq(commaPart, " & ")
 		for rawPart := range ampersandParts {
 			part := strings.TrimSpace(rawPart)
@@ -227,7 +230,20 @@ func knownArtistName(value string) bool {
 // separator ("Tom Petty & The Heartbreakers") stays one credit beside its
 // guests.
 func compoundCredits(credit string, anchors creditAnchors) compoundArtistCredits {
-	protected, names := protectKnownNames(strings.TrimSpace(credit), anchors)
+	return protectedCredits(credit, anchors, false)
+}
+
+// creditsWithCompanions is compoundCredits for a credit being resolved: a
+// leader's own group (companionCredit) stays with the name " & " joins it to,
+// so the comma rule reads "Duke Ellington & His Orchestra, Ella Fitzgerald" as
+// two names. What asks whether a text reads as several names (a single
+// ARTISTS value, a lone credit beside one id) keeps compoundCredits.
+func creditsWithCompanions(credit string, anchors creditAnchors) compoundArtistCredits {
+	return protectedCredits(credit, anchors, true)
+}
+
+func protectedCredits(credit string, anchors creditAnchors, companions bool) compoundArtistCredits {
+	protected, names := protectKnownNames(strings.TrimSpace(credit), anchors, companions)
 	credits := parseCompoundArtistCredits(protected)
 	if len(names) == 0 {
 		return credits
@@ -263,8 +279,11 @@ var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
 // longest first; names holds them in placeholder order. Each of anchors counts
-// as a known name.
-func protectKnownNames(value string, anchors creditAnchors) (string, []string) {
+// as a known name. With companions, a name, known or not, also takes each
+// companionCredit that " & " joins to it, unless the companion is an anchor
+// or opens a known name: "The Band" beside "Bob Dylan" is an artist on The
+// Band's own album.
+func protectKnownNames(value string, anchors creditAnchors, companions bool) (string, []string) {
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
 	if len(separators) == 0 {
 		return value, nil
@@ -277,23 +296,53 @@ func protectKnownNames(value string, anchors creditAnchors) (string, []string) {
 	}
 	ends = append(ends, len(value))
 
+	// knownEnd is the last segment of the longest known name that starts at
+	// segment i and spans a separator, i when none does.
+	knownEnd := func(i int) int {
+		for j := len(starts) - 1; j > i; j-- {
+			candidate := value[starts[i]:ends[j]]
+			known := knownArtistName(candidate) || anchors.has(candidate)
+			if known {
+				return j
+			}
+		}
+		return i
+	}
+
 	var protected strings.Builder
 	var names []string
 	written := 0
 	for i := 0; i < len(starts); i++ {
-		for j := len(starts) - 1; j > i; j-- {
-			candidate := value[starts[i]:ends[j]]
-			known := knownArtistName(candidate) || anchors.has(candidate)
-			if !known {
-				continue
+		last := knownEnd(i)
+		name := value[starts[i]:ends[last]]
+		for companions && last+1 < len(starts) {
+			next := last + 1
+			separator := value[ends[last]:starts[next]]
+			part := value[starts[next]:ends[next]]
+			// A plain comma joins nothing ("Willie Nelson, Family"); an Oxford
+			// comma's ", &" is a separator like " & ", and the group takes " & "
+			// ("Tony Bennett, Lady Gaga, & Friends" credits "Lady Gaga & Friends").
+			oxford := strings.Contains(separator, ",") && strings.Contains(separator, "&")
+			joined := name != "" && (oxford || !strings.Contains(separator, ","))
+			artist := anchors.has(part) || knownEnd(next) > next
+			companion := joined && !artist && companionCredit(part)
+			if !companion {
+				break
 			}
-			protected.WriteString(value[written:starts[i]])
-			protected.WriteString(knownNamePlaceholder(len(names)))
-			names = append(names, candidate)
-			written = ends[j]
-			i = j
-			break
+			if oxford {
+				separator = " & "
+			}
+			name += separator + part
+			last = next
 		}
+		if last == i {
+			continue
+		}
+		protected.WriteString(value[written:starts[i]])
+		protected.WriteString(knownNamePlaceholder(len(names)))
+		names = append(names, name)
+		written = ends[last]
+		i = last
 	}
 	protected.WriteString(value[written:])
 	return protected.String(), names
@@ -317,13 +366,16 @@ func newCreditAnchors(albumArtist, lead string) creditAnchors {
 	var anchors creditAnchors
 	add := func(name string) {
 		key := scanner.NormalizedScanCacheKey(name)
-		if key != "" && !anchors.hasKey(key) {
+		added := anchors.hasKey(key)
+		if key != "" && !added {
 			anchors = append(anchors, key)
 		}
 	}
-	if strings.TrimSpace(albumArtist) != "" {
-		credits := compoundCredits(albumArtist, nil)
-		if shouldSplitCompoundArtistCredits(credits) {
+	albumArtist = strings.TrimSpace(albumArtist)
+	if albumArtist != "" {
+		credits := creditsWithCompanions(albumArtist, nil)
+		split := shouldSplitCompoundArtistCredits(credits)
+		if split {
 			for _, part := range credits.parts {
 				add(part)
 			}
@@ -355,16 +407,19 @@ func (anchors creditAnchors) hasKey(key string) bool {
 // Brooks & Dunn's album) stays whole, and so does one whose other name is the
 // anchor's own band ("Duke Ellington & His Orchestra", companionCredit).
 func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAnchors) bool {
-	if len(anchors) == 0 || len(credits.parts) < 2 || anchors.has(value) {
+	whole := anchors.has(value)
+	if len(anchors) == 0 || len(credits.parts) < 2 || whole {
 		return false
 	}
 	anchored := false
 	for _, part := range credits.parts {
-		if anchors.has(part) {
+		anchor := anchors.has(part)
+		if anchor {
 			anchored = true
 			continue
 		}
-		if companionCredit(part) {
+		companion := companionCredit(part)
+		if companion {
 			return false
 		}
 	}
@@ -432,6 +487,18 @@ func wordsWithin(value, of string) bool {
 	return true
 }
 
+// sharesWord reports whether value and of have a word, a run of letters and
+// digits, in common, ignoring case.
+func sharesWord(value, of string) bool {
+	words := nameWords(of)
+	for _, word := range nameWords(value) {
+		if slices.Contains(words, word) {
+			return true
+		}
+	}
+	return false
+}
+
 func nameWords(value string) []string {
 	return strings.FieldsFunc(strings.ToLower(value), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
@@ -495,8 +562,13 @@ func isArtistSuffix(value string) bool {
 	}
 }
 
+// oxfordCommaPattern is an Oxford comma's ", &" before the last of a list.
+var oxfordCommaPattern = regexp.MustCompile(`[ ]*,[ ]*&[ ]+`)
+
 // parseArtistSortCredits retains positions and repeated values. Ampersands
 // delimit inverted names without treating their internal commas as credits.
+// When neither reading gives count values, an Oxford comma's ", &" is read as
+// one separator ("A, B, & C"), so it leaves no empty position.
 func parseArtistSortCredits(value string, count int) []string {
 	parts := strings.Split(" "+value+" ", " & ")
 	if len(parts) == count {
@@ -516,5 +588,9 @@ func parseArtistSortCredits(value string, count int) []string {
 	if len(parts) == count {
 		return parts
 	}
-	return nil
+	plain := oxfordCommaPattern.ReplaceAllString(value, ", ")
+	if plain == value {
+		return nil
+	}
+	return parseArtistSortCredits(plain, count)
 }

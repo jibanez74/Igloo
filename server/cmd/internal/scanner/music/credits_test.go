@@ -305,6 +305,8 @@ func TestArtistSortCreditPositions(t *testing.T) {
 		{"First, Jr., Second", 2, []string{"First, Jr.", "Second"}},
 		{"First, Jr. & Second, III", 2, []string{"First, Jr.", "Second, III"}},
 		{"First One, Second Two, Jr. & Third Three", 3, []string{"First One", "Second Two, Jr.", "Third Three"}},
+		{"Alpha One, Beta Two, & Gamma Three", 3, []string{"Alpha One", "Beta Two", "Gamma Three"}},
+		{"First, & Third", 3, []string{"First", "", "Third"}},
 		{"Last, First, Other, Second", 2, nil},
 		{"One & Two & Three", 2, nil},
 	}
@@ -438,9 +440,6 @@ func TestWordsWithin(t *testing.T) {
 	}
 }
 
-// A credit naming the track's album artist beside others is a guest on the
-// artist's own album, so it splits whatever the compound rule says; a credit
-// that is the album artist, or names none, keeps the compound rule.
 // A scanned guest track on the artist's album credits both artists, the
 // first named as the track's artist, with no row for the duet.
 func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T) {
