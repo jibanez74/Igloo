@@ -2,8 +2,10 @@ package music
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"igloo/cmd/internal/scanner"
 )
@@ -24,6 +26,8 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	seen := make(map[string]struct{}, len(commaParts))
 
 	for _, commaPart := range commaParts {
+		// An Oxford comma leaves the last name its " & " ("A, B, & C").
+		commaPart = strings.TrimPrefix(commaPart, "& ")
 		ampersandParts := strings.SplitSeq(commaPart, " & ")
 		for rawPart := range ampersandParts {
 			part := strings.TrimSpace(rawPart)
@@ -95,9 +99,9 @@ func featuredCreditsMoved(artistTag string) bool {
 	if len(clauses) == 0 {
 		return false
 	}
-	names := compoundCredits(main).occurrences
+	names := compoundCredits(main, nil).occurrences
 	for _, clause := range clauses {
-		names = append(names, compoundCredits(clause).occurrences...)
+		names = append(names, compoundCredits(clause, nil).occurrences...)
 	}
 	return !inTagOrder(artistTag, names)
 }
@@ -204,6 +208,11 @@ var knownArtistNames = map[string]bool{
 	"lambert, hendricks & ross":    true,
 	"brooks & dunn":                true,
 	"big & rich":                   true,
+	// Duos named after a member who also records alone: on that member's
+	// album the album artist rule would split them.
+	"sonny & cher":                     true,
+	"eric b. & rakim":                  true,
+	"dj jazzy jeff & the fresh prince": true,
 }
 
 func knownArtistName(value string) bool {
@@ -213,9 +222,12 @@ func knownArtistName(value string) bool {
 // compoundCredits is parseCompoundArtistCredits of one credit text, a main
 // part or the artists it features as splitFeatured separated them, with each
 // known name in it, whole or beside other credits ("Guest, Simon &
-// Garfunkel"), kept as one credit.
-func compoundCredits(credit string) compoundArtistCredits {
-	protected, names := protectKnownNames(strings.TrimSpace(credit))
+// Garfunkel"), kept as one credit. Each of anchors, the track's own names
+// (newCreditAnchors), is kept whole too, so an album artist that holds a
+// separator ("Tom Petty & The Heartbreakers") stays one credit beside its
+// guests.
+func compoundCredits(credit string, anchors creditAnchors) compoundArtistCredits {
+	protected, names := protectKnownNames(strings.TrimSpace(credit), anchors)
 	credits := parseCompoundArtistCredits(protected)
 	if len(names) == 0 {
 		return credits
@@ -245,12 +257,14 @@ func compoundCredits(credit string) compoundArtistCredits {
 }
 
 // creditSeparatorPattern is what the compound rules split credits on.
-var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*|[ ]+&[ ]+`)
+// An Oxford comma's ", &" is one separator.
+var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
-// longest first; names holds them in placeholder order.
-func protectKnownNames(value string) (string, []string) {
+// longest first; names holds them in placeholder order. Each of anchors counts
+// as a known name.
+func protectKnownNames(value string, anchors creditAnchors) (string, []string) {
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
 	if len(separators) == 0 {
 		return value, nil
@@ -269,7 +283,7 @@ func protectKnownNames(value string) (string, []string) {
 	for i := 0; i < len(starts); i++ {
 		for j := len(starts) - 1; j > i; j-- {
 			candidate := value[starts[i]:ends[j]]
-			known := knownArtistName(candidate)
+			known := knownArtistName(candidate) || anchors.has(candidate)
 			if !known {
 				continue
 			}
@@ -287,6 +301,141 @@ func protectKnownNames(value string) (string, []string) {
 
 func knownNamePlaceholder(index int) string {
 	return "\x00" + strconv.Itoa(index) + "\x00"
+}
+
+// creditAnchors are the names, as NormalizedScanCacheKey keys them, a track's
+// own tags vouch for as artists: they are kept whole (compoundCredits) and
+// split a credit that names one of them beside others (anchoredSplit).
+type creditAnchors []string
+
+// newCreditAnchors gives a track's anchors: its album artist, each of its
+// artists when the compound rule splits it ("Tony Bennett, Lady Gaga" names
+// two), and lead, the single ARTISTS value, when it holds a separator ("Duke
+// Ellington & The Washingtonians"), which names one artist. A lead the
+// compound rule splits is a list a tagger joined, and anchors nothing.
+func newCreditAnchors(albumArtist, lead string) creditAnchors {
+	var anchors creditAnchors
+	add := func(name string) {
+		key := scanner.NormalizedScanCacheKey(name)
+		if key != "" && !anchors.hasKey(key) {
+			anchors = append(anchors, key)
+		}
+	}
+	if strings.TrimSpace(albumArtist) != "" {
+		credits := compoundCredits(albumArtist, nil)
+		if shouldSplitCompoundArtistCredits(credits) {
+			for _, part := range credits.parts {
+				add(part)
+			}
+		} else {
+			add(albumArtist)
+		}
+	}
+	leadCredits := compoundCredits(lead, nil)
+	separated := len(leadCredits.parts) >= 2
+	listed := shouldSplitCompoundArtistCredits(leadCredits)
+	if separated && !listed {
+		add(lead)
+	}
+	return anchors
+}
+
+func (anchors creditAnchors) has(name string) bool {
+	return len(anchors) > 0 && anchors.hasKey(scanner.NormalizedScanCacheKey(name))
+}
+
+func (anchors creditAnchors) hasKey(key string) bool {
+	return slices.Contains(anchors, key)
+}
+
+// anchoredSplit reports whether credits, the compound credits of value, split
+// because one of them is an anchor: a guest on the artist's own album
+// ("Anitta & Shakira" on Anitta's album) is two artists, whatever the
+// compound rule says. A credit that is an anchor itself ("Brooks & Dunn" on
+// Brooks & Dunn's album) stays whole, and so does one whose other name is the
+// anchor's own band ("Duke Ellington & His Orchestra", companionCredit).
+func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAnchors) bool {
+	if len(anchors) == 0 || len(credits.parts) < 2 || anchors.has(value) {
+		return false
+	}
+	anchored := false
+	for _, part := range credits.parts {
+		if anchors.has(part) {
+			anchored = true
+			continue
+		}
+		if companionCredit(part) {
+			return false
+		}
+	}
+	return anchored
+}
+
+// companionNouns are the words that name a leader's own group and no artist
+// apart from the leader.
+var companionNouns = map[string]bool{
+	"friends":   true,
+	"family":    true,
+	"orchestra": true,
+	"band":      true,
+	"company":   true,
+	"co.":       true,
+	"ensemble":  true,
+	"chorus":    true,
+	"choir":     true,
+	"group":     true,
+	"cast":      true,
+	"crew":      true,
+	"guests":    true,
+	"others":    true,
+	"singers":   true,
+	"strings":   true,
+	"trio":      true,
+	"quartet":   true,
+	"quintet":   true,
+	"sextet":    true,
+}
+
+// companionCredit reports a name that is no artist apart from the one it
+// follows: a leader's "His Orchestra", "Her Band" or "Their Friends", or one
+// of companionNouns alone or after "The" ("Family", "The Orchestra"). Split
+// off, every leader's would become one shared artist.
+func companionCredit(part string) bool {
+	words := strings.Fields(strings.ToLower(part))
+	if len(words) == 0 {
+		return false
+	}
+	first := words[0]
+	possessive := first == "his" || first == "her" || first == "their"
+	if possessive {
+		return len(words) > 1
+	}
+	if first == "the" {
+		words = words[1:]
+	}
+	return len(words) == 1 && companionNouns[words[0]]
+}
+
+// wordsWithin reports whether every word of value, its runs of letters and
+// digits, is a word of of, ignoring case and order: "Hall, Daryl & Oates,
+// John" is within "Daryl Hall & John Oates".
+func wordsWithin(value, of string) bool {
+	known := make(map[string]bool)
+	for _, word := range nameWords(of) {
+		known[word] = true
+	}
+	for _, word := range nameWords(value) {
+		if !known[word] {
+			return false
+		}
+	}
+	return true
+}
+
+func nameWords(value string) []string {
+	return strings.FieldsFunc(strings.ToLower(value), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
 }
 
 func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {

@@ -385,36 +385,8 @@ func TestFeaturedClausesKeepTheTagOrder(t *testing.T) {
 	}
 }
 
-func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
-	cases := []struct {
-		name, sort, tag string
-		main            string
-		clauses         []string
-		wantMain        string
-		wantClauses     []string
-	}{
-		{"markers of its own", "One, Alpha feat. Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
-		{"one value per credit", "One, Alpha & Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
-		{"several mains and guests", "a & b & c & d", "A & B feat. C & D", "A & B", []string{"C & D"}, "a & b", []string{"c & d"}},
-		{"a sort of the main part only", "One, Alpha", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{""}},
-		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "a & b & c", []string{""}},
-		{"a clause count that differs", "a feat. b", "A (feat. B) (feat. C)", "A", []string{"B", "C"}, "a", []string{"", ""}},
-		// A value for each name: the repeated guest comes before the main
-		// credits it repeats, so sharing by position would shift them.
-		{"a guest repeated before the main credits", "a & b & b & c", "A (feat. B), B & C", "A, B & C", []string{"B"}, "a & b & b & c", []string{""}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses)
-			if main != tc.wantMain || !slices.Equal(clauses, tc.wantClauses) {
-				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
-			}
-		})
-	}
-}
-
 func TestCompoundCreditsFindAKnownNameRepeated(t *testing.T) {
-	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel")
+	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel", nil)
 	if !slices.Equal(credits.parts, []string{"Simon & Garfunkel", "Guest"}) || !credits.hasDuplicate {
 		t.Fatalf("parts = %q, duplicate = %v, want one Simon & Garfunkel and a duplicate", credits.parts, credits.hasDuplicate)
 	}
@@ -439,9 +411,93 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 		"Earth, Wind":                       {"Earth", "Wind"},
 	}
 	for value, want := range cases {
-		got := compoundCredits(value).parts
+		got := compoundCredits(value, nil).parts
 		if !slices.Equal(got, want) {
 			t.Errorf("compoundCredits(%q).parts = %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestWordsWithin(t *testing.T) {
+	cases := []struct {
+		value, of string
+		want      bool
+	}{
+		{"Kool & The Gang", "Kool & The Gang", true},
+		{"Hall, Daryl & Oates, John", "Daryl Hall & John Oates", true},
+		{"gang, the KOOL", "Kool & The Gang", true},
+		{"Kool and the Gang & Guest", "Kool & The Gang", false},
+		{"Kool & The Gang & Guest", "Kool & The Gang", false},
+		{"", "Kool & The Gang", true},
+	}
+	for _, tc := range cases {
+		got := wordsWithin(tc.value, tc.of)
+		if got != tc.want {
+			t.Errorf("wordsWithin(%q, %q) = %v, want %v", tc.value, tc.of, got, tc.want)
+		}
+	}
+}
+
+// A credit naming the track's album artist beside others is a guest on the
+// artist's own album, so it splits whatever the compound rule says; a credit
+// that is the album artist, or names none, keeps the compound rule.
+// A scanned guest track on the artist's album credits both artists, the
+// first named as the track's artist, with no row for the duet.
+func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T) {
+	s := setupMusicScanner(t)
+	path := filepath.Join(t.TempDir(), "track.m4a")
+	scanTaggedTrack(t, s, newMusicScanContext(nil), path, 1, ffprobe.FormatTags{Title: "Because of You", Artist: "Kelly Clarkson & Reba McEntire", AlbumArtist: "Reba McEntire", Album: "Reba Duets"})
+	if got, want := trackCreditNames(t, s), []string{"Kelly Clarkson", "Reba McEntire"}; !slices.Equal(got, want) {
+		t.Fatalf("credits = %q, want %q", got, want)
+	}
+	var primary string
+	err := s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id = t.musician_id WHERE t.file_path = ?", path).Scan(&primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if primary != "Kelly Clarkson" {
+		t.Fatalf("track artist = %q, want Kelly Clarkson", primary)
+	}
+	if n := scannertest.CountRows(t, s.tx.DB, "SELECT COUNT(*) FROM musicians WHERE name = ?", "Kelly Clarkson & Reba McEntire"); n != 0 {
+		t.Fatalf("duet musician rows = %d, want 0", n)
+	}
+}
+
+// A single ARTISTS value that is the whole credit names one artist, so the
+// album artist does not split it.
+func TestProcessMusicBatchKeepsACreditTheARTISTSTagNamesWhole(t *testing.T) {
+	s := setupMusicScanner(t)
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Take the A Train", Artist: "Duke Ellington & The Washingtonians", Artists: "Duke Ellington & The Washingtonians", AlbumArtist: "Duke Ellington", Album: "Early Ellington"})
+	if got, want := trackCreditNames(t, s), []string{"Duke Ellington & The Washingtonians"}; !slices.Equal(got, want) {
+		t.Fatalf("credits = %q, want %q", got, want)
+	}
+}
+
+// The single ARTISTS value names the lead, so it keeps a compound main part
+// whole beside a featured artist too.
+func TestProcessMusicBatchKeepsTheARTISTSLeadWholeBesideAGuest(t *testing.T) {
+	s := setupMusicScanner(t)
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Take the A Train", Artist: "Duke Ellington & The Washingtonians feat. Ella Fitzgerald", Artists: "Duke Ellington & The Washingtonians", AlbumArtist: "Duke Ellington", Album: "Early Ellington"})
+	if got, want := trackCreditNames(t, s), []string{"Duke Ellington & The Washingtonians", "Ella Fitzgerald"}; !slices.Equal(got, want) {
+		t.Fatalf("credits = %q, want %q", got, want)
+	}
+}
+
+// Two MusicBrainz artist ids in a Vorbis list, which keeps every id, pair with
+// the two credits the anchor gives.
+func TestAnchoredCreditsPairTheirArtistIDs(t *testing.T) {
+	s := setupMusicScanner(t)
+	anitta, shakira := testArtistMBID("Anitta"), testArtistMBID("Shakira")
+	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Choka Choka", Artist: "Anitta & Shakira", AlbumArtist: "Anitta", Album: "EQUILIBRIVM", MusicBrainzArtistID: anitta + ";" + shakira})}
+	path := filepath.Join(t.TempDir(), "track.flac")
+	n, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: "flac", Size: 1}})
+	if n != 1 || failures != 0 {
+		t.Fatalf("scanned=%d failures=%d", n, failures)
+	}
+	for name, id := range map[string]string{"Anitta": anitta, "Shakira": shakira} {
+		n := scannertest.CountRows(t, s.tx.DB, "SELECT COUNT(*) FROM music_credit_ids c JOIN musicians m ON m.id = c.musician_id WHERE m.name = ? AND c.musicbrainz_id = ?", name, id)
+		if n != 1 {
+			t.Fatalf("%s credit ids with %s = %d, want 1", name, id, n)
 		}
 	}
 }

@@ -101,7 +101,7 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 		return tags.artistIDs
 	}
 	cut := !vorbisCommentContainers[container]
-	compound := len(compoundCredits(name).parts) >= 2
+	compound := len(compoundCredits(name, nil).parts) >= 2
 	if cut && compound {
 		return nil
 	}
