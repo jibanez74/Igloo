@@ -440,9 +440,6 @@ func TestWordsWithin(t *testing.T) {
 	}
 }
 
-// A credit naming the track's album artist beside others is a guest on the
-// artist's own album, so it splits whatever the compound rule says; a credit
-// that is the album artist, or names none, keeps the compound rule.
 // A scanned guest track on the artist's album credits both artists, the
 // first named as the track's artist, with no row for the duet.
 func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T) {

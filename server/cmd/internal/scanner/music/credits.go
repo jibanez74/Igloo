@@ -358,13 +358,16 @@ func newCreditAnchors(albumArtist, lead string) creditAnchors {
 	var anchors creditAnchors
 	add := func(name string) {
 		key := scanner.NormalizedScanCacheKey(name)
-		if key != "" && !anchors.hasKey(key) {
+		added := anchors.hasKey(key)
+		if key != "" && !added {
 			anchors = append(anchors, key)
 		}
 	}
-	if strings.TrimSpace(albumArtist) != "" {
+	albumArtist = strings.TrimSpace(albumArtist)
+	if albumArtist != "" {
 		credits := creditsWithCompanions(albumArtist, nil)
-		if shouldSplitCompoundArtistCredits(credits) {
+		split := shouldSplitCompoundArtistCredits(credits)
+		if split {
 			for _, part := range credits.parts {
 				add(part)
 			}
@@ -396,16 +399,19 @@ func (anchors creditAnchors) hasKey(key string) bool {
 // Brooks & Dunn's album) stays whole, and so does one whose other name is the
 // anchor's own band ("Duke Ellington & His Orchestra", companionCredit).
 func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAnchors) bool {
-	if len(anchors) == 0 || len(credits.parts) < 2 || anchors.has(value) {
+	whole := anchors.has(value)
+	if len(anchors) == 0 || len(credits.parts) < 2 || whole {
 		return false
 	}
 	anchored := false
 	for _, part := range credits.parts {
-		if anchors.has(part) {
+		anchor := anchors.has(part)
+		if anchor {
 			anchored = true
 			continue
 		}
-		if companionCredit(part) {
+		companion := companionCredit(part)
+		if companion {
 			return false
 		}
 	}
