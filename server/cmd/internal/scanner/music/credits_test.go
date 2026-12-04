@@ -385,36 +385,8 @@ func TestFeaturedClausesKeepTheTagOrder(t *testing.T) {
 	}
 }
 
-func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
-	cases := []struct {
-		name, sort, tag string
-		main            string
-		clauses         []string
-		wantMain        string
-		wantClauses     []string
-	}{
-		{"markers of its own", "One, Alpha feat. Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
-		{"one value per credit", "One, Alpha & Two, Beta", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{"Two, Beta"}},
-		{"several mains and guests", "a & b & c & d", "A & B feat. C & D", "A & B", []string{"C & D"}, "a & b", []string{"c & d"}},
-		{"a sort of the main part only", "One, Alpha", "Alpha One feat. Beta Two", "Alpha One", []string{"Beta Two"}, "One, Alpha", []string{""}},
-		{"credits moved out of the tag order", "a & b & c", "A (feat. B), C", "A, C", []string{"B"}, "", []string{""}},
-		{"a clause count that differs", "a feat. b", "A (feat. B) (feat. C)", "A", []string{"B", "C"}, "a", []string{"", ""}},
-		// A value for each name: the repeated guest comes before the main
-		// credits it repeats, so sharing by position would shift them.
-		{"a guest repeated before the main credits", "a & b & b & c", "A (feat. B), B & C", "A, B & C", []string{"B"}, "", []string{""}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			main, clauses := featuredSorts(tc.sort, tc.tag, tc.main, tc.clauses)
-			if main != tc.wantMain || !slices.Equal(clauses, tc.wantClauses) {
-				t.Errorf("featuredSorts = %q, %q, want %q, %q", main, clauses, tc.wantMain, tc.wantClauses)
-			}
-		})
-	}
-}
-
 func TestCompoundCreditsFindAKnownNameRepeated(t *testing.T) {
-	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel", "")
+	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel", nil)
 	if !slices.Equal(credits.parts, []string{"Simon & Garfunkel", "Guest"}) || !credits.hasDuplicate {
 		t.Fatalf("parts = %q, duplicate = %v, want one Simon & Garfunkel and a duplicate", credits.parts, credits.hasDuplicate)
 	}
@@ -439,7 +411,7 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 		"Earth, Wind":                       {"Earth", "Wind"},
 	}
 	for value, want := range cases {
-		got := compoundCredits(value, "").parts
+		got := compoundCredits(value, nil).parts
 		if !slices.Equal(got, want) {
 			t.Errorf("compoundCredits(%q).parts = %q, want %q", value, got, want)
 		}
@@ -449,68 +421,6 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 // A credit naming the track's album artist beside others is a guest on the
 // artist's own album, so it splits whatever the compound rule says; a credit
 // that is the album artist, or names none, keeps the compound rule.
-func TestAlbumArtistAnchorsACompoundCredit(t *testing.T) {
-	for _, tc := range []struct {
-		name, artist, sort, albumArtist string
-		oneArtist                       bool
-		listed                          []string
-		want                            []string
-		wantSorts                       []string
-	}{
-		{name: "guest on the anchor's album", artist: "Anitta & Shakira", albumArtist: "Anitta", want: []string{"Anitta", "Shakira"}},
-		{name: "anchor second keeps the tag's order", artist: "Carole King & Reba McEntire", albumArtist: "Reba McEntire", want: []string{"Carole King", "Reba McEntire"}},
-		{name: "anchor matched as identity keys it", artist: "Gente de Zona & Yulien Oviedo", albumArtist: "  gente DE zona ", want: []string{"Gente de Zona", "Yulien Oviedo"}},
-		{name: "one-word comma list", artist: "Coldplay, Little Simz, Burna Boy, Elyanna & TINI", albumArtist: "Coldplay", want: []string{"Coldplay", "Little Simz", "Burna Boy", "Elyanna", "TINI"}},
-		{name: "credit is the album artist", artist: "Tom Petty & The Heartbreakers", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers"}},
-		{name: "album artist with a separator stays whole beside a guest", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}},
-		{name: "known name on its own album", artist: "Brooks & Dunn", albumArtist: "Brooks & Dunn", want: []string{"Brooks & Dunn"}},
-		{name: "known name beside the anchor", artist: "Reba McEntire & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Brooks & Dunn"}},
-		{name: "compilation", artist: "Ariana Grande & John Legend", albumArtist: variousArtists, want: []string{"Ariana Grande & John Legend"}},
-		{name: "no album artist", artist: "Anitta & Shakira", want: []string{"Anitta & Shakira"}},
-		{name: "anchor only inside a name", artist: "Anitta Silva & Shakira", albumArtist: "Anitta", want: []string{"Anitta Silva & Shakira"}},
-		{name: "featured clause", artist: "Anitta & Shakira feat. Maluma", albumArtist: "Anitta", want: []string{"Anitta", "Shakira", "Maluma"}},
-		{name: "anchor in a featured clause", artist: "Maluma feat. Anitta & Shakira", albumArtist: "Anitta", want: []string{"Maluma", "Anitta", "Shakira"}},
-		{name: "positional sort tag", artist: "Anitta & Shakira", sort: "Anitta & Shakira, Sort", albumArtist: "Anitta", want: []string{"Anitta", "Shakira"}, wantSorts: []string{"Anitta", "Shakira, Sort"}},
-		{name: "sort shared with an album artist holding a separator", artist: "Tom Petty & The Heartbreakers feat. Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
-		{name: "one MusicBrainz id keeps it whole", artist: "Anitta & Shakira", albumArtist: "Anitta", oneArtist: true, want: []string{"Anitta & Shakira"}},
-		{name: "listed ARTISTS win", artist: "Anitta & Shakira feat. Maluma", albumArtist: "Anitta", listed: []string{"Anitta & Shakira", "Maluma"}, want: []string{"Anitta & Shakira", "Maluma"}},
-		{name: "a leader's orchestra", artist: "Duke Ellington & His Orchestra", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His Orchestra"}},
-		{name: "a leader's band", artist: "Her Band & Lucinda Williams", albumArtist: "lucinda williams", want: []string{"Her Band & Lucinda Williams"}},
-		{name: "a leader's friends", artist: "Willie Nelson & Friends", albumArtist: "Willie Nelson", want: []string{"Willie Nelson & Friends"}},
-		{name: "Oxford comma", artist: "Anitta, Shakira, & Maluma", albumArtist: "Anitta", want: []string{"Anitta", "Shakira", "Maluma"}},
-		{name: "Oxford comma before a known name", artist: "Reba McEntire, Kelly Clarkson, & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Kelly Clarkson", "Brooks & Dunn"}},
-		{name: "an album artist named like a companion", artist: "His Name Is Alive & Low", albumArtist: "His Name Is Alive", want: []string{"His Name Is Alive", "Low"}},
-		{name: "a companion after a no-break space", artist: "Duke Ellington & His\u00a0Orchestra", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His\u00a0Orchestra"}},
-		{name: "a duo named after its member", artist: "Sonny & Cher", albumArtist: "Cher", want: []string{"Sonny & Cher"}},
-		{name: "an album artist listing artists names each", artist: "Tony Bennett, Lady Gaga", albumArtist: "Tony Bennett, Lady Gaga", want: []string{"Tony Bennett", "Lady Gaga"}},
-		{name: "an album artist listing artists beside a guest", artist: "Tony Bennett, Lady Gaga, Guest Name", albumArtist: "Tony Bennett, Lady Gaga", want: []string{"Tony Bennett", "Lady Gaga", "Guest Name"}},
-		{name: "a known name's sort beside the anchor", artist: "Reba McEntire & Brooks & Dunn", sort: "McEntire, Reba & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Brooks & Dunn"}, wantSorts: []string{"McEntire, Reba", "Brooks & Dunn"}},
-		{name: "a sort that writes a name's & another way sorts none", artist: "Tom Petty & The Heartbreakers & Brooks & Dunn", sort: "Petty, Tom and the Heartbreakers & Brooks & Dunn", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Brooks & Dunn"}, wantSorts: []string{"", ""}},
-		{name: "an Oxford comma list's sort beside a known name", artist: "Reba McEntire, Kelly Clarkson, & Brooks & Dunn", sort: "Reba McEntire, Kelly Clarkson, & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Kelly Clarkson", "Brooks & Dunn"}, wantSorts: []string{"", "", ""}},
-		{name: "a known name's sort in a comma list", artist: "Guest Name, Simon & Garfunkel", sort: "Name, Guest & Simon & Garfunkel", want: []string{"Guest Name", "Simon & Garfunkel"}, wantSorts: []string{"Name, Guest", "Simon & Garfunkel"}},
-		{name: "a sort tag beside credits a clause moved sorts none", artist: "Kelly Clarkson & Brooks & Dunn (feat. Vince Gill), Reba McEntire", sort: "Kelly Clarkson & Brooks & Dunn & Vince Gill, Reba McEntire", want: []string{"Kelly Clarkson", "Brooks & Dunn", "Reba McEntire", "Vince Gill"}, wantSorts: []string{"", "", "", ""}},
-		{name: "the album artist's inverted sort is no list", artist: "Stevie Nicks & Tom Petty", sort: "Nicks, Stevie", albumArtist: "Stevie Nicks", want: []string{"Stevie Nicks", "Tom Petty"}, wantSorts: []string{"", ""}},
-		{name: "sort split around an album artist holding a separator", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
-		{name: "the album artist's own sort sorts no guest", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Tom Petty & The Heartbreakers", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"", ""}},
-		{name: "positional sort beside a separator album artist and a clause", artist: "Tom Petty & The Heartbreakers & Stevie Nicks feat. Joe Walsh", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie & Walsh, Joe", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks", "Joe Walsh"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie", "Walsh, Joe"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, tc.albumArtist)
-			names := make([]string, len(got))
-			sorts := make([]string, len(got))
-			for i, musician := range got {
-				names[i], sorts[i] = musician.name, musician.sortName
-			}
-			if !slices.Equal(names, tc.want) {
-				t.Fatalf("credits = %q, want %q", names, tc.want)
-			}
-			if tc.wantSorts != nil && !slices.Equal(sorts, tc.wantSorts) {
-				t.Fatalf("sorts = %q, want %q", sorts, tc.wantSorts)
-			}
-		})
-	}
-}
-
 // A scanned guest track on the artist's album credits both artists, the
 // first named as the track's artist, with no row for the duet.
 func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T) {

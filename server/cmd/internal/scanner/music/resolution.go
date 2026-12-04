@@ -225,15 +225,11 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if hasCredits {
 		// One id in a tag that lists every value says the credit is one artist.
 		oneArtist := len(extra.artistIDs) == 1 && vorbisCommentContainers[file.Ext]
-		// A single ARTISTS value, the lead, that is the whole main part of a
-		// compound credit names one artist, so the album artist does not split
-		// it ("Duke Ellington & The Washingtonians feat. Ella Fitzgerald").
-		anchor := strings.TrimSpace(tags.AlbumArtist)
-		main, _ := splitFeatured(artistTag)
-		if extra.soleArtist != "" && scanner.NormalizedScanCacheKey(extra.soleArtist) == scanner.NormalizedScanCacheKey(main) && len(compoundCredits(main, "").parts) >= 2 {
-			anchor = ""
-		}
-		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, anchor)
+		// A single ARTISTS value, the lead, that holds a separator names one
+		// artist, so neither it nor the album artist splits it ("Duke Ellington
+		// & The Washingtonians feat. Ella Fitzgerald").
+		anchors := newCreditAnchors(tags.AlbumArtist, extra.soleArtist)
+		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, anchors)
 	}
 
 	albumTag := strings.TrimSpace(tags.Album)
@@ -265,9 +261,9 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 // credit rules, and a featured artist the main part already credits is left
 // off. oneArtist, set when the track's MusicBrainz artist ids name one artist
 // and the tag shows every id, keeps a credit with no featured artists whole.
-// albumArtist, the track's album artist tag or "", also splits a credit that
-// names it beside others (anchoredSplit).
-func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArtist bool, albumArtist string) []resolvedMusician {
+// anchors, the track's own names (newCreditAnchors), also split a credit that
+// names one of them beside others (anchoredSplit).
+func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArtist bool, anchors creditAnchors) []resolvedMusician {
 	if len(listed) > 0 {
 		return creditOccurrences(listed, sortArtist)
 	}
@@ -276,16 +272,16 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 		if oneArtist {
 			return []resolvedMusician{{name: main, sortName: strings.TrimSpace(sortArtist)}}
 		}
-		return resolveCredit(main, sortArtist, albumArtist)
+		return resolveCredit(main, sortArtist, anchors)
 	}
 	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses)
-	musicians := resolveCredit(main, sortMain, albumArtist)
+	musicians := resolveCredit(main, sortMain, anchors)
 	credited := make(map[string]bool, len(musicians))
 	for _, musician := range musicians {
 		credited[scanner.NormalizedScanCacheKey(musician.name)] = true
 	}
 	for i, clause := range clauses {
-		for _, guest := range resolveCredit(clause, sortClauses[i], albumArtist) {
+		for _, guest := range resolveCredit(clause, sortClauses[i], anchors) {
 			key := scanner.NormalizedScanCacheKey(guest.name)
 			if credited[key] {
 				continue
@@ -304,9 +300,9 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // credits in the tag's order, is shared out by position. One without markers
 // beside credits a bracketed clause moved out of the tag's order sorts none;
 // any other goes to the main part whole, as it would to a credit without
-// guests. The
-// counts ignore the album artist anchor: a sort tag writes an album artist
-// that holds " & " with its " & " too.
+// guests. Each credit takes as many values as sortWidths gives it, since a sort
+// tag writes the " & " of a name kept whole ("Sonny & Cher"); anchors are not
+// kept whole here, so an album artist that holds " & " counts its " & " too.
 func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
@@ -322,10 +318,14 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 	if featuredCreditsMoved(artistTag) {
 		return "", sorts
 	}
-	counts := []int{len(compoundCredits(main, "").occurrences)}
-	total := counts[0]
-	for _, clause := range clauses {
-		count := len(compoundCredits(clause, "").occurrences)
+	counts := make([]int, 0, 1+len(clauses))
+	total := 0
+	for _, part := range append([]string{main}, clauses...) {
+		widths, _ := sortWidths(compoundCredits(part, nil).occurrences)
+		count := 0
+		for _, width := range widths {
+			count += width
+		}
 		counts = append(counts, count)
 		total += count
 	}
@@ -347,16 +347,16 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 
 // resolveCredit resolves one credit text, a track's artist tag or the
 // artists it features: whole, unless the compound rules split it or it names
-// albumArtist, the track's album artist, beside others.
-func resolveCredit(value, sortValue, albumArtist string) []resolvedMusician {
-	credits := compoundCredits(value, albumArtist)
+// one of anchors, the track's own names, beside others.
+func resolveCredit(value, sortValue string, anchors creditAnchors) []resolvedMusician {
+	credits := compoundCredits(value, anchors)
 	compound := shouldSplitCompoundArtistCredits(credits)
-	anchored := !compound && anchoredSplit(credits, value, albumArtist)
+	anchored := !compound && anchoredSplit(credits, value, anchors)
 	if !compound && !anchored {
 		return []resolvedMusician{{name: strings.TrimSpace(value), sortName: strings.TrimSpace(sortValue)}}
 	}
-	// A credit split by its album artist pairs sort values on " & " alone: the
-	// album artist's own inverted sort ("Nicks, Stevie") is no list. So does a
+	// A credit split by an anchor pairs sort values on " & " alone: the album
+	// artist's own inverted sort ("Nicks, Stevie") is no list. So does a
 	// split that keeps a name with " & " whole, which its sort writes too.
 	widths, wide := sortWidths(credits.occurrences)
 	if anchored || wide {

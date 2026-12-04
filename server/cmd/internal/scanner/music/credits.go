@@ -2,6 +2,7 @@ package music
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -97,9 +98,9 @@ func featuredCreditsMoved(artistTag string) bool {
 	if len(clauses) == 0 {
 		return false
 	}
-	names := compoundCredits(main, "").occurrences
+	names := compoundCredits(main, nil).occurrences
 	for _, clause := range clauses {
-		names = append(names, compoundCredits(clause, "").occurrences...)
+		names = append(names, compoundCredits(clause, nil).occurrences...)
 	}
 	return !inTagOrder(artistTag, names)
 }
@@ -220,11 +221,12 @@ func knownArtistName(value string) bool {
 // compoundCredits is parseCompoundArtistCredits of one credit text, a main
 // part or the artists it features as splitFeatured separated them, with each
 // known name in it, whole or beside other credits ("Guest, Simon &
-// Garfunkel"), kept as one credit. anchor, the track's album artist or "", is
-// kept whole too, so an album artist that holds a separator ("Tom Petty & The
-// Heartbreakers") stays one credit beside its guests.
-func compoundCredits(credit, anchor string) compoundArtistCredits {
-	protected, names := protectKnownNames(strings.TrimSpace(credit), anchor)
+// Garfunkel"), kept as one credit. Each of anchors, the track's own names
+// (newCreditAnchors), is kept whole too, so an album artist that holds a
+// separator ("Tom Petty & The Heartbreakers") stays one credit beside its
+// guests.
+func compoundCredits(credit string, anchors creditAnchors) compoundArtistCredits {
+	protected, names := protectKnownNames(strings.TrimSpace(credit), anchors)
 	credits := parseCompoundArtistCredits(protected)
 	if len(names) == 0 {
 		return credits
@@ -259,14 +261,9 @@ var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
-// longest first; names holds them in placeholder order. anchor, unless "",
-// counts as a known name, unless the compound rule splits it: an album artist
-// that lists artists ("Tony Bennett, Lady Gaga") names each of them.
-func protectKnownNames(value, anchor string) (string, []string) {
-	anchorKey := ""
-	if strings.TrimSpace(anchor) != "" && !shouldSplitCompoundArtistCredits(compoundCredits(anchor, "")) {
-		anchorKey = scanner.NormalizedScanCacheKey(anchor)
-	}
+// longest first; names holds them in placeholder order. Each of anchors counts
+// as a known name.
+func protectKnownNames(value string, anchors creditAnchors) (string, []string) {
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
 	if len(separators) == 0 {
 		return value, nil
@@ -285,7 +282,7 @@ func protectKnownNames(value, anchor string) (string, []string) {
 	for i := 0; i < len(starts); i++ {
 		for j := len(starts) - 1; j > i; j-- {
 			candidate := value[starts[i]:ends[j]]
-			known := knownArtistName(candidate) || (anchorKey != "" && scanner.NormalizedScanCacheKey(candidate) == anchorKey)
+			known := knownArtistName(candidate) || anchors.has(candidate)
 			if !known {
 				continue
 			}
@@ -305,24 +302,60 @@ func knownNamePlaceholder(index int) string {
 	return "\x00" + strconv.Itoa(index) + "\x00"
 }
 
-// anchoredSplit reports whether credits, the compound credits of value, split
-// because one of them is anchor, the track's album artist: a guest on the
-// artist's own album ("Anitta & Shakira" on Anitta's album) is two artists,
-// whatever the compound rule says. A credit that is the album artist itself
-// ("Brooks & Dunn" on Brooks & Dunn's album) stays whole, and so does one
-// whose other name is the anchor's own band ("Duke Ellington & His
-// Orchestra", companionCredit).
-func anchoredSplit(credits compoundArtistCredits, value, anchor string) bool {
-	if strings.TrimSpace(anchor) == "" || len(credits.parts) < 2 {
-		return false
+// creditAnchors are the names, as NormalizedScanCacheKey keys them, a track's
+// own tags vouch for as artists: they are kept whole (compoundCredits) and
+// split a credit that names one of them beside others (anchoredSplit).
+type creditAnchors []string
+
+// newCreditAnchors gives a track's anchors: its album artist, each of its
+// artists when the compound rule splits it ("Tony Bennett, Lady Gaga" names
+// two), and lead, the single ARTISTS value, when it holds a separator ("Duke
+// Ellington & The Washingtonians"), which names one artist.
+func newCreditAnchors(albumArtist, lead string) creditAnchors {
+	var anchors creditAnchors
+	add := func(name string) {
+		key := scanner.NormalizedScanCacheKey(name)
+		if key != "" && !anchors.hasKey(key) {
+			anchors = append(anchors, key)
+		}
 	}
-	anchorKey := scanner.NormalizedScanCacheKey(anchor)
-	if scanner.NormalizedScanCacheKey(value) == anchorKey {
+	if strings.TrimSpace(albumArtist) != "" {
+		credits := compoundCredits(albumArtist, nil)
+		if shouldSplitCompoundArtistCredits(credits) {
+			for _, part := range credits.parts {
+				add(part)
+			}
+		} else {
+			add(albumArtist)
+		}
+	}
+	if len(compoundCredits(lead, nil).parts) >= 2 {
+		add(lead)
+	}
+	return anchors
+}
+
+func (anchors creditAnchors) has(name string) bool {
+	return len(anchors) > 0 && anchors.hasKey(scanner.NormalizedScanCacheKey(name))
+}
+
+func (anchors creditAnchors) hasKey(key string) bool {
+	return slices.Contains(anchors, key)
+}
+
+// anchoredSplit reports whether credits, the compound credits of value, split
+// because one of them is an anchor: a guest on the artist's own album
+// ("Anitta & Shakira" on Anitta's album) is two artists, whatever the
+// compound rule says. A credit that is an anchor itself ("Brooks & Dunn" on
+// Brooks & Dunn's album) stays whole, and so does one whose other name is the
+// anchor's own band ("Duke Ellington & His Orchestra", companionCredit).
+func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAnchors) bool {
+	if len(anchors) == 0 || len(credits.parts) < 2 || anchors.has(value) {
 		return false
 	}
 	anchored := false
 	for _, part := range credits.parts {
-		if scanner.NormalizedScanCacheKey(part) == anchorKey {
+		if anchors.has(part) {
 			anchored = true
 			continue
 		}
