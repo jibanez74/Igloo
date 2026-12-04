@@ -281,7 +281,7 @@ func TestSearchArtistsReadsNamesAndAliases(t *testing.T) {
 	if query != `artist:"Blink\-182"` {
 		t.Fatalf("query = %s", query)
 	}
-	if len(artists) != 2 || artists[0].ID != "0743b15a-3c32-48c8-ad58-cb325350befa" || artists[0].Score != 100 {
+	if len(artists) != 2 || artists[0].ID != "0743b15a-3c32-48c8-ad58-cb325350befa" {
 		t.Fatalf("artists = %+v", artists)
 	}
 	if artists[0].Name != "blink‐182" || len(artists[0].Aliases) != 2 || artists[0].Aliases[0] != "Blink-182" {

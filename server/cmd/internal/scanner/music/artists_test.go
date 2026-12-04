@@ -158,8 +158,8 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	f.tracks(t, "Demo", "Solo Act", 1, untagged)
 	f.tracks(t, "Tape", "Common Name", 1, untagged)
 	f.mb.artists = map[string][]musicbrainz.Artist{
-		"Solo Act":    {{ID: "other", Name: "Solo", Score: 100}, {ID: "solo-id", Name: "Solo  Act!", Score: 90}},
-		"Common Name": {{ID: "a", Name: "Common Name", Score: 100}, {ID: "b", Name: "Other", Aliases: []string{"common name"}, Score: 100}},
+		"Solo Act":    {{ID: "other", Name: "Solo"}, {ID: "solo-id", Name: "Solo  Act!"}},
+		"Common Name": {{ID: "a", Name: "Common Name"}, {ID: "b", Name: "Other", Aliases: []string{"common name"}}},
 	}
 
 	f.scan(t)
@@ -210,7 +210,7 @@ func TestArtistSearchKeepsAnIDSetMeanwhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, changed, err := f.s.saveArtistSearch(ctx, 1, row, []musicbrainz.Artist{{ID: "namesake-id", Name: "Solo Act", Score: 100}}, nil)
+	status, changed, err := f.s.saveArtistSearch(ctx, 1, row, []musicbrainz.Artist{{ID: "namesake-id", Name: "Solo Act"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,12 +228,11 @@ func TestPickArtist(t *testing.T) {
 		id, reason string
 	}{
 		"none":        {reason: artistReasonNoMatch},
-		"other names": {found: []musicbrainz.Artist{{ID: "x", Name: "Pink Floyd", Score: 100}}, reason: artistReasonNoMatch},
-		"the one":     {found: []musicbrainz.Artist{{ID: "x", Name: "Other", Score: 100}, {ID: "p", Name: "P!nk", Score: 80}}, id: "p"},
-		"by alias":    {found: []musicbrainz.Artist{{ID: "p", Name: "Alecia Moore", Aliases: []string{"Pink", "P!nk"}, Score: 70}}, id: "p"},
-		// A higher rating is no proof: two artists share the name.
-		"rated above": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 60}}, reason: artistReasonAmbiguous},
-		"rated alike": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 100}}, reason: artistReasonAmbiguous},
+		"other names": {found: []musicbrainz.Artist{{ID: "x", Name: "Pink Floyd"}}, reason: artistReasonNoMatch},
+		"the one":     {found: []musicbrainz.Artist{{ID: "x", Name: "Other"}, {ID: "p", Name: "P!nk"}}, id: "p"},
+		"by alias":    {found: []musicbrainz.Artist{{ID: "p", Name: "Alecia Moore", Aliases: []string{"Pink", "P!nk"}}}, id: "p"},
+		// Two artists share the name, whatever the search's order.
+		"namesakes": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk"}, {ID: "q", Name: "Pnk"}}, reason: artistReasonAmbiguous},
 	} {
 		artist, reason := pickArtist("P!nk", tc.found)
 		if artist.ID != tc.id || reason != tc.reason {
