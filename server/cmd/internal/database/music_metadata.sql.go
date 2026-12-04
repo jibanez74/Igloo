@@ -421,9 +421,10 @@ type GetMusicAlbumMusicBrainzLookupRow struct {
 }
 
 // What the MusicBrainz stage reads for one album: its title, artist, year,
-// file count and the track count Apple or Spotify gives (and Apple's alone), the release, release
-// group and album artist ids most of its tracks carry, its MusicBrainz
-// outcome, and the release and group that outcome stored.
+// file count, the track count Apple, else Spotify, gives and Apple's own,
+// which Fix match scores with, the release, release group and album artist
+// ids most of its tracks carry, its MusicBrainz outcome, and the release and
+// group that outcome stored.
 func (q *Queries) GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error) {
 	row := q.queryRow(ctx, q.getMusicAlbumMusicBrainzLookupStmt, getMusicAlbumMusicBrainzLookup, id)
 	var i GetMusicAlbumMusicBrainzLookupRow
