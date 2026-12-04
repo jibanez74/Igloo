@@ -348,40 +348,32 @@ func resolveCredit(value, sortValue, albumArtist string) []resolvedMusician {
 		return []resolvedMusician{{name: strings.TrimSpace(value), sortName: strings.TrimSpace(sortValue)}}
 	}
 	// A credit split by its album artist pairs sort values on " & " alone: the
-	// album artist's own inverted sort ("Nicks, Stevie") is no list.
-	widths, found := anchorSortWidths(credits.occurrences, albumArtist)
-	if found && (anchored || strings.Contains(albumArtist, " & ")) {
-		return anchoredOccurrences(credits.occurrences, sortValue, widths)
+	// album artist's own inverted sort ("Nicks, Stevie") is no list. So does a
+	// split that keeps a name with " & " whole, which its sort writes too.
+	widths, wide := sortWidths(credits.occurrences)
+	if anchored || wide {
+		return widthOccurrences(credits.occurrences, sortValue, widths)
 	}
 	return creditOccurrences(credits.occurrences, sortValue)
 }
 
-// anchorSortWidths gives the number of " & "-separated sort values each
-// credit takes, more than one for a name kept whole that holds " & " (the
-// album artist "Tom Petty & The Heartbreakers" sorts as "Petty, Tom &
-// Heartbreakers, The", a known name as "Brooks & Dunn"), and false when no
-// credit is the album artist.
-func anchorSortWidths(occurrences []string, anchor string) ([]int, bool) {
-	if strings.TrimSpace(anchor) == "" {
-		return nil, false
-	}
-	anchorKey := scanner.NormalizedScanCacheKey(anchor)
-	widths := make([]int, len(occurrences))
-	found := false
+// sortWidths gives the number of " & "-separated sort values each credit
+// takes: more than one for a name kept whole that holds " & " (the album
+// artist "Tom Petty & The Heartbreakers" sorts as "Petty, Tom &
+// Heartbreakers, The", a known name as "Brooks & Dunn"), which wide reports.
+func sortWidths(occurrences []string) (widths []int, wide bool) {
+	widths = make([]int, len(occurrences))
 	for i, occurrence := range occurrences {
 		widths[i] = 1 + strings.Count(occurrence, " & ")
-		if scanner.NormalizedScanCacheKey(occurrence) == anchorKey {
-			found = true
-		}
+		wide = wide || widths[i] > 1
 	}
-	return widths, found
+	return widths, wide
 }
 
-// anchoredOccurrences is creditOccurrences for credits that hold the album
-// artist: the sort tag's " & "-separated values go to the
-// credits by widths, and a sort tag with any other count sorts none, so no
-// value lands on the wrong credit.
-func anchoredOccurrences(occurrences []string, sortValue string, widths []int) []resolvedMusician {
+// widthOccurrences is creditOccurrences by sortWidths: the sort tag's " & "-
+// separated values go to the credits by widths, and a sort tag with any other
+// count sorts none, so no value lands on the wrong credit.
+func widthOccurrences(occurrences []string, sortValue string, widths []int) []resolvedMusician {
 	total := 0
 	for _, width := range widths {
 		total += width
