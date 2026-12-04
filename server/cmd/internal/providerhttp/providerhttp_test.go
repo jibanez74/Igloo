@@ -107,6 +107,30 @@ func TestRefusalHoldsThePacerBeforeItsBodyDrains(t *testing.T) {
 	}
 }
 
+// The refusal a request gives up on still holds the pacer, so the next
+// request, as the next album's, waits what the service asked for.
+func TestTheLastRefusalHoldsThePacer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(server.Close)
+	client := New()
+	client.RetryWaitMin, client.RetryWaitMax = 100*time.Millisecond, 100*time.Millisecond
+	pacer := &Pacer{}
+
+	var body struct{}
+	err := client.GetJSON(context.Background(), pacer, "thing", server.URL, &body)
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+	pacer.mu.Lock()
+	held := pacer.notBefore.After(time.Now())
+	pacer.mu.Unlock()
+	if !held {
+		t.Fatal("the pacer was free right after the last refusal")
+	}
+}
+
 // A failed request's error never shows the URL, which may carry an API key.
 func TestTransportErrorsHideTheURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
