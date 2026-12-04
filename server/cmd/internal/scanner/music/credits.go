@@ -314,17 +314,25 @@ func protectKnownNames(value string, anchors creditAnchors, companions bool) (st
 	written := 0
 	for i := 0; i < len(starts); i++ {
 		last := knownEnd(i)
+		name := value[starts[i]:ends[last]]
 		for companions && last+1 < len(starts) {
 			next := last + 1
-			leader := value[starts[i]:ends[last]]
 			separator := value[ends[last]:starts[next]]
-			name := value[starts[next]:ends[next]]
-			joined := leader != "" && !strings.Contains(separator, ",")
-			artist := anchors.has(name) || knownEnd(next) > next
-			companion := joined && !artist && companionCredit(name)
+			part := value[starts[next]:ends[next]]
+			// A plain comma joins nothing ("Willie Nelson, Family"); an Oxford
+			// comma's ", &" is a separator like " & ", and the group takes " & "
+			// ("Tony Bennett, Lady Gaga, & Friends" credits "Lady Gaga & Friends").
+			oxford := strings.Contains(separator, ",") && strings.Contains(separator, "&")
+			joined := name != "" && (oxford || !strings.Contains(separator, ","))
+			artist := anchors.has(part) || knownEnd(next) > next
+			companion := joined && !artist && companionCredit(part)
 			if !companion {
 				break
 			}
+			if oxford {
+				separator = " & "
+			}
+			name += separator + part
 			last = next
 		}
 		if last == i {
@@ -332,7 +340,7 @@ func protectKnownNames(value string, anchors creditAnchors, companions bool) (st
 		}
 		protected.WriteString(value[written:starts[i]])
 		protected.WriteString(knownNamePlaceholder(len(names)))
-		names = append(names, value[starts[i]:ends[last]])
+		names = append(names, name)
 		written = ends[last]
 		i = last
 	}
@@ -477,6 +485,18 @@ func wordsWithin(value, of string) bool {
 		}
 	}
 	return true
+}
+
+// sharesWord reports whether value and of have a word, a run of letters and
+// digits, in common, ignoring case.
+func sharesWord(value, of string) bool {
+	words := nameWords(of)
+	for _, word := range nameWords(value) {
+		if slices.Contains(words, word) {
+			return true
+		}
+	}
+	return false
 }
 
 func nameWords(value string) []string {

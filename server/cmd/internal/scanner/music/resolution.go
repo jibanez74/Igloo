@@ -333,7 +333,8 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 	}
 	counts := make([]int, 0, 1+len(clauses))
 	names := make([]int, 0, 1+len(clauses))
-	total, credits := 0, 0
+	var credits []string
+	total := 0
 	for _, part := range append([]string{main}, clauses...) {
 		occurrences := creditsWithCompanions(part, anchors).occurrences
 		widths, _ := sortWidths(occurrences)
@@ -344,14 +345,19 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 		counts = append(counts, count)
 		total += count
 		names = append(names, len(occurrences))
-		credits += len(occurrences)
+		credits = append(credits, occurrences...)
 	}
 	values := strings.Split(" "+sortArtist+" ", " & ")
 	byWidth := len(values) == total
 	// A sort tag may write a name kept whole without its " & " ("Kool and the
 	// Gang & Guest"), one value per credit. One made of the main part's words
-	// alone ("Kool & The Gang") is the main part's own sort, not a list.
-	perCredit := !byWidth && len(values) == credits && !wordsWithin(sortArtist, main)
+	// alone ("Kool & The Gang") is the main part's own sort, not a list, and
+	// one whose values do not each share a word with their credit is the main
+	// part's sort written another way ("Simon, Paul & Garfunkel, Art").
+	perCredit := !byWidth && len(values) == len(credits) && !wordsWithin(sortArtist, main)
+	for i := 0; perCredit && i < len(values); i++ {
+		perCredit = sharesWord(values[i], credits[i])
+	}
 	if perCredit {
 		counts = names
 	}

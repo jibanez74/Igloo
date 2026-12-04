@@ -509,6 +509,10 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "a one-value sort beside main credits a clause moved sorts none", artist: "Alpha One (feat. Beta Two), Gamma Three", sort: "One, Alpha", want: []string{"Alpha One", "Gamma Three", "Beta Two"}, wantSorts: []string{"", "", ""}},
 		{name: "an Oxford comma list's sort", artist: "Alpha One, Beta Two, & Gamma Three", sort: "Alpha One, Beta Two, & Gamma Three", want: []string{"Alpha One", "Beta Two", "Gamma Three"}, wantSorts: []string{"Alpha One", "Beta Two", "Gamma Three"}},
 		{name: "a name that opens with &", artist: "& Juliet Cast, Guest Name", want: []string{"& Juliet Cast", "Guest Name"}},
+		{name: "the album artist splits a featured clause beside an ARTISTS lead", artist: "Duke Ellington & The Washingtonians feat. Ella Fitzgerald & Louis Armstrong", albumArtist: "Ella Fitzgerald", lead: "Duke Ellington & The Washingtonians", want: []string{"Duke Ellington & The Washingtonians", "Ella Fitzgerald", "Louis Armstrong"}},
+		{name: "an album artist holding a comma beside a guest and a clause", artist: "ACME, Inc. & Guest Name feat. Other Name", sort: "ACME, Inc. & Name, Guest & Name, Other", albumArtist: "ACME, Inc.", want: []string{"ACME, Inc.", "Guest Name", "Other Name"}, wantSorts: []string{"ACME, Inc.", "Name, Guest", "Name, Other"}},
+		{name: "a known name's inverted sort sorts no guest", artist: "Simon & Garfunkel feat. Guest", sort: "Simon, Paul & Garfunkel, Art", want: []string{"Simon & Garfunkel", "Guest"}, wantSorts: []string{"Simon, Paul & Garfunkel, Art", ""}},
+		{name: "a leader's group after an Oxford comma list", artist: "Tony Bennett, Lady Gaga, & Friends", want: []string{"Tony Bennett", "Lady Gaga & Friends"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))
