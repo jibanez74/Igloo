@@ -418,6 +418,26 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 	}
 }
 
+func TestWordsWithin(t *testing.T) {
+	cases := []struct {
+		value, of string
+		want      bool
+	}{
+		{"Kool & The Gang", "Kool & The Gang", true},
+		{"Hall, Daryl & Oates, John", "Daryl Hall & John Oates", true},
+		{"gang, the KOOL", "Kool & The Gang", true},
+		{"Kool and the Gang & Guest", "Kool & The Gang", false},
+		{"Kool & The Gang & Guest", "Kool & The Gang", false},
+		{"", "Kool & The Gang", true},
+	}
+	for _, tc := range cases {
+		got := wordsWithin(tc.value, tc.of)
+		if got != tc.want {
+			t.Errorf("wordsWithin(%q, %q) = %v, want %v", tc.value, tc.of, got, tc.want)
+		}
+	}
+}
+
 // A credit naming the track's album artist beside others is a guest on the
 // artist's own album, so it splits whatever the compound rule says; a credit
 // that is the album artist, or names none, keeps the compound rule.

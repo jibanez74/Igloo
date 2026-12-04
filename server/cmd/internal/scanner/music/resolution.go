@@ -301,8 +301,10 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // beside credits a bracketed clause moved out of the tag's order sorts none;
 // any other goes to the main part whole, as it would to a credit without
 // guests. Each credit takes as many values as sortWidths gives it, since a sort
-// tag writes the " & " of a name kept whole ("Sonny & Cher"); anchors are not
-// kept whole here, so an album artist that holds " & " counts its " & " too.
+// tag writes the " & " of a name kept whole ("Sonny & Cher"), or one value
+// when the tag has one per credit and names more than the main part; anchors
+// are not kept whole here, so an album artist that holds " & " counts its
+// " & " too.
 func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
@@ -319,18 +321,30 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 		return "", sorts
 	}
 	counts := make([]int, 0, 1+len(clauses))
-	total := 0
+	names := make([]int, 0, 1+len(clauses))
+	total, credits := 0, 0
 	for _, part := range append([]string{main}, clauses...) {
-		widths, _ := sortWidths(compoundCredits(part, nil).occurrences)
+		occurrences := compoundCredits(part, nil).occurrences
+		widths, _ := sortWidths(occurrences)
 		count := 0
 		for _, width := range widths {
 			count += width
 		}
 		counts = append(counts, count)
 		total += count
+		names = append(names, len(occurrences))
+		credits += len(occurrences)
 	}
 	values := strings.Split(" "+sortArtist+" ", " & ")
-	if len(values) != total {
+	byWidth := len(values) == total
+	// A sort tag may write a name kept whole without its " & " ("Kool and the
+	// Gang & Guest"), one value per credit. One made of the main part's words
+	// alone ("Kool & The Gang") is the main part's own sort, not a list.
+	perCredit := !byWidth && len(values) == credits && !wordsWithin(sortArtist, main)
+	if perCredit {
+		counts = names
+	}
+	if !byWidth && !perCredit {
 		return sortArtist, sorts
 	}
 	for i := range values {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"igloo/cmd/internal/scanner"
 )
@@ -310,7 +311,8 @@ type creditAnchors []string
 // newCreditAnchors gives a track's anchors: its album artist, each of its
 // artists when the compound rule splits it ("Tony Bennett, Lady Gaga" names
 // two), and lead, the single ARTISTS value, when it holds a separator ("Duke
-// Ellington & The Washingtonians"), which names one artist.
+// Ellington & The Washingtonians"), which names one artist. A lead the
+// compound rule splits is a list a tagger joined, and anchors nothing.
 func newCreditAnchors(albumArtist, lead string) creditAnchors {
 	var anchors creditAnchors
 	add := func(name string) {
@@ -329,7 +331,10 @@ func newCreditAnchors(albumArtist, lead string) creditAnchors {
 			add(albumArtist)
 		}
 	}
-	if len(compoundCredits(lead, nil).parts) >= 2 {
+	leadCredits := compoundCredits(lead, nil)
+	separated := len(leadCredits.parts) >= 2
+	listed := shouldSplitCompoundArtistCredits(leadCredits)
+	if separated && !listed {
 		add(lead)
 	}
 	return anchors
@@ -366,19 +371,71 @@ func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAn
 	return anchored
 }
 
+// companionNouns are the words that name a leader's own group and no artist
+// apart from the leader.
+var companionNouns = map[string]bool{
+	"friends":   true,
+	"family":    true,
+	"orchestra": true,
+	"band":      true,
+	"company":   true,
+	"co.":       true,
+	"ensemble":  true,
+	"chorus":    true,
+	"choir":     true,
+	"group":     true,
+	"cast":      true,
+	"crew":      true,
+	"guests":    true,
+	"others":    true,
+	"singers":   true,
+	"strings":   true,
+	"trio":      true,
+	"quartet":   true,
+	"quintet":   true,
+	"sextet":    true,
+}
+
 // companionCredit reports a name that is no artist apart from the one it
-// follows: a leader's "His Orchestra", "Her Band", "Their Friends" or
-// "Friends". Split off, every leader's would become one shared artist.
+// follows: a leader's "His Orchestra", "Her Band" or "Their Friends", or one
+// of companionNouns alone or after "The" ("Family", "The Orchestra"). Split
+// off, every leader's would become one shared artist.
 func companionCredit(part string) bool {
 	words := strings.Fields(strings.ToLower(part))
-	switch {
-	case len(words) == 1:
-		return words[0] == "friends"
-	case len(words) > 1:
-		return words[0] == "his" || words[0] == "her" || words[0] == "their"
-	default:
+	if len(words) == 0 {
 		return false
 	}
+	first := words[0]
+	possessive := first == "his" || first == "her" || first == "their"
+	if possessive {
+		return len(words) > 1
+	}
+	if first == "the" {
+		words = words[1:]
+	}
+	return len(words) == 1 && companionNouns[words[0]]
+}
+
+// wordsWithin reports whether every word of value, its runs of letters and
+// digits, is a word of of, ignoring case and order: "Hall, Daryl & Oates,
+// John" is within "Daryl Hall & John Oates".
+func wordsWithin(value, of string) bool {
+	known := make(map[string]bool)
+	for _, word := range nameWords(of) {
+		known[word] = true
+	}
+	for _, word := range nameWords(value) {
+		if !known[word] {
+			return false
+		}
+	}
+	return true
+}
+
+func nameWords(value string) []string {
+	return strings.FieldsFunc(strings.ToLower(value), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
 }
 
 func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {

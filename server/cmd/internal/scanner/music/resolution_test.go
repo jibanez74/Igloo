@@ -406,6 +406,12 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 		// A name kept whole takes as many values as its sort writes.
 		{"a known name with guests", "Sonny & Cher & Guest", "Sonny & Cher feat. Guest", "Sonny & Cher", []string{"Guest"}, "Sonny & Cher", []string{"Guest"}},
 		{"a guest that is a known name", "Lead & Simon & Garfunkel", "Lead feat. Simon & Garfunkel", "Lead", []string{"Simon & Garfunkel"}, "Lead", []string{"Simon & Garfunkel"}},
+		// A sort that writes a known name without its " & " has one value per
+		// credit; one made of the main part's own words is no list.
+		{"a known name written without &", "Kool and the Gang & Guest", "Kool & The Gang feat. Guest", "Kool & The Gang", []string{"Guest"}, "Kool and the Gang", []string{"Guest"}},
+		{"a guest that is a known name written without &", "Lead & Simon and Garfunkel", "Lead feat. Simon & Garfunkel", "Lead", []string{"Simon & Garfunkel"}, "Lead", []string{"Simon and Garfunkel"}},
+		{"a known name's own sort", "Kool & The Gang", "Kool & The Gang feat. Guest", "Kool & The Gang", []string{"Guest"}, "Kool & The Gang", []string{""}},
+		{"a known name's own inverted sort", "Hall, Daryl & Oates, John", "Daryl Hall & John Oates feat. Guest", "Daryl Hall & John Oates", []string{"Guest"}, "Hall, Daryl & Oates, John", []string{""}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -468,6 +474,15 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "the ARTISTS lead leaves the album artist to a featured clause", artist: "Tom Petty & The Heartbreakers feat. Anitta & Shakira", albumArtist: "Anitta", lead: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Anitta", "Shakira"}},
 		{name: "a one-name ARTISTS lead anchors nothing", artist: "Anitta & Shakira", lead: "Anitta", want: []string{"Anitta & Shakira"}},
 		{name: "a known name with guests shares its sort by widths", artist: "Sonny & Cher feat. Guest", sort: "Sonny & Cher & Guest", want: []string{"Sonny & Cher", "Guest"}, wantSorts: []string{"Sonny & Cher", "Guest"}},
+		{name: "a leader's family", artist: "Willie Nelson & Family", albumArtist: "Willie Nelson", want: []string{"Willie Nelson & Family"}},
+		{name: "a leader's unnamed orchestra", artist: "Glenn Miller & Orchestra", albumArtist: "Glenn Miller", want: []string{"Glenn Miller & Orchestra"}},
+		{name: "a leader's group after The", artist: "Bob Dylan & The Band", albumArtist: "Bob Dylan", want: []string{"Bob Dylan & The Band"}},
+		{name: "an album artist named like a group", artist: "Bob Dylan & The Band", albumArtist: "The Band", want: []string{"Bob Dylan", "The Band"}},
+		{name: "a leader's named band is an artist", artist: "Gladys Knight & The Pips", albumArtist: "Gladys Knight", want: []string{"Gladys Knight", "The Pips"}},
+		{name: "an ARTISTS lead that lists artists anchors nothing", artist: "Tony Bennett, Lady Gaga", lead: "Tony Bennett, Lady Gaga", want: []string{"Tony Bennett", "Lady Gaga"}},
+		{name: "an ARTISTS lead and an album artist that list the same artists", artist: "Tony Bennett, Lady Gaga", albumArtist: "Tony Bennett, Lady Gaga", lead: "Tony Bennett, Lady Gaga", want: []string{"Tony Bennett", "Lady Gaga"}},
+		{name: "a known name its sort writes without &", artist: "Kool & The Gang feat. Guest", sort: "Kool and the Gang & Guest", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool and the Gang", "Guest"}},
+		{name: "a known name's own sort sorts no guest", artist: "Kool & The Gang feat. Guest", sort: "Kool & The Gang", want: []string{"Kool & The Gang", "Guest"}, wantSorts: []string{"Kool & The Gang", ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))
