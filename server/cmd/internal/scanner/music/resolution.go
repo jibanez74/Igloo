@@ -357,9 +357,10 @@ func resolveCredit(value, sortValue, albumArtist string) []resolvedMusician {
 }
 
 // anchorSortWidths gives the number of " & "-separated sort values each
-// credit takes, more than one for an album artist that holds " & " ("Tom
-// Petty & The Heartbreakers" sorts as "Petty, Tom & Heartbreakers, The"), and
-// false when no credit is the album artist.
+// credit takes, more than one for a name kept whole that holds " & " (the
+// album artist "Tom Petty & The Heartbreakers" sorts as "Petty, Tom &
+// Heartbreakers, The", a known name as "Brooks & Dunn"), and false when no
+// credit is the album artist.
 func anchorSortWidths(occurrences []string, anchor string) ([]int, bool) {
 	if strings.TrimSpace(anchor) == "" {
 		return nil, false
@@ -368,9 +369,8 @@ func anchorSortWidths(occurrences []string, anchor string) ([]int, bool) {
 	widths := make([]int, len(occurrences))
 	found := false
 	for i, occurrence := range occurrences {
-		widths[i] = 1
+		widths[i] = 1 + strings.Count(occurrence, " & ")
 		if scanner.NormalizedScanCacheKey(occurrence) == anchorKey {
-			widths[i] += strings.Count(occurrence, " & ")
 			found = true
 		}
 	}

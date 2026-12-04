@@ -260,10 +260,11 @@ var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
 // longest first; names holds them in placeholder order. anchor, unless "",
-// counts as a known name.
+// counts as a known name, unless the compound rule splits it: an album artist
+// that lists artists ("Tony Bennett, Lady Gaga") names each of them.
 func protectKnownNames(value, anchor string) (string, []string) {
 	anchorKey := ""
-	if strings.TrimSpace(anchor) != "" {
+	if strings.TrimSpace(anchor) != "" && !shouldSplitCompoundArtistCredits(compoundCredits(anchor, "")) {
 		anchorKey = scanner.NormalizedScanCacheKey(anchor)
 	}
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
