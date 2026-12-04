@@ -151,8 +151,8 @@ func decode(resp *http.Response, name string, out any) error {
 	return nil
 }
 
-// Pacer spaces one host's requests by Spacing, and holds the retry of a
-// refused one until the wait the refusal asked for has passed. A client
+// Pacer spaces one host's requests by Spacing, and after a refusal holds the
+// next request, the retry or another, until the wait it asked for has passed. A client
 // keeps one per host for as long as it lives, so a host's pace outlasts one
 // pass. A request whose context went through WithPriority, someone waiting
 // on a search, takes the next free slot ahead of background ones.

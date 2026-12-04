@@ -123,11 +123,14 @@ func TestTheLastRefusalHoldsThePacer(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
+	// The last request went out once every earlier hold had passed, so a
+	// hold ending after it can only be the last refusal's; the check does not
+	// race the clock.
 	pacer.mu.Lock()
-	held := pacer.notBefore.After(time.Now())
+	held := pacer.notBefore.After(pacer.lastSent)
 	pacer.mu.Unlock()
 	if !held {
-		t.Fatal("the pacer was free right after the last refusal")
+		t.Fatal("the last refusal did not hold the pacer")
 	}
 }
 
