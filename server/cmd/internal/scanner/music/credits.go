@@ -95,9 +95,9 @@ func featuredCreditsMoved(artistTag string) bool {
 	if len(clauses) == 0 {
 		return false
 	}
-	names := compoundCredits(main).occurrences
+	names := compoundCredits(main, "").occurrences
 	for _, clause := range clauses {
-		names = append(names, compoundCredits(clause).occurrences...)
+		names = append(names, compoundCredits(clause, "").occurrences...)
 	}
 	return !inTagOrder(artistTag, names)
 }
@@ -213,9 +213,11 @@ func knownArtistName(value string) bool {
 // compoundCredits is parseCompoundArtistCredits of one credit text, a main
 // part or the artists it features as splitFeatured separated them, with each
 // known name in it, whole or beside other credits ("Guest, Simon &
-// Garfunkel"), kept as one credit.
-func compoundCredits(credit string) compoundArtistCredits {
-	protected, names := protectKnownNames(strings.TrimSpace(credit))
+// Garfunkel"), kept as one credit. anchor, the track's album artist or "", is
+// kept whole too, so an album artist that holds a separator ("Tom Petty & The
+// Heartbreakers") stays one credit beside its guests.
+func compoundCredits(credit, anchor string) compoundArtistCredits {
+	protected, names := protectKnownNames(strings.TrimSpace(credit), anchor)
 	credits := parseCompoundArtistCredits(protected)
 	if len(names) == 0 {
 		return credits
@@ -249,8 +251,13 @@ var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*|[ ]+&[ ]+`)
 
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
-// longest first; names holds them in placeholder order.
-func protectKnownNames(value string) (string, []string) {
+// longest first; names holds them in placeholder order. anchor, unless "",
+// counts as a known name.
+func protectKnownNames(value, anchor string) (string, []string) {
+	anchorKey := ""
+	if strings.TrimSpace(anchor) != "" {
+		anchorKey = scanner.NormalizedScanCacheKey(anchor)
+	}
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
 	if len(separators) == 0 {
 		return value, nil
@@ -269,7 +276,7 @@ func protectKnownNames(value string) (string, []string) {
 	for i := 0; i < len(starts); i++ {
 		for j := len(starts) - 1; j > i; j-- {
 			candidate := value[starts[i]:ends[j]]
-			known := knownArtistName(candidate)
+			known := knownArtistName(candidate) || (anchorKey != "" && scanner.NormalizedScanCacheKey(candidate) == anchorKey)
 			if !known {
 				continue
 			}
@@ -287,6 +294,27 @@ func protectKnownNames(value string) (string, []string) {
 
 func knownNamePlaceholder(index int) string {
 	return "\x00" + strconv.Itoa(index) + "\x00"
+}
+
+// anchoredSplit reports whether credits, the compound credits of value, split
+// because one of them is anchor, the track's album artist: a guest on the
+// artist's own album ("Anitta & Shakira" on Anitta's album) is two artists,
+// whatever the compound rule says. A credit that is the album artist itself
+// ("Brooks & Dunn" on Brooks & Dunn's album) stays whole.
+func anchoredSplit(credits compoundArtistCredits, value, anchor string) bool {
+	if strings.TrimSpace(anchor) == "" || len(credits.parts) < 2 {
+		return false
+	}
+	anchorKey := scanner.NormalizedScanCacheKey(anchor)
+	if scanner.NormalizedScanCacheKey(value) == anchorKey {
+		return false
+	}
+	for _, part := range credits.parts {
+		if scanner.NormalizedScanCacheKey(part) == anchorKey {
+			return true
+		}
+	}
+	return false
 }
 
 func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {

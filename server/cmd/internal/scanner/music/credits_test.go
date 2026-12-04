@@ -414,7 +414,7 @@ func TestFeaturedSortsShareAPositionalSortTag(t *testing.T) {
 }
 
 func TestCompoundCreditsFindAKnownNameRepeated(t *testing.T) {
-	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel")
+	credits := compoundCredits("Simon & Garfunkel, Guest, Simon & Garfunkel", "")
 	if !slices.Equal(credits.parts, []string{"Simon & Garfunkel", "Guest"}) || !credits.hasDuplicate {
 		t.Fatalf("parts = %q, duplicate = %v, want one Simon & Garfunkel and a duplicate", credits.parts, credits.hasDuplicate)
 	}
@@ -439,9 +439,90 @@ func TestCompoundCreditsKeepKnownNamesWhole(t *testing.T) {
 		"Earth, Wind":                       {"Earth", "Wind"},
 	}
 	for value, want := range cases {
-		got := compoundCredits(value).parts
+		got := compoundCredits(value, "").parts
 		if !slices.Equal(got, want) {
 			t.Errorf("compoundCredits(%q).parts = %q, want %q", value, got, want)
+		}
+	}
+}
+
+// A credit naming the track's album artist beside others is a guest on the
+// artist's own album, so it splits whatever the compound rule says; a credit
+// that is the album artist, or names none, keeps the compound rule.
+func TestAlbumArtistAnchorsACompoundCredit(t *testing.T) {
+	for _, tc := range []struct {
+		name, artist, sort, albumArtist string
+		oneArtist                       bool
+		listed                          []string
+		want                            []string
+		wantSorts                       []string
+	}{
+		{name: "guest on the anchor's album", artist: "Anitta & Shakira", albumArtist: "Anitta", want: []string{"Anitta", "Shakira"}},
+		{name: "anchor second keeps the tag's order", artist: "Carole King & Reba McEntire", albumArtist: "Reba McEntire", want: []string{"Carole King", "Reba McEntire"}},
+		{name: "anchor matched as identity keys it", artist: "Gente de Zona & Yulien Oviedo", albumArtist: "  gente DE zona ", want: []string{"Gente de Zona", "Yulien Oviedo"}},
+		{name: "one-word comma list", artist: "Coldplay, Little Simz, Burna Boy, Elyanna & TINI", albumArtist: "Coldplay", want: []string{"Coldplay", "Little Simz", "Burna Boy", "Elyanna", "TINI"}},
+		{name: "credit is the album artist", artist: "Tom Petty & The Heartbreakers", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers"}},
+		{name: "album artist with a separator stays whole beside a guest", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}},
+		{name: "known name on its own album", artist: "Brooks & Dunn", albumArtist: "Brooks & Dunn", want: []string{"Brooks & Dunn"}},
+		{name: "known name beside the anchor", artist: "Reba McEntire & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Brooks & Dunn"}},
+		{name: "compilation", artist: "Ariana Grande & John Legend", albumArtist: variousArtists, want: []string{"Ariana Grande & John Legend"}},
+		{name: "no album artist", artist: "Anitta & Shakira", want: []string{"Anitta & Shakira"}},
+		{name: "anchor only inside a name", artist: "Anitta Silva & Shakira", albumArtist: "Anitta", want: []string{"Anitta Silva & Shakira"}},
+		{name: "featured clause", artist: "Anitta & Shakira feat. Maluma", albumArtist: "Anitta", want: []string{"Anitta", "Shakira", "Maluma"}},
+		{name: "anchor in a featured clause", artist: "Maluma feat. Anitta & Shakira", albumArtist: "Anitta", want: []string{"Maluma", "Anitta", "Shakira"}},
+		{name: "positional sort tag", artist: "Anitta & Shakira", sort: "Anitta & Shakira, Sort", albumArtist: "Anitta", want: []string{"Anitta", "Shakira"}, wantSorts: []string{"Anitta", "Shakira, Sort"}},
+		{name: "sort shared with an album artist holding a separator", artist: "Tom Petty & The Heartbreakers feat. Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
+		{name: "one MusicBrainz id keeps it whole", artist: "Anitta & Shakira", albumArtist: "Anitta", oneArtist: true, want: []string{"Anitta & Shakira"}},
+		{name: "listed ARTISTS win", artist: "Anitta & Shakira", albumArtist: "Anitta", listed: []string{"Anitta & Shakira"}, want: []string{"Anitta & Shakira"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, tc.albumArtist)
+			names := make([]string, len(got))
+			sorts := make([]string, len(got))
+			for i, musician := range got {
+				names[i], sorts[i] = musician.name, musician.sortName
+			}
+			if !slices.Equal(names, tc.want) {
+				t.Fatalf("credits = %q, want %q", names, tc.want)
+			}
+			if tc.wantSorts != nil && !slices.Equal(sorts, tc.wantSorts) {
+				t.Fatalf("sorts = %q, want %q", sorts, tc.wantSorts)
+			}
+		})
+	}
+}
+
+// A scanned guest track on the artist's album credits both artists, the
+// first named as the track's artist, with no row for the duet.
+func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T) {
+	s := setupMusicScanner(t)
+	path := filepath.Join(t.TempDir(), "track.m4a")
+	scanTaggedTrack(t, s, newMusicScanContext(nil), path, 1, ffprobe.FormatTags{Title: "Because of You", Artist: "Kelly Clarkson & Reba McEntire", AlbumArtist: "Reba McEntire", Album: "Reba Duets"})
+	if got, want := trackCreditNames(t, s), []string{"Kelly Clarkson", "Reba McEntire"}; !slices.Equal(got, want) {
+		t.Fatalf("credits = %q, want %q", got, want)
+	}
+	var primary string
+	err := s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id = t.musician_id WHERE t.file_path = ?", path).Scan(&primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if primary != "Kelly Clarkson" {
+		t.Fatalf("track artist = %q, want Kelly Clarkson", primary)
+	}
+	if n := scannertest.CountRows(t, s.tx.DB, "SELECT COUNT(*) FROM musicians WHERE name = ?", "Kelly Clarkson & Reba McEntire"); n != 0 {
+		t.Fatalf("duet musician rows = %d, want 0", n)
+	}
+}
+
+// Two MusicBrainz artist ids pair with the two credits the anchor gives.
+func TestAnchoredCreditsPairTheirArtistIDs(t *testing.T) {
+	s := setupMusicScanner(t)
+	anitta, shakira := testArtistMBID("Anitta"), testArtistMBID("Shakira")
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Choka Choka", Artist: "Anitta & Shakira", AlbumArtist: "Anitta", Album: "EQUILIBRIVM", MusicBrainzArtistID: anitta + ";" + shakira})
+	for name, id := range map[string]string{"Anitta": anitta, "Shakira": shakira} {
+		n := scannertest.CountRows(t, s.tx.DB, "SELECT COUNT(*) FROM music_credit_ids c JOIN musicians m ON m.id = c.musician_id WHERE m.name = ? AND c.musicbrainz_id = ?", name, id)
+		if n != 1 {
+			t.Fatalf("%s credit ids with %s = %d, want 1", name, id, n)
 		}
 	}
 }

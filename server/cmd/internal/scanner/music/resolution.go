@@ -225,7 +225,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if hasCredits {
 		// One id in a tag that lists every value says the credit is one artist.
 		oneArtist := len(extra.artistIDs) == 1 && vorbisCommentContainers[file.Ext]
-		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist)
+		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, strings.TrimSpace(tags.AlbumArtist))
 	}
 
 	albumTag := strings.TrimSpace(tags.Album)
@@ -257,7 +257,9 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 // credit rules, and a featured artist the main part already credits is left
 // off. oneArtist, set when the track's MusicBrainz artist ids name one artist
 // and the tag shows every id, keeps a credit with no featured artists whole.
-func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArtist bool) []resolvedMusician {
+// albumArtist, the track's album artist tag or "", also splits a credit that
+// names it beside others (anchoredSplit).
+func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArtist bool, albumArtist string) []resolvedMusician {
 	if len(listed) > 0 {
 		return creditOccurrences(listed, sortArtist)
 	}
@@ -266,16 +268,16 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 		if oneArtist {
 			return []resolvedMusician{{name: main, sortName: strings.TrimSpace(sortArtist)}}
 		}
-		return resolveCredit(main, sortArtist)
+		return resolveCredit(main, sortArtist, albumArtist)
 	}
 	sortMain, sortClauses := featuredSorts(sortArtist, artistTag, main, clauses)
-	musicians := resolveCredit(main, sortMain)
+	musicians := resolveCredit(main, sortMain, albumArtist)
 	credited := make(map[string]bool, len(musicians))
 	for _, musician := range musicians {
 		credited[scanner.NormalizedScanCacheKey(musician.name)] = true
 	}
 	for i, clause := range clauses {
-		for _, guest := range resolveCredit(clause, sortClauses[i]) {
+		for _, guest := range resolveCredit(clause, sortClauses[i], albumArtist) {
 			key := scanner.NormalizedScanCacheKey(guest.name)
 			if credited[key] {
 				continue
@@ -292,7 +294,9 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // main part and each clause its counterpart when the clause counts match. One
 // without markers whose " & "-separated values are one per credit, with the
 // credits in the tag's order, is shared out by position; any other sort tag
-// goes to the main part whole, as it would to a credit without guests.
+// goes to the main part whole, as it would to a credit without guests. The
+// counts ignore the album artist anchor: a sort tag writes an album artist
+// that holds " & " with its " & " too.
 func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
@@ -302,10 +306,10 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 		}
 		return sortMain, sorts
 	}
-	counts := []int{len(compoundCredits(main).occurrences)}
+	counts := []int{len(compoundCredits(main, "").occurrences)}
 	total := counts[0]
 	for _, clause := range clauses {
-		count := len(compoundCredits(clause).occurrences)
+		count := len(compoundCredits(clause, "").occurrences)
 		counts = append(counts, count)
 		total += count
 	}
@@ -326,10 +330,12 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string
 }
 
 // resolveCredit resolves one credit text, a track's artist tag or the
-// artists it features: whole, unless the compound rules split it.
-func resolveCredit(value, sortValue string) []resolvedMusician {
-	credits := compoundCredits(value)
-	if !shouldSplitCompoundArtistCredits(credits) {
+// artists it features: whole, unless the compound rules split it or it names
+// albumArtist, the track's album artist, beside others.
+func resolveCredit(value, sortValue, albumArtist string) []resolvedMusician {
+	credits := compoundCredits(value, albumArtist)
+	split := shouldSplitCompoundArtistCredits(credits) || anchoredSplit(credits, value, albumArtist)
+	if !split {
 		return []resolvedMusician{{name: strings.TrimSpace(value), sortName: strings.TrimSpace(sortValue)}}
 	}
 	return creditOccurrences(credits.occurrences, sortValue)
