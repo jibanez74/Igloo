@@ -241,6 +241,8 @@ type Artist struct {
 	Type, Country string
 	// Aliases are the other names the artist is known by.
 	Aliases []string
+	// Score is the search's own relevance, 0 to 100; 0 outside a search.
+	Score int
 }
 
 type artistJSON struct {
@@ -249,13 +251,14 @@ type artistJSON struct {
 	Disambiguation string `json:"disambiguation"`
 	Type           string `json:"type"`
 	Country        string `json:"country"`
+	Score          int    `json:"score"`
 	Aliases        []struct {
 		Name string `json:"name"`
 	} `json:"aliases"`
 }
 
 func (a artistJSON) artist() Artist {
-	artist := Artist{ID: a.ID, Name: a.Name, Disambiguation: a.Disambiguation, Type: a.Type, Country: a.Country}
+	artist := Artist{ID: a.ID, Name: a.Name, Disambiguation: a.Disambiguation, Type: a.Type, Country: a.Country, Score: a.Score}
 	for _, alias := range a.Aliases {
 		artist.Aliases = append(artist.Aliases, alias.Name)
 	}

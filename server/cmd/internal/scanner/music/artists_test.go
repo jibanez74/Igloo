@@ -157,9 +157,11 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	f.s.audioDB = nil
 	f.tracks(t, "Demo", "Solo Act", 1, untagged)
 	f.tracks(t, "Tape", "Common Name", 1, untagged)
+	f.tracks(t, "Hits", "Famous Name", 1, untagged)
 	f.mb.artists = map[string][]musicbrainz.Artist{
 		"Solo Act":    {{ID: "other", Name: "Solo"}, {ID: "solo-id", Name: "Solo  Act!"}},
-		"Common Name": {{ID: "a", Name: "Common Name"}, {ID: "b", Name: "Other", Aliases: []string{"common name"}}},
+		"Common Name": {{ID: "a", Name: "Common Name", Score: 100}, {ID: "b", Name: "Other", Aliases: []string{"common name"}, Score: 90}},
+		"Famous Name": {{ID: "famous-id", Name: "Famous Name", Score: 100}, {ID: "namesake", Name: "Famous Name", Score: 67}},
 	}
 
 	f.scan(t)
@@ -172,8 +174,12 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	if common.musicbrainzID.Valid || common.mbStatus.String != musicStatusUnmatched || common.mbReason.String != artistReasonAmbiguous {
 		t.Fatalf("Common Name = %v %v %v", common.musicbrainzID, common.mbStatus, common.mbReason)
 	}
+	famous := f.artist(t, "Famous Name")
+	if famous.musicbrainzID.String != "famous-id" || famous.mbStatus.String != musicStatusMatched {
+		t.Fatalf("Famous Name = %v %v", famous.musicbrainzID, famous.mbStatus)
+	}
 	status := f.s.Status().Lookups
-	if *status.Stage != StageArtists || status.Matched != 1 || status.Unmatched != 1 {
+	if *status.Stage != StageArtists || status.Matched != 2 || status.Unmatched != 1 {
 		t.Fatalf("lookups = %+v", status)
 	}
 
@@ -233,6 +239,15 @@ func TestPickArtist(t *testing.T) {
 		"by alias":    {found: []musicbrainz.Artist{{ID: "p", Name: "Alecia Moore", Aliases: []string{"Pink", "P!nk"}}}, id: "p"},
 		// Two artists share the name, whatever the search's order.
 		"namesakes": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk"}, {ID: "q", Name: "Pnk"}}, reason: artistReasonAmbiguous},
+		// The search rates one sure and its namesakes far below, in any order.
+		"clear lead":        {found: []musicbrainz.Artist{{ID: "q", Name: "Pnk", Score: 67}, {ID: "p", Name: "P!nk", Score: 100}}, id: "p"},
+		"lead at the limit": {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 75}, {ID: "r", Name: "PINK", Score: 74}}, id: "p"},
+		"small lead":        {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 76}}, reason: artistReasonAmbiguous},
+		"tie":               {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 100}}, reason: artistReasonAmbiguous},
+		"lead not sure":     {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 90}, {ID: "q", Name: "Pnk", Score: 50}}, reason: artistReasonAmbiguous},
+		"alias lead":        {found: []musicbrainz.Artist{{ID: "p", Name: "Alecia Moore", Aliases: []string{"P!nk"}, Score: 100}, {ID: "q", Name: "Pnk", Score: 64}}, id: "p"},
+		// A higher-rated artist of another name does not count as a namesake.
+		"other name rated higher": {found: []musicbrainz.Artist{{ID: "x", Name: "Pink Floyd", Score: 100}, {ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 70}}, id: "p"},
 	} {
 		artist, reason := pickArtist("P!nk", tc.found)
 		if artist.ID != tc.id || reason != tc.reason {
