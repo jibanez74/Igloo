@@ -30,7 +30,7 @@ func TestUnknownAlbumTypeIsStoredAsUnknown(t *testing.T) {
 
 // One run counts a failure once, however often it saves it again; the next
 // run counts again and starts the wait.
-func TestSaveMusicMatchCountsOneFailurePerScan(t *testing.T) {
+func TestSaveProviderOutcomeCountsOneFailurePerRun(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx := context.Background()
 	musician, err := s.queries.UpsertMusician(ctx, database.UpsertMusicianParams{Name: "Flaky", SortName: "Flaky"})

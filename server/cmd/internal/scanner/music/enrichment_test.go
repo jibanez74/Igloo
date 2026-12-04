@@ -124,7 +124,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	}
 	remainingGenres := scannertest.CountRows(t, s.tx.DB, "SELECT (SELECT count(*) FROM musician_genres) + (SELECT count(*) FROM album_genres)")
 	if remainingGenres != 0 {
-		t.Fatal("genre provenance removal")
+		t.Fatalf("genre links = %d after their tracks lost the genre, want none", remainingGenres)
 	}
 	tags.Genre = "Rock"
 	tags.SortArtist = "Sort"

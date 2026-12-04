@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
-	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/fanarttv"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/providerhttp"
 )
 

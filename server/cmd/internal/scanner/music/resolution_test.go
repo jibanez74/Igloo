@@ -323,7 +323,7 @@ func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 		t.Fatalf("album = %+v, want Summer Hits 2010 by Various Artists", resolved.album)
 	}
 	if resolved.tags.trackTotal != 3 || !resolved.tags.compilation {
-		t.Fatalf("tags = %+v, want totals 3 and 1 and the compilation flag", resolved.tags)
+		t.Fatalf("tags = %+v, want track total 3 and the compilation flag", resolved.tags)
 	}
 }
 
