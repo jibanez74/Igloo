@@ -301,8 +301,10 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 // main and clauses. A sort tag with markers of its own gives the main part its
 // main part and each clause its counterpart when the clause counts match. One
 // without markers whose " & "-separated values are one per credit, with the
-// credits in the tag's order, is shared out by position; any other sort tag
-// goes to the main part whole, as it would to a credit without guests. The
+// credits in the tag's order, is shared out by position. One without markers
+// beside credits a bracketed clause moved out of the tag's order sorts none;
+// any other goes to the main part whole, as it would to a credit without
+// guests. The
 // counts ignore the album artist anchor: a sort tag writes an album artist
 // that holds " & " with its " & " too.
 func featuredSorts(sortArtist, artistTag, main string, clauses []string) (string, []string) {
