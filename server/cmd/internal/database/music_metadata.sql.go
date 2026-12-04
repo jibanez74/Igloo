@@ -947,21 +947,6 @@ func (q *Queries) MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbum
 	return err
 }
 
-const moveMusicAlbumGenres = `-- name: MoveMusicAlbumGenres :exec
-INSERT OR IGNORE INTO album_genres(album_id,genre_id)
-SELECT ?1,genre_id FROM album_genres WHERE album_genres.album_id=?2
-`
-
-type MoveMusicAlbumGenresParams struct {
-	Owner     int64 `json:"owner"`
-	Redundant int64 `json:"redundant"`
-}
-
-func (q *Queries) MoveMusicAlbumGenres(ctx context.Context, arg MoveMusicAlbumGenresParams) error {
-	_, err := q.exec(ctx, q.moveMusicAlbumGenresStmt, moveMusicAlbumGenres, arg.Owner, arg.Redundant)
-	return err
-}
-
 const moveMusicAlbumTracks = `-- name: MoveMusicAlbumTracks :exec
 UPDATE tracks SET album_id=?1 WHERE album_id=?2
 `

@@ -430,10 +430,16 @@ func TestAppleCollectionHeldByAnotherAlbumMergesThem(t *testing.T) {
 	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 	other := cryPrettyTags("Ghosts on the Stereo", "2/13")
 	other.AlbumArtist = "Carrie Underwood & Friends"
+	other.Genre = "Pop"
 	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
 
 	s.scan(dir)
 
+	// The moved tracks bring the merged album's genres to the owner.
+	genres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM album_genres ag JOIN albums a ON a.id = ag.album_id JOIN genres g ON g.id = ag.genre_id WHERE a.apple_id = 11 AND g.tag = 'Pop'")
+	if genres != 1 {
+		t.Fatalf("owner's Pop links = %d, want the merged album's genre", genres)
+	}
 	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
 	aliases := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_album_identity i JOIN albums a ON a.id = i.album_id WHERE a.apple_id = 11")
 	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.apple_id = 11 AND t.apple_id IS NOT NULL")

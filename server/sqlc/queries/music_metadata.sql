@@ -119,10 +119,6 @@ UPDATE music_album_identity SET album_id=sqlc.arg(owner) WHERE album_id=sqlc.arg
 -- name: MoveMusicAlbumTracks :exec
 UPDATE tracks SET album_id=sqlc.arg(owner) WHERE album_id=sqlc.arg(redundant);
 
--- name: MoveMusicAlbumGenres :exec
-INSERT OR IGNORE INTO album_genres(album_id,genre_id)
-SELECT sqlc.arg(owner),genre_id FROM album_genres WHERE album_genres.album_id=sqlc.arg(redundant);
-
 -- name: DeleteMergedMusicAlbum :exec
 DELETE FROM albums WHERE id=?;
 

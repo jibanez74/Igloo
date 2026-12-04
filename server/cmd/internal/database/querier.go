@@ -772,7 +772,6 @@ type Querier interface {
 	// match. The Spotify values stay behind: they describe the redundant album's
 	// Spotify match, which goes with it.
 	MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error
-	MoveMusicAlbumGenres(ctx context.Context, arg MoveMusicAlbumGenresParams) error
 	MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTracksParams) error
 	// A renamed show folder keeps its show, seasons and episodes, and with them
 	// watch progress. Its local name follows the folder, and so does an unmatched

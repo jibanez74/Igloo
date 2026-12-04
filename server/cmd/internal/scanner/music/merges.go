@@ -42,10 +42,6 @@ func (s *Scanner) mergeMusicAlbum(ctx context.Context, qtx *database.Queries, sc
 	if err != nil {
 		return err
 	}
-	err = qtx.MoveMusicAlbumGenres(ctx, database.MoveMusicAlbumGenresParams{Owner: owner, Redundant: redundant})
-	if err != nil {
-		return err
-	}
 	err = qtx.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: owner, Redundant: redundant})
 	if err != nil {
 		return err

@@ -1038,9 +1038,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.moveMusicAlbumFallbackStmt, err = db.PrepareContext(ctx, moveMusicAlbumFallback); err != nil {
 		return nil, fmt.Errorf("error preparing query MoveMusicAlbumFallback: %w", err)
 	}
-	if q.moveMusicAlbumGenresStmt, err = db.PrepareContext(ctx, moveMusicAlbumGenres); err != nil {
-		return nil, fmt.Errorf("error preparing query MoveMusicAlbumGenres: %w", err)
-	}
 	if q.moveMusicAlbumTracksStmt, err = db.PrepareContext(ctx, moveMusicAlbumTracks); err != nil {
 		return nil, fmt.Errorf("error preparing query MoveMusicAlbumTracks: %w", err)
 	}
@@ -3126,11 +3123,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing moveMusicAlbumFallbackStmt: %w", cerr)
 		}
 	}
-	if q.moveMusicAlbumGenresStmt != nil {
-		if cerr := q.moveMusicAlbumGenresStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing moveMusicAlbumGenresStmt: %w", cerr)
-		}
-	}
 	if q.moveMusicAlbumTracksStmt != nil {
 		if cerr := q.moveMusicAlbumTracksStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing moveMusicAlbumTracksStmt: %w", cerr)
@@ -4158,7 +4150,6 @@ type Queries struct {
 	moveMovieFileStmt                              *sql.Stmt
 	moveMusicAlbumAliasesStmt                      *sql.Stmt
 	moveMusicAlbumFallbackStmt                     *sql.Stmt
-	moveMusicAlbumGenresStmt                       *sql.Stmt
 	moveMusicAlbumTracksStmt                       *sql.Stmt
 	moveShowDirectoryStmt                          *sql.Stmt
 	moveShowFileStmt                               *sql.Stmt
@@ -4633,7 +4624,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		moveMovieFileStmt:                              q.moveMovieFileStmt,
 		moveMusicAlbumAliasesStmt:                      q.moveMusicAlbumAliasesStmt,
 		moveMusicAlbumFallbackStmt:                     q.moveMusicAlbumFallbackStmt,
-		moveMusicAlbumGenresStmt:                       q.moveMusicAlbumGenresStmt,
 		moveMusicAlbumTracksStmt:                       q.moveMusicAlbumTracksStmt,
 		moveShowDirectoryStmt:                          q.moveShowDirectoryStmt,
 		moveShowFileStmt:                               q.moveShowFileStmt,
