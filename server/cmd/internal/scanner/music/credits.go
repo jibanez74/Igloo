@@ -25,9 +25,12 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	}
 	seen := make(map[string]struct{}, len(commaParts))
 
-	for _, commaPart := range commaParts {
-		// An Oxford comma leaves the last name its " & " ("A, B, & C").
-		commaPart = strings.TrimPrefix(commaPart, "& ")
+	for i, commaPart := range commaParts {
+		// An Oxford comma leaves the last name its " & " ("A, B, & C"). A first
+		// name that opens with one ("& Juliet Cast") keeps it.
+		if i > 0 {
+			commaPart = strings.TrimPrefix(commaPart, "& ")
+		}
 		ampersandParts := strings.SplitSeq(commaPart, " & ")
 		for rawPart := range ampersandParts {
 			part := strings.TrimSpace(rawPart)

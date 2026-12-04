@@ -508,6 +508,7 @@ func TestTrackAnchorsSplitACompoundCredit(t *testing.T) {
 		{name: "a sort list beside a name a clause interrupts sorts none", artist: "Kelly Clarkson (feat. Vince Gill) [Live]", sort: "Clarkson, Kelly & Gill, Vince", want: []string{"Kelly Clarkson [Live]", "Vince Gill"}, wantSorts: []string{"", ""}},
 		{name: "a one-value sort beside main credits a clause moved sorts none", artist: "Alpha One (feat. Beta Two), Gamma Three", sort: "One, Alpha", want: []string{"Alpha One", "Gamma Three", "Beta Two"}, wantSorts: []string{"", "", ""}},
 		{name: "an Oxford comma list's sort", artist: "Alpha One, Beta Two, & Gamma Three", sort: "Alpha One, Beta Two, & Gamma Three", want: []string{"Alpha One", "Beta Two", "Gamma Three"}, wantSorts: []string{"Alpha One", "Beta Two", "Gamma Three"}},
+		{name: "a name that opens with &", artist: "& Juliet Cast, Guest Name", want: []string{"& Juliet Cast", "Guest Name"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveTrackMusicians(tc.artist, tc.sort, tc.listed, tc.oneArtist, newCreditAnchors(tc.albumArtist, tc.lead))
