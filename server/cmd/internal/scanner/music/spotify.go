@@ -235,9 +235,7 @@ func lookUpSpotifyAlbum(ctx context.Context, service SpotifyService, row databas
 		}
 		return spotifyAlbumFound{album: album}, err
 	}
-	// The tags' count, never fewer than the files: a disc missing its totals
-	// still counts its tracks.
-	local := musicmatch.Album{Title: row.Title, Artist: row.Musician.String, Tracks: int(max(row.TrackCount, row.TagTotalTracks)), Year: int(row.Year.Int64)}
+	local := musicmatch.Album{Title: row.Title, Artist: row.Musician.String, Tracks: int(row.KnownTracks), Year: int(row.Year.Int64)}
 	core := musicmatch.ParseTitle(local.Title).Core
 	// A title that is all notes, as "[+ Digital Booklet]" is, names nothing
 	// to search for.

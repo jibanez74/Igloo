@@ -1345,6 +1345,24 @@ func TestSpotifyLookupSurvivesAnAbsurdTrackTotal(t *testing.T) {
 	}
 }
 
+// A disc whose files carry no total still counts them, beside the total
+// another disc's tags give.
+func TestSpotifyLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.tracks(t, "Greatest Hits", "Bon Jovi", 2, ffprobe.FormatTags{Disc: "1", TrackTotal: "13"})
+	f.tracks(t, "Greatest Hits", "Bon Jovi", 5, ffprobe.FormatTags{Disc: "2"})
+
+	f.scan(t)
+
+	row, err := f.s.queries.GetMusicAlbumSpotifyLookup(context.Background(), spotifyAlbumFor(t, f.s, "Greatest Hits").id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.TrackCount != 7 || row.KnownTracks != 18 {
+		t.Fatalf("files = %d, known tracks = %d, want 7 files and disc 1's 13 with disc 2's 5", row.TrackCount, row.KnownTracks)
+	}
+}
+
 // An artist that lost its last credit while its search ran gets nothing.
 func TestSpotifyArtistStageSavesNothingForAnUncreditedArtist(t *testing.T) {
 	f := newSpotifyFixture(t)

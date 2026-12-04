@@ -23,9 +23,12 @@ type Album struct {
 	Artist string
 	// ArtistIDs are the album artist's MusicBrainz ids its tags carry.
 	ArtistIDs []string
-	// Tracks is the album's track count, 0 when unknown.
-	Tracks int
-	Year   int
+	// Tracks is the album's track count, 0 when unknown. TracksAtLeast marks
+	// a count of the files present, which the album may have more than;
+	// scoring does not read it.
+	Tracks        int
+	TracksAtLeast bool
+	Year          int
 }
 
 // Candidate is one of a catalog's albums.

@@ -136,11 +136,12 @@ func newMBFixture(t *testing.T) *mbFixture {
 	return f
 }
 
-// tracks writes count tracks of album by artist, each tagged by tags.
+// tracks writes count tracks of album by artist, each tagged by tags; tracks
+// of another disc are other files.
 func (f *mbFixture) tracks(t *testing.T, album, artist string, count int, tags ffprobe.FormatTags) {
 	t.Helper()
 	for i := 1; i <= count; i++ {
-		rel := filepath.Join(artist, album, fmt.Sprintf("%02d.m4a", i))
+		rel := filepath.Join(artist, album, fmt.Sprintf("%s%02d.m4a", tags.Disc, i))
 		path := filepath.Join(f.musicDir, rel)
 		scannertest.WriteFile(t, path, "audio "+rel)
 		trackTags := tags
@@ -408,8 +409,91 @@ func TestMusicBrainzStageCountsAPartialAlbumByItsTagTotal(t *testing.T) {
 	if got.releaseID.String != "album" || got.groupID.String != "album-group" || got.albumType.String != "album" {
 		t.Fatalf("release = %v group %v type %v, want the 13-track album", got.releaseID, got.groupID, got.albumType)
 	}
-	if calls := f.mb.requests(); len(calls) != 1 {
+	calls := f.mb.requests()
+	if len(calls) != 1 {
 		t.Fatalf("requests = %v, want the one search", calls)
+	}
+}
+
+// A file count says the album has no fewer tracks, never that it has no more.
+func TestMusicBrainzStageMatchesALongerReleaseOfAPartialAlbum(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Mount Pleasant", "Kelsea Ballerini", 1, ffprobe.FormatTags{})
+	ep := musicbrainz.Release{ID: "ep", Title: "Mount Pleasant", Status: "Official", GroupID: "ep-group", PrimaryType: "EP",
+		Credits: []musicbrainz.Credit{{Name: "Kelsea Ballerini"}}, TrackCount: 5, Score: 100}
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"Mount Pleasant", "Kelsea Ballerini"}: {ep}}
+	f.mb.groups = map[string][]musicbrainz.Release{"ep-group": {ep}}
+
+	f.scan(t)
+
+	album := f.mbAlbum(t, "Mount Pleasant")
+	if album.releaseID.String != "ep" || album.reason.String != musicBrainzReasonSearch {
+		t.Fatalf("release = %v reason %v, want the 5-track EP the file is from", album.releaseID, album.reason)
+	}
+}
+
+// needYouNow is an edition of a twelve-track album's release group.
+func needYouNow(id, status string, tracks int) musicbrainz.Release {
+	return musicbrainz.Release{
+		ID: id, Title: "Need You Now", Status: status, GroupID: "album-group", PrimaryType: "Album",
+		Credits: []musicbrainz.Credit{{Name: "Lady A"}}, TrackCount: tracks, Score: 100,
+	}
+}
+
+func TestMusicBrainzStageLeavesARejectedEditionOutOfItsGroup(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Need You Now", "Lady A", 12, ffprobe.FormatTags{TrackTotal: "12"})
+	editions := []musicbrainz.Release{needYouNow("official", "Official", 22), needYouNow("promo", "Promotion", 15)}
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"Need You Now", "Lady A"}: editions}
+	f.mb.groups = map[string][]musicbrainz.Release{"album-group": editions}
+
+	f.scan(t)
+
+	album := f.mbAlbum(t, "Need You Now")
+	if album.releaseID.String != "official" {
+		t.Fatalf("release = %v, want the official edition: the search left the promo out", album.releaseID)
+	}
+}
+
+func TestMusicBrainzStageBrowsesTheGroupOfARejectedEdition(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Need You Now", "Lady A", 12, ffprobe.FormatTags{TrackTotal: "12"})
+	promo := needYouNow("promo", "Promotion", 3)
+	f.mb.search = map[[2]string][]musicbrainz.Release{
+		{"Need You Now", "Lady A"}: {promo},
+		{"Need You Now", ""}:       {promo},
+	}
+	f.mb.groups = map[string][]musicbrainz.Release{"album-group": {promo, needYouNow("official", "Official", 12)}}
+
+	f.scan(t)
+
+	calls := f.mb.requests()
+	want := []string{`search "Need You Now" "Lady A"`, `search "Need You Now" ""`, "group album-group"}
+	if fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Fatalf("requests = %v, want %v", calls, want)
+	}
+	album := f.mbAlbum(t, "Need You Now")
+	if album.releaseID.String != "official" || album.reason.String != musicBrainzReasonSearch {
+		t.Fatalf("release = %v reason %v, want the group's official edition", album.releaseID, album.reason)
+	}
+}
+
+// A disc whose files carry no total still counts them, beside the total
+// another disc's tags give.
+func TestMusicBrainzLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Greatest Hits", "Bon Jovi", 2, ffprobe.FormatTags{Disc: "1", TrackTotal: "13"})
+	f.tracks(t, "Greatest Hits", "Bon Jovi", 5, ffprobe.FormatTags{Disc: "2"})
+
+	f.scan(t)
+
+	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(context.Background(), f.mbAlbum(t, "Greatest Hits").id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	album := musicBrainzLocalAlbum(row)
+	if album.Tracks != 18 || !album.TracksAtLeast {
+		t.Fatalf("tracks = %d, at least %v, want disc 1's 13 and at least disc 2's 5 files", album.Tracks, album.TracksAtLeast)
 	}
 }
 
@@ -422,11 +506,12 @@ func TestMusicBrainzStageLeavesAStudioNamesakeOfALiveAlbumUnmatched(t *testing.T
 		{"Paula Fernandes", "Paula Fernandes"}: {debut},
 		{"Paula Fernandes", ""}:                {debut},
 	}
+	f.mb.groups = map[string][]musicbrainz.Release{"debut-group": {debut}}
 
 	f.scan(t)
 
 	calls := f.mb.requests()
-	want := []string{`search "Paula Fernandes" "Paula Fernandes"`, `search "Paula Fernandes" ""`}
+	want := []string{`search "Paula Fernandes" "Paula Fernandes"`, `search "Paula Fernandes" ""`, "group debut-group"}
 	if fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Fatalf("requests = %v, want %v", calls, want)
 	}
@@ -441,28 +526,32 @@ func TestLikelyReleasesLeavesOutAnotherKindOfRelease(t *testing.T) {
 		name    string
 		title   string
 		tracks  int
+		atLeast bool
 		release musicbrainz.Release
 		likely  bool
 	}{
-		{"an album's title single", "Have a Nice Day", 13, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 2}, false},
-		{"an EP far shorter than the album", "Need You Now", 12, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 4}, false},
-		{"an EP one track short", "Mount Pleasant", 7, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 6}, true},
-		{"a single for a store single", "Zombie - Single", 1, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 4}, true},
-		{"an EP for a store EP", "Sessions - EP", 5, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 9}, true},
-		{"a promotional sampler", "Need You Now", 12, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 3}, false},
-		{"a promotional single that is the single", "Hell Right - Single", 1, musicbrainz.Release{PrimaryType: "Single", Status: "Promotion", TrackCount: 1}, true},
-		{"a promotional copy of the album", "Lost Highway", 12, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 12}, true},
-		{"a bootleg with extras", "Have a Nice Day", 13, musicbrainz.Release{PrimaryType: "Album", Status: "Bootleg", TrackCount: 18}, false},
-		{"a studio namesake of a live album", "Paula Fernandes (Ao Vivo)", 17, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 10}, false},
-		{"a live album MusicBrainz types no live", "MTV Unplugged (Live)", 12, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 12}, true},
-		{"another edition of the live album", "MTV Unplugged (Live)", 12, musicbrainz.Release{PrimaryType: "Album", SecondaryTypes: []string{"Live"}, Status: "Official", TrackCount: 22}, true},
-		{"a live album by its title", "MTV Unplugged (Live)", 12, musicbrainz.Release{Title: "MTV Unplugged (live)", PrimaryType: "Album", Status: "Official", TrackCount: 22}, true},
-		{"another edition of a studio album", "21", 11, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 15}, true},
-		{"a single of unknown length", "Have a Nice Day", 13, musicbrainz.Release{PrimaryType: "Single", Status: "Official"}, true},
+		{"an album's title single", "Have a Nice Day", 13, false, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 2}, false},
+		{"an EP far shorter than the album", "Need You Now", 12, false, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 4}, false},
+		{"an EP one track short", "Mount Pleasant", 7, false, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 6}, true},
+		{"a single for a store single", "Zombie - Single", 1, false, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 4}, true},
+		{"an EP for a store EP", "Sessions - EP", 5, false, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 9}, true},
+		{"a promotional sampler", "Need You Now", 12, false, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 3}, false},
+		{"a promotional single that is the single", "Hell Right - Single", 1, false, musicbrainz.Release{PrimaryType: "Single", Status: "Promotion", TrackCount: 1}, true},
+		{"a promotional copy of the album", "Lost Highway", 12, false, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 12}, true},
+		{"a bootleg with extras", "Have a Nice Day", 13, false, musicbrainz.Release{PrimaryType: "Album", Status: "Bootleg", TrackCount: 18}, false},
+		{"a studio namesake of a live album", "Paula Fernandes (Ao Vivo)", 17, false, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 10}, false},
+		{"a live album MusicBrainz types no live", "MTV Unplugged (Live)", 12, false, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 12}, true},
+		{"another edition of the live album", "MTV Unplugged (Live)", 12, false, musicbrainz.Release{PrimaryType: "Album", SecondaryTypes: []string{"Live"}, Status: "Official", TrackCount: 22}, true},
+		{"a live album by its title", "MTV Unplugged (Live)", 12, false, musicbrainz.Release{Title: "MTV Unplugged (live)", PrimaryType: "Album", Status: "Official", TrackCount: 22}, true},
+		{"another edition of a studio album", "21", 11, false, musicbrainz.Release{PrimaryType: "Album", Status: "Official", TrackCount: 15}, true},
+		{"a single of unknown length", "Have a Nice Day", 13, false, musicbrainz.Release{PrimaryType: "Single", Status: "Official"}, true},
+		{"one file of a longer EP", "Mount Pleasant", 1, true, musicbrainz.Release{PrimaryType: "EP", Status: "Official", TrackCount: 5}, true},
+		{"a few files of a longer promotional copy", "Lost Highway", 3, true, musicbrainz.Release{PrimaryType: "Album", Status: "Promotion", TrackCount: 12}, true},
+		{"a single shorter than the files", "Have a Nice Day", 13, true, musicbrainz.Release{PrimaryType: "Single", Status: "Official", TrackCount: 2}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			album := musicmatch.Album{Title: tc.title, Tracks: tc.tracks}
+			album := musicmatch.Album{Title: tc.title, Tracks: tc.tracks, TracksAtLeast: tc.atLeast}
 			kept := likelyReleases(album, []musicbrainz.Release{tc.release})
 			likely := len(kept) == 1
 			if likely != tc.likely {
