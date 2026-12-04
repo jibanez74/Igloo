@@ -325,6 +325,7 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 	}
 	match.outcome.candidate = helpers.NullString(musicBrainzBasis(row))
 	saved := false
+	keepsFixed := row.MatchLocked.Valid && match.release == nil
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumMusicBrainzLookup(ctx, row.ID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -337,7 +338,6 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 			return nil
 		}
 		saved = true
-		keepsFixed := row.MatchLocked.Valid && match.release == nil
 		if match.outcome.status != musicStatusFailed && !keepsFixed {
 			params := database.SaveMusicAlbumMusicBrainzParams{AlbumID: row.ID}
 			release := match.release
@@ -368,8 +368,9 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 	if err != nil || !saved {
 		return lookupSkipped, false, err
 	}
-	// A miss clears the release an earlier match stored.
-	changed := match.release != nil || (match.outcome.status == musicStatusUnmatched && row.MatchedReleaseID.Valid)
+	// A miss clears the release an earlier match stored, unless it is fixed.
+	cleared := match.outcome.status == musicStatusUnmatched && row.MatchedReleaseID.Valid && !keepsFixed
+	changed := match.release != nil || cleared
 	return match.outcome.status, changed, nil
 }
 

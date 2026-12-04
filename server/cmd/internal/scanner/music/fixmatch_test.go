@@ -479,6 +479,35 @@ func TestFixMusicianMatchOnSpotify(t *testing.T) {
 	}
 }
 
+// A fixed release the service no longer lists stays, and the save reports no
+// catalog change, so clients are not told to refresh for nothing.
+func TestAFixedReleaseKeptThroughAMissChangesNothing(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "21", "Adele", 3, ffprobe.FormatTags{})
+	f.scan(t)
+	ctx := context.Background()
+	id := f.mbAlbum(t, "21").id
+	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3)}}
+	err := f.s.FixAlbumMatch(ctx, id, musicProviderMusicBrainz, "group-pablo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t)
+	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
+	if err != nil || !row.MatchLocked.Valid || !row.MatchedReleaseID.Valid {
+		t.Fatalf("row = %+v (%v), want a fixed release", row, err)
+	}
+
+	miss := musicBrainzMatch{outcome: resolvedMatch{status: musicStatusUnmatched}}
+	status, changed, err := f.s.saveMusicBrainz(ctx, 1, row, miss, nil)
+	if err != nil || status != musicStatusUnmatched || changed {
+		t.Fatalf("save = %q changed=%v (%v), want unmatched and no change", status, changed, err)
+	}
+	if album := f.mbAlbum(t, "21"); album.releaseID.String != "short" {
+		t.Fatalf("release = %v, want the fixed one kept", album.releaseID)
+	}
+}
+
 // A lookup that finds the album unlocked saves nothing once an admin fixed
 // its match meanwhile.
 func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
