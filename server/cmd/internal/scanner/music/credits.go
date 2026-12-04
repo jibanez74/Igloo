@@ -206,6 +206,11 @@ var knownArtistNames = map[string]bool{
 	"lambert, hendricks & ross":    true,
 	"brooks & dunn":                true,
 	"big & rich":                   true,
+	// Duos named after a member who also records alone: on that member's
+	// album the album artist rule would split them.
+	"sonny & cher":                     true,
+	"eric b. & rakim":                  true,
+	"dj jazzy jeff & the fresh prince": true,
 }
 
 func knownArtistName(value string) bool {
@@ -249,7 +254,8 @@ func compoundCredits(credit, anchor string) compoundArtistCredits {
 }
 
 // creditSeparatorPattern is what the compound rules split credits on.
-var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*|[ ]+&[ ]+`)
+// An Oxford comma's ", &" is one separator.
+var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 
 // protectKnownNames replaces each known name in value that spans credit
 // separators, from separator to separator, with a placeholder no rule splits,
@@ -315,11 +321,12 @@ func anchoredSplit(credits compoundArtistCredits, value, anchor string) bool {
 	}
 	anchored := false
 	for _, part := range credits.parts {
-		if companionCredit(part) {
-			return false
-		}
 		if scanner.NormalizedScanCacheKey(part) == anchorKey {
 			anchored = true
+			continue
+		}
+		if companionCredit(part) {
+			return false
 		}
 	}
 	return anchored
@@ -329,16 +336,15 @@ func anchoredSplit(credits compoundArtistCredits, value, anchor string) bool {
 // follows: a leader's "His Orchestra", "Her Band", "Their Friends" or
 // "Friends". Split off, every leader's would become one shared artist.
 func companionCredit(part string) bool {
-	name := strings.ToLower(strings.TrimSpace(part))
-	if name == "friends" {
-		return true
+	words := strings.Fields(strings.ToLower(part))
+	switch {
+	case len(words) == 1:
+		return words[0] == "friends"
+	case len(words) > 1:
+		return words[0] == "his" || words[0] == "her" || words[0] == "their"
+	default:
+		return false
 	}
-	for _, possessive := range []string{"his ", "her ", "their "} {
-		if strings.HasPrefix(name, possessive) {
-			return true
-		}
-	}
-	return false
 }
 
 func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {

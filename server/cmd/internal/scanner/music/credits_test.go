@@ -478,6 +478,11 @@ func TestAlbumArtistAnchorsACompoundCredit(t *testing.T) {
 		{name: "a leader's band", artist: "Her Band & Lucinda Williams", albumArtist: "lucinda williams", want: []string{"Her Band & Lucinda Williams"}},
 		{name: "a leader's friends", artist: "Willie Nelson & Friends", albumArtist: "Willie Nelson", want: []string{"Willie Nelson & Friends"}},
 		{name: "Oxford comma", artist: "Anitta, Shakira, & Maluma", albumArtist: "Anitta", want: []string{"Anitta", "Shakira", "Maluma"}},
+		{name: "Oxford comma before a known name", artist: "Reba McEntire, Kelly Clarkson, & Brooks & Dunn", albumArtist: "Reba McEntire", want: []string{"Reba McEntire", "Kelly Clarkson", "Brooks & Dunn"}},
+		{name: "an album artist named like a companion", artist: "His Name Is Alive & Low", albumArtist: "His Name Is Alive", want: []string{"His Name Is Alive", "Low"}},
+		{name: "a companion after a no-break space", artist: "Duke Ellington & His\u00a0Orchestra", albumArtist: "Duke Ellington", want: []string{"Duke Ellington & His\u00a0Orchestra"}},
+		{name: "a duo named after its member", artist: "Sonny & Cher", albumArtist: "Cher", want: []string{"Sonny & Cher"}},
+		{name: "the album artist's inverted sort is no list", artist: "Stevie Nicks & Tom Petty", sort: "Nicks, Stevie", albumArtist: "Stevie Nicks", want: []string{"Stevie Nicks", "Tom Petty"}, wantSorts: []string{"", ""}},
 		{name: "sort split around an album artist holding a separator", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie"}},
 		{name: "the album artist's own sort sorts no guest", artist: "Tom Petty & The Heartbreakers & Stevie Nicks", sort: "Tom Petty & The Heartbreakers", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks"}, wantSorts: []string{"", ""}},
 		{name: "positional sort beside a separator album artist and a clause", artist: "Tom Petty & The Heartbreakers & Stevie Nicks feat. Joe Walsh", sort: "Petty, Tom & Heartbreakers, The & Nicks, Stevie & Walsh, Joe", albumArtist: "Tom Petty & The Heartbreakers", want: []string{"Tom Petty & The Heartbreakers", "Stevie Nicks", "Joe Walsh"}, wantSorts: []string{"Petty, Tom & Heartbreakers, The", "Nicks, Stevie", "Walsh, Joe"}},
@@ -527,6 +532,16 @@ func TestProcessMusicBatchKeepsACreditTheARTISTSTagNamesWhole(t *testing.T) {
 	s := setupMusicScanner(t)
 	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Take the A Train", Artist: "Duke Ellington & The Washingtonians", Artists: "Duke Ellington & The Washingtonians", AlbumArtist: "Duke Ellington", Album: "Early Ellington"})
 	if got, want := trackCreditNames(t, s), []string{"Duke Ellington & The Washingtonians"}; !slices.Equal(got, want) {
+		t.Fatalf("credits = %q, want %q", got, want)
+	}
+}
+
+// The single ARTISTS value names the lead, so it keeps a compound main part
+// whole beside a featured artist too.
+func TestProcessMusicBatchKeepsTheARTISTSLeadWholeBesideAGuest(t *testing.T) {
+	s := setupMusicScanner(t)
+	scanTaggedTrack(t, s, newMusicScanContext(nil), filepath.Join(t.TempDir(), "track.m4a"), 1, ffprobe.FormatTags{Title: "Take the A Train", Artist: "Duke Ellington & The Washingtonians feat. Ella Fitzgerald", Artists: "Duke Ellington & The Washingtonians", AlbumArtist: "Duke Ellington", Album: "Early Ellington"})
+	if got, want := trackCreditNames(t, s), []string{"Duke Ellington & The Washingtonians", "Ella Fitzgerald"}; !slices.Equal(got, want) {
 		t.Fatalf("credits = %q, want %q", got, want)
 	}
 }
