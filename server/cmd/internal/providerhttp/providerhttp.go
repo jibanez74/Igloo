@@ -104,11 +104,14 @@ func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint strin
 		if refused(resp.StatusCode) {
 			// A missing or unreadable header reads as 0, the shortest wait.
 			retryAfter, _ := helpers.RetryAfter(resp.Header, time.Now())
-			closeBody(resp)
 			if retries == MaxRetries {
+				closeBody(resp)
 				return fmt.Errorf("%s: %w", name, ErrUnavailable)
 			}
+			// The hold starts with the refusal's headers, before a slow body
+			// is drained, so no request takes a slot meanwhile.
 			pacer.RetryAfter(min(max(retryAfter, c.RetryWaitMin), c.RetryWaitMax))
+			closeBody(resp)
 			continue
 		}
 		err = decode(resp, name, out)

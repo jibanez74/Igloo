@@ -57,6 +57,56 @@ func TestGetJSONCapsTheBody(t *testing.T) {
 	}
 }
 
+// A refusal holds the pacer as soon as its headers arrive: a request taking
+// the next slot while a slow refusal body drains would go out inside the
+// wait the refusal asked for.
+func TestRefusalHoldsThePacerBeforeItsBodyDrains(t *testing.T) {
+	headersSent := make(chan struct{})
+	release := make(chan struct{})
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > 1 {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.(http.Flusher).Flush()
+		close(headersSent)
+		<-release
+		_, _ = w.Write([]byte(`busy`))
+	}))
+	t.Cleanup(server.Close)
+	client := New()
+	client.RetryWaitMin, client.RetryWaitMax = time.Second, time.Second
+	pacer := &Pacer{}
+
+	done := make(chan error, 1)
+	go func() {
+		var body struct{}
+		done <- client.GetJSON(context.Background(), pacer, "thing", server.URL, &body)
+	}()
+	<-headersSent
+	held := false
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		pacer.mu.Lock()
+		held = pacer.notBefore.After(time.Now())
+		pacer.mu.Unlock()
+		if held {
+			break
+		}
+	}
+	close(release)
+	err := <-done
+	if !held {
+		t.Fatal("the pacer was not held while the refusal body drained")
+	}
+	if err != nil {
+		t.Fatalf("retry err = %v", err)
+	}
+}
+
 // A failed request's error never shows the URL, which may carry an API key.
 func TestTransportErrorsHideTheURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
