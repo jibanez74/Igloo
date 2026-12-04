@@ -601,6 +601,34 @@ func TestMusicBrainzStageStopsForASettingsChange(t *testing.T) {
 	}
 }
 
+// A settings change ends the stage with nothing left for the retry pass, not
+// even an album refused before it: the save asked for a pass of its own.
+func TestMusicBrainzSettingsChangeLeavesNothingToRetry(t *testing.T) {
+	f := newMBFixture(t)
+	f.s.lookupRetryDelay = time.Hour
+	f.tracks(t, "A1", "Band", 1, ffprobe.FormatTags{})
+	f.tracks(t, "A2", "Band", 1, ffprobe.FormatTags{})
+	f.mb.err = providerhttp.ErrUnavailable
+	searched := 0
+	f.s.musicBrainz = func(string) MusicBrainzService {
+		return searchHook{fake: f.mb, after: func() {
+			searched++
+			if searched == 2 {
+				f.mu.Lock()
+				f.settings.MusicBrainzURL = "http://mirror.lan:5000"
+				f.mu.Unlock()
+			}
+		}}
+	}
+
+	f.scan(t)
+
+	if searched != 2 {
+		t.Fatalf("searches = %d, want A1's refused one and A2's", searched)
+	}
+	f.retryQueued(t)
+}
+
 type searchHook struct {
 	fake  *fakeMusicBrainz
 	after func()

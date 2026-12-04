@@ -96,6 +96,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			return ctx.Err()
 		}
 		if s.lookupSettings() != stage.settings {
+			left = nil
 			return nil
 		}
 		found, lookupErr := stage.look(ctx, item)
@@ -104,8 +105,10 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			return ctx.Err()
 		}
 		// A save that changed the settings during the lookup asked for a
-		// pass of its own; what the old settings found is not saved.
+		// pass of its own, which reads every album again; what the old
+		// settings found is not saved, and nothing waits for the retry pass.
 		if s.lookupSettings() != stage.settings {
+			left = nil
 			return nil
 		}
 		breaker.Observe(lookupErr)
