@@ -21,9 +21,11 @@ type resolvedTrack struct {
 	musicians  []resolvedMusician
 	album      *resolvedAlbum
 	// catalog holds the Apple ids the file carries, kept for the Apple pass.
-	catalog    itunes.CatalogIDs
-	tags       trackTags
-	genreTag   string
+	catalog itunes.CatalogIDs
+	tags    trackTags
+	// genreTags are the genres the file names: one, or each value of a
+	// repeated Vorbis GENRE.
+	genreTags  []string
 	artistTag  string
 	artistSort string
 	albumSort  string
@@ -75,6 +77,27 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if streamTagged {
 		tags = info.AudioTags()
 	}
+	// A FLAC, Opus or Ogg file may repeat a comment, and ffprobe joins the
+	// repeats with ';': each ARTIST is a credit, as each ARTISTS value is, the
+	// ALBUMARTIST values name the album artist together, and each GENRE is a
+	// genre.
+	artistValues, artistGap, artistListed := vorbisList(file.Ext, tags.Artist)
+	if artistListed {
+		tags.Artist = joinNames(artistValues)
+	}
+	artistSorts, sortGap, sortListed := vorbisList(file.Ext, tags.SortArtist)
+	if sortListed {
+		tags.SortArtist = strings.Join(artistSorts, " & ")
+	}
+	albumArtists, _, albumArtistListed := vorbisList(file.Ext, tags.AlbumArtist)
+	if albumArtistListed {
+		tags.AlbumArtist = joinNames(albumArtists)
+	}
+	genres, _, genreListed := vorbisList(file.Ext, tags.Genre)
+	genre := strings.TrimSpace(tags.Genre)
+	if !genreListed && genre != "" {
+		genres = []string{genre}
+	}
 	stem := strings.TrimSuffix(fileName, filepath.Ext(fileName))
 	stemIndex, stemTitle := stemTrack(stem)
 	if stemTitle == "" {
@@ -115,6 +138,14 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	}
 
 	extra := readTrackTags(tags)
+	// ARTISTS, when it lists the credits, is the list a tagger wrote on
+	// purpose; an id list beside a blank ARTIST no longer lines up.
+	if len(extra.artists) == 0 && len(artistValues) > 1 {
+		extra.artists = artistValues
+		if artistGap {
+			extra.artistIDs = nil
+		}
+	}
 	// The name and folder fallbacks fill a blank or 0 tag only; one that cannot
 	// be read (a vinyl side's "A1") stays unread.
 	trackUnreadable := false
@@ -215,7 +246,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		params:    params,
 		catalog:   catalog,
 		tags:      extra,
-		genreTag:  strings.TrimSpace(tags.Genre),
+		genreTags: genres,
 		artistTag: tags.Artist, artistSort: tags.SortArtist, albumSort: strings.TrimSpace(tags.SortAlbum),
 		picture: embeddedPicture(info.Streams), pathDependent: pathDependent,
 	}
@@ -229,7 +260,19 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		// artist, so neither it nor the album artist splits it ("Duke Ellington
 		// & The Washingtonians feat. Ella Fitzgerald").
 		anchors := newCreditAnchors(tags.AlbumArtist, extra.soleArtist)
-		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, anchors)
+		// Listed credits take the ARTISTSORT values in order, one each: a
+		// sort name may hold the " & " the values would be joined with.
+		sortArtist := tags.SortArtist
+		listedSorts := sortListed && len(extra.artists) > 0
+		if listedSorts {
+			sortArtist = ""
+		}
+		resolved.musicians = resolveTrackMusicians(tags.Artist, sortArtist, extra.artists, oneArtist, anchors)
+		if listedSorts && !sortGap && len(artistSorts) == len(resolved.musicians) {
+			for i := range resolved.musicians {
+				resolved.musicians[i].sortName = artistSorts[i]
+			}
+		}
 	}
 
 	albumTag := strings.TrimSpace(tags.Album)

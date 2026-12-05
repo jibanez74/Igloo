@@ -364,7 +364,7 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	resolved := &resolvedTrack{
 		params:    database.UpsertTrackParams{FilePath: musicDir + "/track.m4a", FileName: "track.m4a", Title: "Track", Size: 4, Container: "m4a", MimeType: "audio/mp4"},
 		musicians: []resolvedMusician{{name: "Artist", sortName: "Artist"}},
-		genreTag:  "Genre",
+		genreTags: []string{"Genre"},
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
 	inspection, inspectErr := scanner.InspectFile(ctx, resolved.params.FilePath, nil, s.now, scanner.FileQuietPeriod)

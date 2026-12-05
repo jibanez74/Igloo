@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"igloo/cmd/internal/providerhttp"
 )
@@ -218,17 +219,60 @@ func (s *Service) GroupReleases(ctx context.Context, groupID string) ([]Release,
 // renamed artist's earlier releases keep the earlier credit. An empty artist
 // searches by title alone.
 func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]Release, error) {
-	query := `release:"` + Escape(title) + `"`
+	query := "release:" + phrase(title)
 	if artist != "" {
 		name := Escape(artist)
 		query += ` AND (artist:"` + name + `" OR artistname:"` + name + `")`
 	}
+	return s.searchReleases(ctx, query)
+}
+
+// SearchReleasesByArtistWords finds the releases titled title whose credit
+// holds any word of artist, the credits that hold more of them first. A
+// release search knows an artist by one name only, so the phrase "Los
+// Enanitos Verdes" finds nothing by Enanitos Verdes; its words do. artist
+// must hold a letter or a digit.
+func (s *Service) SearchReleasesByArtistWords(ctx context.Context, title, artist string) ([]Release, error) {
+	words, _ := searchWords(artist)
+	// Quoted, so a word such as AND or NOT is no operator.
+	return s.searchReleases(ctx, "release:"+phrase(title)+` AND artist:("`+strings.Join(words, `" OR "`)+`")`)
+}
+
+func (s *Service) searchReleases(ctx context.Context, query string) ([]Release, error) {
 	var body releaseListJSON
 	err := s.get(ctx, "release", url.Values{"query": {query}, "limit": {strconv.Itoa(searchLimit)}}, &body)
 	if err != nil {
 		return nil, err
 	}
 	return body.list(), nil
+}
+
+// phrase quotes text for a search of its words in order. The service indexes
+// a mark that stands alone as a word of its own, so the "Oro - Lo Nuevo" a
+// store writes is never the phrase of the service's "Oro: Lo nuevo". Such
+// marks are left out, and the phrase lets as many words stand between its
+// own as it left out, which still finds a title that writes them ("Lilo &
+// Stitch"). Text of marks alone is quoted as it is.
+func phrase(text string) string {
+	words, marks := searchWords(text)
+	if len(words) == 0 || marks == 0 {
+		return `"` + Escape(text) + `"`
+	}
+	return `"` + strings.Join(words, " ") + `"~` + strconv.Itoa(marks)
+}
+
+// searchWords returns text's words, each one escaped, and how many marks
+// standing alone it left out: a word holds a letter or a digit.
+func searchWords(text string) ([]string, int) {
+	fields := strings.Fields(text)
+	words := make([]string, 0, len(fields))
+	for _, field := range fields {
+		isWord := strings.ContainsFunc(field, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+		if isWord {
+			words = append(words, Escape(field))
+		}
+	}
+	return words, len(fields) - len(words)
 }
 
 // Artist is one artist a search or a lookup found.
@@ -265,9 +309,20 @@ func (a artistJSON) artist() Artist {
 	return artist
 }
 
-// SearchArtists finds the artists named name, or known by it.
+// SearchArtists finds the artists whose name is, or holds, name.
 func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, error) {
-	query := url.Values{"query": {`artist:"` + Escape(name) + `"`}, "limit": {strconv.Itoa(artistSearchLimit)}}
+	return s.searchArtists(ctx, `artist:"`+Escape(name)+`"`)
+}
+
+// SearchArtistsByAlias finds the artists known by name, one of their other
+// names: the service calls "Los Enanitos Verdes" Enanitos Verdes, and a
+// search of names does not read the others.
+func (s *Service) SearchArtistsByAlias(ctx context.Context, name string) ([]Artist, error) {
+	return s.searchArtists(ctx, `alias:"`+Escape(name)+`"`)
+}
+
+func (s *Service) searchArtists(ctx context.Context, search string) ([]Artist, error) {
+	query := url.Values{"query": {search}, "limit": {strconv.Itoa(artistSearchLimit)}}
 	var body struct {
 		Artists []artistJSON `json:"artists"`
 	}

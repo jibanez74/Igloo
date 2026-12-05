@@ -89,6 +89,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	scan := newMusicScanContext(scanIndex)
 	scanned = scan
 	scan.changes = changes
+	scan.coverFolders = coverFolders(paths)
 	scan.appleEnabled = s.apple != nil && s.appleLookupsEnabled()
 	report.scan = scan
 	reconciliation, err := scanner.NewReconciliation(ctx, directory, files)
@@ -157,7 +158,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	}
 
 	if changes.Scoped() {
-		scan.scope, err = s.touchedScope(ctx, scan.touched)
+		scan.scope, err = s.touchedScope(ctx, scan)
 		if err != nil {
 			fail(err, "Unable to read the touched albums.")
 			return

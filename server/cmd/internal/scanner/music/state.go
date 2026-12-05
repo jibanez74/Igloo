@@ -10,11 +10,13 @@ import (
 // and do not depend on transaction success.
 type musicScanContext struct {
 	// changes is nil for a library scan. A run of changes records the tracks
-	// it settled in touched, and its Apple pass keeps to scope.
-	changes    *scanner.Changes
-	touched    []string
-	scope      *musicScope
-	trackIndex map[string]scanner.FileFingerprint
+	// it settled in touched and the folders of the cover images among its
+	// paths in coverFolders, and its Apple pass keeps to scope.
+	changes      *scanner.Changes
+	touched      []string
+	coverFolders []string
+	scope        *musicScope
+	trackIndex   map[string]scanner.FileFingerprint
 	// merged is set by an Apple merge: the scope must be read again before
 	// the pass reads its next page, since it may hold the deleted album.
 	merged            bool

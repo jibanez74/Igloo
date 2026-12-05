@@ -329,3 +329,101 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 		t.Fatalf("credits = %q, want %q", names, want)
 	}
 }
+
+// ffprobe joins a repeated Vorbis comment with ';': each ARTIST is a credit
+// with its own sort name and id, the ALBUMARTIST values name one album artist
+// and each GENRE is a genre. Any other container shows one value, whose ';'
+// is its own.
+func TestScanSplitsRepeatedVorbisComments(t *testing.T) {
+	s := setupMusicScanner(t)
+	root := t.TempDir()
+	alpha, beta := "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"Duo/Together/01 Both.flac": {
+			Title: "Both", Artist: "Alpha Stone;Beta Rivers", SortArtist: "Stone, Alpha;Rivers, Beta", AlbumArtist: "Alpha Stone;Beta Rivers",
+			Album: "Together", Track: "1", Genre: "Rock;Pop", MusicBrainzArtistID: alpha + ";" + beta,
+		},
+		"Duo/Together/02 Three.opus": {
+			Title: "Three", Artist: "Alpha Stone; Beta Rivers;Gamma Lake", AlbumArtist: "Alpha Stone;Beta Rivers", Album: "Together", Track: "2", Genre: "Rock",
+		},
+		"Duo/Together/03 Listed.flac": {
+			Title: "Listed", Artist: "Alpha Stone;Beta Rivers", Artists: "Gamma Lake;Alpha Stone", AlbumArtist: "Alpha Stone;Beta Rivers", Album: "Together", Track: "3",
+		},
+		"Duo/Together/04 Blank.flac": {
+			Title: "Blank", Artist: "Alpha Stone;;Beta Rivers", AlbumArtist: ";Alpha Stone;Beta Rivers", Album: "Together", Track: "4", Genre: ";",
+			MusicBrainzArtistID: alpha + ";" + beta,
+		},
+		"Other/One Value/01 Kept.mp3": {Title: "Kept", Artist: "Delta;Echo", AlbumArtist: "Delta;Echo", Album: "One Value", Track: "1", Genre: "Soul;Funk"},
+		// A sort name that holds " & " stays its artist's.
+		"Country/Duets/01 Pair.flac": {
+			Title: "Pair", Artist: "Brooks & Dunn;Reba McEntire", SortArtist: "Brooks & Dunn;McEntire, Reba", AlbumArtist: "Reba McEntire", Album: "Duets", Track: "1",
+		},
+		// Sort names that are not one per credit are left out.
+		"Country/Duets/02 Short.flac": {
+			Title: "Short", Artist: "Kix Brooks;Ronnie Dunn;Reba McEntire", SortArtist: "Brooks, Kix;Dunn, Ronnie", AlbumArtist: "Reba McEntire", Album: "Duets", Track: "2",
+		},
+	})
+
+	got := structureTracks(t, s, root)
+	want := map[string]structureTrack{
+		"Duo/Together/01 Both.flac":   {title: "Both", album: "Together", albumArtist: "Alpha Stone & Beta Rivers", index: 1, credits: "Alpha Stone|Beta Rivers"},
+		"Duo/Together/02 Three.opus":  {title: "Three", album: "Together", albumArtist: "Alpha Stone & Beta Rivers", index: 2, credits: "Alpha Stone|Beta Rivers|Gamma Lake"},
+		"Duo/Together/03 Listed.flac": {title: "Listed", album: "Together", albumArtist: "Alpha Stone & Beta Rivers", index: 3, credits: "Alpha Stone|Gamma Lake"},
+		"Duo/Together/04 Blank.flac":  {title: "Blank", album: "Together", albumArtist: "Alpha Stone & Beta Rivers", index: 4, credits: "Alpha Stone|Beta Rivers"},
+		"Other/One Value/01 Kept.mp3": {title: "Kept", album: "One Value", albumArtist: "Delta;Echo", index: 1, credits: "Delta;Echo"},
+	}
+	for path, track := range want {
+		if got[path] != track {
+			t.Errorf("%s = %+v, want %+v", path, got[path], track)
+		}
+	}
+
+	var artists, genres string
+	err := s.tx.DB.QueryRow(`SELECT group_concat(name || '=' || sort_name || '=' || COALESCE(musicbrainz_id, ''), '|') FROM (SELECT * FROM musicians ORDER BY name)`).Scan(&artists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The ids of the file with a blank ARTIST are not paired: one vote each
+	// from the first file gives the two artists theirs.
+	wantArtists := "Alpha Stone=Stone, Alpha=" + alpha + "|Beta Rivers=Rivers, Beta=" + beta + "|Brooks & Dunn=Brooks & Dunn=|Delta;Echo=Delta;Echo=|Gamma Lake=Gamma Lake=" +
+		"|Kix Brooks=Kix Brooks=|Reba McEntire=McEntire, Reba=|Ronnie Dunn=Ronnie Dunn="
+	if artists != wantArtists {
+		t.Errorf("artists = %s, want %s", artists, wantArtists)
+	}
+	err = s.tx.DB.QueryRow(`SELECT group_concat(file_name || '=' || tags, '|') FROM (SELECT t.file_name,
+		(SELECT group_concat(tag, ',') FROM (SELECT g.tag FROM track_genres tg JOIN genres g ON g.id=tg.genre_id WHERE tg.track_id=t.id ORDER BY g.tag)) AS tags
+		FROM tracks t ORDER BY t.file_name)`).Scan(&genres)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGenres := "01 Both.flac=Pop,Rock|01 Kept.mp3=Soul;Funk|02 Three.opus=Rock"
+	if genres != wantGenres {
+		t.Errorf("genres = %s, want %s", genres, wantGenres)
+	}
+}
+
+// A rescan drops the genres a file no longer names and keeps the rest.
+func TestRescanReplacesATracksGenres(t *testing.T) {
+	s := setupMusicScanner(t)
+	root := t.TempDir()
+	tags := ffprobe.FormatTags{Title: "Song", Artist: "Band", Album: "Album", Track: "1", Genre: "Rock;Pop;Soul"}
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{"Band/Album/01 Song.flac": tags})
+	tags.Genre = "Pop;Jazz"
+	scanUnderRoot(t, s, root, 6, map[string]ffprobe.FormatTags{"Band/Album/01 Song.flac": tags})
+
+	var genres string
+	err := s.tx.DB.QueryRow(`SELECT group_concat(tag, ',') FROM (SELECT g.tag FROM track_genres tg JOIN genres g ON g.id=tg.genre_id ORDER BY g.tag)`).Scan(&genres)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if genres != "Jazz,Pop" {
+		t.Fatalf("genres = %s, want Jazz,Pop", genres)
+	}
+	err = s.tx.DB.QueryRow(`SELECT group_concat(tag, ',') FROM (SELECT g.tag FROM album_genres ag JOIN genres g ON g.id=ag.genre_id ORDER BY g.tag)`).Scan(&genres)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if genres != "Jazz,Pop" {
+		t.Fatalf("album genres = %s, want Jazz,Pop", genres)
+	}
+}

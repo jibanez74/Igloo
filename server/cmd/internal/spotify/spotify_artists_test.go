@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -84,4 +85,72 @@ func TestSearchArtistByName(t *testing.T) {
 		_, err := sc.SearchArtistByName(context.Background(), "John Mayer")
 		assertMatchReason(t, err, MatchReasonSearchFailed)
 	})
+}
+
+func TestSearchArtistsListsTheArtistsInSpotifysOrder(t *testing.T) {
+	var query string
+	sc := newMockClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("q") + " " + r.URL.Query().Get("type")
+		writeJSON(w, artistSearchItemsJSON(artistItemJSON("first", "Pink"), artistItemJSON("second", "P!nk")))
+	}))
+
+	artists, err := sc.SearchArtists(context.Background(), "Pink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != "Pink artist" {
+		t.Fatalf("query = %q", query)
+	}
+	if len(artists) != 2 || artists[0].ID != "first" || artists[1].Name != "P!nk" {
+		t.Fatalf("artists = %+v", artists)
+	}
+	if got := FirstImageURL(artists[0].Images); got != "https://example.com/artist.jpg" {
+		t.Fatalf("image = %q", got)
+	}
+	if got := FirstImageURL(nil); got != "" {
+		t.Fatalf("image of none = %q", got)
+	}
+
+	sc = newMockClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]interface{}{})
+	}))
+	artists, err = sc.SearchArtists(context.Background(), "Nobody")
+	if err != nil || artists == nil || len(artists) != 0 {
+		t.Fatalf("artists = %v, err %v, want an empty list", artists, err)
+	}
+
+	sc = newMockClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeSpotifyAPIError(w, http.StatusBadRequest, "bad search")
+	}))
+	_, err = sc.SearchArtists(context.Background(), "Pink")
+	if err == nil {
+		t.Fatal("a refused search returned no error")
+	}
+}
+
+func TestGetArtistLoadsTheArtistByID(t *testing.T) {
+	var path string
+	sc := newMockClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.EscapedPath()
+		writeJSON(w, artistItemJSON("a/b", "Charlie Puth"))
+	}))
+
+	artist, err := sc.GetArtist(context.Background(), "a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(path, "/artists/a%2Fb") {
+		t.Fatalf("path = %s", path)
+	}
+	if artist.ID != "a/b" || artist.Name != "Charlie Puth" {
+		t.Fatalf("artist = %+v", artist)
+	}
+
+	sc = newMockClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeSpotifyAPIError(w, http.StatusNotFound, "no such artist")
+	}))
+	_, err = sc.GetArtist(context.Background(), "gone")
+	if err == nil || !strings.Contains(err.Error(), "spotify artist lookup failed") {
+		t.Fatalf("err = %v, want the lookup's error", err)
+	}
 }

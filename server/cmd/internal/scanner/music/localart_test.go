@@ -18,6 +18,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -309,6 +310,93 @@ func TestLocalArtKeepsAnUnchangedCopyAndFollowsAChangedImage(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(f.staticDir, "local", "albums", itoa(changed.id)))
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("the album folder holds %v (%v), want only the new copy", entries, err)
+	}
+}
+
+// The watcher reports a folder's cover images beside its tracks: a run of
+// changes that names only an image reads the art of the albums in its folder,
+// and of no other album.
+func TestChangedCoverImageUpdatesItsAlbumsArt(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "Band/Album/01.flac", "Album")
+	f.track(t, "Band/Double/CD1/01.flac", "Double")
+	f.track(t, "Band/Double/CD2/01.flac", "Double")
+	f.track(t, "Band/Other/01.flac", "Other")
+	f.scan(t)
+	for _, title := range []string{"Album", "Double", "Other"} {
+		if art := f.album(t, title); art.coverLocal.Valid {
+			t.Fatalf("%s has art before any image: %v", title, art.coverLocal)
+		}
+	}
+	// Other's image is on disk, but no run of changes names it.
+	f.image(t, "Band/Other/cover.jpg", jpegBytes)
+
+	change := func(paths ...string) {
+		t.Helper()
+		result := f.s.StartChanges(scanner.Changes{Paths: paths})
+		if result.Status != scanner.StartStarted {
+			t.Fatalf("start = %+v", result)
+		}
+		f.wait(t)
+	}
+	image := f.image(t, "Band/Album/Cover.JPG", jpegBytes)
+	f.image(t, "Band/Double/folder.png", pngBytes)
+	f.image(t, "Band/Album/booklet.jpg", pngBytes)
+	change("Band/Album/Cover.JPG", "Band/Double/folder.png", "Band/Album/booklet.jpg")
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
+		t.Fatal("Album did not take the image added to its folder")
+	}
+	if !bytes.Equal(f.copied(t, f.album(t, "Double")), pngBytes) {
+		t.Fatal("Double did not take the image added above its disc folders")
+	}
+	if art := f.album(t, "Other"); art.coverLocal.Valid {
+		t.Fatalf("an album outside the changed folders was read: %v", art.coverLocal)
+	}
+	status := f.s.Status()
+	if status.Total != 0 || status.Lookups.Total != 2 || status.Lookups.Matched != 2 {
+		t.Fatalf("status = %+v, want no track read and two albums' art", status)
+	}
+
+	err := os.WriteFile(image, pngBytes, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change("Band/Album/Cover.JPG")
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), pngBytes) {
+		t.Fatal("Album kept the image its folder's was replaced")
+	}
+
+	err = os.Remove(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change("Band/Album/Cover.JPG")
+	if art := f.album(t, "Album"); art.coverLocal.Valid {
+		t.Fatalf("Album kept the copy of a deleted image: %v", art.coverLocal)
+	}
+
+	// An image that is no cover names no album: the worker reads none.
+	lookups := recordLookups(t, f.s)
+	change("Band/Album/booklet.jpg", "Band/Other/back.png")
+	for _, request := range lookups() {
+		if request.full || len(request.albums) != 0 {
+			t.Fatalf("lookups = %+v, want no album", request)
+		}
+	}
+}
+
+func TestWatchedExtensionsAreTheTracksAndTheCoverImages(t *testing.T) {
+	watched := WatchedExtensions()
+	for _, ext := range []string{"flac", "mp3", "m4a", "jpg", "jpeg", "png", "webp"} {
+		if !watched[ext] {
+			t.Errorf("%s is not watched", ext)
+		}
+	}
+	if watched["gif"] || watched["nfo"] || watched[".jpg"] {
+		t.Errorf("watched = %v", watched)
+	}
+	if len(helpers.ValidAudioExtensions) != len(watched)-len(coverExtensions) {
+		t.Errorf("the audio extensions changed: %v", helpers.ValidAudioExtensions)
 	}
 }
 

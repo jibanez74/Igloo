@@ -8,11 +8,11 @@ VALUES
 ON CONFLICT (track_id, genre_id) DO NOTHING;
 
 -- name: DeleteTrackGenresExcept :exec
--- Deletes all genre relationships for a track except the specified genre.
+-- Deletes all genre relationships for a track except the specified genres.
 -- Used to efficiently update genres: only removes stale relationships.
 DELETE FROM track_genres
 WHERE track_id = ?
-  AND genre_id != ?;
+  AND genre_id NOT IN (sqlc.slice('genre_ids'));
 
 -- name: DeleteTrackGenres :exec
 -- Deletes all genre relationships for a track.

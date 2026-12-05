@@ -8,6 +8,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const createTrackGenre = `-- name: CreateTrackGenre :exec
@@ -44,18 +45,29 @@ func (q *Queries) DeleteTrackGenres(ctx context.Context, trackID int64) error {
 const deleteTrackGenresExcept = `-- name: DeleteTrackGenresExcept :exec
 DELETE FROM track_genres
 WHERE track_id = ?
-  AND genre_id != ?
+  AND genre_id NOT IN (/*SLICE:genre_ids*/?)
 `
 
 type DeleteTrackGenresExceptParams struct {
-	TrackID int64 `json:"track_id"`
-	GenreID int64 `json:"genre_id"`
+	TrackID  int64   `json:"track_id"`
+	GenreIds []int64 `json:"genre_ids"`
 }
 
-// Deletes all genre relationships for a track except the specified genre.
+// Deletes all genre relationships for a track except the specified genres.
 // Used to efficiently update genres: only removes stale relationships.
 func (q *Queries) DeleteTrackGenresExcept(ctx context.Context, arg DeleteTrackGenresExceptParams) error {
-	_, err := q.exec(ctx, q.deleteTrackGenresExceptStmt, deleteTrackGenresExcept, arg.TrackID, arg.GenreID)
+	query := deleteTrackGenresExcept
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TrackID)
+	if len(arg.GenreIds) > 0 {
+		for _, v := range arg.GenreIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:genre_ids*/?", strings.Repeat(",?", len(arg.GenreIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:genre_ids*/?", "NULL", 1)
+	}
+	_, err := q.exec(ctx, nil, query, queryParams...)
 	return err
 }
 

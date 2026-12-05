@@ -160,7 +160,7 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	f.tracks(t, "Hits", "Famous Name", 1, untagged)
 	f.mb.artists = map[string][]musicbrainz.Artist{
 		"Solo Act":    {{ID: "other", Name: "Solo"}, {ID: "solo-id", Name: "Solo  Act!"}},
-		"Common Name": {{ID: "a", Name: "Common Name", Score: 100}, {ID: "b", Name: "Other", Aliases: []string{"common name"}, Score: 90}},
+		"Common Name": {{ID: "a", Name: "Other", Aliases: []string{"common name"}, Score: 100}, {ID: "b", Name: "Common Name", Score: 90}},
 		"Famous Name": {{ID: "famous-id", Name: "Famous Name", Score: 100}, {ID: "namesake", Name: "Famous Name", Score: 67}},
 	}
 
@@ -188,6 +188,109 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	f.scan(t)
 	if len(f.mb.artistCalls) != 0 {
 		t.Fatalf("artist searches = %v", f.mb.artistCalls)
+	}
+}
+
+// An artist no one is called is searched among the artists' other names; one
+// a search of names found, picked or not, is not.
+func TestArtistsStageSearchesOtherNamesWhenNoArtistIsCalledTheName(t *testing.T) {
+	f := newProviderFixture(t)
+	f.s.audioDB = nil
+	f.tracks(t, "En Vivo", "Los Enanitos Verdes", 1, untagged)
+	f.tracks(t, "Tape", "Common Name", 1, untagged)
+	f.tracks(t, "Demo", "Nobody Known", 1, untagged)
+	f.tracks(t, "Split", "Shared Alias", 1, untagged)
+	first := musicbrainz.Artist{ID: "first", Name: "Shared Alias Band", Aliases: []string{"Shared Alias"}, Score: 100}
+	f.mb.artists = map[string][]musicbrainz.Artist{
+		"Los Enanitos Verdes": {{ID: "other", Name: "Los Verdes"}},
+		"Common Name":         {{ID: "a", Name: "Common Name", Score: 100}, {ID: "b", Name: "Common Name", Score: 100}},
+		"Shared Alias":        {first},
+	}
+	f.mb.aliases = map[string][]musicbrainz.Artist{
+		"Los Enanitos Verdes": {{ID: "enanitos-id", Name: "Enanitos Verdes", Aliases: []string{"Los Enanitos Verdes"}, Score: 100}},
+		"Common Name":         {{ID: "c", Name: "Other", Aliases: []string{"Common Name"}, Score: 100}},
+		"Shared Alias":        {first, {ID: "second", Name: "Another Act", Aliases: []string{"Shared Alias"}, Score: 100}},
+	}
+
+	f.scan(t)
+
+	enanitos := f.artist(t, "Los Enanitos Verdes")
+	if enanitos.musicbrainzID.String != "enanitos-id" || enanitos.mbStatus.String != musicStatusMatched {
+		t.Fatalf("Los Enanitos Verdes = %v %v", enanitos.musicbrainzID, enanitos.mbStatus)
+	}
+	common := f.artist(t, "Common Name")
+	if common.musicbrainzID.Valid || common.mbReason.String != artistReasonAmbiguous {
+		t.Fatalf("Common Name = %v %v, want ambiguous", common.musicbrainzID, common.mbReason)
+	}
+	nobody := f.artist(t, "Nobody Known")
+	if nobody.musicbrainzID.Valid || nobody.mbReason.String != artistReasonNoMatch {
+		t.Fatalf("Nobody Known = %v %v, want no match", nobody.musicbrainzID, nobody.mbReason)
+	}
+	// The one artist the search of names found known by the name is not the
+	// only one: the search of other names finds two.
+	shared := f.artist(t, "Shared Alias")
+	if shared.musicbrainzID.Valid || shared.mbReason.String != artistReasonAmbiguous {
+		t.Fatalf("Shared Alias = %v %v, want ambiguous", shared.musicbrainzID, shared.mbReason)
+	}
+	calls := slices.Clone(f.mb.artistCalls)
+	slices.Sort(calls)
+	want := []string{"Common Name", "Los Enanitos Verdes", "Nobody Known", "Shared Alias", "alias Los Enanitos Verdes", "alias Nobody Known", "alias Shared Alias"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("artist searches = %v, want %v", calls, want)
+	}
+}
+
+// A release from before an artist's rename credits the earlier name: the
+// artist called the new one takes the credit's id all the same.
+func TestMusicBrainzCreditGivesARenamedArtistItsID(t *testing.T) {
+	f := newProviderFixture(t)
+	f.s.audioDB = nil
+	f.tracks(t, "Need You Now", "Lady A", 2, untagged)
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"Need You Now", "Lady A"}: {{
+		ID: "release", Title: "Need You Now", Status: "Official", GroupID: "group", PrimaryType: "Album", TrackCount: 2, Score: 100,
+		Credits: []musicbrainz.Credit{{Name: "Lady Antebellum", ArtistName: "Lady A", ArtistID: "lady-a-id"}},
+	}}}
+
+	f.scan(t)
+
+	artist := f.artist(t, "Lady A")
+	if artist.musicbrainzID.String != "lady-a-id" {
+		t.Fatalf("Lady A id = %v, want the credit's", artist.musicbrainzID)
+	}
+	if len(f.mb.artistCalls) != 0 {
+		t.Fatalf("artist searches = %v, want none for a credited artist", f.mb.artistCalls)
+	}
+}
+
+// A name the release writes goes before an artist's own name: the artist it
+// credits outright keeps its id beside a renamed one, and an own name with no
+// letter or digit names nobody.
+func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
+	f := newProviderFixture(t)
+	f.s.audioDB = nil
+	f.s.musicBrainz = nil
+	f.tracks(t, "Shared", "Lady A", 1, untagged)
+	f.tracks(t, "Dots", "...", 1, untagged)
+	f.scan(t)
+	ctx := context.Background()
+	credits := []musicbrainz.Credit{
+		{Name: "Lady Antebellum", ArtistName: "Lady A", ArtistID: "country-id"},
+		{Name: "Lady A", ArtistName: "Lady A", ArtistID: "blues-id"},
+	}
+	err := saveCreditArtistIDs(ctx, f.s.queries, f.mbAlbum(t, "Shared").id, credits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.artist(t, "Lady A").musicbrainzID.String; got != "blues-id" {
+		t.Fatalf("Lady A id = %q, want the id of the credit written Lady A", got)
+	}
+
+	err = saveCreditArtistIDs(ctx, f.s.queries, f.mbAlbum(t, "Dots").id, []musicbrainz.Credit{{Name: "Chk Chk Chk", ArtistName: "!!!", ArtistID: "chk-id"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.artist(t, "..."); got.musicbrainzID.Valid {
+		t.Fatalf("... id = %v, want none", got.musicbrainzID)
 	}
 }
 
@@ -246,6 +349,12 @@ func TestPickArtist(t *testing.T) {
 		"tie":               {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 100}}, reason: artistReasonAmbiguous},
 		"lead not sure":     {found: []musicbrainz.Artist{{ID: "p", Name: "P!nk", Score: 90}, {ID: "q", Name: "Pnk", Score: 50}}, reason: artistReasonAmbiguous},
 		"alias lead":        {found: []musicbrainz.Artist{{ID: "p", Name: "Alecia Moore", Aliases: []string{"P!nk"}, Score: 100}, {ID: "q", Name: "Pnk", Score: 64}}, id: "p"},
+		// A sure artist called the name is taken beside its band, known by the
+		// name; a sure band known by the name needs the artist called it far below.
+		"called over known":      {found: []musicbrainz.Artist{{ID: "b", Name: "P!nk and the Band", Aliases: []string{"P!nk"}, Score: 95}, {ID: "p", Name: "P!nk", Score: 100}}, id: "p"},
+		"called ties with known": {found: []musicbrainz.Artist{{ID: "b", Name: "P!nk and the Band", Aliases: []string{"P!nk"}, Score: 100}, {ID: "p", Name: "P!nk", Score: 100}}, id: "p"},
+		"called beside namesake": {found: []musicbrainz.Artist{{ID: "b", Name: "P!nk and the Band", Aliases: []string{"P!nk"}, Score: 95}, {ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 80}}, reason: artistReasonAmbiguous},
+		"known over called":      {found: []musicbrainz.Artist{{ID: "b", Name: "P!nk and the Band", Aliases: []string{"P!nk"}, Score: 100}, {ID: "p", Name: "P!nk", Score: 80}}, reason: artistReasonAmbiguous},
 		// A higher-rated artist of another name does not count as a namesake.
 		"other name rated higher": {found: []musicbrainz.Artist{{ID: "x", Name: "Pink Floyd", Score: 100}, {ID: "p", Name: "P!nk", Score: 100}, {ID: "q", Name: "Pnk", Score: 70}}, id: "p"},
 	} {
