@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/scanner"
@@ -54,6 +55,15 @@ type resolvedAlbum struct {
 // spaces.
 var plainSpaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2007", " ")
 
+// plainCredits reads a no-break space in a credit as a space, so " feat. "
+// and " & " written with one still separate names, and a name spelled with
+// one is the artist spelled without.
+func plainCredits(tags *ffprobe.FormatTags) {
+	for _, credit := range []*string{&tags.Artist, &tags.Artists, &tags.AlbumArtist, &tags.SortArtist} {
+		*credit = plainSpaces.Replace(*credit)
+	}
+}
+
 // resolveTrackFile reads a file's tags, filling the ones it leaves blank from
 // its name and from where it sits under root (see fillTagsFromPath), and
 // resolves its credits and album. Tags decide both: no provider is asked.
@@ -80,11 +90,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if streamTagged {
 		tags = info.AudioTags()
 	}
-	// A no-break space reads as a space in a credit, so " feat. " and " & "
-	// written with one still separate names.
-	for _, credit := range []*string{&tags.Artist, &tags.Artists, &tags.AlbumArtist, &tags.SortArtist} {
-		*credit = plainSpaces.Replace(*credit)
-	}
+	plainCredits(&tags)
 	// A FLAC, Opus or Ogg file may repeat a comment, and ffprobe joins the
 	// repeats with ';': each ARTIST is a credit, as each ARTISTS value is, the
 	// ALBUMARTIST values name the album artist together, and each GENRE is a
@@ -114,6 +120,8 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	// What the tags leave blank, a move can fill otherwise.
 	pathDependent := blankTag(tags.Title) || (blankTag(tags.Album) && blankTag(tags.Artist) && blankTag(tags.Artists) && blankTag(tags.AlbumArtist))
 	stemNumbered := fillTagsFromPath(&tags, root, file.Path, stemTitle)
+	// Folder names fill credits too: they are read as the tags are.
+	plainCredits(&tags)
 	if !stemNumbered {
 		stemTitle = strings.TrimSpace(stem)
 	}

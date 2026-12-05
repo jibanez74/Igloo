@@ -411,6 +411,23 @@ func TestResolveTrackFileReadsNoBreakSpacesAsSpaces(t *testing.T) {
 	}
 }
 
+// A folder name with a no-break space fills an untagged file's credits as
+// the same name in a tag does, so the two files share their artist and album.
+func TestScanReadsNoBreakSpacesInFolderNamesAsSpaces(t *testing.T) {
+	s := setupMusicScanner(t)
+	root := t.TempDir()
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"Nelly\u00a0Furtado/Folklore/01 Tagged.mp3":   {Title: "Tagged", Artist: "Nelly\u00a0Furtado", Album: "Folklore", Track: "1"},
+		"Nelly\u00a0Furtado/Folklore/02 Untagged.mp3": {},
+	})
+	musicians := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians")
+	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
+	named := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians WHERE name='Nelly Furtado'")
+	if musicians != 1 || albums != 1 || named != 1 {
+		t.Fatalf("musicians=%d albums=%d plain-named=%d, want one artist named with a space and one album", musicians, albums, named)
+	}
+}
+
 // ffprobe joins a repeated Vorbis comment with ';': each ARTIST is a credit
 // with its own sort name and id, the ALBUMARTIST values name one album artist
 // and each GENRE is a genre. Any other container shows one value, whose ';'
