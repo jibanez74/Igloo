@@ -231,8 +231,8 @@ func hasLetterOrDigit(text string) bool {
 
 // claimAppleAlbum matches the album to an Apple collection and returns the
 // album that holds it: a collection another local album already holds merges
-// this album into that one, or, when only this album's match is fixed, that
-// one into this.
+// this album into that one, or that one into this when albumKeepingCollection
+// says so.
 func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, txScan *musicScanContext, albumID int64, collection itunes.Album) (int64, error) {
 	appleID := sql.NullInt64{Int64: collection.ID, Valid: true}
 	owner, err := qtx.GetAlbumByAppleID(ctx, appleID)
@@ -246,7 +246,7 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 	}
 	if owner != albumID {
 		redundant := albumID
-		owner, redundant, err = fixedAlbumKeepsCollection(ctx, qtx, owner, albumID, appleID)
+		owner, redundant, err = albumKeepingCollection(ctx, qtx, owner, albumID, appleID)
 		if err != nil {
 			return 0, err
 		}
@@ -269,19 +269,32 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 	return owner, saveAppleOutcome(ctx, qtx, txScan, musicEntityAlbum, owner, &resolvedMatch{status: musicStatusMatched})
 }
 
-// fixedAlbumKeepsCollection returns the owner and the redundant album of a
+// albumKeepingCollection returns the owner and the redundant album of a
 // merge into the album that holds the collection. A merge deletes the
-// redundant album with its match lock, so an album an admin fixed takes the
-// collection from a holder whose match is not fixed, and that holder merges
-// into it. Between two fixed albums the holder stays the owner.
-func fixedAlbumKeepsCollection(ctx context.Context, qtx *database.Queries, holder, albumID int64, appleID sql.NullInt64) (int64, int64, error) {
+// redundant album with its title, artist and match lock, so the album the
+// collection's files make takes it from a holder whose last track left (its
+// files came back under another title or artist), unless only the holder's
+// match is fixed; an album an admin fixed takes it from a holder whose match
+// is not fixed, or that has no tracks. Otherwise the holder stays the owner.
+func albumKeepingCollection(ctx context.Context, qtx *database.Queries, holder, albumID int64, appleID sql.NullInt64) (int64, int64, error) {
 	lock, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
-	if err != nil || !lock.Valid {
-		return holder, albumID, err
+	if err != nil {
+		return 0, 0, err
 	}
 	holderLock, err := qtx.GetMusicAlbumMatchLock(ctx, holder)
-	if err != nil || holderLock.Valid {
-		return holder, albumID, err
+	if err != nil {
+		return 0, 0, err
+	}
+	holderTracks, err := qtx.CountMusicAlbumTracks(ctx, sql.NullInt64{Int64: holder, Valid: true})
+	if err != nil {
+		return 0, 0, err
+	}
+	takes := !holderLock.Valid && (lock.Valid || holderTracks == 0)
+	if holderLock.Valid && lock.Valid {
+		takes = holderTracks == 0
+	}
+	if !takes {
+		return holder, albumID, nil
 	}
 	// apple_id is unique: the holder lets go of it first.
 	err = qtx.SetMusicAlbumAppleID(ctx, database.SetMusicAlbumAppleIDParams{ID: holder})
