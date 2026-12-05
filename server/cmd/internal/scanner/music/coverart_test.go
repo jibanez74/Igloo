@@ -487,6 +487,9 @@ func TestCoverArtStageKeepsCoversWhenALookupAfterARefreshFails(t *testing.T) {
 		if album.cover.String != caaFront || album.caaCover.String != caaFront || album.caaStatus.String != musicStatusFailed {
 			t.Fatalf("cover = %v caa %v outcome %v, want the cover kept", album.cover, album.caaCover, album.caaStatus)
 		}
+		if status := f.s.Status().Lookups; status.Matched != 0 || status.Failed != 1 {
+			t.Fatalf("lookups = %+v, want the kept cover counted as a failed lookup", status)
+		}
 
 		f.art.err, f.art.caa = nil, nil
 		refresh()
