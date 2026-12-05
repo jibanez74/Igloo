@@ -229,6 +229,7 @@ func walkChanges(
 	onFile func(ScanFile) error,
 	directoryFilter func(string) bool,
 ) error {
+	names := cachedNames(readDirNames)
 	for _, path := range paths {
 		err := ctx.Err()
 		if err != nil {
@@ -238,13 +239,18 @@ func walkChanges(
 		if !reachable {
 			continue
 		}
-		entry, err := os.Lstat(path)
+		entry, err := lstat(path)
 		missing := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 		if missing {
 			continue
 		}
 		if err != nil {
 			onError(path, fmt.Errorf("failed to get file info for %s: %w", path, err))
+			continue
+		}
+		// The old spelling of a folder or file renamed only in case still
+		// stats on a case-insensitive filesystem: it is gone all the same.
+		if !listedAsWritten(root, path, names) {
 			continue
 		}
 		if entry.IsDir() {
@@ -265,6 +271,10 @@ func walkChanges(
 	}
 	return ctx.Err()
 }
+
+// lstat reads a changed path; tests replace it to stand for a
+// case-insensitive filesystem.
+var lstat = os.Lstat
 
 func ancestorsAllowed(root, path string, directoryFilter func(string) bool) bool {
 	for directory := filepath.Dir(path); PathWithin(root, directory) && directory != root; directory = filepath.Dir(directory) {
