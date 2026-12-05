@@ -331,7 +331,7 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 		66: {ID: 66, Name: "Test Album - Single", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{601: {}}},
 		77: {ID: 77, Name: "Greatest Hits", ArtistName: "Various Artists", TrackCount: 2, Tracks: map[int64]itunes.Track{701: {}, 702: {}}},
 		88: {ID: 88, Name: "Test Album", ArtistName: "Other Artist", TrackCount: 2, Tracks: map[int64]itunes.Track{801: {}, 802: {}}},
-		99: {ID: 99, Name: "×", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{901: {}}},
+		99: {ID: 99, Name: "×", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{901: {}, 902: {}}},
 		98: {ID: 98, Name: "&", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{981: {}}},
 		97: {ID: 97, Name: "Christmas Classics", ArtistName: "Various Artists", TrackCount: 1, Tracks: map[int64]itunes.Track{971: {}}},
 	}}
@@ -355,6 +355,10 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 	purchase("divide", "01.m4a", 231, 23, tags("÷", "Test Artist", "Castle", "1"))
 	purchase("divide", "02.m4a", 232, 23, tags("÷", "Test Artist", "Perfect", "2"))
 	purchase("divide", "03.m4a", 901, 99, tags("÷", "Test Artist", "Sing", "3"))
+	// ﾞ, a letter Key reduces to nothing: unlisted 26 and a stray from ×.
+	purchase("mark", "01.m4a", 261, 26, tags("ﾞ", "Test Artist", "One", "1"))
+	purchase("mark", "02.m4a", 262, 26, tags("ﾞ", "Test Artist", "Two", "2"))
+	purchase("mark", "03.m4a", 902, 99, tags("ﾞ", "Test Artist", "Three", "3"))
 	// +: unlisted 24 and a stray from &, which Key reads as "and" too.
 	purchase("plus", "01.m4a", 241, 24, tags("+", "Test Artist", "Lego House", "1"))
 	purchase("plus", "02.m4a", 242, 24, tags("+", "Test Artist", "Drunk", "2"))
@@ -376,10 +380,10 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 	scanAndLookUp(t, s, dir)
 
 	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
-	if albums != 7 {
+	if albums != 8 {
 		t.Fatalf("albums = %d, want every album kept apart", albums)
 	}
-	for _, album := range []struct{ title, artist string }{{"Test Album", "Test Artist"}, {"÷", "Test Artist"}, {"+", "Test Artist"}, {"Christmas Classics", "Various Artists"}, {"Tie Album", "Test Artist"}} {
+	for _, album := range []struct{ title, artist string }{{"Test Album", "Test Artist"}, {"÷", "Test Artist"}, {"ﾞ", "Test Artist"}, {"+", "Test Artist"}, {"Christmas Classics", "Various Artists"}, {"Tie Album", "Test Artist"}} {
 		var appleID, total sql.NullInt64
 		err := s.tx.DB.QueryRow(`SELECT apple_id, total_tracks FROM albums WHERE title = ? AND musician = ?`, album.title, album.artist).Scan(&appleID, &total)
 		if err != nil {

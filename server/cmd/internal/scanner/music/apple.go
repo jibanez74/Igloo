@@ -214,12 +214,12 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 // the album, a single or a song from a compilation, even one titled as the
 // album, must not take the album's type, count and cover, or merge it into
 // the local album holding that collection. A title with no letter or digit
-// (Key reads "+" and "&" alike), a blank artist, and Various Artists, whose
-// compilations share titles, match nothing.
+// (Key reads "+" and "&" alike) or with nothing Key keeps, a blank artist,
+// and Various Artists, whose compilations share titles, match nothing.
 func appleFallback(album appleAlbum, collection *itunes.Album) bool {
 	local, remote := musicmatch.ParseTitle(album.title), musicmatch.ParseTitle(collection.Name)
 	title, artist := musicmatch.Key(local.Core), musicmatch.Key(album.artist)
-	return hasLetterOrDigit(local.Core) && !musicmatch.IsVariousArtists(album.artist) &&
+	return hasLetterOrDigit(local.Core) && title != "" && !musicmatch.IsVariousArtists(album.artist) &&
 		musicmatch.Key(remote.Core) == title && musicmatch.Key(collection.ArtistName) == artist &&
 		remote.Single == local.Single && remote.Live == local.Live && remote.Soundtrack == local.Soundtrack
 }
