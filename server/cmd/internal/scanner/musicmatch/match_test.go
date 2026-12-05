@@ -233,3 +233,40 @@ func TestClosestTrustsTheCandidates(t *testing.T) {
 		t.Fatalf("closest = %q, %v", best.ID, ok)
 	}
 }
+
+func TestScoreAgreesOnTheWholeTitleWhenTheCoresDiffer(t *testing.T) {
+	album := Album{Title: "Baby Driver (Music from the Motion Picture)", Artist: "Various Artists", Tracks: 30}
+	subtitled := Candidate{Title: "Baby Driver: Music From the Motion Picture", Artist: "Various Artists", Tracks: 30}
+	_, ok := Score(album, subtitled)
+	if !ok {
+		t.Fatal("a note written as a subtitle did not agree with the bracketed one")
+	}
+	other := Candidate{Title: "Baby Driver: Killer Tracks from the Motion Picture", Artist: "Various Artists", Tracks: 30}
+	_, ok = Score(album, other)
+	if ok {
+		t.Fatal("another subtitle agreed")
+	}
+}
+
+func TestWithoutArtist(t *testing.T) {
+	cases := []struct {
+		title, artist string
+		want          string
+		ok            bool
+	}{
+		{"MTV Unplugged: Katy Perry", "Katy Perry", "MTV Unplugged", true},
+		{"MTV Unplugged: Maná (Live)", "Maná", "MTV Unplugged (Live)", true},
+		{"André Rieu: At the Movies", "André Rieu", "At the Movies", true},
+		{"Primera Fila - La Oreja de Van Gogh (En Directo)", "La Oreja de Van Gogh", "Primera Fila (En Directo)", true},
+		{"Oro - Lo Nuevo y Lo Mejor", "Gente de Zona", "", false},
+		{"Paula Fernandes (Ao Vivo)", "Paula Fernandes", "", false},
+		{"Katy Perry: ", "Katy Perry", "", false},
+		{"Greatest Hits: Volume 1", "", "", false},
+	}
+	for _, tc := range cases {
+		got, ok := WithoutArtist(tc.title, tc.artist)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("WithoutArtist(%q, %q) = %q, %v, want %q, %v", tc.title, tc.artist, got, ok, tc.want, tc.ok)
+		}
+	}
+}

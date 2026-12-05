@@ -106,8 +106,8 @@ func TestResolveTrackFileMapsAudioMetadata(t *testing.T) {
 	if !params.Copyright.Valid || params.Copyright.String != "Mapped Copyright" {
 		t.Fatalf("copyright = %#v, want mapped copyright", params.Copyright)
 	}
-	if resolved.genreTag != "Mapped Genre" {
-		t.Fatalf("genre tag = %q, want Mapped Genre", resolved.genreTag)
+	if fmt.Sprint(resolved.genreTags) != "[Mapped Genre]" {
+		t.Fatalf("genre tags = %q, want Mapped Genre", resolved.genreTags)
 	}
 	if len(resolved.musicians) != 1 || resolved.musicians[0].name != "Mapped Artist" || resolved.musicians[0].sortName != "Mapped Sort Artist" {
 		t.Fatalf("resolved musicians = %#v, want mapped artist and sort artist", resolved.musicians)

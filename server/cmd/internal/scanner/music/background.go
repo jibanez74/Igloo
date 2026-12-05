@@ -438,19 +438,31 @@ func (s *Scanner) withNeighborAlbums(ctx context.Context, ids []int64) ([]int64,
 	}
 	all := slices.Clone(ids)
 	for folder := range folders {
-		lower, upper := scanner.ChildBounds(folder)
-		rows, err := s.queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
+		near, err := s.albumsNear(ctx, folder)
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range rows {
-			if row.AlbumID.Valid && isNearTrack(folder, row.FilePath) {
-				all = append(all, row.AlbumID.Int64)
-			}
-		}
+		all = append(all, near...)
 	}
 	slices.Sort(all)
 	return slices.Compact(all), nil
+}
+
+// albumsNear lists the albums of the tracks directly in folder or in a disc
+// folder directly beneath it, once per track.
+func (s *Scanner) albumsNear(ctx context.Context, folder string) ([]int64, error) {
+	lower, upper := scanner.ChildBounds(folder)
+	rows, err := s.queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
+	if err != nil {
+		return nil, err
+	}
+	var albums []int64
+	for _, row := range rows {
+		if row.AlbumID.Valid && isNearTrack(folder, row.FilePath) {
+			albums = append(albums, row.AlbumID.Int64)
+		}
+	}
+	return albums, nil
 }
 
 // staticTarget is the static directory a pass works in: the setting, and

@@ -66,3 +66,9 @@ func TestSecure(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupThumbURL(t *testing.T) {
+	if got := GroupThumbURL("a/b"); got != "https://coverartarchive.org/release-group/a%2Fb/front-250" {
+		t.Fatal(got)
+	}
+}

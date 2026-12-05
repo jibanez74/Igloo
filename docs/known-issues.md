@@ -89,27 +89,13 @@ hides ID3's `UFID` frame, where Picard stores an MP3's MusicBrainz recording id.
 2026-11-25 rather than adding an ID3/MP4 tag reader next to `isobmff`; reproduce with any
 Picard-tagged MP3 whose `ARTISTS` holds two names.
 
-### Repeated Vorbis ARTIST, ALBUMARTIST and GENRE comments become one name
+### An album keeps art its tracks no longer carry until the next library scan
 
-ffprobe joins a repeated Vorbis comment with `;`, and only `ARTISTS` is split on it
-(`server/cmd/internal/scanner/music/resolution.go`, the artist and genre reads). A FLAC or Opus
-file written by foobar2000 or MusicBee with two `ARTIST` comments gets one artist named `A;B`, two
-`ALBUMARTIST` comments make an album artist `A;B` (and so an album of its own), and two `GENRE`
-comments a genre `Rock;Pop`. Jellyfin splits these. Found in the final review of the new music
-scanner on 2026-12-03 and left for its own change, because splitting `ALBUMARTIST` changes which
-album such files belong to and needs an eval run over a real library first. Reproduce with
-`metaflac --set-tag=ARTIST=A --set-tag=ARTIST=B`. Options: split the three tags on `;` for Vorbis
-containers, at least when `ARTISTS` is absent, keeping known names that hold `;`.
-
-### A new or changed album image waits for the next library scan
-
-The library watcher reacts only to audio files, so adding, replacing or deleting a `cover.jpg` (or
-any folder image the music worker reads) without touching a track changes nothing until the next
-library scan, whose background pass reads every album again. Runs of changes also read only the
-albums of the tracks they touched and of their folders' other tracks, as those folders are now: a
-deleted track whose embedded picture was its album's cover leaves that copy in place until then, and
-a track moved out of a folder it shared does not hand the folder's image to the album left there. Decided on 2026-11-25 for the phase 2 music scanner work
-(`server/cmd/internal/scanner/music/localart.go`); reproduce by dropping a `cover.jpg` into a
-scanned album folder with the watcher on. Options: let the watcher pass image files of a music
-library through to a run of changes that reads only the album art stage. Until then, an admin's
+A run of watcher changes reads the art of the albums of the tracks it touched, of their folders'
+other tracks, and of the albums beside a cover image it names, as those folders are now. A deleted
+track whose embedded picture was its album's cover leaves that copy in place until the next library
+scan, whose background pass reads every album again, and a track moved out of a folder it shared
+does not hand the folder's image to the album left there. Decided on 2026-11-25 for the phase 2
+music scanner work (`server/cmd/internal/scanner/music/localart.go`); reproduce by deleting, with
+the watcher on, the one track of an album that embeds its cover. Until the scan, an admin's
 Refresh Metadata on the album reads its art again.
