@@ -290,6 +290,71 @@ func TestAppleAsksAgainWhenAnUnlistedAlbumGainsACollection(t *testing.T) {
 	assertAppleCandidates(t, s, "the album matched", 0)
 }
 
+// The not_listed outcome names every collection asked about, not just the
+// one most files carry, so an album with several unlisted collections is not
+// asked again on every scan; one that gains another unlisted collection is
+// asked once more and then settles.
+func TestAppleUnlistedAlbumWithSeveralCollectionsSettles(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{}}
+	s, _, probe := setupAppleScanner(t, apple)
+	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 402, Album: 44}, albumTags("Middle Song", "2"))
+
+	scanAndLookUp(t, s, dir)
+	scanAndLookUp(t, s, dir)
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22, 44}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want one for both collections over two scans", apple.lookups)
+	}
+
+	writePurchase(t, probe, filepath.Join(dir, "03.m4a"), itunes.CatalogIDs{Track: 503, Album: 55}, albumTags("Closing Song", "3"))
+	scanAndLookUp(t, s, dir)
+	scanAndLookUp(t, s, dir)
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22, 44}, {22, 44, 55}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want one more for the gained collection, then none", apple.lookups)
+	}
+	assertAppleCandidates(t, s, "every collection asked", 0)
+}
+
+// A listed collection only a stray file carries, a single or a compilation
+// another local album holds, does not stand for an album whose own
+// collection Apple no longer lists: the album keeps no Apple values and
+// merges into nothing.
+func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{
+		66: {ID: 66, Name: "Opening Song - Single", TrackCount: 1, Tracks: map[int64]itunes.Track{601: {}}},
+		77: {ID: 77, Name: "Greatest Hits", TrackCount: 2, Tracks: map[int64]itunes.Track{701: {}, 702: {}}},
+	}}
+	s, _, probe := setupAppleScanner(t, apple)
+	hitsTags := albumTags("Hit", "1")
+	hitsTags.Album = "Greatest Hits"
+	writePurchase(t, probe, filepath.Join(dir, "hits", "01.m4a"), itunes.CatalogIDs{Track: 701, Album: 77}, hitsTags)
+	writePurchase(t, probe, filepath.Join(dir, "album", "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+	writePurchase(t, probe, filepath.Join(dir, "album", "02.m4a"), itunes.CatalogIDs{Track: 202, Album: 22}, albumTags("Middle Song", "2"))
+	writePurchase(t, probe, filepath.Join(dir, "album", "03.m4a"), itunes.CatalogIDs{Track: 601, Album: 66}, albumTags("Opening Song (Single)", "3"))
+	writePurchase(t, probe, filepath.Join(dir, "album", "04.m4a"), itunes.CatalogIDs{Track: 702, Album: 77}, albumTags("Hit Two", "4"))
+
+	scanAndLookUp(t, s, dir)
+
+	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
+	if albums != 2 {
+		t.Fatalf("albums = %d, want the album kept apart from Greatest Hits", albums)
+	}
+	var appleID sql.NullInt64
+	var total sql.NullInt64
+	err := s.tx.DB.QueryRow(`SELECT apple_id, total_tracks FROM albums WHERE title = 'Test Album'`).Scan(&appleID, &total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if appleID.Valid || total.Int64 == 1 {
+		t.Fatalf("album apple_id=%v total=%v, want no stray collection's values", appleID, total)
+	}
+	if outcomes := albumOutcomes(t, s, "Test Album"); !slices.Contains(outcomes, "apple:unmatched:not_listed") {
+		t.Fatalf("album outcomes = %v, want Apple's not_listed", outcomes)
+	}
+}
+
 // assertAppleCandidates checks how many albums the Apple pass would look up.
 func assertAppleCandidates(t *testing.T, s *Scanner, state string, want int64) {
 	t.Helper()

@@ -12,13 +12,15 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/scanner/musicmatch"
 )
 
-// appleAlbum is an Apple pass candidate: the local album, the Apple collection
-// ids its files carry, the one most of them carry first, and the collection
-// the album already matched, zero until it has.
+// appleAlbum is an Apple pass candidate: the local album and its title, the
+// Apple collection ids its files carry, the one most of them carry first,
+// and the collection the album already matched, zero until it has.
 type appleAlbum struct {
 	id          int64
+	title       string
 	collections []int64
 	matched     int64
 }
@@ -59,7 +61,7 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 			if err != nil {
 				return err
 			}
-			album := appleAlbum{id: row.ID, matched: row.AppleID.Int64}
+			album := appleAlbum{id: row.ID, title: row.Title, matched: row.AppleID.Int64}
 			for _, collection := range collections {
 				id := collection.Int64
 				album.collections = append(album.collections, id)
@@ -122,12 +124,12 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 }
 
 // settleAppleAlbum records Apple's answer for one album. Its collection is the
-// one it already matched, else the first Apple lists of those its files
-// carry, the one most of them carry first, so a re-bought album's new files
-// find their collection beside the old ones. Its pending tracks pair by the
-// Apple track id each file carries, against every listed collection the
-// album's files name. An album none of whose collections Apple lists is left
-// to the background worker's providers.
+// one it already matched, else the one most of its files carry when Apple
+// lists it, else another its files carry that Apple lists under the album's
+// own title (appleFallback), as a re-bought album's new files do beside the
+// old ones. Its pending tracks pair by the Apple track id each file carries,
+// against every listed collection the album's files name. An album Apple
+// lists no such collection for is left to the background worker's providers.
 func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, album appleAlbum, answers map[int64]*itunes.Album) error {
 	// An unmatched album listed with hints that are gone by now, deleted
 	// with its tracks after the page was read, has nothing left to settle.
@@ -146,10 +148,13 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	}
 	var collection *itunes.Album
 	if album.matched == 0 {
-		for _, id := range album.collections {
-			collection = answers[id]
+		collection = answers[album.collections[0]]
+		for _, id := range album.collections[1:] {
 			if collection != nil {
 				break
+			}
+			if appleFallback(album.title, answers[id]) {
+				collection = answers[id]
 			}
 		}
 		if collection == nil {
@@ -197,6 +202,20 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		scan.countEnrichment(musicEntityAlbum+":"+strconv.FormatInt(owner, 10), musicStatusMatched)
 	}
 	return nil
+}
+
+// appleFallback reports whether a listed collection that only some of the
+// album's files carry may stand for the album: one with the album's title,
+// edition notes aside, and not a single. A stray purchase retagged into the
+// album, a single or a song from a compilation, must not take the album's
+// type, count and cover, or merge it into the local album holding that
+// collection.
+func appleFallback(title string, collection *itunes.Album) bool {
+	if collection == nil {
+		return false
+	}
+	remote := musicmatch.ParseTitle(collection.Name)
+	return !remote.Single && musicmatch.Key(remote.Core) == musicmatch.Key(musicmatch.ParseTitle(title).Core)
 }
 
 // claimAppleAlbum matches the album to an Apple collection and returns the
