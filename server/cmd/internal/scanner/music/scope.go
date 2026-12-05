@@ -5,28 +5,43 @@ import (
 	"slices"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/scanner"
 )
 
 // musicScope holds the albums of the tracks a run of watcher-detected changes
-// touched. A library scan has none: its Apple pass pages through every
-// candidate, while a run of changes reads the candidates among these ids in
-// one query, so its only page is the whole set. The background worker's pass
-// after the run reads the same albums.
+// touched, and of the tracks in the folders whose cover image changed, or in
+// their disc folders. A
+// library scan has none: its Apple pass pages through every candidate, while
+// a run of changes reads the candidates among these ids in one query, so its
+// only page is the whole set. The background worker's pass after the run
+// reads the same albums.
 type musicScope struct {
 	albums []int64
 }
 
-// touchedScope reads the albums the tracks at paths belong to now, after any
+// touchedScope reads the albums the run's tracks belong to now, after any
 // merge this run made.
-func (s *Scanner) touchedScope(ctx context.Context, paths []string) (*musicScope, error) {
+func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*musicScope, error) {
 	scope := &musicScope{}
-	for _, path := range paths {
+	for _, path := range scan.touched {
 		rows, err := s.queries.MusicTrackAffected(ctx, path)
 		if err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
 			if row.AlbumID.Valid {
+				scope.albums = append(scope.albums, row.AlbumID.Int64)
+			}
+		}
+	}
+	for _, folder := range scan.coverFolders {
+		lower, upper := scanner.ChildBounds(folder)
+		rows, err := s.queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.AlbumID.Valid && isNearTrack(folder, row.FilePath) {
 				scope.albums = append(scope.albums, row.AlbumID.Int64)
 			}
 		}
@@ -43,7 +58,7 @@ func (s *Scanner) refreshScope(ctx context.Context, scan *musicScanContext) erro
 	if scan.scope == nil || !scan.merged {
 		return nil
 	}
-	scope, err := s.touchedScope(ctx, scan.touched)
+	scope, err := s.touchedScope(ctx, scan)
 	if err != nil {
 		return err
 	}

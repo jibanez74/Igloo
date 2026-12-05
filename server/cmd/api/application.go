@@ -442,7 +442,7 @@ func (app *Application) initScanners(musicApple music.AppleProvider) {
 			{
 				Name:           musicLibrary.directory,
 				Directory:      func() sql.NullString { return app.CurrentSettings().MusicDir },
-				Extensions:     helpers.ValidAudioExtensions,
+				Extensions:     music.WatchedExtensions(),
 				AllowDirectory: music.AllowDirectory,
 				StartChanges:   func(changes scanner.Changes) scanner.StartResult { return app.MusicScanner.StartChanges(changes) },
 			},

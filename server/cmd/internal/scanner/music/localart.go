@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,44 @@ var (
 	coverNames      = []string{"cover", "folder", "front", "albumart"}
 	coverExtensions = []string{".jpg", ".jpeg", ".png", ".webp"}
 )
+
+// WatchedExtensions are the extensions of the files the library watcher
+// reports to a run of changes: the tracks, and the images a folder may hold.
+func WatchedExtensions() map[string]bool {
+	watched := maps.Clone(helpers.ValidAudioExtensions)
+	for _, ext := range coverExtensions {
+		watched[strings.TrimPrefix(ext, ".")] = true
+	}
+	return watched
+}
+
+// coverRank ranks a file name among the images a folder may hold, best
+// first; ok is false for any other file.
+func coverRank(name string) (rank int, ok bool) {
+	name = strings.ToLower(name)
+	ext := filepath.Ext(name)
+	nameRank := slices.Index(coverNames, strings.TrimSuffix(name, ext))
+	extRank := slices.Index(coverExtensions, ext)
+	if nameRank < 0 || extRank < 0 {
+		return 0, false
+	}
+	return nameRank*len(coverExtensions) + extRank, true
+}
+
+// coverFolders lists the folders of the cover images among a run of changes'
+// paths: an image added, replaced or deleted there may change the art of the
+// albums whose tracks lie in the folder or beneath it.
+func coverFolders(paths []string) []string {
+	var folders []string
+	for _, path := range paths {
+		_, isCover := coverRank(filepath.Base(path))
+		if isCover {
+			folders = append(folders, filepath.Dir(path))
+		}
+	}
+	slices.Sort(folders)
+	return slices.Compact(folders)
+}
 
 // embeddedPicture picks the picture a track embeds, by stream index: its
 // front cover, any other cover, or else the first attached picture. MP3 and
@@ -425,11 +464,8 @@ func folderImages(folder string) (sources []artSource, skipped, err error) {
 	}
 	var found []ranked
 	for _, entry := range entries {
-		name := strings.ToLower(entry.Name())
-		ext := filepath.Ext(name)
-		nameRank := slices.Index(coverNames, strings.TrimSuffix(name, ext))
-		extRank := slices.Index(coverExtensions, ext)
-		if nameRank < 0 || extRank < 0 {
+		rank, isCover := coverRank(entry.Name())
+		if !isCover {
 			continue
 		}
 		path := filepath.Join(folder, entry.Name())
@@ -457,7 +493,7 @@ func folderImages(folder string) (sources []artSource, skipped, err error) {
 		file := scanner.FingerprintOf(info)
 		fingerprint := "file:" + path + ":" + strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + info.Mode().String() +
 			":" + file.Device + ":" + file.Inode + ":" + strconv.FormatInt(file.CtimeNS, 10)
-		found = append(found, ranked{source: artSource{path: path, fingerprint: fingerprint}, rank: nameRank*len(coverExtensions) + extRank})
+		found = append(found, ranked{source: artSource{path: path, fingerprint: fingerprint}, rank: rank})
 	}
 	slices.SortStableFunc(found, func(a, b ranked) int { return cmp.Compare(a.rank, b.rank) })
 	sources = make([]artSource, 0, len(found))
