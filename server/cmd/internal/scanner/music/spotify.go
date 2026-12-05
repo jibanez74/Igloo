@@ -771,7 +771,8 @@ func dropSpotifyAlbumMatch(ctx context.Context, q *database.Queries, runID, albu
 // released (spotifyArtistClaim checks). While the keyless lookups run
 // (keylessOn), an artist also waits for their answer: TheAudioDB's for the
 // MusicBrainz id it has, then fanart.tv's when its key is set (fanartOn),
-// else MusicBrainz's search finding no artist of its name. An artist that
+// a failed lookup included, else MusicBrainz's search finding no artist of
+// its name. An artist that
 // holds a Spotify id is fetched again by it once its outcome is gone, as a
 // refresh leaves it, or once a failed fetch's retry time has passed; one
 // whose match an admin fixed on MusicBrainz is never searched for. Various
@@ -794,9 +795,12 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 		var answered bool
 		if row.MusicbrainzID.Valid {
 			id := row.MusicbrainzID.String
-			answered = spotifySettled(row.AudiodbStatus) && row.AudiodbCandidate.String == id
+			// Any outcome answers, a failed one too: a key a provider rejects
+			// keeps failing, and Spotify's photo is only a fallback the photo
+			// the provider finds later replaces.
+			answered = row.AudiodbStatus.Valid && row.AudiodbCandidate.String == id
 			if fanartOn {
-				answered = answered && spotifySettled(row.FanarttvStatus) && row.FanarttvCandidate.String == id
+				answered = answered && row.FanarttvStatus.Valid && row.FanarttvCandidate.String == id
 			}
 		} else {
 			answered = row.MbStatus.String == musicStatusUnmatched && row.MbCandidate.String == row.Name
@@ -806,11 +810,6 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 		}
 	}
 	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
-}
-
-// spotifySettled reports a settled outcome, matched or unmatched.
-func spotifySettled(status sql.NullString) bool {
-	return status.String == musicStatusMatched || status.String == musicStatusUnmatched
 }
 
 // spotifyArtistFound is what one artist's search found: the artist, or why
