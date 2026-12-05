@@ -19,9 +19,9 @@ type musicScope struct {
 }
 
 // touchedScope reads the albums the run's tracks belong to now, after any
-// merge this run made.
+// merge this run made, and the albums its deleted or moved tracks left.
 func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*musicScope, error) {
-	scope := &musicScope{}
+	scope := &musicScope{albums: slices.Clone(scan.lostAlbums)}
 	for _, path := range scan.touched {
 		rows, err := s.queries.MusicTrackAffected(ctx, path)
 		if err != nil {

@@ -10,10 +10,12 @@ import (
 // and do not depend on transaction success.
 type musicScanContext struct {
 	// changes is nil for a library scan. A run of changes records the tracks
-	// it settled in touched and the folders of the cover images among its
-	// paths in coverFolders, and its Apple pass keeps to scope.
+	// it settled in touched, the albums its deleted or moved tracks left in
+	// lostAlbums and the folders of the cover images among its paths in
+	// coverFolders, and its Apple pass keeps to scope.
 	changes      *scanner.Changes
 	touched      []string
+	lostAlbums   []int64
 	coverFolders []string
 	scope        *musicScope
 	trackIndex   map[string]scanner.FileFingerprint
@@ -58,6 +60,15 @@ func newMusicScanContext(trackIndex map[string]scanner.FileFingerprint) *musicSc
 	}
 }
 
+// leave records an album a track left, deleted or moved to another album,
+// for a run of changes' enrichment scope: its art may have come from that
+// track.
+func (scan *musicScanContext) leave(album int64) {
+	if scan.changes.Scoped() {
+		scan.lostAlbums = append(scan.lostAlbums, album)
+	}
+}
+
 // touch records a settled track for a run of changes' enrichment scope.
 func (scan *musicScanContext) touch(path string) {
 	if scan.changes.Scoped() {
@@ -67,6 +78,7 @@ func (scan *musicScanContext) touch(path string) {
 
 func (scan *musicScanContext) clone() *musicScanContext {
 	return &musicScanContext{
+		changes:           scan.changes,
 		startedAt:         scan.startedAt,
 		invalidatedTracks: make(map[int64]bool),
 		enrichmentCounts:  scan.enrichmentCounts,
@@ -81,6 +93,7 @@ func (scan *musicScanContext) clone() *musicScanContext {
 func (scan *musicScanContext) mergeFrom(other *musicScanContext) {
 	scan.genreIDs.MergeFrom(other.genreIDs)
 	scan.tracksLinked += other.tracksLinked
+	scan.lostAlbums = append(scan.lostAlbums, other.lostAlbums...)
 	if other.merged {
 		scan.merged = true
 	}

@@ -2,6 +2,7 @@ package music
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 
 	"igloo/cmd/internal/database"
@@ -15,11 +16,13 @@ func (s *Scanner) cleanupMissingMusic(ctx context.Context, scan *musicScanContex
 }
 
 func (s *Scanner) deleteMissingTrack(ctx context.Context, scan *musicScanContext, reconciliation *scanner.Reconciliation, file scanner.CatalogFile) (bool, error) {
+	var left sql.NullInt64
 	deleted, err := reconciliation.DeleteConfirmed(ctx, s.tx, file, func(qtx *database.Queries) (bool, error) {
 		album, artists, found, err := trackContributions(ctx, qtx, file.Path)
 		if err != nil || !found {
 			return false, err
 		}
+		left = album
 
 		rows, err := qtx.DeleteMissingTrack(ctx, database.DeleteMissingTrackParams{ID: file.ID, FilePath: file.Path})
 		if err != nil {
@@ -49,5 +52,8 @@ func (s *Scanner) deleteMissingTrack(ctx context.Context, scan *musicScanContext
 		return false, err
 	}
 	delete(scan.trackIndex, filepath.Clean(file.Path))
+	if left.Valid {
+		scan.leave(left.Int64)
+	}
 	return true, nil
 }

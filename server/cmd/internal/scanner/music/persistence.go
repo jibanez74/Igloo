@@ -144,6 +144,9 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 			return 0, err
 		}
 	}
+	if oldAlbum.Valid && oldAlbum != albumID {
+		scan.leave(oldAlbum.Int64)
+	}
 	for _, id := range uniqueIDs(validIDs(oldAlbum, albumID)) {
 		err = reconcileAlbum(ctx, qtx, id)
 		if err != nil {
