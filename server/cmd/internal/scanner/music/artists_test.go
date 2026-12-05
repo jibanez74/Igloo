@@ -199,13 +199,17 @@ func TestArtistsStageSearchesOtherNamesWhenNoArtistIsCalledTheName(t *testing.T)
 	f.tracks(t, "En Vivo", "Los Enanitos Verdes", 1, untagged)
 	f.tracks(t, "Tape", "Common Name", 1, untagged)
 	f.tracks(t, "Demo", "Nobody Known", 1, untagged)
+	f.tracks(t, "Split", "Shared Alias", 1, untagged)
+	first := musicbrainz.Artist{ID: "first", Name: "Shared Alias Band", Aliases: []string{"Shared Alias"}, Score: 100}
 	f.mb.artists = map[string][]musicbrainz.Artist{
 		"Los Enanitos Verdes": {{ID: "other", Name: "Los Verdes"}},
 		"Common Name":         {{ID: "a", Name: "Common Name", Score: 100}, {ID: "b", Name: "Common Name", Score: 100}},
+		"Shared Alias":        {first},
 	}
 	f.mb.aliases = map[string][]musicbrainz.Artist{
 		"Los Enanitos Verdes": {{ID: "enanitos-id", Name: "Enanitos Verdes", Aliases: []string{"Los Enanitos Verdes"}, Score: 100}},
 		"Common Name":         {{ID: "c", Name: "Other", Aliases: []string{"Common Name"}, Score: 100}},
+		"Shared Alias":        {first, {ID: "second", Name: "Another Act", Aliases: []string{"Shared Alias"}, Score: 100}},
 	}
 
 	f.scan(t)
@@ -222,9 +226,15 @@ func TestArtistsStageSearchesOtherNamesWhenNoArtistIsCalledTheName(t *testing.T)
 	if nobody.musicbrainzID.Valid || nobody.mbReason.String != artistReasonNoMatch {
 		t.Fatalf("Nobody Known = %v %v, want no match", nobody.musicbrainzID, nobody.mbReason)
 	}
+	// The one artist the search of names found known by the name is not the
+	// only one: the search of other names finds two.
+	shared := f.artist(t, "Shared Alias")
+	if shared.musicbrainzID.Valid || shared.mbReason.String != artistReasonAmbiguous {
+		t.Fatalf("Shared Alias = %v %v, want ambiguous", shared.musicbrainzID, shared.mbReason)
+	}
 	calls := slices.Clone(f.mb.artistCalls)
 	slices.Sort(calls)
-	want := []string{"Common Name", "Los Enanitos Verdes", "Nobody Known", "alias Los Enanitos Verdes", "alias Nobody Known"}
+	want := []string{"Common Name", "Los Enanitos Verdes", "Nobody Known", "Shared Alias", "alias Los Enanitos Verdes", "alias Nobody Known", "alias Shared Alias"}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("artist searches = %v, want %v", calls, want)
 	}

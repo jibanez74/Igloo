@@ -85,7 +85,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if artistListed {
 		tags.Artist = joinNames(artistValues)
 	}
-	artistSorts, _, sortListed := vorbisList(file.Ext, tags.SortArtist)
+	artistSorts, sortGap, sortListed := vorbisList(file.Ext, tags.SortArtist)
 	if sortListed {
 		tags.SortArtist = strings.Join(artistSorts, " & ")
 	}
@@ -260,7 +260,19 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		// artist, so neither it nor the album artist splits it ("Duke Ellington
 		// & The Washingtonians feat. Ella Fitzgerald").
 		anchors := newCreditAnchors(tags.AlbumArtist, extra.soleArtist)
-		resolved.musicians = resolveTrackMusicians(tags.Artist, tags.SortArtist, extra.artists, oneArtist, anchors)
+		// Listed credits take the ARTISTSORT values in order, one each: a
+		// sort name may hold the " & " the values would be joined with.
+		sortArtist := tags.SortArtist
+		listedSorts := sortListed && len(extra.artists) > 0
+		if listedSorts {
+			sortArtist = ""
+		}
+		resolved.musicians = resolveTrackMusicians(tags.Artist, sortArtist, extra.artists, oneArtist, anchors)
+		if listedSorts && !sortGap && len(artistSorts) == len(resolved.musicians) {
+			for i := range resolved.musicians {
+				resolved.musicians[i].sortName = artistSorts[i]
+			}
+		}
 	}
 
 	albumTag := strings.TrimSpace(tags.Album)

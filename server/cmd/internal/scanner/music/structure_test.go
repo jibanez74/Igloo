@@ -354,6 +354,14 @@ func TestScanSplitsRepeatedVorbisComments(t *testing.T) {
 			MusicBrainzArtistID: alpha + ";" + beta,
 		},
 		"Other/One Value/01 Kept.mp3": {Title: "Kept", Artist: "Delta;Echo", AlbumArtist: "Delta;Echo", Album: "One Value", Track: "1", Genre: "Soul;Funk"},
+		// A sort name that holds " & " stays its artist's.
+		"Country/Duets/01 Pair.flac": {
+			Title: "Pair", Artist: "Brooks & Dunn;Reba McEntire", SortArtist: "Brooks & Dunn;McEntire, Reba", AlbumArtist: "Reba McEntire", Album: "Duets", Track: "1",
+		},
+		// Sort names that are not one per credit are left out.
+		"Country/Duets/02 Short.flac": {
+			Title: "Short", Artist: "Kix Brooks;Ronnie Dunn;Reba McEntire", SortArtist: "Brooks, Kix;Dunn, Ronnie", AlbumArtist: "Reba McEntire", Album: "Duets", Track: "2",
+		},
 	})
 
 	got := structureTracks(t, s, root)
@@ -377,7 +385,8 @@ func TestScanSplitsRepeatedVorbisComments(t *testing.T) {
 	}
 	// The ids of the file with a blank ARTIST are not paired: one vote each
 	// from the first file gives the two artists theirs.
-	wantArtists := "Alpha Stone=Stone, Alpha=" + alpha + "|Beta Rivers=Rivers, Beta=" + beta + "|Delta;Echo=Delta;Echo=|Gamma Lake=Gamma Lake="
+	wantArtists := "Alpha Stone=Stone, Alpha=" + alpha + "|Beta Rivers=Rivers, Beta=" + beta + "|Brooks & Dunn=Brooks & Dunn=|Delta;Echo=Delta;Echo=|Gamma Lake=Gamma Lake=" +
+		"|Kix Brooks=Kix Brooks=|Reba McEntire=McEntire, Reba=|Ronnie Dunn=Ronnie Dunn="
 	if artists != wantArtists {
 		t.Errorf("artists = %s, want %s", artists, wantArtists)
 	}

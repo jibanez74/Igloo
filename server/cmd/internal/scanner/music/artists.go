@@ -143,14 +143,16 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 }
 
 // searchArtist searches for the artists called name, then, when none is,
-// for those known by it as another name.
+// for those known by it as another name: the first search reads the names
+// only, so the one it happens to find known by the name may not be the only.
 func searchArtist(ctx context.Context, service MusicBrainzService, name string) ([]musicbrainz.Artist, error) {
 	found, err := service.SearchArtists(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	_, reason := pickArtist(name, found)
-	if reason != artistReasonNoMatch {
+	key := musicmatch.Key(name)
+	called := slices.ContainsFunc(found, func(artist musicbrainz.Artist) bool { return musicmatch.Key(artist.Name) == key })
+	if called {
 		return found, nil
 	}
 	return service.SearchArtistsByAlias(ctx, name)

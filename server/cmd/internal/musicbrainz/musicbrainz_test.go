@@ -182,11 +182,11 @@ func TestSearchReleasesByArtistWords(t *testing.T) {
 		serveFile(t, w, "search.json")
 	})
 
-	releases, err := service.SearchReleasesByArtistWords(context.Background(), "En Vivo", "Los Enanitos (Verdes) & Co.")
+	releases, err := service.SearchReleasesByArtistWords(context.Background(), "En Vivo", "Los Enanitos (Verdes) AND Co.")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `release:"En Vivo" AND artist:(Los Enanitos \(Verdes\) Co.)`
+	want := `release:"En Vivo" AND artist:("Los" OR "Enanitos" OR "\(Verdes\)" OR "AND" OR "Co.")`
 	if query != want {
 		t.Fatalf("query = %s, want %s", query, want)
 	}

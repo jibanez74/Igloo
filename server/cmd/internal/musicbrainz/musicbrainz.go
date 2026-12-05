@@ -234,7 +234,8 @@ func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]R
 // must hold a letter or a digit.
 func (s *Service) SearchReleasesByArtistWords(ctx context.Context, title, artist string) ([]Release, error) {
 	words, _ := searchWords(artist)
-	return s.searchReleases(ctx, "release:"+phrase(title)+" AND artist:("+strings.Join(words, " ")+")")
+	// Quoted, so a word such as AND or NOT is no operator.
+	return s.searchReleases(ctx, "release:"+phrase(title)+` AND artist:("`+strings.Join(words, `" OR "`)+`")`)
 }
 
 func (s *Service) searchReleases(ctx context.Context, query string) ([]Release, error) {
