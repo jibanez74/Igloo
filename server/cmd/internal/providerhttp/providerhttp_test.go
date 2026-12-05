@@ -348,3 +348,22 @@ func TestPriorityRequestsGoOnWhenTheBackgroundOneLeaves(t *testing.T) {
 		}
 	})
 }
+
+// A request whose context ended before its slot came takes no slot: the
+// spacing and the turn stay as the last request sent left them.
+func TestCanceledRequestsTakeNoSlot(t *testing.T) {
+	p := &Pacer{Spacing: time.Hour}
+	ctx, cancel := context.WithCancel(WithPriority(context.Background()))
+	cancel()
+	err := p.Wait(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled wait = %v", err)
+	}
+	if !p.lastSent.IsZero() || p.lastPriority {
+		t.Fatalf("canceled request took the slot: lastSent=%v lastPriority=%v", p.lastSent, p.lastPriority)
+	}
+	err = p.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+}

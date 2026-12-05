@@ -230,6 +230,13 @@ func (p *Pacer) Wait(ctx context.Context) error {
 			}
 			delay := time.Until(next)
 			if delay <= 0 {
+				// A request whose context already ended sends nothing, so
+				// it takes no slot and leaves the turn as it was.
+				err := ctx.Err()
+				if err != nil {
+					p.mu.Unlock()
+					return err
+				}
 				p.lastSent = time.Now()
 				p.lastPriority = priority
 				p.mu.Unlock()
