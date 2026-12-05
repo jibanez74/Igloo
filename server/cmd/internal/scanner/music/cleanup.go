@@ -39,7 +39,7 @@ func (s *Scanner) deleteMissingTrack(ctx context.Context, scan *musicScanContext
 			}
 		}
 		if album.Valid {
-			err = reconcileAlbum(ctx, qtx, album.Int64)
+			err = albumLostTrack(ctx, qtx, album.Int64)
 			if err != nil {
 				return false, err
 			}

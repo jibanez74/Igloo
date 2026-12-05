@@ -1441,6 +1441,26 @@ func (q *Queries) ReleaseMusicianSpotifyLock(ctx context.Context, id int64) erro
 	return err
 }
 
+const reopenMusicAlbumSpotifyPairing = `-- name: ReopenMusicAlbumSpotifyPairing :exec
+DELETE FROM music_provider_matches
+WHERE entity_type='track' AND provider='spotify' AND entity_id IN (
+  SELECT t.id FROM tracks t JOIN albums a ON a.id=t.album_id
+  WHERE a.id=?1 AND t.spotify_id IS NULL
+    AND a.spotify_id IS NOT NULL AND a.apple_id IS NULL AND a.match_locked IS NULL
+    AND (SELECT 2*COUNT(*) FROM tracks p WHERE p.album_id=a.id AND p.spotify_id IS NOT NULL)
+      < (SELECT COUNT(*) FROM tracks c WHERE c.album_id=a.id)
+)
+`
+
+// An album a track left whose Spotify match fewer than half its tracks still
+// pair (the files that paired went) is read again: its unpaired tracks lose
+// their outcomes, so the album stage pairs them anew and judges the match on
+// the tracks left. A match Apple's overrides or an admin fixed is left alone.
+func (q *Queries) ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error {
+	_, err := q.exec(ctx, q.reopenMusicAlbumSpotifyPairingStmt, reopenMusicAlbumSpotifyPairing, albumID)
+	return err
+}
+
 const saveMusicAlbumApple = `-- name: SaveMusicAlbumApple :exec
 INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks) VALUES(?1,?2,?3)
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_album_type, music_album_metadata.apple_album_type),

@@ -191,6 +191,20 @@ SELECT EXISTS(SELECT 1 FROM track_musicians WHERE musician_id=?);
 -- name: DeleteMusicAlbumTrackMatches :exec
 DELETE FROM music_provider_matches WHERE entity_type='track' AND provider='spotify' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?);
 
+-- name: ReopenMusicAlbumSpotifyPairing :exec
+-- An album a track left whose Spotify match fewer than half its tracks still
+-- pair (the files that paired went) is read again: its unpaired tracks lose
+-- their outcomes, so the album stage pairs them anew and judges the match on
+-- the tracks left. A match Apple's overrides or an admin fixed is left alone.
+DELETE FROM music_provider_matches
+WHERE entity_type='track' AND provider='spotify' AND entity_id IN (
+  SELECT t.id FROM tracks t JOIN albums a ON a.id=t.album_id
+  WHERE a.id=@album_id AND t.spotify_id IS NULL
+    AND a.spotify_id IS NOT NULL AND a.apple_id IS NULL AND a.match_locked IS NULL
+    AND (SELECT 2*COUNT(*) FROM tracks p WHERE p.album_id=a.id AND p.spotify_id IS NOT NULL)
+      < (SELECT COUNT(*) FROM tracks c WHERE c.album_id=a.id)
+);
+
 -- name: MusicAppleAlbumCandidates :many
 -- Albums for the Apple pass: one Apple has not settled whose files carry an
 -- Apple collection id, one Apple did not list whose files carry a collection
