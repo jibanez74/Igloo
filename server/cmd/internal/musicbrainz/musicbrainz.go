@@ -308,9 +308,20 @@ func (a artistJSON) artist() Artist {
 	return artist
 }
 
-// SearchArtists finds the artists named name, or known by it.
+// SearchArtists finds the artists whose name is, or holds, name.
 func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, error) {
-	query := url.Values{"query": {`artist:"` + Escape(name) + `"`}, "limit": {strconv.Itoa(artistSearchLimit)}}
+	return s.searchArtists(ctx, `artist:"`+Escape(name)+`"`)
+}
+
+// SearchArtistsByAlias finds the artists known by name, one of their other
+// names: the service calls "Los Enanitos Verdes" Enanitos Verdes, and a
+// search of names does not read the others.
+func (s *Service) SearchArtistsByAlias(ctx context.Context, name string) ([]Artist, error) {
+	return s.searchArtists(ctx, `alias:"`+Escape(name)+`"`)
+}
+
+func (s *Service) searchArtists(ctx context.Context, search string) ([]Artist, error) {
+	query := url.Values{"query": {search}, "limit": {strconv.Itoa(artistSearchLimit)}}
 	var body struct {
 		Artists []artistJSON `json:"artists"`
 	}

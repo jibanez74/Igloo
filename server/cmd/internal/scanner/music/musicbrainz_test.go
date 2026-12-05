@@ -32,6 +32,8 @@ type fakeMusicBrainz struct {
 	// artists answers an artist search by name; an absent name finds
 	// nothing.
 	artists map[string][]musicbrainz.Artist
+	// aliases answers a search of artists' other names, by name.
+	aliases map[string][]musicbrainz.Artist
 	// err, when set, answers every request.
 	err   error
 	calls []string
@@ -90,6 +92,16 @@ func (f *fakeMusicBrainz) SearchArtists(_ context.Context, name string) ([]music
 		return nil, f.err
 	}
 	return f.artists[name], nil
+}
+
+func (f *fakeMusicBrainz) SearchArtistsByAlias(_ context.Context, name string) ([]musicbrainz.Artist, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artistCalls = append(f.artistCalls, "alias "+name)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.aliases[name], nil
 }
 
 func (f *fakeMusicBrainz) Artist(_ context.Context, id string) (musicbrainz.Artist, error) {

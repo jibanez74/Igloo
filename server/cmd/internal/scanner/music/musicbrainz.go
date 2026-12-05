@@ -49,6 +49,7 @@ type MusicBrainzService interface {
 	SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error)
 	SearchReleasesByArtistWords(ctx context.Context, title, artist string) ([]musicbrainz.Release, error)
 	SearchArtists(ctx context.Context, name string) ([]musicbrainz.Artist, error)
+	SearchArtistsByAlias(ctx context.Context, name string) ([]musicbrainz.Artist, error)
 	Artist(ctx context.Context, id string) (musicbrainz.Artist, error)
 }
 

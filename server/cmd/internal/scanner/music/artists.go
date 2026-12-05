@@ -21,10 +21,11 @@ import (
 // id, then its photo, background and biography. An artist's id is the one
 // most of its tagged credits carry, else the one a matched release credits
 // under its name (saved by the MusicBrainz album stage), else the one artist
-// of its name a search finds, or the one it rates far above its namesakes. TheAudioDB then gives the photo, background and
-// English biography, and fanart.tv, with a key, the photo or background
-// TheAudioDB lacks; the Spotify stage gives the photo neither has
-// (spotify.go).
+// of its name a search finds, or the one it rates far above its namesakes,
+// else the one artist a search finds known by the name. TheAudioDB then
+// gives the photo, background and English biography, and fanart.tv, with a
+// key, the photo or background TheAudioDB lacks; the Spotify stage gives the
+// photo neither has (spotify.go).
 
 const (
 	// StageArtists and StageArtistArt mirror the lookups stage enum in
@@ -75,7 +76,9 @@ func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
 
 // saveCreditArtistIDs gives the artists of the album whose names a matched
 // release credits that credit's MusicBrainz id, unless their tags name one or
-// an admin fixed their match.
+// an admin fixed their match. A credit names an artist as the release writes
+// it or as the artist is called now: a release from before the rename still
+// credits Lady A as Lady Antebellum.
 func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64, credits []musicbrainz.Credit) error {
 	musicians, err := q.ListMusicAlbumMusicians(ctx, albumID)
 	if err != nil {
@@ -86,9 +89,11 @@ func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64
 		if credit.ArtistID == "" || musicmatch.IsVariousArtists(credit.Name) {
 			continue
 		}
-		key := musicmatch.Key(credit.Name)
+		credited, own := musicmatch.Key(credit.Name), musicmatch.Key(credit.ArtistName)
 		for _, musician := range musicians {
-			if saved[musician.ID] || musician.MatchLocked.Valid || musicmatch.Key(musician.Name) != key {
+			key := musicmatch.Key(musician.Name)
+			named := key == credited || key == own
+			if saved[musician.ID] || musician.MatchLocked.Valid || !named {
 				continue
 			}
 			saved[musician.ID] = true
@@ -129,12 +134,26 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 		name: StageArtists, label: "MusicBrainz artist", settings: settings, items: rows,
 		id: musicianRowID, albums: s.musicianAlbums,
 		look: func(ctx context.Context, row database.GetMusicianLookupRow) ([]musicbrainz.Artist, error) {
-			return service.SearchArtists(ctx, row.Name)
+			return searchArtist(ctx, service, row.Name)
 		},
 		save: func(ctx context.Context, row database.GetMusicianLookupRow, found []musicbrainz.Artist, lookupErr error) (string, bool, error) {
 			return s.saveArtistSearch(ctx, runID, row, found, lookupErr)
 		},
 	})
+}
+
+// searchArtist searches for the artists called name, then, when none is,
+// for those known by it as another name.
+func searchArtist(ctx context.Context, service MusicBrainzService, name string) ([]musicbrainz.Artist, error) {
+	found, err := service.SearchArtists(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	_, reason := pickArtist(name, found)
+	if reason != artistReasonNoMatch {
+		return found, nil
+	}
+	return service.SearchArtistsByAlias(ctx, name)
 }
 
 // An artist search takes the top of several artists of the artist's name only
@@ -150,30 +169,39 @@ const (
 // names, is the artist's. Of several such artists it takes the one the search
 // rates sure when every other one rates at most artistNamesakeMaxScore;
 // otherwise they leave the artist without an id, as a wrong one would give it
-// another artist's photo and biography.
+// another artist's photo and biography. Beside a sure artist called the name
+// itself, one only known by it is no namesake: a search for "Tom Petty" also
+// finds Tom Petty and the Heartbreakers, which his name is another name of.
 func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, string) {
 	key := musicmatch.Key(name)
-	var named []musicbrainz.Artist
+	var named, known []musicbrainz.Artist
 	for _, artist := range found {
-		names := append([]string{artist.Name}, artist.Aliases...)
-		for _, other := range names {
-			if musicmatch.Key(other) == key {
-				named = append(named, artist)
-				break
-			}
+		if musicmatch.Key(artist.Name) == key {
+			named = append(named, artist)
+			continue
+		}
+		isAlias := slices.ContainsFunc(artist.Aliases, func(alias string) bool { return musicmatch.Key(alias) == key })
+		if isAlias {
+			known = append(known, artist)
 		}
 	}
-	switch len(named) {
+	// The artists called the name come first, so one of them wins a tie.
+	all := append(slices.Clone(named), known...)
+	switch len(all) {
 	case 0:
 		return musicbrainz.Artist{}, artistReasonNoMatch
 	case 1:
-		return named[0], ""
+		return all[0], ""
 	}
-	top := slices.MaxFunc(named, func(a, b musicbrainz.Artist) int { return cmp.Compare(a.Score, b.Score) })
+	top := slices.MaxFunc(all, func(a, b musicbrainz.Artist) int { return cmp.Compare(a.Score, b.Score) })
 	if top.Score < artistSureScore {
 		return musicbrainz.Artist{}, artistReasonAmbiguous
 	}
-	for _, artist := range named {
+	namesakes := all
+	if musicmatch.Key(top.Name) == key {
+		namesakes = named
+	}
+	for _, artist := range namesakes {
 		if artist.ID != top.ID && artist.Score > artistNamesakeMaxScore {
 			return musicbrainz.Artist{}, artistReasonAmbiguous
 		}

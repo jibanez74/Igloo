@@ -363,6 +363,28 @@ func TestSearchArtistsReadsNamesAndAliases(t *testing.T) {
 	}
 }
 
+func TestSearchArtistsByAliasAsksTheOtherNames(t *testing.T) {
+	var query string
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("query")
+		if r.URL.Path != "/ws/2/artist" || r.URL.Query().Get("limit") != "5" {
+			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
+		}
+		serveFile(t, w, "artists.json")
+	})
+
+	artists, err := service.SearchArtistsByAlias(context.Background(), `The "Goo" Dolls`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != `alias:"The \"Goo\" Dolls"` {
+		t.Fatalf("query = %s", query)
+	}
+	if len(artists) != 2 || artists[0].Aliases[0] != "Blink-182" {
+		t.Fatalf("artists = %+v", artists)
+	}
+}
+
 func TestArtistURL(t *testing.T) {
 	if got := ArtistURL("abc"); got != "https://musicbrainz.org/artist/abc" {
 		t.Fatal(got)
