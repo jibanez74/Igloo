@@ -240,6 +240,56 @@ func TestAppleLeavesUnlistedAlbumToTheWorker(t *testing.T) {
 	assertAppleCandidates(t, s, "Spotify's outcome alone", 1)
 }
 
+// An album Apple did not list stays settled while its files carry only the
+// collections asked about, and is asked again once a file carries another,
+// as a re-bought album's do. Apple's first listed collection matches it even
+// when most of its files carry the unlisted one.
+func TestAppleAsksAgainWhenAnUnlistedAlbumGainsACollection(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{}}
+	s, _, probe := setupAppleScanner(t, apple)
+	first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+	writePurchase(t, probe, filepath.Join(dir, "03.m4a"), itunes.CatalogIDs{Track: 203, Album: 22}, albumTags("Closing Song", "3"))
+
+	scanAndLookUp(t, s, dir)
+	scanAndLookUp(t, s, dir)
+
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want one for collection 22 over two scans", apple.lookups)
+	}
+	if outcomes := albumOutcomes(t, s, "Test Album"); !slices.Contains(outcomes, "apple:unmatched:not_listed") {
+		t.Fatalf("album outcomes = %v, want Apple's not_listed", outcomes)
+	}
+	assertAppleCandidates(t, s, "the asked collection only", 0)
+
+	apple.albums[33] = itunes.Album{ID: 33, Name: "Test Album", ArtistName: "Test Artist", TrackCount: 12,
+		ArtworkURL100: "https://is1-ssl.mzstatic.com/image/thumb/test/100x100bb.jpg", Tracks: map[int64]itunes.Track{302: {Explicit: true}}}
+	second := writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 302, Album: 33}, albumTags("Middle Song", "2"))
+	scanAndLookUp(t, s, dir)
+
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22}, {22, 33}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want the album asked again with its new collection", apple.lookups)
+	}
+	var appleID sql.NullInt64
+	var cover, albumType sql.NullString
+	var total sql.NullInt64
+	err := s.tx.DB.QueryRow(`SELECT apple_id, cover, album_type, total_tracks FROM albums WHERE title = 'Test Album'`).Scan(&appleID, &cover, &albumType, &total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if appleID.Int64 != 33 || cover.String != "https://is1-ssl.mzstatic.com/image/thumb/test/640x640bb.jpg" || albumType.String != "album" || total.Int64 != 12 {
+		t.Fatalf("album apple_id=%v cover=%v type=%v total=%v, want collection 33's", appleID, cover, albumType, total)
+	}
+	if outcomes := albumOutcomes(t, s, "Test Album"); !slices.Contains(outcomes, "apple:matched:") {
+		t.Fatalf("album outcomes = %v, want Apple's match", outcomes)
+	}
+	assertApplePaired(t, appleTrackFor(t, s, second), 302, true)
+	if track := appleTrackFor(t, s, first); track.appleID.Valid || track.status.String != musicStatusUnmatched || track.reason.String != musicAppleReasonNotListed {
+		t.Fatalf("old purchase = %+v, want unmatched as not listed", track)
+	}
+	assertAppleCandidates(t, s, "the album matched", 0)
+}
+
 // assertAppleCandidates checks how many albums the Apple pass would look up.
 func assertAppleCandidates(t *testing.T, s *Scanner, state string, want int64) {
 	t.Helper()

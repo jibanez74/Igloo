@@ -101,19 +101,6 @@ album such files belong to and needs an eval run over a real library first. Repr
 `metaflac --set-tag=ARTIST=A --set-tag=ARTIST=B`. Options: split the three tags on `;` for Vorbis
 containers, at least when `ARTISTS` is absent, keeping known names that hold `;`.
 
-### An album Apple stopped listing is never asked about again
-
-An album whose files carry an iTunes collection id that Apple no longer lists records Apple's
-outcome `not_listed`, and the scan's Apple candidates
-(`server/sqlc/queries/music_metadata.sql`, the Apple lookup listing; `apple.go`) skip any album
-with an Apple outcome unless it holds an Apple id with tracks still to pair. Tracks added later
-from a collection Apple does list, as a re-bought album, therefore never reach Apple: the album
-gets no Apple type, count or cover and never merges with that collection's album. Found on
-2026-12-03 in the final review; not reproduced against the live catalog. Options: when a track
-with an `apple_album_id` is saved, delete its album's unmatched Apple outcome, or list an
-unmatched album again when one of its tracks carries another collection id than the one the
-outcome recorded.
-
 ### Album searches by any user can hold the worker's MusicBrainz lookups back
 
 `POST /api/music/album-search` (Request Album) is open to every signed-in user and sends its

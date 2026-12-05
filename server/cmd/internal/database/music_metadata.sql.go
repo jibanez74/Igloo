@@ -139,10 +139,11 @@ func (q *Queries) CountMusicAlbumTracks(ctx context.Context, albumID sql.NullInt
 
 const countMusicAppleAlbumCandidates = `-- name: CountMusicAppleAlbumCandidates :one
 SELECT COUNT(*) FROM albums e
-WHERE (NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
-    AND m.provider='apple')
-    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
-    WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
+WHERE EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+    LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='apple'
+    WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL AND (m.entity_id IS NULL
+    OR (m.status='unmatched' AND m.reason='not_listed'
+    AND instr(','||coalesce(m.candidate,'')||',', ','||h.apple_album_id||',')=0)))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
     ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL))
 `
@@ -1121,10 +1122,11 @@ func (q *Queries) MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.N
 const musicAppleAlbumCandidates = `-- name: MusicAppleAlbumCandidates :many
 SELECT e.id, e.apple_id FROM albums e
 WHERE e.id>?1
-AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
-    AND m.provider='apple')
-    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
-    WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
+AND (EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+    LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='apple'
+    WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL AND (m.entity_id IS NULL
+    OR (m.status='unmatched' AND m.reason='not_listed'
+    AND instr(','||coalesce(m.candidate,'')||',', ','||h.apple_album_id||',')=0)))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
     ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id LIMIT 100
@@ -1136,8 +1138,10 @@ type MusicAppleAlbumCandidatesRow struct {
 }
 
 // Albums for the Apple pass: one Apple has not settled whose files carry an
-// Apple collection id, and an Apple-matched one with tracks
-// Apple has still to pair (files added or changed since it matched).
+// Apple collection id, one Apple did not list whose files carry a collection
+// id its outcome's candidate does not name (the ids asked about), and an
+// Apple-matched one with tracks Apple has still to pair (files added or
+// changed since it matched).
 func (q *Queries) MusicAppleAlbumCandidates(ctx context.Context, afterID int64) ([]MusicAppleAlbumCandidatesRow, error) {
 	rows, err := q.query(ctx, q.musicAppleAlbumCandidatesStmt, musicAppleAlbumCandidates, afterID)
 	if err != nil {
@@ -1164,10 +1168,11 @@ func (q *Queries) MusicAppleAlbumCandidates(ctx context.Context, afterID int64) 
 const musicAppleAlbumCandidatesIn = `-- name: MusicAppleAlbumCandidatesIn :many
 SELECT e.id, e.apple_id FROM albums e
 WHERE e.id IN (/*SLICE:ids*/?)
-AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
-    AND m.provider='apple')
-    AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
-    WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
+AND (EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+    LEFT JOIN music_provider_matches m ON m.entity_type='album' AND m.entity_id=e.id AND m.provider='apple'
+    WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL AND (m.entity_id IS NULL
+    OR (m.status='unmatched' AND m.reason='not_listed'
+    AND instr(','||coalesce(m.candidate,'')||',', ','||h.apple_album_id||',')=0)))
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
     ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id

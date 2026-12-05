@@ -802,8 +802,10 @@ type Querier interface {
 	// carries.
 	MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToPairAppleRow, error)
 	// Albums for the Apple pass: one Apple has not settled whose files carry an
-	// Apple collection id, and an Apple-matched one with tracks
-	// Apple has still to pair (files added or changed since it matched).
+	// Apple collection id, one Apple did not list whose files carry a collection
+	// id its outcome's candidate does not name (the ids asked about), and an
+	// Apple-matched one with tracks Apple has still to pair (files added or
+	// changed since it matched).
 	MusicAppleAlbumCandidates(ctx context.Context, afterID int64) ([]MusicAppleAlbumCandidatesRow, error)
 	// MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
 	// changes touched.

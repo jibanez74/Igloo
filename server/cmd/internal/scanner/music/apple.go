@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -121,10 +122,12 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 }
 
 // settleAppleAlbum records Apple's answer for one album. Its collection is the
-// one most of its files carry, or the one it already matched. Its pending
-// tracks pair by the Apple track id each file carries, against every listed
-// collection the album's files name. An album whose collection Apple no
-// longer lists is left to the background worker's providers.
+// one it already matched, else the first Apple lists of those its files
+// carry, the one most of them carry first, so a re-bought album's new files
+// find their collection beside the old ones. Its pending tracks pair by the
+// Apple track id each file carries, against every listed collection the
+// album's files name. An album none of whose collections Apple lists is left
+// to the background worker's providers.
 func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, album appleAlbum, answers map[int64]*itunes.Album) error {
 	// An unmatched album listed with hints that are gone by now, deleted
 	// with its tracks after the page was read, has nothing left to settle.
@@ -143,9 +146,14 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	}
 	var collection *itunes.Album
 	if album.matched == 0 {
-		collection = answers[album.collections[0]]
+		for _, id := range album.collections {
+			collection = answers[id]
+			if collection != nil {
+				break
+			}
+		}
 		if collection == nil {
-			return s.recordAppleNotListed(ctx, scan, album.id, countKey)
+			return s.recordAppleNotListed(ctx, scan, album.id, album.collections, countKey)
 		}
 	}
 
@@ -288,10 +296,20 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 	return nil
 }
 
-// recordAppleNotListed records that Apple no longer lists the album's
-// collection; the background worker's providers look it up instead.
-func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, countKey string) error {
-	match := &resolvedMatch{status: musicStatusUnmatched, reason: sql.NullString{String: musicAppleReasonNotListed, Valid: true}}
+// recordAppleNotListed records that Apple lists none of the album's
+// collections; the background worker's providers look it up instead. The
+// outcome's candidate names the collections asked about, so the album is
+// asked about again only once its files carry another.
+func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, collections []int64, countKey string) error {
+	asked := make([]string, len(collections))
+	for i, id := range collections {
+		asked[i] = strconv.FormatInt(id, 10)
+	}
+	match := &resolvedMatch{
+		status:    musicStatusUnmatched,
+		reason:    sql.NullString{String: musicAppleReasonNotListed, Valid: true},
+		candidate: helpers.NullString(strings.Join(asked, ",")),
+	}
 	gone := false
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, _ *musicScanContext) error {
 		var err error
