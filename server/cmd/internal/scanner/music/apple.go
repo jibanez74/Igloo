@@ -150,7 +150,13 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	}
 
 	owner := album.id
+	gone := false
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, txScan *musicScanContext) error {
+		var err error
+		gone, err = appleAlbumGone(ctx, qtx, album.id)
+		if err != nil || gone {
+			return err
+		}
 		if collection != nil {
 			var claimErr error
 			owner, claimErr = s.claimAppleAlbum(ctx, qtx, txScan, album.id, *collection)
@@ -176,7 +182,7 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		}
 		return pairAppleTracks(ctx, qtx, txScan, owner, catalog)
 	})
-	if err != nil {
+	if err != nil || gone {
 		return err
 	}
 	if collection != nil {
@@ -286,14 +292,31 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 // collection; the background worker's providers look it up instead.
 func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, countKey string) error {
 	match := &resolvedMatch{status: musicStatusUnmatched, reason: sql.NullString{String: musicAppleReasonNotListed, Valid: true}}
+	gone := false
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, _ *musicScanContext) error {
+		var err error
+		gone, err = appleAlbumGone(ctx, qtx, albumID)
+		if err != nil || gone {
+			return err
+		}
 		return saveAppleOutcome(ctx, qtx, scan, musicEntityAlbum, albumID, match)
 	})
-	if err != nil {
+	if err != nil || gone {
 		return err
 	}
 	scan.countEnrichment(countKey, match.status)
 	return nil
+}
+
+// appleAlbumGone reports whether the album was deleted after the pass read
+// it, as an administrator can while the pass waits on Apple. Read inside the
+// settle's transaction, the answer holds for that transaction's writes.
+func appleAlbumGone(ctx context.Context, qtx *database.Queries, albumID int64) (bool, error) {
+	_, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return false, err
 }
 
 // appleReady reports whether lookups may still go to Apple this scan.

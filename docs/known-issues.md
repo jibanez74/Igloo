@@ -114,15 +114,6 @@ with an `apple_album_id` is saved, delete its album's unmatched Apple outcome, o
 unmatched album again when one of its tracks carries another collection id than the one the
 outcome recorded.
 
-### Deleting an album during the scan's Apple pass fails the scan
-
-The Apple pass reads a page of albums, asks Apple about them (3 s apart), then settles each one in
-a transaction (`server/cmd/internal/scanner/music/apple.go`). An album an admin deletes in between
-makes that transaction fail on the foreign key or a `:one` query's `sql.ErrNoRows`, which ends the
-whole scan as failed; the albums after it wait for the next scan. Found on 2026-12-03 in the final
-review, by reading the code. Options: check the album still exists at the start of the settle
-transaction and skip it, or treat `sql.ErrNoRows` and foreign-key errors there as "album gone".
-
 ### Album searches by any user can hold the worker's MusicBrainz lookups back
 
 `POST /api/music/album-search` (Request Album) is open to every signed-in user and sends its

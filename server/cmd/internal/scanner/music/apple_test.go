@@ -661,6 +661,57 @@ func TestAppleSkipsCandidateDeletedAfterListing(t *testing.T) {
 	}
 }
 
+// An administrator can delete an album while the pass waits on Apple, after
+// its collections were read. Its settle skips it, listed or not, records
+// nothing for it, and the scan goes on to settle the rest of the page.
+func TestAppleSkipsAlbumDeletedDuringLookup(t *testing.T) {
+	for _, listed := range []bool{true, false} {
+		name := "unlisted collection"
+		if listed {
+			name = "listed collection"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			apple := &appleStub{albums: map[int64]itunes.Album{}}
+			collection := int64(44)
+			if listed {
+				collection = 11
+				apple.albums[11] = cryPretty(map[int64]bool{101: false})
+			}
+			s, _, probe := setupAppleScanner(t, apple)
+			writePurchase(t, probe, filepath.Join(dir, "cry", "01.m4a"), itunes.CatalogIDs{Track: 101, Album: collection}, cryPrettyTags("Cry Pretty", "1/13"))
+			writePurchase(t, probe, filepath.Join(dir, "other", "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+			apple.onLookup = func() {
+				_, err := s.tx.DB.Exec(`DELETE FROM albums WHERE title = 'Cry Pretty'`)
+				if err != nil {
+					t.Error(err)
+				}
+			}
+
+			scanAndLookUp(t, s, dir)
+
+			status := s.Status()
+			if status.State != scanner.StateCompleted {
+				t.Fatalf("scan state = %s, want completed", status.State)
+			}
+			assertEnrichmentComplete(t, status)
+			if status.Enriched != 0 || status.EnrichmentUnmatched != 1 {
+				t.Fatalf("tallies matched=%d unmatched=%d, want only the remaining album counted", status.Enriched, status.EnrichmentUnmatched)
+			}
+			outcomes := albumOutcomes(t, s, "Test Album")
+			if !slices.Contains(outcomes, "apple:unmatched:not_listed") {
+				t.Fatalf("remaining album outcomes = %v, want Apple's not_listed", outcomes)
+			}
+			orphans := scannertest.CountRows(t, s.tx.DB, `SELECT count(*) FROM music_provider_matches m
+				WHERE (m.entity_type = 'album' AND NOT EXISTS(SELECT 1 FROM albums a WHERE a.id = m.entity_id))
+				OR (m.entity_type = 'track' AND NOT EXISTS(SELECT 1 FROM tracks t WHERE t.id = m.entity_id))`)
+			if orphans != 0 {
+				t.Fatalf("deleted album left %d outcomes", orphans)
+			}
+		})
+	}
+}
+
 func TestAppleMergeDefersPairingUntilOwnerPageIsAnswered(t *testing.T) {
 	for _, failOwnerLookup := range []bool{false, true} {
 		name := "later page"
