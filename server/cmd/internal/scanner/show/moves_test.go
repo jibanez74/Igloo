@@ -210,6 +210,7 @@ func TestMatchedShowFolderRename(t *testing.T) {
 		{"its first air year added", "Show (2020)", true},
 		{"another year added", "Show (1999)", false},
 		{"another title", "Other Show", false},
+		{"its title in another case", "show", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, root := setupScanner(t)

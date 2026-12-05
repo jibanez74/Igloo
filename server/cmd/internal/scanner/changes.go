@@ -289,7 +289,7 @@ func ancestorsAllowed(root, path string, directoryFilter func(string) bool) bool
 // walkChangedDirectory walks one changed directory. A directory that vanished
 // since it was listed is treated as removed; any other failure to read it is
 // reported, and its catalog rows survive because ConfirmMissing only accepts
-// nonexistence.
+// a path confirmed gone; a folder that cannot be read is no evidence.
 func walkChangedDirectory(
 	ctx context.Context,
 	directory string,

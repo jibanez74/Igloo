@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -144,7 +145,8 @@ func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconcil
 // the same title, and the same year, no year, or a year added that its first
 // air date (YYYY-MM-DD) bears out.
 func keepsMatch(before, target localEpisodeFile, firstAirDate string) bool {
-	if before.title != target.title {
+	// A title spelled in another case is the same title.
+	if !strings.EqualFold(before.title, target.title) {
 		return false
 	}
 	airYear := ""
