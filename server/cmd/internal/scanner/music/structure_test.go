@@ -330,6 +330,24 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	}
 }
 
+// A file directly in a library root named like a disc folder takes no disc
+// number from it.
+func TestResolveTrackFileTakesNoDiscFromTheLibraryRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "CD2")
+	path := filepath.Join(root, "track.mp3")
+	s := setupMusicScanner(t)
+	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead", Album: "Album", Track: "1"}),
+	})
+	resolved, err := s.resolveTrackFile(context.Background(), root, scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if resolved.params.Disc != 0 || resolved.pathDependent {
+		t.Fatalf("disc = %d, path dependent = %v, want no disc from the root", resolved.params.Disc, resolved.pathDependent)
+	}
+}
+
 // A no-break space beside "feat." or "&" separates names as a space does.
 func TestResolveTrackFileReadsNoBreakSpacesAsSpaces(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "track.mp3")

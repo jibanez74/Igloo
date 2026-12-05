@@ -193,7 +193,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		}
 	}
 	if params.Disc == 0 && !discUnreadable {
-		disc, numbered := discNumberFromFolder(filepath.Base(filepath.Dir(file.Path)))
+		disc, numbered := folderDisc(root, file.Path)
 		if numbered {
 			params.Disc = disc
 			pathDependent = true

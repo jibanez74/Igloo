@@ -75,6 +75,29 @@ func TestDiscNumberFromFolderReadsOnlyDiscFolders(t *testing.T) {
 	}
 }
 
+// A library root called like a disc folder gives its own files no disc
+// number; its disc folders still do.
+func TestFolderDiscIgnoresTheLibraryRoot(t *testing.T) {
+	root := filepath.Join("/media", "CD2")
+	cases := []struct {
+		path string
+		want int64
+	}{
+		{filepath.Join(root, "song.mp3"), 0},
+		{filepath.Join(root, "Album", "CD1", "song.mp3"), 1},
+		{filepath.Join(root, "Album", "song.mp3"), 0},
+	}
+	for _, tc := range cases {
+		got, ok := folderDisc(root+string(filepath.Separator), tc.path)
+		if got != tc.want || ok != (tc.want > 0) {
+			t.Errorf("folderDisc(%q) = %d, %v, want %d", tc.path, got, ok, tc.want)
+		}
+	}
+	if got, ok := folderDisc("", filepath.Join(root, "song.mp3")); got != 2 || !ok {
+		t.Errorf("without a root, folderDisc = %d, %v, want the folder's 2", got, ok)
+	}
+}
+
 func TestStemTrackSplitsALeadingTrackNumber(t *testing.T) {
 	cases := []struct {
 		stem  string
