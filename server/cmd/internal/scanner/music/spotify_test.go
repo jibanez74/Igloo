@@ -16,6 +16,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	spotifyapi "igloo/cmd/internal/spotify"
 )
@@ -444,40 +445,60 @@ func TestSpotifyStageDropsAMatchItsNewTracksContradict(t *testing.T) {
 	}
 }
 
-// When the files that paired with an album's match are deleted, the stage
-// judges the match again on the tracks left, and drops one they contradict.
+// When the files that paired with an album's match are deleted, or retagged
+// into another album by a run of changes, the stage judges the match again
+// on the tracks left, and drops one they contradict.
 func TestSpotifyStageDropsAMatchWhenItsPairedFilesLeave(t *testing.T) {
-	f := newSpotifyFixture(t)
-	f.spotify.add(testAlbum(
-		spotifyTrack("t1", "Opening Song", 1, 1, 180250, false),
-		spotifyTrack("t2", "Second Song", 1, 2, 240000, false),
-		spotifyTrack("t3", "Third Song", 1, 3, 240000, false),
-		spotifyTrack("t4", "Fourth Song", 1, 4, 240000, false),
-	))
-	var paired []string
-	for i, title := range []string{"Opening Song", "Second Song", "Third Song", "Malena", "Negracha", "Tus Ojos"} {
-		path := f.song(t, fmt.Sprintf("a/%02d.m4a", i+1), title, fmt.Sprint(i+1))
-		if i < 2 {
-			paired = append(paired, path)
-		}
-	}
-	f.scan(t)
-	if album := spotifyAlbumFor(t, f.s, "Test Album"); album.spotifyID.String != "album" {
-		t.Fatalf("album = %+v, want the match half its files pair", album)
-	}
+	for _, how := range []string{"deleted", "retagged"} {
+		t.Run(how, func(t *testing.T) {
+			f := newSpotifyFixture(t)
+			f.spotify.add(testAlbum(
+				spotifyTrack("t1", "Opening Song", 1, 1, 180250, false),
+				spotifyTrack("t2", "Second Song", 1, 2, 240000, false),
+				spotifyTrack("t3", "Third Song", 1, 3, 240000, false),
+				spotifyTrack("t4", "Fourth Song", 1, 4, 240000, false),
+			))
+			var paired, rels []string
+			for i, title := range []string{"Opening Song", "Second Song", "Third Song", "Malena", "Negracha", "Tus Ojos"} {
+				rel := fmt.Sprintf("a/%02d.m4a", i+1)
+				path := f.song(t, rel, title, fmt.Sprint(i+1))
+				if i < 2 {
+					paired, rels = append(paired, path), append(rels, rel)
+				}
+			}
+			f.scan(t)
+			if album := spotifyAlbumFor(t, f.s, "Test Album"); album.spotifyID.String != "album" {
+				t.Fatalf("album = %+v, want the match half its files pair", album)
+			}
 
-	for _, path := range paired {
-		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.spotify.reset()
-	f.scan(t)
+			f.spotify.reset()
+			if how == "deleted" {
+				for _, path := range paired {
+					err := os.Remove(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.scan(t)
+			} else {
+				for i, path := range paired {
+					scannertest.WriteFile(t, path, "retagged "+path)
+					tags := albumTags(fmt.Sprintf("Song %d", i+1), fmt.Sprint(i+1))
+					tags.Album = "Elsewhere"
+					f.probes[path] = testMusicMetadataWithTags(tags)
+				}
+				result := f.s.StartChanges(scanner.Changes{Paths: rels})
+				if result.Status != scanner.StartStarted {
+					t.Fatalf("start = %+v", result)
+				}
+				f.wait(t)
+			}
 
-	album := spotifyAlbumFor(t, f.s, "Test Album")
-	if album.spotifyID.Valid || album.status.String != musicStatusUnmatched || album.reason.String != musicSpotifyReasonTracksDisagree {
-		t.Fatalf("album = %+v, want the match dropped as tracks_disagree", album)
+			album := spotifyAlbumFor(t, f.s, "Test Album")
+			if album.spotifyID.Valid || album.cover.Valid || album.status.String != musicStatusUnmatched || album.reason.String != musicSpotifyReasonTracksDisagree {
+				t.Fatalf("album = %+v, want the match and its values dropped as tracks_disagree", album)
+			}
+		})
 	}
 }
 
@@ -1049,6 +1070,7 @@ func TestNeedsSpotifyArtistWaitsForTheKeylessAnswer(t *testing.T) {
 		{name: "id, TheAudioDB not asked yet", mbid: mbid, keylessOn: true},
 		{name: "id, TheAudioDB failed", mbid: mbid, audioDB: musicStatusFailed, adbFor: mbid, keylessOn: true, want: true},
 		{name: "id, TheAudioDB failed for another id", mbid: mbid, audioDB: musicStatusFailed, adbFor: "another", keylessOn: true},
+		{name: "id, TheAudioDB failed, fanart.tv not asked", mbid: mbid, audioDB: musicStatusFailed, adbFor: mbid, keylessOn: true, fanartOn: true, want: true},
 		{name: "id, fanart.tv failed", mbid: mbid, audioDB: musicStatusMatched, adbFor: mbid, fanart: musicStatusFailed, fanartFor: mbid, keylessOn: true, fanartOn: true, want: true},
 		{name: "id, TheAudioDB answered for another id", mbid: mbid, audioDB: musicStatusUnmatched, adbFor: "another", keylessOn: true},
 		{name: "id, TheAudioDB has no photo", mbid: mbid, audioDB: musicStatusMatched, adbFor: mbid, keylessOn: true, want: true},

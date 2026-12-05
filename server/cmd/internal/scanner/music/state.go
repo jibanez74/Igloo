@@ -3,6 +3,7 @@ package music
 import (
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/scanner"
+	"path/filepath"
 	"time"
 )
 
@@ -11,11 +12,13 @@ import (
 type musicScanContext struct {
 	// changes is nil for a library scan. A run of changes records the tracks
 	// it settled in touched, the albums its deleted or moved tracks left in
-	// lostAlbums and the folders of the cover images among its paths in
-	// coverFolders, and its Apple pass keeps to scope.
+	// lostAlbums, the folders they left in lostFolders and the folders of the
+	// cover images among its paths in coverFolders, and its Apple pass keeps
+	// to scope.
 	changes      *scanner.Changes
 	touched      []string
 	lostAlbums   []int64
+	lostFolders  []string
 	coverFolders []string
 	scope        *musicScope
 	trackIndex   map[string]scanner.FileFingerprint
@@ -60,12 +63,27 @@ func newMusicScanContext(trackIndex map[string]scanner.FileFingerprint) *musicSc
 	}
 }
 
-// leave records an album a track left, deleted or moved to another album,
-// for a run of changes' enrichment scope: its art may have come from that
-// track.
+// leave records, for a run of changes' enrichment scope, an album whose art
+// may now be wrong: one a track left, deleted or moved to another album, or
+// one a merge gave the tracks of another.
 func (scan *musicScanContext) leave(album int64) {
 	if scan.changes.Scoped() {
 		scan.lostAlbums = append(scan.lostAlbums, album)
+	}
+}
+
+// leaveFolder records the folder a deleted or moved track at path left, and
+// the album folder above it when it is a disc folder, for a run of changes'
+// enrichment scope: an album still beside them may now be the one their
+// cover images belong to.
+func (scan *musicScanContext) leaveFolder(path string) {
+	if !scan.changes.Scoped() {
+		return
+	}
+	dir := filepath.Dir(path)
+	scan.lostFolders = append(scan.lostFolders, dir)
+	if isDiscFolder(filepath.Base(dir)) {
+		scan.lostFolders = append(scan.lostFolders, filepath.Dir(dir))
 	}
 }
 

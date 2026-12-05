@@ -706,45 +706,68 @@ func TestAppleEmptyHolderGivesTheCollectionToItsTracksNewAlbum(t *testing.T) {
 
 // Between two fixed albums, the one with tracks keeps the collection: a
 // fixed holder whose last track left merges into the fixed album its files
-// now make.
-func TestAppleFixedAlbumWithTracksBeatsAnEmptyFixedHolder(t *testing.T) {
-	dir := t.TempDir()
-	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
-	s, _, probe := setupAppleScanner(t, apple)
-	appleOn := false
-	s.appleLookupsEnabled = func() bool { return appleOn }
-	first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
-	other := cryPrettyTags("Ghosts on the Stereo", "2/13")
-	other.AlbumArtist = "Carrie Underwood & Friends"
-	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
-	s.scan(dir)
+// now make. A fixed holder keeps it from an album that is not fixed, tracks
+// or not, so the admin's fix survives.
+func TestAppleEmptyFixedHolder(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		incomingFixed bool
+		wantHolder    bool
+	}{
+		{name: "both fixed", incomingFixed: true},
+		{name: "only the holder fixed", wantHolder: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
+			s, _, probe := setupAppleScanner(t, apple)
+			appleOn := false
+			s.appleLookupsEnabled = func() bool { return appleOn }
+			first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+			other := cryPrettyTags("Ghosts on the Stereo", "2/13")
+			other.AlbumArtist = "Carrie Underwood & Friends"
+			writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
+			s.scan(dir)
 
-	// Both albums are fixed; the first holds the collection and loses its
-	// only file.
-	var holder, fixed int64
-	err := s.tx.DB.QueryRow(`SELECT MIN(id), MAX(id) FROM albums`).Scan(&holder, &fixed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz'; UPDATE albums SET apple_id=11 WHERE id=?`, holder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = os.Remove(first)
-	if err != nil {
-		t.Fatal(err)
-	}
+			// The first album holds the collection, is fixed, and loses its
+			// only file.
+			var holder, incoming int64
+			err := s.tx.DB.QueryRow(`SELECT MIN(id), MAX(id) FROM albums`).Scan(&holder, &incoming)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz', apple_id=11 WHERE id=?`, holder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.incomingFixed {
+				_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz' WHERE id=?`, incoming)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = os.Remove(first)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	appleOn = true
-	s.scan(dir)
+			appleOn = true
+			s.scan(dir)
 
-	var id, appleID int64
-	err = s.tx.DB.QueryRow(`SELECT id, apple_id FROM albums`).Scan(&id, &appleID)
-	if err != nil {
-		t.Fatalf("want one album left: %v", err)
-	}
-	if id != fixed || appleID != 11 {
-		t.Fatalf("album %d apple %d, want the fixed album %d with tracks holding the collection", id, appleID, fixed)
+			var id, appleID int64
+			var lock sql.NullString
+			err = s.tx.DB.QueryRow(`SELECT id, apple_id, match_locked FROM albums`).Scan(&id, &appleID, &lock)
+			if err != nil {
+				t.Fatalf("want one album left: %v", err)
+			}
+			want := incoming
+			if tc.wantHolder {
+				want = holder
+			}
+			if id != want || appleID != 11 || lock.String != musicProviderMusicBrainz {
+				t.Fatalf("album %d apple %d lock %v, want the fixed album %d holding the collection", id, appleID, lock, want)
+			}
+		})
 	}
 }
 

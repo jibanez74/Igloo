@@ -51,5 +51,8 @@ func (s *Scanner) mergeMusicAlbum(ctx context.Context, qtx *database.Queries, sc
 		return err
 	}
 	scan.merged = true
+	// The owner took the tracks: a run of changes reads its art too, even
+	// when only a departure brought the merged album into its scope.
+	scan.leave(owner)
 	return reconcileAlbum(ctx, qtx, owner)
 }

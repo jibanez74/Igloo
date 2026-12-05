@@ -797,9 +797,11 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 			id := row.MusicbrainzID.String
 			// Any outcome answers, a failed one too: a key a provider rejects
 			// keeps failing, and Spotify's photo is only a fallback the photo
-			// the provider finds later replaces.
+			// the provider finds later replaces. A failed TheAudioDB lookup
+			// answers on its own, since fanart.tv is not asked after one.
 			answered = row.AudiodbStatus.Valid && row.AudiodbCandidate.String == id
-			if fanartOn {
+			audioDBFailed := answered && row.AudiodbStatus.String == musicStatusFailed
+			if fanartOn && !audioDBFailed {
 				answered = answered && row.FanarttvStatus.Valid && row.FanarttvCandidate.String == id
 			}
 		} else {

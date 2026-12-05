@@ -541,7 +541,8 @@ func (s *Scanner) musicianFixed(albums []int64) {
 
 // lookUpArtist hands an artist's albums to the worker ahead of everything
 // else. An artist credited on no album, only on tracks with none, asks for
-// a full pass instead, the one pass that reads such artists.
+// a full pass instead, the one pass that reads such artists; it waits for a
+// pass already running rather than cancel it, since it reads every album.
 func (s *Scanner) lookUpArtist(albums []int64) {
 	if len(albums) == 0 {
 		s.lookups.request(lookupRequest{full: true})

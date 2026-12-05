@@ -125,12 +125,18 @@ DELETE FROM albums WHERE id=?;
 -- name: MoveMusicAlbumFallback :exec
 -- The owner's own type wins; a row it holds only for its local cover still
 -- takes the redundant album's. The MusicBrainz values move together, from one
--- match. The Spotify values stay behind: they describe the redundant album's
--- Spotify match, which goes with it.
+-- match, unless the owner's match is fixed on Spotify, which holds no
+-- MusicBrainz match. The Spotify values stay behind: they describe the
+-- redundant album's Spotify match, which goes with it.
 INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
-SELECT sqlc.arg(owner),apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
-musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks FROM music_album_metadata WHERE music_album_metadata.album_id=sqlc.arg(redundant)
+SELECT sqlc.arg(owner),r.apple_album_type,r.apple_total_tracks,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_release_id END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_release_group_id END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_date END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_album_type END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_total_tracks END
+FROM music_album_metadata r JOIN albums o ON o.id=sqlc.arg(owner) WHERE r.album_id=sqlc.arg(redundant)
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(music_album_metadata.apple_album_type, excluded.apple_album_type),
 apple_total_tracks=COALESCE(music_album_metadata.apple_total_tracks, excluded.apple_total_tracks),
 musicbrainz_release_id=COALESCE(music_album_metadata.musicbrainz_release_id, excluded.musicbrainz_release_id),

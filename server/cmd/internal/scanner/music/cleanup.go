@@ -55,5 +55,6 @@ func (s *Scanner) deleteMissingTrack(ctx context.Context, scan *musicScanContext
 	if left.Valid {
 		scan.leave(left.Int64)
 	}
+	scan.leaveFolder(file.Path)
 	return true, nil
 }

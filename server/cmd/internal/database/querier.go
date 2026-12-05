@@ -773,8 +773,9 @@ type Querier interface {
 	MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumAliasesParams) error
 	// The owner's own type wins; a row it holds only for its local cover still
 	// takes the redundant album's. The MusicBrainz values move together, from one
-	// match. The Spotify values stay behind: they describe the redundant album's
-	// Spotify match, which goes with it.
+	// match, unless the owner's match is fixed on Spotify, which holds no
+	// MusicBrainz match. The Spotify values stay behind: they describe the
+	// redundant album's Spotify match, which goes with it.
 	MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error
 	MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTracksParams) error
 	// A renamed show folder keeps its show, seasons and episodes, and with them

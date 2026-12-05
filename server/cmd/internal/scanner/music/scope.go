@@ -19,7 +19,8 @@ type musicScope struct {
 }
 
 // touchedScope reads the albums the run's tracks belong to now, after any
-// merge this run made, and the albums its deleted or moved tracks left.
+// merge this run made, the albums its deleted or moved tracks left, and the
+// albums beside the cover images it names or the folders those tracks left.
 func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*musicScope, error) {
 	scope := &musicScope{albums: slices.Clone(scan.lostAlbums)}
 	for _, path := range scan.touched {
@@ -33,7 +34,7 @@ func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*mu
 			}
 		}
 	}
-	for _, folder := range scan.coverFolders {
+	for _, folder := range slices.Concat(scan.coverFolders, scan.lostFolders) {
 		near, err := s.albumsNear(ctx, folder)
 		if err != nil {
 			return nil, err

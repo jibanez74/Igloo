@@ -61,6 +61,7 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report
 			continue
 		}
 		old := filepath.Clean(move.From.Path)
+		scan.leaveFolder(old)
 		fingerprint := scan.trackIndex[old]
 		if forgot {
 			fingerprint.SHA256 = [sha256.Size]byte{}

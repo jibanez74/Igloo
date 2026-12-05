@@ -932,8 +932,13 @@ func (q *Queries) MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumA
 const moveMusicAlbumFallback = `-- name: MoveMusicAlbumFallback :exec
 INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
-SELECT ?1,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
-musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks FROM music_album_metadata WHERE music_album_metadata.album_id=?2
+SELECT ?1,r.apple_album_type,r.apple_total_tracks,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_release_id END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_release_group_id END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_date END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_album_type END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_total_tracks END
+FROM music_album_metadata r JOIN albums o ON o.id=?1 WHERE r.album_id=?2
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(music_album_metadata.apple_album_type, excluded.apple_album_type),
 apple_total_tracks=COALESCE(music_album_metadata.apple_total_tracks, excluded.apple_total_tracks),
 musicbrainz_release_id=COALESCE(music_album_metadata.musicbrainz_release_id, excluded.musicbrainz_release_id),
@@ -954,8 +959,9 @@ type MoveMusicAlbumFallbackParams struct {
 
 // The owner's own type wins; a row it holds only for its local cover still
 // takes the redundant album's. The MusicBrainz values move together, from one
-// match. The Spotify values stay behind: they describe the redundant album's
-// Spotify match, which goes with it.
+// match, unless the owner's match is fixed on Spotify, which holds no
+// MusicBrainz match. The Spotify values stay behind: they describe the
+// redundant album's Spotify match, which goes with it.
 func (q *Queries) MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error {
 	_, err := q.exec(ctx, q.moveMusicAlbumFallbackStmt, moveMusicAlbumFallback, arg.Owner, arg.Redundant)
 	return err

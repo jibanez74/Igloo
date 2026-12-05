@@ -271,6 +271,48 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 	}
 }
 
+// An owner whose match is fixed on Spotify holds no MusicBrainz match, so a
+// merge does not give it the redundant album's.
+func TestMergeIntoASpotifyFixedAlbumLeavesMusicBrainzBehind(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"A/01.mp3": {Title: "One", Artist: "Artist", Album: "Owner"},
+		"B/01.mp3": {Title: "Two", Artist: "Artist", Album: "Redundant"},
+	})
+	ids := map[string]int64{}
+	for _, title := range []string{"Owner", "Redundant"} {
+		var id int64
+		err := s.tx.DB.QueryRow("SELECT id FROM albums WHERE title=?", title).Scan(&id)
+		if err != nil {
+			t.Fatalf("read %s: %v", title, err)
+		}
+		ids[title] = id
+	}
+	_, err := s.tx.DB.Exec(`UPDATE albums SET match_locked='spotify' WHERE id=?;
+		INSERT INTO music_album_metadata(album_id, musicbrainz_release_id, musicbrainz_release_group_id, musicbrainz_date)
+		VALUES (?, 'old-release', 'old-group', '1999-01-01')
+		ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='old-release', musicbrainz_release_group_id='old-group', musicbrainz_date='1999-01-01'`,
+		ids["Owner"], ids["Redundant"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.mergeMusicAlbum(ctx, s.queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	var release, group, date sql.NullString
+	err = s.tx.DB.QueryRow(`SELECT m.musicbrainz_release_id, m.musicbrainz_release_group_id, m.musicbrainz_date
+		FROM albums a LEFT JOIN music_album_metadata m ON m.album_id=a.id WHERE a.id=?`, ids["Owner"]).Scan(&release, &group, &date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release.Valid || group.Valid || date.Valid {
+		t.Fatalf("owner took release %v group %v date %v, want no MusicBrainz values", release, group, date)
+	}
+}
+
 // A merge keeps the owner's provider type, or takes the redundant album's
 // when the owner has none.
 func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {

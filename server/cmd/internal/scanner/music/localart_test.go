@@ -424,6 +424,33 @@ func TestDeletedTrackTakesItsAlbumsArtWithIt(t *testing.T) {
 	}
 }
 
+// A folder two albums share gives its cover image to neither; a run of
+// changes that deletes one album's track there gives it to the other.
+func TestDeletedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
+	f := newArtFixture(t)
+	gone := f.track(t, "Mixed/01.flac", "Other")
+	f.track(t, "Mixed/02.flac", "Album")
+	f.track(t, "Mixed/03.flac", "Album")
+	f.image(t, "Mixed/cover.jpg", jpegBytes)
+	f.scan(t)
+	if art := f.album(t, "Album"); art.coverLocal.Valid {
+		t.Fatalf("Album took the cover of a folder it shares: %v", art.coverLocal)
+	}
+
+	err := os.Remove(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Mixed/01.flac"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	f.wait(t)
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
+		t.Fatal("Album did not take the cover of the folder it now has alone")
+	}
+}
+
 // A run of changes that moves the track an album's art came from into
 // another album's folder reads the art of the album it left too: an untagged
 // file's album comes from its folder.

@@ -50,13 +50,13 @@ type resolvedAlbum struct {
 	albumArtist string
 }
 
-// resolveTrackFile reads a file's tags, filling the ones it leaves blank from
-// its name and from where it sits under root (see fillTagsFromPath), and
-// resolves its credits and album. Tags decide both: no provider is asked.
 // plainSpaces turns the no-break spaces taggers write between words into
 // spaces.
 var plainSpaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2007", " ")
 
+// resolveTrackFile reads a file's tags, filling the ones it leaves blank from
+// its name and from where it sits under root (see fillTagsFromPath), and
+// resolves its credits and album. Tags decide both: no provider is asked.
 func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanner.ScanFile, catalog itunes.CatalogIDs) (*resolvedTrack, error) {
 	info, err := s.ffprobe.GetAudioMetadata(ctx, file.Path)
 	if err != nil {

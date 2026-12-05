@@ -88,3 +88,13 @@ and its ids pair with the credits when the value's `/` parts are the credits in 
 hides ID3's `UFID` frame, where Picard stores an MP3's MusicBrainz recording id. Accepted on
 2026-11-25 rather than adding an ID3/MP4 tag reader next to `isobmff`; reproduce with any
 Picard-tagged MP3 whose `ARTISTS` holds two names.
+
+### A blank repeated ARTISTSORT value is lost, so the sort names shift
+
+ffprobe drops a FLAC, Opus or Ogg comment whose value is empty, so a file with `ARTIST=Alpha One
+feat. Beta Two` and the two comments `ARTISTSORT=` and `ARTISTSORT=Two, Beta` reaches the scanner as
+the single sort value `Two, Beta`, which is indistinguishable from a sort written for the lead
+alone, and Alpha One sorts as `Two, Beta`. Found by the council review of the music leftovers
+branch on 2026-12-05, reproduced with the pinned ffprobe and a hand-built FLAC. Fixing it needs
+the Vorbis comments read directly (a FLAC/Ogg comment reader beside `isobmff`), not through
+ffprobe; `resolution.go`'s `sortGap` only sees a blank written inside one value (`A;;B`).
