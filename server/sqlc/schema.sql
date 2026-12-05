@@ -328,8 +328,7 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 );
 
 -- Original tags support enrichment and the votes over an album's or artist's
--- tracks without probing files again. artist_tag is the artist the scan used,
--- from the tag or the file's path. The Apple ids are the catalog ids an iTunes
+-- tracks without probing files again. The Apple ids are the catalog ids an iTunes
 -- Store purchase carries; NULL when the file has none. The MusicBrainz ids are
 -- the ones the file's tags carry (the album artists' joined with ';' in credit
 -- order), NULL when absent or not UUIDs; the album's ids are their majority.
@@ -343,8 +342,6 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 -- it again (see ForgetTrackFingerprintHash).
 CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
-  artist_tag TEXT NOT NULL,
-  artist_sort TEXT NOT NULL,
   album_sort TEXT NOT NULL,
   apple_track_id INTEGER,
   apple_album_id INTEGER,

@@ -1637,10 +1637,10 @@ func (q *Queries) SaveMusicGenreIdentity(ctx context.Context, arg SaveMusicGenre
 }
 
 const saveMusicTrackMetadata = `-- name: SaveMusicTrackMetadata :exec
-INSERT INTO music_track_metadata(track_id,artist_tag,artist_sort,album_sort,apple_track_id,apple_album_id,
+INSERT INTO music_track_metadata(track_id,album_sort,apple_track_id,apple_album_id,
 mb_recording_id,mb_release_id,mb_release_group_id,mb_album_artist_ids,isrc,label,compilation,track_total,picture_stream,path_dependent)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(track_id) DO UPDATE SET artist_tag=excluded.artist_tag,artist_sort=excluded.artist_sort,album_sort=excluded.album_sort,
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(track_id) DO UPDATE SET album_sort=excluded.album_sort,
 apple_track_id=excluded.apple_track_id,apple_album_id=excluded.apple_album_id,
 mb_recording_id=excluded.mb_recording_id,mb_release_id=excluded.mb_release_id,mb_release_group_id=excluded.mb_release_group_id,
 mb_album_artist_ids=excluded.mb_album_artist_ids,isrc=excluded.isrc,label=excluded.label,
@@ -1650,8 +1650,6 @@ path_dependent=excluded.path_dependent
 
 type SaveMusicTrackMetadataParams struct {
 	TrackID          int64          `json:"track_id"`
-	ArtistTag        string         `json:"artist_tag"`
-	ArtistSort       string         `json:"artist_sort"`
 	AlbumSort        string         `json:"album_sort"`
 	AppleTrackID     sql.NullInt64  `json:"apple_track_id"`
 	AppleAlbumID     sql.NullInt64  `json:"apple_album_id"`
@@ -1670,8 +1668,6 @@ type SaveMusicTrackMetadataParams struct {
 func (q *Queries) SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrackMetadataParams) error {
 	_, err := q.exec(ctx, q.saveMusicTrackMetadataStmt, saveMusicTrackMetadata,
 		arg.TrackID,
-		arg.ArtistTag,
-		arg.ArtistSort,
 		arg.AlbumSort,
 		arg.AppleTrackID,
 		arg.AppleAlbumID,
