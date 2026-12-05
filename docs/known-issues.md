@@ -101,17 +101,6 @@ album such files belong to and needs an eval run over a real library first. Repr
 `metaflac --set-tag=ARTIST=A --set-tag=ARTIST=B`. Options: split the three tags on `;` for Vorbis
 containers, at least when `ARTISTS` is absent, keeping known names that hold `;`.
 
-### Album searches by any user can hold the worker's MusicBrainz lookups back
-
-`POST /api/music/album-search` (Request Album) is open to every signed-in user and sends its
-MusicBrainz requests through the priority lane, which holds the background worker's requests to
-that host while any priority request waits (`server/cmd/internal/providerhttp/providerhttp.go`,
-`Pacer.Wait`). A client repeating searches back to back stalls the MusicBrainz and artist stages
-without an error, so their breaker never trips. Each search is bounded to 10 s
-(`albumSearchBudget`), and Fix match's requests to 10 s since 2026-12-03. Found on 2026-12-03 in
-the final review. Options: a per-user rate limit on the album search, or the priority lane for
-admins only.
-
 ### A new or changed album image waits for the next library scan
 
 The library watcher reacts only to audio files, so adding, replacing or deleting a `cover.jpg` (or
