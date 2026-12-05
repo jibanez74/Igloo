@@ -250,7 +250,10 @@ func walkChanges(
 		}
 		// The old spelling of a folder or file renamed only in case still
 		// stats on a case-insensitive filesystem: it is gone all the same.
-		if !listedAsWritten(root, path, names) {
+		// A listing read earlier in the run may predate a rename into the
+		// folder, so a name it lacks is checked against a fresh listing
+		// before it is skipped, as Gone reads one.
+		if !listedAsWritten(root, path, names) && !listedAsWritten(root, path, readDirNames) {
 			continue
 		}
 		if entry.IsDir() {

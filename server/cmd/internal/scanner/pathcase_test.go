@@ -178,3 +178,29 @@ func TestWalkChangesSkipsTheOldSpellingOfACaseOnlyRename(t *testing.T) {
 		t.Fatalf("files = %q failures = %q, want only %q", files, failures, moved)
 	}
 }
+
+// A file renamed into a folder after the run listed it is still visited, so
+// its catalog row is seen at the new path and paired as a move rather than
+// deleted.
+func TestWalkChangesVisitsAFileRenamedAfterItsFolderWasListed(t *testing.T) {
+	root := t.TempDir()
+	first := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.mkv"), "a")
+	old := scannertest.WriteFile(t, filepath.Join(root, "Album", "02.mkv"), "b")
+	renamed := filepath.Join(root, "Album", "02 - Song.mkv")
+	var files []string
+	err := walkChanges(context.Background(), root, []string{first, renamed}, map[string]bool{"mkv": true},
+		func(path string, err error) { t.Errorf("walk failed at %s: %v", path, err) },
+		func(file ScanFile) error {
+			files = append(files, file.Path)
+			if file.Path == first {
+				return os.Rename(old, renamed)
+			}
+			return nil
+		}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(files, []string{first, renamed}) {
+		t.Fatalf("files = %q, want %q and the renamed %q", files, first, renamed)
+	}
+}
