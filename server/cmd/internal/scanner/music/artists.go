@@ -1,10 +1,12 @@
 package music
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -19,7 +21,7 @@ import (
 // id, then its photo, background and biography. An artist's id is the one
 // most of its tagged credits carry, else the one a matched release credits
 // under its name (saved by the MusicBrainz album stage), else the one artist
-// a search by its name finds. TheAudioDB then gives the photo, background and
+// of its name a search finds, or the one it rates far above its namesakes. TheAudioDB then gives the photo, background and
 // English biography, and fanart.tv, with a key, the photo or background
 // TheAudioDB lacks; the Spotify stage gives the photo neither has
 // (spotify.go).
@@ -135,10 +137,20 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 	})
 }
 
+// An artist search takes the top of several artists of the artist's name only
+// when the search rates it sure and every other one far below it. Probed on
+// 2026-12-04: Eminem the US rapper 100, the Turkish singer 67; Michael Jackson
+// 100, the next of his name 64; Sublime the ska band 100, three others 74.
+const (
+	artistSureScore        = 100
+	artistNamesakeMaxScore = 75
+)
+
 // pickArtist is the one artist of found whose name, or one of whose other
-// names, is the artist's. Several such artists leave the artist without an
-// id, whatever the search rates them, as a wrong one would give it another
-// artist's photo and biography.
+// names, is the artist's. Of several such artists it takes the one the search
+// rates sure when every other one rates at most artistNamesakeMaxScore;
+// otherwise they leave the artist without an id, as a wrong one would give it
+// another artist's photo and biography.
 func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, string) {
 	key := musicmatch.Key(name)
 	var named []musicbrainz.Artist
@@ -151,13 +163,22 @@ func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, st
 			}
 		}
 	}
-	switch {
-	case len(named) == 0:
+	switch len(named) {
+	case 0:
 		return musicbrainz.Artist{}, artistReasonNoMatch
-	case len(named) > 1:
+	case 1:
+		return named[0], ""
+	}
+	top := slices.MaxFunc(named, func(a, b musicbrainz.Artist) int { return cmp.Compare(a.Score, b.Score) })
+	if top.Score < artistSureScore {
 		return musicbrainz.Artist{}, artistReasonAmbiguous
 	}
-	return named[0], ""
+	for _, artist := range named {
+		if artist.ID != top.ID && artist.Score > artistNamesakeMaxScore {
+			return musicbrainz.Artist{}, artistReasonAmbiguous
+		}
+	}
+	return top, ""
 }
 
 // saveArtistSearch stores the artist a search found and the outcome. It

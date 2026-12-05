@@ -308,6 +308,9 @@ func TestSearchArtistsReadsNamesAndAliases(t *testing.T) {
 	if artists[0].Name != "blink‐182" || len(artists[0].Aliases) != 2 || artists[0].Aliases[0] != "Blink-182" {
 		t.Fatalf("names = %q %q", artists[0].Name, artists[0].Aliases)
 	}
+	if artists[0].Score != 100 || artists[1].Score != 61 {
+		t.Fatalf("scores = %d %d", artists[0].Score, artists[1].Score)
+	}
 }
 
 func TestArtistURL(t *testing.T) {
