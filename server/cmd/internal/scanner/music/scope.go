@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"igloo/cmd/internal/database"
-	"igloo/cmd/internal/scanner"
 )
 
 // musicScope holds the albums of the tracks a run of watcher-detected changes
@@ -35,16 +34,11 @@ func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*mu
 		}
 	}
 	for _, folder := range scan.coverFolders {
-		lower, upper := scanner.ChildBounds(folder)
-		rows, err := s.queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
+		near, err := s.albumsNear(ctx, folder)
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range rows {
-			if row.AlbumID.Valid && isNearTrack(folder, row.FilePath) {
-				scope.albums = append(scope.albums, row.AlbumID.Int64)
-			}
-		}
+		scope.albums = append(scope.albums, near...)
 	}
 	slices.Sort(scope.albums)
 	scope.albums = slices.Compact(scope.albums)

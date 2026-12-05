@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -385,8 +386,39 @@ func TestSearchArtistsByAliasAsksTheOtherNames(t *testing.T) {
 	}
 }
 
-func TestArtistURL(t *testing.T) {
+func TestArtistReadsTheLookupWithItsOtherNames(t *testing.T) {
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != "/ws/2/artist/a%2Fb" || r.URL.Query().Get("inc") != "aliases" {
+			t.Errorf("request = %s?%s", r.URL.EscapedPath(), r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"id":"a/b","name":"Goo Goo Dolls","sort-name":"Goo Goo Dolls","type":"Group","country":"US",
+			"disambiguation":"rock band","aliases":[{"name":"The Goo Goo Dolls"},{"name":"Goo-Goo Dolls"}]}`))
+	})
+
+	artist, err := service.Artist(context.Background(), "a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Artist{ID: "a/b", Name: "Goo Goo Dolls", Disambiguation: "rock band", Type: "Group", Country: "US", Aliases: []string{"The Goo Goo Dolls", "Goo-Goo Dolls"}}
+	if !reflect.DeepEqual(artist, want) {
+		t.Fatalf("artist = %+v, want %+v", artist, want)
+	}
+}
+
+func TestArtistNotFound(t *testing.T) {
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+
+	_, err := service.Artist(context.Background(), "gone")
+	if !errors.Is(err, providerhttp.ErrNotFound) {
+		t.Fatalf("err = %v, want providerhttp.ErrNotFound", err)
+	}
+}
+
+func TestArtistAndReleaseGroupURLs(t *testing.T) {
 	if got := ArtistURL("abc"); got != "https://musicbrainz.org/artist/abc" {
+		t.Fatal(got)
+	}
+	if got := ReleaseGroupURL("abc"); got != "https://musicbrainz.org/release-group/abc" {
 		t.Fatal(got)
 	}
 }
