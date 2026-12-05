@@ -171,7 +171,7 @@ type Querier interface {
 	DeleteShowSeasonExtraVideo(ctx context.Context, seasonID int64) error
 	// Deletes all genre relationships for a track.
 	DeleteTrackGenres(ctx context.Context, trackID int64) error
-	// Deletes all genre relationships for a track except the specified genre.
+	// Deletes all genre relationships for a track except the specified genres.
 	// Used to efficiently update genres: only removes stale relationships.
 	DeleteTrackGenresExcept(ctx context.Context, arg DeleteTrackGenresExceptParams) error
 	DeleteTrackMusicians(ctx context.Context, trackID int64) error

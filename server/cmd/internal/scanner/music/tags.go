@@ -189,6 +189,27 @@ func splitMultiValue(value string) ([]string, bool) {
 	return values, gap
 }
 
+// vorbisList splits a tag ffprobe joined from the repeats of a Vorbis
+// comment into its nonblank values, and reports a blank one among them.
+// listed is false for a tag without the separator and for any other
+// container's, where a ';' is part of the one value ffprobe shows.
+func vorbisList(container, value string) (values []string, gap, listed bool) {
+	if !vorbisCommentContainers[container] || !strings.Contains(value, multiValueSeparator) {
+		return nil, false, false
+	}
+	values, gap = splitMultiValue(value)
+	return values, gap, true
+}
+
+// joinNames writes the artists of a list as one credit: "A & B", "A, B & C".
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " & " + names[last]
+}
+
 // vorbisCommentContainers keep their tags as Vorbis comments, whose repeated
 // values ffprobe joins in full; it cuts an ID3 or MP4 list to its first value.
 var vorbisCommentContainers = map[string]bool{"flac": true, "opus": true, "ogg": true}

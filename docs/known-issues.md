@@ -89,18 +89,6 @@ hides ID3's `UFID` frame, where Picard stores an MP3's MusicBrainz recording id.
 2026-11-25 rather than adding an ID3/MP4 tag reader next to `isobmff`; reproduce with any
 Picard-tagged MP3 whose `ARTISTS` holds two names.
 
-### Repeated Vorbis ARTIST, ALBUMARTIST and GENRE comments become one name
-
-ffprobe joins a repeated Vorbis comment with `;`, and only `ARTISTS` is split on it
-(`server/cmd/internal/scanner/music/resolution.go`, the artist and genre reads). A FLAC or Opus
-file written by foobar2000 or MusicBee with two `ARTIST` comments gets one artist named `A;B`, two
-`ALBUMARTIST` comments make an album artist `A;B` (and so an album of its own), and two `GENRE`
-comments a genre `Rock;Pop`. Jellyfin splits these. Found in the final review of the new music
-scanner on 2026-12-03 and left for its own change, because splitting `ALBUMARTIST` changes which
-album such files belong to and needs an eval run over a real library first. Reproduce with
-`metaflac --set-tag=ARTIST=A --set-tag=ARTIST=B`. Options: split the three tags on `;` for Vorbis
-containers, at least when `ARTISTS` is absent, keeping known names that hold `;`.
-
 ### A new or changed album image waits for the next library scan
 
 The library watcher reacts only to audio files, so adding, replacing or deleting a `cover.jpg` (or

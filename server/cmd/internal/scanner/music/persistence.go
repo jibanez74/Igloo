@@ -92,30 +92,32 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 		return 0, fmt.Errorf("track-musician relationships failed: %w", err)
 	}
 
-	if resolved.genreTag == "" {
+	if len(resolved.genreTags) == 0 {
 		err = qtx.DeleteTrackGenres(ctx, trackID)
 		if err != nil {
 			return 0, fmt.Errorf("delete track genres failed: %w", err)
 		}
 	} else {
-		genreID, err := s.getOrCreateMusicGenreID(ctx, qtx, scan, resolved.genreTag)
-		if err != nil {
-			return 0, fmt.Errorf("genre failed: %w", err)
+		genreIDs := make([]int64, 0, len(resolved.genreTags))
+		for _, tag := range resolved.genreTags {
+			genreID, err := s.getOrCreateMusicGenreID(ctx, qtx, scan, tag)
+			if err != nil {
+				return 0, fmt.Errorf("genre failed: %w", err)
+			}
+			genreIDs = append(genreIDs, genreID)
 		}
 
-		err = qtx.DeleteTrackGenresExcept(ctx, database.DeleteTrackGenresExceptParams{
-			TrackID: trackID,
-			GenreID: genreID,
-		})
+		err = qtx.DeleteTrackGenresExcept(ctx, database.DeleteTrackGenresExceptParams{TrackID: trackID, GenreIds: genreIDs})
 		if err != nil {
 			return 0, fmt.Errorf("delete stale genres failed: %w", err)
 		}
 
-		err = qtx.CreateTrackGenre(ctx, database.CreateTrackGenreParams{TrackID: trackID, GenreID: genreID})
-		if err != nil {
-			return 0, fmt.Errorf("track-genre relationship failed: %w", err)
+		for _, genreID := range genreIDs {
+			err = qtx.CreateTrackGenre(ctx, database.CreateTrackGenreParams{TrackID: trackID, GenreID: genreID})
+			if err != nil {
+				return 0, fmt.Errorf("track-genre relationship failed: %w", err)
+			}
 		}
-
 	}
 
 	tags := resolved.tags
