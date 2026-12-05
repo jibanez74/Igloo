@@ -330,6 +330,27 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	}
 }
 
+// A no-break space beside "feat." or "&" separates names as a space does.
+func TestResolveTrackFileReadsNoBreakSpacesAsSpaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "track.mp3")
+	s := setupMusicScanner(t)
+	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Juanes\u00a0feat.\u00a0Nelly Furtado, Alpha Beta\u00a0&\u00a0Gamma Delta", AlbumArtist: "Juanes"}),
+	})
+	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	names := make([]string, 0, len(resolved.musicians))
+	for _, musician := range resolved.musicians {
+		names = append(names, musician.name)
+	}
+	want := []string{"Juanes", "Nelly Furtado", "Alpha Beta", "Gamma Delta"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("credits = %q, want %q", names, want)
+	}
+}
+
 // ffprobe joins a repeated Vorbis comment with ';': each ARTIST is a credit
 // with its own sort name and id, the ALBUMARTIST values name one album artist
 // and each GENRE is a genre. Any other container shows one value, whose ';'

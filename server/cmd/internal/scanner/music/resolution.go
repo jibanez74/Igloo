@@ -53,6 +53,10 @@ type resolvedAlbum struct {
 // resolveTrackFile reads a file's tags, filling the ones it leaves blank from
 // its name and from where it sits under root (see fillTagsFromPath), and
 // resolves its credits and album. Tags decide both: no provider is asked.
+// plainSpaces turns the no-break spaces taggers write between words into
+// spaces.
+var plainSpaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2007", " ")
+
 func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanner.ScanFile, catalog itunes.CatalogIDs) (*resolvedTrack, error) {
 	info, err := s.ffprobe.GetAudioMetadata(ctx, file.Path)
 	if err != nil {
@@ -75,6 +79,11 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	streamTagged := streamTaggedContainers[file.Ext]
 	if streamTagged {
 		tags = info.AudioTags()
+	}
+	// A no-break space reads as a space in a credit, so " feat. " and " & "
+	// written with one still separate names.
+	for _, credit := range []*string{&tags.Artist, &tags.Artists, &tags.AlbumArtist, &tags.SortArtist} {
+		*credit = plainSpaces.Replace(*credit)
 	}
 	// A FLAC, Opus or Ogg file may repeat a comment, and ffprobe joins the
 	// repeats with ';': each ARTIST is a credit, as each ARTISTS value is, the
