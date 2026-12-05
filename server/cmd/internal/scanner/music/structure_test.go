@@ -428,6 +428,30 @@ func TestScanReadsNoBreakSpacesInFolderNamesAsSpaces(t *testing.T) {
 	}
 }
 
+// A Various Artists folder spelled with a no-break space is a compilation
+// folder too.
+func TestScanReadsAVariousArtistsFolderWithANoBreakSpace(t *testing.T) {
+	s := setupMusicScanner(t)
+	root := t.TempDir()
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"Various Artists/Mix/01 Alpha - One.mp3":     {},
+		"Various\u00a0Artists/Mix/02 Beta - Two.mp3": {},
+	})
+	var albums int
+	var albumType, musician sql.NullString
+	err := s.tx.DB.QueryRow(`SELECT count(*), MAX(album_type), MAX(musician) FROM albums`).Scan(&albums, &albumType, &musician)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if albums != 1 || albumType.String != "compilation" || musician.String != variousArtists {
+		t.Fatalf("albums=%d type=%v artist=%v, want one Various Artists compilation", albums, albumType, musician)
+	}
+	artists := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians WHERE name IN ('Alpha', 'Beta')")
+	if artists != 2 {
+		t.Fatalf("credited artists = %d, want each file's artist from its name", artists)
+	}
+}
+
 // ffprobe joins a repeated Vorbis comment with ';': each ARTIST is a credit
 // with its own sort name and id, the ALBUMARTIST values name one album artist
 // and each GENRE is a genre. Any other container shows one value, whose ';'

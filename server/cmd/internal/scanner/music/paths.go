@@ -168,7 +168,8 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) bool {
 		return true
 	}
 	album, year := splitAlbumYear(folders[len(folders)-1])
-	artist := folders[len(folders)-2]
+	// A no-break space in the folder's name reads as a space, as in a tag.
+	artist := plainSpaces.Replace(folders[len(folders)-2])
 	unknown := unknownFolders[strings.ToLower(strings.TrimSpace(album))] || unknownFolders[strings.ToLower(strings.TrimSpace(artist))]
 	if unknown {
 		return true
