@@ -262,6 +262,38 @@ func TestMusicBrainzCreditGivesARenamedArtistItsID(t *testing.T) {
 	}
 }
 
+// A name the release writes goes before an artist's own name: the artist it
+// credits outright keeps its id beside a renamed one, and an own name with no
+// letter or digit names nobody.
+func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
+	f := newProviderFixture(t)
+	f.s.audioDB = nil
+	f.s.musicBrainz = nil
+	f.tracks(t, "Shared", "Lady A", 1, untagged)
+	f.tracks(t, "Dots", "...", 1, untagged)
+	f.scan(t)
+	ctx := context.Background()
+	credits := []musicbrainz.Credit{
+		{Name: "Lady Antebellum", ArtistName: "Lady A", ArtistID: "country-id"},
+		{Name: "Lady A", ArtistName: "Lady A", ArtistID: "blues-id"},
+	}
+	err := saveCreditArtistIDs(ctx, f.s.queries, f.mbAlbum(t, "Shared").id, credits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.artist(t, "Lady A").musicbrainzID.String; got != "blues-id" {
+		t.Fatalf("Lady A id = %q, want the id of the credit written Lady A", got)
+	}
+
+	err = saveCreditArtistIDs(ctx, f.s.queries, f.mbAlbum(t, "Dots").id, []musicbrainz.Credit{{Name: "Chk Chk Chk", ArtistName: "!!!", ArtistID: "chk-id"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.artist(t, "..."); got.musicbrainzID.Valid {
+		t.Fatalf("... id = %v, want none", got.musicbrainzID)
+	}
+}
+
 // A search by name that returns after the artist got an id elsewhere, as
 // from the credits of an album an admin fixed, leaves that id alone.
 func TestArtistSearchKeepsAnIDSetMeanwhile(t *testing.T) {

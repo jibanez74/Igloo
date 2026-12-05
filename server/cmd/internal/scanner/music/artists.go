@@ -77,33 +77,40 @@ func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
 // saveCreditArtistIDs gives the artists of the album whose names a matched
 // release credits that credit's MusicBrainz id, unless their tags name one or
 // an admin fixed their match. A credit names an artist as the release writes
-// it or as the artist is called now: a release from before the rename still
-// credits Lady A as Lady Antebellum.
+// it, else as the artist is called now: a release from before the rename
+// still credits Lady A as Lady Antebellum. The names the release writes go
+// first, so an artist it credits outright never takes a renamed one's id.
 func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64, credits []musicbrainz.Credit) error {
 	musicians, err := q.ListMusicAlbumMusicians(ctx, albumID)
 	if err != nil {
 		return err
 	}
 	saved := make(map[int64]bool)
-	for _, credit := range credits {
-		if credit.ArtistID == "" || musicmatch.IsVariousArtists(credit.Name) {
-			continue
-		}
-		credited, own := musicmatch.Key(credit.Name), musicmatch.Key(credit.ArtistName)
-		for _, musician := range musicians {
-			key := musicmatch.Key(musician.Name)
-			named := key == credited || key == own
-			if saved[musician.ID] || musician.MatchLocked.Valid || !named {
+	for _, byOwnName := range []bool{false, true} {
+		for _, credit := range credits {
+			if credit.ArtistID == "" || musicmatch.IsVariousArtists(credit.Name) {
 				continue
 			}
-			saved[musician.ID] = true
-			err = q.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: musician.ID, MusicbrainzID: sql.NullString{String: credit.ArtistID, Valid: true}})
-			if err != nil {
-				return err
+			key := musicmatch.Key(credit.Name)
+			if byOwnName {
+				key = musicmatch.Key(credit.ArtistName)
+				if key == "" {
+					continue
+				}
 			}
-			err = q.ReconcileMusicArtistMusicBrainzID(ctx, musician.ID)
-			if err != nil {
-				return err
+			for _, musician := range musicians {
+				if saved[musician.ID] || musician.MatchLocked.Valid || musicmatch.Key(musician.Name) != key {
+					continue
+				}
+				saved[musician.ID] = true
+				err = q.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: musician.ID, MusicbrainzID: sql.NullString{String: credit.ArtistID, Valid: true}})
+				if err != nil {
+					return err
+				}
+				err = q.ReconcileMusicArtistMusicBrainzID(ctx, musician.ID)
+				if err != nil {
+					return err
+				}
 			}
 		}
 	}
