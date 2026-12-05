@@ -155,25 +155,31 @@ func decode(resp *http.Response, name string, out any) error {
 // next request, the retry or another, until the wait it asked for has passed. A client
 // keeps one per host for as long as it lives, so a host's pace outlasts one
 // pass. A request whose context went through WithPriority, someone waiting
-// on a search, takes the next free slot ahead of background ones.
+// on a search, takes the next free slot ahead of background ones, but never
+// two slots in a row while a background request waits: searches sent back to
+// back slow the background lookups to every other slot and cannot stall them.
 type Pacer struct {
 	Spacing time.Duration
 
 	mu        sync.Mutex
 	lastSent  time.Time
 	notBefore time.Time
-	// priority counts the priority requests waiting for a slot; background
-	// requests send nothing while it is above 0.
-	priority int
-	// wake is closed, and replaced, when the last waiting priority request
-	// leaves, so background requests waiting on it look again.
-	wake chan struct{}
+	// priority and background count the requests of each kind waiting for
+	// a slot.
+	priority   int
+	background int
+	// lastPriority is set while the last slot went to a priority request.
+	lastPriority bool
+	// changed is closed, and replaced, when a waiting request leaves, having
+	// taken a slot or given up, so requests waiting their turn look again.
+	changed chan struct{}
 }
 
 type priorityKey struct{}
 
 // WithPriority marks the requests sent with ctx as ones a person waits on:
-// each pacer sends them before any background request still waiting.
+// each pacer sends them before any background request still waiting, short
+// of the every other slot a waiting background request keeps.
 func WithPriority(ctx context.Context) context.Context {
 	return context.WithValue(ctx, priorityKey{}, true)
 }
@@ -183,35 +189,40 @@ func isPriority(ctx context.Context) bool {
 	return priority
 }
 
-// Wait holds a request until the spacing since the previous one and any
-// retry wait have passed, and while it is a background request, until no
-// priority request is waiting.
+// Wait holds a request until it is its turn and the spacing since the
+// previous one and any retry wait have passed.
 func (p *Pacer) Wait(ctx context.Context) error {
 	priority := isPriority(ctx)
+	p.mu.Lock()
 	if priority {
-		p.mu.Lock()
 		p.priority++
-		p.mu.Unlock()
-		defer func() {
-			p.mu.Lock()
-			p.priority--
-			if p.priority == 0 && p.wake != nil {
-				close(p.wake)
-				p.wake = nil
-			}
-			p.mu.Unlock()
-		}()
+	} else {
+		p.background++
 	}
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		if priority {
+			p.priority--
+		} else {
+			p.background--
+		}
+		if p.changed != nil {
+			close(p.changed)
+			p.changed = nil
+		}
+		p.mu.Unlock()
+	}()
 	for {
 		p.mu.Lock()
-		var wake <-chan struct{}
+		var changed <-chan struct{}
 		var timer *time.Timer
 		var fired <-chan time.Time
-		if !priority && p.priority > 0 {
-			if p.wake == nil {
-				p.wake = make(chan struct{})
+		if !p.turnLocked(priority) {
+			if p.changed == nil {
+				p.changed = make(chan struct{})
 			}
-			wake = p.wake
+			changed = p.changed
 		} else {
 			next := p.lastSent.Add(p.Spacing)
 			if p.notBefore.After(next) {
@@ -219,7 +230,15 @@ func (p *Pacer) Wait(ctx context.Context) error {
 			}
 			delay := time.Until(next)
 			if delay <= 0 {
+				// A request whose context already ended sends nothing, so
+				// it takes no slot and leaves the turn as it was.
+				err := ctx.Err()
+				if err != nil {
+					p.mu.Unlock()
+					return err
+				}
 				p.lastSent = time.Now()
+				p.lastPriority = priority
 				p.mu.Unlock()
 				return nil
 			}
@@ -230,7 +249,7 @@ func (p *Pacer) Wait(ctx context.Context) error {
 		// Another request may take the slot first; the loop then looks again.
 		select {
 		case <-ctx.Done():
-		case <-wake:
+		case <-changed:
 		case <-fired:
 		}
 		if timer != nil {
@@ -240,6 +259,17 @@ func (p *Pacer) Wait(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// turnLocked reports whether a request of the kind may take the next slot: a
+// priority request unless the last slot was a priority one and a background
+// request waits, a background request when no priority request waits or the
+// last slot was a priority one.
+func (p *Pacer) turnLocked(priority bool) bool {
+	if priority {
+		return !p.lastPriority || p.background == 0
+	}
+	return p.priority == 0 || p.lastPriority
 }
 
 // RetryAfter holds the next request for wait, counted from the refusal

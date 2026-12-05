@@ -101,39 +101,6 @@ album such files belong to and needs an eval run over a real library first. Repr
 `metaflac --set-tag=ARTIST=A --set-tag=ARTIST=B`. Options: split the three tags on `;` for Vorbis
 containers, at least when `ARTISTS` is absent, keeping known names that hold `;`.
 
-### An album Apple stopped listing is never asked about again
-
-An album whose files carry an iTunes collection id that Apple no longer lists records Apple's
-outcome `not_listed`, and the scan's Apple candidates
-(`server/sqlc/queries/music_metadata.sql`, the Apple lookup listing; `apple.go`) skip any album
-with an Apple outcome unless it holds an Apple id with tracks still to pair. Tracks added later
-from a collection Apple does list, as a re-bought album, therefore never reach Apple: the album
-gets no Apple type, count or cover and never merges with that collection's album. Found on
-2026-12-03 in the final review; not reproduced against the live catalog. Options: when a track
-with an `apple_album_id` is saved, delete its album's unmatched Apple outcome, or list an
-unmatched album again when one of its tracks carries another collection id than the one the
-outcome recorded.
-
-### Deleting an album during the scan's Apple pass fails the scan
-
-The Apple pass reads a page of albums, asks Apple about them (3 s apart), then settles each one in
-a transaction (`server/cmd/internal/scanner/music/apple.go`). An album an admin deletes in between
-makes that transaction fail on the foreign key or a `:one` query's `sql.ErrNoRows`, which ends the
-whole scan as failed; the albums after it wait for the next scan. Found on 2026-12-03 in the final
-review, by reading the code. Options: check the album still exists at the start of the settle
-transaction and skip it, or treat `sql.ErrNoRows` and foreign-key errors there as "album gone".
-
-### Album searches by any user can hold the worker's MusicBrainz lookups back
-
-`POST /api/music/album-search` (Request Album) is open to every signed-in user and sends its
-MusicBrainz requests through the priority lane, which holds the background worker's requests to
-that host while any priority request waits (`server/cmd/internal/providerhttp/providerhttp.go`,
-`Pacer.Wait`). A client repeating searches back to back stalls the MusicBrainz and artist stages
-without an error, so their breaker never trips. Each search is bounded to 10 s
-(`albumSearchBudget`), and Fix match's requests to 10 s since 2026-12-03. Found on 2026-12-03 in
-the final review. Options: a per-user rate limit on the album search, or the priority lane for
-admins only.
-
 ### A new or changed album image waits for the next library scan
 
 The library watcher reacts only to audio files, so adding, replacing or deleting a `cover.jpg` (or

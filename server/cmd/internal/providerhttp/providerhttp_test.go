@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -274,4 +275,95 @@ func TestBackgroundRequestsWaitForPriorityOnes(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// Priority requests go first, but never take two slots in a row while a
+// background request waits, so searches sent back to back cannot hold the
+// background lookups back for good. With no background request waiting,
+// priority requests follow each other.
+func TestPriorityRequestsAlternateWithWaitingBackgroundOnes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &Pacer{Spacing: time.Second}
+		err := p.Wait(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := make(chan string, 6)
+		wait := func(kind string) {
+			ctx := context.Background()
+			if kind == "priority" {
+				ctx = WithPriority(ctx)
+			}
+			if p.Wait(ctx) == nil {
+				sent <- kind
+			}
+		}
+		for _, kind := range []string{"background", "background", "priority", "priority"} {
+			go wait(kind)
+			synctest.Wait()
+		}
+		var order []string
+		for range 4 {
+			order = append(order, <-sent)
+		}
+		want := []string{"priority", "background", "priority", "background"}
+		if !slices.Equal(order, want) {
+			t.Fatalf("order = %v, want %v", order, want)
+		}
+
+		start := time.Now()
+		go wait("priority")
+		go wait("priority")
+		first, second := <-sent, <-sent
+		if first != "priority" || second != "priority" || time.Since(start) != 2*time.Second {
+			t.Fatalf("lone priority requests = %s, %s after %v; want both a spacing apart", first, second, time.Since(start))
+		}
+	})
+}
+
+// A priority request held for a waiting background request is sent once
+// that request gives up; it would otherwise wait forever and fail the bubble.
+func TestPriorityRequestsGoOnWhenTheBackgroundOneLeaves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &Pacer{Spacing: time.Second}
+		err := p.Wait(WithPriority(context.Background()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		background := make(chan error, 1)
+		go func() { background <- p.Wait(ctx) }()
+		synctest.Wait()
+		priority := make(chan error, 1)
+		go func() { priority <- p.Wait(WithPriority(context.Background())) }()
+		synctest.Wait()
+		err = <-background
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("background wait = %v, want its deadline", err)
+		}
+		err = <-priority
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// A request whose context ended before its slot came takes no slot: the
+// spacing and the turn stay as the last request sent left them.
+func TestCanceledRequestsTakeNoSlot(t *testing.T) {
+	p := &Pacer{Spacing: time.Hour}
+	ctx, cancel := context.WithCancel(WithPriority(context.Background()))
+	cancel()
+	err := p.Wait(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled wait = %v", err)
+	}
+	if !p.lastSent.IsZero() || p.lastPriority {
+		t.Fatalf("canceled request took the slot: lastSent=%v lastPriority=%v", p.lastSent, p.lastPriority)
+	}
+	err = p.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 }

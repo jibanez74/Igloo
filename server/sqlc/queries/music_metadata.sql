@@ -193,14 +193,21 @@ DELETE FROM music_provider_matches WHERE entity_type='track' AND provider='spoti
 
 -- name: MusicAppleAlbumCandidates :many
 -- Albums for the Apple pass: one Apple has not settled whose files carry an
--- Apple collection id, and an Apple-matched one with tracks
--- Apple has still to pair (files added or changed since it matched).
-SELECT e.id, e.apple_id FROM albums e
+-- Apple collection id, one Apple did not list whose files carry a collection
+-- id its outcome's candidate does not name (the ids asked about), and an
+-- Apple-matched one with tracks Apple has still to pair (files added or
+-- changed since it matched).
+SELECT e.id, e.apple_id, e.title, e.musician FROM albums e
 WHERE e.id>sqlc.arg(after_id)
 AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
     AND m.provider='apple')
     AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
+OR EXISTS(SELECT 1 FROM music_provider_matches m JOIN tracks t ON t.album_id=m.entity_id
+    JOIN music_track_metadata h ON h.track_id=t.id
+    WHERE m.entity_type='album' AND m.entity_id=e.id AND m.provider='apple' AND m.status='unmatched'
+    AND m.reason='not_listed' AND h.apple_album_id IS NOT NULL
+    AND instr(','||coalesce(m.candidate,'')||',', ','||h.apple_album_id||',')=0)
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
     ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id LIMIT 100;
@@ -208,12 +215,17 @@ ORDER BY e.id LIMIT 100;
 -- name: MusicAppleAlbumCandidatesIn :many
 -- MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
 -- changes touched.
-SELECT e.id, e.apple_id FROM albums e
+SELECT e.id, e.apple_id, e.title, e.musician FROM albums e
 WHERE e.id IN (sqlc.slice(ids))
 AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
     AND m.provider='apple')
     AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
+OR EXISTS(SELECT 1 FROM music_provider_matches m JOIN tracks t ON t.album_id=m.entity_id
+    JOIN music_track_metadata h ON h.track_id=t.id
+    WHERE m.entity_type='album' AND m.entity_id=e.id AND m.provider='apple' AND m.status='unmatched'
+    AND m.reason='not_listed' AND h.apple_album_id IS NOT NULL
+    AND instr(','||coalesce(m.candidate,'')||',', ','||h.apple_album_id||',')=0)
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
     ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL)))
 ORDER BY e.id;
@@ -224,12 +236,18 @@ WHERE (NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='al
     AND m.provider='apple')
     AND EXISTS(SELECT 1 FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
     WHERE t.album_id=e.id AND h.apple_album_id IS NOT NULL))
+OR EXISTS(SELECT 1 FROM music_provider_matches m JOIN tracks t ON t.album_id=m.entity_id
+    JOIN music_track_metadata h ON h.track_id=t.id
+    WHERE m.entity_type='album' AND m.entity_id=e.id AND m.provider='apple' AND m.status='unmatched'
+    AND m.reason='not_listed' AND h.apple_album_id IS NOT NULL
+    AND instr(','||coalesce(m.candidate,'')||',', ','||h.apple_album_id||',')=0)
 OR (e.apple_id IS NOT NULL AND EXISTS(SELECT 1 FROM tracks t LEFT JOIN music_provider_matches tm
     ON tm.entity_type='track' AND tm.entity_id=t.id AND tm.provider='apple' WHERE t.album_id=e.id AND tm.entity_id IS NULL));
 
 -- name: MusicAlbumAppleCollections :many
--- The album's Apple collection ids, the one most of its tracks carry first.
-SELECT h.apple_album_id FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+-- The album's Apple collection ids with how many of its tracks carry each,
+-- the one most of them carry first.
+SELECT h.apple_album_id, COUNT(*) AS files FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
 WHERE t.album_id=? AND h.apple_album_id IS NOT NULL
 GROUP BY h.apple_album_id ORDER BY COUNT(*) DESC, h.apple_album_id;
 

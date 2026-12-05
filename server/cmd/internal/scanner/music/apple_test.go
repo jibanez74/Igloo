@@ -240,6 +240,168 @@ func TestAppleLeavesUnlistedAlbumToTheWorker(t *testing.T) {
 	assertAppleCandidates(t, s, "Spotify's outcome alone", 1)
 }
 
+// An album Apple did not list stays settled while its files carry only the
+// collections asked about, and is asked again once a file carries another,
+// as a re-bought album's do. Apple's first listed collection matches it even
+// when most of its files carry the unlisted one.
+func TestAppleAsksAgainWhenAnUnlistedAlbumGainsACollection(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{}}
+	s, _, probe := setupAppleScanner(t, apple)
+	first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+	writePurchase(t, probe, filepath.Join(dir, "03.m4a"), itunes.CatalogIDs{Track: 203, Album: 22}, albumTags("Closing Song", "3"))
+
+	scanAndLookUp(t, s, dir)
+	scanAndLookUp(t, s, dir)
+
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want one for collection 22 over two scans", apple.lookups)
+	}
+	if outcomes := albumOutcomes(t, s, "Test Album"); !slices.Contains(outcomes, "apple:unmatched:not_listed") {
+		t.Fatalf("album outcomes = %v, want Apple's not_listed", outcomes)
+	}
+	assertAppleCandidates(t, s, "the asked collection only", 0)
+
+	apple.albums[33] = itunes.Album{ID: 33, Name: "Test Album", ArtistName: "Test Artist", TrackCount: 12,
+		ArtworkURL100: "https://is1-ssl.mzstatic.com/image/thumb/test/100x100bb.jpg", Tracks: map[int64]itunes.Track{302: {Explicit: true}}}
+	second := writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 302, Album: 33}, albumTags("Middle Song", "2"))
+	scanAndLookUp(t, s, dir)
+
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22}, {22, 33}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want the album asked again with its new collection", apple.lookups)
+	}
+	var appleID sql.NullInt64
+	var cover, albumType sql.NullString
+	var total sql.NullInt64
+	err := s.tx.DB.QueryRow(`SELECT apple_id, cover, album_type, total_tracks FROM albums WHERE title = 'Test Album'`).Scan(&appleID, &cover, &albumType, &total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if appleID.Int64 != 33 || cover.String != "https://is1-ssl.mzstatic.com/image/thumb/test/640x640bb.jpg" || albumType.String != "album" || total.Int64 != 12 {
+		t.Fatalf("album apple_id=%v cover=%v type=%v total=%v, want collection 33's", appleID, cover, albumType, total)
+	}
+	if outcomes := albumOutcomes(t, s, "Test Album"); !slices.Contains(outcomes, "apple:matched:") {
+		t.Fatalf("album outcomes = %v, want Apple's match", outcomes)
+	}
+	assertApplePaired(t, appleTrackFor(t, s, second), 302, true)
+	if track := appleTrackFor(t, s, first); track.appleID.Valid || track.status.String != musicStatusUnmatched || track.reason.String != musicAppleReasonNotListed {
+		t.Fatalf("old purchase = %+v, want unmatched as not listed", track)
+	}
+	assertAppleCandidates(t, s, "the album matched", 0)
+}
+
+// The not_listed outcome names every collection asked about, not just the
+// one most files carry, so an album with several unlisted collections is not
+// asked again on every scan; one that gains another unlisted collection is
+// asked once more and then settles.
+func TestAppleUnlistedAlbumWithSeveralCollectionsSettles(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{}}
+	s, _, probe := setupAppleScanner(t, apple)
+	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+	writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 402, Album: 44}, albumTags("Middle Song", "2"))
+
+	scanAndLookUp(t, s, dir)
+	scanAndLookUp(t, s, dir)
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22, 44}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want one for both collections over two scans", apple.lookups)
+	}
+
+	writePurchase(t, probe, filepath.Join(dir, "03.m4a"), itunes.CatalogIDs{Track: 503, Album: 55}, albumTags("Closing Song", "3"))
+	scanAndLookUp(t, s, dir)
+	scanAndLookUp(t, s, dir)
+	if !slices.EqualFunc(apple.lookups, [][]int64{{22, 44}, {22, 44, 55}}, slices.Equal) {
+		t.Fatalf("Apple lookups = %v, want one more for the gained collection, then none", apple.lookups)
+	}
+	assertAppleCandidates(t, s, "every collection asked", 0)
+}
+
+// A listed collection no more files carry than any other stands for an album
+// only as the album itself: a stray purchase retagged into the album does
+// not, be it the album's title single, a compilation another local album
+// holds, a same-titled album by another artist, a collection whose title
+// shares only symbols with the album's ("÷" and "×" key to nothing, "+" and
+// "&" alike), another Various Artists compilation of the same title, or one
+// tied with the album's own unlisted collection. Such albums keep no Apple values and merge into
+// nothing.
+func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{
+		10: {ID: 10, Name: "Other Song - Single", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{1001: {}}},
+		66: {ID: 66, Name: "Test Album - Single", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{601: {}}},
+		77: {ID: 77, Name: "Greatest Hits", ArtistName: "Various Artists", TrackCount: 2, Tracks: map[int64]itunes.Track{701: {}, 702: {}}},
+		88: {ID: 88, Name: "Test Album", ArtistName: "Other Artist", TrackCount: 2, Tracks: map[int64]itunes.Track{801: {}, 802: {}}},
+		99: {ID: 99, Name: "×", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{901: {}, 902: {}}},
+		98: {ID: 98, Name: "&", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{981: {}}},
+		97: {ID: 97, Name: "Christmas Classics", ArtistName: "Various Artists", TrackCount: 1, Tracks: map[int64]itunes.Track{971: {}}},
+	}}
+	s, _, probe := setupAppleScanner(t, apple)
+	tags := func(album, artist, title, track string) ffprobe.FormatTags {
+		return ffprobe.FormatTags{Title: title, Artist: artist, Album: album, Track: track}
+	}
+	purchase := func(folder, file string, track, collection int64, tags ffprobe.FormatTags) {
+		writePurchase(t, probe, filepath.Join(dir, folder, file), itunes.CatalogIDs{Track: track, Album: collection}, tags)
+	}
+	// Local holders of collections 77 and 88.
+	purchase("hits", "01.m4a", 701, 77, tags("Greatest Hits", "Various Artists", "Hit", "1"))
+	purchase("other", "01.m4a", 801, 88, tags("Test Album", "Other Artist", "Theirs", "1"))
+	// Test Album: two files of unlisted 22 and one stray of each kind.
+	purchase("album", "01.m4a", 201, 22, albumTags("Opening Song", "1"))
+	purchase("album", "02.m4a", 202, 22, albumTags("Middle Song", "2"))
+	purchase("album", "03.m4a", 601, 66, albumTags("Test Album", "3"))
+	purchase("album", "04.m4a", 702, 77, albumTags("Hit Two", "4"))
+	purchase("album", "05.m4a", 802, 88, albumTags("Theirs Two", "5"))
+	// ÷: unlisted 23 and a stray from ×, whose title keys to nothing too.
+	purchase("divide", "01.m4a", 231, 23, tags("÷", "Test Artist", "Castle", "1"))
+	purchase("divide", "02.m4a", 232, 23, tags("÷", "Test Artist", "Perfect", "2"))
+	purchase("divide", "03.m4a", 901, 99, tags("÷", "Test Artist", "Sing", "3"))
+	// ﾞ, a letter Key reduces to nothing: unlisted 26 and a stray from ×.
+	purchase("mark", "01.m4a", 261, 26, tags("ﾞ", "Test Artist", "One", "1"))
+	purchase("mark", "02.m4a", 262, 26, tags("ﾞ", "Test Artist", "Two", "2"))
+	purchase("mark", "03.m4a", 902, 99, tags("ﾞ", "Test Artist", "Three", "3"))
+	// +: unlisted 24 and a stray from &, which Key reads as "and" too.
+	purchase("plus", "01.m4a", 241, 24, tags("+", "Test Artist", "Lego House", "1"))
+	purchase("plus", "02.m4a", 242, 24, tags("+", "Test Artist", "Drunk", "2"))
+	purchase("plus", "03.m4a", 981, 98, tags("+", "Test Artist", "And", "3"))
+	// Christmas Classics, a compilation: unlisted 25 and a stray from
+	// another compilation of that title.
+	compilation := func(title, track string) ffprobe.FormatTags {
+		tags := tags("Christmas Classics", "Singer "+track, title, track)
+		tags.AlbumArtist = "Various Artists"
+		return tags
+	}
+	purchase("xmas", "01.m4a", 251, 25, compilation("White Christmas", "1"))
+	purchase("xmas", "02.m4a", 252, 25, compilation("Silent Night", "2"))
+	purchase("xmas", "03.m4a", 971, 97, compilation("Jingle Bells", "3"))
+	// Tie Album: unlisted 91 tied with a stray single 10, which sorts first.
+	purchase("tie", "01.m4a", 911, 91, tags("Tie Album", "Test Artist", "Own", "1"))
+	purchase("tie", "02.m4a", 1001, 10, tags("Tie Album", "Test Artist", "Other Song", "2"))
+
+	scanAndLookUp(t, s, dir)
+
+	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
+	if albums != 8 {
+		t.Fatalf("albums = %d, want every album kept apart", albums)
+	}
+	for _, album := range []struct{ title, artist string }{{"Test Album", "Test Artist"}, {"÷", "Test Artist"}, {"ﾞ", "Test Artist"}, {"+", "Test Artist"}, {"Christmas Classics", "Various Artists"}, {"Tie Album", "Test Artist"}} {
+		var appleID, total sql.NullInt64
+		err := s.tx.DB.QueryRow(`SELECT apple_id, total_tracks FROM albums WHERE title = ? AND musician = ?`, album.title, album.artist).Scan(&appleID, &total)
+		if err != nil {
+			t.Fatalf("album %s: %v", album.title, err)
+		}
+		if appleID.Valid || total.Int64 == 1 {
+			t.Fatalf("album %s apple_id=%v total=%v, want no stray collection's values", album.title, appleID, total)
+		}
+		var outcome string
+		err = s.tx.DB.QueryRow(`SELECT m.status || ':' || coalesce(m.reason, '') FROM albums a
+			JOIN music_provider_matches m ON m.entity_type = 'album' AND m.entity_id = a.id AND m.provider = 'apple'
+			WHERE a.title = ? AND a.musician = ?`, album.title, album.artist).Scan(&outcome)
+		if err != nil || outcome != "unmatched:not_listed" {
+			t.Fatalf("album %s Apple outcome = %q (%v), want not_listed", album.title, outcome, err)
+		}
+	}
+}
+
 // assertAppleCandidates checks how many albums the Apple pass would look up.
 func assertAppleCandidates(t *testing.T, s *Scanner, state string, want int64) {
 	t.Helper()
@@ -613,7 +775,7 @@ func TestAppleMergeDistinguishesUnansweredAndUnlistedOwnerCollection(t *testing.
 				answers[12] = nil
 			}
 			scan := newMusicScanContext(nil)
-			err := s.settleAppleAlbum(context.Background(), scan, appleAlbum{id: 1, collections: []int64{11}}, answers)
+			err := s.settleAppleAlbum(context.Background(), scan, appleAlbum{id: 1, collections: []int64{11}, majority: true}, answers)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -658,6 +820,57 @@ func TestAppleSkipsCandidateDeletedAfterListing(t *testing.T) {
 	outcomes := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_provider_matches")
 	if outcomes != 0 {
 		t.Fatalf("deleted candidate recorded %d outcomes", outcomes)
+	}
+}
+
+// An administrator can delete an album while the pass waits on Apple, after
+// its collections were read. Its settle skips it, listed or not, records
+// nothing for it, and the scan goes on to settle the rest of the page.
+func TestAppleSkipsAlbumDeletedDuringLookup(t *testing.T) {
+	for _, listed := range []bool{true, false} {
+		name := "unlisted collection"
+		if listed {
+			name = "listed collection"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			apple := &appleStub{albums: map[int64]itunes.Album{}}
+			collection := int64(44)
+			if listed {
+				collection = 11
+				apple.albums[11] = cryPretty(map[int64]bool{101: false})
+			}
+			s, _, probe := setupAppleScanner(t, apple)
+			writePurchase(t, probe, filepath.Join(dir, "cry", "01.m4a"), itunes.CatalogIDs{Track: 101, Album: collection}, cryPrettyTags("Cry Pretty", "1/13"))
+			writePurchase(t, probe, filepath.Join(dir, "other", "01.m4a"), itunes.CatalogIDs{Track: 201, Album: 22}, albumTags("Opening Song", "1"))
+			apple.onLookup = func() {
+				_, err := s.tx.DB.Exec(`DELETE FROM albums WHERE title = 'Cry Pretty'`)
+				if err != nil {
+					t.Error(err)
+				}
+			}
+
+			scanAndLookUp(t, s, dir)
+
+			status := s.Status()
+			if status.State != scanner.StateCompleted {
+				t.Fatalf("scan state = %s, want completed", status.State)
+			}
+			assertEnrichmentComplete(t, status)
+			if status.Enriched != 0 || status.EnrichmentUnmatched != 1 {
+				t.Fatalf("tallies matched=%d unmatched=%d, want only the remaining album counted", status.Enriched, status.EnrichmentUnmatched)
+			}
+			outcomes := albumOutcomes(t, s, "Test Album")
+			if !slices.Contains(outcomes, "apple:unmatched:not_listed") {
+				t.Fatalf("remaining album outcomes = %v, want Apple's not_listed", outcomes)
+			}
+			orphans := scannertest.CountRows(t, s.tx.DB, `SELECT count(*) FROM music_provider_matches m
+				WHERE (m.entity_type = 'album' AND NOT EXISTS(SELECT 1 FROM albums a WHERE a.id = m.entity_id))
+				OR (m.entity_type = 'track' AND NOT EXISTS(SELECT 1 FROM tracks t WHERE t.id = m.entity_id))`)
+			if orphans != 0 {
+				t.Fatalf("deleted album left %d outcomes", orphans)
+			}
+		})
 	}
 }
 

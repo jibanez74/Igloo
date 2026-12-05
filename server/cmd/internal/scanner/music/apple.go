@@ -7,18 +7,25 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/scanner/musicmatch"
 )
 
-// appleAlbum is an Apple pass candidate: the local album, the Apple collection
-// ids its files carry, the one most of them carry first, and the collection
-// the album already matched, zero until it has.
+// appleAlbum is an Apple pass candidate: the local album with its title and
+// album artist, the Apple collection ids its files carry, the one most of
+// them carry first, whether more files carry that one than any other, and
+// the collection the album already matched, zero until it has.
 type appleAlbum struct {
 	id          int64
+	title       string
+	artist      string
 	collections []int64
+	majority    bool
 	matched     int64
 }
 
@@ -58,9 +65,10 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 			if err != nil {
 				return err
 			}
-			album := appleAlbum{id: row.ID, matched: row.AppleID.Int64}
+			album := appleAlbum{id: row.ID, title: row.Title, artist: row.Musician.String, matched: row.AppleID.Int64}
+			album.majority = len(collections) == 1 || (len(collections) > 1 && collections[0].Files > collections[1].Files)
 			for _, collection := range collections {
-				id := collection.Int64
+				id := collection.AppleAlbumID.Int64
 				album.collections = append(album.collections, id)
 				_, asked := answers[id]
 				if !asked && !queued[id] {
@@ -121,10 +129,12 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 }
 
 // settleAppleAlbum records Apple's answer for one album. Its collection is the
-// one most of its files carry, or the one it already matched. Its pending
-// tracks pair by the Apple track id each file carries, against every listed
-// collection the album's files name. An album whose collection Apple no
-// longer lists is left to the background worker's providers.
+// one it already matched, else the one more of its files carry than any
+// other when Apple lists it, else one its files carry that Apple lists as
+// the album itself (appleFallback), as a re-bought album's new files do
+// beside the old ones. Its pending tracks pair by the Apple track id each file carries,
+// against every listed collection the album's files name. An album Apple
+// lists no such collection for is left to the background worker's providers.
 func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, album appleAlbum, answers map[int64]*itunes.Album) error {
 	// An unmatched album listed with hints that are gone by now, deleted
 	// with its tracks after the page was read, has nothing left to settle.
@@ -143,14 +153,26 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	}
 	var collection *itunes.Album
 	if album.matched == 0 {
-		collection = answers[album.collections[0]]
+		for i, id := range album.collections {
+			answer := answers[id]
+			if answer != nil && ((i == 0 && album.majority) || appleFallback(album, answer)) {
+				collection = answer
+				break
+			}
+		}
 		if collection == nil {
-			return s.recordAppleNotListed(ctx, scan, album.id, countKey)
+			return s.recordAppleNotListed(ctx, scan, album.id, album.collections, countKey)
 		}
 	}
 
 	owner := album.id
+	gone := false
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, txScan *musicScanContext) error {
+		var err error
+		gone, err = appleAlbumGone(ctx, qtx, album.id)
+		if err != nil || gone {
+			return err
+		}
 		if collection != nil {
 			var claimErr error
 			owner, claimErr = s.claimAppleAlbum(ctx, qtx, txScan, album.id, *collection)
@@ -164,7 +186,7 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		}
 		catalog := make(map[int64]itunes.Track)
 		for _, id := range collections {
-			answer, answered := answers[id.Int64]
+			answer, answered := answers[id.AppleAlbumID.Int64]
 			if !answered {
 				// Keep the merge, but leave tracks pending until every owner
 				// collection is answered by a later candidate or scan.
@@ -176,13 +198,35 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		}
 		return pairAppleTracks(ctx, qtx, txScan, owner, catalog)
 	})
-	if err != nil {
+	if err != nil || gone {
 		return err
 	}
 	if collection != nil {
 		scan.countEnrichment(musicEntityAlbum+":"+strconv.FormatInt(owner, 10), musicStatusMatched)
 	}
 	return nil
+}
+
+// appleFallback reports whether a listed collection that no more than as
+// many files carry as any other may stand for the album: one with the
+// album's title core, edition notes aside, the same single, live and
+// soundtrack notes, and the album's artist. A stray purchase retagged into
+// the album, a single or a song from a compilation, even one titled as the
+// album, must not take the album's type, count and cover, or merge it into
+// the local album holding that collection. A title with no letter or digit
+// (Key reads "+" and "&" alike) or with nothing Key keeps, a blank artist,
+// and Various Artists, whose compilations share titles, match nothing.
+func appleFallback(album appleAlbum, collection *itunes.Album) bool {
+	local, remote := musicmatch.ParseTitle(album.title), musicmatch.ParseTitle(collection.Name)
+	title, artist := musicmatch.Key(local.Core), musicmatch.Key(album.artist)
+	return hasLetterOrDigit(local.Core) && title != "" && !musicmatch.IsVariousArtists(album.artist) &&
+		musicmatch.Key(remote.Core) == title && musicmatch.Key(collection.ArtistName) == artist &&
+		remote.Single == local.Single && remote.Live == local.Live && remote.Soundtrack == local.Soundtrack
+}
+
+// hasLetterOrDigit reports whether text holds a letter or a digit.
+func hasLetterOrDigit(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
 // claimAppleAlbum matches the album to an Apple collection and returns the
@@ -282,18 +326,45 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 	return nil
 }
 
-// recordAppleNotListed records that Apple no longer lists the album's
-// collection; the background worker's providers look it up instead.
-func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, countKey string) error {
-	match := &resolvedMatch{status: musicStatusUnmatched, reason: sql.NullString{String: musicAppleReasonNotListed, Valid: true}}
+// recordAppleNotListed records that Apple lists none of the album's
+// collections; the background worker's providers look it up instead. The
+// outcome's candidate names the collections asked about, so the album is
+// asked about again only once its files carry another.
+func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, collections []int64, countKey string) error {
+	asked := make([]string, len(collections))
+	for i, id := range collections {
+		asked[i] = strconv.FormatInt(id, 10)
+	}
+	match := &resolvedMatch{
+		status:    musicStatusUnmatched,
+		reason:    sql.NullString{String: musicAppleReasonNotListed, Valid: true},
+		candidate: helpers.NullString(strings.Join(asked, ",")),
+	}
+	gone := false
 	err := s.persistEnrichment(ctx, scan, func(qtx *database.Queries, _ *musicScanContext) error {
+		var err error
+		gone, err = appleAlbumGone(ctx, qtx, albumID)
+		if err != nil || gone {
+			return err
+		}
 		return saveAppleOutcome(ctx, qtx, scan, musicEntityAlbum, albumID, match)
 	})
-	if err != nil {
+	if err != nil || gone {
 		return err
 	}
 	scan.countEnrichment(countKey, match.status)
 	return nil
+}
+
+// appleAlbumGone reports whether the album was deleted after the pass read
+// it, as an administrator can while the pass waits on Apple. Read inside the
+// settle's transaction, the answer holds for that transaction's writes.
+func appleAlbumGone(ctx context.Context, qtx *database.Queries, albumID int64) (bool, error) {
+	_, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return false, err
 }
 
 // appleReady reports whether lookups may still go to Apple this scan.
