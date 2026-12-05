@@ -29,6 +29,8 @@ type Reconciliation struct {
 	candidates []CatalogFile
 	seen       map[string]bool
 	stat       func(string) (os.FileInfo, error)
+	// names lists a folder; see listedAsWritten.
+	names func(string) ([]string, error)
 	// moves indexes the candidates by what a move keeps, built on first use;
 	// moved holds the ids of those re-keyed to a new path, out of the cleanup.
 	moves map[moveKey][]int
@@ -44,7 +46,7 @@ func NewReconciliation(ctx context.Context, directory string, files []CatalogFil
 	if err != nil {
 		return nil, err
 	}
-	r := &Reconciliation{root: root, identity: identity, seen: make(map[string]bool), stat: os.Stat, moved: make(map[int64]bool)}
+	r := &Reconciliation{root: root, identity: identity, seen: make(map[string]bool), stat: os.Stat, names: readDirNames, moved: make(map[int64]bool)}
 	err = r.ValidateRoot(ctx)
 	if err != nil {
 		return nil, err
@@ -296,15 +298,26 @@ func (r *Reconciliation) ConfirmMissing(ctx context.Context, file CatalogFile) (
 	if err != nil {
 		return false, err
 	}
-	_, err = r.stat(path)
-	missing := errors.Is(err, os.ErrNotExist)
-	// An inaccessible path is not evidence of deletion. Other candidates can
-	// still be reconciled, and music enrichment can proceed.
-	if err != nil && !missing {
-		return false, nil
-	}
+	missing := r.Gone(path)
 	err = r.ValidateRoot(ctx)
 	return missing && err == nil, err
+}
+
+// Gone reports whether path, under the library root, no longer exists as
+// written: it does not stat, or it stats only through another spelling of
+// one of its names, as after a rename that only changes case on a
+// case-insensitive filesystem. An inaccessible path is not evidence of
+// deletion: other candidates can still be reconciled, and music enrichment
+// can proceed.
+func (r *Reconciliation) Gone(path string) bool {
+	_, err := r.stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	return !listedAsWritten(r.root, path, r.names)
 }
 
 // errDeletionSkipped aborts a deletion or move transaction without reporting

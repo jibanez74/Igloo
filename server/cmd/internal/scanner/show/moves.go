@@ -4,15 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/scanner"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // showMove is a cataloged episode file found again under a new path, with
@@ -80,7 +81,7 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *showScanContext, report 
 		}
 		renamed := target.showPath != folder
 		if renamed {
-			followed := s.moveShow(ctx, folder, moves[0].before, target)
+			followed := s.moveShow(ctx, reconciliation, folder, moves[0].before, target)
 			if !followed {
 				continue
 			}
@@ -109,13 +110,12 @@ var errShowRenamedAway = errors.New("matched show renamed to another title or ye
 // Sonarr's {Series TitleYear} folders add. Any other rename of a matched show
 // is how a wrong match is fixed, since shows have no Identify, so its files
 // are imported as a new show and searched again, as before.
-func (s *Scanner) moveShow(ctx context.Context, folder string, before, target localEpisodeFile) bool {
-	_, err := os.Stat(folder)
-	gone := errors.Is(err, fs.ErrNotExist)
+func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconciliation, folder string, before, target localEpisodeFile) bool {
+	gone := reconciliation.Gone(folder)
 	if !gone {
 		return false
 	}
-	err = s.tx.Run(ctx, func(q *database.Queries) error {
+	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		show, err := q.MoveShowDirectory(ctx, database.MoveShowDirectoryParams{NewPath: target.showPath, LocalName: target.title, PremiereYear: helpers.NullInt64(int64(target.year)), DirectoryPath: folder})
 		if err != nil {
 			return err
@@ -147,7 +147,9 @@ func (s *Scanner) moveShow(ctx context.Context, folder string, before, target lo
 // the same title, and the same year, no year, or a year added that its first
 // air date (YYYY-MM-DD) bears out.
 func keepsMatch(before, target localEpisodeFile, firstAirDate string) bool {
-	if before.title != target.title {
+	// A title spelled in another case, or composed where it was decomposed,
+	// as macOS keeps either, is the same title.
+	if !strings.EqualFold(norm.NFC.String(before.title), norm.NFC.String(target.title)) {
 		return false
 	}
 	airYear := ""

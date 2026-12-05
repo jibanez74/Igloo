@@ -204,23 +204,26 @@ func showIDs(t *testing.T, s *Scanner, root string) map[string]int64 {
 // Identify, so its files are imported as a new show and searched again.
 func TestMatchedShowFolderRename(t *testing.T) {
 	for _, tc := range []struct {
-		name, folder string
-		kept         bool
+		name, from, folder string
+		kept               bool
 	}{
-		{"its first air year added", "Show (2020)", true},
-		{"another year added", "Show (1999)", false},
-		{"another title", "Other Show", false},
+		{"its first air year added", "Show", "Show (2020)", true},
+		{"another year added", "Show", "Show (1999)", false},
+		{"another title", "Show", "Other Show", false},
+		{"its title in another case", "Show", "show", true},
+		// macOS keeps a name decomposed or composed, as it was written.
+		{"its title composed and in another case", "Cafe\u0301", "café", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, root := setupScanner(t)
-			scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/S01E01.mkv"), "e1")
+			scannertest.WriteFile(t, filepath.Join(root, tc.from, "Season 1/S01E01.mkv"), "e1")
 			scanOK(t, s, root)
 			showID, episodeID := episodeWatched(t, s)
 			_, err := s.DB.Exec("UPDATE shows SET tmdb_id = 2316, name = 'Show', first_air_date = '2020-03-24'")
 			if err != nil {
 				t.Fatal(err)
 			}
-			rename(t, root, "Show", tc.folder)
+			rename(t, root, tc.from, tc.folder)
 			scanOK(t, s, root)
 			var id int64
 			var tmdbID sql.NullInt64

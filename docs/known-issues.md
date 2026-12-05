@@ -32,21 +32,6 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-## Library scans
-
-### A rename that only changes case leaves two rows on a case-insensitive filesystem
-
-On a case-insensitive filesystem (macOS APFS, SMB/CIFS, exFAT or vfat mounts), renaming `the
-beatles` to `The Beatles` keeps the old row and imports the files again under the new spelling.
-The full scan pairs the new path with the old row, but the move is refused because a stat of the
-old spelling still succeeds; a watcher run marks the old row seen the same way
-(`server/cmd/internal/scanner/reconciliation.go` `ConfirmMissing`, `moves.go`, `changes.go`). Every
-later cleanup finds the old path and keeps it, so each track is listed twice, with likes and
-playlist entries split between the rows. Shared by every scanner; older than the new music scanner,
-found in its final review on 2026-12-03 by reading the code. Options: count a path as missing when
-its exact name is not in its parent folder's listing, or when it resolves to the same file as the
-move's target.
-
 ## Music
 
 ### Spotify matching does not use ISRCs
