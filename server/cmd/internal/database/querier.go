@@ -792,8 +792,9 @@ type Querier interface {
 	// Existence probe for handlers that only need to 404 on an unknown movie;
 	// avoids shipping the full 27-column row.
 	MovieExists(ctx context.Context, id int64) (bool, error)
-	// The album's Apple collection ids, the one most of its tracks carry first.
-	MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]sql.NullInt64, error)
+	// The album's Apple collection ids with how many of its tracks carry each,
+	// the one most of them carry first.
+	MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumAppleCollectionsRow, error)
 	MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64) ([]int64, error)
 	// Every track of the album with its Spotify outcome: one without an outcome, or with
 	// a failed one whose wait has passed, is paired; a matched one holds its Spotify track.

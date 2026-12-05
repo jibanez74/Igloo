@@ -15,13 +15,16 @@ import (
 	"igloo/cmd/internal/scanner/musicmatch"
 )
 
-// appleAlbum is an Apple pass candidate: the local album and its title, the
-// Apple collection ids its files carry, the one most of them carry first,
-// and the collection the album already matched, zero until it has.
+// appleAlbum is an Apple pass candidate: the local album with its title and
+// album artist, the Apple collection ids its files carry, the one most of
+// them carry first, whether more files carry that one than any other, and
+// the collection the album already matched, zero until it has.
 type appleAlbum struct {
 	id          int64
 	title       string
+	artist      string
 	collections []int64
+	majority    bool
 	matched     int64
 }
 
@@ -61,9 +64,10 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 			if err != nil {
 				return err
 			}
-			album := appleAlbum{id: row.ID, title: row.Title, matched: row.AppleID.Int64}
+			album := appleAlbum{id: row.ID, title: row.Title, artist: row.Musician.String, matched: row.AppleID.Int64}
+			album.majority = len(collections) == 1 || (len(collections) > 1 && collections[0].Files > collections[1].Files)
 			for _, collection := range collections {
-				id := collection.Int64
+				id := collection.AppleAlbumID.Int64
 				album.collections = append(album.collections, id)
 				_, asked := answers[id]
 				if !asked && !queued[id] {
@@ -124,10 +128,10 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 }
 
 // settleAppleAlbum records Apple's answer for one album. Its collection is the
-// one it already matched, else the one most of its files carry when Apple
-// lists it, else another its files carry that Apple lists under the album's
-// own title (appleFallback), as a re-bought album's new files do beside the
-// old ones. Its pending tracks pair by the Apple track id each file carries,
+// one it already matched, else the one more of its files carry than any
+// other when Apple lists it, else one its files carry that Apple lists as
+// the album itself (appleFallback), as a re-bought album's new files do
+// beside the old ones. Its pending tracks pair by the Apple track id each file carries,
 // against every listed collection the album's files name. An album Apple
 // lists no such collection for is left to the background worker's providers.
 func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, album appleAlbum, answers map[int64]*itunes.Album) error {
@@ -148,13 +152,11 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	}
 	var collection *itunes.Album
 	if album.matched == 0 {
-		collection = answers[album.collections[0]]
-		for _, id := range album.collections[1:] {
-			if collection != nil {
+		for i, id := range album.collections {
+			answer := answers[id]
+			if answer != nil && ((i == 0 && album.majority) || appleFallback(album, answer)) {
+				collection = answer
 				break
-			}
-			if appleFallback(album.title, answers[id]) {
-				collection = answers[id]
 			}
 		}
 		if collection == nil {
@@ -183,7 +185,7 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 		}
 		catalog := make(map[int64]itunes.Track)
 		for _, id := range collections {
-			answer, answered := answers[id.Int64]
+			answer, answered := answers[id.AppleAlbumID.Int64]
 			if !answered {
 				// Keep the merge, but leave tracks pending until every owner
 				// collection is answered by a later candidate or scan.
@@ -204,18 +206,20 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	return nil
 }
 
-// appleFallback reports whether a listed collection that only some of the
-// album's files carry may stand for the album: one with the album's title,
-// edition notes aside, and not a single. A stray purchase retagged into the
-// album, a single or a song from a compilation, must not take the album's
-// type, count and cover, or merge it into the local album holding that
-// collection.
-func appleFallback(title string, collection *itunes.Album) bool {
-	if collection == nil {
-		return false
-	}
-	remote := musicmatch.ParseTitle(collection.Name)
-	return !remote.Single && musicmatch.Key(remote.Core) == musicmatch.Key(musicmatch.ParseTitle(title).Core)
+// appleFallback reports whether a listed collection that no more than as
+// many files carry as any other may stand for the album: one with the
+// album's title core, edition notes aside, the same single, live and
+// soundtrack notes, and the album's artist. A stray purchase retagged into
+// the album, a single or a song from a compilation, even one titled as the
+// album, must not take the album's type, count and cover, or merge it into
+// the local album holding that collection. A title or artist with nothing
+// to compare, as a title of symbols only, matches nothing.
+func appleFallback(album appleAlbum, collection *itunes.Album) bool {
+	local, remote := musicmatch.ParseTitle(album.title), musicmatch.ParseTitle(collection.Name)
+	title, artist := musicmatch.Key(local.Core), musicmatch.Key(album.artist)
+	return title != "" && artist != "" &&
+		musicmatch.Key(remote.Core) == title && musicmatch.Key(collection.ArtistName) == artist &&
+		remote.Single == local.Single && remote.Live == local.Live && remote.Soundtrack == local.Soundtrack
 }
 
 // claimAppleAlbum matches the album to an Apple collection and returns the

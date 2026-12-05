@@ -976,25 +976,31 @@ func (q *Queries) MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTr
 }
 
 const musicAlbumAppleCollections = `-- name: MusicAlbumAppleCollections :many
-SELECT h.apple_album_id FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
+SELECT h.apple_album_id, COUNT(*) AS files FROM tracks t JOIN music_track_metadata h ON h.track_id=t.id
 WHERE t.album_id=? AND h.apple_album_id IS NOT NULL
 GROUP BY h.apple_album_id ORDER BY COUNT(*) DESC, h.apple_album_id
 `
 
-// The album's Apple collection ids, the one most of its tracks carry first.
-func (q *Queries) MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]sql.NullInt64, error) {
+type MusicAlbumAppleCollectionsRow struct {
+	AppleAlbumID sql.NullInt64 `json:"apple_album_id"`
+	Files        int64         `json:"files"`
+}
+
+// The album's Apple collection ids with how many of its tracks carry each,
+// the one most of them carry first.
+func (q *Queries) MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumAppleCollectionsRow, error) {
 	rows, err := q.query(ctx, q.musicAlbumAppleCollectionsStmt, musicAlbumAppleCollections, albumID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []sql.NullInt64{}
+	items := []MusicAlbumAppleCollectionsRow{}
 	for rows.Next() {
-		var apple_album_id sql.NullInt64
-		if err := rows.Scan(&apple_album_id); err != nil {
+		var i MusicAlbumAppleCollectionsRow
+		if err := rows.Scan(&i.AppleAlbumID, &i.Files); err != nil {
 			return nil, err
 		}
-		items = append(items, apple_album_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1124,7 +1130,7 @@ func (q *Queries) MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.N
 }
 
 const musicAppleAlbumCandidates = `-- name: MusicAppleAlbumCandidates :many
-SELECT e.id, e.apple_id, e.title FROM albums e
+SELECT e.id, e.apple_id, e.title, e.musician FROM albums e
 WHERE e.id>?1
 AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
     AND m.provider='apple')
@@ -1141,9 +1147,10 @@ ORDER BY e.id LIMIT 100
 `
 
 type MusicAppleAlbumCandidatesRow struct {
-	ID      int64         `json:"id"`
-	AppleID sql.NullInt64 `json:"apple_id"`
-	Title   string        `json:"title"`
+	ID       int64          `json:"id"`
+	AppleID  sql.NullInt64  `json:"apple_id"`
+	Title    string         `json:"title"`
+	Musician sql.NullString `json:"musician"`
 }
 
 // Albums for the Apple pass: one Apple has not settled whose files carry an
@@ -1160,7 +1167,12 @@ func (q *Queries) MusicAppleAlbumCandidates(ctx context.Context, afterID int64) 
 	items := []MusicAppleAlbumCandidatesRow{}
 	for rows.Next() {
 		var i MusicAppleAlbumCandidatesRow
-		if err := rows.Scan(&i.ID, &i.AppleID, &i.Title); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppleID,
+			&i.Title,
+			&i.Musician,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1175,7 +1187,7 @@ func (q *Queries) MusicAppleAlbumCandidates(ctx context.Context, afterID int64) 
 }
 
 const musicAppleAlbumCandidatesIn = `-- name: MusicAppleAlbumCandidatesIn :many
-SELECT e.id, e.apple_id, e.title FROM albums e
+SELECT e.id, e.apple_id, e.title, e.musician FROM albums e
 WHERE e.id IN (/*SLICE:ids*/?)
 AND ((NOT EXISTS(SELECT 1 FROM music_provider_matches m WHERE m.entity_type='album' AND m.entity_id=e.id
     AND m.provider='apple')
@@ -1192,9 +1204,10 @@ ORDER BY e.id
 `
 
 type MusicAppleAlbumCandidatesInRow struct {
-	ID      int64         `json:"id"`
-	AppleID sql.NullInt64 `json:"apple_id"`
-	Title   string        `json:"title"`
+	ID       int64          `json:"id"`
+	AppleID  sql.NullInt64  `json:"apple_id"`
+	Title    string         `json:"title"`
+	Musician sql.NullString `json:"musician"`
 }
 
 // MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
@@ -1218,7 +1231,12 @@ func (q *Queries) MusicAppleAlbumCandidatesIn(ctx context.Context, ids []int64) 
 	items := []MusicAppleAlbumCandidatesInRow{}
 	for rows.Next() {
 		var i MusicAppleAlbumCandidatesInRow
-		if err := rows.Scan(&i.ID, &i.AppleID, &i.Title); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppleID,
+			&i.Title,
+			&i.Musician,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
