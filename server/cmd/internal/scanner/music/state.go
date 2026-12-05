@@ -15,7 +15,9 @@ type musicScanContext struct {
 	// lostAlbums, the folders they left in lostFolders and the folders of the
 	// cover images among its paths in coverFolders, and its Apple pass keeps
 	// to scope.
-	changes      *scanner.Changes
+	changes *scanner.Changes
+	// root is the library the run reads, cleaned; the root is no disc folder.
+	root         string
 	touched      []string
 	lostAlbums   []int64
 	lostFolders  []string
@@ -82,7 +84,7 @@ func (scan *musicScanContext) leaveFolder(path string) {
 	}
 	dir := filepath.Dir(path)
 	scan.lostFolders = append(scan.lostFolders, dir)
-	if isDiscFolder(filepath.Base(dir)) {
+	if dir != scan.root && isDiscFolder(filepath.Base(dir)) {
 		scan.lostFolders = append(scan.lostFolders, filepath.Dir(dir))
 	}
 }

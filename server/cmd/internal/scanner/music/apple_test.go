@@ -771,6 +771,54 @@ func TestAppleEmptyFixedHolder(t *testing.T) {
 	}
 }
 
+// A run of changes that only deletes a track still hands the worker the
+// album an Apple merge moved the rest of that track's album into.
+func TestAppleMergeInADeletionRunHandsTheOwnerToTheWorker(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false, 103: false})}}
+	s, _, probe := setupAppleScanner(t, apple)
+	s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: dir, Valid: true} }
+	appleOn := false
+	s.appleLookupsEnabled = func() bool { return appleOn }
+	// The album's files sit in two folders; another album holds the
+	// collection.
+	gone := writePurchase(t, probe, filepath.Join(dir, "One", "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+	writePurchase(t, probe, filepath.Join(dir, "Two", "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, cryPrettyTags("Cry Pretty", "2/13"))
+	other := cryPrettyTags("Ghosts on the Stereo", "3/13")
+	other.AlbumArtist = "Carrie Underwood & Friends"
+	writePurchase(t, probe, filepath.Join(dir, "Three", "03.m4a"), itunes.CatalogIDs{Track: 103, Album: 11}, other)
+	s.scan(dir)
+	var owner int64
+	err := s.tx.DB.QueryRow(`SELECT id FROM albums WHERE musician='Carrie Underwood & Friends'`).Scan(&owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.tx.DB.Exec(`UPDATE albums SET apple_id=11 WHERE id=?`, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := recordLookups(t, s)
+	s.RequestLookups()
+	requests()
+
+	appleOn = true
+	err = os.Remove(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := s.StartChanges(scanner.Changes{Paths: []string{"One/01.m4a"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	got := requests()
+	if albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE id<>? AND EXISTS(SELECT 1 FROM tracks WHERE album_id=albums.id)", owner); albums != 0 {
+		t.Fatalf("%d other albums with tracks, want the album merged into the owner", albums)
+	}
+	if len(got) != 1 || !got[0].albums[owner] {
+		t.Fatalf("lookups = %+v, want the owner %d handed to the worker", got, owner)
+	}
+}
+
 func TestAppleAlbumPairsAcrossItsCollections(t *testing.T) {
 	dir := t.TempDir()
 	single := itunes.Album{ID: 12, Name: "Cry Pretty - Single", ArtistName: "Carrie Underwood", TrackCount: 1, Tracks: map[int64]itunes.Track{201: {Explicit: true}}}

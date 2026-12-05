@@ -89,6 +89,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	scan := newMusicScanContext(scanIndex)
 	scanned = scan
 	scan.changes = changes
+	scan.root = filepath.Clean(directory)
 	scan.coverFolders = coverFolders(paths)
 	scan.appleEnabled = s.apple != nil && s.appleLookupsEnabled()
 	report.scan = scan

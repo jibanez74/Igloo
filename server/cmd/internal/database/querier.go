@@ -863,9 +863,10 @@ type Querier interface {
 	RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoomMemberParams) (int64, error)
 	RenameDevice(ctx context.Context, arg RenameDeviceParams) (int64, error)
 	// An album a track left whose Spotify match fewer than half its tracks still
-	// pair (the files that paired went) is read again: its unpaired tracks lose
+	// pair (the files that paired went) is read again: its unmatched tracks lose
 	// their outcomes, so the album stage pairs them anew and judges the match on
-	// the tracks left. A match Apple's overrides or an admin fixed is left alone.
+	// the tracks left. A failed outcome keeps its retry time, and a match Apple's
+	// overrides or an admin fixed is left alone.
 	ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error
 	RevertAlbumCoverArtwork(ctx context.Context) (int64, error)
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)

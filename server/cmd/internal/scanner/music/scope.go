@@ -34,7 +34,10 @@ func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*mu
 			}
 		}
 	}
-	for _, folder := range slices.Concat(scan.coverFolders, scan.lostFolders) {
+	// A run that deletes a folder's tracks records the folder once per track.
+	folders := slices.Concat(scan.coverFolders, scan.lostFolders)
+	slices.Sort(folders)
+	for _, folder := range slices.Compact(folders) {
 		near, err := s.albumsNear(ctx, folder)
 		if err != nil {
 			return nil, err

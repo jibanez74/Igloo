@@ -502,6 +502,48 @@ func TestSpotifyStageDropsAMatchWhenItsPairedFilesLeave(t *testing.T) {
 	}
 }
 
+// Reopening an album for its match to be judged again clears its unmatched
+// tracks' outcomes only: a failed one keeps its retry time.
+func TestReopenSpotifyPairingKeepsFailedRetries(t *testing.T) {
+	f := newSpotifyFixture(t)
+	f.spotify.add(testAlbum(
+		spotifyTrack("t1", "Opening Song", 1, 1, 180250, false),
+		spotifyTrack("t2", "Second Song", 1, 2, 240000, false),
+	))
+	var paths []string
+	for i, title := range []string{"Opening Song", "Second Song", "Malena", "Negracha"} {
+		paths = append(paths, f.song(t, fmt.Sprintf("a/%02d.m4a", i+1), title, fmt.Sprint(i+1)))
+	}
+	f.scan(t)
+	album := spotifyAlbumFor(t, f.s, "Test Album")
+	if album.spotifyID.String != "album" {
+		t.Fatalf("album = %+v", album)
+	}
+	// One paired file is gone from the pairing and one unpaired file's
+	// lookup failed.
+	_, err := f.s.tx.DB.Exec(`UPDATE tracks SET spotify_id=NULL WHERE file_path=?;
+		UPDATE music_provider_matches SET status='failed', retry_after=4102444800
+		WHERE provider='spotify' AND entity_type='track' AND entity_id=(SELECT id FROM tracks WHERE file_path=?)`, paths[0], paths[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var albumID int64
+	err = f.s.tx.DB.QueryRow(`SELECT id FROM albums WHERE title='Test Album'`).Scan(&albumID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.queries.ReopenMusicAlbumSpotifyPairing(context.Background(), albumID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link := trackLinkFor(t, f.s, paths[2]); link.status.Valid {
+		t.Fatalf("unmatched track kept its outcome: %+v", link)
+	}
+	if link := trackLinkFor(t, f.s, paths[3]); link.status.String != musicStatusFailed {
+		t.Fatalf("failed track = %+v, want its failed outcome kept", link)
+	}
+}
+
 func TestSpotifyStageKeepsABiggerLocalEditionMatched(t *testing.T) {
 	f := newSpotifyFixture(t)
 	// The files are an anniversary edition holding the whole Spotify album

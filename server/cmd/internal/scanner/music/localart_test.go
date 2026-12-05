@@ -451,6 +451,48 @@ func TestDeletedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
 	}
 }
 
+// A run of changes that moves a track out of a folder it shared with
+// another album gives that album the folder's cover; the moved track keeps
+// its row and its album.
+func TestMovedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
+	f := newArtFixture(t)
+	old := f.track(t, "Mixed/01.flac", "Other")
+	f.track(t, "Mixed/02.flac", "Album")
+	f.track(t, "Mixed/03.flac", "Album")
+	f.image(t, "Mixed/cover.jpg", jpegBytes)
+	f.scan(t)
+	var trackID int64
+	err := f.s.tx.DB.QueryRow(`SELECT id FROM tracks WHERE file_path=?`, old).Scan(&trackID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	moved := filepath.Join(f.musicDir, "Elsewhere", "01.flac")
+	err = os.MkdirAll(filepath.Dir(moved), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.Rename(old, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.probes[moved] = f.probes[old]
+	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Mixed/01.flac", "Elsewhere/01.flac"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	f.wait(t)
+	var movedID int64
+	var album string
+	err = f.s.tx.DB.QueryRow(`SELECT t.id, a.title FROM tracks t JOIN albums a ON a.id=t.album_id WHERE t.file_path=?`, moved).Scan(&movedID, &album)
+	if err != nil || movedID != trackID || album != "Other" {
+		t.Fatalf("moved track = %d on %q (%v), want row %d kept on Other", movedID, album, err, trackID)
+	}
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
+		t.Fatal("Album did not take the cover of the folder it now has alone")
+	}
+}
+
 // A run of changes that moves the track an album's art came from into
 // another album's folder reads the art of the album it left too: an untagged
 // file's album comes from its folder.

@@ -1449,7 +1449,7 @@ func (q *Queries) ReleaseMusicianSpotifyLock(ctx context.Context, id int64) erro
 
 const reopenMusicAlbumSpotifyPairing = `-- name: ReopenMusicAlbumSpotifyPairing :exec
 DELETE FROM music_provider_matches
-WHERE entity_type='track' AND provider='spotify' AND entity_id IN (
+WHERE entity_type='track' AND provider='spotify' AND status='unmatched' AND entity_id IN (
   SELECT t.id FROM tracks t JOIN albums a ON a.id=t.album_id
   WHERE a.id=?1 AND t.spotify_id IS NULL
     AND a.spotify_id IS NOT NULL AND a.apple_id IS NULL AND a.match_locked IS NULL
@@ -1459,9 +1459,10 @@ WHERE entity_type='track' AND provider='spotify' AND entity_id IN (
 `
 
 // An album a track left whose Spotify match fewer than half its tracks still
-// pair (the files that paired went) is read again: its unpaired tracks lose
+// pair (the files that paired went) is read again: its unmatched tracks lose
 // their outcomes, so the album stage pairs them anew and judges the match on
-// the tracks left. A match Apple's overrides or an admin fixed is left alone.
+// the tracks left. A failed outcome keeps its retry time, and a match Apple's
+// overrides or an admin fixed is left alone.
 func (q *Queries) ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error {
 	_, err := q.exec(ctx, q.reopenMusicAlbumSpotifyPairingStmt, reopenMusicAlbumSpotifyPairing, albumID)
 	return err
