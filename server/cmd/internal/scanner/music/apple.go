@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -212,14 +213,20 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 // soundtrack notes, and the album's artist. A stray purchase retagged into
 // the album, a single or a song from a compilation, even one titled as the
 // album, must not take the album's type, count and cover, or merge it into
-// the local album holding that collection. A title or artist with nothing
-// to compare, as a title of symbols only, matches nothing.
+// the local album holding that collection. A title with no letter or digit
+// (Key reads "+" and "&" alike), a blank artist, and Various Artists, whose
+// compilations share titles, match nothing.
 func appleFallback(album appleAlbum, collection *itunes.Album) bool {
 	local, remote := musicmatch.ParseTitle(album.title), musicmatch.ParseTitle(collection.Name)
 	title, artist := musicmatch.Key(local.Core), musicmatch.Key(album.artist)
-	return title != "" && artist != "" &&
+	return hasLetterOrDigit(local.Core) && !musicmatch.IsVariousArtists(album.artist) &&
 		musicmatch.Key(remote.Core) == title && musicmatch.Key(collection.ArtistName) == artist &&
 		remote.Single == local.Single && remote.Live == local.Live && remote.Soundtrack == local.Soundtrack
+}
+
+// hasLetterOrDigit reports whether text holds a letter or a digit.
+func hasLetterOrDigit(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
 // claimAppleAlbum matches the album to an Apple collection and returns the

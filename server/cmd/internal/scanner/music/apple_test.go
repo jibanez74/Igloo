@@ -320,8 +320,9 @@ func TestAppleUnlistedAlbumWithSeveralCollectionsSettles(t *testing.T) {
 // only as the album itself: a stray purchase retagged into the album does
 // not, be it the album's title single, a compilation another local album
 // holds, a same-titled album by another artist, a collection whose title
-// shares only symbols with the album's, or one tied with the album's own
-// unlisted collection. Such albums keep no Apple values and merge into
+// shares only symbols with the album's ("÷" and "×" key to nothing, "+" and
+// "&" alike), another Various Artists compilation of the same title, or one
+// tied with the album's own unlisted collection. Such albums keep no Apple values and merge into
 // nothing.
 func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 	dir := t.TempDir()
@@ -331,6 +332,8 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 		77: {ID: 77, Name: "Greatest Hits", ArtistName: "Various Artists", TrackCount: 2, Tracks: map[int64]itunes.Track{701: {}, 702: {}}},
 		88: {ID: 88, Name: "Test Album", ArtistName: "Other Artist", TrackCount: 2, Tracks: map[int64]itunes.Track{801: {}, 802: {}}},
 		99: {ID: 99, Name: "×", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{901: {}}},
+		98: {ID: 98, Name: "&", ArtistName: "Test Artist", TrackCount: 1, Tracks: map[int64]itunes.Track{981: {}}},
+		97: {ID: 97, Name: "Christmas Classics", ArtistName: "Various Artists", TrackCount: 1, Tracks: map[int64]itunes.Track{971: {}}},
 	}}
 	s, _, probe := setupAppleScanner(t, apple)
 	tags := func(album, artist, title, track string) ffprobe.FormatTags {
@@ -352,6 +355,20 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 	purchase("divide", "01.m4a", 231, 23, tags("÷", "Test Artist", "Castle", "1"))
 	purchase("divide", "02.m4a", 232, 23, tags("÷", "Test Artist", "Perfect", "2"))
 	purchase("divide", "03.m4a", 901, 99, tags("÷", "Test Artist", "Sing", "3"))
+	// +: unlisted 24 and a stray from &, which Key reads as "and" too.
+	purchase("plus", "01.m4a", 241, 24, tags("+", "Test Artist", "Lego House", "1"))
+	purchase("plus", "02.m4a", 242, 24, tags("+", "Test Artist", "Drunk", "2"))
+	purchase("plus", "03.m4a", 981, 98, tags("+", "Test Artist", "And", "3"))
+	// Christmas Classics, a compilation: unlisted 25 and a stray from
+	// another compilation of that title.
+	compilation := func(title, track string) ffprobe.FormatTags {
+		tags := tags("Christmas Classics", "Singer "+track, title, track)
+		tags.AlbumArtist = "Various Artists"
+		return tags
+	}
+	purchase("xmas", "01.m4a", 251, 25, compilation("White Christmas", "1"))
+	purchase("xmas", "02.m4a", 252, 25, compilation("Silent Night", "2"))
+	purchase("xmas", "03.m4a", 971, 97, compilation("Jingle Bells", "3"))
 	// Tie Album: unlisted 91 tied with a stray single 10, which sorts first.
 	purchase("tie", "01.m4a", 911, 91, tags("Tie Album", "Test Artist", "Own", "1"))
 	purchase("tie", "02.m4a", 1001, 10, tags("Tie Album", "Test Artist", "Other Song", "2"))
@@ -359,10 +376,10 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 	scanAndLookUp(t, s, dir)
 
 	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
-	if albums != 5 {
+	if albums != 7 {
 		t.Fatalf("albums = %d, want every album kept apart", albums)
 	}
-	for _, album := range []struct{ title, artist string }{{"Test Album", "Test Artist"}, {"÷", "Test Artist"}, {"Tie Album", "Test Artist"}} {
+	for _, album := range []struct{ title, artist string }{{"Test Album", "Test Artist"}, {"÷", "Test Artist"}, {"+", "Test Artist"}, {"Christmas Classics", "Various Artists"}, {"Tie Album", "Test Artist"}} {
 		var appleID, total sql.NullInt64
 		err := s.tx.DB.QueryRow(`SELECT apple_id, total_tracks FROM albums WHERE title = ? AND musician = ?`, album.title, album.artist).Scan(&appleID, &total)
 		if err != nil {
