@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/scanner/scannertest"
@@ -76,6 +78,29 @@ func TestListedAsWritten(t *testing.T) {
 				t.Fatalf("listedAsWritten(%q) = %v, want %v", c.path, got, c.want)
 			}
 		})
+	}
+}
+
+// A folder replaced with a FIFO is refused at once, not waited on for a
+// writer.
+func TestReadDirNamesRefusesAFIFO(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fifo")
+	err := syscall.Mkfifo(path, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readDirNames(path)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("listed a FIFO")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listing a FIFO blocked")
 	}
 }
 

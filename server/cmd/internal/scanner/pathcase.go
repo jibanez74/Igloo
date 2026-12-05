@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -12,7 +13,8 @@ import (
 // readDirNames lists the names in a folder; tests replace it to stand for a
 // case-insensitive filesystem.
 var readDirNames = func(directory string) ([]string, error) {
-	folder, err := os.Open(directory)
+	// O_DIRECTORY rejects a raced replacement with a FIFO without blocking.
+	folder, err := os.OpenFile(directory, os.O_RDONLY|syscall.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, err
 	}

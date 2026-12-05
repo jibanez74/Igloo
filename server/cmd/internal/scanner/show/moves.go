@@ -12,6 +12,8 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/scanner"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // showMove is a cataloged episode file found again under a new path, with
@@ -145,8 +147,9 @@ func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconcil
 // the same title, and the same year, no year, or a year added that its first
 // air date (YYYY-MM-DD) bears out.
 func keepsMatch(before, target localEpisodeFile, firstAirDate string) bool {
-	// A title spelled in another case is the same title.
-	if !strings.EqualFold(before.title, target.title) {
+	// A title spelled in another case, or composed where it was decomposed,
+	// as macOS keeps either, is the same title.
+	if !strings.EqualFold(norm.NFC.String(before.title), norm.NFC.String(target.title)) {
 		return false
 	}
 	airYear := ""
