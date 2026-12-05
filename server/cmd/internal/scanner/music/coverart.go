@@ -48,6 +48,23 @@ type coverArtFound struct {
 	fanartRefused bool
 }
 
+// keptAfterFailure reports a lookup that failed and found no cover of its
+// own: a cover the album holds is one an earlier lookup found, so the lookup
+// is not a match.
+func (f coverArtFound) keptAfterFailure() bool {
+	failed := f.fanartRefused
+	for _, looked := range []*lookedUp{f.caa, f.fanart} {
+		if looked == nil {
+			continue
+		}
+		if !looked.failed && looked.url != "" {
+			return false
+		}
+		failed = failed || looked.failed
+	}
+	return failed
+}
+
 // needsCoverArt reports an album the stage gives a cover to: one with a
 // release group and no cover but the lookup stages' own, whose lookup is due,
 // or whose cover is not the one they found. An album that lost its release
@@ -223,7 +240,7 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 		}
 		changed = saved.CoverSource != current.CoverSource
 		switch {
-		case firstValid(saved.CaaCover, saved.FanarttvCover).Valid && saved.CoverSource == saved.ArtCover:
+		case !found.keptAfterFailure() && firstValid(saved.CaaCover, saved.FanarttvCover).Valid && saved.CoverSource == saved.ArtCover:
 			status = musicStatusMatched
 		case (found.caa != nil && found.caa.failed) || (found.fanart != nil && found.fanart.failed) || found.fanartRefused:
 			status = musicStatusFailed

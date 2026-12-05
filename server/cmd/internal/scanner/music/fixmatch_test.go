@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -447,6 +448,33 @@ func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
 	}
 	if lock := lockOf(t, f.s, "musicians", band.id); lock.Valid {
 		t.Fatalf("lock = %v after a reset", lock)
+	}
+}
+
+// The worker reads artists from their albums, so a refresh, fix or reset of
+// an artist credited only on tracks with no album asks for a full pass, which
+// reads every artist.
+func TestArtistWithNoAlbumAsksForAFullPass(t *testing.T) {
+	f := newProviderFixture(t)
+	path := filepath.Join(f.musicDir, "loose.flac")
+	scannertest.WriteFile(t, path, "audio loose")
+	f.probes[path] = testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Song", Artist: "Loner", Track: "1"})
+	f.scan(t)
+	loner := f.artist(t, "Loner")
+	requests := recordLookups(t, f.s)
+
+	for name, act := range map[string]func() error{
+		"refresh": func() error { return f.s.RefreshMusician(context.Background(), loner.id) },
+		"reset":   func() error { return f.s.ResetMusicianMatch(context.Background(), loner.id) },
+	} {
+		err := act()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := requests()
+		if len(got) != 1 || !got[0].full {
+			t.Fatalf("%s asked for %+v, want one full pass", name, got)
+		}
 	}
 }
 

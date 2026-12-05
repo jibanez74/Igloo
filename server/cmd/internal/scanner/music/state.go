@@ -3,6 +3,7 @@ package music
 import (
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/scanner"
+	"path/filepath"
 	"time"
 )
 
@@ -10,10 +11,16 @@ import (
 // and do not depend on transaction success.
 type musicScanContext struct {
 	// changes is nil for a library scan. A run of changes records the tracks
-	// it settled in touched and the folders of the cover images among its
-	// paths in coverFolders, and its Apple pass keeps to scope.
-	changes      *scanner.Changes
+	// it settled in touched, the albums its deleted or moved tracks left in
+	// lostAlbums, the folders they left in lostFolders and the folders of the
+	// cover images among its paths in coverFolders, and its Apple pass keeps
+	// to scope.
+	changes *scanner.Changes
+	// root is the library the run reads, cleaned; the root is no disc folder.
+	root         string
 	touched      []string
+	lostAlbums   []int64
+	lostFolders  []string
 	coverFolders []string
 	scope        *musicScope
 	trackIndex   map[string]scanner.FileFingerprint
@@ -58,6 +65,30 @@ func newMusicScanContext(trackIndex map[string]scanner.FileFingerprint) *musicSc
 	}
 }
 
+// leave records, for a run of changes' enrichment scope, an album whose art
+// may now be wrong: one a track left, deleted or moved to another album, or
+// one a merge gave the tracks of another.
+func (scan *musicScanContext) leave(album int64) {
+	if scan.changes.Scoped() {
+		scan.lostAlbums = append(scan.lostAlbums, album)
+	}
+}
+
+// leaveFolder records the folder a deleted or moved track at path left, and
+// the album folder above it when it is a disc folder, for a run of changes'
+// enrichment scope: an album still beside them may now be the one their
+// cover images belong to.
+func (scan *musicScanContext) leaveFolder(path string) {
+	if !scan.changes.Scoped() {
+		return
+	}
+	dir := filepath.Dir(path)
+	scan.lostFolders = append(scan.lostFolders, dir)
+	if dir != scan.root && isDiscFolder(filepath.Base(dir)) {
+		scan.lostFolders = append(scan.lostFolders, filepath.Dir(dir))
+	}
+}
+
 // touch records a settled track for a run of changes' enrichment scope.
 func (scan *musicScanContext) touch(path string) {
 	if scan.changes.Scoped() {
@@ -67,6 +98,7 @@ func (scan *musicScanContext) touch(path string) {
 
 func (scan *musicScanContext) clone() *musicScanContext {
 	return &musicScanContext{
+		changes:           scan.changes,
 		startedAt:         scan.startedAt,
 		invalidatedTracks: make(map[int64]bool),
 		enrichmentCounts:  scan.enrichmentCounts,
@@ -81,6 +113,7 @@ func (scan *musicScanContext) clone() *musicScanContext {
 func (scan *musicScanContext) mergeFrom(other *musicScanContext) {
 	scan.genreIDs.MergeFrom(other.genreIDs)
 	scan.tracksLinked += other.tracksLinked
+	scan.lostAlbums = append(scan.lostAlbums, other.lostAlbums...)
 	if other.merged {
 		scan.merged = true
 	}

@@ -117,6 +117,34 @@ func TestMusicMoveReprocessesATrackRewrittenWithItsTimestampKept(t *testing.T) {
 	}
 }
 
+// A library root named like a disc folder is no disc folder: a tagged file
+// moved into it keeps its digest, so it is not probed again, and takes no
+// disc number.
+func TestMusicMoveIntoALibraryRootNamedLikeADiscFolder(t *testing.T) {
+	s := setupMusicScanner(t)
+	probe := &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Band", Album: "Album", Track: "1"})}
+	s.ffprobe = probe
+	root := filepath.Join(t.TempDir(), "CD2")
+	old := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.flac"), "tags")
+	s.scan(root)
+	calls := probe.Calls()
+
+	moved := filepath.Join(root, "01.flac")
+	err := os.Rename(old, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.scan(root)
+	if probe.Calls() != calls {
+		t.Fatalf("probed %d more times, want the moved file kept as it was", probe.Calls()-calls)
+	}
+	var disc int64
+	err = s.tx.DB.QueryRow(`SELECT disc FROM tracks WHERE file_path=?`, moved).Scan(&disc)
+	if err != nil || disc != 0 {
+		t.Fatalf("disc = %d (%v), want 0", disc, err)
+	}
+}
+
 // A disc folder gives a disc number only to a file whose tags give none: such
 // a file moved into one is resolved again and takes the folder's disc, while
 // a file with a disc tag only records its new fingerprint, keeping its

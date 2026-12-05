@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -659,6 +661,161 @@ func TestAppleMergeKeepsTheFixedAlbum(t *testing.T) {
 	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE album_id = ? AND apple_id IS NOT NULL", fixed)
 	if tracks != 2 {
 		t.Fatalf("paired tracks = %d, want both on the fixed album", tracks)
+	}
+}
+
+// An album its last track left keeps its row and its collection. When the
+// files come back under a corrected title, the album they now make takes
+// the collection and the empty one merges into it, so the old title does
+// not come back.
+func TestAppleEmptyHolderGivesTheCollectionToItsTracksNewAlbum(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
+	s, _, probe := setupAppleScanner(t, apple)
+	paths := []string{filepath.Join(dir, "01.m4a"), filepath.Join(dir, "02.m4a")}
+	for i, path := range paths {
+		tags := cryPrettyTags("Song", fmt.Sprintf("%d/13", i+1))
+		tags.Album = "Cry Prety"
+		writePurchase(t, probe, path, itunes.CatalogIDs{Track: int64(101 + i), Album: 11}, tags)
+	}
+	s.scan(dir)
+	if row := appleAlbumFor(t, s, "Cry Prety"); row.appleID.Int64 != 11 {
+		t.Fatalf("misspelled album = %+v, want it to hold the collection", row)
+	}
+
+	// Every file is retagged with the right title, which rewrites it.
+	for i, path := range paths {
+		scannertest.WriteFile(t, path, string(itunestest.M4A(itunes.CatalogIDs{Track: int64(101 + i), Album: 11}, true)))
+		probe.results[path] = testMusicMetadataWithTags(cryPrettyTags("Song", fmt.Sprintf("%d/13", i+1)))
+	}
+	s.scan(dir)
+
+	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
+	if albums != 1 {
+		t.Fatalf("albums = %d, want the empty album merged away", albums)
+	}
+	row := appleAlbumFor(t, s, "Cry Pretty")
+	if row.appleID.Int64 != 11 {
+		t.Fatalf("corrected album = %+v, want it to hold the collection", row)
+	}
+	tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.title = 'Cry Pretty' AND t.apple_id IS NOT NULL")
+	if tracks != 2 {
+		t.Fatalf("paired tracks on the corrected album = %d, want 2", tracks)
+	}
+}
+
+// Between two fixed albums, the one with tracks keeps the collection: a
+// fixed holder whose last track left merges into the fixed album its files
+// now make. A fixed holder keeps it from an album that is not fixed, tracks
+// or not, so the admin's fix survives.
+func TestAppleEmptyFixedHolder(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		incomingFixed bool
+		wantHolder    bool
+	}{
+		{name: "both fixed", incomingFixed: true},
+		{name: "only the holder fixed", wantHolder: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
+			s, _, probe := setupAppleScanner(t, apple)
+			appleOn := false
+			s.appleLookupsEnabled = func() bool { return appleOn }
+			first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+			other := cryPrettyTags("Ghosts on the Stereo", "2/13")
+			other.AlbumArtist = "Carrie Underwood & Friends"
+			writePurchase(t, probe, filepath.Join(dir, "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, other)
+			s.scan(dir)
+
+			// The first album holds the collection, is fixed, and loses its
+			// only file.
+			var holder, incoming int64
+			err := s.tx.DB.QueryRow(`SELECT MIN(id), MAX(id) FROM albums`).Scan(&holder, &incoming)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz', apple_id=11 WHERE id=?`, holder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.incomingFixed {
+				_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz' WHERE id=?`, incoming)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = os.Remove(first)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			appleOn = true
+			s.scan(dir)
+
+			var id, appleID int64
+			var lock sql.NullString
+			err = s.tx.DB.QueryRow(`SELECT id, apple_id, match_locked FROM albums`).Scan(&id, &appleID, &lock)
+			if err != nil {
+				t.Fatalf("want one album left: %v", err)
+			}
+			want := incoming
+			if tc.wantHolder {
+				want = holder
+			}
+			if id != want || appleID != 11 || lock.String != musicProviderMusicBrainz {
+				t.Fatalf("album %d apple %d lock %v, want the fixed album %d holding the collection", id, appleID, lock, want)
+			}
+		})
+	}
+}
+
+// A run of changes that only deletes a track still hands the worker the
+// album an Apple merge moved the rest of that track's album into.
+func TestAppleMergeInADeletionRunHandsTheOwnerToTheWorker(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false, 103: false})}}
+	s, _, probe := setupAppleScanner(t, apple)
+	s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: dir, Valid: true} }
+	appleOn := false
+	s.appleLookupsEnabled = func() bool { return appleOn }
+	// The album's files sit in two folders; another album holds the
+	// collection.
+	gone := writePurchase(t, probe, filepath.Join(dir, "One", "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+	writePurchase(t, probe, filepath.Join(dir, "Two", "02.m4a"), itunes.CatalogIDs{Track: 102, Album: 11}, cryPrettyTags("Cry Pretty", "2/13"))
+	other := cryPrettyTags("Ghosts on the Stereo", "3/13")
+	other.AlbumArtist = "Carrie Underwood & Friends"
+	writePurchase(t, probe, filepath.Join(dir, "Three", "03.m4a"), itunes.CatalogIDs{Track: 103, Album: 11}, other)
+	s.scan(dir)
+	var owner int64
+	err := s.tx.DB.QueryRow(`SELECT id FROM albums WHERE musician='Carrie Underwood & Friends'`).Scan(&owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.tx.DB.Exec(`UPDATE albums SET apple_id=11 WHERE id=?`, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := recordLookups(t, s)
+	s.RequestLookups()
+	requests()
+
+	appleOn = true
+	err = os.Remove(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := s.StartChanges(scanner.Changes{Paths: []string{"One/01.m4a"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	got := requests()
+	if albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums WHERE id<>? AND EXISTS(SELECT 1 FROM tracks WHERE album_id=albums.id)", owner); albums != 0 {
+		t.Fatalf("%d other albums with tracks, want the album merged into the owner", albums)
+	}
+	if len(got) != 1 || !got[0].albums[owner] {
+		t.Fatalf("lookups = %+v, want the owner %d handed to the worker", got, owner)
 	}
 }
 

@@ -144,6 +144,13 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 			return 0, err
 		}
 	}
+	if oldAlbum.Valid && oldAlbum != albumID {
+		scan.leave(oldAlbum.Int64)
+		err = qtx.ReopenMusicAlbumSpotifyPairing(ctx, oldAlbum.Int64)
+		if err != nil {
+			return 0, err
+		}
+	}
 	for _, id := range uniqueIDs(validIDs(oldAlbum, albumID)) {
 		err = reconcileAlbum(ctx, qtx, id)
 		if err != nil {
@@ -299,6 +306,17 @@ func reconcileArtist(ctx context.Context, qtx *database.Queries, id int64) error
 		}
 	}
 	return nil
+}
+
+// albumLostTrack reconciles an album a deleted track left, and has the
+// Spotify stage judge its match again when the tracks that paired with it
+// went.
+func albumLostTrack(ctx context.Context, qtx *database.Queries, id int64) error {
+	err := qtx.ReopenMusicAlbumSpotifyPairing(ctx, id)
+	if err != nil {
+		return err
+	}
+	return reconcileAlbum(ctx, qtx, id)
 }
 
 func reconcileAlbum(ctx context.Context, qtx *database.Queries, id int64) error {

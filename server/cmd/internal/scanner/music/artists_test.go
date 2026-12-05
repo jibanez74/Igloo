@@ -674,6 +674,9 @@ func TestArtistArtStageKeepsArtWhenALookupAfterARefreshFails(t *testing.T) {
 	if band.audioDBStatus.String != musicStatusFailed {
 		t.Fatalf("TheAudioDB outcome = %v", band.audioDBStatus)
 	}
+	if status := f.s.Status().Lookups; status.Matched != 0 || status.Failed != 1 {
+		t.Fatalf("lookups = %+v, want the kept art counted as a failed lookup", status)
+	}
 }
 
 // An artist TheAudioDB has no art for, whose fanart.tv lookup was refused,

@@ -283,6 +283,16 @@ type artistArt struct {
 	fanartThumb, fanartFanart string
 }
 
+// keptAfterFailure reports a lookup that failed and found no art of its
+// own: art the artist holds is art an earlier lookup found, so the lookup is
+// not a match.
+func (a artistArt) keptAfterFailure() bool {
+	audioDB := a.audioDB != nil && (a.audioDB.Thumb != "" || a.audioDB.Fanart != "")
+	fanart := a.fanartLooked && !a.fanartFailed && a.fanartThumb+a.fanartFanart != ""
+	failed := a.audioDBFailed || a.fanartFailed || a.fanartRefused
+	return failed && !audioDB && !fanart
+}
+
 // artistArtStage looks up the photos, backgrounds and biographies of the
 // artists in ids that have a MusicBrainz id.
 func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
@@ -478,7 +488,7 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 		}
 		changed = saved.ThumbSource != current.ThumbSource || saved.FanartSource != current.FanartSource || saved.Summary != current.Summary
 		switch {
-		case firstValid(saved.AudiodbThumb, saved.AudiodbFanart, saved.FanarttvThumb, saved.FanarttvFanart).Valid:
+		case !found.keptAfterFailure() && firstValid(saved.AudiodbThumb, saved.AudiodbFanart, saved.FanarttvThumb, saved.FanarttvFanart).Valid:
 			status = musicStatusMatched
 		case found.audioDBFailed || found.fanartFailed || found.fanartRefused:
 			status = musicStatusFailed

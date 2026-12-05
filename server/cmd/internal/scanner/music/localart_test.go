@@ -385,6 +385,149 @@ func TestChangedCoverImageUpdatesItsAlbumsArt(t *testing.T) {
 	}
 }
 
+// A run of changes that deletes the track an album's art came from reads
+// that album's art again, whether tracks are left or not.
+func TestDeletedTrackTakesItsAlbumsArtWithIt(t *testing.T) {
+	f := newArtFixture(t)
+	embedded := f.track(t, "Band/Album/01.flac", "Album", picture(1, "Cover (front)"))
+	f.track(t, "Band/Album/02.flac", "Album")
+	only := f.track(t, "Band/Single/01.flac", "Single", picture(1, "Cover (front)"))
+	f.scan(t)
+	for _, title := range []string{"Album", "Single"} {
+		if art := f.album(t, title); !art.coverLocal.Valid {
+			t.Fatalf("%s has no art from its embedded picture", title)
+		}
+	}
+
+	for _, path := range []string{embedded, only} {
+		err := os.Remove(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rel := func(path string) string {
+		r, err := filepath.Rel(f.musicDir, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.ToSlash(r)
+	}
+	result := f.s.StartChanges(scanner.Changes{Paths: []string{rel(embedded), rel(only)}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	f.wait(t)
+	for _, title := range []string{"Album", "Single"} {
+		if art := f.album(t, title); art.coverLocal.Valid || art.fingerprint.Valid {
+			t.Fatalf("%s kept the art of its deleted track: %+v", title, art)
+		}
+	}
+}
+
+// A folder two albums share gives its cover image to neither; a run of
+// changes that deletes one album's track there gives it to the other.
+func TestDeletedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
+	f := newArtFixture(t)
+	gone := f.track(t, "Mixed/01.flac", "Other")
+	f.track(t, "Mixed/02.flac", "Album")
+	f.track(t, "Mixed/03.flac", "Album")
+	f.image(t, "Mixed/cover.jpg", jpegBytes)
+	f.scan(t)
+	if art := f.album(t, "Album"); art.coverLocal.Valid {
+		t.Fatalf("Album took the cover of a folder it shares: %v", art.coverLocal)
+	}
+
+	err := os.Remove(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Mixed/01.flac"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	f.wait(t)
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
+		t.Fatal("Album did not take the cover of the folder it now has alone")
+	}
+}
+
+// A run of changes that moves a track out of a folder it shared with
+// another album gives that album the folder's cover; the moved track keeps
+// its row and its album.
+func TestMovedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
+	f := newArtFixture(t)
+	old := f.track(t, "Mixed/01.flac", "Other")
+	f.track(t, "Mixed/02.flac", "Album")
+	f.track(t, "Mixed/03.flac", "Album")
+	f.image(t, "Mixed/cover.jpg", jpegBytes)
+	f.scan(t)
+	var trackID int64
+	err := f.s.tx.DB.QueryRow(`SELECT id FROM tracks WHERE file_path=?`, old).Scan(&trackID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	moved := filepath.Join(f.musicDir, "Elsewhere", "01.flac")
+	err = os.MkdirAll(filepath.Dir(moved), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.Rename(old, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.probes[moved] = f.probes[old]
+	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Mixed/01.flac", "Elsewhere/01.flac"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	f.wait(t)
+	var movedID int64
+	var album string
+	err = f.s.tx.DB.QueryRow(`SELECT t.id, a.title FROM tracks t JOIN albums a ON a.id=t.album_id WHERE t.file_path=?`, moved).Scan(&movedID, &album)
+	if err != nil || movedID != trackID || album != "Other" {
+		t.Fatalf("moved track = %d on %q (%v), want row %d kept on Other", movedID, album, err, trackID)
+	}
+	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
+		t.Fatal("Album did not take the cover of the folder it now has alone")
+	}
+}
+
+// A run of changes that moves the track an album's art came from into
+// another album's folder reads the art of the album it left too: an untagged
+// file's album comes from its folder.
+func TestMovedTrackTakesItsArtToItsNewAlbum(t *testing.T) {
+	f := newArtFixture(t)
+	old := f.track(t, "Band/Album/01.flac", "", picture(1, "Cover (front)"))
+	f.probes[old].Format.Tags.Artist = ""
+	f.scan(t)
+	if art := f.album(t, "Album"); !art.coverLocal.Valid {
+		t.Fatal("Album has no art from its embedded picture")
+	}
+
+	moved := filepath.Join(f.musicDir, "Band", "Other", "01.flac")
+	err := os.MkdirAll(filepath.Dir(moved), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.Rename(old, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.probes[moved] = f.probes[old]
+	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Band/Album/01.flac", "Band/Other/01.flac"}})
+	if result.Status != scanner.StartStarted {
+		t.Fatalf("start = %+v", result)
+	}
+	f.wait(t)
+	if art := f.album(t, "Album"); art.coverLocal.Valid {
+		t.Fatalf("Album kept the art of the track that left it: %+v", art)
+	}
+	if art := f.album(t, "Other"); !art.coverLocal.Valid {
+		t.Fatal("the album the track moved to has no art")
+	}
+}
+
 func TestWatchedExtensionsAreTheTracksAndTheCoverImages(t *testing.T) {
 	watched := WatchedExtensions()
 	for _, ext := range []string{"flac", "mp3", "m4a", "jpg", "jpeg", "png", "webp"} {

@@ -20,7 +20,7 @@ import (
 // or folders can give it its title, album, artist or numbers forgets its
 // digest instead, so processing, in this run or a later one when the new
 // ctime defers it, resolves it again from its new path.
-func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report *scanReport, reconciliation *scanner.Reconciliation, files []scanner.ScanFile) {
+func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report *scanReport, reconciliation *scanner.Reconciliation, root string, files []scanner.ScanFile) {
 	moved := 0
 	for _, file := range files {
 		contextErr := ctx.Err()
@@ -36,7 +36,7 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report
 		if !found {
 			continue
 		}
-		_, intoDiscFolder := discNumberFromFolder(filepath.Base(filepath.Dir(path)))
+		_, intoDiscFolder := folderDisc(root, path)
 		forgot := false
 		committed, err := reconciliation.MoveConfirmed(ctx, s.tx, move, &report.Report, func(q *database.Queries) (bool, error) {
 			rows, err := q.MoveTrackFile(ctx, database.MoveTrackFileParams{NewPath: path, FileName: filepath.Base(path), ID: move.From.ID, FilePath: move.From.Path})
@@ -61,6 +61,7 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report
 			continue
 		}
 		old := filepath.Clean(move.From.Path)
+		scan.leaveFolder(old)
 		fingerprint := scan.trackIndex[old]
 		if forgot {
 			fingerprint.SHA256 = [sha256.Size]byte{}

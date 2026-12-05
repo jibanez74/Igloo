@@ -23,6 +23,16 @@ func isDiscFolder(name string) bool {
 	return discFolderPattern.MatchString(strings.TrimSpace(name))
 }
 
+// folderDisc reads the disc number the folder holding the file at path
+// names. The library root is no disc folder, whatever it is called.
+func folderDisc(root, path string) (int64, bool) {
+	dir := filepath.Dir(filepath.Clean(path))
+	if root != "" && dir == filepath.Clean(root) {
+		return 0, false
+	}
+	return discNumberFromFolder(filepath.Base(dir))
+}
+
 // discNumberFromFolder reads the disc number a CD, Disc or Disk folder names.
 func discNumberFromFolder(name string) (int64, bool) {
 	match := discNumberPattern.FindStringSubmatch(strings.TrimSpace(name))
@@ -158,7 +168,8 @@ func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) bool {
 		return true
 	}
 	album, year := splitAlbumYear(folders[len(folders)-1])
-	artist := folders[len(folders)-2]
+	// A no-break space in the folder's name reads as a space, as in a tag.
+	artist := plainSpaces.Replace(folders[len(folders)-2])
 	unknown := unknownFolders[strings.ToLower(strings.TrimSpace(album))] || unknownFolders[strings.ToLower(strings.TrimSpace(artist))]
 	if unknown {
 		return true

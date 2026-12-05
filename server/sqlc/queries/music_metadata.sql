@@ -125,12 +125,18 @@ DELETE FROM albums WHERE id=?;
 -- name: MoveMusicAlbumFallback :exec
 -- The owner's own type wins; a row it holds only for its local cover still
 -- takes the redundant album's. The MusicBrainz values move together, from one
--- match. The Spotify values stay behind: they describe the redundant album's
--- Spotify match, which goes with it.
+-- match, unless the owner's match is fixed on Spotify, which holds no
+-- MusicBrainz match. The Spotify values stay behind: they describe the
+-- redundant album's Spotify match, which goes with it.
 INSERT INTO music_album_metadata(album_id,apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
 musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks)
-SELECT sqlc.arg(owner),apple_album_type,apple_total_tracks,musicbrainz_release_id,musicbrainz_release_group_id,
-musicbrainz_date,musicbrainz_album_type,musicbrainz_total_tracks FROM music_album_metadata WHERE music_album_metadata.album_id=sqlc.arg(redundant)
+SELECT sqlc.arg(owner),r.apple_album_type,r.apple_total_tracks,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_release_id END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_release_group_id END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_date END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_album_type END,
+CASE WHEN o.match_locked IS 'spotify' THEN NULL ELSE r.musicbrainz_total_tracks END
+FROM music_album_metadata r JOIN albums o ON o.id=sqlc.arg(owner) WHERE r.album_id=sqlc.arg(redundant)
 ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(music_album_metadata.apple_album_type, excluded.apple_album_type),
 apple_total_tracks=COALESCE(music_album_metadata.apple_total_tracks, excluded.apple_total_tracks),
 musicbrainz_release_id=COALESCE(music_album_metadata.musicbrainz_release_id, excluded.musicbrainz_release_id),
@@ -190,6 +196,21 @@ SELECT EXISTS(SELECT 1 FROM track_musicians WHERE musician_id=?);
 
 -- name: DeleteMusicAlbumTrackMatches :exec
 DELETE FROM music_provider_matches WHERE entity_type='track' AND provider='spotify' AND entity_id IN (SELECT id FROM tracks WHERE album_id=?);
+
+-- name: ReopenMusicAlbumSpotifyPairing :exec
+-- An album a track left whose Spotify match fewer than half its tracks still
+-- pair (the files that paired went) is read again: its unmatched tracks lose
+-- their outcomes, so the album stage pairs them anew and judges the match on
+-- the tracks left. A failed outcome keeps its retry time, and a match Apple's
+-- overrides or an admin fixed is left alone.
+DELETE FROM music_provider_matches
+WHERE entity_type='track' AND provider='spotify' AND status='unmatched' AND entity_id IN (
+  SELECT t.id FROM tracks t JOIN albums a ON a.id=t.album_id
+  WHERE a.id=@album_id AND t.spotify_id IS NULL
+    AND a.spotify_id IS NOT NULL AND a.apple_id IS NULL AND a.match_locked IS NULL
+    AND (SELECT 2*COUNT(*) FROM tracks p WHERE p.album_id=a.id AND p.spotify_id IS NOT NULL)
+      < (SELECT COUNT(*) FROM tracks c WHERE c.album_id=a.id)
+);
 
 -- name: MusicAppleAlbumCandidates :many
 -- Albums for the Apple pass: one Apple has not settled whose files carry an

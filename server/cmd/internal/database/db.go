@@ -1143,6 +1143,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.renameDeviceStmt, err = db.PrepareContext(ctx, renameDevice); err != nil {
 		return nil, fmt.Errorf("error preparing query RenameDevice: %w", err)
 	}
+	if q.reopenMusicAlbumSpotifyPairingStmt, err = db.PrepareContext(ctx, reopenMusicAlbumSpotifyPairing); err != nil {
+		return nil, fmt.Errorf("error preparing query ReopenMusicAlbumSpotifyPairing: %w", err)
+	}
 	if q.revertAlbumCoverArtworkStmt, err = db.PrepareContext(ctx, revertAlbumCoverArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertAlbumCoverArtwork: %w", err)
 	}
@@ -3298,6 +3301,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing renameDeviceStmt: %w", cerr)
 		}
 	}
+	if q.reopenMusicAlbumSpotifyPairingStmt != nil {
+		if cerr := q.reopenMusicAlbumSpotifyPairingStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing reopenMusicAlbumSpotifyPairingStmt: %w", cerr)
+		}
+	}
 	if q.revertAlbumCoverArtworkStmt != nil {
 		if cerr := q.revertAlbumCoverArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing revertAlbumCoverArtworkStmt: %w", cerr)
@@ -4185,6 +4193,7 @@ type Queries struct {
 	removeTrackFromPlaylistStmt                    *sql.Stmt
 	removeWatchRoomMemberStmt                      *sql.Stmt
 	renameDeviceStmt                               *sql.Stmt
+	reopenMusicAlbumSpotifyPairingStmt             *sql.Stmt
 	revertAlbumCoverArtworkStmt                    *sql.Stmt
 	revertArtistProfileArtworkStmt                 *sql.Stmt
 	revertMovieBackdropArtworkStmt                 *sql.Stmt
@@ -4659,6 +4668,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		removeTrackFromPlaylistStmt:                    q.removeTrackFromPlaylistStmt,
 		removeWatchRoomMemberStmt:                      q.removeWatchRoomMemberStmt,
 		renameDeviceStmt:                               q.renameDeviceStmt,
+		reopenMusicAlbumSpotifyPairingStmt:             q.reopenMusicAlbumSpotifyPairingStmt,
 		revertAlbumCoverArtworkStmt:                    q.revertAlbumCoverArtworkStmt,
 		revertArtistProfileArtworkStmt:                 q.revertArtistProfileArtworkStmt,
 		revertMovieBackdropArtworkStmt:                 q.revertMovieBackdropArtworkStmt,

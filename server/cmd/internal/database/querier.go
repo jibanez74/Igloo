@@ -773,8 +773,9 @@ type Querier interface {
 	MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumAliasesParams) error
 	// The owner's own type wins; a row it holds only for its local cover still
 	// takes the redundant album's. The MusicBrainz values move together, from one
-	// match. The Spotify values stay behind: they describe the redundant album's
-	// Spotify match, which goes with it.
+	// match, unless the owner's match is fixed on Spotify, which holds no
+	// MusicBrainz match. The Spotify values stay behind: they describe the
+	// redundant album's Spotify match, which goes with it.
 	MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error
 	MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTracksParams) error
 	// A renamed show folder keeps its show, seasons and episodes, and with them
@@ -861,6 +862,12 @@ type Querier interface {
 	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error
 	RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoomMemberParams) (int64, error)
 	RenameDevice(ctx context.Context, arg RenameDeviceParams) (int64, error)
+	// An album a track left whose Spotify match fewer than half its tracks still
+	// pair (the files that paired went) is read again: its unmatched tracks lose
+	// their outcomes, so the album stage pairs them anew and judges the match on
+	// the tracks left. A failed outcome keeps its retry time, and a match Apple's
+	// overrides or an admin fixed is left alone.
+	ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error
 	RevertAlbumCoverArtwork(ctx context.Context) (int64, error)
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)
 	RevertMovieBackdropArtwork(ctx context.Context) (int64, error)

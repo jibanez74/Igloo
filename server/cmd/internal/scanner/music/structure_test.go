@@ -271,6 +271,48 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 	}
 }
 
+// An owner whose match is fixed on Spotify holds no MusicBrainz match, so a
+// merge does not give it the redundant album's.
+func TestMergeIntoASpotifyFixedAlbumLeavesMusicBrainzBehind(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"A/01.mp3": {Title: "One", Artist: "Artist", Album: "Owner"},
+		"B/01.mp3": {Title: "Two", Artist: "Artist", Album: "Redundant"},
+	})
+	ids := map[string]int64{}
+	for _, title := range []string{"Owner", "Redundant"} {
+		var id int64
+		err := s.tx.DB.QueryRow("SELECT id FROM albums WHERE title=?", title).Scan(&id)
+		if err != nil {
+			t.Fatalf("read %s: %v", title, err)
+		}
+		ids[title] = id
+	}
+	_, err := s.tx.DB.Exec(`UPDATE albums SET match_locked='spotify' WHERE id=?;
+		INSERT INTO music_album_metadata(album_id, musicbrainz_release_id, musicbrainz_release_group_id, musicbrainz_date)
+		VALUES (?, 'old-release', 'old-group', '1999-01-01')
+		ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='old-release', musicbrainz_release_group_id='old-group', musicbrainz_date='1999-01-01'`,
+		ids["Owner"], ids["Redundant"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.mergeMusicAlbum(ctx, s.queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	var release, group, date sql.NullString
+	err = s.tx.DB.QueryRow(`SELECT m.musicbrainz_release_id, m.musicbrainz_release_group_id, m.musicbrainz_date
+		FROM albums a LEFT JOIN music_album_metadata m ON m.album_id=a.id WHERE a.id=?`, ids["Owner"]).Scan(&release, &group, &date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release.Valid || group.Valid || date.Valid {
+		t.Fatalf("owner took release %v group %v date %v, want no MusicBrainz values", release, group, date)
+	}
+}
+
 // A merge keeps the owner's provider type, or takes the redundant album's
 // when the owner has none.
 func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
@@ -327,6 +369,86 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	want := []string{"Lead", "Gamma Delta", "Epsilon Zeta", "Omega Psi"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("credits = %q, want %q", names, want)
+	}
+}
+
+// A file directly in a library root named like a disc folder takes no disc
+// number from it.
+func TestResolveTrackFileTakesNoDiscFromTheLibraryRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "CD2")
+	path := filepath.Join(root, "track.mp3")
+	s := setupMusicScanner(t)
+	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead", Album: "Album", Track: "1"}),
+	})
+	resolved, err := s.resolveTrackFile(context.Background(), root, scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if resolved.params.Disc != 0 || resolved.pathDependent {
+		t.Fatalf("disc = %d, path dependent = %v, want no disc from the root", resolved.params.Disc, resolved.pathDependent)
+	}
+}
+
+// A no-break space beside "feat." or "&" separates names as a space does.
+func TestResolveTrackFileReadsNoBreakSpacesAsSpaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "track.mp3")
+	s := setupMusicScanner(t)
+	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Juanes\u00a0feat.\u00a0Nelly Furtado, Alpha Beta\u00a0&\u00a0Gamma Delta", AlbumArtist: "Juanes"}),
+	})
+	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	names := make([]string, 0, len(resolved.musicians))
+	for _, musician := range resolved.musicians {
+		names = append(names, musician.name)
+	}
+	want := []string{"Juanes", "Nelly Furtado", "Alpha Beta", "Gamma Delta"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("credits = %q, want %q", names, want)
+	}
+}
+
+// A folder name with a no-break space fills an untagged file's credits as
+// the same name in a tag does, so the two files share their artist and album.
+func TestScanReadsNoBreakSpacesInFolderNamesAsSpaces(t *testing.T) {
+	s := setupMusicScanner(t)
+	root := t.TempDir()
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"Nelly\u00a0Furtado/Folklore/01 Tagged.mp3":   {Title: "Tagged", Artist: "Nelly\u00a0Furtado", Album: "Folklore", Track: "1"},
+		"Nelly\u00a0Furtado/Folklore/02 Untagged.mp3": {},
+	})
+	musicians := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians")
+	albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
+	named := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians WHERE name='Nelly Furtado'")
+	if musicians != 1 || albums != 1 || named != 1 {
+		t.Fatalf("musicians=%d albums=%d plain-named=%d, want one artist named with a space and one album", musicians, albums, named)
+	}
+}
+
+// A Various Artists folder spelled with a no-break space is a compilation
+// folder too.
+func TestScanReadsAVariousArtistsFolderWithANoBreakSpace(t *testing.T) {
+	s := setupMusicScanner(t)
+	root := t.TempDir()
+	scanUnderRoot(t, s, root, 5, map[string]ffprobe.FormatTags{
+		"Various Artists/Mix/01 Alpha - One.mp3":     {},
+		"Various\u00a0Artists/Mix/02 Beta - Two.mp3": {},
+	})
+	var albums int
+	var albumType, musician sql.NullString
+	err := s.tx.DB.QueryRow(`SELECT count(*), MAX(album_type), MAX(musician) FROM albums`).Scan(&albums, &albumType, &musician)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if albums != 1 || albumType.String != "compilation" || musician.String != variousArtists {
+		t.Fatalf("albums=%d type=%v artist=%v, want one Various Artists compilation", albums, albumType, musician)
+	}
+	artists := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musicians WHERE name IN ('Alpha', 'Beta')")
+	if artists != 2 {
+		t.Fatalf("credited artists = %d, want each file's artist from its name", artists)
 	}
 }
 
