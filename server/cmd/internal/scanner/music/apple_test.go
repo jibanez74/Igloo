@@ -490,8 +490,8 @@ func TestAppleBreakerStopsAfterThreeFailedRequests(t *testing.T) {
 		INSERT INTO albums(title, sort_title) SELECT 'Album ' || i, 'Album ' || i FROM n;
 		INSERT INTO tracks(title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id)
 		SELECT 'Track', 'Track', '/music/' || id || '.m4a', id || '.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', id FROM albums;
-		INSERT INTO music_track_metadata(track_id, artist_tag, artist_sort, album_sort, apple_album_id)
-		SELECT id, '', '', '', 1000 + id FROM tracks;`)
+		INSERT INTO music_track_metadata(track_id, album_sort, apple_album_id)
+		SELECT id, '', 1000 + id FROM tracks;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,8 +752,8 @@ func seedAppleMerge(t *testing.T, s *Scanner, ownerID int64) {
 		VALUES ('album', ?, 'apple', 'matched');
 		INSERT INTO tracks(title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id)
 		SELECT 'Track', 'Track', '/music/' || id || '.m4a', id || '.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', id FROM albums;
-		INSERT INTO music_track_metadata(track_id, artist_tag, artist_sort, album_sort, apple_track_id, apple_album_id)
-		SELECT id, '', '', '', CASE WHEN album_id = ? THEN 201 ELSE 101 END,
+		INSERT INTO music_track_metadata(track_id, album_sort, apple_track_id, apple_album_id)
+		SELECT id, '', CASE WHEN album_id = ? THEN 201 ELSE 101 END,
 		CASE WHEN album_id = ? THEN 12 ELSE 11 END FROM tracks;`, ownerID, ownerID, ownerID, ownerID, ownerID)
 	if err != nil {
 		t.Fatal(err)

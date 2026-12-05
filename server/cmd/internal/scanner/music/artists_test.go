@@ -263,8 +263,8 @@ func TestMusicBrainzCreditGivesARenamedArtistItsID(t *testing.T) {
 }
 
 // A name the release writes goes before an artist's own name: the artist it
-// credits outright keeps its id beside a renamed one, and an own name with no
-// letter or digit names nobody.
+// credits outright keeps its id beside a renamed one, and an own name whose
+// key is empty names nobody.
 func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
 	f := newProviderFixture(t)
 	f.s.audioDB = nil

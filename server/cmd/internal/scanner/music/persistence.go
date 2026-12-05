@@ -122,7 +122,7 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 
 	tags := resolved.tags
 	err = qtx.SaveMusicTrackMetadata(ctx, database.SaveMusicTrackMetadataParams{
-		TrackID: trackID, ArtistTag: resolved.artistTag, ArtistSort: resolved.artistSort, AlbumSort: resolved.albumSort,
+		TrackID: trackID, AlbumSort: resolved.albumSort,
 		AppleTrackID: helpers.NullInt64(resolved.catalog.Track), AppleAlbumID: helpers.NullInt64(resolved.catalog.Album),
 		MbRecordingID: helpers.NullString(tags.recordingID), MbReleaseID: helpers.NullString(tags.releaseID),
 		MbReleaseGroupID: helpers.NullString(tags.releaseGroupID), MbAlbumArtistIds: helpers.NullString(joinTagList(tags.albumArtistIDs)),

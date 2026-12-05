@@ -25,10 +25,9 @@ type resolvedTrack struct {
 	tags    trackTags
 	// genreTags are the genres the file names: one, or each value of a
 	// repeated Vorbis GENRE.
-	genreTags  []string
-	artistTag  string
-	artistSort string
-	albumSort  string
+	genreTags []string
+	artistTag string
+	albumSort string
 	// picture is the stream index of the picture the file embeds; see
 	// embeddedPicture.
 	picture sql.NullInt64
@@ -247,7 +246,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		catalog:   catalog,
 		tags:      extra,
 		genreTags: genres,
-		artistTag: tags.Artist, artistSort: tags.SortArtist, albumSort: strings.TrimSpace(tags.SortAlbum),
+		artistTag: tags.Artist, albumSort: strings.TrimSpace(tags.SortAlbum),
 		picture: embeddedPicture(info.Streams), pathDependent: pathDependent,
 	}
 
