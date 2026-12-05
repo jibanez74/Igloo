@@ -144,6 +144,56 @@ func TestSearchReleasesEscapesTheQuery(t *testing.T) {
 	}
 }
 
+// The service indexes a mark standing alone as a word, so a phrase leaves
+// it out and allows a word in its place.
+func TestSearchReleasesLeavesLoneMarksOutOfThePhrase(t *testing.T) {
+	var query string
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("query")
+		serveFile(t, w, "search.json")
+	})
+	cases := []struct{ title, want string }{
+		{"Oro - Lo Nuevo y Lo Mejor", `release:"Oro Lo Nuevo y Lo Mejor"~1`},
+		{"Lilo & Stitch", `release:"Lilo Stitch"~1`},
+		{"A – B / C", `release:"A B C"~2`},
+		{"X-Ray: Live!", `release:"X\-Ray\: Live\!"`},
+		{"÷", `release:"÷"`},
+		{"+ -", `release:"\+ \-"`},
+	}
+	for _, tc := range cases {
+		_, err := service.SearchReleases(context.Background(), tc.title, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if query != tc.want {
+			t.Errorf("query for %q = %s, want %s", tc.title, query, tc.want)
+		}
+	}
+}
+
+func TestSearchReleasesByArtistWords(t *testing.T) {
+	var query string
+	service, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("query")
+		if r.URL.Query().Get("limit") != "25" {
+			t.Errorf("limit = %q", r.URL.Query().Get("limit"))
+		}
+		serveFile(t, w, "search.json")
+	})
+
+	releases, err := service.SearchReleasesByArtistWords(context.Background(), "En Vivo", "Los Enanitos (Verdes) & Co.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `release:"En Vivo" AND artist:(Los Enanitos \(Verdes\) Co.)`
+	if query != want {
+		t.Fatalf("query = %s, want %s", query, want)
+	}
+	if len(releases) != 6 {
+		t.Fatalf("releases = %d", len(releases))
+	}
+}
+
 func TestNotFoundAndErrors(t *testing.T) {
 	status := http.StatusNotFound
 	service, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {

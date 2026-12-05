@@ -47,6 +47,7 @@ type MusicBrainzService interface {
 	Release(ctx context.Context, id string) (musicbrainz.Release, error)
 	GroupReleases(ctx context.Context, groupID string) ([]musicbrainz.Release, error)
 	SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error)
+	SearchReleasesByArtistWords(ctx context.Context, title, artist string) ([]musicbrainz.Release, error)
 	SearchArtists(ctx context.Context, name string) ([]musicbrainz.Artist, error)
 	Artist(ctx context.Context, id string) (musicbrainz.Artist, error)
 }
@@ -205,46 +206,98 @@ func musicBrainzLocalAlbum(row database.GetMusicAlbumMusicBrainzLookupRow) music
 	return album
 }
 
-// searchMusicBrainz searches by the title's core and the album artist, then,
-// when that finds nothing that agrees, by the title alone; results of another
-// kind than the album never count (likelyReleases). A best match whose track
-// count differs from the album's is compared with the rest of its release
-// group, which a search seldom returns whole. When no result counts, the
-// group of the best one left out of either search is read instead: the
-// album's own edition may be one the searches did not return. Either way the group's editions
-// count as the results do.
-func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzService, album musicmatch.Album) (musicBrainzMatch, error) {
+// releaseSearch is one search for an album's release.
+type releaseSearch struct {
+	// album is the album as the search's results are scored against it: its
+	// title may leave the artist's name out.
+	album         musicmatch.Album
+	title, artist string
+	// words searches by any word of artist rather than by the whole name.
+	words bool
+}
+
+// releaseSearches lists the searches for album, the most exact first: by the
+// title's core and the album artist; by the core and any word of the artist,
+// for an artist the service knows by another form of the name ("Enanitos
+// Verdes" for "Los Enanitos Verdes"), which searchMusicBrainz runs only when
+// the name found no release; by the core alone; by the core without
+// the artist's name a store wrote into it (musicmatch.WithoutArtist); and by
+// the whole title, for a note the service writes as a subtitle, which the
+// many namesakes of a short core can crowd out of the core's results. A
+// compilation is never searched by artist.
+func releaseSearches(album musicmatch.Album) []releaseSearch {
 	core := musicmatch.ParseTitle(album.Title).Core
-	artists := []string{album.Artist}
-	if musicmatch.IsVariousArtists(album.Artist) {
-		artists = []string{""}
-	} else {
-		artists = append(artists, "")
+	various := musicmatch.IsVariousArtists(album.Artist)
+	searches := make([]releaseSearch, 0, 5)
+	if !various {
+		searches = append(searches, releaseSearch{album: album, title: core, artist: album.Artist})
+		severalWords := len(strings.Fields(album.Artist)) > 1
+		if severalWords {
+			searches = append(searches, releaseSearch{album: album, title: core, artist: album.Artist, words: true})
+		}
 	}
+	searches = append(searches, releaseSearch{album: album, title: core})
+	if !various {
+		bare, carriesArtist := musicmatch.WithoutArtist(album.Title, album.Artist)
+		if carriesArtist {
+			own := album
+			own.Title = bare
+			searches = append(searches, releaseSearch{album: own, title: musicmatch.ParseTitle(bare).Core, artist: album.Artist})
+		}
+	}
+	whole := strings.TrimSpace(album.Title)
+	if musicmatch.Key(whole) != musicmatch.Key(core) {
+		searches = append(searches, releaseSearch{album: album, title: whole})
+	}
+	return searches
+}
+
+// searchMusicBrainz runs the album's searches (releaseSearches) until one
+// finds a release that agrees; results of another kind than the album never
+// count (likelyReleases). A best match whose track count differs from the
+// album's is compared with the rest of its release group, which a search
+// seldom returns whole. When no result counts, the group of the best one left
+// out of any search is read instead: the album's own edition may be one the
+// searches did not return. Either way the group's editions count as the
+// results do.
+func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzService, album musicmatch.Album) (musicBrainzMatch, error) {
 	var release musicbrainz.Release
 	score, matched := 0, false
 	groupID, leftOutScore := "", 0
-	for _, artist := range artists {
-		releases, err := service.SearchReleases(ctx, core, artist)
+	// scored is the album as the search that named the group scored it.
+	scored := album
+	nameFound := false
+	for _, search := range releaseSearches(album) {
+		// Releases under the artist's name show the service knows the artist
+		// by it, so its words would find the same ones.
+		if search.words && nameFound {
+			continue
+		}
+		find := service.SearchReleases
+		if search.words {
+			find = service.SearchReleasesByArtistWords
+		}
+		releases, err := find(ctx, search.title, search.artist)
 		if err != nil {
 			return musicBrainzMatch{}, err
 		}
-		likely := likelyReleases(album, releases)
-		best, bestScore, ok := musicmatch.Best(album, candidates(likely))
+		nameFound = nameFound || (search.artist != "" && len(releases) > 0)
+		likely := likelyReleases(search.album, releases)
+		best, bestScore, ok := musicmatch.Best(search.album, candidates(likely))
 		if ok {
 			release, score, matched = releaseByID(likely, best.ID), bestScore, true
-			groupID = ""
+			groupID, scored = "", search.album
 			if album.Tracks > 0 && best.Tracks != album.Tracks {
 				groupID = best.Group
 			}
 			break
 		}
 		// None that counts agrees, so the best of all is one left out; the
-		// better of the two searches' names the group to read.
-		leftOut, points, agrees := musicmatch.Best(album, candidates(releases))
+		// best of the searches' names the group to read.
+		leftOut, points, agrees := musicmatch.Best(search.album, candidates(releases))
 		better := agrees && (groupID == "" || points > leftOutScore)
 		if better {
-			groupID, leftOutScore = leftOut.Group, points
+			groupID, leftOutScore, scored = leftOut.Group, points, search.album
 		}
 	}
 	if groupID != "" {
@@ -252,8 +305,8 @@ func (s *Scanner) searchMusicBrainz(ctx context.Context, service MusicBrainzServ
 		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
 			return musicBrainzMatch{}, err
 		}
-		editions := likelyReleases(album, group)
-		closest, closestScore, ok := musicmatch.Closest(album, candidates(editions))
+		editions := likelyReleases(scored, group)
+		closest, closestScore, ok := musicmatch.Closest(scored, candidates(editions))
 		closer := ok && (!matched || closestScore > score)
 		if closer {
 			release, score, matched = releaseByID(editions, closest.ID), closestScore, true

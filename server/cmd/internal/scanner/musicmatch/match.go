@@ -132,6 +132,42 @@ func ParseTitle(title string) Title {
 	return parsed
 }
 
+// artistSeparators part a title from the artist's name a store writes into
+// it.
+var artistSeparators = []string{": ", " - ", " – ", " — "}
+
+// WithoutArtist returns title without the album artist's name a store writes
+// before or after its core, as "MTV Unplugged: Katy Perry (Live)" and "André
+// Rieu: At the Movies" carry it, keeping the notes after the core; a catalog
+// that credits the artist titles the album "MTV Unplugged". ok is false for a
+// title that does not carry the name, or holds nothing else.
+func WithoutArtist(title, artist string) (string, bool) {
+	name := Key(artist)
+	if name == "" {
+		return "", false
+	}
+	trimmed := strings.TrimSpace(title)
+	core := ParseTitle(trimmed).Core
+	notes := trimmed[len(core):]
+	for _, separator := range artistSeparators {
+		before, after, found := strings.Cut(core, separator)
+		leads := found && Key(before) == name && Key(after) != ""
+		if leads {
+			return strings.TrimSpace(after) + notes, true
+		}
+		at := strings.LastIndex(core, separator)
+		if at < 0 {
+			continue
+		}
+		rest, last := core[:at], core[at+len(separator):]
+		closes := Key(last) == name && Key(rest) != ""
+		if closes {
+			return strings.TrimSpace(rest) + notes, true
+		}
+	}
+	return "", false
+}
+
 // Key is text reduced for comparison: no case, marks, punctuation or spaces,
 // and "&" and "+" read as "and".
 func Key(text string) string {
@@ -160,7 +196,7 @@ func IsVariousArtists(artist string) bool {
 // more its artist ids, track count, year, status and type agree.
 func Score(album Album, candidate Candidate) (int, bool) {
 	local, remote := ParseTitle(album.Title), ParseTitle(candidate.Title)
-	if Key(local.Core) == "" || Key(local.Core) != Key(remote.Core) {
+	if !titlesAgree(album.Title, local, candidate.Title, remote) {
 		return 0, false
 	}
 	idsAgree := sharesID(album.ArtistIDs, candidate.ArtistIDs)
@@ -168,6 +204,19 @@ func Score(album Album, candidate Candidate) (int, bool) {
 		return 0, false
 	}
 	return rate(album, local, candidate, idsAgree), true
+}
+
+// titlesAgree compares the titles' cores, or the titles whole: a catalog may
+// write as a subtitle the note another brackets, "Baby Driver: Music From the
+// Motion Picture" for "Baby Driver (Music from the Motion Picture)", and only
+// the bracket is cut from a core.
+func titlesAgree(title string, local Title, candidateTitle string, remote Title) bool {
+	core := Key(local.Core)
+	if core != "" && core == Key(remote.Core) {
+		return true
+	}
+	whole := Key(title)
+	return whole != "" && whole == Key(candidateTitle)
 }
 
 func rate(album Album, local Title, candidate Candidate, idsAgree bool) int {

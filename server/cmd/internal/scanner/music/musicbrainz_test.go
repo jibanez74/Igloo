@@ -27,6 +27,8 @@ type fakeMusicBrainz struct {
 	groups   map[string][]musicbrainz.Release
 	// search answers by title and artist; an absent key finds nothing.
 	search map[[2]string][]musicbrainz.Release
+	// words answers a search by any word of the artist, by title and artist.
+	words map[[2]string][]musicbrainz.Release
 	// artists answers an artist search by name; an absent name finds
 	// nothing.
 	artists map[string][]musicbrainz.Artist
@@ -70,6 +72,14 @@ func (f *fakeMusicBrainz) SearchReleases(_ context.Context, title, artist string
 		return nil, err
 	}
 	return f.search[[2]string{title, artist}], nil
+}
+
+func (f *fakeMusicBrainz) SearchReleasesByArtistWords(_ context.Context, title, artist string) ([]musicbrainz.Release, error) {
+	err := f.record(fmt.Sprintf("words %q %q", title, artist))
+	if err != nil {
+		return nil, err
+	}
+	return f.words[[2]string{title, artist}], nil
 }
 
 func (f *fakeMusicBrainz) SearchArtists(_ context.Context, name string) ([]musicbrainz.Artist, error) {
@@ -540,7 +550,7 @@ func TestMusicBrainzStageLeavesAStudioNamesakeOfALiveAlbumUnmatched(t *testing.T
 	f.scan(t)
 
 	calls := f.mb.requests()
-	want := []string{`search "Paula Fernandes" "Paula Fernandes"`, `search "Paula Fernandes" ""`, "group debut-group"}
+	want := []string{`search "Paula Fernandes" "Paula Fernandes"`, `search "Paula Fernandes" ""`, `search "Paula Fernandes (Ao Vivo)" ""`, "group debut-group"}
 	if fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Fatalf("requests = %v, want %v", calls, want)
 	}
@@ -597,7 +607,7 @@ func TestMusicBrainzStageRecordsAMissAndSearchesByTitleAlone(t *testing.T) {
 	f.scan(t)
 
 	calls := f.mb.requests()
-	want := []string{`search "Lost Tapes" "Nobody Known"`, `search "Lost Tapes" ""`}
+	want := []string{`search "Lost Tapes" "Nobody Known"`, `words "Lost Tapes" "Nobody Known"`, `search "Lost Tapes" ""`}
 	if fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Fatalf("requests = %v, want %v", calls, want)
 	}
@@ -607,6 +617,82 @@ func TestMusicBrainzStageRecordsAMissAndSearchesByTitleAlone(t *testing.T) {
 	}
 	if status := f.s.Status().Lookups; status.Unmatched != 1 {
 		t.Fatalf("lookups = %+v", status)
+	}
+}
+
+// The searches that follow a miss, each one a miss the 2026-12-05 library run
+// had: an artist the service knows by another form of the name, a title a
+// store wrote the artist's name into, and a soundtrack whose note the service
+// writes as a subtitle.
+func TestMusicBrainzStageSearchesPastTheFirstMiss(t *testing.T) {
+	release := func(title, artist string, tracks int) musicbrainz.Release {
+		return musicbrainz.Release{ID: "found", Title: title, Status: "Official", Date: "2004", GroupID: "found-group", PrimaryType: "Album",
+			Credits: []musicbrainz.Credit{{Name: artist}}, TrackCount: tracks, Score: 100}
+	}
+	namesake := release("Beauty and the Beast", "The Dark Orchestra", 11)
+	namesake.ID = "namesake"
+	cases := []struct {
+		name          string
+		album, artist string
+		search, words map[[2]string][]musicbrainz.Release
+		want          []string
+	}{
+		{
+			name: "by the artist's words when the name finds nothing", album: "En Vivo", artist: "Los Enanitos Verdes",
+			words: map[[2]string][]musicbrainz.Release{{"En Vivo", "Los Enanitos Verdes"}: {release("En vivo", "Los Bunkers", 2), release("En vivo", "Enanitos Verdes", 2)}},
+			want:  []string{`search "En Vivo" "Los Enanitos Verdes"`, `words "En Vivo" "Los Enanitos Verdes"`},
+		},
+		{
+			name: "without the artist's name in the title", album: "MTV Unplugged: Katy Perry (Live)", artist: "Katy Perry",
+			search: map[[2]string][]musicbrainz.Release{{"MTV Unplugged", "Katy Perry"}: {release("MTV Unplugged", "Katy Perry", 2)}},
+			want: []string{
+				`search "MTV Unplugged: Katy Perry" "Katy Perry"`, `words "MTV Unplugged: Katy Perry" "Katy Perry"`,
+				`search "MTV Unplugged: Katy Perry" ""`, `search "MTV Unplugged" "Katy Perry"`,
+			},
+		},
+		{
+			name: "by the whole title when namesakes crowd the core's results", album: "Beauty and the Beast (Original Motion Picture Soundtrack)", artist: "Various Artists",
+			search: map[[2]string][]musicbrainz.Release{
+				{"Beauty and the Beast", ""}:                                      {namesake},
+				{"Beauty and the Beast (Original Motion Picture Soundtrack)", ""}: {release("Beauty and the Beast: Original Motion Picture Soundtrack", "Various Artists", 2)},
+			},
+			want: []string{`search "Beauty and the Beast" ""`, `search "Beauty and the Beast (Original Motion Picture Soundtrack)" ""`},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMBFixture(t)
+			f.tracks(t, tc.album, tc.artist, 2, ffprobe.FormatTags{})
+			f.mb.search, f.mb.words = tc.search, tc.words
+
+			f.scan(t)
+
+			calls := f.mb.requests()
+			if fmt.Sprint(calls) != fmt.Sprint(tc.want) {
+				t.Fatalf("requests = %v, want %v", calls, tc.want)
+			}
+			album := f.mbAlbum(t, tc.album)
+			if album.status.String != musicStatusMatched || album.releaseID.String != "found" || album.groupID.String != "found-group" {
+				t.Fatalf("album = %+v, want the release found", album)
+			}
+		})
+	}
+}
+
+// Releases under the artist's name show the service knows it, so a miss
+// among them is not searched again by the name's words.
+func TestMusicBrainzStageSkipsTheArtistsWordsWhenTheNameFoundReleases(t *testing.T) {
+	f := newMBFixture(t)
+	f.tracks(t, "Lost Tapes", "Nobody Known", 1, ffprobe.FormatTags{})
+	other := musicbrainz.Release{ID: "other", Title: "Lost Tapes II", GroupID: "other-group", Credits: []musicbrainz.Credit{{Name: "Nobody Known"}}, TrackCount: 1}
+	f.mb.search = map[[2]string][]musicbrainz.Release{{"Lost Tapes", "Nobody Known"}: {other}}
+
+	f.scan(t)
+
+	calls := f.mb.requests()
+	want := []string{`search "Lost Tapes" "Nobody Known"`, `search "Lost Tapes" ""`}
+	if fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Fatalf("requests = %v, want %v", calls, want)
 	}
 }
 
@@ -781,7 +867,7 @@ func TestMusicBrainzStageStopsForASettingsChange(t *testing.T) {
 	f.tracks(t, "A2", "Band", 1, ffprobe.FormatTags{})
 	searched := 0
 	f.s.musicBrainz = func(string) MusicBrainzService {
-		return searchHook{fake: f.mb, after: func() {
+		return searchHook{fakeMusicBrainz: f.mb, after: func() {
 			searched++
 			f.mu.Lock()
 			f.settings.MusicBrainzURL = "http://mirror.lan:5000"
@@ -809,7 +895,7 @@ func TestMusicBrainzSettingsChangeLeavesNothingToRetry(t *testing.T) {
 	f.mb.err = providerhttp.ErrUnavailable
 	searched := 0
 	f.s.musicBrainz = func(string) MusicBrainzService {
-		return searchHook{fake: f.mb, after: func() {
+		return searchHook{fakeMusicBrainz: f.mb, after: func() {
 			searched++
 			if searched == 2 {
 				f.mu.Lock()
@@ -827,30 +913,15 @@ func TestMusicBrainzSettingsChangeLeavesNothingToRetry(t *testing.T) {
 	f.retryQueued(t)
 }
 
+// searchHook runs after once each release search has answered.
 type searchHook struct {
-	fake  *fakeMusicBrainz
+	*fakeMusicBrainz
 	after func()
-}
-
-func (h searchHook) Release(ctx context.Context, id string) (musicbrainz.Release, error) {
-	return h.fake.Release(ctx, id)
-}
-
-func (h searchHook) GroupReleases(ctx context.Context, id string) ([]musicbrainz.Release, error) {
-	return h.fake.GroupReleases(ctx, id)
-}
-
-func (h searchHook) SearchArtists(ctx context.Context, name string) ([]musicbrainz.Artist, error) {
-	return h.fake.SearchArtists(ctx, name)
-}
-
-func (h searchHook) Artist(ctx context.Context, id string) (musicbrainz.Artist, error) {
-	return h.fake.Artist(ctx, id)
 }
 
 func (h searchHook) SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error) {
 	defer h.after()
-	return h.fake.SearchReleases(ctx, title, artist)
+	return h.fakeMusicBrainz.SearchReleases(ctx, title, artist)
 }
 
 func TestMusicBrainzAlbumType(t *testing.T) {
