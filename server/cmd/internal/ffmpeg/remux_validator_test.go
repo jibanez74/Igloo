@@ -193,6 +193,22 @@ func TestValidateRemuxSafetyRejectsCorruptFragments(t *testing.T) {
 	}
 }
 
+// The remux validator reads boxes strictly: an extended box whose largesize is
+// 0 is malformed here, unlike in the iTunes catalog reader.
+func TestValidateRemuxSafetyRejectsZeroLargeSizeBox(t *testing.T) {
+	dir := t.TempDir()
+	segment := fmp4testutil.BuildSegment(fmp4testutil.BuildVideoSample(true), false)
+	segment = append(segment, 0, 0, 0, 1, 'f', 'r', 'e', 'e', 0, 0, 0, 0, 0, 0, 0, 0)
+	if err := fmp4testutil.WriteFragmentFiles(dir, fmp4testutil.BuildInitMP4(), segment); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	_, err := ValidateRemuxSafety(dir, 1)
+	if err == nil || !strings.Contains(err.Error(), "invalid MP4 box size") {
+		t.Fatalf("error = %v, want invalid MP4 box size", err)
+	}
+}
+
 // A failure partway through must still report the segments already validated.
 func TestValidateRemuxSafetyReturnsPartialSummaryOnLaterSegmentFailure(t *testing.T) {
 	validSegment := fmp4testutil.BuildSegment(fmp4testutil.BuildVideoSample(true), false)
