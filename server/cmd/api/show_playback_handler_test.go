@@ -831,13 +831,11 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 		}
 	}
 
-	calls := ffmpegRunner.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("FFmpeg calls = %d, want one per episode", len(calls))
-	}
+	// One call per episode.
+	calls := assertRunHLSProfiles(t, ffmpegRunner, helpers.HLS_PROFILE_720P_3MBPS, helpers.HLS_PROFILE_720P_3MBPS)
 	for i, call := range calls {
-		if call.SourcePath != fixture.FilePath || call.Profile != helpers.HLS_PROFILE_720P_3MBPS {
-			t.Fatalf("call %d source/profile = %q/%q, want the show file and %s", i, call.SourcePath, call.Profile, helpers.HLS_PROFILE_720P_3MBPS)
+		if call.SourcePath != fixture.FilePath {
+			t.Fatalf("call %d source = %q, want the show file", i, call.SourcePath)
 		}
 		// The fixture's video is stream 0 and its audio stream 1; the ordinal
 		// audio_track=0 must map to the stored audio row's ffprobe index.

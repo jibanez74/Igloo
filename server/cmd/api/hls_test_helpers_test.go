@@ -300,6 +300,23 @@ func hlsRunPlan(fixture fmp4testutil.Fixture) fakeFFmpegRunPlan {
 	}
 }
 
+// assertRunHLSProfiles stops the test unless fake ran FFmpeg once per wanted
+// profile, in order, copying video exactly for remux, and returns the calls.
+func assertRunHLSProfiles(t *testing.T, fake *fakeFFmpeg, want ...string) []ffmpeg.HLSParams {
+	t.Helper()
+
+	calls := fake.Calls()
+	must.Eq(t, "RunHLS call count", len(calls), len(want))
+	for i, call := range calls {
+		wantCopy := want[i] == helpers.HLS_PROFILE_REMUX
+		matches := call.Profile == want[i] && call.CopyVideo == wantCopy
+		if !matches {
+			t.Fatalf("RunHLS call %d = profile %q CopyVideo %v, want %q CopyVideo %v", i, call.Profile, call.CopyVideo, want[i], wantCopy)
+		}
+	}
+	return calls
+}
+
 // noMetadataProbe completes ffprobe.FfprobeInterface for stubs that answer
 // only some of its requests.
 type noMetadataProbe struct{}

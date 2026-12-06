@@ -1935,10 +1935,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 		t.Fatalf("audio bitrate header = %q, want 768k", got)
 	}
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioProfile == nil || calls[0].AudioProfile.Encoder != "eac3" || calls[0].AudioProfile.Channels != 6 {
 		t.Fatalf("RunHLS AudioProfile = %+v, want the resolved eac3 5.1 profile", calls[0].AudioProfile)
 	}

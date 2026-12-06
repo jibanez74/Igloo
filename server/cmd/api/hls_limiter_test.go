@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -12,52 +13,46 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-func TestConfiguredHLSMaxCPUTranscodes(t *testing.T) {
+// Each limit takes a positive integer, surrounding whitespace allowed, and
+// falls back to its default otherwise. Zero would disable transcoding entirely
+// rather than mean "unlimited".
+func TestConfiguredHLSLimits(t *testing.T) {
+	cpuDefault := defaultHLSMaxCPUTranscodes()
+	sessionsDefault := hlsMaxPersonalSessionsPerUserDefault
 	tests := []struct {
 		name string
-		raw  string
-		want int
+		env  string
+		read func() int
+		want map[string]int
 	}{
-		{name: "unset falls back to the CPU-derived default", raw: "", want: defaultHLSMaxCPUTranscodes()},
-		{name: "explicit limit is honoured", raw: "2", want: 2},
-		{name: "surrounding whitespace is trimmed", raw: " 3 ", want: 3},
-		{name: "non-numeric value falls back", raw: "abc", want: defaultHLSMaxCPUTranscodes()},
-		// Zero would disable transcoding entirely rather than mean "unlimited".
-		{name: "zero falls back", raw: "0", want: defaultHLSMaxCPUTranscodes()},
-		{name: "negative falls back", raw: "-4", want: defaultHLSMaxCPUTranscodes()},
+		{
+			name: "configuredHLSMaxCPUTranscodes",
+			env:  "HLS_MAX_CPU_TRANSCODES",
+			read: configuredHLSMaxCPUTranscodes,
+			want: map[string]int{"": cpuDefault, "2": 2, " 3 ": 3, "abc": cpuDefault, "0": cpuDefault, "-4": cpuDefault},
+		},
+		{
+			name: "configuredHLSMaxHWTranscodes",
+			env:  "HLS_MAX_HW_TRANSCODES",
+			read: configuredHLSMaxHWTranscodes,
+			want: map[string]int{"": hlsHWTranscodeDefault, "8": 8, " 5 ": 5, "gpu": hlsHWTranscodeDefault, "0": hlsHWTranscodeDefault, "-1": hlsHWTranscodeDefault},
+		},
+		{
+			name: "configuredHLSMaxPersonalSessionsPerUser",
+			env:  "HLS_MAX_SESSIONS_PER_USER",
+			read: configuredHLSMaxPersonalSessionsPerUser,
+			want: map[string]int{"": sessionsDefault, "5": 5, " 1 ": 1, "many": sessionsDefault, "0": sessionsDefault},
+		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HLS_MAX_CPU_TRANSCODES", tt.raw)
+		for raw, want := range tt.want {
+			t.Run(tt.name+"/"+strconv.Quote(raw), func(t *testing.T) {
+				t.Setenv(tt.env, raw)
 
-			got := configuredHLSMaxCPUTranscodes()
-			must.Eq(t, "configuredHLSMaxCPUTranscodes()", got, tt.want)
-		})
-	}
-}
-
-func TestConfiguredHLSMaxHWTranscodes(t *testing.T) {
-	tests := []struct {
-		name string
-		raw  string
-		want int
-	}{
-		{name: "unset falls back to the default", raw: "", want: hlsHWTranscodeDefault},
-		{name: "explicit limit is honoured", raw: "8", want: 8},
-		{name: "surrounding whitespace is trimmed", raw: " 5 ", want: 5},
-		{name: "non-numeric value falls back", raw: "gpu", want: hlsHWTranscodeDefault},
-		{name: "zero falls back", raw: "0", want: hlsHWTranscodeDefault},
-		{name: "negative falls back", raw: "-1", want: hlsHWTranscodeDefault},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HLS_MAX_HW_TRANSCODES", tt.raw)
-
-			got := configuredHLSMaxHWTranscodes()
-			must.Eq(t, "configuredHLSMaxHWTranscodes()", got, tt.want)
-		})
+				must.Eq(t, tt.name+"()", tt.read(), want)
+			})
+		}
 	}
 }
 
@@ -84,29 +79,6 @@ func TestHLSTranscodePoolFor(t *testing.T) {
 			if got != tt.want {
 				t.Fatalf("hlsTranscodePoolFor(%v, %q) = %s, want %s", tt.copyVideo, tt.device, got, tt.want)
 			}
-		})
-	}
-}
-
-func TestConfiguredHLSMaxPersonalSessionsPerUser(t *testing.T) {
-	tests := []struct {
-		name string
-		raw  string
-		want int
-	}{
-		{name: "unset falls back to the default", raw: "", want: hlsMaxPersonalSessionsPerUserDefault},
-		{name: "explicit limit is honoured", raw: "5", want: 5},
-		{name: "surrounding whitespace is trimmed", raw: " 1 ", want: 1},
-		{name: "non-numeric value falls back", raw: "many", want: hlsMaxPersonalSessionsPerUserDefault},
-		{name: "zero falls back", raw: "0", want: hlsMaxPersonalSessionsPerUserDefault},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HLS_MAX_SESSIONS_PER_USER", tt.raw)
-
-			got := configuredHLSMaxPersonalSessionsPerUser()
-			must.Eq(t, "configuredHLSMaxPersonalSessionsPerUser()", got, tt.want)
 		})
 	}
 }
