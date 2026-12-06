@@ -8,18 +8,12 @@ import (
 	"path/filepath"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/isobmff"
 )
 
 type RemuxValidationSummary struct {
 	CheckedSegments    int
 	CheckedSyncSamples int
-}
-
-type mp4Box struct {
-	Type         string
-	Start        int
-	End          int
-	PayloadStart int
 }
 
 type trackFragment struct {
@@ -99,7 +93,7 @@ func ValidateRemuxSafety(outDir string, segmentCount int) (RemuxValidationSummar
 }
 
 func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
-	moov, ok, err := findDirectChildBox(data, 0, len(data), "moov")
+	moov, ok, err := isobmff.FindChild(data, 0, len(data), "moov")
 	if err != nil {
 		return 0, videoSampleFormat{}, err
 	}
@@ -107,7 +101,7 @@ func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
 		return 0, videoSampleFormat{}, fmt.Errorf("missing moov box")
 	}
 
-	traks, err := listDirectChildBoxes(data, moov.PayloadStart, moov.End)
+	traks, err := isobmff.ChildBoxes(data, moov.PayloadStart, moov.End)
 	if err != nil {
 		return 0, videoSampleFormat{}, err
 	}
@@ -155,8 +149,8 @@ func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
 	return 0, videoSampleFormat{}, fmt.Errorf("missing video track")
 }
 
-func parseTrackHeader(data []byte, trak mp4Box) (uint32, string, error) {
-	children, err := listDirectChildBoxes(data, trak.PayloadStart, trak.End)
+func parseTrackHeader(data []byte, trak isobmff.Box) (uint32, string, error) {
+	children, err := isobmff.ChildBoxes(data, trak.PayloadStart, trak.End)
 	if err != nil {
 		return 0, "", err
 	}
@@ -193,7 +187,7 @@ func parseTrackHeader(data []byte, trak mp4Box) (uint32, string, error) {
 	return trackID, handlerType, nil
 }
 
-func parseTrackID(data []byte, tkhd mp4Box) (uint32, error) {
+func parseTrackID(data []byte, tkhd isobmff.Box) (uint32, error) {
 	payload := data[tkhd.PayloadStart:tkhd.End]
 	if len(payload) < 20 {
 		return 0, fmt.Errorf("invalid tkhd payload")
@@ -213,8 +207,8 @@ func parseTrackID(data []byte, tkhd mp4Box) (uint32, error) {
 	return binary.BigEndian.Uint32(payload[trackIDOffset : trackIDOffset+4]), nil
 }
 
-func parseHandlerType(data []byte, mdia mp4Box) (string, error) {
-	hdlr, ok, err := findDirectChildBox(data, mdia.PayloadStart, mdia.End, "hdlr")
+func parseHandlerType(data []byte, mdia isobmff.Box) (string, error) {
+	hdlr, ok, err := isobmff.FindChild(data, mdia.PayloadStart, mdia.End, "hdlr")
 	if err != nil {
 		return "", err
 	}
@@ -230,37 +224,37 @@ func parseHandlerType(data []byte, mdia mp4Box) (string, error) {
 	return string(payload[8:12]), nil
 }
 
-func findVideoConfigBox(data []byte, trak mp4Box) (mp4Box, bool, error) {
-	mdia, ok, err := findDirectChildBox(data, trak.PayloadStart, trak.End, "mdia")
+func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error) {
+	mdia, ok, err := isobmff.FindChild(data, trak.PayloadStart, trak.End, "mdia")
 	if err != nil {
-		return mp4Box{}, false, err
+		return isobmff.Box{}, false, err
 	}
 	if !ok {
-		return mp4Box{}, false, fmt.Errorf("missing mdia box")
+		return isobmff.Box{}, false, fmt.Errorf("missing mdia box")
 	}
 
-	minf, ok, err := findDirectChildBox(data, mdia.PayloadStart, mdia.End, "minf")
+	minf, ok, err := isobmff.FindChild(data, mdia.PayloadStart, mdia.End, "minf")
 	if err != nil {
-		return mp4Box{}, false, err
+		return isobmff.Box{}, false, err
 	}
 	if !ok {
-		return mp4Box{}, false, fmt.Errorf("missing minf box")
+		return isobmff.Box{}, false, fmt.Errorf("missing minf box")
 	}
 
-	stbl, ok, err := findDirectChildBox(data, minf.PayloadStart, minf.End, "stbl")
+	stbl, ok, err := isobmff.FindChild(data, minf.PayloadStart, minf.End, "stbl")
 	if err != nil {
-		return mp4Box{}, false, err
+		return isobmff.Box{}, false, err
 	}
 	if !ok {
-		return mp4Box{}, false, fmt.Errorf("missing stbl box")
+		return isobmff.Box{}, false, fmt.Errorf("missing stbl box")
 	}
 
-	stsd, ok, err := findDirectChildBox(data, stbl.PayloadStart, stbl.End, "stsd")
+	stsd, ok, err := isobmff.FindChild(data, stbl.PayloadStart, stbl.End, "stsd")
 	if err != nil {
-		return mp4Box{}, false, err
+		return isobmff.Box{}, false, err
 	}
 	if !ok {
-		return mp4Box{}, false, fmt.Errorf("missing stsd box")
+		return isobmff.Box{}, false, fmt.Errorf("missing stsd box")
 	}
 
 	return findVideoConfigInSampleDescriptions(data, stsd)
@@ -275,54 +269,54 @@ var videoConfigBoxBySampleEntry = map[string]string{
 	"hev1": "hvcC",
 }
 
-func findVideoConfigInSampleDescriptions(data []byte, stsd mp4Box) (mp4Box, bool, error) {
+func findVideoConfigInSampleDescriptions(data []byte, stsd isobmff.Box) (isobmff.Box, bool, error) {
 	payload := data[stsd.PayloadStart:stsd.End]
 	if len(payload) < 8 {
-		return mp4Box{}, false, fmt.Errorf("invalid stsd payload")
+		return isobmff.Box{}, false, fmt.Errorf("invalid stsd payload")
 	}
 
 	entryCount := int(binary.BigEndian.Uint32(payload[4:8]))
 	offset := stsd.PayloadStart + 8
 	maximumEntries := (stsd.End - offset) / 8
 	if entryCount > maximumEntries {
-		return mp4Box{}, false, fmt.Errorf("invalid stsd entry count")
+		return isobmff.Box{}, false, fmt.Errorf("invalid stsd entry count")
 	}
 
 	for i := 0; i < entryCount; i++ {
-		entry, nextOffset, err := readBox(data, offset, stsd.End)
+		entry, err := isobmff.ReadBox(data, offset, stsd.End)
 		if err != nil {
-			return mp4Box{}, false, err
+			return isobmff.Box{}, false, err
 		}
 
 		configType, isVideoEntry := videoConfigBoxBySampleEntry[entry.Type]
 		if isVideoEntry {
 			childStart := entry.PayloadStart + visualSampleEntryHeaderSize
 			if childStart > entry.End {
-				return mp4Box{}, false, fmt.Errorf("invalid %s sample entry", entry.Type)
+				return isobmff.Box{}, false, fmt.Errorf("invalid %s sample entry", entry.Type)
 			}
 
-			config, ok, findErr := findDirectChildBox(data, childStart, entry.End, configType)
+			config, ok, findErr := isobmff.FindChild(data, childStart, entry.End, configType)
 			if findErr != nil {
-				return mp4Box{}, false, findErr
+				return isobmff.Box{}, false, findErr
 			}
 			if ok {
 				return config, true, nil
 			}
 		}
 
-		offset = nextOffset
+		offset = entry.End
 	}
 
-	return mp4Box{}, false, nil
+	return isobmff.Box{}, false, nil
 }
 
 func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSampleFormat) (int, error) {
-	topLevel, err := listDirectChildBoxes(data, 0, len(data))
+	topLevel, err := isobmff.ChildBoxes(data, 0, len(data))
 	if err != nil {
 		return 0, err
 	}
 
-	var moof mp4Box
+	var moof isobmff.Box
 	moofFound := false
 	var mdatRanges [][2]int64
 	for _, box := range topLevel {
@@ -426,8 +420,8 @@ func sampleWithinMdat(start int64, end int64, mdatRanges [][2]int64) bool {
 	return false
 }
 
-func parseTrackFragments(data []byte, moof mp4Box) ([]trackFragment, error) {
-	children, err := listDirectChildBoxes(data, moof.PayloadStart, moof.End)
+func parseTrackFragments(data []byte, moof isobmff.Box) ([]trackFragment, error) {
+	children, err := isobmff.ChildBoxes(data, moof.PayloadStart, moof.End)
 	if err != nil {
 		return nil, err
 	}
@@ -452,8 +446,8 @@ func parseTrackFragments(data []byte, moof mp4Box) ([]trackFragment, error) {
 	return fragments, nil
 }
 
-func parseTrackFragment(data []byte, moof mp4Box, traf mp4Box) (trackFragment, error) {
-	children, err := listDirectChildBoxes(data, traf.PayloadStart, traf.End)
+func parseTrackFragment(data []byte, moof isobmff.Box, traf isobmff.Box) (trackFragment, error) {
+	children, err := isobmff.ChildBoxes(data, traf.PayloadStart, traf.End)
 	if err != nil {
 		return trackFragment{}, err
 	}
@@ -494,7 +488,7 @@ func parseTrackFragment(data []byte, moof mp4Box, traf mp4Box) (trackFragment, e
 	return fragment, nil
 }
 
-func parseTFHD(data []byte, moof mp4Box, tfhd mp4Box) (trackFragment, error) {
+func parseTFHD(data []byte, moof isobmff.Box, tfhd isobmff.Box) (trackFragment, error) {
 	payload := data[tfhd.PayloadStart:tfhd.End]
 	if len(payload) < 8 {
 		return trackFragment{}, fmt.Errorf("invalid tfhd payload")
@@ -557,7 +551,7 @@ func parseTFHD(data []byte, moof mp4Box, tfhd mp4Box) (trackFragment, error) {
 
 func parseTRUN(
 	data []byte,
-	trun mp4Box,
+	trun isobmff.Box,
 	defaultSampleSize *uint32,
 	defaultSampleFlags *uint32,
 ) (trackRun, error) {
@@ -796,69 +790,4 @@ func isSyncSample(flags uint32) bool {
 
 func readFullBoxFlags(payload []byte) uint32 {
 	return uint32(payload[1])<<16 | uint32(payload[2])<<8 | uint32(payload[3])
-}
-
-func findDirectChildBox(data []byte, start int, end int, typ string) (mp4Box, bool, error) {
-	boxes, err := listDirectChildBoxes(data, start, end)
-	if err != nil {
-		return mp4Box{}, false, err
-	}
-	for _, box := range boxes {
-		if box.Type == typ {
-			return box, true, nil
-		}
-	}
-	return mp4Box{}, false, nil
-}
-
-func listDirectChildBoxes(data []byte, start int, end int) ([]mp4Box, error) {
-	boxes := make([]mp4Box, 0, 8)
-	offset := start
-	for offset < end {
-		box, nextOffset, err := readBox(data, offset, end)
-		if err != nil {
-			return nil, err
-		}
-		boxes = append(boxes, box)
-		offset = nextOffset
-	}
-	return boxes, nil
-}
-
-func readBox(data []byte, start int, end int) (mp4Box, int, error) {
-	if start < 0 || end < start || end > len(data) || end-start < 8 {
-		return mp4Box{}, 0, fmt.Errorf("invalid MP4 box bounds")
-	}
-
-	size32 := binary.BigEndian.Uint32(data[start : start+4])
-	box := mp4Box{
-		Type:  string(data[start+4 : start+8]),
-		Start: start,
-	}
-
-	headerSize := 8
-	boxSize := uint64(size32)
-	switch size32 {
-	case 0:
-		boxSize = uint64(end - start)
-	case 1:
-		if end-start < 16 {
-			return mp4Box{}, 0, fmt.Errorf("invalid extended MP4 box")
-		}
-		boxSize = binary.BigEndian.Uint64(data[start+8 : start+16])
-		headerSize = 16
-	}
-
-	if boxSize < uint64(headerSize) {
-		return mp4Box{}, 0, fmt.Errorf("invalid MP4 box size")
-	}
-	remaining := uint64(end - start)
-	if boxSize > remaining {
-		return mp4Box{}, 0, fmt.Errorf("MP4 box exceeds parent bounds")
-	}
-	boxEnd := start + int(boxSize)
-
-	box.End = boxEnd
-	box.PayloadStart = start + headerSize
-	return box, boxEnd, nil
 }

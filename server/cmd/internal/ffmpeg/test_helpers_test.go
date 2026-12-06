@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/isobmff"
 )
 
 const testProcessTimeout = 10 * time.Second
@@ -213,10 +214,10 @@ func hlsTestNvidiaCapabilities(tonemap bool) Capabilities {
 
 // readTestBox builds a single box and parses it back, which is the setup every
 // parseTFHD/parseTRUN table case needs.
-func readTestBox(t *testing.T, typ string, payload []byte) ([]byte, mp4Box) {
+func readTestBox(t *testing.T, typ string, payload []byte) ([]byte, isobmff.Box) {
 	t.Helper()
 	data := fmp4testutil.Box(typ, payload)
-	box, _, err := readBox(data, 0, len(data))
+	box, err := isobmff.ReadBox(data, 0, len(data))
 	if err != nil {
 		t.Fatalf("read %s box: %v", typ, err)
 	}
@@ -243,13 +244,13 @@ func appendNALForTest(destination []byte, width int, payload []byte) []byte {
 }
 
 // videoTrakForTest resolves moov and its video trak in an init segment.
-func videoTrakForTest(t *testing.T, initData []byte) (mp4Box, mp4Box) {
+func videoTrakForTest(t *testing.T, initData []byte) (isobmff.Box, isobmff.Box) {
 	t.Helper()
-	moov, found, err := findDirectChildBox(initData, 0, len(initData), "moov")
+	moov, found, err := isobmff.FindChild(initData, 0, len(initData), "moov")
 	if err != nil || !found {
 		t.Fatalf("find moov: found=%v err=%v", found, err)
 	}
-	traks, err := listDirectChildBoxes(initData, moov.PayloadStart, moov.End)
+	traks, err := isobmff.ChildBoxes(initData, moov.PayloadStart, moov.End)
 	if err != nil {
 		t.Fatalf("list traks: %v", err)
 	}
@@ -266,21 +267,21 @@ func videoTrakForTest(t *testing.T, initData []byte) (mp4Box, mp4Box) {
 		}
 	}
 	t.Fatal("init segment has no video track")
-	return mp4Box{}, mp4Box{}
+	return isobmff.Box{}, isobmff.Box{}
 }
 
 // firstBoxInTrafForTest resolves moof -> traf -> typ in a generated segment.
-func firstBoxInTrafForTest(t *testing.T, segment []byte, typ string) mp4Box {
+func firstBoxInTrafForTest(t *testing.T, segment []byte, typ string) isobmff.Box {
 	t.Helper()
-	moof, found, err := findDirectChildBox(segment, 0, len(segment), "moof")
+	moof, found, err := isobmff.FindChild(segment, 0, len(segment), "moof")
 	if err != nil || !found {
 		t.Fatalf("find moof: found=%v err=%v", found, err)
 	}
-	traf, found, err := findDirectChildBox(segment, moof.PayloadStart, moof.End, "traf")
+	traf, found, err := isobmff.FindChild(segment, moof.PayloadStart, moof.End, "traf")
 	if err != nil || !found {
 		t.Fatalf("find traf: found=%v err=%v", found, err)
 	}
-	box, found, err := findDirectChildBox(segment, traf.PayloadStart, traf.End, typ)
+	box, found, err := isobmff.FindChild(segment, traf.PayloadStart, traf.End, typ)
 	if err != nil || !found {
 		t.Fatalf("find %s: found=%v err=%v", typ, found, err)
 	}
