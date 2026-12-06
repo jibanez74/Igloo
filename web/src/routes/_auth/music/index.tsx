@@ -21,7 +21,6 @@ import {
   User,
   Users,
 } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Spinner } from "@/components/ui/spinner";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
 import {
@@ -50,13 +49,7 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import {
   ALBUMS_PER_PAGE,
-  CONTENT_FADE_ENTER_CLASS,
-  CONTENT_FADE_EXIT_CLASS,
-  CONTENT_FADE_TRANSITION_MS,
-  LIBRARY_TAB_TRIGGER_CLASS,
-  LIBRARY_TABS_LIST_CLASS,
   LIKED_TRACKS_PER_PAGE,
-  MOTION_SECTION_ENTER_DELAYED_CLASS,
   MUSIC_CARD_GRID_CLASS,
   MUSICIANS_PER_PAGE,
   TRACK_LIST_CONTAINER_CLASS,
@@ -65,7 +58,6 @@ import {
   LIBRARY_NOUNS,
   MUSIC_INDEX_DEFAULT_SEARCH,
 } from "@/lib/constants";
-import { cn } from "@/lib/utils";
 
 import AlbumCard, { AlbumCardSkeleton } from "@/components/music/AlbumCard";
 import MusicianCard, {
@@ -77,6 +69,7 @@ import LibraryMoreMenu, {
   RefreshLibraryMenuItem,
 } from "@/components/shared/LibraryMoreMenu";
 import LibraryStats from "@/components/shared/LibraryStats";
+import LibraryTabs, { type LibraryTab } from "@/components/shared/LibraryTabs";
 import PlaylistCard, { PlaylistCardSkeleton } from "@/components/shared/PlaylistCard";
 import PlaylistsTabToolbar from "@/components/shared/PlaylistsTabToolbar";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
@@ -90,6 +83,7 @@ import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import type { TrackListItemType, VirtualItem } from "@/types/music";
 import {
   musicSearchSchema,
+  searchPatcher,
   type MusicSearchParams,
 } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
@@ -170,53 +164,61 @@ export const Route = createFileRoute("/_auth/music/")({
   component: MusicPage,
 });
 
-function MusicPage() {
-  const navigate = Route.useNavigate();
-  const { tab, albumsPage, musiciansPage, playlistsView, likedTracksPage } = Route.useSearch();
-  const { isExiting, runTransition, usesContentAnimation } =
-    useContentFadeTransition(CONTENT_FADE_TRANSITION_MS);
+const MUSIC_TABS: readonly LibraryTab<MusicSearchParams["tab"]>[] = [
+  { value: "musicians", label: "Musicians", icon: Users },
+  { value: "albums", label: "Albums", icon: Disc3 },
+  { value: "tracks", label: "Tracks", icon: List },
+  { value: "playlists", label: "Playlists", icon: ListMusic },
+];
 
-  let topLevelTabContent = <AlbumsTabContent currentPage={albumsPage} />;
+function MusicPage() {
+  const { tab, albumsPage, musiciansPage, playlistsView, likedTracksPage } = Route.useSearch();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/music");
+  const fade = useContentFadeTransition();
+
+  let content = (
+    <LibraryAllTab
+      queryOpts={albumsPaginatedQueryOpts(albumsPage, ALBUMS_PER_PAGE)}
+      getItems={data => data.albums}
+      renderCard={album => <AlbumCard album={album} />}
+      currentPage={albumsPage}
+      perPage={ALBUMS_PER_PAGE}
+      noun={LIBRARY_NOUNS.album}
+      emptyIcon={Disc3}
+      skeletonCard={<AlbumCardSkeleton />}
+      onPageChange={page => patchSearch({ albumsPage: page })}
+    />
+  );
 
   if (tab === "musicians") {
-    topLevelTabContent = <MusiciansTabContent currentPage={musiciansPage} />;
+    content = (
+      <LibraryAllTab
+        queryOpts={musiciansPaginatedQueryOpts(musiciansPage, MUSICIANS_PER_PAGE)}
+        getItems={data => data.musicians}
+        renderCard={musician => <MusicianCard musician={musician} />}
+        currentPage={musiciansPage}
+        perPage={MUSICIANS_PER_PAGE}
+        noun={LIBRARY_NOUNS.musician}
+        emptyIcon={Users}
+        gridClassName={MUSIC_CARD_GRID_CLASS}
+        skeletonCard={<MusicianCardSkeleton />}
+        onPageChange={page => patchSearch({ musiciansPage: page })}
+      />
+    );
   }
 
   if (tab === "tracks") {
-    topLevelTabContent = <TracksTabContent />;
+    content = <TracksTabContent />;
   }
 
   if (tab === "playlists") {
-    topLevelTabContent = (
+    content = (
       <PlaylistsTabContent
         playlistsView={playlistsView}
         likedTracksPage={likedTracksPage}
       />
     );
   }
-
-  // Handle tab change - update URL while preserving other params
-  const handleTabChange = (newTab: string) => {
-    const nextTab = newTab as MusicSearchParams["tab"];
-
-    runTransition({
-      shouldAnimate: nextTab !== tab,
-      onTransition: () =>
-        navigate({
-          to: "/music",
-          search: (prev: MusicSearchParams) => ({
-            ...prev,
-            tab: nextTab,
-          }),
-          replace: true,
-        }),
-    });
-  };
-
-  const topLevelTabPanelClassName = cn(
-    usesContentAnimation &&
-      (isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS),
-  );
 
   return (
     <div className="min-w-0">
@@ -253,51 +255,15 @@ function MusicPage() {
         }
       />
 
-      {/* Tabs - controlled by URL search param */}
-      <Tabs
+      <LibraryTabs
+        tabs={MUSIC_TABS}
         value={tab}
-        onValueChange={handleTabChange}
-        className={MOTION_SECTION_ENTER_DELAYED_CLASS}
+        onChange={next => patchSearch({ tab: next })}
+        fade={fade}
+        listClassName="grid-cols-2 sm:grid-cols-4"
       >
-        <TabsList
-          className={cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-2 sm:grid-cols-4")}
-        >
-          <TabsTrigger value="musicians" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Users
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Musicians
-          </TabsTrigger>
-          <TabsTrigger value="albums" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Disc3
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Albums
-          </TabsTrigger>
-          <TabsTrigger value="tracks" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <List
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Tracks
-          </TabsTrigger>
-          <TabsTrigger value="playlists" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <ListMusic
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Playlists
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value={tab} className="mt-5 sm:mt-6">
-          <div key={tab} className={topLevelTabPanelClassName}>
-            {topLevelTabContent}
-          </div>
-        </TabsContent>
-      </Tabs>
+        {content}
+      </LibraryTabs>
     </div>
   );
 }
@@ -365,61 +331,6 @@ function MoreMenu() {
         />
       )}
     </>
-  );
-}
-
-function MusiciansTabContent({ currentPage }: { currentPage: number }) {
-  const navigate = Route.useNavigate();
-
-  return (
-    <LibraryAllTab
-      queryOpts={musiciansPaginatedQueryOpts(currentPage, MUSICIANS_PER_PAGE)}
-      getItems={data => data.musicians}
-      renderCard={musician => <MusicianCard musician={musician} />}
-      currentPage={currentPage}
-      perPage={MUSICIANS_PER_PAGE}
-      noun={LIBRARY_NOUNS.musician}
-      emptyIcon={Users}
-      gridClassName={MUSIC_CARD_GRID_CLASS}
-      skeletonCard={<MusicianCardSkeleton />}
-      onPageChange={newPage =>
-        navigate({
-          to: "/music",
-          search: (prev: MusicSearchParams) => ({
-            ...prev,
-            musiciansPage: newPage,
-          }),
-          replace: true,
-        })
-      }
-    />
-  );
-}
-
-function AlbumsTabContent({ currentPage }: { currentPage: number }) {
-  const navigate = Route.useNavigate();
-
-  return (
-    <LibraryAllTab
-      queryOpts={albumsPaginatedQueryOpts(currentPage, ALBUMS_PER_PAGE)}
-      getItems={data => data.albums}
-      renderCard={album => <AlbumCard album={album} />}
-      currentPage={currentPage}
-      perPage={ALBUMS_PER_PAGE}
-      noun={LIBRARY_NOUNS.album}
-      emptyIcon={Disc3}
-      skeletonCard={<AlbumCardSkeleton />}
-      onPageChange={newPage =>
-        navigate({
-          to: "/music",
-          search: (prev: MusicSearchParams) => ({
-            ...prev,
-            albumsPage: newPage,
-          }),
-          replace: true,
-        })
-      }
-    />
   );
 }
 
@@ -791,7 +702,7 @@ type PlaylistsFocusIntent = "enter-liked-from-toolbar" | "return-to-playlists";
 
 // Playlists tab content
 function PlaylistsTabContent({ playlistsView, likedTracksPage }: PlaylistsTabContentProps) {
-  const navigate = Route.useNavigate();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/music");
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const createPlaylistRestoreRef = useRef<HTMLButtonElement | null>(null);
   const likedTracksButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -817,28 +728,12 @@ function PlaylistsTabContent({ playlistsView, likedTracksPage }: PlaylistsTabCon
 
   const handleShowLiked = () => {
     focusIntentRef.current = "enter-liked-from-toolbar";
-    void navigate({
-      to: "/music",
-      search: (prev: MusicSearchParams) => ({
-        ...prev,
-        playlistsView: "liked",
-        likedTracksPage: 1,
-      }),
-      replace: true,
-    });
+    void patchSearch({ playlistsView: "liked", likedTracksPage: 1 });
   };
 
   const handleExitLiked = () => {
     focusIntentRef.current = "return-to-playlists";
-    void navigate({
-      to: "/music",
-      search: (prev: MusicSearchParams) => ({
-        ...prev,
-        playlistsView: "playlists",
-        likedTracksPage: 1,
-      }),
-      replace: true,
-    });
+    void patchSearch({ playlistsView: "playlists", likedTracksPage: 1 });
   };
 
   const handleCreateOpen = () => {
@@ -929,7 +824,7 @@ function LikedTracksInPlaylistsTab({
   onExit,
   focusIntentRef,
 }: LikedTracksInPlaylistsTabProps) {
-  const navigate = Route.useNavigate();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/music");
   const backToPlaylistsButtonRef = useRef<HTMLButtonElement | null>(null);
   const audioPlayer = useAudioPlayerActions();
   const matchTrackPlayback = useTrackPlaybackMatcher();
@@ -949,17 +844,6 @@ function LikedTracksInPlaylistsTab({
     focusIntentRef.current = null;
     focusDialogRestoreTarget(backToPlaylistsButtonRef.current);
   }, [focusIntentRef]);
-
-  const handlePageChange = (newPage: number) => {
-    void navigate({
-      to: "/music",
-      search: (prev: MusicSearchParams) => ({
-        ...prev,
-        likedTracksPage: newPage,
-      }),
-      replace: true,
-    });
-  };
 
   // playTrackFromList, as the library tab does: a click on the current row
   // toggles play/pause, and the raw rows keep each track's own cover and
@@ -986,7 +870,7 @@ function LikedTracksInPlaylistsTab({
       noun={LIKED_TRACK_NOUN}
       emptyIcon={Heart}
       emptyMessage="No liked tracks yet. Tap the heart on any track to add it here."
-      onPageChange={handlePageChange}
+      onPageChange={page => patchSearch({ likedTracksPage: page })}
       gridClassName={TRACK_LIST_CONTAINER_CLASS}
       skeletonCard={<TrackRowSkeleton />}
       toolbarStartSlot={

@@ -70,18 +70,11 @@ function HookHarness({
   onTransition,
   transitionMs = 150,
 }: HookHarnessProps) {
-  const {
-    isExiting,
-    usesContentAnimation,
-    runTransition,
-  } = useContentFadeTransition(transitionMs);
+  const { isExiting, runTransition } = useContentFadeTransition(transitionMs);
 
   return (
     <div>
       <div data-testid="is-exiting">{String(isExiting)}</div>
-      <div data-testid="uses-content-animation">
-        {String(usesContentAnimation)}
-      </div>
       <button
         type="button"
         onClick={() => {
@@ -112,7 +105,6 @@ describe("useContentFadeTransition", () => {
       <HookHarness onTransition={onTransition} transitionMs={150} />,
     );
 
-    expect(screen.getByTestId("uses-content-animation")).toHaveTextContent("true");
     expect(reducedMotion.addEventListener).toHaveBeenCalledWith(
       "change",
       expect.any(Function),

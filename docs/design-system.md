@@ -1341,12 +1341,17 @@ would not fetch until the menu opened), `LibraryAllTab` (the paginated grid and 
 `LibraryGenresTab` (the genre-tile facet with focus restoration after Clear,
 and its skeleton), `LibrarySortToggle` (the single A–Z / Z–A button, an
 `outline` `sm` pill like the genre tab's Clear) and
-`LibraryEmptyState` (the minimal empty variant, §3.4). A page supplies what
+`LibraryEmptyState` (the minimal empty variant, §3.4), and `LibraryTabs` (the
+tab list, from `{ value, label, icon, ref? }` entries, and the panel that fades
+out before a switch; the page passes its `useContentFadeTransition()` so a
+switch from its More menu fades too — Search uses it as well). A page supplies what
 differs: the card renderer, the lowercase nouns for copy and announcements, its
-prepared `queryOptions()`, the tab triggers, and navigation callbacks — the
-page keeps the typed `navigate({ to, search })`, so the shared tabs never
-learn a route. Navigations spread the previous search (`prev => ({ ...prev,
-tab })`) and the route's `stripSearchParams` middleware drops whatever equals
+prepared `queryOptions()`, the tabs, and navigation callbacks — the
+page keeps the typed navigation, so the shared tabs never
+learn a route. Navigations go through `searchPatcher(Route.useNavigate(), "/movies")`
+(`lib/route-search.ts`), which merges a patch into the previous search (a
+function patch, `prev => ({ sort: … })`, for a toggle) and replaces the history
+entry, and the route's `stripSearchParams` middleware drops whatever equals
 a default, so a tab, page or sort at its default never appears in the address
 bar; the liked view is `playlistsView=liked` on both library pages. `LibraryAllTab`'s `sort`/`onSortToggle` pair is optional: an
 API that sorts (movies, shows) passes both, one that does not (albums,

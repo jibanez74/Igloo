@@ -2,10 +2,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { createFileRoute, Link, redirect, stripSearchParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Search, Film, Tv, Disc3, User, Music } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type LibraryNoun } from "@/components/shared/LibraryAllTab";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LibraryPagination from "@/components/shared/LibraryPagination";
+import LibraryTabs, { type LibraryTab } from "@/components/shared/LibraryTabs";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { PosterCardSkeleton } from "@/components/shared/PosterCard";
 import MovieCard from "@/components/movies/MovieCard";
@@ -23,14 +23,8 @@ import {
   searchCategoryQueryOpts,
 } from "@/lib/query-opts";
 import {
-  CONTENT_FADE_ENTER_CLASS,
-  CONTENT_FADE_EXIT_CLASS,
-  CONTENT_FADE_TRANSITION_MS,
   FOCUS_VISIBLE_RING_CLASS,
   LIBRARY_POSTER_GRID_CLASS,
-  LIBRARY_TAB_TRIGGER_CLASS,
-  LIBRARY_TABS_LIST_CLASS,
-  MOTION_SECTION_ENTER_DELAYED_CLASS,
   SEARCH_PER_PAGE,
   TRACK_LIST_CONTAINER_CLASS,
   LIBRARY_NOUNS,
@@ -40,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { scrollWindowToTop } from "@/lib/motion";
 import type { PagedSearchTab, SearchCategoryData, SearchTab } from "@/types/search";
 import type { TrackListItemType } from "@/types/music";
-import { searchSearchSchema, type SearchParams } from "@/lib/route-search";
+import { searchPatcher, searchSearchSchema } from "@/lib/route-search";
 import { nounForCount, pluralize } from "@/lib/format";
 import { routeHead } from "@/lib/route-head";
 import { loadOnEntry } from "@/lib/route-loads";
@@ -139,30 +133,20 @@ export const Route = createFileRoute("/_auth/search/")({
   component: SearchPage,
 });
 
+const SEARCH_TABS: readonly LibraryTab<SearchTab>[] = [
+  { value: "all", label: "All", icon: Search },
+  { value: "movies", label: "Movies", icon: Film },
+  { value: "shows", label: "Shows", icon: Tv },
+  { value: "albums", label: "Albums", icon: Disc3 },
+  { value: "musicians", label: "Musicians", icon: User },
+  { value: "tracks", label: "Tracks", icon: Music },
+];
+
 function SearchPage() {
-  const navigate = Route.useNavigate();
   const { q, tab, page } = Route.useSearch();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/search");
   const trimmed = q.trim();
-  const { isExiting, runTransition, usesContentAnimation } =
-    useContentFadeTransition(CONTENT_FADE_TRANSITION_MS);
-
-  const handleTabChange = (newTab: string) => {
-    const nextTab = newTab as SearchTab;
-
-    runTransition({
-      shouldAnimate: nextTab !== tab,
-      onTransition: () =>
-        navigate({
-          to: "/search",
-          search: (prev: SearchParams) => ({
-            ...prev,
-            tab: nextTab,
-            page: 1,
-          }),
-          replace: true,
-        }),
-    });
-  };
+  const fade = useContentFadeTransition();
 
   if (!trimmed) {
     return (
@@ -259,11 +243,6 @@ function SearchPage() {
     );
   }
 
-  const topLevelTabPanelClassName = cn(
-    usesContentAnimation &&
-      (isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS),
-  );
-
   return (
     <div className="min-w-0">
       <PageHeader
@@ -276,70 +255,15 @@ function SearchPage() {
         }
       />
 
-      <Tabs
+      <LibraryTabs
+        tabs={SEARCH_TABS}
         value={tab}
-        onValueChange={handleTabChange}
-        className={MOTION_SECTION_ENTER_DELAYED_CLASS}
+        onChange={next => patchSearch({ tab: next, page: 1 })}
+        fade={fade}
+        listClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
       >
-        <TabsList
-          className={cn(
-            LIBRARY_TABS_LIST_CLASS,
-            "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6",
-          )}
-        >
-          <TabsTrigger value="all" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Search
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            All
-          </TabsTrigger>
-          <TabsTrigger value="movies" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Film
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Movies
-          </TabsTrigger>
-          <TabsTrigger value="shows" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Tv
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Shows
-          </TabsTrigger>
-          <TabsTrigger value="albums" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Disc3
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Albums
-          </TabsTrigger>
-          <TabsTrigger value="musicians" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <User
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Musicians
-          </TabsTrigger>
-          <TabsTrigger
-            value="tracks"
-            className={LIBRARY_TAB_TRIGGER_CLASS}
-          >
-            <Music
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Tracks
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value={tab} className="mt-5 sm:mt-6">
-          <div key={tab} className={topLevelTabPanelClassName}>
-            {topLevelTabContent}
-          </div>
-        </TabsContent>
-      </Tabs>
+        {topLevelTabContent}
+      </LibraryTabs>
     </div>
   );
 }
@@ -543,17 +467,13 @@ function CategoryResultsTab<K extends PagedSearchTab>({
   page,
   renderGrid,
 }: CategoryResultsTabProps<K>) {
-  const navigate = Route.useNavigate();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/search");
   const { data, isLoading, isError, refetch } = useQuery(
     searchCategoryQueryOpts(kind, q, page, SEARCH_PER_PAGE),
   );
 
   const handlePageChange = (newPage: number) => {
-    void navigate({
-      to: "/search",
-      search: (prev: SearchParams) => ({ ...prev, page: newPage }),
-      replace: true,
-    });
+    void patchSearch({ page: newPage });
     scrollWindowToTop();
   };
 

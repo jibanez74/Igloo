@@ -15,7 +15,6 @@ import {
 import {
   CONTENT_FADE_ENTER_CLASS,
   CONTENT_FADE_EXIT_CLASS,
-  CONTENT_FADE_TRANSITION_MS,
   LIBRARY_TAB_TRIGGER_CLASS,
   LIBRARY_TABS_LIST_CLASS,
 } from "@/lib/constants";
@@ -73,11 +72,7 @@ function SettingsLayout() {
   const location = useLocation();
   const { data: authData } = useSuspenseQuery(authUserQueryOpts());
   const isAdmin = authData.data?.user.is_admin ?? false;
-  const {
-    isExiting,
-    runTransition,
-    usesContentAnimation,
-  } = useContentFadeTransition(CONTENT_FADE_TRANSITION_MS);
+  const { isExiting, runTransition } = useContentFadeTransition();
 
   const { visibleTabs, currentTab } = computeSettingsLayoutState({
     isAdmin,
@@ -160,10 +155,9 @@ function SettingsLayout() {
         <TabsContent value={currentTab} className="mt-6">
           <div
             key={location.pathname}
-            className={cn(
-              usesContentAnimation &&
-                (isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS),
-            )}
+            className={
+              isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS
+            }
           >
             <Outlet />
           </div>

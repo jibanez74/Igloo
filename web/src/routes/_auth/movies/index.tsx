@@ -14,7 +14,6 @@ import {
   ListVideo,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import MovieCard from "@/components/movies/MovieCard";
@@ -26,16 +25,11 @@ import LibraryMoreMenu, {
   RefreshLibraryMenuItem,
 } from "@/components/shared/LibraryMoreMenu";
 import LibraryStats from "@/components/shared/LibraryStats";
+import LibraryTabs from "@/components/shared/LibraryTabs";
 import PlaylistCard, { PlaylistCardSkeleton } from "@/components/shared/PlaylistCard";
 import PlaylistsTabToolbar from "@/components/shared/PlaylistsTabToolbar";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
 import {
-  CONTENT_FADE_ENTER_CLASS,
-  CONTENT_FADE_EXIT_CLASS,
-  CONTENT_FADE_TRANSITION_MS,
-  LIBRARY_TAB_TRIGGER_CLASS,
-  LIBRARY_TABS_LIST_CLASS,
-  MOTION_SECTION_ENTER_DELAYED_CLASS,
   MOVIES_PER_PAGE,
   MUSIC_CARD_GRID_CLASS,
   LIBRARY_NOUNS,
@@ -54,11 +48,11 @@ import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { nounForCount } from "@/lib/format";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
 import { unwrapString } from "@/lib/nullable";
-import { cn } from "@/lib/utils";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
 import {
   moviesSearchSchema,
+  searchPatcher,
   type MoviesSearchParams,
 } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
@@ -146,44 +140,81 @@ type PlaylistsFocusIntent =
   | "enter-liked-from-toolbar"
   | "return-to-playlists";
 
-// ---------------------------------------------------------------------------
-// Page component
-// ---------------------------------------------------------------------------
-
 function MoviesPage() {
-  const navigate = Route.useNavigate();
   const { tab, allPage, sort, genreId, genresPage, playlistsView, playlistsPage } =
     Route.useSearch();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const genresTabTriggerRef = useRef<HTMLButtonElement | null>(null);
   const playlistsTabTriggerRef = useRef<HTMLButtonElement | null>(null);
   const playlistsFocusIntentRef = useRef<PlaylistsFocusIntent | null>(null);
-  const { isExiting, runTransition, usesContentAnimation } =
-    useContentFadeTransition(CONTENT_FADE_TRANSITION_MS);
+  const fade = useContentFadeTransition();
 
-  const topLevelTabPanelClassName = cn(
-    usesContentAnimation &&
-      (isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS),
-  );
   const primeEnterLikedFocus = () => {
     playlistsFocusIntentRef.current = "enter-liked-from-toolbar";
   };
-  let topLevelTabContent = (
-    <AllMoviesTabContent currentPage={allPage} sort={sort} />
+  let content = (
+    <LibraryAllTab
+      queryOpts={moviesLibraryQueryOpts(allPage, MOVIES_PER_PAGE, sort)}
+      getItems={data => data.movies}
+      renderCard={movie => <MovieCard movie={movie} />}
+      currentPage={allPage}
+      sort={sort}
+      perPage={MOVIES_PER_PAGE}
+      noun={LIBRARY_NOUNS.movie}
+      emptyIcon={Film}
+      onPageChange={page => patchSearch({ allPage: page })}
+      onSortToggle={() =>
+        patchSearch(prev => ({
+          sort: prev.sort === "asc" ? "desc" : "asc",
+          allPage: 1,
+        }))
+      }
+    />
   );
 
   if (tab === "genres") {
-    topLevelTabContent = (
-      <GenresTabContent
+    content = (
+      <LibraryGenresTab
+        genresQueryOpts={moviesGenresQueryOpts()}
+        getGenres={data =>
+          data.genres.map(g => ({
+            genre_id: g.genre_id,
+            genre_tag: g.genre_tag,
+            count: g.movie_count,
+            backdrop_path: unwrapString(g.backdrop_path),
+          }))
+        }
+        genresListLabel="Movie genres"
+        itemsQueryOpts={moviesByGenreQueryOpts(
+          genreId ?? 0,
+          genresPage,
+          MOVIES_PER_PAGE,
+          sort,
+        )}
+        getItems={data => data.movies}
+        renderCard={movie => <MovieCard movie={movie} />}
         genreId={genreId}
         genresPage={genresPage}
         sort={sort}
+        perPage={MOVIES_PER_PAGE}
+        noun={LIBRARY_NOUNS.movie}
+        emptyIcon={Film}
         fallbackFocusRef={genresTabTriggerRef}
+        onSelectGenre={id => patchSearch({ genreId: id, genresPage: 1 })}
+        onClearGenre={() => patchSearch({ genreId: undefined, genresPage: 1 })}
+        onPageChange={page => patchSearch({ genresPage: page })}
+        onSortToggle={() =>
+          patchSearch(prev => ({
+            sort: prev.sort === "asc" ? "desc" : "asc",
+            genresPage: 1,
+          }))
+        }
       />
     );
   }
 
   if (tab === "playlists") {
-    topLevelTabContent = (
+    content = (
       <PlaylistsTabContent
         playlistsView={playlistsView}
         playlistsPage={playlistsPage}
@@ -195,53 +226,14 @@ function MoviesPage() {
     );
   }
 
-  const navigateWithTabTransition = (
-    nextTab: MoviesSearchParams["tab"],
-    getNextSearch: (prev: MoviesSearchParams) => MoviesSearchParams,
-  ) => {
-    const shouldAnimate = nextTab !== tab;
-    const navigateToNextTab = () =>
-      navigate({
-        to: "/movies",
-        search: prev => getNextSearch(prev),
-        replace: true,
-      });
-
-    runTransition({
-      shouldAnimate,
-      onTransition: navigateToNextTab,
-    });
-  };
-
-  const handleTabChange = (newTab: string) => {
-    const nextTab = newTab as MoviesSearchParams["tab"];
-
-    navigateWithTabTransition(nextTab, prev => ({
-      ...prev,
-      tab: nextTab,
-      ...(nextTab !== "playlists" ? { playlistsView: undefined } : {}),
-    }));
-  };
-
   // Opened from the More menu, the menu returns focus to its trigger; only
   // the playlists toolbar's Liked button moves it to Back to playlists.
-  const handleOpenLikedMovies = () => {
-    navigateWithTabTransition("playlists", prev => ({
-      ...prev,
-      tab: "playlists",
-      playlistsView: "liked",
-      playlistsPage: 1,
-    }));
-  };
-
-  const handleOpenMoviePlaylists = () => {
-    navigateWithTabTransition("playlists", prev => ({
-      ...prev,
-      tab: "playlists",
-      playlistsView: undefined,
-      playlistsPage: 1,
-    }));
-  };
+  const openPlaylists = (view: MoviesSearchParams["playlistsView"]) =>
+    fade.runTransition({
+      shouldAnimate: tab !== "playlists",
+      onTransition: () =>
+        patchSearch({ tab: "playlists", playlistsView: view, playlistsPage: 1 }),
+    });
 
   return (
     <div className="min-w-0">
@@ -263,58 +255,35 @@ function MoviesPage() {
         }
         actions={
           <MoreMenu
-            onOpenLikedMovies={handleOpenLikedMovies}
-            onOpenMoviePlaylists={handleOpenMoviePlaylists}
+            onOpenLikedMovies={() => openPlaylists("liked")}
+            onOpenMoviePlaylists={() => openPlaylists(undefined)}
           />
         }
       />
 
-      {/* Tabs — controlled by URL search param */}
-      <Tabs
+      <LibraryTabs
+        tabs={[
+          { value: "all", label: "All Movies", icon: Grid3X3 },
+          { value: "genres", label: "Genres", icon: Film, ref: genresTabTriggerRef },
+          {
+            value: "playlists",
+            label: "Playlists",
+            icon: ListVideo,
+            ref: playlistsTabTriggerRef,
+          },
+        ]}
         value={tab}
-        onValueChange={handleTabChange}
-        className={MOTION_SECTION_ENTER_DELAYED_CLASS}
+        onChange={next =>
+          patchSearch({
+            tab: next,
+            ...(next !== "playlists" ? { playlistsView: undefined } : {}),
+          })
+        }
+        fade={fade}
+        listClassName="grid-cols-3 sm:grid-cols-3"
       >
-        <TabsList
-          className={cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-3 sm:grid-cols-3")}
-        >
-          <TabsTrigger value="all" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            <Grid3X3
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            All Movies
-          </TabsTrigger>
-          <TabsTrigger
-            value="genres"
-            ref={genresTabTriggerRef}
-            className={LIBRARY_TAB_TRIGGER_CLASS}
-          >
-            <Film
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Genres
-          </TabsTrigger>
-          <TabsTrigger
-            value="playlists"
-            ref={playlistsTabTriggerRef}
-            className={LIBRARY_TAB_TRIGGER_CLASS}
-          >
-            <ListVideo
-              className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
-              aria-hidden="true"
-            />
-            Playlists
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value={tab} className="mt-5 sm:mt-6">
-          <div key={tab} className={topLevelTabPanelClassName}>
-            {topLevelTabContent}
-          </div>
-        </TabsContent>
-      </Tabs>
+        {content}
+      </LibraryTabs>
     </div>
   );
 }
@@ -385,146 +354,6 @@ function MoreMenu({
 }
 
 // ---------------------------------------------------------------------------
-// All Movies tab
-// ---------------------------------------------------------------------------
-
-type AllMoviesTabContentProps = {
-  currentPage: number;
-  sort: SortOrder;
-};
-
-function AllMoviesTabContent({ currentPage, sort }: AllMoviesTabContentProps) {
-  const navigate = Route.useNavigate();
-
-  return (
-    <LibraryAllTab
-      queryOpts={moviesLibraryQueryOpts(currentPage, MOVIES_PER_PAGE, sort)}
-      getItems={data => data.movies}
-      renderCard={movie => <MovieCard movie={movie} />}
-      currentPage={currentPage}
-      sort={sort}
-      perPage={MOVIES_PER_PAGE}
-      noun={LIBRARY_NOUNS.movie}
-      emptyIcon={Film}
-      onPageChange={newPage =>
-        navigate({
-          to: "/movies",
-          search: (prev: MoviesSearchParams) => ({
-            ...prev,
-            allPage: newPage,
-          }),
-          replace: true,
-        })
-      }
-      onSortToggle={() =>
-        navigate({
-          to: "/movies",
-          search: (prev: MoviesSearchParams) => ({
-            ...prev,
-            sort: prev.sort === "asc" ? "desc" : "asc",
-            allPage: 1,
-          }),
-          replace: true,
-        })
-      }
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Genres tab
-// ---------------------------------------------------------------------------
-
-type GenresTabContentProps = {
-  genreId: number | undefined;
-  genresPage: number;
-  sort: SortOrder;
-  fallbackFocusRef: RefObject<HTMLButtonElement | null>;
-};
-
-function GenresTabContent({
-  genreId,
-  genresPage,
-  sort,
-  fallbackFocusRef,
-}: GenresTabContentProps) {
-  const navigate = Route.useNavigate();
-
-  return (
-    <LibraryGenresTab
-      genresQueryOpts={moviesGenresQueryOpts()}
-      getGenres={data =>
-        data.genres.map(g => ({
-          genre_id: g.genre_id,
-          genre_tag: g.genre_tag,
-          count: g.movie_count,
-          backdrop_path: unwrapString(g.backdrop_path),
-        }))
-      }
-      genresListLabel="Movie genres"
-      itemsQueryOpts={moviesByGenreQueryOpts(
-        genreId ?? 0,
-        genresPage,
-        MOVIES_PER_PAGE,
-        sort,
-      )}
-      getItems={data => data.movies}
-      renderCard={movie => <MovieCard movie={movie} />}
-      genreId={genreId}
-      genresPage={genresPage}
-      sort={sort}
-      perPage={MOVIES_PER_PAGE}
-      noun={LIBRARY_NOUNS.movie}
-      emptyIcon={Film}
-      fallbackFocusRef={fallbackFocusRef}
-      onSelectGenre={id =>
-        navigate({
-          to: "/movies",
-          search: (prev: MoviesSearchParams) => ({
-            ...prev,
-            genreId: id,
-            genresPage: 1,
-          }),
-          replace: true,
-        })
-      }
-      onClearGenre={() =>
-        navigate({
-          to: "/movies",
-          search: (prev: MoviesSearchParams) => ({
-            ...prev,
-            genreId: undefined,
-            genresPage: 1,
-          }),
-          replace: true,
-        })
-      }
-      onPageChange={newPage =>
-        navigate({
-          to: "/movies",
-          search: (prev: MoviesSearchParams) => ({
-            ...prev,
-            genresPage: newPage,
-          }),
-          replace: true,
-        })
-      }
-      onSortToggle={() =>
-        navigate({
-          to: "/movies",
-          search: (prev: MoviesSearchParams) => ({
-            ...prev,
-            sort: prev.sort === "asc" ? "desc" : "asc",
-            genresPage: 1,
-          }),
-          replace: true,
-        })
-      }
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Playlists tab + Liked (playlistsView=liked)
 // ---------------------------------------------------------------------------
 
@@ -545,7 +374,7 @@ function PlaylistsTabContent({
   primeEnterLikedFocus,
   playlistsTabTriggerRef,
 }: PlaylistsTabContentProps) {
-  const navigate = Route.useNavigate();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const [showCreate, setShowCreate] = useState(false);
   const createPlaylistRestoreRef = useRef<HTMLButtonElement | null>(null);
   const likedMoviesButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -573,15 +402,7 @@ function PlaylistsTabContent({
 
   const handleShowLiked = () => {
     primeEnterLikedFocus();
-    void navigate({
-      to: "/movies",
-      search: (prev: MoviesSearchParams) => ({
-        ...prev,
-        playlistsView: "liked",
-        playlistsPage: 1,
-      }),
-      replace: true,
-    });
+    void patchSearch({ playlistsView: "liked", playlistsPage: 1 });
   };
 
   const handleCreateOpen = () => {
@@ -596,15 +417,7 @@ function PlaylistsTabContent({
         focusIntentRef={focusIntentRef}
         onExitLiked={() => {
           focusIntentRef.current = "return-to-playlists";
-          void navigate({
-            to: "/movies",
-            search: (prev: MoviesSearchParams) => ({
-              ...prev,
-              playlistsView: undefined,
-              playlistsPage: 1,
-            }),
-            replace: true,
-          });
+          void patchSearch({ playlistsView: undefined, playlistsPage: 1 });
         }}
       />
     );
@@ -684,7 +497,7 @@ function LikedMoviesInPlaylistsTab({
   onExitLiked,
   focusIntentRef,
 }: LikedMoviesInPlaylistsTabProps) {
-  const navigate = Route.useNavigate();
+  const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const backToPlaylistsButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // The same key LibraryAllTab runs below, so TanStack serves both from one
@@ -705,28 +518,6 @@ function LikedMoviesInPlaylistsTab({
     focusDialogRestoreTarget(backToPlaylistsButtonRef.current);
   }, [focusIntentRef, isLoading]);
 
-  const handlePageChange = (newPage: number) => {
-    void navigate({
-      to: "/movies",
-      search: (prev: MoviesSearchParams) => ({
-        ...prev,
-        playlistsPage: newPage,
-      }),
-      replace: true,
-    });
-  };
-
-  const handleSortToggle = () =>
-    navigate({
-      to: "/movies",
-      search: (prev: MoviesSearchParams) => ({
-        ...prev,
-        sort: prev.sort === "asc" ? "desc" : "asc",
-        playlistsPage: 1,
-      }),
-      replace: true,
-    });
-
   return (
     <LibraryAllTab
       queryOpts={likedMoviesQueryOpts(playlistsPage, MOVIES_PER_PAGE, sort)}
@@ -737,8 +528,13 @@ function LikedMoviesInPlaylistsTab({
       perPage={MOVIES_PER_PAGE}
       noun={LIKED_MOVIE_NOUN}
       emptyIcon={Heart}
-      onPageChange={handlePageChange}
-      onSortToggle={handleSortToggle}
+      onPageChange={page => patchSearch({ playlistsPage: page })}
+      onSortToggle={() =>
+        patchSearch(prev => ({
+          sort: prev.sort === "asc" ? "desc" : "asc",
+          playlistsPage: 1,
+        }))
+      }
       toolbarStartSlot={
         <>
           {/* The breadcrumb the music library's liked view has. */}
