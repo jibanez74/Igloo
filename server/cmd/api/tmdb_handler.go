@@ -66,9 +66,8 @@ func (app *Application) SearchTmdbMovies(w http.ResponseWriter, r *http.Request)
 
 	var payload tmdbSearchRequest
 
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &payload)
+	if !ok {
 		return
 	}
 

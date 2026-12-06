@@ -60,9 +60,8 @@ func (app *Application) notificationViewerIsAdmin(w http.ResponseWriter, r *http
 func (app *Application) CreateNotification(w http.ResponseWriter, r *http.Request) {
 	var req CreateNotificationRequest
 
-	err := helpers.ReadJSON(w, r, &req)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -81,7 +80,7 @@ func (app *Application) CreateNotification(w http.ResponseWriter, r *http.Reques
 
 	userID := app.userIDFromRequest(r)
 
-	err = app.Queries.CreateNotification(r.Context(), database.CreateNotificationParams{
+	err := app.Queries.CreateNotification(r.Context(), database.CreateNotificationParams{
 		CreatedByUserID: userID,
 		Title:           req.Title,
 		Message:         req.Message,

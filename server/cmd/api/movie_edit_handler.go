@@ -116,8 +116,8 @@ func (app *Application) UpdateMovieMetadata(w http.ResponseWriter, r *http.Reque
 		Language      *string `json:"language"`
 	}
 
-	if err := helpers.ReadJSON(w, r, &payload); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &payload)
+	if !ok {
 		return
 	}
 

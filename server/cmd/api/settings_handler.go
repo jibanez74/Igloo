@@ -196,9 +196,8 @@ func (app *Application) GetGeneralSettings(w http.ResponseWriter, _ *http.Reques
 
 func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Request) {
 	var req updateGeneralSettingsRequest
-	err := helpers.ReadJSON(w, r, &req)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 

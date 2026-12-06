@@ -45,9 +45,8 @@ func (app *Application) RenameDevice(w http.ResponseWriter, r *http.Request) {
 
 	var request RenameDeviceRequest
 
-	err := helpers.ReadJSON(w, r, &request)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &request)
+	if !ok {
 		return
 	}
 

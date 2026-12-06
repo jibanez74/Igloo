@@ -51,8 +51,8 @@ func (app *Application) UpdateUserPin(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
 	var req UpdateUserPinRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -156,8 +156,8 @@ func (app *Application) VerifyUserPin(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
 	var req VerifyUserPinRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 

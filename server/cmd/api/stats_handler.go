@@ -20,8 +20,8 @@ func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) 
 	userID := app.userIDFromRequest(r)
 
 	var req RecordPlayEventRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 

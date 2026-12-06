@@ -223,8 +223,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	userID := app.userIDFromRequest(r)
 
 	var req createWatchRoomRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -561,8 +561,8 @@ func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Re
 	}
 
 	var req updateWatchRoomMembersRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 	if req.InvitedUserIDs == nil {
