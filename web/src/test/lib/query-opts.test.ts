@@ -6,6 +6,7 @@ import {
   authUserQueryOpts,
   libraryMovieDetailsQueryOpts,
   likedTrackIdsQueryOpts,
+  moviePrerollQueryOpts,
   moviesLibraryQueryOpts,
   scanStatusQueryOpts,
   tracksInfiniteQueryOpts,
@@ -76,13 +77,15 @@ describe("window-focus refetching", () => {
 
 describe("abort signals", () => {
   // One factory of each shape: a helper with no arguments, one with
-  // arguments, a paged list, an infinite list and a scan-status poll.
+  // arguments, a paged list, an infinite list, a scan-status poll and the
+  // preroll queue, whose request also has its own deadline.
   it.each([
     ["the signed-in user", (client: QueryClient) => client.query(authUserQueryOpts())],
     ["a movie's details", (client: QueryClient) => client.query(libraryMovieDetailsQueryOpts(7))],
     ["a library page", (client: QueryClient) => client.query(moviesLibraryQueryOpts(2))],
     ["an infinite list", (client: QueryClient) => client.infiniteQuery(tracksInfiniteQueryOpts())],
     ["a scan status poll", (client: QueryClient) => client.query(scanStatusQueryOpts())],
+    ["the preroll queue", (client: QueryClient) => client.query(moviePrerollQueryOpts(7))],
   ])("aborts the request for %s when its query is cancelled", async (_name, start) => {
     const signals: (AbortSignal | null | undefined)[] = [];
     vi.stubGlobal(

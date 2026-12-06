@@ -4,14 +4,10 @@
  * — same shape from the backend. Also accepts already-plain values for API responses that send strings/numbers.
  */
 
-/** Shape of nullable string from backend. */
-type NullableStringLike = { Valid: boolean; String: string };
+import type { components } from "@/types/openapi.gen";
+import type { NullableInt64, NullableString } from "@/types/nullable";
 
-/** Shape of nullable int from backend. */
-type NullableInt64Like = { Valid: boolean; Int64: number };
-
-/** Shape of nullable float from backend (SqlNullFloat64, etc.) */
-type NullableFloat64Like = { Valid: boolean; Float64: number };
+type NullableFloat64 = components["schemas"]["SqlNullFloat64"];
 
 /**
  * Returns a string or null. Accepts nullable object (Valid + String) or plain string.
@@ -22,7 +18,7 @@ type NullableFloat64Like = { Valid: boolean; Float64: number };
  * const url = buildTmdbImageUrl(unwrapString(movie.poster_path), TMDB_POSTER_SIZE);
  */
 export function unwrapString(
-  value: NullableStringLike | string | null | undefined,
+  value: NullableString | string | null | undefined,
 ): string | null {
   if (value == null) return null;
   if (typeof value === "string") return value;
@@ -34,7 +30,7 @@ export function unwrapString(
  * Useful for optional props that expect string | undefined.
  */
 export function unwrapStringOrUndefined(
-  value: NullableStringLike | string | null | undefined,
+  value: NullableString | string | null | undefined,
 ): string | undefined {
   if (value == null) return undefined;
   if (typeof value === "string") return value;
@@ -46,7 +42,7 @@ export function unwrapStringOrUndefined(
  * (pixel formats, codec profiles, color transfers), or undefined when missing.
  */
 export function unwrapNormalizedString(
-  value: NullableStringLike | string | null | undefined,
+  value: NullableString | string | null | undefined,
 ): string | undefined {
   return unwrapStringOrUndefined(value)?.trim().toLowerCase();
 }
@@ -58,7 +54,7 @@ export function unwrapNormalizedString(
  * const year = unwrapInt(movie.year);
  */
 export function unwrapInt(
-  value: NullableInt64Like | number | null | undefined,
+  value: NullableInt64 | number | null | undefined,
 ): number | null {
   if (value == null) return null;
   if (typeof value === "number") return value;
@@ -72,7 +68,7 @@ export function unwrapInt(
  * const durationSec = unwrapFloat(movie.duration);
  */
 export function unwrapFloat(
-  value: NullableFloat64Like | number | null | undefined,
+  value: NullableFloat64 | number | null | undefined,
 ): number | null {
   if (value == null) return null;
   if (typeof value === "number") return value;
@@ -83,7 +79,7 @@ export function unwrapFloat(
  * Same as unwrapFloat but returns undefined when not valid.
  */
 export function unwrapFloatOrUndefined(
-  value: NullableFloat64Like | number | null | undefined,
+  value: NullableFloat64 | number | null | undefined,
 ): number | undefined {
   if (value == null) return undefined;
   if (typeof value === "number") return value;

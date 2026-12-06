@@ -42,7 +42,7 @@ describe("session expiry", () => {
   // The previous reader's request, still in flight when they signed out and
   // the next reader signed in: its 401 is about the session it was sent in.
   it.each([
-    ["a GET", () => apiRequest("/api/notifications")],
+    ["GET", () => apiRequest("/api/notifications")],
     ["uploadUserAvatar", () => uploadUserAvatar(new File(["x"], "me.png"))],
   ])("ignores a %s 401 that answers a session already over", async (_name, send) => {
     const answer = deferredResponse();

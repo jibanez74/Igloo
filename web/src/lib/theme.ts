@@ -3,11 +3,9 @@
 // which one is active by toggling the `dark` class on <html>.
 //
 // The token values come from src/lib/theme-tokens.ts (the single token
-// source). THEME_COLORS pins the two canvas hexes as literals so the token
-// table stays out of the bundle; theme-drift.test.ts fails if they drift. The
-// inline anti-flash script in index.html duplicates the storage key and canvas
-// hexes but is generated from the token module by `bun run generate:theme`
-// (see docs/design-system.md §2.4).
+// source); the inline anti-flash script in index.html duplicates the storage
+// key and canvas hexes but is generated from the same module by
+// `bun run generate:theme` (see docs/design-system.md §2.4).
 
 import { MOTION_DURATION_STANDARD_MS } from "./constants";
 import { getPrefersReducedMotion } from "./motion";

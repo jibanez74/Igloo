@@ -272,8 +272,8 @@ constant exists — and when you create a new recurring one, add it there so
 `motion-contracts.test.ts` guards it.
 
 - **Durations**: 150ms micro (controls), 200ms standard (surfaces, fades),
-  300ms page enter — numbers in `MOTION_DURATIONS_MS` and baked into the
-  class constants. Easing is `ease-out` (exits `ease-in`). Applied to
+  300ms page enter — numbers in `MOTION_DURATIONS_MS`, which the class
+  constants name through the `duration-*` utilities. Easing is `ease-out` (exits `ease-in`). Applied to
   color changes: control/text hovers use 150ms (`MOTION_MICRO_COLORS_CLASS`);
   whole-card surface tints use 200ms (`MOTION_SETTINGS_SURFACE_CLASS`).
   Applied to floating surfaces: modal surfaces (dialog, sheet, alert-dialog)
@@ -283,8 +283,8 @@ constant exists — and when you create a new recurring one, add it there so
   `src/lib/theme-tokens.ts`; `constants.ts` re-exports the one runtime code
   reads as `MOTION_DURATION_STANDARD_MS`. They are also the utilities
   `duration-micro`, `duration-standard` and `duration-page`. Class strings
-  use those names, never `duration-150` / `-200` / `-300`. Easing stays on Tailwind's
-  `ease-out` / `ease-in`.
+  use those names, never `duration-150` / `-200` / `-300`. Easing stays on
+  Tailwind's `ease-out` / `ease-in`.
 - **Transitions enumerate properties** — e.g.
   `transition-[background-color,border-color,color,box-shadow,opacity]` —
   never `transition-all`.

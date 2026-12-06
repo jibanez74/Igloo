@@ -469,7 +469,7 @@ export const deleteNotification = (id: number) =>
   apiRequest(`/api/notifications/${id}`, { method: "DELETE" });
 
 // ============================================================================
-// Home / catalog + external metadata (TMDB / Spotify)
+// External metadata (TMDB / MusicBrainz / Spotify)
 // ============================================================================
 
 export const searchTmdbMovies = (body: TmdbSearchMoviesRequest) =>
@@ -546,7 +546,7 @@ export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>
   );
 
 // ============================================================================
-// Movies library (details, metadata editing, browsing, likes, watch progress)
+// Movies library (metadata editing, likes, watch progress)
 // ============================================================================
 
 export const identifyMovie = (movieId: number, tmdbId: number) =>
@@ -620,7 +620,7 @@ export const setMovieWatched = (movieId: number, watched: boolean) =>
   setMediaWatched(movieMediaRef(movieId), watched);
 
 // ============================================================================
-// Music (albums, tracks, musicians, stats, play events)
+// Music (albums, tracks, likes, play events)
 // ============================================================================
 
 export const deleteAlbum = (id: number) =>
@@ -783,7 +783,7 @@ export const updatePlaybackSettings = (data: UpdatePlaybackSettingsRequest) =>
   });
 
 // ============================================================================
-// Trailer pre-roll
+// Trailer preferences and library scans
 // ============================================================================
 
 export const updateTrailerPreferences = (data: UpdateTrailerPreferencesRequest) =>

@@ -13,6 +13,7 @@ import {
   CONTENT_FADE_TRANSITION_MS,
   DETAIL_PAGE_CONTENT_ENTER_CLASS,
   MOTION_CONTROL_THUMB_TRANSFORM_CLASS,
+  MOTION_DURATION_STANDARD_MS,
   MOTION_LOADING_STATE_CLASS,
   MOTION_MEDIA_OVERLAY_ENTER_CLASS,
   MOTION_MICRO_COLORS_CLASS,
@@ -168,6 +169,15 @@ function findButtonTransitionOverrides(name: string, source: string) {
 describe("motion contracts", () => {
   it("fades content over the standard duration", () => {
     expect(CONTENT_FADE_TRANSITION_MS).toBe(MOTION_DURATIONS_MS.standard);
+  });
+
+  it("cross-fades a theme switch for as long as theme.ts waits", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/assets/styles.css"), "utf8");
+    const start = css.indexOf("html.theme-switching *::after");
+    const fade = css.slice(start, css.indexOf("!important;", start));
+    const durations = [...fade.matchAll(/(\d+)ms/g)].map((match) => Number(match[1]));
+    expect(durations).toHaveLength(5);
+    expect(new Set(durations)).toEqual(new Set([MOTION_DURATION_STANDARD_MS]));
   });
 
   it("keeps existing contracts reduced-motion safe", () => {
