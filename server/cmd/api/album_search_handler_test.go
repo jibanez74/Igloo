@@ -154,13 +154,8 @@ type albumSearchResponse struct {
 // searchAlbums posts body to the album search and checks the status.
 func searchAlbums(t *testing.T, router http.Handler, body string, wantStatus int) albumSearchResponse {
 	t.Helper()
-	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/music/album-search", body)
-	router.ServeHTTP(w, req)
-	if w.Code != wantStatus {
-		t.Fatalf("status = %d, want %d, body = %s", w.Code, wantStatus, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "searchAlbumsToRequest", req, w)
+	w := serveOpenAPIExchange(t, router, "searchAlbumsToRequest", req, wantStatus)
 	var resp albumSearchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)
 	must.NoErr(t, err, "decode response")
@@ -178,11 +173,8 @@ func TestGetAlbumSearchStatus_HTTP(t *testing.T) {
 	router := viewerRouter(t, app)
 	status := func() bool {
 		t.Helper()
-		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/music/album-search/status", nil)
-		router.ServeHTTP(w, req)
-		must.Status(t, w, http.StatusOK)
-		assertOpenAPIExchange(t, "getAlbumSearchStatus", req, w)
+		w := serveOpenAPIExchange(t, router, "getAlbumSearchStatus", req, http.StatusOK)
 		var resp struct {
 			Data struct {
 				Available bool `json:"available"`

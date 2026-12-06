@@ -122,9 +122,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 
 	// One play of 120 s and one liked track (toggled above) must be reflected
 	// in the overview aggregates.
-	overview := httptest.NewRequest(http.MethodGet, "/api/music/user-stats/overview", nil)
-	overviewResponse := httptest.NewRecorder()
-	handler.ServeHTTP(overviewResponse, overview)
+	overviewResponse := serveRequest(t, handler, http.MethodGet, "/api/music/user-stats/overview", "")
 	var stats struct {
 		Data struct {
 			TotalPlays         int64   `json:"total_plays"`

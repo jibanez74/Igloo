@@ -37,11 +37,7 @@ func initiateQuickConnectForTest(t *testing.T, app *Application) (string, string
 
 	body := `{"device_name":"Living Room TV","platform":"android_tv","app_version":"1.0.0"}`
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/quick-connect/initiate", body)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusCreated)
-	assertOpenAPIExchange(t, "initiateQuickConnect", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "initiateQuickConnect", req, http.StatusCreated)
 
 	var resp quickConnectInitiateResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)

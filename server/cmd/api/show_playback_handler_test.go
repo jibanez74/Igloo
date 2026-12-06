@@ -154,10 +154,7 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d", fixture.Episode1), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	must.Status(t, response, http.StatusOK)
+	response := serveOpenAPIExchange(t, handler, "getShowEpisode", request, http.StatusOK)
 
 	var body struct {
 		Data struct {
@@ -191,8 +188,6 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	if body.Data.NextEpisode == nil || body.Data.NextEpisode.ID != chain.S1E3 {
 		t.Fatalf("next_episode = %+v, want episode %d", body.Data.NextEpisode, chain.S1E3)
 	}
-
-	assertOpenAPIExchange(t, "getShowEpisode", request, response)
 }
 
 // nextEpisodeChain extends the playback fixture (S1E1+S1E2 in one file) with
@@ -415,9 +410,7 @@ func TestGetShowEpisode_UnknownAndMalformed(t *testing.T) {
 		{"/api/shows/episodes/999999/stream", http.StatusNotFound, "episode not found"},
 		{"/api/shows/episodes/999999/subtitles/0/web.vtt", http.StatusNotFound, "episode not found"},
 	} {
-		request := httptest.NewRequest(http.MethodGet, tc.path, nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveRequest(t, handler, http.MethodGet, tc.path, "")
 		if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.body) {
 			t.Fatalf("%s: response = %d %s, want %d %q", tc.path, response.Code, response.Body.String(), tc.status, tc.body)
 		}
@@ -456,9 +449,7 @@ func TestGetShowEpisodeTechnicalDetails_ConformsToOpenAPI(t *testing.T) {
 	var bodies []techBody
 	for _, episodeID := range []int64{fixture.Episode1, fixture.Episode2} {
 		request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/technical-details", episodeID), nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
-		must.Status(t, response, http.StatusOK)
+		response := serveOpenAPIExchange(t, handler, "getShowEpisodeTechnicalDetails", request, http.StatusOK)
 
 		var body techBody
 		err := json.Unmarshal(response.Body.Bytes(), &body)
@@ -476,7 +467,6 @@ func TestGetShowEpisodeTechnicalDetails_ConformsToOpenAPI(t *testing.T) {
 		if body.Data.Chapters[1].StartTime != 7200 {
 			t.Fatalf("chapter start = %d, want it clamped to 7200", body.Data.Chapters[1].StartTime)
 		}
-		assertOpenAPIExchange(t, "getShowEpisodeTechnicalDetails", request, response)
 		bodies = append(bodies, body)
 	}
 	if bodies[0].Data.File.FileName != bodies[1].Data.File.FileName {
@@ -508,9 +498,7 @@ func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
 	// the episode that was played: the other episode of the combined file is
 	// its own logical episode.
 	listRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/1/episodes", fixture.ShowID), nil)
-	listResponse := httptest.NewRecorder()
-	handler.ServeHTTP(listResponse, listRequest)
-	must.Status(t, listResponse, http.StatusOK)
+	listResponse := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", listRequest, http.StatusOK)
 	var list struct {
 		Data struct {
 			Episodes []struct {
@@ -533,7 +521,6 @@ func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
 	if second.ProgressSec.Valid || second.Watched {
 		t.Fatalf("untouched episode = %+v, want no progress", second)
 	}
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", listRequest, listResponse)
 
 	watchedPath := fmt.Sprintf("/api/shows/episodes/%d/watch-progress/watched", fixture.Episode2)
 	watched := serveOpenAPIExchange(t, handler, "setEpisodeWatched", newOpenAPIJSONRequest(http.MethodPut, watchedPath, `{"watched":true}`), http.StatusOK)
@@ -619,10 +606,7 @@ func TestStopEpisodeHLSSession_ConformsToOpenAPI(t *testing.T) {
 	app.HLSSessionCache.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.Episode1), FileID: fixture.Episode1, OwnerUserID: user.ID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 
 	request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/shows/episodes/%d/hls/session/stop?playback_session=%s", fixture.Episode1, testPlaybackSessionID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	must.Status(t, response, http.StatusOK)
-	assertOpenAPIExchange(t, "stopEpisodeHlsSession", request, response)
+	serveOpenAPIExchange(t, handler, "stopEpisodeHlsSession", request, http.StatusOK)
 
 	if _, ok := app.HLSSessionCache.Get(key); ok {
 		t.Fatal("episode session survived its stop")
@@ -732,9 +716,7 @@ func serveEpisodeSubtitleWebVTT(t *testing.T, app *Application, userID int64, ep
 	t.Helper()
 	router := authenticatedRouter(t, app, userID)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/subtitles/%s/web.vtt%s", episodeID, trackIndex, query), nil)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, req)
+	recorder := serveRequest(t, router, http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/subtitles/%s/web.vtt%s", episodeID, trackIndex, query), "")
 	return recorder
 }
 

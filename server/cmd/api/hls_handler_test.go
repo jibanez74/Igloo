@@ -1005,13 +1005,10 @@ func TestHLSRetryable503ConformsToOpenAPI(t *testing.T) {
 		testPlaybackSessionID,
 	)
 	request := httptest.NewRequest(http.MethodGet, target, nil)
-	response := httptest.NewRecorder()
-	authenticatedRouter(t, app, 42).ServeHTTP(response, request)
-	must.Status(t, response, http.StatusServiceUnavailable)
+	response := serveOpenAPIExchange(t, authenticatedRouter(t, app, 42), "hlsManifest", request, http.StatusServiceUnavailable)
 	if response.Header().Get("Retry-After") == "" {
 		t.Fatal("retryable HLS 503 omitted Retry-After")
 	}
-	assertOpenAPIExchange(t, "hlsManifest", request, response)
 }
 
 func TestSegmentReadyTempFile(t *testing.T) {
@@ -1273,22 +1270,17 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	)
 
 	plainRequest := httptest.NewRequest(http.MethodGet, manifestURL, nil)
-	plain := httptest.NewRecorder()
-	handler.ServeHTTP(plain, plainRequest)
-	must.Status(t, plain, http.StatusOK)
+	plain := serveOpenAPIExchange(t, handler, "hlsManifest", plainRequest, http.StatusOK)
 	if plain.Header().Get("Content-Encoding") != "" {
 		t.Fatalf("Content-Encoding = %q for a client that did not ask for gzip", plain.Header().Get("Content-Encoding"))
 	}
 	if !slices.Contains(plain.Header().Values("Vary"), "Accept-Encoding") {
 		t.Errorf("Vary = %q, want it to name Accept-Encoding", plain.Header().Values("Vary"))
 	}
-	assertOpenAPIExchange(t, "hlsManifest", plainRequest, plain)
 
 	gzipRequest := httptest.NewRequest(http.MethodGet, manifestURL, nil)
 	gzipRequest.Header.Set("Accept-Encoding", "gzip")
-	compressed := httptest.NewRecorder()
-	handler.ServeHTTP(compressed, gzipRequest)
-	must.Status(t, compressed, http.StatusOK)
+	compressed := serveOpenAPIExchange(t, handler, "hlsManifest", gzipRequest, http.StatusOK)
 	if compressed.Header().Get("Content-Encoding") != "gzip" {
 		t.Fatalf("Content-Encoding = %q, want gzip", compressed.Header().Get("Content-Encoding"))
 	}
@@ -1301,7 +1293,6 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	if compressed.Body.Len() >= plain.Body.Len()/2 {
 		t.Errorf("compressed playlist is %d bytes of %d", compressed.Body.Len(), plain.Body.Len())
 	}
-	assertOpenAPIExchange(t, "hlsManifest", gzipRequest, compressed)
 
 	reader, err := gzip.NewReader(compressed.Body)
 	must.NoErr(t, err, "playlist is not gzip")
@@ -1422,12 +1413,7 @@ func TestStopPersonalHLSSession_RemovesOnlyMatchingOwnedSession(t *testing.T) {
 		fmt.Sprintf("/api/movies/5/hls/session/stop?playback_session=%s", testPlaybackSessionID),
 		nil,
 	)
-	recorder := httptest.NewRecorder()
-
-	handler.ServeHTTP(recorder, req)
-
-	must.Status(t, recorder, http.StatusOK)
-	assertOpenAPIExchange(t, "stopPersonalHlsSession", req, recorder)
+	serveOpenAPIExchange(t, handler, "stopPersonalHlsSession", req, http.StatusOK)
 	if _, ok := app.HLSSessionCache.Get(matchingKey); ok {
 		t.Fatal("expected matching personal HLS session to be removed")
 	}
@@ -1970,9 +1956,7 @@ func TestHLSManifest_LegacyAssetsOmitAudioProfileParams(t *testing.T) {
 		movieID, helpers.HLS_PROFILE_720P_3MBPS, testPlaybackSessionID,
 	)
 	request := httptest.NewRequest(http.MethodGet, manifestURL, nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	must.Status(t, recorder, http.StatusOK)
+	recorder := serveOpenAPIExchange(t, handler, "hlsManifest", request, http.StatusOK)
 	if strings.Contains(recorder.Body.String(), "audio_codec") || strings.Contains(recorder.Body.String(), "audio_channels") {
 		t.Fatalf("legacy asset URLs gained explicit audio params: %s", recorder.Body.String())
 	}
@@ -1984,7 +1968,6 @@ func TestHLSManifest_LegacyAssetsOmitAudioProfileParams(t *testing.T) {
 	if got := recorder.Header().Get(hlsEffectiveAudioChannelsHeader); got != "2" {
 		t.Fatalf("audio channels header = %q, want 2", got)
 	}
-	assertOpenAPIExchange(t, "hlsManifest", request, recorder)
 }
 
 // The manifest flow for a declaring client: video_codecs reaches planning,
@@ -2004,13 +1987,10 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 		movieID, helpers.HLS_PROFILE_REMUX, testPlaybackSessionID,
 	)
 	request := httptest.NewRequest(http.MethodGet, manifestURL, nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	must.Status(t, recorder, http.StatusOK)
+	recorder := serveOpenAPIExchange(t, handler, "hlsManifest", request, http.StatusOK)
 	if got := recorder.Header().Get(hlsEffectiveProfileHeader); got != helpers.HLS_PROFILE_REMUX {
 		t.Fatalf("effective profile = %q, want remux", got)
 	}
-	assertOpenAPIExchange(t, "hlsManifest", request, recorder)
 
 	wantAssetQuery := fmt.Sprintf("?audio_track=0&playback_session=%s&start=0&video_codecs=hevc", testPlaybackSessionID)
 	segment := helpers.HLS_SEGMENT_FILENAME_PREFIX + "0" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
@@ -2021,10 +2001,7 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 
 	segmentURL := fmt.Sprintf("/api/movies/%d/hls/%s/%s%s", movieID, helpers.HLS_PROFILE_REMUX, segment, wantAssetQuery)
 	segmentRequest := httptest.NewRequest(http.MethodGet, segmentURL, nil)
-	segmentRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(segmentRecorder, segmentRequest)
-	must.Status(t, segmentRecorder, http.StatusOK)
-	assertOpenAPIExchange(t, "hlsSegment", segmentRequest, segmentRecorder)
+	serveOpenAPIExchange(t, handler, "hlsSegment", segmentRequest, http.StatusOK)
 
 	// The H.264-only key names a different session.
 	withoutCodecs := strings.Replace(segmentURL, "&video_codecs=hevc", "", 1)

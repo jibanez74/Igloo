@@ -19,11 +19,7 @@ func TestGetUsers_HTTP_ExcludesCurrentUser(t *testing.T) {
 	handler := authenticatedRouter(t, app, user1.ID)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "getUsers", req, w)
+	w := serveOpenAPIExchange(t, handler, "getUsers", req, http.StatusOK)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -56,9 +52,7 @@ func TestGetUsers_HTTP_SearchTreatsLikeMetacharactersLiterally(t *testing.T) {
 
 	handler := authenticatedRouter(t, app, user1.ID)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/users?q=carol%25", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodGet, "/api/users?q=carol%25", "")
 
 	must.Status(t, w, http.StatusOK)
 
@@ -78,9 +72,7 @@ func TestGetUsers_HTTP_SearchTreatsLikeMetacharactersLiterally(t *testing.T) {
 		t.Fatalf("expected Carol%%Two for percent search, got %#v", percentMatch["name"])
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/users?q=bob_", nil)
-	w = httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w = serveRequest(t, handler, http.MethodGet, "/api/users?q=bob_", "")
 
 	must.Status(t, w, http.StatusOK)
 

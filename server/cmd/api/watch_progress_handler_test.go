@@ -328,10 +328,7 @@ func TestUpdateMovieWatchProgress_HTTPCompletionThreshold(t *testing.T) {
 				`{"progress_sec": %v, "duration_sec": %v, "save_session_id": %q, "save_sequence": 1}`,
 				tt.progressSec, tt.durationSec, testWatchProgressSaveSessionID,
 			)
-			req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
+			w := serveRequest(t, handler, http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), body)
 
 			if w.Code != http.StatusOK {
 				t.Fatalf("status=%d, want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
@@ -502,10 +499,7 @@ func TestUpdateMovieWatchProgress_HTTPMissingFields(t *testing.T) {
 
 	run := func(t *testing.T, body string, wantStatus int) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
+		w := serveRequest(t, handler, http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), body)
 		if w.Code != wantStatus {
 			t.Errorf("body=%q status=%d, want %d, resp=%s", body, w.Code, wantStatus, w.Body.String())
 		}
@@ -557,10 +551,7 @@ func TestSetMovieWatched_HTTPTogglesWatchedAndRequiresField(t *testing.T) {
 	}
 	setWatched := func(t *testing.T, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPut, target, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
+		w := serveRequest(t, handler, http.MethodPut, target, body)
 		return w
 	}
 	expectPersisted := func(t *testing.T, w *httptest.ResponseRecorder, watched bool) database.GetMovieWatchProgressRow {

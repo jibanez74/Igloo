@@ -384,10 +384,7 @@ func TestSubtitleWebVTT_BitmapContract(t *testing.T) {
 					operation = "episodeSubtitleWebVTT"
 				}
 				req := httptest.NewRequest(http.MethodGet, path, nil)
-				response := httptest.NewRecorder()
-				authenticatedRouter(t, app, viewer.ID).ServeHTTP(response, req)
-				must.Status(t, response, http.StatusUnsupportedMediaType)
-				assertOpenAPIExchange(t, operation, req, response)
+				serveOpenAPIExchange(t, authenticatedRouter(t, app, viewer.ID), operation, req, http.StatusUnsupportedMediaType)
 				if fake.SubtitleCallCount() != 0 {
 					t.Fatal("bitmap reached extraction")
 				}

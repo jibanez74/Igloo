@@ -569,10 +569,7 @@ func TestLoginSessionCommitFailureConformsToOpenAPI(t *testing.T) {
 	_, err := app.DB.Exec(`CREATE TRIGGER fail_session_insert BEFORE INSERT ON sessions BEGIN SELECT RAISE(FAIL, 'private session storage failure'); END`)
 	must.NoErr(t, err, "install session failure trigger")
 	request := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", fmt.Sprintf(`{"email":"contract@example.com","password":%q}`, testUserPassword))
-	response := httptest.NewRecorder()
-	app.Router.ServeHTTP(response, request)
-	must.Status(t, response, http.StatusInternalServerError)
-	assertOpenAPIExchange(t, "authenticateUser", request, response)
+	response := serveOpenAPIExchange(t, app.Router, "authenticateUser", request, http.StatusInternalServerError)
 	var envelope helpers.JSONResponse
 	err = json.Unmarshal(response.Body.Bytes(), &envelope)
 	if err != nil {

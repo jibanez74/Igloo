@@ -75,10 +75,7 @@ func TestUserPinHandlers_ConformToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	updateReq := newOpenAPIJSONRequest(http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	updateResponse := httptest.NewRecorder()
-	handler.ServeHTTP(updateResponse, updateReq)
-	must.Status(t, updateResponse, http.StatusOK)
-	assertOpenAPIExchange(t, "updateUserPin", updateReq, updateResponse)
+	updateResponse := serveOpenAPIExchange(t, handler, "updateUserPin", updateReq, http.StatusOK)
 	if !decodeHasPin(t, updateResponse.Body.Bytes()) {
 		t.Fatalf("expected has_pin true in response: %s", updateResponse.Body.String())
 	}
@@ -90,16 +87,10 @@ func TestUserPinHandlers_ConformToOpenAPI(t *testing.T) {
 	}
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/user/pin", nil)
-	getResponse := httptest.NewRecorder()
-	handler.ServeHTTP(getResponse, getReq)
-	must.Status(t, getResponse, http.StatusOK)
-	assertOpenAPIExchange(t, "getUserPin", getReq, getResponse)
+	serveOpenAPIExchange(t, handler, "getUserPin", getReq, http.StatusOK)
 
 	verifyReq := newOpenAPIJSONRequest(http.MethodPost, "/api/user/pin/verify", `{"pin":"1234"}`)
-	verifyResponse := httptest.NewRecorder()
-	handler.ServeHTTP(verifyResponse, verifyReq)
-	must.Status(t, verifyResponse, http.StatusOK)
-	assertOpenAPIExchange(t, "verifyUserPin", verifyReq, verifyResponse)
+	serveOpenAPIExchange(t, handler, "verifyUserPin", verifyReq, http.StatusOK)
 }
 
 func TestUpdateUserPin_SetViaDeviceToken(t *testing.T) {

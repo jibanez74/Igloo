@@ -41,10 +41,7 @@ func TestServeOpenAPIDocument(t *testing.T) {
 					req.Header.Set("Authorization", "invalid")
 					req.Header.Set("Cookie", "session=malformed!")
 				}
-				w := httptest.NewRecorder()
-				app.Router.ServeHTTP(w, req)
-				must.Status(t, w, http.StatusOK)
-				assertOpenAPIExchange(t, "getOpenAPIDocument", req, w)
+				w := serveOpenAPIExchange(t, app.Router, "getOpenAPIDocument", req, http.StatusOK)
 				for header, value := range map[string]string{
 					"Content-Type": "application/json", "Cache-Control": "no-cache",
 					"X-Content-Type-Options": "nosniff", "Set-Cookie": "", "Vary": "Accept-Encoding",

@@ -126,11 +126,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsPublicRoutes(t *testing.T) {
 	body := fmt.Sprintf(`{"email":"login@example.com","password":%q}`, testUserPassword)
 	req = newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", body)
 	req.Header.Set("Authorization", stale)
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "authenticateUser", req, w)
+	serveOpenAPIExchange(t, app.Router, "authenticateUser", req, http.StatusOK)
 }
 
 func TestDeviceTokenAuth_WebSocketRouteRejectsUnknownToken(t *testing.T) {

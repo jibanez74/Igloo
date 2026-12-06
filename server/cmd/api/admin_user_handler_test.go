@@ -20,26 +20,17 @@ func TestAdminUserListCreateAndPasswordReset_ConformToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, admin.ID)
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
-	listResponse := httptest.NewRecorder()
-	handler.ServeHTTP(listResponse, listReq)
-	must.Status(t, listResponse, http.StatusOK)
-	assertOpenAPIExchange(t, "adminGetUsers", listReq, listResponse)
+	serveOpenAPIExchange(t, handler, "adminGetUsers", listReq, http.StatusOK)
 
 	createBody := `{"name":"New User","email":"new-user@example.com","password":"new password","is_admin":false}`
 	createReq := newOpenAPIJSONRequest(http.MethodPost, "/api/admin/users", createBody)
-	createResponse := httptest.NewRecorder()
-	handler.ServeHTTP(createResponse, createReq)
-	must.Status(t, createResponse, http.StatusCreated)
-	assertOpenAPIExchange(t, "adminCreateUser", createReq, createResponse)
+	serveOpenAPIExchange(t, handler, "adminCreateUser", createReq, http.StatusCreated)
 
 	created, err := app.Queries.GetUserByEmail(context.Background(), "new-user@example.com")
 	must.NoErr(t, err, "get created user")
 	passwordBody := `{"password":"replacement password"}`
 	passwordReq := newOpenAPIJSONRequest(http.MethodPut, "/api/admin/users/"+strconv.FormatInt(created.ID, 10)+"/password", passwordBody)
-	passwordResponse := httptest.NewRecorder()
-	handler.ServeHTTP(passwordResponse, passwordReq)
-	must.Status(t, passwordResponse, http.StatusOK)
-	assertOpenAPIExchange(t, "adminResetUserPassword", passwordReq, passwordResponse)
+	serveOpenAPIExchange(t, handler, "adminResetUserPassword", passwordReq, http.StatusOK)
 
 	missingReq := newOpenAPIJSONRequest(http.MethodPut, "/api/admin/users/999999/password", passwordBody)
 	serveOpenAPIExchange(t, handler, "adminResetUserPassword", missingReq, http.StatusNotFound)
@@ -82,11 +73,7 @@ func TestAdminUpdateUser_DemotesAdminWhenAnotherAdminExists(t *testing.T) {
 	body := `{"name":"Admin One","email":"admin-one@example.com","is_admin":false}`
 	req := newOpenAPIJSONRequest(http.MethodPatch, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), body)
 
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "adminUpdateUser", req, w)
+	serveOpenAPIExchange(t, handler, "adminUpdateUser", req, http.StatusOK)
 
 	user, err := app.Queries.GetUser(context.Background(), target.ID)
 	must.NoErr(t, err, "GetUser after demotion")
@@ -107,9 +94,7 @@ func TestAdminDeleteUser_RejectsDeletingLastAdmin(t *testing.T) {
 	target := createTestUser(t, app, "Only Admin", "only-admin@example.com", true)
 	handler := authenticatedRouter(t, app, target.ID)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), "")
 
 	must.Status(t, w, http.StatusForbidden)
 
@@ -125,11 +110,7 @@ func TestAdminDeleteUser_DeletesAdminWhenAnotherAdminExists(t *testing.T) {
 	handler := authenticatedRouter(t, app, actor.ID)
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "adminDeleteUser", req, w)
+	serveOpenAPIExchange(t, handler, "adminDeleteUser", req, http.StatusOK)
 
 	_, err := app.Queries.GetUser(context.Background(), target.ID)
 	if err != sql.ErrNoRows {
@@ -162,9 +143,7 @@ func TestAdminDeleteUser_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	bystanderSession := personalSession(bystander.ID, "bystander")
 	defer cleanupHLSSession(bystanderSession)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), "")
 	must.Status(t, w, http.StatusOK)
 
 	if !targetSession.stopped() {
@@ -241,18 +220,13 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 
 	err := app.Queries.DeleteUser(context.Background(), gone.ID)
 	must.NoErr(t, err)
-	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
-	w := httptest.NewRecorder()
-	goneRouter.ServeHTTP(w, req)
+	w := serveRequest(t, goneRouter, http.MethodGet, "/api/admin/users", "")
 	must.Status(t, w, http.StatusUnauthorized)
 
 	// The session read is served from the session cache, so only the admin
 	// check reaches the closed database.
 	err = app.DB.Close()
 	must.NoErr(t, err)
-	req = httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
-	w = httptest.NewRecorder()
-	adminRouter.ServeHTTP(w, req)
-	assertOpenAPIExchange(t, "adminGetUsers", req, w)
-	must.Status(t, w, http.StatusInternalServerError)
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
+	serveOpenAPIExchange(t, adminRouter, "adminGetUsers", req, http.StatusInternalServerError)
 }

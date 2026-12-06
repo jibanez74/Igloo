@@ -156,11 +156,7 @@ func TestCreateWatchRoom_HTTP_Success(t *testing.T) {
 
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusCreated)
-	assertOpenAPIExchange(t, "createWatchRoom", req, w)
+	w := serveOpenAPIExchange(t, handler, "createWatchRoom", req, http.StatusCreated)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -489,10 +485,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpStoresRoomSession(t *testing.T) {
 	handler := authenticatedRouter(t, app, owner.ID)
 
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
 
 	must.Status(t, w, http.StatusCreated)
 
@@ -516,10 +509,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 	handler := authenticatedRouter(t, app, ownerID)
 
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
 
 	must.Status(t, w, http.StatusInternalServerError)
 
@@ -545,10 +535,7 @@ func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
 	handler := authenticatedRouter(t, app, owner.ID)
 
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
 
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("expected a 503 with Retry-After, got %d (Retry-After %q): %s",
@@ -648,20 +635,14 @@ func TestDeleteWatchRoom_HTTP_InvalidatesCachedAuthorization(t *testing.T) {
 	detailPath := fmt.Sprintf("/api/watch-rooms/%d", room.ID)
 	streamPath := fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID)
 
-	warmRequest := httptest.NewRequest(http.MethodGet, detailPath, nil)
-	warmResponse := httptest.NewRecorder()
-	handler.ServeHTTP(warmResponse, warmRequest)
+	warmResponse := serveRequest(t, handler, http.MethodGet, detailPath, "")
 	must.Status(t, warmResponse, http.StatusOK)
 
-	deleteRequest := httptest.NewRequest(http.MethodDelete, detailPath, nil)
-	deleteResponse := httptest.NewRecorder()
-	handler.ServeHTTP(deleteResponse, deleteRequest)
+	deleteResponse := serveRequest(t, handler, http.MethodDelete, detailPath, "")
 	must.Status(t, deleteResponse, http.StatusOK)
 
 	for _, path := range []string{detailPath, streamPath} {
-		request := httptest.NewRequest(http.MethodGet, path, nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveRequest(t, handler, http.MethodGet, path, "")
 		if response.Code != http.StatusForbidden {
 			t.Errorf("GET %s returned %d after delete, want 403: %s", path, response.Code, response.Body.String())
 		}
@@ -680,9 +661,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 		TempDir: "",
 	})
 
-	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/watch-rooms/%d", room.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodDelete, fmt.Sprintf("/api/watch-rooms/%d", room.ID), "")
 
 	must.Status(t, w, http.StatusOK)
 
@@ -881,10 +860,7 @@ func TestCreateWatchRoom_HTTP_NonFirstAudioTrackAcceptedForHLS(t *testing.T) {
 
 	handler := authenticatedRouter(t, app, owner.ID)
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":1,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
 
 	must.Status(t, w, http.StatusCreated)
 
@@ -992,10 +968,7 @@ func TestCreateWatchRoom_PersistsStreamPins(t *testing.T) {
 	handler := authenticatedRouter(t, app, ownerID)
 
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":0}`, movieID)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
 	must.Status(t, w, http.StatusCreated)
 
 	var resp helpers.JSONResponse
@@ -1136,10 +1109,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	handler := authenticatedRouter(t, app, owner.ID)
 
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
 	must.Status(t, w, http.StatusCreated)
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -1149,17 +1119,11 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 
 	manifestPath := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", roomID)
 	healthyRequest := httptest.NewRequest(http.MethodGet, manifestPath, nil)
-	healthy := httptest.NewRecorder()
-	handler.ServeHTTP(healthy, healthyRequest)
-	must.Status(t, healthy, http.StatusOK)
-	assertOpenAPIExchange(t, "watchRoomHLSManifest", healthyRequest, healthy)
+	serveOpenAPIExchange(t, handler, "watchRoomHLSManifest", healthyRequest, http.StatusOK)
 
 	assetPath := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s?audio_track=0", roomID)
 	assetRequest := httptest.NewRequest(http.MethodGet, assetPath, nil)
-	asset := httptest.NewRecorder()
-	handler.ServeHTTP(asset, assetRequest)
-	must.Status(t, asset, http.StatusOK)
-	assertOpenAPIExchange(t, "watchRoomHLSSegment", assetRequest, asset)
+	serveOpenAPIExchange(t, handler, "watchRoomHLSSegment", assetRequest, http.StatusOK)
 
 	// Simulate a rescan of a replaced file whose track layout differs: the
 	// ordinal still resolves, but to a different absolute stream index.
@@ -1204,10 +1168,7 @@ func TestWatchRoomMediaSubtitleDriftConformsToOpenAPI(t *testing.T) {
 					operation = "watchRoomHLSManifest"
 				}
 				request := httptest.NewRequest(http.MethodGet, path, nil)
-				response := httptest.NewRecorder()
-				authenticatedRouter(t, app, ownerID).ServeHTTP(response, request)
-				must.Status(t, response, http.StatusConflict)
-				assertOpenAPIExchange(t, operation, request, response)
+				serveOpenAPIExchange(t, authenticatedRouter(t, app, ownerID), operation, request, http.StatusConflict)
 			})
 		}
 	}

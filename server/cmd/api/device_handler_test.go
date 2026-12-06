@@ -35,11 +35,7 @@ func TestAuthenticateDevice_IssuesToken(t *testing.T) {
 	// A client whose token was revoked still sends it; the login must
 	// authenticate the credentials instead of rejecting the stale token.
 	req.Header.Set("Authorization", "Bearer "+deviceTokenPrefix+"stale-token")
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "authenticateDevice", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "authenticateDevice", req, http.StatusOK)
 
 	var resp quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
@@ -90,11 +86,7 @@ func TestGetDevices_SessionListsOwnDevices(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/devices", nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "getDevices", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "getDevices", req, http.StatusOK)
 
 	var resp deviceListResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
@@ -183,10 +175,7 @@ func TestRevokeDevice_InvalidatesToken(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/devices/%d", device.ID), nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "revokeDevice", req, w)
+	serveOpenAPIExchange(t, app.Router, "revokeDevice", req, http.StatusOK)
 
 	// The revoked token no longer authenticates.
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
@@ -213,10 +202,7 @@ func TestDeleteUserAccount_InvalidatesDeviceTokens(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/user/", nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "deleteUserAccount", req, w)
+	serveOpenAPIExchange(t, app.Router, "deleteUserAccount", req, http.StatusOK)
 
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.Header.Set("Authorization", "Bearer "+token)

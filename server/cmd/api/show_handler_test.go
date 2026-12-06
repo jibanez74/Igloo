@@ -99,12 +99,7 @@ func TestGetShowDetails_ConformsToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/details/%d", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusOK, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowDetails", request, http.StatusOK)
 
 	// Every collection is asserted non-empty: an empty array validates against
 	// the contract vacuously, so a seeding failure would pass silently.
@@ -169,8 +164,6 @@ func TestGetShowDetails_ConformsToOpenAPI(t *testing.T) {
 	if len(body.Data.ExtraVideos) != 1 {
 		t.Fatalf("extra_videos length = %d, want 1", len(body.Data.ExtraVideos))
 	}
-
-	assertOpenAPIExchange(t, "getShowDetails", request, response)
 }
 
 type showSeasonEpisodesBody struct {
@@ -199,12 +192,7 @@ func TestGetShowSeasonEpisodes_ConformsToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/1/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusOK, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", request, http.StatusOK)
 
 	var body showSeasonEpisodesBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
@@ -223,8 +211,6 @@ func TestGetShowSeasonEpisodes_ConformsToOpenAPI(t *testing.T) {
 	if body.Data.Episodes[1].TmdbRuntime.Valid {
 		t.Fatalf("expected the unenriched episode to have a null tmdb_runtime, got %+v", body.Data.Episodes[1].TmdbRuntime)
 	}
-
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", request, response)
 }
 
 // Specials are season zero, which the route must treat as a real season rather
@@ -238,12 +224,7 @@ func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/0/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusOK, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", request, http.StatusOK)
 
 	var body showSeasonEpisodesBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
@@ -255,8 +236,6 @@ func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 	if len(body.Data.Episodes) != 1 {
 		t.Fatalf("episodes length = %d, want 1", len(body.Data.Episodes))
 	}
-
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", request, response)
 }
 
 // A season number that exists for some other show must not leak across shows.

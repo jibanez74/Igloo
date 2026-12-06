@@ -166,11 +166,8 @@ func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 
 	details := func() any {
 		t.Helper()
-		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/albums/details/%d", id), nil)
-		router.ServeHTTP(w, req)
-		must.Status(t, w, http.StatusOK)
-		assertOpenAPIExchange(t, "getAlbumDetails", req, w)
+		w := serveOpenAPIExchange(t, router, "getAlbumDetails", req, http.StatusOK)
 		var resp struct {
 			Data struct {
 				Album map[string]any `json:"album"`
@@ -233,11 +230,8 @@ func TestSearchAlbumMatches_HTTP(t *testing.T) {
 	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":"Blue Record","name":"The Band"}`, http.StatusBadRequest)
 	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, "/api/music/albums/999/match/search", `{"title":"Blue Record"}`, http.StatusNotFound)
 
-	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPost, path, `{"title":"Blue Record","artist":"The Band"}`)
-	router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "searchAlbumMatches", req, w)
+	w := serveOpenAPIExchange(t, router, "searchAlbumMatches", req, http.StatusOK)
 	var resp albumMatchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)
 	must.NoErr(t, err)

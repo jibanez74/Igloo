@@ -27,10 +27,7 @@ func TestToggleLikeTrack_HTTPPersistsLikeAndUnlike(t *testing.T) {
 	toggle := func(t *testing.T) bool {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/music/tracks/%d/like", trackID), nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		must.Status(t, w, http.StatusOK)
-		assertOpenAPIExchange(t, "toggleLikeTrack", req, w)
+		w := serveOpenAPIExchange(t, handler, "toggleLikeTrack", req, http.StatusOK)
 		var resp struct {
 			Data struct {
 				TrackID int64 `json:"track_id"`

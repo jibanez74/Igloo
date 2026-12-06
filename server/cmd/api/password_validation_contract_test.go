@@ -129,10 +129,7 @@ func TestPasswordLimitsConformToOpenAPI(t *testing.T) {
 					changeRequest := newOpenAPIJSONRequest(http.MethodPut, "/api/user/password",
 						fmt.Sprintf(`{"current_password":%q,"new_password":"replacement password"}`, tc.password+"suffix"))
 					changeRequest.AddCookie(newAuthSessionCookie(t, app, stored.ID))
-					changeResponse := httptest.NewRecorder()
-					app.Router.ServeHTTP(changeResponse, changeRequest)
-					must.Status(t, changeResponse, http.StatusUnauthorized)
-					assertOpenAPIExchange(t, "updateUserPassword", changeRequest, changeResponse)
+					serveOpenAPIExchange(t, app.Router, "updateUserPassword", changeRequest, http.StatusUnauthorized)
 					after, err := app.Queries.GetUserByEmail(context.Background(), email)
 					must.NoErr(t, err)
 					if after.Password != stored.Password {

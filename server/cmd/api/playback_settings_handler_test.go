@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -50,11 +49,7 @@ func TestGetPlaybackSettings_ReturnsProfileCatalog(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "getPlaybackSettings", req, w)
+	w := serveOpenAPIExchange(t, handler, "getPlaybackSettings", req, http.StatusOK)
 
 	settings := decodePlaybackResponse(t, w.Body.Bytes())
 	if settings.HardwareAccelerationDevice != helpers.HARDWARE_ACCELERATION_DEVICE_CPU {
@@ -90,9 +85,7 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 
 	performGet := func(t *testing.T) playbackSettingsResponse {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
+		w := serveRequest(t, handler, http.MethodGet, "/api/settings/playback", "")
 		must.Status(t, w, http.StatusOK)
 		return decodePlaybackResponse(t, w.Body.Bytes())
 	}
@@ -135,11 +128,7 @@ func TestUpdatePlaybackSettings_ReturnsFullSettingsEnvelope(t *testing.T) {
 	handler := authenticatedRouter(t, app, admin.ID)
 
 	req := newOpenAPIJSONRequest(http.MethodPut, "/api/settings/playback", `{"server_upload_mbps": 40, "hardware_acceleration_device": "intel"}`)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "updatePlaybackSettings", req, w)
+	w := serveOpenAPIExchange(t, handler, "updatePlaybackSettings", req, http.StatusOK)
 
 	settings := decodePlaybackResponse(t, w.Body.Bytes())
 	if settings.ServerUploadMbps == nil || *settings.ServerUploadMbps != 40 {
@@ -264,10 +253,7 @@ func TestUpdatePlaybackSettings_ConcurrentPartialUpdatesBothLand(t *testing.T) {
 	for i, body := range bodies {
 		wg.Go(func() {
 			<-start
-			req := httptest.NewRequest(http.MethodPut, "/api/settings/playback", strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
+			w := serveRequest(t, handler, http.MethodPut, "/api/settings/playback", body)
 			codes[i] = w.Code
 		})
 	}
@@ -356,11 +342,7 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 			handler := authenticatedRouter(t, app, user.ID)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-
-			must.Status(t, w, http.StatusOK)
-			assertOpenAPIExchange(t, "getPlaybackSettings", req, w)
+			w := serveOpenAPIExchange(t, handler, "getPlaybackSettings", req, http.StatusOK)
 
 			settings := decodePlaybackResponse(t, w.Body.Bytes())
 			if settings.HardwareAccelerationDevice != helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA {

@@ -125,11 +125,7 @@ func TestDeleteMovieEvictsStreamFileCache(t *testing.T) {
 
 	req := newOpenAPIJSONRequest(http.MethodDelete, fmt.Sprintf("/api/movies/%d", movie.ID), `{}`)
 	req.AddCookie(newAuthSessionCookie(t, app, admin.ID))
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "deleteMovie", req, w)
+	serveOpenAPIExchange(t, app.Router, "deleteMovie", req, http.StatusOK)
 
 	_, cached := app.StreamFileCache.get(movieStreamFileKey(movie.ID))
 	if cached {
@@ -167,11 +163,7 @@ func TestDeleteAlbumEvictsTrackStreamFileCache(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/music/albums/%d", album.ID), nil)
 	req.AddCookie(newAuthSessionCookie(t, app, admin.ID))
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "deleteAlbum", req, w)
+	serveOpenAPIExchange(t, app.Router, "deleteAlbum", req, http.StatusOK)
 
 	_, err = app.trackStreamFile(context.Background(), track.ID)
 	if err == nil {

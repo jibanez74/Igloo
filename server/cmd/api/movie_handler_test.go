@@ -209,9 +209,7 @@ func TestStreamMovieDerivesContentTypeFromContainer(t *testing.T) {
 	movie := seedStreamTestMovie(t, app, "mkv", "application/octet-stream", []byte("matroska"))
 	handler := streamTestHandler(t, app)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), "")
 
 	must.Eq(t, "status", w.Code, http.StatusOK)
 	if got := w.Header().Get("Content-Type"); got != "video/x-matroska" {
@@ -280,9 +278,7 @@ func TestStreamMovieETagFormat(t *testing.T) {
 	movie := seedStreamTestMovie(t, app, "mp4", "video/mp4", content)
 	handler := streamTestHandler(t, app)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), "")
 	must.Eq(t, "status", w.Code, http.StatusOK)
 
 	stat, err := os.Stat(movie.FilePath)
@@ -313,9 +309,7 @@ func TestStreamMovieErrorPaths(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
+			w := serveRequest(t, handler, http.MethodGet, tc.target, "")
 
 			must.Eq(t, "status", w.Code, tc.wantStatus)
 		})
@@ -332,12 +326,7 @@ func TestToggleLikeMovie_HTTPPersistsLikeAndUnlike(t *testing.T) {
 	postLike := func(t *testing.T) bool {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/movies/%d/like", movieID), nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status=%d, want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
-		}
-		assertOpenAPIExchange(t, "toggleLikeMovie", req, w)
+		w := serveOpenAPIExchange(t, handler, "toggleLikeMovie", req, http.StatusOK)
 
 		var resp struct {
 			Error bool `json:"error"`
@@ -363,10 +352,7 @@ func TestToggleLikeMovie_HTTPPersistsLikeAndUnlike(t *testing.T) {
 		t.Fatal("first like toggle returned is_liked=false, want true")
 	}
 	statusReq := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/like-status", movieID), nil)
-	statusResponse := httptest.NewRecorder()
-	handler.ServeHTTP(statusResponse, statusReq)
-	must.Status(t, statusResponse, http.StatusOK)
-	assertOpenAPIExchange(t, "getMovieLikeStatus", statusReq, statusResponse)
+	serveOpenAPIExchange(t, handler, "getMovieLikeStatus", statusReq, http.StatusOK)
 	persistedLike, err := app.Queries.IsMovieLiked(context.Background(), database.IsMovieLikedParams{
 		UserID:  userID,
 		MovieID: movieID,

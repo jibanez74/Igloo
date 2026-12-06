@@ -115,10 +115,7 @@ func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/albums/details/%d", tt.albumID), nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-			must.Status(t, w, http.StatusOK)
-			assertOpenAPIExchange(t, "getAlbumDetails", req, w)
+			w := serveOpenAPIExchange(t, handler, "getAlbumDetails", req, http.StatusOK)
 			var resp struct {
 				Data struct {
 					Album map[string]any `json:"album"`

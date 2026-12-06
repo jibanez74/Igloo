@@ -37,9 +37,7 @@ func TestGetCurrentAuthUser_HTTPReturnsUnauthorizedWhenUnauthenticated(t *testin
 	app := setupSessionTestApp(t)
 	app.InitRouter()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
+	w := serveRequest(t, app.Router, http.MethodGet, "/api/auth/user", "")
 
 	must.Status(t, w, http.StatusUnauthorized)
 
@@ -56,11 +54,7 @@ func TestGetCurrentAuthUser_HTTPReturnsCurrentUser(t *testing.T) {
 	user := createTestUser(t, app, "Requester", "requester@example.com", false)
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "getCurrentAuthUser", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "getCurrentAuthUser", req, http.StatusOK)
 
 	resp := decodeAuthUserResponse(t, w)
 	if resp.Error {
@@ -102,11 +96,7 @@ func TestLogout_DeviceTokenRevokesDevice(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/auth/logout", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusOK)
-	assertOpenAPIExchange(t, "destroySession", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "destroySession", req, http.StatusOK)
 
 	if _, found := app.DeviceLastSeen.Get(lastSeenKey); found {
 		t.Fatal("DeviceLastSeen cache entry should be evicted after device logout")

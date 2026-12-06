@@ -129,10 +129,7 @@ func TestSearchSpotifyTracks_HTTPConformsToOpenAPI(t *testing.T) {
 	router := authenticatedRouter(t, app, viewer.ID)
 
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/spotify/tracks/search", `{"title":"Blue Train"}`)
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, req)
-	must.Status(t, response, http.StatusOK)
-	assertOpenAPIExchange(t, "searchSpotifyTracks", req, response)
+	serveOpenAPIExchange(t, router, "searchSpotifyTracks", req, http.StatusOK)
 }
 
 // The client is kept while the credentials stay, so its app token serves
