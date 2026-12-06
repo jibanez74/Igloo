@@ -182,20 +182,127 @@ func TestCreateWatchRoom_HTTP_Success(t *testing.T) {
 	}
 }
 
-func TestCreateWatchRoom_HTTP_InvalidMode(t *testing.T) {
-	app := setupSessionTestApp(t)
+// A direct room is refused unless the browser can play the movie as stored:
+// browser-safe H.264, at least one video stream, and a first audio stream that
+// is the unambiguous default in a codec the browser decodes. An embedded
+// poster is stored as a video stream, and in some files it sorts ahead of the
+// feature. The gate must judge the feature, exactly as the web client's
+// getPrimaryVideoStream does, or the room is refused for a movie that
+// direct-plays fine. The no-video case is audit matrix row 18b (D17), server
+// mirror.
+func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
+	// withAudio seeds the browser-safe feature and one audio stream per codec,
+	// the first flagged default, at absolute indexes from 1.
+	withAudio := func(codecs ...string) func(*testing.T, *Application, int64) {
+		return func(t *testing.T, app *Application, movieID int64) {
+			insertWatchRoomTestVideoStream(t, app, movieID, "High")
+			for i, codec := range codecs {
+				insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: int64(i + 1), Codec: codec, IsDefault: i == 0})
+			}
+		}
+	}
+	const audioMessage = "cannot play this movie's audio directly"
 
+	tests := []struct {
+		name        string
+		seed        func(t *testing.T, app *Application, movieID int64)
+		wantStatus  int
+		wantMessage string
+	}{
+		{
+			name: "DirectWithNonBrowserSafeH264Rejected",
+			seed: func(t *testing.T, app *Application, movieID int64) {
+				insertWatchRoomTestVideoStream(t, app, movieID, "High 10")
+			},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "DirectSkipsCoverArtVideoStream",
+			seed: func(t *testing.T, app *Application, movieID int64) {
+				err := app.Queries.InsertVideoStream(context.Background(), database.InsertVideoStreamParams{
+					MovieID: movieID, StreamIndex: 0, Codec: "mjpeg", Width: 600, Height: 900,
+				})
+				must.NoErr(t, err, "insert cover art stream")
+				err = app.Queries.InsertVideoStream(context.Background(), database.InsertVideoStreamParams{
+					MovieID: movieID, StreamIndex: 1, Codec: "h264", CodecProfile: sql.NullString{String: "High", Valid: true}, Width: 1920, Height: 1080,
+				})
+				must.NoErr(t, err, "insert feature video stream")
+			},
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "DirectWithNoVideoStreamsRejected",
+			seed:       func(*testing.T, *Application, int64) {},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "DirectWithAmbiguousAudioRejected",
+			seed: func(t *testing.T, app *Application, movieID int64) {
+				insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 1})
+				insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 2, IsDefault: true})
+			},
+			wantStatus: http.StatusBadRequest,
+		},
+		{name: "DirectWithBrowserIncompatibleAudioRejected/dts", seed: withAudio("dts", "aac"), wantStatus: http.StatusBadRequest, wantMessage: audioMessage},
+		{name: "DirectWithBrowserIncompatibleAudioRejected/truehd", seed: withAudio("truehd", "aac"), wantStatus: http.StatusBadRequest, wantMessage: audioMessage},
+		{name: "DirectWithBrowserIncompatibleAudioRejected/eac3", seed: withAudio("eac3", "aac"), wantStatus: http.StatusBadRequest, wantMessage: audioMessage},
+		{name: "DirectWithFirstStreamDefaultAccepted", seed: withAudio("aac", "truehd"), wantStatus: http.StatusCreated},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			ownerID, movieID := createTestUserAndMovie(t, app)
+			tt.seed(t, app, movieID)
+			handler := authenticatedRouter(t, app, ownerID)
+
+			body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
+			req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), tt.wantMessage) {
+				t.Errorf("body = %s, want it to contain %q", w.Body.String(), tt.wantMessage)
+			}
+			assertOpenAPIExchange(t, "createWatchRoom", req, w)
+		})
+	}
+}
+
+// Requests naming a bad mode, a movie that is not MP4 or does not exist, or an
+// unknown invitee create nothing. An unknown mode is outside the request
+// schema, so only its response is validated against the contract.
+func TestCreateWatchRoom_HTTP_RejectsBadRequests(t *testing.T) {
+	app := setupSessionTestApp(t)
 	ownerID, movieID := createTestUserAndMovie(t, app)
+	mkvMovieID := createTestMovie(t, app, "Matroska Movie", "/movies/matroska.mkv")
 	handler := authenticatedRouter(t, app, ownerID)
 
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"badmode","audio_track":0}`, movieID)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	tests := []struct {
+		name     string
+		body     string
+		validate func(*testing.T, string, *http.Request, *httptest.ResponseRecorder)
+	}{
+		{"InvalidMode", fmt.Sprintf(`{"movie_id":%d,"mode":"badmode","audio_track":0}`, movieID), assertOpenAPIResponse},
+		{"DirectForNonMP4Rejected", fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, mkvMovieID), assertOpenAPIExchange},
+		{"MovieNotFound", `{"movie_id":99999,"mode":"direct","audio_track":0}`, assertOpenAPIExchange},
+		{"InvalidInvitedUser", fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"invited_user_ids":[99999]}`, movieID), assertOpenAPIExchange},
+	}
 
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", w.Code)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", tt.body)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400: %s", w.Code, w.Body.String())
+			}
+			tt.validate(t, "createWatchRoom", req, w)
+		})
 	}
 }
 
@@ -239,202 +346,6 @@ func insertWatchRoomTestVideoStream(t *testing.T, app *Application, movieID int6
 		Height:       1080,
 	})
 	must.NoErr(t, err, "insert video stream")
-}
-
-func TestCreateWatchRoom_HTTP_DirectForNonMP4Rejected(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, _ := createTestUserAndMovie(t, app)
-	mkvMovieID := createTestMovie(t, app, "Matroska Movie", "/movies/matroska.mkv")
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, mkvMovieID)
-	req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	assertOpenAPIExchange(t, "createWatchRoom", req, w)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for a direct room on a non-MP4 movie, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateWatchRoom_HTTP_DirectWithNonBrowserSafeH264Rejected(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	insertWatchRoomTestVideoStream(t, app, movieID, "High 10")
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
-	req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	assertOpenAPIExchange(t, "createWatchRoom", req, w)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for a direct room on a High 10 movie, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// An embedded poster is stored as a video stream, and in some files it sorts
-// ahead of the feature. The gate must judge the feature, exactly as the web
-// client's getPrimaryVideoStream does, or the room is refused for a movie that
-// direct-plays fine.
-func TestCreateWatchRoom_HTTP_DirectSkipsCoverArtVideoStream(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-
-	err := app.Queries.InsertVideoStream(context.Background(), database.InsertVideoStreamParams{
-		MovieID:     movieID,
-		StreamIndex: 0,
-		Codec:       "mjpeg",
-		Width:       600,
-		Height:      900,
-	})
-	must.NoErr(t, err, "insert cover art stream")
-
-	err = app.Queries.InsertVideoStream(context.Background(), database.InsertVideoStreamParams{
-		MovieID:      movieID,
-		StreamIndex:  1,
-		Codec:        "h264",
-		CodecProfile: sql.NullString{String: "High", Valid: true},
-		Width:        1920,
-		Height:       1080,
-	})
-	must.NoErr(t, err, "insert feature video stream")
-
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0}`, movieID)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Errorf("expected 201 for a direct room whose first video stream is cover art, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// Audit matrix row 18b (D17), server mirror: a movie whose scan produced no
-// video streams cannot be direct-played, so a direct room must be refused.
-func TestCreateWatchRoom_HTTP_DirectWithNoVideoStreamsRejected(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
-	req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	assertOpenAPIExchange(t, "createWatchRoom", req, w)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for a direct room on a movie with no video streams, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateWatchRoom_HTTP_DirectWithAmbiguousAudioRejected(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 1})
-	insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 2, IsDefault: true})
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
-	req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	assertOpenAPIExchange(t, "createWatchRoom", req, w)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for direct mode with a non-first default audio stream, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateWatchRoom_HTTP_DirectWithBrowserIncompatibleAudioRejected(t *testing.T) {
-	for _, codec := range []string{"dts", "truehd", "eac3"} {
-		t.Run(codec, func(t *testing.T) {
-			app := setupSessionTestApp(t)
-
-			ownerID, movieID := createTestUserAndMovie(t, app)
-			insertWatchRoomTestVideoStream(t, app, movieID, "High")
-			insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 1, Codec: codec, IsDefault: true})
-			insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 2, Codec: "aac"})
-			handler := authenticatedRouter(t, app, ownerID)
-
-			body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
-			req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-			assertOpenAPIExchange(t, "createWatchRoom", req, w)
-
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("expected 400 for direct mode with first audio codec %q, got %d: %s", codec, w.Code, w.Body.String())
-			}
-			if !strings.Contains(w.Body.String(), "cannot play this movie's audio directly") {
-				t.Errorf("expected the audio codec message, got %s", w.Body.String())
-			}
-		})
-	}
-}
-
-func TestCreateWatchRoom_HTTP_DirectWithFirstStreamDefaultAccepted(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	insertWatchRoomTestVideoStream(t, app, movieID, "High")
-	insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 1, Codec: "aac", IsDefault: true})
-	insertTestAudioStream(t, app, database.InsertAudioStreamParams{MovieID: movieID, StreamIndex: 2, Codec: "truehd"})
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0}`, movieID)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Errorf("expected 201 for direct mode with the default on stream 0, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateWatchRoom_HTTP_MovieNotFound(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, _ := createTestUserAndMovie(t, app)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := `{"movie_id":99999,"mode":"direct","audio_track":0}`
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", w.Code)
-	}
-}
-
-func TestCreateWatchRoom_HTTP_InvalidInvitedUser(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"invited_user_ids":[99999]}`, movieID)
-	req := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for nonexistent invited user, got %d: %s", w.Code, w.Body.String())
-	}
 }
 
 func TestGetWatchRooms_HTTP_ProductionRouterResponseShape(t *testing.T) {
@@ -653,95 +564,49 @@ func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
 	}
 }
 
-// An unknown room is indistinguishable from a room the caller cannot see: the
-// single joined authorization query returns no row either way, so both are 403.
-// The other room endpoints have always behaved this way.
-func TestGetWatchRoom_HTTP_UnknownRoomIsForbidden(t *testing.T) {
+// Only members see and join a room, and only its owner deletes it. An unknown
+// room is indistinguishable from a room the caller cannot see: the single
+// joined authorization query returns no row either way, so GET answers 403
+// for both, as the other room endpoints always have; join and delete look the
+// room up first and answer 404.
+func TestWatchRoomAccess_HTTP(t *testing.T) {
 	app := setupSessionTestApp(t)
-
-	ownerID, _ := createTestUserAndMovie(t, app)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/watch-rooms/99999", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusForbidden {
-		t.Errorf("expected 403, got %d", w.Code)
-	}
-}
-
-func TestGetWatchRoom_HTTP_ForbiddenForNonMember(t *testing.T) {
-	app := setupSessionTestApp(t)
-
 	ownerID, movieID := createTestUserAndMovie(t, app)
+	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
 	outsider := createTestUser(t, app, "Outsider", "outsider@example.com", false)
-
 	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID)
-	handler := authenticatedRouter(t, app, outsider.ID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	roomPath := fmt.Sprintf("/api/watch-rooms/%d", room.ID)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d", room.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusForbidden {
-		t.Errorf("expected 403 for non-member, got %d", w.Code)
+	tests := []struct {
+		name        string
+		operationID string
+		method      string
+		target      string
+		userID      int64
+		want        int
+	}{
+		{"GetWatchRoom_UnknownRoomIsForbidden", "getWatchRoom", http.MethodGet, "/api/watch-rooms/99999", ownerID, http.StatusForbidden},
+		{"GetWatchRoom_ForbiddenForNonMember", "getWatchRoom", http.MethodGet, roomPath, outsider.ID, http.StatusForbidden},
+		{"GetWatchRoom_SuccessForMember", "getWatchRoom", http.MethodGet, roomPath, ownerID, http.StatusOK},
+		{"JoinWatchRoom_SuccessForMember", "joinWatchRoom", http.MethodPost, roomPath + "/join", ownerID, http.StatusOK},
+		{"JoinWatchRoom_ForbiddenForNonMember", "joinWatchRoom", http.MethodPost, roomPath + "/join", outsider.ID, http.StatusForbidden},
+		{"JoinWatchRoom_UnknownRoomIsNotFound", "joinWatchRoom", http.MethodPost, "/api/watch-rooms/4242/join", ownerID, http.StatusNotFound},
+		{"DeleteWatchRoom_ForbiddenForInvitedMember", "deleteWatchRoom", http.MethodDelete, roomPath, guest.ID, http.StatusForbidden},
+		{"DeleteWatchRoom_NotFound", "deleteWatchRoom", http.MethodDelete, "/api/watch-rooms/99999", ownerID, http.StatusNotFound},
 	}
-}
 
-func TestGetWatchRoom_HTTP_SuccessForMember(t *testing.T) {
-	app := setupSessionTestApp(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.target, nil)
+			w := httptest.NewRecorder()
+			authenticatedRouter(t, app, tt.userID).ServeHTTP(w, req)
 
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d", room.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "getWatchRoom", req, w)
-}
-
-func TestJoinWatchRoom_HTTP_SuccessForMember(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/watch-rooms/%d/join", room.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "joinWatchRoom", req, w)
-}
-
-func TestJoinWatchRoom_HTTP_ForbiddenForNonMember(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	outsider := createTestUser(t, app, "Outsider", "outsider@example.com", false)
-
-	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID)
-	handler := authenticatedRouter(t, app, outsider.ID)
-
-	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/watch-rooms/%d/join", room.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusForbidden {
-		t.Errorf("expected 403 for non-member join, got %d", w.Code)
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d: %s", w.Code, tt.want, w.Body.String())
+			}
+			assertOpenAPIExchange(t, tt.operationID, req, w)
+		})
 	}
 }
 
@@ -823,40 +688,6 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 
 	if _, ok := app.HLSSessionCache.Get(RoomHLSSessionKey(room.ID)); ok {
 		t.Fatal("expected room HLS session cache entry to be removed after delete")
-	}
-}
-
-func TestDeleteWatchRoom_HTTP_ForbiddenForInvitedMember(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
-
-	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
-	handler := authenticatedRouter(t, app, guest.ID)
-
-	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/watch-rooms/%d", room.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusForbidden {
-		t.Errorf("expected 403 for invited non-owner delete, got %d", w.Code)
-	}
-}
-
-func TestDeleteWatchRoom_HTTP_NotFound(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	ownerID, _ := createTestUserAndMovie(t, app)
-	handler := authenticatedRouter(t, app, ownerID)
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/watch-rooms/99999", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d", w.Code)
 	}
 }
 
@@ -1554,14 +1385,6 @@ func TestLeaveWatchRoom_RefusesOwnerAndOutsiders(t *testing.T) {
 	if got := watchRoomMemberIDs(t, app, room.ID); !slices.Equal(got, []int64{ownerID}) {
 		t.Fatalf("members = %v, want the owner kept", got)
 	}
-}
-
-func TestJoinWatchRoom_HTTP_UnknownRoomIsNotFound(t *testing.T) {
-	app := setupSessionTestApp(t)
-	ownerID, _ := createTestUserAndMovie(t, app)
-
-	req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms/4242/join", "")
-	serveOpenAPIExchange(t, authenticatedRouter(t, app, ownerID), "joinWatchRoom", req, http.StatusNotFound)
 }
 
 // An edit that loses the race with the room's deletion answers the documented
