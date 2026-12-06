@@ -105,6 +105,19 @@ func TestReadBoxSupportsStandardExtendedAndParentSizedBoxes(t *testing.T) {
 	if parentSized.End != len(parentData) {
 		t.Fatalf("parent-sized box = %#v", parentSized)
 	}
+
+	// A trailing extended box with a zero largesize also runs to the parent's
+	// end, so a catalog read past it still succeeds.
+	extendedParentData := append(fmp4testutil.Box("free", []byte{1}), make([]byte, 18)...)
+	binary.BigEndian.PutUint32(extendedParentData[9:13], 1)
+	copy(extendedParentData[13:17], []byte("skip"))
+	boxes, err := isobmff.ChildBoxes(extendedParentData, 0, len(extendedParentData))
+	if err != nil {
+		t.Fatalf("extended parent-sized ChildBoxes: %v", err)
+	}
+	if len(boxes) != 2 || boxes[1].Type != "skip" || boxes[1].PayloadStart != 25 || boxes[1].End != len(extendedParentData) {
+		t.Fatalf("extended parent-sized boxes = %#v", boxes)
+	}
 }
 
 func TestReadBoxRejectsMalformedSizesAndBounds(t *testing.T) {

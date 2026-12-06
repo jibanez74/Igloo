@@ -121,7 +121,8 @@ func TestBinaryCleanupRemovesOwnedDirectoryAndAllowsFreshGet(t *testing.T) {
 		t.Fatalf("idle Cleanup: %v", err)
 	}
 
-	secondScript := versionOnlyBinary(t, "")
+	callLog := filepath.Join(t.TempDir(), "calls.log")
+	secondScript := versionOnlyBinary(t, callLog)
 	t.Setenv(testEnvVar, secondScript)
 	second, err := b.Get()
 	if err != nil {
@@ -129,6 +130,10 @@ func TestBinaryCleanupRemovesOwnedDirectoryAndAllowsFreshGet(t *testing.T) {
 	}
 	if second == first || second.path != secondScript {
 		t.Fatalf("Get after Cleanup = %+v, want a fresh value for %q", *second, secondScript)
+	}
+	versionCalls := fakebin.CountLine(t, callLog, "-version")
+	if versionCalls != 1 {
+		t.Fatalf("version calls after Cleanup = %d, want 1", versionCalls)
 	}
 }
 
@@ -162,18 +167,10 @@ func TestBinaryGetRejectsInvalidExecutableAndCanRetry(t *testing.T) {
 
 func TestBinaryStartCleansFailedExtraction(t *testing.T) {
 	b := newTestBinary(t)
-	extracted := filepath.Join(t.TempDir(), "igloo-fakebin-test")
-	err := os.Mkdir(extracted, 0755)
-	if err != nil {
-		t.Fatalf("mkdir extraction: %v", err)
-	}
-	badBinary := filepath.Join(extracted, "fakebin")
-	err = os.WriteFile(badBinary, []byte("#!/bin/sh\nexit 9\n"), 0755)
-	if err != nil {
-		t.Fatalf("write bad binary: %v", err)
-	}
+	badBinary := fakebin.WriteSpec(t, "fakebin", fakebin.Spec{ExitCode: 9})
+	extracted := filepath.Dir(badBinary)
 
-	_, err = b.start(badBinary, extracted)
+	_, err := b.start(badBinary, extracted)
 	if err == nil {
 		t.Fatal("expected verification failure")
 	}

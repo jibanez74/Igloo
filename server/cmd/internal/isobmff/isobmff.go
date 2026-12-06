@@ -104,6 +104,11 @@ func ReadBox(data []byte, start, end int) (Box, error) {
 		}
 		boxSize = binary.BigEndian.Uint64(data[start+8 : start+16])
 		headerSize = 16
+		// A zero largesize runs to the parent's end, as a zero size does; the
+		// iTunes catalog reader has always accepted it.
+		if boxSize == 0 {
+			boxSize = uint64(end - start)
+		}
 	}
 
 	if boxSize < uint64(headerSize) {
