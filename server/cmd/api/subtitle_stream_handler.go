@@ -27,7 +27,8 @@ var (
 	// long a client that cancelled can hold the stream: Media3 only notices on the
 	// next bytes, so keep it short.
 	subtitleStreamKeepalive = 3 * time.Second
-	subtitleStreamSlotWait  = 3 * time.Second
+	// A TV seek opens the new stream before the old one releases its slot.
+	subtitleStreamSlotWait = 3 * time.Second
 )
 
 func (app *Application) SubtitleStream(w http.ResponseWriter, r *http.Request) {

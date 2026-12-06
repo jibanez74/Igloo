@@ -398,7 +398,7 @@ func musicBrainzAlbumType(release musicbrainz.Release) string {
 	return ""
 }
 
-// The album's tags keep winning over what MusicBrainz gives. A failed lookup
+// Tags win over MusicBrainz's values, except a fixed match's. A failed lookup
 // keeps the release an earlier one stored, and so does a fixed match
 // MusicBrainz no longer lists. Writes nothing, reporting lookupSkipped, for an
 // album deleted since it was read or whose match was fixed or reset meanwhile.

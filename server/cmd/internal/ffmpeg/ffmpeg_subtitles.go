@@ -18,7 +18,8 @@ const subtitleStreamWaitDelay = 5 * time.Second
 
 type SubtitleStreamParams struct {
 	InputPath string
-	// A cached track carries its one stream at 0.
+	// Absolute ffprobe index (-map 0:<index>), not a subtitle ordinal; a cached
+	// track carries its one stream at 0.
 	StreamIndex int64
 	// A cached track's timestamps begin at its first cue, which an input -ss
 	// would add to the seek, so it is read from the start and only the output
@@ -79,7 +80,8 @@ func (s *subtitleStderr) String() string {
 	return string(s.buf)
 }
 
-// The caller must reject bitmap codecs.
+// streamIndex is the absolute ffprobe index, not an ordinal; the caller must
+// reject bitmap codecs.
 func (f *ffmpeg) ExtractSubtitleAsWebVTT(
 	ctx context.Context,
 	sourcePath string,

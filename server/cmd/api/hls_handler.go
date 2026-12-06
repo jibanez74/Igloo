@@ -163,6 +163,7 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// The client places its first load from this manifest's actual-start header.
 	session.awaitActualStart(r.Context(), hlsActualStartWait)
 
 	refreshed := app.RefreshHLSSessionTTL(key, session)
@@ -175,9 +176,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 	_ = helpers.WriteBody(w, http.StatusOK, []byte(playlist))
 }
 
-// The requested profile is in the URL but the one that ran may differ (remux
-// fell back to a transcode), and a copy-video session starts where its seek
-// landed, capped at the requested offset (measureHLSActualStart).
+// The effective profile can differ after a remux fallback. X-Igloo-Actual-Start
+// reports the measured landing capped at the requested offset.
 func writeHLSPlaylistHeaders(w http.ResponseWriter, session *HLSSession) {
 	w.Header().Set("Content-Type", hlsPlaylistContentType)
 	if session.EffectiveProfile != "" {

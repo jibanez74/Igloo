@@ -71,9 +71,8 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil {
 			return fmt.Errorf("process chapters failed: %w", err)
 		}
-		// Dropped in the same transaction on every rescan; skipping a
-		// metadata-only one gains nothing, since UpsertMovie bumps the
-		// updated_at the verdicts' fingerprint (sourceStreamFingerprintBase) reads.
+		// Deleted with the stream rows: the verdicts' fingerprint reads updated_at,
+		// which a same-second rescan leaves unchanged.
 		err = qtx.DeleteMovieRemuxSafetyVerdicts(ctx, movieID)
 		if err != nil {
 			return err

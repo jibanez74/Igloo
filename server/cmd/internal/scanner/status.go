@@ -147,6 +147,7 @@ func (p Progress) Clone() Progress {
 	return p
 }
 
+// Owned by the scan goroutine; only Publish's snapshot crosses goroutines.
 type Report struct {
 	issues map[string]Issue
 	active map[string]bool

@@ -20,6 +20,7 @@ import (
 const ChangeQuietPeriod = 5 * time.Second
 
 type Changes struct {
+	// Relative to the library root; Resolve drops absolute ones.
 	Paths []string
 	// CatchUp walks the whole library after nothing could see what changed
 	// (startup, watcher armed or lost events). Cleanup keeps files that look

@@ -77,7 +77,8 @@ func (app *Application) forgetDeletedSessionUser(userID int64) {
 	app.rememberSessionVersion(userID, deletedUserSessionVersion)
 }
 
-// Ends the session and answers 401, or 500 when the version cannot be read.
+// A deleted user or stale version ends the session with 401; a failed read
+// answers 500 and keeps it. False means the response is written.
 func (app *Application) requireCurrentCookieSession(w http.ResponseWriter, r *http.Request, userID int64) bool {
 	current, err := app.currentSessionVersion(r.Context(), userID)
 	if err == nil && current == app.SessionManager.GetInt64(r.Context(), cookieSessionVersion) {

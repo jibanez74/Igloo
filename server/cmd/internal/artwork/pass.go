@@ -668,8 +668,8 @@ func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bo
 	return removed, complete
 }
 
-// Each named folder is looked up on its own, so a large managed folder is never
-// read whole.
+// folders nil reads every key folder; otherwise each named one is looked up on
+// its own, so a pass of changes never reads a large managed folder whole.
 func keyFolders(root, dir string, folders map[string]bool) ([]fs.DirEntry, error) {
 	if folders == nil {
 		return os.ReadDir(root)
