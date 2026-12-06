@@ -1378,12 +1378,12 @@ liked-tracks view passes `TRACK_LIST_CONTAINER_CLASS` as its grid and a
 `TrackRowSkeleton` (the Tracks tab's placeholder row) as its skeleton card. The movie playlist page is
 the same shape: its header above a `LibraryAllTab` whose `toolbarStartSlot`
 names the list and whose `emptyMessage` scopes the empty copy to the playlist
-rather than the library. The Playlists tabs themselves stay local to their
-pages, as the Tracks tab does to the music page, but share their parts: one
-`PlaylistsTabToolbar` (count on the left; the liked view and "New playlist"
-pills on the right) that renders while loading and on error too, with the
-count left out until the list lands, and a `PlaylistCardSkeleton` authored
-beside `PlaylistCard`. The Tracks tab's A–Z letter rows are visual index
+rather than the library. Both Playlists tabs are one `LibraryPlaylistsTab`: its
+toolbar (count on the left; the liked view and "New playlist"
+pills on the right) renders while loading and on error too, with the
+count left out until the list lands, its grid loads as `PlaylistCardSkeleton`s
+authored beside `PlaylistCard`, and the page passes the liked view, whose
+toolbar opens with `LikedViewBreadcrumb`. The Tracks tab's A–Z letter rows are visual index
 marks (`role="presentation"`, `aria-hidden`) inside its `role="list"`, whose
 owned children must all be list items; each track row keeps its
 `aria-posinset`/`aria-setsize`, so a screen reader still hears where it is,

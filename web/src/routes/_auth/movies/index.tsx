@@ -1,37 +1,24 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useRef, useState } from "react";
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowLeft,
-  Film,
-  Grid3X3,
-  Heart,
-  ListVideo,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Film, Grid3X3, Heart, ListVideo } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import MovieCard from "@/components/movies/MovieCard";
 import LibraryAllTab from "@/components/shared/LibraryAllTab";
-import LibraryEmptyState from "@/components/shared/LibraryEmptyState";
 import LibraryGenresTab from "@/components/shared/LibraryGenresTab";
 import LibraryMoreMenu, {
   RequestMediaMenuItem,
   RefreshLibraryMenuItem,
 } from "@/components/shared/LibraryMoreMenu";
+import LibraryPlaylistsTab, {
+  LikedViewBreadcrumb,
+  type LikedViewBack,
+} from "@/components/shared/LibraryPlaylistsTab";
 import LibraryStats from "@/components/shared/LibraryStats";
 import LibraryTabs from "@/components/shared/LibraryTabs";
-import PlaylistCard, { PlaylistCardSkeleton } from "@/components/shared/PlaylistCard";
-import PlaylistsTabToolbar from "@/components/shared/PlaylistsTabToolbar";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
 import {
   MOVIES_PER_PAGE,
-  MUSIC_CARD_GRID_CLASS,
   LIBRARY_NOUNS,
   MOVIES_INDEX_DEFAULT_SEARCH,
 } from "@/lib/constants";
@@ -44,11 +31,8 @@ import {
   moviesStatsQueryOpts,
   tmdbStatusQueryOpts,
 } from "@/lib/query-opts";
-import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { nounForCount } from "@/lib/format";
-import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
 import { unwrapString } from "@/lib/nullable";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
 import {
   moviesSearchSchema,
@@ -57,9 +41,7 @@ import {
 } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
 import { loadOnEntry } from "@/lib/route-loads";
-import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
-import type { SortOrder } from "@/types/api";
 
 const MOVIES_HEAD = routeHead(
   "Movies",
@@ -136,22 +118,14 @@ export const Route = createFileRoute("/_auth/movies/")({
   component: MoviesPage,
 });
 
-type PlaylistsFocusIntent =
-  | "enter-liked-from-toolbar"
-  | "return-to-playlists";
-
 function MoviesPage() {
-  const { tab, allPage, sort, genreId, genresPage, playlistsView, playlistsPage } =
+  const { tab, allPage, sort, genreId, genresPage, playlistsView } =
     Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const genresTabTriggerRef = useRef<HTMLButtonElement | null>(null);
   const playlistsTabTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const playlistsFocusIntentRef = useRef<PlaylistsFocusIntent | null>(null);
   const fade = useContentFadeTransition();
 
-  const primeEnterLikedFocus = () => {
-    playlistsFocusIntentRef.current = "enter-liked-from-toolbar";
-  };
   let content = (
     <LibraryAllTab
       queryOpts={moviesLibraryQueryOpts(allPage, MOVIES_PER_PAGE, sort)}
@@ -215,13 +189,21 @@ function MoviesPage() {
 
   if (tab === "playlists") {
     content = (
-      <PlaylistsTabContent
-        playlistsView={playlistsView}
-        playlistsPage={playlistsPage}
-        sort={sort}
-        focusIntentRef={playlistsFocusIntentRef}
-        primeEnterLikedFocus={primeEnterLikedFocus}
-        playlistsTabTriggerRef={playlistsTabTriggerRef}
+      <LibraryPlaylistsTab
+        kind="movie"
+        queryOpts={moviePlaylistsQueryOpts()}
+        liked={playlistsView === "liked"}
+        onLikedChange={liked =>
+          patchSearch({
+            playlistsView: liked ? "liked" : undefined,
+            playlistsPage: 1,
+          })
+        }
+        likedLabel="Liked movies"
+        emptyIcon={ListVideo}
+        emptyMessage="No movie playlists yet. Use New playlist to group films."
+        fallbackFocusRef={playlistsTabTriggerRef}
+        likedView={LikedMovies}
       />
     );
   }
@@ -353,177 +335,23 @@ function MoreMenu({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Playlists tab + Liked (playlistsView=liked)
-// ---------------------------------------------------------------------------
-
-type PlaylistsTabContentProps = {
-  playlistsView: "liked" | undefined;
-  playlistsPage: number;
-  sort: SortOrder;
-  focusIntentRef: RefObject<PlaylistsFocusIntent | null>;
-  primeEnterLikedFocus: () => void;
-  playlistsTabTriggerRef: RefObject<HTMLButtonElement | null>;
-};
-
-function PlaylistsTabContent({
-  playlistsView,
-  playlistsPage,
-  sort,
-  focusIntentRef,
-  primeEnterLikedFocus,
-  playlistsTabTriggerRef,
-}: PlaylistsTabContentProps) {
-  const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
-  const [showCreate, setShowCreate] = useState(false);
-  const createPlaylistRestoreRef = useRef<HTMLButtonElement | null>(null);
-  const likedMoviesButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  const { data, isLoading, isError, refetch } = useQuery({
-    ...moviePlaylistsQueryOpts(),
-    enabled: playlistsView !== "liked",
-  });
-  const playlists = data?.error === false ? data.data.playlists : [];
-
-  // The toolbar renders while the list loads, so the Liked button can take
-  // focus back as soon as this view mounts.
-  useEffect(() => {
-    if (playlistsView === "liked") return;
-    if (focusIntentRef.current !== "return-to-playlists") return;
-
-    focusIntentRef.current = null;
-    focusDialogRestoreTarget(
-      likedMoviesButtonRef.current,
-      playlistsTabTriggerRef.current,
-    );
-  }, [focusIntentRef, playlistsTabTriggerRef, playlistsView]);
-
-  const loadFailed = isError || isApiFailure(data);
-
-  const handleShowLiked = () => {
-    primeEnterLikedFocus();
-    void patchSearch({ playlistsView: "liked", playlistsPage: 1 });
-  };
-
-  const handleCreateOpen = () => {
-    setShowCreate(true);
-  };
-
-  if (playlistsView === "liked") {
-    return (
-      <LikedMoviesInPlaylistsTab
-        playlistsPage={playlistsPage}
-        sort={sort}
-        focusIntentRef={focusIntentRef}
-        onExitLiked={() => {
-          focusIntentRef.current = "return-to-playlists";
-          void patchSearch({ playlistsView: undefined, playlistsPage: 1 });
-        }}
-      />
-    );
-  }
-
-  let body = (
-    <div className={MUSIC_CARD_GRID_CLASS}>
-      {playlists.map(p => (
-        <PlaylistCard key={p.id} playlist={p} />
-      ))}
-    </div>
-  );
-
-  if (isLoading) {
-    body = (
-      <SkeletonStatus label="Loading playlists">
-        <div className={MUSIC_CARD_GRID_CLASS}>
-          {Array.from({ length: 10 }).map((_, i) => (
-            <PlaylistCardSkeleton key={i} />
-          ))}
-        </div>
-      </SkeletonStatus>
-    );
-  } else if (loadFailed) {
-    body = (
-      <LoadErrorAlert
-        message={apiErrorMessage(data, "Couldn’t load playlists.")}
-        onRetry={() => void refetch()}
-      />
-    );
-  } else if (playlists.length === 0) {
-    body = (
-      <LibraryEmptyState
-        icon={ListVideo}
-        message="No movie playlists yet. Use New playlist to group films."
-      />
-    );
-  }
-
-  return (
-    <div>
-      <PlaylistsTabToolbar
-        count={isLoading || loadFailed ? undefined : playlists.length}
-        isLoading={isLoading}
-        likedLabel="Liked movies"
-        onShowLiked={handleShowLiked}
-        onCreate={handleCreateOpen}
-        likedButtonRef={likedMoviesButtonRef}
-        createButtonRef={createPlaylistRestoreRef}
-      />
-
-      {body}
-
-      <PlaylistFormDialog
-        kind="movie"
-        mode="create"
-        open={showCreate}
-        onOpenChange={setShowCreate}
-        restoreFocusRef={createPlaylistRestoreRef}
-      />
-    </div>
-  );
-}
-
 const LIKED_MOVIE_NOUN = { singular: "liked movie", plural: "liked movies" };
 
-type LikedMoviesInPlaylistsTabProps = {
-  playlistsPage: number;
-  sort: SortOrder;
-  onExitLiked: () => void;
-  focusIntentRef: RefObject<PlaylistsFocusIntent | null>;
-};
-
-function LikedMoviesInPlaylistsTab({
-  playlistsPage,
-  sort,
-  onExitLiked,
-  focusIntentRef,
-}: LikedMoviesInPlaylistsTabProps) {
+function LikedMovies({ back }: { back: LikedViewBack }) {
+  const { playlistsPage: page, sort } = Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
-  const backToPlaylistsButtonRef = useRef<HTMLButtonElement | null>(null);
-
+  const queryOpts = likedMoviesQueryOpts(page, MOVIES_PER_PAGE, sort);
   // The same key LibraryAllTab runs below, so TanStack serves both from one
   // request; the page reads it only for the count beside the back link.
-  const { data, isLoading } = useQuery(
-    likedMoviesQueryOpts(playlistsPage, MOVIES_PER_PAGE, sort),
-  );
-
+  const { data, isLoading } = useQuery(queryOpts);
   const total = data?.error === false ? data.data.total : 0;
-
-  useEffect(() => {
-    if (isLoading || focusIntentRef.current !== "enter-liked-from-toolbar") {
-      return;
-    }
-    if (!backToPlaylistsButtonRef.current) return;
-
-    focusIntentRef.current = null;
-    focusDialogRestoreTarget(backToPlaylistsButtonRef.current);
-  }, [focusIntentRef, isLoading]);
 
   return (
     <LibraryAllTab
-      queryOpts={likedMoviesQueryOpts(playlistsPage, MOVIES_PER_PAGE, sort)}
+      queryOpts={queryOpts}
       getItems={data => data.movies}
       renderCard={movie => <MovieCard movie={movie} />}
-      currentPage={playlistsPage}
+      currentPage={page}
       sort={sort}
       perPage={MOVIES_PER_PAGE}
       noun={LIKED_MOVIE_NOUN}
@@ -536,31 +364,17 @@ function LikedMoviesInPlaylistsTab({
         }))
       }
       toolbarStartSlot={
-        <>
-          {/* The breadcrumb the music library's liked view has. */}
-          <Button
-            ref={backToPlaylistsButtonRef}
-            variant="link-muted"
-            size="inline"
-            onClick={onExitLiked}
-            aria-label="Back to playlists"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Playlists
-          </Button>
-          <span className="text-muted-foreground" aria-hidden="true">/</span>
-          <h2 className="flex items-center gap-2 font-semibold text-foreground">
-            <Heart className="size-4 fill-current text-destructive" aria-hidden="true" />
-            Liked Movies
-          </h2>
-          {data?.error === false && (
-            <span className="text-sm text-muted-foreground">
-              {total.toLocaleString()} {nounForCount(total, LIBRARY_NOUNS.movie)}
-            </span>
-          )}
-        </>
+        <LikedViewBreadcrumb
+          back={back}
+          title="Liked Movies"
+          ready={!isLoading}
+          count={
+            data?.error === false
+              ? `${total.toLocaleString()} ${nounForCount(total, LIBRARY_NOUNS.movie)}`
+              : undefined
+          }
+        />
       }
     />
   );
 }
-

@@ -5,12 +5,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type RefObject,
 } from "react";
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { noop, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   Disc3,
   Heart,
   List,
@@ -31,7 +29,7 @@ import { showActionFailed } from "@/lib/toast-helpers";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import InfiniteListFooter from "@/components/shared/InfiniteListFooter";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
-import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
+import { apiErrorMessage } from "@/lib/is-api-failure";
 import { pluralize } from "@/lib/format";
 import { trackRowProps } from "@/lib/track-row-props";
 import {
@@ -68,16 +66,16 @@ import LibraryMoreMenu, {
   RequestMediaMenuItem,
   RefreshLibraryMenuItem,
 } from "@/components/shared/LibraryMoreMenu";
+import LibraryPlaylistsTab, {
+  LikedViewBreadcrumb,
+  type LikedViewBack,
+} from "@/components/shared/LibraryPlaylistsTab";
 import LibraryStats from "@/components/shared/LibraryStats";
 import LibraryTabs, { type LibraryTab } from "@/components/shared/LibraryTabs";
-import PlaylistCard, { PlaylistCardSkeleton } from "@/components/shared/PlaylistCard";
-import PlaylistsTabToolbar from "@/components/shared/PlaylistsTabToolbar";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import TrackItem from "@/components/music/TrackItem";
 import VirtualTrackList from "@/components/music/VirtualTrackList";
 import LibraryEmptyState from "@/components/shared/LibraryEmptyState";
 import { Button } from "@/components/ui/button";
-import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import RequestAlbumDialog from "@/components/music/RequestAlbumDialog";
 import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import type { TrackListItemType, VirtualItem } from "@/types/music";
@@ -172,7 +170,7 @@ const MUSIC_TABS: readonly LibraryTab<MusicSearchParams["tab"]>[] = [
 ];
 
 function MusicPage() {
-  const { tab, albumsPage, musiciansPage, playlistsView, likedTracksPage } = Route.useSearch();
+  const { tab, albumsPage, musiciansPage, playlistsView } = Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/music");
   const fade = useContentFadeTransition();
 
@@ -213,9 +211,23 @@ function MusicPage() {
 
   if (tab === "playlists") {
     content = (
-      <PlaylistsTabContent
-        playlistsView={playlistsView}
-        likedTracksPage={likedTracksPage}
+      <LibraryPlaylistsTab
+        kind="music"
+        queryOpts={playlistsQueryOpts()}
+        liked={playlistsView === "liked"}
+        onLikedChange={liked =>
+          patchSearch({
+            playlistsView: liked ? "liked" : "playlists",
+            likedTracksPage: 1,
+          })
+        }
+        likedLabel="Liked tracks"
+        likedAriaLabel="View liked tracks"
+        createAriaLabel="Create new playlist"
+        emptyIcon={ListMusic}
+        emptyMessage="No playlists yet. Use New playlist to group tracks."
+        announceCount
+        likedView={LikedTracks}
       />
     );
   }
@@ -693,157 +705,20 @@ function flattenToVirtualItems(tracks: TrackListItemType[]): VirtualItem[] {
   return items;
 }
 
-type PlaylistsTabContentProps = {
-  playlistsView: "playlists" | "liked";
-  likedTracksPage: number;
-};
-
-type PlaylistsFocusIntent = "enter-liked-from-toolbar" | "return-to-playlists";
-
-// Playlists tab content
-function PlaylistsTabContent({ playlistsView, likedTracksPage }: PlaylistsTabContentProps) {
-  const patchSearch = searchPatcher(Route.useNavigate(), "/music");
-  const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const createPlaylistRestoreRef = useRef<HTMLButtonElement | null>(null);
-  const likedTracksButtonRef = useRef<HTMLButtonElement | null>(null);
-  // Switching views swaps the whole tab body, so the button that was pressed
-  // is gone; this says which control should take focus once the other view
-  // has rendered.
-  const focusIntentRef = useRef<PlaylistsFocusIntent | null>(null);
-  const { data, isLoading, isError, refetch } = useQuery({
-    ...playlistsQueryOpts(),
-    enabled: playlistsView !== "liked",
-  });
-
-  const playlists = data?.error === false ? data.data.playlists : [];
-  const loadFailed = isError || isApiFailure(data);
-
-  useEffect(() => {
-    if (playlistsView === "liked") return;
-    if (focusIntentRef.current !== "return-to-playlists") return;
-
-    focusIntentRef.current = null;
-    focusDialogRestoreTarget(likedTracksButtonRef.current);
-  }, [playlistsView]);
-
-  const handleShowLiked = () => {
-    focusIntentRef.current = "enter-liked-from-toolbar";
-    void patchSearch({ playlistsView: "liked", likedTracksPage: 1 });
-  };
-
-  const handleExitLiked = () => {
-    focusIntentRef.current = "return-to-playlists";
-    void patchSearch({ playlistsView: "playlists", likedTracksPage: 1 });
-  };
-
-  const handleCreateOpen = () => {
-    setShowCreateDialog(true);
-  };
-
-  if (playlistsView === "liked") {
-    return (
-      <LikedTracksInPlaylistsTab
-        likedTracksPage={likedTracksPage}
-        onExit={handleExitLiked}
-        focusIntentRef={focusIntentRef}
-      />
-    );
-  }
-
-  // Generate announcement for screen readers.
-  const getAnnouncement = () => {
-    if (playlists.length === 0) return "No playlists yet";
-    return `${pluralize(playlists.length, "playlist")} loaded`;
-  };
-
-  let body = (
-    <div className={MUSIC_CARD_GRID_CLASS}>
-      {playlists.map((playlist) => (
-        <PlaylistCard key={playlist.id} playlist={playlist} />
-      ))}
-    </div>
-  );
-
-  if (isLoading) {
-    body = <PlaylistsGridSkeleton />;
-  } else if (loadFailed) {
-    body = (
-      <LoadErrorAlert
-        message={apiErrorMessage(data, "Couldn’t load playlists.")}
-        onRetry={() => void refetch()}
-      />
-    );
-  } else if (playlists.length === 0) {
-    body = (
-      <LibraryEmptyState
-        icon={ListMusic}
-        message="No playlists yet. Use New playlist to group tracks."
-      />
-    );
-  }
-
-  return (
-    <div>
-      {/* Announce content changes to screen readers, once there is a list to describe */}
-      {!isLoading && !loadFailed && <LiveAnnouncer message={getAnnouncement()} />}
-      <PlaylistsTabToolbar
-        count={isLoading || loadFailed ? undefined : playlists.length}
-        isLoading={isLoading}
-        likedLabel="Liked tracks"
-        likedAriaLabel="View liked tracks"
-        createAriaLabel="Create new playlist"
-        onShowLiked={handleShowLiked}
-        onCreate={handleCreateOpen}
-        likedButtonRef={likedTracksButtonRef}
-        createButtonRef={createPlaylistRestoreRef}
-      />
-
-      {body}
-
-      <PlaylistFormDialog
-        kind="music"
-        mode="create"
-        open={showCreateDialog}
-        onOpenChange={setShowCreateDialog}
-        restoreFocusRef={createPlaylistRestoreRef}
-      />
-    </div>
-  );
-}
-
-type LikedTracksInPlaylistsTabProps = {
-  likedTracksPage: number;
-  onExit: () => void;
-  focusIntentRef: RefObject<PlaylistsFocusIntent | null>;
-};
-
 const LIKED_TRACK_NOUN = { singular: "liked track", plural: "liked tracks" };
 
-function LikedTracksInPlaylistsTab({
-  likedTracksPage,
-  onExit,
-  focusIntentRef,
-}: LikedTracksInPlaylistsTabProps) {
+function LikedTracks({ back }: { back: LikedViewBack }) {
+  const { likedTracksPage: page } = Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/music");
-  const backToPlaylistsButtonRef = useRef<HTMLButtonElement | null>(null);
   const audioPlayer = useAudioPlayerActions();
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   // The same key LibraryAllTab runs below, so TanStack serves both from one
   // request; the page reads it for the count and the play queue.
-  const { data } = useQuery(likedTracksQueryOpts(likedTracksPage));
+  const { data } = useQuery(likedTracksQueryOpts(page));
 
   const tracks = data?.error === false ? data.data.tracks : [];
   const total = data?.error === false ? data.data.total : 0;
-
-  // The header renders while the list loads, so Back can take focus at once.
-  useEffect(() => {
-    if (focusIntentRef.current !== "enter-liked-from-toolbar") return;
-    if (!backToPlaylistsButtonRef.current) return;
-
-    focusIntentRef.current = null;
-    focusDialogRestoreTarget(backToPlaylistsButtonRef.current);
-  }, [focusIntentRef]);
 
   // playTrackFromList, as the library tab does: a click on the current row
   // toggles play/pause, and the raw rows keep each track's own cover and
@@ -854,7 +729,7 @@ function LikedTracksInPlaylistsTab({
 
   return (
     <LibraryAllTab
-      queryOpts={likedTracksQueryOpts(likedTracksPage)}
+      queryOpts={likedTracksQueryOpts(page)}
       getItems={data => data.tracks}
       renderCard={track => (
         <TrackItem
@@ -865,7 +740,7 @@ function LikedTracksInPlaylistsTab({
           showActionsMenu
         />
       )}
-      currentPage={likedTracksPage}
+      currentPage={page}
       perPage={LIKED_TRACKS_PER_PAGE}
       noun={LIKED_TRACK_NOUN}
       emptyIcon={Heart}
@@ -874,41 +749,12 @@ function LikedTracksInPlaylistsTab({
       gridClassName={TRACK_LIST_CONTAINER_CLASS}
       skeletonCard={<TrackRowSkeleton />}
       toolbarStartSlot={
-        <>
-          <Button
-            ref={backToPlaylistsButtonRef}
-            variant="link-muted"
-            size="inline"
-            onClick={onExit}
-            aria-label="Back to playlists"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Playlists
-          </Button>
-          <span className="text-muted-foreground" aria-hidden="true">/</span>
-          <h2 className="flex items-center gap-2 font-semibold text-foreground">
-            <Heart className="size-4 fill-current text-destructive" aria-hidden="true" />
-            Liked Tracks
-          </h2>
-          {data?.error === false && (
-            <span className="text-sm text-muted-foreground">
-              {pluralize(total, "track")}
-            </span>
-          )}
-        </>
+        <LikedViewBreadcrumb
+          back={back}
+          title="Liked Tracks"
+          count={data?.error === false ? pluralize(total, "track") : undefined}
+        />
       }
     />
-  );
-}
-
-function PlaylistsGridSkeleton() {
-  return (
-    <SkeletonStatus label="Loading playlists">
-      <div className={MUSIC_CARD_GRID_CLASS}>
-        {Array.from({ length: 10 }).map((_, i) => (
-          <PlaylistCardSkeleton key={i} />
-        ))}
-      </div>
-    </SkeletonStatus>
   );
 }
