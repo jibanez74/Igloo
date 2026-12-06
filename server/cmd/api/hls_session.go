@@ -46,6 +46,8 @@ const (
 	hlsSessionExitPoll = 5 * time.Millisecond
 )
 
+// Fields with no guard noted are set before the session is published and
+// read-only after.
 type HLSSession struct {
 	// Media is the client-facing identity (keys, access checks, stops); FileID
 	// is the physical file a rescan invalidates by.
@@ -66,9 +68,11 @@ type HLSSession struct {
 	ExitErr       error
 	ExpectedStop  bool
 	FinalPlaylist string
-	ExitMu        sync.Mutex
-	IsRoom        bool
-	CopyVideo     bool // true when FFmpeg uses -c:v copy for the effective session profile
+	// ExitMu guards Exited, ExitErr, ExpectedStop, FinalPlaylist and
+	// ActualStartSec.
+	ExitMu    sync.Mutex
+	IsRoom    bool
+	CopyVideo bool // true when FFmpeg uses -c:v copy for the effective session profile
 	// TranscodePool is the limiter holding the video permit (none when copied);
 	// source of truth for permit ownership and idle reclaim.
 	TranscodePool       hlsTranscodePool
