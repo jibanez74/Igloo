@@ -82,8 +82,8 @@ type HLSSession struct {
 	EffectiveProfile      string
 	RequestedAudioProfile *helpers.HLSAudioProfileRequest
 	EffectiveAudioProfile *helpers.HLSResolvedAudioProfile
-	// Reported offset: StartSec, or for a copy-video start the measured landing
-	// capped at it. Negative means unknown. Guarded by ExitMu.
+	// Reported offset: StartSec, or for a positive copy-video start the measured
+	// landing capped at it. Negative means unknown. Guarded by ExitMu.
 	ActualStartSec float64
 	// Closes when a copy-video start measurement finishes; nil when the start
 	// was known at creation.

@@ -176,8 +176,9 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 	_ = helpers.WriteBody(w, http.StatusOK, []byte(playlist))
 }
 
-// The effective profile can differ after a remux fallback. X-Igloo-Actual-Start
-// is StartSec, or for a copy-video start the measured landing capped at it.
+// The effective profile can differ after a remux fallback. X-Igloo-Actual-Start,
+// omitted while unknown, is StartSec, or for a positive copy-video start the
+// measured landing capped at it.
 func writeHLSPlaylistHeaders(w http.ResponseWriter, session *HLSSession) {
 	w.Header().Set("Content-Type", hlsPlaylistContentType)
 	if session.EffectiveProfile != "" {
