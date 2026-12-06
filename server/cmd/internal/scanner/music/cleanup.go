@@ -46,7 +46,7 @@ func (s *Scanner) deleteMissingTrack(ctx context.Context, scan *musicScanContext
 		}
 		return true, nil
 	}, func() {
-		s.invalidateCommittedTrack(file.ID)
+		s.InvalidateCommittedTrack(file.ID)
 	})
 	if err != nil || !deleted {
 		return false, err

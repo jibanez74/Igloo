@@ -262,7 +262,7 @@ func (s *Scanner) lookUpFirst(ids []int64) {
 // nothing, so a broken database does not spin the worker, and the next scan
 // asks again.
 func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupRequest {
-	started := s.now()
+	started := s.Now()
 	// One resolution of the static directory serves the whole pass: the
 	// cursor a resumed pass keeps is checked against the directory its
 	// stage then writes to, and recorded with it when the pass stops.
@@ -275,7 +275,7 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 		if ctx.Err() != nil {
 			return request
 		}
-		s.logger.Error("failed to list albums for music lookups", "error", err)
+		s.Logger.Error("failed to list albums for music lookups", "error", err)
 		return lookupRequest{}
 	}
 
@@ -288,20 +288,20 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 
 	done, changed, removed, err := s.localArtStage(ctx, target, request.full, ids)
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errSettingsChanged) {
-		s.logger.Error("music album art stage failed", "error", err)
+		s.Logger.Error("music album art stage failed", "error", err)
 	}
 	if changed > 0 || removed > 0 {
-		s.lookupsChanged()
+		s.LookupsChanged()
 	}
 	status := s.Status().Lookups
 	summary := []any{
 		"processed", status.Processed, "total", status.Total, "matched", status.Matched, "unmatched", status.Unmatched,
-		"failed", status.Failed, "changed", changed, "removed_folders", removed, "duration", s.now().Sub(started).Round(time.Millisecond),
+		"failed", status.Failed, "changed", changed, "removed_folders", removed, "duration", s.Now().Sub(started).Round(time.Millisecond),
 	}
 	if changed > 0 || removed > 0 || status.Failed > 0 {
-		s.logger.Info("music album art pass finished", summary...)
+		s.Logger.Info("music album art pass finished", summary...)
 	} else {
-		s.logger.Debug("music album art pass finished", summary...)
+		s.Logger.Debug("music album art pass finished", summary...)
 	}
 
 	stopped := ctx.Err() != nil || errors.Is(err, errSettingsChanged)
@@ -317,7 +317,7 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 			err = s.providerStages(ctx, request.full, mbIDs)
 		}
 		if err != nil && ctx.Err() == nil {
-			s.logger.Error("music lookup stage failed", "error", err)
+			s.Logger.Error("music lookup stage failed", "error", err)
 		}
 		if ctx.Err() == nil {
 			return lookupRequest{}
@@ -405,7 +405,7 @@ func (s *Scanner) lookupAlbums(ctx context.Context, request lookupRequest) ([]in
 	ids := requested
 	afterID := request.after
 	for {
-		page, err := s.queries.ListMusicAlbumIDs(ctx, database.ListMusicAlbumIDsParams{AfterID: afterID, PageSize: lookupPageSize})
+		page, err := s.Queries.ListMusicAlbumIDs(ctx, database.ListMusicAlbumIDsParams{AfterID: afterID, PageSize: lookupPageSize})
 		if err != nil {
 			return nil, err
 		}
@@ -424,7 +424,7 @@ func (s *Scanner) lookupAlbums(ctx context.Context, request lookupRequest) ([]in
 func (s *Scanner) withNeighborAlbums(ctx context.Context, ids []int64) ([]int64, error) {
 	folders := make(map[string]bool)
 	for _, id := range ids {
-		tracks, err := s.queries.ListMusicAlbumArtTracks(ctx, sql.NullInt64{Int64: id, Valid: true})
+		tracks, err := s.Queries.ListMusicAlbumArtTracks(ctx, sql.NullInt64{Int64: id, Valid: true})
 		if err != nil {
 			return nil, err
 		}
@@ -452,7 +452,7 @@ func (s *Scanner) withNeighborAlbums(ctx context.Context, ids []int64) ([]int64,
 // folder directly beneath it, once per track.
 func (s *Scanner) albumsNear(ctx context.Context, folder string) ([]int64, error) {
 	lower, upper := scanner.ChildBounds(folder)
-	rows, err := s.queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
+	rows, err := s.Queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
 	if err != nil {
 		return nil, err
 	}
@@ -474,7 +474,7 @@ type staticTarget struct {
 }
 
 func (s *Scanner) resolveStaticDir() staticTarget {
-	target := staticTarget{configured: s.staticDir()}
+	target := staticTarget{configured: s.StaticDir()}
 	if target.configured != "" {
 		target.resolved, target.err = helpers.ResolvedPath(target.configured)
 	}
@@ -501,13 +501,13 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 	// somewhere it did not check.
 	staticDir := target.resolved
 	if target.err != nil {
-		s.logger.Error("not copying album art: the static directory cannot be resolved", "static_dir", configured, "error", target.err)
+		s.Logger.Error("not copying album art: the static directory cannot be resolved", "static_dir", configured, "error", target.err)
 		return skip()
 	}
-	roots := s.libraryDirs()
+	roots := s.LibraryDirs()
 	library, overlaps := helpers.OverlappingLibrary(filepath.Join(staticDir, "local"), roots)
 	if overlaps {
-		s.logger.Error("not copying album art into a folder that overlaps a media library; choose another static directory", "folder", filepath.Join(staticDir, "local"), "library", library)
+		s.Logger.Error("not copying album art into a folder that overlaps a media library; choose another static directory", "folder", filepath.Join(staticDir, "local"), "library", library)
 		return skip()
 	}
 
@@ -515,7 +515,7 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 		staticDir: staticDir,
 		roots:     roots,
 		current: func() bool {
-			if s.staticDir() != configured || !slices.Equal(s.libraryDirs(), roots) {
+			if s.StaticDir() != configured || !slices.Equal(s.LibraryDirs(), roots) {
 				return false
 			}
 			// The setting may be a symlink retargeted since: the copies
@@ -526,7 +526,7 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 		owners: make(map[string]int64),
 	}
 	changed, sinceRequest := 0, 0
-	lastRequest := s.now()
+	lastRequest := s.Now()
 	for i, id := range ids {
 		if ctx.Err() != nil {
 			return i, changed, 0, ctx.Err()
@@ -545,7 +545,7 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 		if err != nil {
 			// A library that is not mounted fails every album; the pass
 			// summary reports how many.
-			s.logger.Debug("failed to read the album's own art", "album_id", id, "error", err)
+			s.Logger.Debug("failed to read the album's own art", "album_id", id, "error", err)
 			outcome = artFailed
 		}
 		s.setLookups(func(status *LookupStatus) {
@@ -559,10 +559,10 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 				status.Failed++
 			}
 		})
-		isRequestDue := sinceRequest >= artworkRequestEvery || (sinceRequest > 0 && s.now().Sub(lastRequest) >= artworkRequestInterval)
+		isRequestDue := sinceRequest >= artworkRequestEvery || (sinceRequest > 0 && s.Now().Sub(lastRequest) >= artworkRequestInterval)
 		if isRequestDue {
-			s.lookupsChanged()
-			sinceRequest, lastRequest = 0, s.now()
+			s.LookupsChanged()
+			sinceRequest, lastRequest = 0, s.Now()
 		}
 	}
 

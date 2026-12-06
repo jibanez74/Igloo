@@ -31,7 +31,7 @@ func TestProcessMusicBatchSkipsBadTrackAndCommitsGoodTrack(t *testing.T) {
 		result := *metadata
 		return &result, nil
 	}}
-	app.ffprobe = ffprobeStub
+	app.Ffprobe = ffprobeStub
 
 	files := []scanner.ScanFile{
 		{
@@ -97,7 +97,7 @@ func TestProcessMusicBatchPersistsGenresAndRelationships(t *testing.T) {
 			Track:       "2/2",
 		}),
 	})
-	app.ffprobe = ffprobeStub
+	app.Ffprobe = ffprobeStub
 
 	files := []scanner.ScanFile{
 		{Path: firstPath, Ext: "m4a", Size: 5},
@@ -160,7 +160,7 @@ func TestProcessMusicBatchUpdatesChangedTrackAndReplacesGenre(t *testing.T) {
 			Genre:  "Rock",
 		}),
 	})
-	app.ffprobe = ffprobeStub
+	app.Ffprobe = ffprobeStub
 
 	file := scanner.ScanFile{Path: trackPath, Ext: "m4a", Size: 5}
 	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
@@ -225,7 +225,7 @@ func TestProcessMusicBatchClearsArtistAlbumAndJoinRowsWhenTagsRemoved(t *testing
 			Genre:  "Tagged Genre",
 		}),
 	})
-	app.ffprobe = ffprobeStub
+	app.Ffprobe = ffprobeStub
 
 	file := scanner.ScanFile{Path: trackPath, Ext: "m4a", Size: 5}
 	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{file})
@@ -311,7 +311,7 @@ func TestProcessMusicBatchDoesNotMergeFailedPersistIntoScanContext(t *testing.T)
 		t.Fatalf("create failing trigger: %v", err)
 	}
 
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		badPath: testMusicMetadataWithTags(ffprobe.FormatTags{
 			Title:  "Bad Cache Track",
 			Artist: "Cache Artist",
@@ -367,14 +367,14 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 		genreTags: []string{"Genre"},
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
-	inspection, inspectErr := scanner.InspectFile(ctx, resolved.params.FilePath, nil, s.now, scanner.FileQuietPeriod)
+	inspection, inspectErr := scanner.InspectFile(ctx, resolved.params.FilePath, nil, s.Now, scanner.FileQuietPeriod)
 	if inspectErr != nil {
 		t.Fatal(inspectErr)
 	}
 	defer inspection.Close()
 	resolved.inspection = inspection
 	var invalidatedIDs []int64
-	s.invalidateCommittedTrack = func(trackID int64) {
+	s.InvalidateCommittedTrack = func(trackID int64) {
 		invalidatedIDs = append(invalidatedIDs, trackID)
 		var title string
 		err := s.tx.DB.QueryRow("SELECT title FROM tracks WHERE id = ?", trackID).Scan(&title)
@@ -441,16 +441,16 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			s := setupMusicScanner(t)
 			ctx := context.Background()
 			file := scanner.ScanFile{Path: musicDir + "/retry.m4a", Ext: "m4a", Size: 2}
-			_, err := s.queries.UpsertTrack(ctx, database.UpsertTrackParams{FilePath: file.Path, FileName: "retry.m4a", Title: "Original", Size: 1, Container: "m4a", MimeType: "audio/mp4"})
+			_, err := s.Queries.UpsertTrack(ctx, database.UpsertTrackParams{FilePath: file.Path, FileName: "retry.m4a", Title: "Original", Size: 1, Container: "m4a", MimeType: "audio/mp4"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			metadata := testMusicMetadata()
 			metadata.Format.Tags.Genre = "Local Genre"
-			s.ffprobe = &scannertest.CountingProbe{Default: metadata}
+			s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 			scan := newMusicScanContext(nil)
 			invalidations := 0
-			s.invalidateCommittedTrack = func(int64) { invalidations++ }
+			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 			_, err = s.tx.DB.Exec("CREATE TRIGGER fail_relationship BEFORE INSERT ON " + tc.table + tc.when + " BEGIN SELECT RAISE(ABORT, 'relationship failure'); END")
 			if err != nil {
 				t.Fatal(err)
@@ -478,7 +478,7 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			if !reflect.DeepEqual(scan, expected) {
 				t.Fatalf("failed transaction published cache entries: %+v", scan)
 			}
-			logs := s.logger.(*scannertest.Logger)
+			logs := s.Logger.(*scannertest.Logger)
 			if len(logs.WarnEntries) != 1 || !strings.Contains(fmt.Sprint(logs.WarnEntries[0].Args), file.Path) || !strings.Contains(fmt.Sprint(logs.WarnEntries[0].Args), "relationship failure") {
 				t.Fatalf("failure logs: %+v", logs.WarnEntries)
 			}
@@ -503,7 +503,7 @@ func TestTrackGenreRestoredWithinScan(t *testing.T) {
 	s := setupMusicScanner(t)
 	scan := newMusicScanContext(nil)
 	metadata := testMusicMetadata()
-	s.ffprobe = &scannertest.CountingProbe{Default: metadata}
+	s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 	for i, genre := range []string{"A", "B", "A"} {
 		metadata.Format.Tags.Genre = genre
 		scanned, _, failures := s.processMusicFixtureBatch(t, context.Background(), scan, []scanner.ScanFile{{Path: musicDir + "/genre.m4a", Ext: "m4a", Size: int64(i + 1)}})
@@ -639,7 +639,7 @@ func TestArtistMusicBrainzIDsPairWithCreditsOnlyOnePerCredit(t *testing.T) {
 		t.Fatalf("Sonny Rollins & Coleman Hawkins musicbrainz_id = %q, want none for a lone compound credit in an m4a", got["Sonny Rollins & Coleman Hawkins"])
 	}
 	// A Vorbis comment list is never cut, so a FLAC's one id is the duo's.
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{
 		Title: "Four", Artist: "Hall & Oates", MusicBrainzArtistID: guest,
 	})}
 	imported, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: filepath.Join(dir, "four.flac"), Ext: "flac", Size: 1}})

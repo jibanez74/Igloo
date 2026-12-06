@@ -42,23 +42,15 @@ type Dependencies struct {
 
 // Scanner scans and persists the configured movie library.
 type Scanner struct {
-	now                         func() time.Time
-	waitForRetry                func(context.Context, time.Duration) error
-	queries                     *database.Queries
-	logger                      logger.LoggerInterface
-	ffprobe                     ffprobe.FfprobeInterface
-	tmdb                        tmdb.TmdbInterface
-	scanContext                 context.Context
-	launcher                    scanner.Launcher
-	tx                          scanner.TxRunner
-	mountPoints                 func() ([]string, error)
-	outstanding                 scanner.Outstanding
-	currentMoviesDirectory      func() sql.NullString
-	invalidateCommittedMovie    func(int64)
-	invalidateDeletedWatchRooms func([]int64)
-	statusMu                    sync.RWMutex
-	status                      Status
-	revision                    scanner.Revision
+	Dependencies
+	waitForRetry func(context.Context, time.Duration) error
+	launcher     scanner.Launcher
+	tx           scanner.TxRunner
+	mountPoints  func() ([]string, error)
+	outstanding  scanner.Outstanding
+	statusMu     sync.RWMutex
+	status       Status
+	revision     scanner.Revision
 }
 
 // New constructs a scanner, defaulting the optional dependencies so the rest
@@ -82,19 +74,14 @@ func New(deps Dependencies) *Scanner {
 	if deps.InvalidateCommittedMovie == nil {
 		deps.InvalidateCommittedMovie = func(int64) {}
 	}
-
 	if deps.InvalidateDeletedWatchRooms == nil {
 		deps.InvalidateDeletedWatchRooms = func([]int64) {}
 	}
-
 	return &Scanner{
-		now: deps.Now, waitForRetry: waitForMovieRetry,
-		queries: deps.Queries, logger: deps.Logger, ffprobe: deps.Ffprobe,
-		tmdb: deps.Tmdb, scanContext: deps.ScanContext, launcher: scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
-		tx:                          scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
-		mountPoints:                 scanner.MountPoints,
-		currentMoviesDirectory:      deps.CurrentMoviesDirectory,
-		invalidateCommittedMovie:    deps.InvalidateCommittedMovie,
-		invalidateDeletedWatchRooms: deps.InvalidateDeletedWatchRooms,
+		Dependencies: deps,
+		waitForRetry: waitForMovieRetry,
+		launcher:     scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
+		tx:           scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
+		mountPoints:  scanner.MountPoints,
 	}
 }

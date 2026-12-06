@@ -29,9 +29,9 @@ func TestStartStatusesAndGuardRelease(t *testing.T) {
 	wait := &sync.WaitGroup{}
 	testScanner.scanner.launcher.Wait = wait
 	ctx, cancel := context.WithCancel(context.Background())
-	testScanner.scanner.scanContext = ctx
+	testScanner.scanner.ScanContext = ctx
 	probe := scannertest.NewGateProbe(movieScannerMetadataFixture("120"))
-	testScanner.scanner.ffprobe = probe
+	testScanner.scanner.Ffprobe = probe
 	defer func() {
 		cancel()
 		probe.Release()
@@ -74,14 +74,14 @@ func TestNewDefaultsOptionalDependencies(t *testing.T) {
 		Ffprobe: &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")},
 	})
 
-	if bare.scanContext == nil || bare.launcher.Wait == nil || bare.tx.Mu == nil {
+	if bare.ScanContext == nil || bare.launcher.Wait == nil || bare.tx.Mu == nil {
 		t.Fatal("New left an optional dependency nil")
 	}
-	if bare.currentMoviesDirectory == nil || bare.invalidateCommittedMovie == nil {
+	if bare.CurrentMoviesDirectory == nil || bare.InvalidateCommittedMovie == nil {
 		t.Fatal("New left an optional callback nil")
 	}
 
-	directory := bare.currentMoviesDirectory()
+	directory := bare.CurrentMoviesDirectory()
 	if directory.Valid {
 		t.Fatalf("default movies directory = %+v, want unset", directory)
 	}
@@ -98,7 +98,7 @@ func TestNewDefaultsOptionalDependencies(t *testing.T) {
 		t.Fatalf("resolve movie with bare dependencies: %v", err)
 	}
 
-	resolved.inspection, err = scanner.InspectFileMetadata(context.Background(), path, nil, testScanner.scanner.now, scanner.FileQuietPeriod)
+	resolved.inspection, err = scanner.InspectFileMetadata(context.Background(), path, nil, testScanner.scanner.Now, scanner.FileQuietPeriod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestProcessMoviesBatchRollbackLeavesScanIndexUnpolluted(t *testing.T) {
 	// No video stream, so persistLocalMovie fails inside its transaction.
 	// The scan index is only published after a commit, so the rollback must
 	// leave the file unrecorded and eligible for the next scan.
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{
 		Default: &ffprobe.FfprobeResult{
 			Format: ffprobe.Format{Duration: "120"},
 			Streams: []ffprobe.Stream{
@@ -165,7 +165,7 @@ func TestRunMovieScan_AcceptsConfiguredVideoExtensions(t *testing.T) {
 	}
 
 	ffprobeStub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	testScanner.scanner.ffprobe = ffprobeStub
+	testScanner.scanner.Ffprobe = ffprobeStub
 	testScanner.moviesDir = sql.NullString{String: moviesDir, Valid: true}
 
 	testScanner.scanner.scan(testScanner.moviesDir.String)

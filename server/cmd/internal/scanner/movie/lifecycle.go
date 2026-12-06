@@ -9,12 +9,12 @@ import (
 )
 
 func (s *Scanner) Start() scanner.StartResult {
-	return s.launcher.Start(s.currentMoviesDirectory, nil, s.beginReport, s.runMovieScan)
+	return s.launcher.Start(s.CurrentMoviesDirectory, nil, s.beginReport, s.runMovieScan)
 }
 
 // StartChanges applies what the library watcher saw change.
 func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
-	return s.launcher.Start(s.currentMoviesDirectory, &changes, s.beginReport, s.runMovieScan)
+	return s.launcher.Start(s.CurrentMoviesDirectory, &changes, s.beginReport, s.runMovieScan)
 }
 
 // loadMovieScanIndex reads the catalog rows the run covers: all of them, or
@@ -24,12 +24,12 @@ func (s *Scanner) loadMovieScanIndex(ctx context.Context, changes *scanner.Chang
 	var err error
 	if changes.Scoped() {
 		rows, err = scanner.LoadUnder(ctx, paths, func(ctx context.Context, path, lower, upper string) ([]database.GetMovieScanIndexUnderRow, error) {
-			return s.queries.GetMovieScanIndexUnder(ctx, database.GetMovieScanIndexUnderParams{Path: path, Lower: lower, Upper: upper})
+			return s.Queries.GetMovieScanIndexUnder(ctx, database.GetMovieScanIndexUnderParams{Path: path, Lower: lower, Upper: upper})
 		}, func(row database.GetMovieScanIndexUnderRow) database.GetMovieScanIndexRow {
 			return database.GetMovieScanIndexRow(row)
 		})
 	} else {
-		rows, err = s.queries.GetMovieScanIndex(ctx)
+		rows, err = s.Queries.GetMovieScanIndex(ctx)
 	}
 	if err != nil {
 		return nil, nil, err

@@ -24,7 +24,7 @@ type musicScope struct {
 func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*musicScope, error) {
 	scope := &musicScope{albums: slices.Clone(scan.lostAlbums)}
 	for _, path := range scan.touched {
-		rows, err := s.queries.MusicTrackAffected(ctx, path)
+		rows, err := s.Queries.MusicTrackAffected(ctx, path)
 		if err != nil {
 			return nil, err
 		}
@@ -98,10 +98,10 @@ func scopedCount[Row any](scope *musicScope, countAll func() (int64, error), fir
 func (s *Scanner) appleAlbumCandidates(ctx context.Context, scan *musicScanContext, after int64) ([]database.MusicAppleAlbumCandidatesRow, error) {
 	return scopedPage(scan.scope, after,
 		func() ([]database.MusicAppleAlbumCandidatesRow, error) {
-			return s.queries.MusicAppleAlbumCandidates(ctx, after)
+			return s.Queries.MusicAppleAlbumCandidates(ctx, after)
 		},
 		func(scope *musicScope) ([]database.MusicAppleAlbumCandidatesInRow, error) {
-			return s.queries.MusicAppleAlbumCandidatesIn(ctx, scope.albums)
+			return s.Queries.MusicAppleAlbumCandidatesIn(ctx, scope.albums)
 		},
 		func(row database.MusicAppleAlbumCandidatesInRow) database.MusicAppleAlbumCandidatesRow {
 			return database.MusicAppleAlbumCandidatesRow(row)
@@ -110,6 +110,6 @@ func (s *Scanner) appleAlbumCandidates(ctx context.Context, scan *musicScanConte
 
 func (s *Scanner) countAppleAlbumCandidates(ctx context.Context, scan *musicScanContext) (int64, error) {
 	return scopedCount(scan.scope,
-		func() (int64, error) { return s.queries.CountMusicAppleAlbumCandidates(ctx) },
+		func() (int64, error) { return s.Queries.CountMusicAppleAlbumCandidates(ctx) },
 		func() ([]database.MusicAppleAlbumCandidatesRow, error) { return s.appleAlbumCandidates(ctx, scan, 0) })
 }

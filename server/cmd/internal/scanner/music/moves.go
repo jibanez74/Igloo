@@ -47,14 +47,14 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report
 			forgot = forgotten > 0
 			return true, err
 		}, func() {
-			s.invalidateCommittedTrack(move.From.ID)
+			s.InvalidateCommittedTrack(move.From.ID)
 		})
 		contextErr = ctx.Err()
 		if contextErr != nil {
 			return
 		}
 		if err != nil {
-			s.logger.Warn("track move failed; the file is imported as new", "from", move.From.Path, "to", path, "error", err)
+			s.Logger.Warn("track move failed; the file is imported as new", "from", move.From.Path, "to", path, "error", err)
 			continue
 		}
 		if !committed {
@@ -69,9 +69,9 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *musicScanContext, report
 		scan.trackIndex[path] = fingerprint
 		delete(scan.trackIndex, old)
 		moved++
-		s.logger.Debug("track file moved", "from", move.From.Path, "to", path)
+		s.Logger.Debug("track file moved", "from", move.From.Path, "to", path)
 	}
 	if moved > 0 {
-		s.logger.Info("track files moved", "files", moved)
+		s.Logger.Info("track files moved", "files", moved)
 	}
 }

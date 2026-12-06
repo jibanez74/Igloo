@@ -61,7 +61,7 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 		var unasked []int64
 		for _, row := range rows {
 			after = row.ID
-			collections, err := s.queries.MusicAlbumAppleCollections(ctx, sql.NullInt64{Int64: row.ID, Valid: true})
+			collections, err := s.Queries.MusicAlbumAppleCollections(ctx, sql.NullInt64{Int64: row.ID, Valid: true})
 			if err != nil {
 				return err
 			}
@@ -106,14 +106,14 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 		if scan.appleBreaker.Stopped {
 			return nil
 		}
-		albums, err := s.apple.LookupAlbums(ctx, chunk)
+		albums, err := s.Apple.LookupAlbums(ctx, chunk)
 		contextErr := ctx.Err()
 		if contextErr != nil {
 			return contextErr
 		}
 		scan.appleBreaker.Observe(err)
 		if err != nil {
-			s.logger.Warn("apple music lookup failed", "collections", len(chunk), "error", err)
+			s.Logger.Warn("apple music lookup failed", "collections", len(chunk), "error", err)
 			continue
 		}
 		for _, id := range chunk {

@@ -28,7 +28,7 @@ func scanUnderRoot(t *testing.T, s *Scanner, root string, size int64, files map[
 		scanFiles = append(scanFiles, scanner.ScanFile{Path: path, Ext: strings.TrimPrefix(filepath.Ext(path), "."), Size: size})
 	}
 	slices.SortFunc(scanFiles, func(a, b scanner.ScanFile) int { return strings.Compare(a.Path, b.Path) })
-	s.ffprobe = newMusicScannerFfprobeByPath(results)
+	s.Ffprobe = newMusicScannerFfprobeByPath(results)
 	prepareMusicFixtures(t, scanFiles)
 	index, _, err := s.loadMusicScanIndex(ctx, nil, nil)
 	if err != nil {
@@ -37,7 +37,7 @@ func scanUnderRoot(t *testing.T, s *Scanner, root string, size int64, files map[
 	report := newScanReport(Status{})
 	s.processMusicBatch(ctx, newMusicScanContext(index), report, root, scanFiles)
 	if report.status.Failed != 0 {
-		t.Fatalf("scan failed %d files: %+v", report.status.Failed, s.logger.(*scannertest.Logger).WarnEntries)
+		t.Fatalf("scan failed %d files: %+v", report.status.Failed, s.Logger.(*scannertest.Logger).WarnEntries)
 	}
 }
 
@@ -157,7 +157,7 @@ func TestResolveTrackFileKeepsFullyTaggedValuesWhereverTheFileSits(t *testing.T)
 	plain := filepath.Join(t.TempDir(), "track.mp3")
 	nested := filepath.Join(root, "Compilations", "Other Album (1999)", "Disc 3", "09 - Other Artist - Other Title.mp3")
 	s := setupMusicScanner(t)
-	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	s.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		plain:  testMusicMetadataWithTags(tags),
 		nested: testMusicMetadataWithTags(tags),
 	})
@@ -217,14 +217,14 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 		t.Fatalf("album type = %q, want compilation from the flag", albumType())
 	}
 
-	err = saveAppleAlbum(ctx, s.queries, albumID, "album", 0)
+	err = saveAppleAlbum(ctx, s.Queries, albumID, "album", 0)
 	if err != nil {
 		t.Fatalf("save provider type: %v", err)
 	}
 	if albumType() != "compilation" {
 		t.Fatalf("album type after a provider match = %q, want the flag's compilation", albumType())
 	}
-	err = saveAppleAlbum(ctx, s.queries, albumID, "ep", 0)
+	err = saveAppleAlbum(ctx, s.Queries, albumID, "ep", 0)
 	if err != nil {
 		t.Fatalf("save unknown provider type: %v", err)
 	}
@@ -239,11 +239,11 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 	}
 
 	// Apple's type wins over MusicBrainz's, which wins over Spotify's.
-	err = s.queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: sql.NullString{String: "single", Valid: true}})
+	err = s.Queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: sql.NullString{String: "single", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: albumID, AlbumType: sql.NullString{String: "compilation", Valid: true}})
+	err = s.Queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: albumID, AlbumType: sql.NullString{String: "compilation", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		err = reconcileAlbum(ctx, s.queries, albumID)
+		err = reconcileAlbum(ctx, s.Queries, albumID)
 		if err != nil {
 			t.Fatalf("reconcile album: %v", err)
 		}
@@ -298,7 +298,7 @@ func TestMergeIntoASpotifyFixedAlbumLeavesMusicBrainzBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.mergeMusicAlbum(ctx, s.queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
+	err = s.mergeMusicAlbum(ctx, s.Queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
@@ -332,11 +332,11 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 		}
 		ids[title] = id
 	}
-	err := saveAppleAlbum(ctx, s.queries, ids["Redundant"], "single", 0)
+	err := saveAppleAlbum(ctx, s.Queries, ids["Redundant"], "single", 0)
 	if err != nil {
 		t.Fatalf("save provider type: %v", err)
 	}
-	err = s.mergeMusicAlbum(ctx, s.queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
+	err = s.mergeMusicAlbum(ctx, s.Queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
@@ -355,7 +355,7 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "track.mp3")
 	s := setupMusicScanner(t)
-	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	s.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead feat. Gamma Delta, Epsilon Zeta feat. Omega Psi"}),
 	})
 	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
@@ -378,7 +378,7 @@ func TestResolveTrackFileTakesNoDiscFromTheLibraryRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "CD2")
 	path := filepath.Join(root, "track.mp3")
 	s := setupMusicScanner(t)
-	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	s.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead", Album: "Album", Track: "1"}),
 	})
 	resolved, err := s.resolveTrackFile(context.Background(), root, scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
@@ -394,7 +394,7 @@ func TestResolveTrackFileTakesNoDiscFromTheLibraryRoot(t *testing.T) {
 func TestResolveTrackFileReadsNoBreakSpacesAsSpaces(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "track.mp3")
 	s := setupMusicScanner(t)
-	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	s.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Juanes\u00a0feat.\u00a0Nelly Furtado, Alpha Beta\u00a0&\u00a0Gamma Delta", AlbumArtist: "Juanes"}),
 	})
 	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})

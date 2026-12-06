@@ -68,7 +68,7 @@ func plainCredits(tags *ffprobe.FormatTags) {
 // its name and from where it sits under root (see fillTagsFromPath), and
 // resolves its credits and album. Tags decide both: no provider is asked.
 func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanner.ScanFile, catalog itunes.CatalogIDs) (*resolvedTrack, error) {
-	info, err := s.ffprobe.GetAudioMetadata(ctx, file.Path)
+	info, err := s.Ffprobe.GetAudioMetadata(ctx, file.Path)
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe failed: %w", err)
 	}
@@ -514,5 +514,5 @@ func creditOccurrences(occurrences []string, sortValue string) []resolvedMusicia
 // its zero value rather than failing the track, so without this the bad tag
 // would disappear silently.
 func (s *Scanner) logTagParse(path, field, value string, err error) {
-	s.logger.Debug("unreadable audio tag", "path", path, "field", field, "value", value, "error", err)
+	s.Logger.Debug("unreadable audio tag", "path", path, "field", field, "value", value, "error", err)
 }

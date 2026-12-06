@@ -24,7 +24,7 @@ func TestMusicCleanupDeletionFailure(t *testing.T) {
 			db := s.tx.DB
 			metadata := testMusicMetadata()
 			metadata.Format.Tags.Genre = "Rock"
-			s.ffprobe = &scannertest.CountingProbe{Default: metadata}
+			s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 			root := t.TempDir()
 			path := filepath.Join(root, "missing.m4a")
 			imported, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: "m4a", Size: 1}})
@@ -62,10 +62,10 @@ func TestMusicCleanupDeletionFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			invalidations := 0
-			s.invalidateCommittedTrack = func(int64) { invalidations++ }
-			s.scanContext = ctx
+			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
+			s.ScanContext = ctx
 			logs := &scannertest.Logger{}
-			s.logger = logs
+			s.Logger = logs
 			s.scan(root)
 
 			if !deletionAttempted || invalidations != 0 {
@@ -118,7 +118,7 @@ func TestMissingMusicCleanupLifecycle(t *testing.T) {
 			}
 			scannertest.WriteFile(t, path, "media")
 			probe := &scannertest.CountingProbe{Default: testMusicMetadata()}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			scan := newMusicScanContext(nil)
 			imported, _, failures := s.processBatchCounts(context.Background(), scan, []scanner.ScanFile{{Path: path, Ext: "m4a"}})
 			if imported != 1 || failures != 0 {
@@ -142,7 +142,7 @@ func TestMissingMusicCleanupLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			invalidations := 0
-			s.invalidateCommittedTrack = func(id int64) {
+			s.InvalidateCommittedTrack = func(id int64) {
 				invalidations++
 				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE id = ?", id)
 				if count != 0 {
@@ -175,7 +175,7 @@ func TestMissingMusicDeletionTransaction(t *testing.T) {
 			}
 			path := filepath.Join(root, "media.m4a")
 			scannertest.WriteFile(t, path, "media")
-			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+			s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 			scan := newMusicScanContext(nil)
 			imported, _, failures := s.processBatchCounts(ctx, scan, []scanner.ScanFile{{Path: path, Ext: "m4a"}})
 			if imported != 1 || failures != 0 {
@@ -240,7 +240,7 @@ func TestMissingMusicDeletionTransaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			invalidations := 0
-			s.invalidateCommittedTrack = func(id int64) {
+			s.InvalidateCommittedTrack = func(id int64) {
 				invalidations++
 				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE id = ?", id)
 				if count != 0 {
@@ -293,7 +293,7 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			seenPath := filepath.Join(root, "a-seen.m4a")
 			triggerPath := filepath.Join(root, "b-trigger.m4a")
 			missingPath := filepath.Join(root, "c-missing.m4a")
-			s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return testMusicMetadata(), nil }}
+			s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return testMusicMetadata(), nil }}
 			for _, path := range []string{seenPath, triggerPath, missingPath} {
 				scannertest.WriteFile(t, path, "media")
 				imported, _, failures := s.processBatchCounts(ctx, newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: "m4a"}})
@@ -316,8 +316,8 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s.scanContext = ctx
-			s.ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
+			s.ScanContext = ctx
+			s.Ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
 				if path == triggerPath {
 					err := os.Remove(seenPath)
 					if err != nil {
@@ -339,7 +339,7 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 				return nil, errors.New("processing failed")
 			}}
 			invalidations := 0
-			s.invalidateCommittedTrack = func(int64) { invalidations++ }
+			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 			s.scan(root)
 			wantRows, wantInvalidations := 2, 1
 			if scenario == "canceled" || scenario == "root replaced" {
@@ -360,7 +360,7 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 func TestMusicCleanupCapturesConfiguredDirectory(t *testing.T) {
 	s := setupMusicScanner(t)
 	first, second := t.TempDir(), t.TempDir()
-	s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return testMusicMetadata(), nil }}
+	s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return testMusicMetadata(), nil }}
 	for _, root := range []string{first, second} {
 		path := filepath.Join(root, "missing.m4a")
 		scannertest.WriteFile(t, path, "media")
@@ -374,7 +374,7 @@ func TestMusicCleanupCapturesConfiguredDirectory(t *testing.T) {
 		}
 	}
 	calls := 0
-	s.currentMusicDirectory = func() sql.NullString {
+	s.CurrentMusicDirectory = func() sql.NullString {
 		calls++
 		directory := first
 		if calls > 1 {
@@ -433,7 +433,7 @@ func TestMusicCleanupReconcilesMetadataAndCascades(t *testing.T) {
 		t.Fatal(err)
 	}
 	invalidations := 0
-	s.invalidateCommittedTrack = func(int64) { invalidations++ }
+	s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 	deleted, err := s.cleanupMissingMusic(context.Background(), scan, reconciliation)
 	if err == nil || deleted != 0 || invalidations != 0 {
 		t.Fatalf("rollback: %d %d %v", deleted, invalidations, err)

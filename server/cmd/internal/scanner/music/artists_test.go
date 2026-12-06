@@ -57,7 +57,7 @@ func TestMusicianAlbumsListsEveryArtistsAlbumsOnce(t *testing.T) {
 	f.scan(t)
 	var rows []database.GetMusicianLookupRow
 	for _, name := range []string{"Band", "Other"} {
-		row, err := f.s.queries.GetMusicianLookup(context.Background(), f.artist(t, name).id)
+		row, err := f.s.Queries.GetMusicianLookup(context.Background(), f.artist(t, name).id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestDeletingAnAlbumVotesItsArtistsIDsAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = f.s.queries.DeleteAlbum(context.Background(), album)
+			_, err = f.s.Queries.DeleteAlbum(context.Background(), album)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func TestMatchedReleaseCreditsGiveArtistsTheirIDs(t *testing.T) {
 
 func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 	f := newProviderFixture(t)
-	f.s.audioDB = nil
+	f.s.AudioDB = nil
 	f.tracks(t, "Demo", "Solo Act", 1, untagged)
 	f.tracks(t, "Tape", "Common Name", 1, untagged)
 	f.tracks(t, "Hits", "Famous Name", 1, untagged)
@@ -195,7 +195,7 @@ func TestArtistsStageSearchesForArtistsWithNoID(t *testing.T) {
 // a search of names found, picked or not, is not.
 func TestArtistsStageSearchesOtherNamesWhenNoArtistIsCalledTheName(t *testing.T) {
 	f := newProviderFixture(t)
-	f.s.audioDB = nil
+	f.s.AudioDB = nil
 	f.tracks(t, "En Vivo", "Los Enanitos Verdes", 1, untagged)
 	f.tracks(t, "Tape", "Common Name", 1, untagged)
 	f.tracks(t, "Demo", "Nobody Known", 1, untagged)
@@ -244,7 +244,7 @@ func TestArtistsStageSearchesOtherNamesWhenNoArtistIsCalledTheName(t *testing.T)
 // artist called the new one takes the credit's id all the same.
 func TestMusicBrainzCreditGivesARenamedArtistItsID(t *testing.T) {
 	f := newProviderFixture(t)
-	f.s.audioDB = nil
+	f.s.AudioDB = nil
 	f.tracks(t, "Need You Now", "Lady A", 2, untagged)
 	f.mb.search = map[[2]string][]musicbrainz.Release{{"Need You Now", "Lady A"}: {{
 		ID: "release", Title: "Need You Now", Status: "Official", GroupID: "group", PrimaryType: "Album", TrackCount: 2, Score: 100,
@@ -267,8 +267,8 @@ func TestMusicBrainzCreditGivesARenamedArtistItsID(t *testing.T) {
 // key is empty names nobody.
 func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
 	f := newProviderFixture(t)
-	f.s.audioDB = nil
-	f.s.musicBrainz = nil
+	f.s.AudioDB = nil
+	f.s.MusicBrainz = nil
 	f.tracks(t, "Shared", "Lady A", 1, untagged)
 	f.tracks(t, "Dots", "...", 1, untagged)
 	f.scan(t)
@@ -277,7 +277,7 @@ func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
 		{Name: "Lady Antebellum", ArtistName: "Lady A", ArtistID: "country-id"},
 		{Name: "Lady A", ArtistName: "Lady A", ArtistID: "blues-id"},
 	}
-	err := saveCreditArtistIDs(ctx, f.s.queries, f.mbAlbum(t, "Shared").id, credits)
+	err := saveCreditArtistIDs(ctx, f.s.Queries, f.mbAlbum(t, "Shared").id, credits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
 		t.Fatalf("Lady A id = %q, want the id of the credit written Lady A", got)
 	}
 
-	err = saveCreditArtistIDs(ctx, f.s.queries, f.mbAlbum(t, "Dots").id, []musicbrainz.Credit{{Name: "Chk Chk Chk", ArtistName: "!!!", ArtistID: "chk-id"}})
+	err = saveCreditArtistIDs(ctx, f.s.Queries, f.mbAlbum(t, "Dots").id, []musicbrainz.Credit{{Name: "Chk Chk Chk", ArtistName: "!!!", ArtistID: "chk-id"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,12 +298,12 @@ func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
 // from the credits of an album an admin fixed, leaves that id alone.
 func TestArtistSearchKeepsAnIDSetMeanwhile(t *testing.T) {
 	f := newProviderFixture(t)
-	f.s.audioDB = nil
+	f.s.AudioDB = nil
 	f.tracks(t, "Demo", "Solo Act", 1, untagged)
 	f.scan(t)
 	ctx := context.Background()
 	id := f.artist(t, "Solo Act").id
-	row, err := f.s.queries.GetMusicianLookup(ctx, id)
+	row, err := f.s.Queries.GetMusicianLookup(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,11 +311,11 @@ func TestArtistSearchKeepsAnIDSetMeanwhile(t *testing.T) {
 		t.Fatalf("id = %v, want none before the search", row.MusicbrainzID)
 	}
 
-	err = f.s.queries.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: id, MusicbrainzID: sql.NullString{String: "credited-id", Valid: true}})
+	err = f.s.Queries.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: id, MusicbrainzID: sql.NullString{String: "credited-id", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.s.queries.ReconcileMusicArtistMusicBrainzID(ctx, id)
+	err = f.s.Queries.ReconcileMusicArtistMusicBrainzID(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestApplyMusicianArtLeavesAnUnchangedArtistAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = f.s.queries.ApplyMusicianArt(context.Background(), band.id)
+	err = f.s.Queries.ApplyMusicianArt(context.Background(), band.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,11 +438,11 @@ func TestArtistArtStageWinsOverASpotifyPhoto(t *testing.T) {
 	band := f.artist(t, "Band")
 	ctx := context.Background()
 	spotify := "https://i.scdn.co/image/band"
-	err := f.s.queries.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: band.id, Thumb: sql.NullString{String: spotify, Valid: true}})
+	err := f.s.Queries.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: band.id, Thumb: sql.NullString{String: spotify, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.s.queries.ApplyMusicianArt(ctx, band.id)
+	err = f.s.Queries.ApplyMusicianArt(ctx, band.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +589,7 @@ func TestArtistArtStageDropsTheArtOfALostID(t *testing.T) {
 	if requests := f.art.requests(); len(requests) != 0 {
 		t.Fatalf("requests = %v, want none for an artist with no id", requests)
 	}
-	row, err := f.s.queries.GetMusicianLookup(context.Background(), band.id)
+	row, err := f.s.Queries.GetMusicianLookup(context.Background(), band.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +658,7 @@ func TestArtistArtStageKeepsArtWhenALookupAfterARefreshFails(t *testing.T) {
 	f.scan(t)
 	band := f.artist(t, "Band")
 
-	err := f.s.queries.DeleteMusicianLookupOutcomes(context.Background(), band.id)
+	err := f.s.Queries.DeleteMusicianLookupOutcomes(context.Background(), band.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +686,7 @@ func TestArtistArtStageCountsAFanartTVRefusalAsFailed(t *testing.T) {
 	f.s.lookupRetryDelay = time.Hour
 	f.setSettings(func(s *LookupSettings) { s.FanartKey = "key" })
 	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
-	f.s.coverArt = nil
+	f.s.CoverArt = nil
 	f.art.fanartErr = providerhttp.ErrUnavailable
 
 	f.scan(t)
@@ -701,7 +701,7 @@ func TestArtistArtStageSkipsWhatTheServiceKeepsRefusing(t *testing.T) {
 	f := newProviderFixture(t)
 	f.s.lookupRetryDelay = time.Hour
 	f.tracks(t, "Album", "Band", 1, ffprobe.FormatTags{})
-	f.s.coverArt = nil
+	f.s.CoverArt = nil
 	f.art.err = providerhttp.ErrUnavailable
 
 	f.scan(t)

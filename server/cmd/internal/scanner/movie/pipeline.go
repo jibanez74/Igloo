@@ -67,14 +67,14 @@ type probeResult struct {
 func (s *Scanner) logSlow(message string, started time.Time, args ...any) {
 	elapsed := time.Since(started)
 	if elapsed >= slowOperation {
-		s.logger.Info(message, append(args, "elapsed", elapsed)...)
+		s.Logger.Info(message, append(args, "elapsed", elapsed)...)
 	}
 }
 
 func (s *Scanner) closeInspection(inspection *scanner.FileInspection, path string) {
 	err := inspection.Close()
 	if err != nil {
-		s.logger.Warn("close movie inspection", "path", path, "error", err)
+		s.Logger.Warn("close movie inspection", "path", path, "error", err)
 	}
 }
 
@@ -87,7 +87,7 @@ func (s *Scanner) prepareFile(ctx context.Context, job probeJob) probeResult {
 	if job.baseline.HasFingerprint {
 		previous = &job.baseline.FileFingerprint
 	}
-	result.inspection, result.err = scanner.InspectFileMetadata(ctx, job.file.Path, previous, s.now, job.changes.QuietPeriod())
+	result.inspection, result.err = scanner.InspectFileMetadata(ctx, job.file.Path, previous, s.Now, job.changes.QuietPeriod())
 	if result.err != nil || result.inspection.Outcome != scanner.FileNeedsProcessing {
 		return result
 	}
@@ -107,10 +107,10 @@ func (s *Scanner) prepareFile(ctx context.Context, job probeJob) probeResult {
 // changes is nil for a library scan.
 func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	report := newScanReport(s.Status())
-	ctx := s.scanContext
+	ctx := s.ScanContext
 	stopProgressLog := scanner.StartProgressLog(scanner.ProgressLogInterval, func() {
 		status := s.Status()
-		s.logger.Info("movie scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
+		s.Logger.Info("movie scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
 	})
 	defer func() {
 		stopProgressLog()
@@ -121,13 +121,13 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 			// catalog with no other sign. Warn also rides the logger's severe-
 			// record flush, which is what gets this line onto disk when the
 			// cancellation came from shutdown.
-			s.logger.Warn("movie scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
+			s.Logger.Warn("movie scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
 		}
 		report.Finish(&report.status.Progress, contextErr != nil)
 		s.outstanding.Keep(&report.Report)
 		s.publish(report)
 		now := *report.status.FinishedAt
-		s.logger.Info("movie scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "enriched", report.status.Enriched, "pending", report.status.PendingEnrichment)
+		s.Logger.Info("movie scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "enriched", report.status.Enriched, "pending", report.status.PendingEnrichment)
 	}()
 	// fail marks a fatal error; a cancellation is reported once by the deferred
 	// finish instead.
@@ -136,11 +136,11 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		if contextErr != nil {
 			return
 		}
-		s.logger.Error("movie scan failed", "phase", report.status.Phase, "error", err)
+		s.Logger.Error("movie scan failed", "phase", report.status.Phase, "error", err)
 		report.status.State = scanner.StateFailed
 		report.Issue("", report.status.Phase, reason)
 	}
-	s.logger.Info("movie scan phase", "run", report.status.RunID, "phase", scanner.PhaseDiscovery, "directory", directory)
+	s.Logger.Info("movie scan phase", "run", report.status.RunID, "phase", scanner.PhaseDiscovery, "directory", directory)
 	// A run of changes reads only the catalog rows beneath its paths, and the
 	// pending count it publishes from the database instead of the index.
 	paths := changes.Resolve(directory)
@@ -153,7 +153,7 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	scan := newMovieScanContext(index)
 	scan.changes = changes
 	if changes.Scoped() {
-		pending, err := s.queries.CountMoviesPendingEnrichment(ctx)
+		pending, err := s.Queries.CountMoviesPendingEnrichment(ctx)
 		if err != nil {
 			fail(err, "Unable to read the movie catalog.")
 			return
@@ -168,7 +168,7 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	}
 	files := make([]localFile, 0)
 	onError := func(path string, err error) {
-		s.logger.Warn("movie discovery failed", "path", path, "error", err)
+		s.Logger.Warn("movie discovery failed", "path", path, "error", err)
 		report.Issue(path, scanner.PhaseDiscovery, scanner.ReasonDiscoveryEntry)
 	}
 	onFile := func(file scanner.ScanFile) error {
@@ -221,7 +221,7 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		return
 	}
 	if kept.Files > 0 {
-		s.logger.Warn("movie cleanup kept files that looked unmounted", "directory", directory, "files", kept.Files, "mount_points", kept.MountPoints)
+		s.Logger.Warn("movie cleanup kept files that looked unmounted", "directory", directory, "files", kept.Files, "mount_points", kept.MountPoints)
 		report.Kept(kept)
 	}
 	report.status.Deleted, err = s.cleanupMissingMovie(ctx, scan, reconciliation)
@@ -242,7 +242,7 @@ func (s *Scanner) processLocal(ctx context.Context, scan *movieScanContext, repo
 		jobs = append(jobs, probeJob{index: index, file: file, baseline: scan.movieIndex[file.Path], changes: scan.changes})
 	}
 	withinWindow := func() bool {
-		return dispatchBefore.IsZero() || !s.now().After(dispatchBefore)
+		return dispatchBefore.IsZero() || !s.Now().After(dispatchBefore)
 	}
 	scanner.RunWorkers(ctx, scanWorkers, jobs, withinWindow, s.prepareFile,
 		func(job probeJob) {
@@ -286,7 +286,7 @@ func (s *Scanner) recordLocal(report *scanReport, file *localFile, result probeR
 		file.state = fileFailed
 		report.status.Failed++
 		report.Issue(file.file.Path, scanner.PhaseLocal, reasonFailed)
-		s.logger.Warn("failed to process movie", "path", file.file.Path, "error", result.err)
+		s.Logger.Warn("failed to process movie", "path", file.file.Path, "error", result.err)
 	case result.inspection.Outcome == scanner.FileDeferred:
 		file.state, file.eligible = fileDeferred, result.inspection.EligibleAt
 	case result.inspection.Outcome == scanner.FileUnchanged:
@@ -303,15 +303,15 @@ func (s *Scanner) recordLocal(report *scanReport, file *localFile, result probeR
 	if file.state == fileDeferred {
 		report.status.Deferred++
 		if file.eligible.IsZero() {
-			file.eligible = s.now().Add(result.job.changes.QuietPeriod())
+			file.eligible = s.Now().Add(result.job.changes.QuietPeriod())
 		}
 		report.Issue(file.file.Path, scanner.PhaseLocal, result.job.changes.DeferredReason(reasonDeferredInRun))
-		s.logger.Info("deferred movie", "path", file.file.Path, "eligible_at", file.eligible)
+		s.Logger.Info("deferred movie", "path", file.file.Path, "eligible_at", file.eligible)
 	}
 }
 
 func (s *Scanner) retryDeferred(ctx context.Context, scan *movieScanContext, report *scanReport, files []localFile) {
-	deadline := s.now().Add(deferredRetryWindow)
+	deadline := s.Now().Add(deferredRetryWindow)
 	for {
 		contextErr := ctx.Err()
 		if contextErr != nil {
@@ -324,10 +324,10 @@ func (s *Scanner) retryDeferred(ctx context.Context, scan *movieScanContext, rep
 				earliest = file.eligible
 			}
 		}
-		if earliest.IsZero() || s.now().After(deadline) {
+		if earliest.IsZero() || s.Now().After(deadline) {
 			return
 		}
-		delay := earliest.Sub(s.now())
+		delay := earliest.Sub(s.Now())
 		if delay > 0 {
 			s.phase(report, scanner.PhaseRetryWait)
 			err := s.waitForRetry(ctx, delay)
@@ -336,7 +336,7 @@ func (s *Scanner) retryDeferred(ctx context.Context, scan *movieScanContext, rep
 			}
 		}
 		indexes := make([]int, 0)
-		now := s.now()
+		now := s.Now()
 		for i := range files {
 			file := &files[i]
 			retryable := file.state == fileDeferred && file.retries < maxDeferredRetries && !file.eligible.After(now)

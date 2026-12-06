@@ -33,7 +33,7 @@ func TestUnknownAlbumTypeIsStoredAsUnknown(t *testing.T) {
 func TestSaveProviderOutcomeCountsOneFailurePerRun(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx := context.Background()
-	musician, err := s.queries.UpsertMusician(ctx, database.UpsertMusicianParams{Name: "Flaky", SortName: "Flaky"})
+	musician, err := s.Queries.UpsertMusician(ctx, database.UpsertMusicianParams{Name: "Flaky", SortName: "Flaky"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestSaveProviderOutcomeCountsOneFailurePerRun(t *testing.T) {
 
 	first := newMusicScanContext(nil)
 	for range 3 {
-		err = saveProviderOutcome(ctx, s.queries, first.startedAt.UnixMilli(), musicProviderSpotify, musicEntityMusician, musician.ID, failed)
+		err = saveProviderOutcome(ctx, s.Queries, first.startedAt.UnixMilli(), musicProviderSpotify, musicEntityMusician, musician.ID, failed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func TestSaveProviderOutcomeCountsOneFailurePerRun(t *testing.T) {
 	second := newMusicScanContext(nil)
 	second.startedAt = time.Now().Add(2 * time.Second)
 	for range 2 {
-		err = saveProviderOutcome(ctx, s.queries, second.startedAt.UnixMilli(), musicProviderSpotify, musicEntityMusician, musician.ID, failed)
+		err = saveProviderOutcome(ctx, s.Queries, second.startedAt.UnixMilli(), musicProviderSpotify, musicEntityMusician, musician.ID, failed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestSaveProviderOutcomeCountsOneFailurePerRun(t *testing.T) {
 		t.Fatalf("the next scan's failure: attempts=%d retry_after=%v, want 2 and a wait", attempts, retryAfter)
 	}
 
-	err = saveProviderOutcome(ctx, s.queries, second.startedAt.UnixMilli(), musicProviderSpotify, musicEntityMusician, musician.ID, &resolvedMatch{status: musicStatusMatched})
+	err = saveProviderOutcome(ctx, s.Queries, second.startedAt.UnixMilli(), musicProviderSpotify, musicEntityMusician, musician.ID, &resolvedMatch{status: musicStatusMatched})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,19 +99,19 @@ func TestProviderOutcomesKeepTheirOwnRows(t *testing.T) {
 		}
 		return n
 	}
-	err := saveProviderOutcome(ctx, s.queries, time.Now().UnixMilli(), musicProviderApple, musicEntityAlbum, albumID, notListed)
+	err := saveProviderOutcome(ctx, s.Queries, time.Now().UnixMilli(), musicProviderApple, musicEntityAlbum, albumID, notListed)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range 2 {
 		scan := newMusicScanContext(nil)
 		scan.startedAt = time.Now().Add(time.Duration(i) * 2 * time.Second)
-		err = saveProviderOutcome(ctx, s.queries, scan.startedAt.UnixMilli(), musicProviderSpotify, musicEntityAlbum, albumID, failed)
+		err = saveProviderOutcome(ctx, s.Queries, scan.startedAt.UnixMilli(), musicProviderSpotify, musicEntityAlbum, albumID, failed)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	err = saveProviderOutcome(ctx, s.queries, time.Now().UnixMilli(), musicProviderApple, musicEntityAlbum, albumID, notListed)
+	err = saveProviderOutcome(ctx, s.Queries, time.Now().UnixMilli(), musicProviderApple, musicEntityAlbum, albumID, notListed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestProviderOutcomesKeepTheirOwnRows(t *testing.T) {
 		t.Fatalf("attempts spotify=%d apple=%d, want Spotify's two failures kept through Apple's save", spotify, apple)
 	}
 
-	err = s.queries.DeleteMusicProviderMatches(ctx, database.DeleteMusicProviderMatchesParams{EntityType: musicEntityAlbum, EntityID: albumID})
+	err = s.Queries.DeleteMusicProviderMatches(ctx, database.DeleteMusicProviderMatchesParams{EntityType: musicEntityAlbum, EntityID: albumID})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -275,7 +275,7 @@ func TestMusicScanPausesTheLookupsAndResumesThemAfter(t *testing.T) {
 	f.image(t, "Band/Album/cover.jpg", jpegBytes)
 	running := make(chan struct{})
 	release := make(chan struct{})
-	f.s.ffprobe = &blockingProbe{probe: newMusicScannerFfprobeByPath(f.probes), running: running, release: release}
+	f.s.Ffprobe = &blockingProbe{probe: newMusicScannerFfprobeByPath(f.probes), running: running, release: release}
 	f.s.lookups.request(lookupRequest{full: true})
 	f.wait(t)
 

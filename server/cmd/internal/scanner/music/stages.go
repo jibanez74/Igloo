@@ -50,7 +50,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	if len(stage.items) == 0 {
 		return nil
 	}
-	started := s.now()
+	started := s.Now()
 	name := stage.name
 	s.setLookups(func(status *LookupStatus) {
 		*status = LookupStatus{Stage: &name, Total: len(stage.items)}
@@ -67,7 +67,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		// The retry is queued even when a pause cancelled ctx.
 		albums, err := stage.albums(context.WithoutCancel(ctx), items)
 		if err != nil {
-			s.logger.Debug("failed to list the albums to retry lookups with", "stage", stage.label, "items", len(items), "error", err)
+			s.Logger.Debug("failed to list the albums to retry lookups with", "stage", stage.label, "items", len(items), "error", err)
 		}
 		left = append(left, albums...)
 	}
@@ -76,17 +76,17 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			s.retryLookupsLater(left)
 		}
 		if stage.art && changed > 0 {
-			s.lookupsChanged()
+			s.LookupsChanged()
 		}
 		status := s.Status().Lookups
 		summary := []any{
 			"processed", status.Processed, "total", status.Total, "matched", status.Matched, "unmatched", status.Unmatched,
-			"failed", status.Failed, "changed", changed, "duration", s.now().Sub(started).Round(time.Millisecond),
+			"failed", status.Failed, "changed", changed, "duration", s.Now().Sub(started).Round(time.Millisecond),
 		}
 		if changed > 0 || status.Failed > 0 {
-			s.logger.Info("music "+stage.label+" pass finished", summary...)
+			s.Logger.Info("music "+stage.label+" pass finished", summary...)
 		} else {
-			s.logger.Debug("music "+stage.label+" pass finished", summary...)
+			s.Logger.Debug("music "+stage.label+" pass finished", summary...)
 		}
 	}()
 
@@ -95,7 +95,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			leave(stage.items[i:]...)
 			return ctx.Err()
 		}
-		if s.lookupSettings() != stage.settings {
+		if s.LookupSettings() != stage.settings {
 			left = nil
 			return nil
 		}
@@ -107,18 +107,18 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		// A save that changed the settings during the lookup asked for a
 		// pass of its own, which reads every album again; what the old
 		// settings found is not saved, and nothing waits for the retry pass.
-		if s.lookupSettings() != stage.settings {
+		if s.LookupSettings() != stage.settings {
 			left = nil
 			return nil
 		}
 		breaker.Observe(lookupErr)
 		if breaker.Stopped {
-			s.logger.Warn("music "+stage.label+" lookups stopped for this pass; the rest are retried later", "error", lookupErr, "retry_in", s.lookupRetryDelay)
+			s.Logger.Warn("music "+stage.label+" lookups stopped for this pass; the rest are retried later", "error", lookupErr, "retry_in", s.lookupRetryDelay)
 			leave(stage.items[i:]...)
 			return nil
 		}
 		if errors.Is(lookupErr, providerhttp.ErrUnavailable) {
-			s.logger.Debug("the service kept refusing the lookup; skipped", "stage", stage.label, "id", stage.id(item))
+			s.Logger.Debug("the service kept refusing the lookup; skipped", "stage", stage.label, "id", stage.id(item))
 			leave(item)
 			s.setLookups(func(status *LookupStatus) {
 				status.Processed++
@@ -127,7 +127,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			continue
 		}
 		if lookupErr != nil {
-			s.logger.Debug("lookup failed", "stage", stage.label, "id", stage.id(item), "error", lookupErr)
+			s.Logger.Debug("lookup failed", "stage", stage.label, "id", stage.id(item), "error", lookupErr)
 		}
 		status, itemChanged, err := stage.save(ctx, item, found, lookupErr)
 		if err != nil {
@@ -150,10 +150,10 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 				lookups.Failed++
 			}
 		})
-		isRequestDue := stage.art && (sinceRequest >= artworkRequestEvery || (sinceRequest > 0 && s.now().Sub(lastRequest) >= artworkRequestInterval))
+		isRequestDue := stage.art && (sinceRequest >= artworkRequestEvery || (sinceRequest > 0 && s.Now().Sub(lastRequest) >= artworkRequestInterval))
 		if isRequestDue {
-			s.lookupsChanged()
-			sinceRequest, lastRequest = 0, s.now()
+			s.LookupsChanged()
+			sinceRequest, lastRequest = 0, s.Now()
 		}
 	}
 	return nil

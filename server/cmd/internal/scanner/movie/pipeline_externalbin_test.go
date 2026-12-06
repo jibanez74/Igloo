@@ -30,7 +30,7 @@ func TestMovieRealProbeVideoAndArtwork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			filename := tc.name + "." + tc.ext
 			data, err := os.ReadFile(filepath.Join("testdata", filename))
 			if err != nil {
@@ -69,11 +69,11 @@ func TestMovieRealProbeVideoAndArtwork(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			movie, err := readTestMovieByPath(context.Background(), s.queries, path)
+			movie, err := readTestMovieByPath(context.Background(), s.Queries, path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			streams, err := s.queries.GetVideoStreamsByMovieID(context.Background(), movie.ID)
+			streams, err := s.Queries.GetVideoStreamsByMovieID(context.Background(), movie.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,10 +96,10 @@ func TestMovieScanCancelsRunningSubprocess(t *testing.T) {
 	binary := fakebin.Write(t, "ffprobe", "if [ \"$1\" = -version ]; then echo test-probe; exit 0; fi\ntouch "+fakebin.Quote(marker)+"\nexec sleep 60\n")
 	t.Setenv("IGLOO_FFPROBE_PATH", binary)
 	probe := scannertest.RealProbe(t)
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
+	s.ScanContext = ctx
 	done := make(chan struct{})
 	go func() { s.scan(root); close(done) }()
 	ticker := time.NewTicker(time.Millisecond)

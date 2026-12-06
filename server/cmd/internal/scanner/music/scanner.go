@@ -67,29 +67,11 @@ type Dependencies struct {
 
 // Scanner scans and persists the configured music library.
 type Scanner struct {
-	now                      func() time.Time
-	queries                  *database.Queries
-	logger                   logger.LoggerInterface
-	ffprobe                  ffprobe.FfprobeInterface
-	apple                    AppleProvider
-	appleLookupsEnabled      func() bool
-	scanContext              context.Context
-	launcher                 scanner.Launcher
-	tx                       scanner.TxRunner
-	mountPoints              func() ([]string, error)
-	outstanding              scanner.Outstanding
-	currentMusicDirectory    func() sql.NullString
-	invalidateCommittedTrack func(int64)
-	pictures                 PictureExtractor
-	staticDir                func() string
-	libraryDirs              func() []string
-	lookupsChanged           func()
-	musicBrainz              func(baseURL string) MusicBrainzService
-	lookupSettings           func() LookupSettings
-	coverArt                 CoverArtService
-	audioDB                  func(key string) AudioDBService
-	fanart                   func(key string) FanartService
-	spotify                  func(clientID, clientSecret string) SpotifyService
+	Dependencies
+	launcher    scanner.Launcher
+	tx          scanner.TxRunner
+	mountPoints func() ([]string, error)
+	outstanding scanner.Outstanding
 	// The albums the lookup stages left, waiting for their retry pass.
 	lookupRetryDelay time.Duration
 	retryMu          sync.Mutex
@@ -138,26 +120,12 @@ func New(deps Dependencies) *Scanner {
 		deps.LookupSettings = func() LookupSettings { return LookupSettings{} }
 	}
 	s := &Scanner{
-		now:     deps.Now,
-		queries: deps.Queries, logger: deps.Logger, ffprobe: deps.Ffprobe,
-		apple: deps.Apple, appleLookupsEnabled: deps.AppleLookupsEnabled,
-		scanContext: deps.ScanContext, launcher: scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
-		tx:                       scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
-		mountPoints:              scanner.MountPoints,
-		currentMusicDirectory:    deps.CurrentMusicDirectory,
-		invalidateCommittedTrack: deps.InvalidateCommittedTrack,
-		pictures:                 deps.Pictures,
-		staticDir:                deps.StaticDir,
-		libraryDirs:              deps.LibraryDirs,
-		lookupsChanged:           deps.LookupsChanged,
-		musicBrainz:              deps.MusicBrainz,
-		lookupSettings:           deps.LookupSettings,
-		coverArt:                 deps.CoverArt,
-		audioDB:                  deps.AudioDB,
-		fanart:                   deps.Fanart,
-		spotify:                  deps.Spotify,
-		lookupRetryDelay:         lookupRetryDelay,
+		Dependencies:     deps,
+		launcher:         scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
+		tx:               scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
+		mountPoints:      scanner.MountPoints,
+		lookupRetryDelay: lookupRetryDelay,
 	}
-	s.lookups = &lookups{ctx: func() context.Context { return s.scanContext }, wait: deps.Wait, run: s.runLookups}
+	s.lookups = &lookups{ctx: func() context.Context { return s.ScanContext }, wait: deps.Wait, run: s.runLookups}
 	return s
 }

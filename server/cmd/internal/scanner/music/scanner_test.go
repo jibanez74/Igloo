@@ -233,9 +233,9 @@ func (s *Scanner) processMusicFixtureBatch(t testing.TB, ctx context.Context, sc
 
 func scanTaggedTrack(t *testing.T, s *Scanner, scan *musicScanContext, path string, size int64, tags ffprobe.FormatTags) {
 	t.Helper()
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(tags)}
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(tags)}
 	n, _, failures := s.processMusicFixtureBatch(t, context.Background(), scan, []scanner.ScanFile{{Path: path, Ext: "m4a", Size: size}})
 	if n != 1 || failures != 0 {
-		t.Fatalf("scan %s: scanned=%d failures=%d logs=%+v", path, n, failures, s.logger.(*scannertest.Logger).WarnEntries)
+		t.Fatalf("scan %s: scanned=%d failures=%d logs=%+v", path, n, failures, s.Logger.(*scannertest.Logger).WarnEntries)
 	}
 }

@@ -16,7 +16,7 @@ func TestProcessMusicBatchSplitsCompoundArtistsIntoTrackMusicians(t *testing.T) 
 	app := setupMusicScanner(t)
 
 	trackPath := filepath.Join(t.TempDir(), "Compound Artists.m4a")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: testMusicMetadataWithTags(ffprobe.FormatTags{
 			Title:  "Compound Artists",
 			Artist: "Artist One & Artist Two, Artist One",
@@ -114,7 +114,7 @@ func TestProcessMusicBatchKeepsAmpersandOnlyArtistCombinedOffline(t *testing.T) 
 	app := setupMusicScanner(t)
 
 	trackPath := filepath.Join(t.TempDir(), "Ampersand Artist.m4a")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: testMusicMetadataWithTags(ffprobe.FormatTags{
 			Title:  "Ampersand Artist",
 			Artist: "Brooks & Dunn",
@@ -166,7 +166,7 @@ func TestOneArtistIDKeepsACreditWhole(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := setupMusicScanner(t)
 			path := filepath.Join(t.TempDir(), "track."+tc.ext)
-			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Don't Give Up", Artist: credit, MusicBrainzArtistID: tc.ids})}
+			s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Don't Give Up", Artist: credit, MusicBrainzArtistID: tc.ids})}
 			n, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: tc.ext, Size: 1}})
 			if n != 1 || failures != 0 {
 				t.Fatalf("scanned=%d failures=%d", n, failures)
@@ -212,7 +212,7 @@ func TestProcessMusicBatchRemovesStaleTrackMusiciansOnRescan(t *testing.T) {
 			Artist: "Artist One & Artist Two, Artist One",
 		}),
 	})
-	app.ffprobe = ffprobeStub
+	app.Ffprobe = ffprobeStub
 
 	scanned, skipped, errCount := app.processMusicBatchForTest(t, context.Background(), []scanner.ScanFile{
 		{Path: trackPath, Ext: "m4a", Size: 5},
@@ -487,7 +487,7 @@ func TestProcessMusicBatchKeepsTheARTISTSLeadWholeBesideAGuest(t *testing.T) {
 func TestAnchoredCreditsPairTheirArtistIDs(t *testing.T) {
 	s := setupMusicScanner(t)
 	anitta, shakira := testArtistMBID("Anitta"), testArtistMBID("Shakira")
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Choka Choka", Artist: "Anitta & Shakira", AlbumArtist: "Anitta", Album: "EQUILIBRIVM", MusicBrainzArtistID: anitta + ";" + shakira})}
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Choka Choka", Artist: "Anitta & Shakira", AlbumArtist: "Anitta", Album: "EQUILIBRIVM", MusicBrainzArtistID: anitta + ";" + shakira})}
 	path := filepath.Join(t.TempDir(), "track.flac")
 	n, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: path, Ext: "flac", Size: 1}})
 	if n != 1 || failures != 0 {

@@ -172,7 +172,7 @@ func newSpotifyFixture(t *testing.T) *spotifyFixture {
 	t.Helper()
 	f := &spotifyFixture{mbFixture: newMBFixture(t), spotify: newFakeSpotify()}
 	f.settings = LookupSettings{SpotifyClientID: "client-id", SpotifyClientSecret: "client-secret"}
-	f.s.spotify = func(clientID, clientSecret string) SpotifyService {
+	f.s.Spotify = func(clientID, clientSecret string) SpotifyService {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.credentials = append(f.credentials, clientID+":"+clientSecret)
@@ -532,7 +532,7 @@ func TestReopenSpotifyPairingKeepsFailedRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.s.queries.ReopenMusicAlbumSpotifyPairing(context.Background(), albumID)
+	err = f.s.Queries.ReopenMusicAlbumSpotifyPairing(context.Background(), albumID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +591,7 @@ func TestSpotifyStagePairsFilesAddedToAMatchedAlbum(t *testing.T) {
 	// once per run, which the run's start names to the millisecond, so the
 	// clock moves on between the two.
 	base, tick := scannertest.SettledNow(), time.Duration(0)
-	f.s.now = func() time.Time {
+	f.s.Now = func() time.Time {
 		tick += time.Second
 		return base.Add(tick)
 	}
@@ -870,11 +870,11 @@ func TestSpotifyArtistStageGivesAPhotoTheKeylessProvidersLack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.s.queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/artist.jpg"))
+	err = f.s.Queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/artist.jpg"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.s.queries.ApplyMusicianArt(context.Background(), id)
+	err = f.s.Queries.ApplyMusicianArt(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -925,7 +925,7 @@ func TestSpotifyArtistStageSkipsPhotosAndNeverMerges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = f.s.queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/pictured.jpg"))
+	err = f.s.Queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/pictured.jpg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -951,11 +951,11 @@ func TestSpotifyCoverGivesWayToTheCoverArtArchive(t *testing.T) {
 		t.Fatalf("cover = %v, want Spotify's", album.cover)
 	}
 	ctx := context.Background()
-	err := f.s.queries.SaveMusicAlbumCoverArt(ctx, saveCAACover(album.id, "https://coverartarchive.org/front"))
+	err := f.s.Queries.SaveMusicAlbumCoverArt(ctx, saveCAACover(album.id, "https://coverartarchive.org/front"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = applyAlbumValues(ctx, f.s.queries, album.id)
+	err = applyAlbumValues(ctx, f.s.Queries, album.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1010,11 +1010,11 @@ func TestSpotifyPairingsKeepApplesExplicitFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.queries.LinkMusicTrackSpotify(ctx, database.LinkMusicTrackSpotifyParams{SpotifyID: sql.NullString{String: "sp1b", Valid: true}, Explicit: false, ID: 1})
+	err = s.Queries.LinkMusicTrackSpotify(ctx, database.LinkMusicTrackSpotifyParams{SpotifyID: sql.NullString{String: "sp1b", Valid: true}, Explicit: false, ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.queries.ClearMusicAlbumTrackLinks(ctx, sql.NullInt64{Int64: 1, Valid: true})
+	err = s.Queries.ClearMusicAlbumTrackLinks(ctx, sql.NullInt64{Int64: 1, Valid: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1458,7 +1458,7 @@ func TestSpotifyLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {
 
 	f.scan(t)
 
-	row, err := f.s.queries.GetMusicAlbumSpotifyLookup(context.Background(), spotifyAlbumFor(t, f.s, "Greatest Hits").id)
+	row, err := f.s.Queries.GetMusicAlbumSpotifyLookup(context.Background(), spotifyAlbumFor(t, f.s, "Greatest Hits").id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1623,24 +1623,24 @@ func TestTrackCountRanksAppleThenMusicBrainzThenSpotify(t *testing.T) {
 		}
 		return n.Int64
 	}
-	err = s.queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 8, Valid: true}})
+	err = s.Queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 8, Valid: true}})
 	if err == nil {
-		err = s.queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
+		err = s.Queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
 	}
 	if err != nil || total() != 8 {
 		t.Fatalf("Spotify's count = %d (%v), want 8", total(), err)
 	}
-	err = saveAppleAlbum(ctx, s.queries, 1, "album", 0)
+	err = saveAppleAlbum(ctx, s.Queries, 1, "album", 0)
 	if err == nil {
-		err = s.queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 12, Valid: true}})
+		err = s.Queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 12, Valid: true}})
 	}
 	if err == nil {
-		err = s.queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
+		err = s.Queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
 	}
 	if err != nil || total() != 12 {
 		t.Fatalf("count after Apple without one and MusicBrainz = %d (%v), want 12", total(), err)
 	}
-	err = saveAppleAlbum(ctx, s.queries, 1, "album", 13)
+	err = saveAppleAlbum(ctx, s.Queries, 1, "album", 13)
 	if err != nil || total() != 13 {
 		t.Fatalf("count after Apple's = %d (%v), want 13", total(), err)
 	}

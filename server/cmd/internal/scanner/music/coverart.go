@@ -102,22 +102,22 @@ func stageCover(row database.GetMusicAlbumCoverArtLookupRow) sql.NullString {
 
 // coverArtStage gives covers to the albums in ids that need one.
 func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
-	settings := s.lookupSettings()
-	if !settings.Enabled || s.coverArt == nil {
+	settings := s.LookupSettings()
+	if !settings.Enabled || s.CoverArt == nil {
 		return nil
 	}
 	var fanart FanartService
-	if settings.FanartKey != "" && s.fanart != nil {
-		fanart = s.fanart(settings.FanartKey)
+	if settings.FanartKey != "" && s.Fanart != nil {
+		fanart = s.Fanart(settings.FanartKey)
 	}
-	now := s.now()
-	albums, err := readDue(ctx, ids, s.queries.GetMusicAlbumCoverArtLookup, func(row database.GetMusicAlbumCoverArtLookupRow) (bool, error) {
+	now := s.Now()
+	albums, err := readDue(ctx, ids, s.Queries.GetMusicAlbumCoverArtLookup, func(row database.GetMusicAlbumCoverArtLookupRow) (bool, error) {
 		return needsCoverArt(row, fanart != nil, now), nil
 	})
 	if err != nil {
 		return err
 	}
-	runID := s.now().UnixMilli()
+	runID := s.Now().UnixMilli()
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumCoverArtLookupRow, coverArtFound]{
 		name: StageCoverArt, label: "cover art", settings: settings, items: albums, art: true,
 		id: func(row database.GetMusicAlbumCoverArtLookupRow) int64 { return row.ID },
@@ -143,7 +143,7 @@ func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row 
 	}
 	caaCover := row.CaaCover.String
 	if outcomeDue(row.CaaStatus, row.CaaCandidate, row.CaaRetryAfter, group, now) {
-		url, err := s.coverArt.GroupFront(ctx, group)
+		url, err := s.CoverArt.GroupFront(ctx, group)
 		found.caa = &lookedUp{url: url}
 		if err != nil && !errors.Is(err, providerhttp.ErrNotFound) {
 			found.caa.failed = true

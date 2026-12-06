@@ -23,17 +23,17 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "media.m4a")
 	scannertest.WriteFile(t, path, "media")
 	stub := &scannertest.CountingProbe{Default: testMusicMetadata()}
-	s.ffprobe = stub
+	s.Ffprobe = stub
 	invalidations := 0
-	s.invalidateCommittedTrack = func(int64) { invalidations++ }
+	s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 	scan := newMusicScanContext(nil)
 	file := scanner.ScanFile{Path: path, Ext: "m4a", Size: 999} // Walking size is deliberately stale.
-	s.now = time.Now
+	s.Now = time.Now
 	recent := s.processBatchReport(ctx, scan, []scanner.ScanFile{file}).status
 	if recent.Imported != 0 || recent.Unchanged != 0 || recent.Failed != 0 || recent.Deferred != 1 || stub.Calls() != 0 {
 		t.Fatalf("recent file: %+v probes=%d", recent, stub.Calls())
 	}
-	s.now = func() time.Time { return time.Now().Add(time.Hour) }
+	s.Now = func() time.Time { return time.Now().Add(time.Hour) }
 	scanned, _, failures := s.processBatchCounts(ctx, scan, []scanner.ScanFile{file})
 	if scanned != 1 || failures != 0 || invalidations != 1 {
 		t.Fatalf("initial import: %d/%d invalidations=%d", scanned, failures, invalidations)
@@ -52,7 +52,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.queries.GetTrack(ctx, id)
+	before, err := s.Queries.GetTrack(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	if scanned != 0 || skipped != 1 || failures != 0 || stub.Calls() != 1 || invalidations != 1 {
 		t.Fatalf("identical bytes: %d/%d/%d probes=%d invalidations=%d", scanned, skipped, failures, stub.Calls(), invalidations)
 	}
-	after, err := s.queries.GetTrack(ctx, id)
+	after, err := s.Queries.GetTrack(ctx, id)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("fingerprint-only update changed catalog: %+v %+v %v", before, after, err)
 	}
@@ -123,7 +123,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM track_file_fingerprints") != 0 {
 		t.Fatal("fingerprint foreign key did not cascade")
 	}
-	err = storeTrackFingerprint(ctx, s.queries, path, baseline)
+	err = storeTrackFingerprint(ctx, s.Queries, path, baseline)
 	missing := errors.Is(err, sql.ErrNoRows)
 	if !missing {
 		t.Fatalf("missing catalog accepted a fingerprint: %v", err)
@@ -138,9 +138,9 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "media.m4a")
 			scannertest.WriteFile(t, path, "media")
 			stub := &scannertest.CountingProbe{Default: testMusicMetadata()}
-			s.ffprobe = stub
+			s.Ffprobe = stub
 			invalidations := 0
-			s.invalidateCommittedTrack = func(int64) { invalidations++ }
+			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 			scan := newMusicScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "m4a"}
 			outcome, _, err := s.processFile(ctx, scan, "", file)
@@ -163,7 +163,7 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 
 			if !identical {
 				probeFailure := errors.New("probe failed")
-				s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return nil, probeFailure }}
+				s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return nil, probeFailure }}
 				_, _, err = s.processFile(ctx, scan, "", file)
 				failedProbe := errors.Is(err, probeFailure)
 				if !failedProbe {
@@ -173,7 +173,7 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 				if err != nil || stored[path] != baseline || scan.trackIndex[path] != baseline || invalidations != 1 {
 					t.Fatalf("probe failure changed baseline: %v", err)
 				}
-				s.ffprobe = stub
+				s.Ffprobe = stub
 			}
 			_, err = s.tx.DB.Exec("CREATE TRIGGER fail_fingerprint BEFORE UPDATE ON track_file_fingerprints BEGIN SELECT RAISE(ABORT,'fingerprint failure'); END")
 			if err != nil {
@@ -218,7 +218,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			ctx := context.Background()
 			path := filepath.Join(t.TempDir(), "media.m4a")
 			scannertest.WriteFile(t, path, "media")
-			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+			s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 			scan := newMusicScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "m4a"}
 			_, _, err := s.processFile(ctx, scan, "", file)
@@ -227,7 +227,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			}
 			baseline := scan.trackIndex[path]
 			invalidations := 0
-			s.invalidateCommittedTrack = func(int64) { invalidations++ }
+			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 			scannertest.WriteFile(t, path, "other")
 			mutate := func() {
 				scannertest.WriteFile(t, path+".new", "replacement")
@@ -237,7 +237,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 				}
 			}
 			if stage == "resolution" {
-				s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+				s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 					unlocked := s.tx.Mu.TryLock()
 					if !unlocked {
 						t.Error("probe held database mutex")
