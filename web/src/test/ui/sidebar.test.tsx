@@ -6,10 +6,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-
-// useIsMobile reads window.innerWidth on its first render, so the width set
-// before render decides which sidebar the provider builds.
-const desktopWidth = window.innerWidth;
+import { restoreMatchMedia, setMatchingMediaQueries } from "../helpers/dom";
 
 function renderSidebar() {
   render(
@@ -24,12 +21,10 @@ function renderSidebar() {
 
 describe("Sidebar on a phone", () => {
   beforeEach(() => {
-    window.innerWidth = 500;
+    setMatchingMediaQueries("(max-width: 767px)");
   });
 
-  afterEach(() => {
-    window.innerWidth = desktopWidth;
-  });
+  afterEach(restoreMatchMedia);
 
   it("opens the navigation as a modal sheet and closes it with Escape", async () => {
     const user = userEvent.setup();

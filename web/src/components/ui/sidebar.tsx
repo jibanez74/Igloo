@@ -2,7 +2,7 @@ import * as React from "react"
 import { MenuIcon, PanelLeftIcon } from "lucide-react"
 import { Slot } from "radix-ui"
 
-import { useIsMobile } from "@/hooks/use-mobile"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -52,7 +52,7 @@ function SidebarProvider({
   children,
   ...props
 }: React.ComponentProps<"div">) {
-  const isMobile = useIsMobile()
+  const isMobile = useMediaQuery("(max-width: 767px)")
   const [open, setOpen] = React.useState(readStoredOpen)
   const [openMobile, setOpenMobile] = React.useState(false)
 

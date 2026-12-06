@@ -683,7 +683,7 @@ of its own, as tall as its text: the size for the two link variants).
   `usePrefersCoarsePointer`) gets neither, because a screen reader there would
   read out keys nobody can press; the shortcuts themselves stay bound for an
   attached keyboard. Never hard-code the suffix. Gate on the pointer, not on
-  `useIsMobile`: a narrow desktop window still has a keyboard. The playlist
+  the viewport width: a narrow desktop window still has a keyboard. The playlist
   reorder list (`DraggableTrackList`) follows the same rule: its handles are
   described by dnd-kit's key map only when `showShortcutHints` is true (a
   touch-first device gets the hold-and-drag gesture instead), and its
