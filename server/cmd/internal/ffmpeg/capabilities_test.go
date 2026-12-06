@@ -415,8 +415,8 @@ Encoders:
 	}
 }
 
-// fakeFFmpegVersionBanner stands in for the `-version` output that
-// initializeCandidate captures before handing it to probeCapabilities.
+// fakeFFmpegVersionBanner stands in for the `-version` output that New hands
+// to probeCapabilities.
 const fakeFFmpegVersionBanner = "ffmpeg version 7.0.2-Jellyfin Copyright (c) 2000-2024 the FFmpeg developers\n"
 
 func fullCapabilityProbeFake(t *testing.T, runtimeExit int, logPath string) string {

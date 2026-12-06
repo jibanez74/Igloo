@@ -1,6 +1,6 @@
 // Package mediabin resolves the ffmpeg/ffprobe binaries for both build
 // configurations. Exactly one half is live in any given build — ResolveExternal
-// under the externalbin tag, ExtractEmbeddedZstd and its helpers without it —
+// under the externalbin tag, extractEmbeddedZstd and its helpers without it —
 // so a reachability analysis always reports the other half as unreachable. Run
 // it under both tag sets before concluding anything here is dead.
 package mediabin
@@ -34,13 +34,13 @@ func ResolveExternal(binaryName, envVar string) (string, error) {
 	return path, nil
 }
 
-// ExtractEmbeddedZstd materializes a zstd-compressed embedded binary on disk
-// and returns its path plus a cleanup directory for CleanupExtracted. It
+// extractEmbeddedZstd materializes a zstd-compressed embedded binary on disk
+// and returns its path plus a cleanup directory for cleanupExtracted. It
 // reuses a per-version cache so the payload is decompressed once per release
 // instead of on every boot; cached binaries return an empty cleanup directory
 // so shutdown leaves them in place. Falls back to a fresh temp-dir extraction
 // when no cache directory is available.
-func ExtractEmbeddedZstd(binaryName string, compressed []byte) (string, string, error) {
+func extractEmbeddedZstd(binaryName string, compressed []byte) (string, string, error) {
 	if len(compressed) == 0 {
 		return "", "", fmt.Errorf("%s binary is missing: embedded payload is empty (binary was not included at compile time)", binaryName)
 	}
@@ -221,9 +221,9 @@ func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 	}
 }
 
-// CleanupExtracted removes an extraction directory; an empty dir (nothing was
+// cleanupExtracted removes an extraction directory; an empty dir (nothing was
 // extracted) is a no-op, as os.RemoveAll("") is.
-func CleanupExtracted(binaryName, dir string) error {
+func cleanupExtracted(binaryName, dir string) error {
 	err := os.RemoveAll(dir)
 	if err != nil {
 		return fmt.Errorf("failed to cleanup %s: %w", binaryName, err)

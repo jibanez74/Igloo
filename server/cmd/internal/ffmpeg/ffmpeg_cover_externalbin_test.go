@@ -11,16 +11,13 @@ import (
 )
 
 func TestExternalExtractAttachedPictureCopiesTheEmbeddedBytes(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	dest := filepath.Join(t.TempDir(), "picture.tmp")
 
 	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 	defer cancel()
-	err = f.ExtractAttachedPicture(ctx, filepath.Join("testdata", "embedded-cover.flac"), 1, dest)
+	err := f.ExtractAttachedPicture(ctx, filepath.Join("testdata", "embedded-cover.flac"), 1, dest)
 	if err != nil {
 		t.Fatalf("ExtractAttachedPicture: %v", err)
 	}
