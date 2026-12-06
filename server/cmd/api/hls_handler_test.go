@@ -799,7 +799,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	}
 	// A temp_file session judges a segment by its own final name, so no
 	// successor file is needed for it to serve.
-	session := &HLSSession{TempDir: tempDir, TempFileSegments: true}
+	session := &HLSSession{TempDir: tempDir}
 
 	t.Run("serves completed segment with shared headers", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/segment", nil)
@@ -1074,7 +1074,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		return fmt.Sprintf("%s%d%s", prefix, n, suffix)
 	}
 	newSession := func(dir string) *HLSSession {
-		return &HLSSession{TempDir: dir, TempFileSegments: true}
+		return &HLSSession{TempDir: dir}
 	}
 
 	t.Run("a segment is ready by its own final name", func(t *testing.T) {
@@ -1191,117 +1191,6 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("a dead session that wrote init but never opened segment_0 leaves init final")
-		}
-	})
-
-	t.Run("a fallback session delegates to the successor heuristic", func(t *testing.T) {
-		dir := t.TempDir()
-		legacy := &HLSSession{TempDir: dir}
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if segmentReady(legacy, segName(0)) {
-			t.Error("without temp_file a segment must wait for its successor")
-		}
-
-		err = os.WriteFile(filepath.Join(dir, segName(1)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !segmentReady(legacy, segName(0)) {
-			t.Error("legacy readiness must clear once the successor exists")
-		}
-	})
-}
-
-func TestSegmentComplete(t *testing.T) {
-	prefix := helpers.HLS_SEGMENT_FILENAME_PREFIX
-	suffix := helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	segName := func(n int) string {
-		return fmt.Sprintf("%s%d%s", prefix, n, suffix)
-	}
-
-	t.Run("init is complete when segment_0 exists", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		if segmentComplete(session, helpers.HLS_INIT_FILENAME) {
-			t.Error("init should not be complete before segment_0 exists")
-		}
-
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !segmentComplete(session, helpers.HLS_INIT_FILENAME) {
-			t.Error("init should be complete once segment_0 exists")
-		}
-	})
-
-	t.Run("segment is complete when next segment exists", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if segmentComplete(session, segName(0)) {
-			t.Error("segment_0 should not be complete without segment_1")
-		}
-
-		err = os.WriteFile(filepath.Join(dir, segName(1)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !segmentComplete(session, segName(0)) {
-			t.Error("segment_0 should be complete once segment_1 exists")
-		}
-	})
-
-	t.Run("last segment is complete when ffmpeg has exited", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		err := os.WriteFile(filepath.Join(dir, segName(5)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if segmentComplete(session, segName(5)) {
-			t.Error("segment should not be complete when ffmpeg is still running and no next segment")
-		}
-
-		session.ExitMu.Lock()
-		session.Exited = true
-		session.ExitMu.Unlock()
-
-		if !segmentComplete(session, segName(5)) {
-			t.Error("segment should be complete after ffmpeg exits and file exists")
-		}
-	})
-
-	t.Run("exited session without file on disk returns false", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir, Exited: true}
-
-		if segmentComplete(session, segName(99)) {
-			t.Error("should return false when ffmpeg exited but segment file does not exist")
-		}
-	})
-
-	t.Run("invalid filename returns false", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		if segmentComplete(session, "garbage.txt") {
-			t.Error("should return false for unparseable filename")
 		}
 	})
 }

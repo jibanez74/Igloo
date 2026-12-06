@@ -98,8 +98,6 @@ type HLSSession struct {
 	// EffectiveAudioProfile is the audio the session actually produces; nil for
 	// video-only sessions. Read-only after construction.
 	EffectiveAudioProfile *helpers.HLSResolvedAudioProfile
-	// TempFileSegments records ffmpeg.HLSUsesTempFile for segment readiness.
-	TempFileSegments bool
 	// ActualStartSec is where the media really begins, which a copy-video
 	// session's keyframe seek can put before StartSec (see
 	// measureHLSActualStart). Negative means unknown. Guarded by ExitMu.
@@ -1341,7 +1339,6 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		EffectiveProfile:      params.EffectiveProfile,
 		RequestedAudioProfile: params.RequestedAudioProfile,
 		EffectiveAudioProfile: effectiveAudio,
-		TempFileSegments:      ffmpeg.HLSUsesTempFile(hlsRunParams),
 		SourceFrameRate:       hlsPlaylistFrameRate(params.PrimaryVideo),
 		// Re-encoding seeks accurately, so a transcode starts exactly where it
 		// was asked to. Copy-video cannot and is measured below.

@@ -66,7 +66,7 @@ func TestStopHLSSessions_RefusesNewSessionsWithRetryableError(t *testing.T) {
 // exactly these requests for its whole 30 s budget.
 func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 	app := setupTestApp(t)
-	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir(), TempFileSegments: true}
+	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	exitOnCancel(session)
 	app.HLSSessionCache.Set("shutdown-test", session, hlsPersonalSessionTTL)
 
@@ -672,7 +672,7 @@ func runListenForShutdownLongPollHelper(t *testing.T) {
 	app := setupTestApp(t)
 	app.DeviceExpiryCancel = func() {}
 
-	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir(), TempFileSegments: true}
+	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	exitOnCancel(session)
 	app.HLSSessionCache.Set("long-poll", session, hlsPersonalSessionTTL)
 

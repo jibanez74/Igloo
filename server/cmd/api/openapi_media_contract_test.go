@@ -63,15 +63,15 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	}
 	audioTrack := 0
 	personalKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, ownerID)
-	app.HLSSessionCache.SetDefault(personalKey, &HLSSession{Media: movieRef(movieID), FileID: movieID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, TempFileSegments: true, EffectiveProfile: helpers.HLS_PROFILE_720P_3MBPS})
-	app.HLSSessionCache.SetDefault(RoomHLSSessionKey(hlsRoom.ID), &HLSSession{Media: movieRef(movieID), FileID: movieID, TempDir: dir, TempFileSegments: true, EffectiveProfile: helpers.HLS_PROFILE_720P_3MBPS})
+	app.HLSSessionCache.SetDefault(personalKey, &HLSSession{Media: movieRef(movieID), FileID: movieID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, EffectiveProfile: helpers.HLS_PROFILE_720P_3MBPS})
+	app.HLSSessionCache.SetDefault(RoomHLSSessionKey(hlsRoom.ID), &HLSSession{Media: movieRef(movieID), FileID: movieID, TempDir: dir, EffectiveProfile: helpers.HLS_PROFILE_720P_3MBPS})
 	episodeKey := HLSSessionKey(episodeRef(episode.Episode1), helpers.HLS_PROFILE_720P_3MBPS, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, ownerID)
-	app.HLSSessionCache.SetDefault(episodeKey, &HLSSession{Media: episodeRef(episode.Episode1), FileID: episode.FileID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, TempFileSegments: true, EffectiveProfile: helpers.HLS_PROFILE_720P_3MBPS})
+	app.HLSSessionCache.SetDefault(episodeKey, &HLSSession{Media: episodeRef(episode.Episode1), FileID: episode.FileID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, EffectiveProfile: helpers.HLS_PROFILE_720P_3MBPS})
 	hevc := helpers.HLSVideoCodecs{HEVC: true}
 	hevcMovieKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, hevc, testPlaybackSessionID, 0, ownerID)
-	app.HLSSessionCache.SetDefault(hevcMovieKey, &HLSSession{Media: movieRef(movieID), FileID: movieID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, TempFileSegments: true, CopyVideo: true, EffectiveProfile: helpers.HLS_PROFILE_REMUX})
+	app.HLSSessionCache.SetDefault(hevcMovieKey, &HLSSession{Media: movieRef(movieID), FileID: movieID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, CopyVideo: true, EffectiveProfile: helpers.HLS_PROFILE_REMUX})
 	hevcEpisodeKey := HLSSessionKey(episodeRef(episode.Episode1), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, hevc, testPlaybackSessionID, 0, ownerID)
-	app.HLSSessionCache.SetDefault(hevcEpisodeKey, &HLSSession{Media: episodeRef(episode.Episode1), FileID: episode.FileID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, TempFileSegments: true, CopyVideo: true, EffectiveProfile: helpers.HLS_PROFILE_REMUX})
+	app.HLSSessionCache.SetDefault(hevcEpisodeKey, &HLSSession{Media: episodeRef(episode.Episode1), FileID: episode.FileID, OwnerUserID: ownerID, PlaybackSession: testPlaybackSessionID, TempDir: dir, CopyVideo: true, EffectiveProfile: helpers.HLS_PROFILE_REMUX})
 	app.InitRouter()
 	cookie := newAuthSessionCookie(t, app, ownerID)
 	server := httptest.NewServer(app.Router)

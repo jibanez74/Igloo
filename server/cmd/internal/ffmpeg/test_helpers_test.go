@@ -162,8 +162,6 @@ func hlsTestCapabilitiesForDevice(device string) Capabilities {
 		Encoders:               map[string]bool{},
 		Filters:                map[string]bool{},
 		HWAccels:               map[string]bool{},
-		FilterOptions:          map[string]map[string]bool{},
-		EncoderOptions:         map[string]map[string]bool{},
 		H264NVENCRuntimeUsable: true,
 	}
 
@@ -174,42 +172,19 @@ func hlsTestCapabilitiesForDevice(device string) Capabilities {
 		caps.Encoders["h264_qsv"] = true
 		caps.HWAccels["qsv"] = true
 		caps.H264QSVRuntimeUsable = true
-		caps.EncoderOptions["h264_qsv"] = map[string]bool{
-			"look_ahead": true,
-			"forced_idr": true,
-			"preset":     true,
-		}
 	case helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA:
 		caps.Encoders["h264_nvenc"] = true
 		caps.HWAccels["cuda"] = true
 		caps.Filters["hwupload"] = true
 		caps.Filters["scale_cuda"] = true
-		caps.FilterOptions["scale_cuda"] = map[string]bool{"format": true}
-		caps.EncoderOptions["h264_nvenc"] = map[string]bool{"forced-idr": true}
 	}
 
-	return caps
-}
-
-// nvidiaWithoutForcedIDR and intelWithoutForcedIDR describe builds whose
-// encoder exists but exposes no options, so forced IDR frames cannot be
-// promised.
-func nvidiaWithoutForcedIDR() Capabilities {
-	caps := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA)
-	caps.EncoderOptions["h264_nvenc"] = map[string]bool{}
-	return caps
-}
-
-func intelWithoutForcedIDR() Capabilities {
-	caps := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL)
-	caps.EncoderOptions["h264_qsv"] = map[string]bool{}
 	return caps
 }
 
 func hlsTestIntelQSVScaleCapabilities() Capabilities {
 	caps := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL)
 	caps.Filters["scale_qsv"] = true
-	caps.FilterOptions["scale_qsv"] = map[string]bool{"format": true}
 	caps.QSVScaleRuntimeUsable = true
 	return caps
 }
@@ -229,14 +204,6 @@ func hlsTestNvidiaCapabilities(tonemap bool) Capabilities {
 	caps.NvidiaCUDAScaleRuntimeUsable = true
 	if tonemap {
 		caps.Filters["tonemap_cuda"] = true
-		caps.FilterOptions["tonemap_cuda"] = map[string]bool{
-			"format":  true,
-			"p":       true,
-			"t":       true,
-			"m":       true,
-			"tonemap": true,
-			"desat":   true,
-		}
 		caps.NvidiaCUDATonemapRuntimeUsable = true
 	}
 	return caps
