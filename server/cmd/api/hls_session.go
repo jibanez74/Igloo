@@ -1677,11 +1677,12 @@ const hlsSessionFlightAttempts = 3
 // own context is still live would answer its client with nothing at all, so it
 // runs the creation again under its own context instead.
 func (app *Application) doHLSSessionFlight(ctx context.Context, key string, create func() (*HLSSession, error)) (*HLSSession, error) {
+	run := func() (any, error) { return create() }
 	var value any
 	var err error
 	for attempt := 0; attempt < hlsSessionFlightAttempts; attempt++ {
 		var shared bool
-		value, err, shared = app.HLSSessionGroup.Do(key, func() (any, error) { return create() })
+		value, err, shared = app.HLSSessionGroup.Do(key, run)
 		inheritedCancellation := shared && errors.Is(err, context.Canceled) && ctx.Err() == nil
 		if !inheritedCancellation {
 			break

@@ -44,7 +44,8 @@ func (b *Binary[T]) Get() (T, error) {
 	}
 	value, err := b.start(path, extractedDir)
 	if err != nil {
-		return value, err
+		var zero T
+		return zero, err
 	}
 
 	b.value = value
@@ -92,8 +93,9 @@ func runVersion(path string) (string, error) {
 	defer cancel()
 
 	output, err := exec.CommandContext(ctx, path, "-version").CombinedOutput()
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		return "", ctxErr
 	}
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))

@@ -38,6 +38,9 @@ type fragmentSample struct {
 // precedes an avc1/avc3/hvc1/hev1 entry's child boxes.
 const visualSampleEntryHeaderSize = 78
 
+// boxes reads FFmpeg's output strictly.
+var boxes isobmff.Reader
+
 // videoSampleFormat is what checking a video sample needs from the init
 // segment: the NAL length prefix size and which codec's NAL headers to read.
 type videoSampleFormat struct {
@@ -93,7 +96,7 @@ func ValidateRemuxSafety(outDir string, segmentCount int) (RemuxValidationSummar
 }
 
 func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
-	moov, ok, err := isobmff.FindChild(data, 0, len(data), "moov")
+	moov, ok, err := boxes.FindChild(data, 0, len(data), "moov")
 	if err != nil {
 		return 0, videoSampleFormat{}, err
 	}
@@ -101,7 +104,7 @@ func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
 		return 0, videoSampleFormat{}, fmt.Errorf("missing moov box")
 	}
 
-	traks, err := isobmff.ChildBoxes(data, moov.PayloadStart, moov.End)
+	traks, err := boxes.ChildBoxes(data, moov.PayloadStart, moov.End)
 	if err != nil {
 		return 0, videoSampleFormat{}, err
 	}
@@ -150,7 +153,7 @@ func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
 }
 
 func parseTrackHeader(data []byte, trak isobmff.Box) (uint32, string, error) {
-	children, err := isobmff.ChildBoxes(data, trak.PayloadStart, trak.End)
+	children, err := boxes.ChildBoxes(data, trak.PayloadStart, trak.End)
 	if err != nil {
 		return 0, "", err
 	}
@@ -208,7 +211,7 @@ func parseTrackID(data []byte, tkhd isobmff.Box) (uint32, error) {
 }
 
 func parseHandlerType(data []byte, mdia isobmff.Box) (string, error) {
-	hdlr, ok, err := isobmff.FindChild(data, mdia.PayloadStart, mdia.End, "hdlr")
+	hdlr, ok, err := boxes.FindChild(data, mdia.PayloadStart, mdia.End, "hdlr")
 	if err != nil {
 		return "", err
 	}
@@ -225,7 +228,7 @@ func parseHandlerType(data []byte, mdia isobmff.Box) (string, error) {
 }
 
 func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error) {
-	mdia, ok, err := isobmff.FindChild(data, trak.PayloadStart, trak.End, "mdia")
+	mdia, ok, err := boxes.FindChild(data, trak.PayloadStart, trak.End, "mdia")
 	if err != nil {
 		return isobmff.Box{}, false, err
 	}
@@ -233,7 +236,7 @@ func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error
 		return isobmff.Box{}, false, fmt.Errorf("missing mdia box")
 	}
 
-	minf, ok, err := isobmff.FindChild(data, mdia.PayloadStart, mdia.End, "minf")
+	minf, ok, err := boxes.FindChild(data, mdia.PayloadStart, mdia.End, "minf")
 	if err != nil {
 		return isobmff.Box{}, false, err
 	}
@@ -241,7 +244,7 @@ func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error
 		return isobmff.Box{}, false, fmt.Errorf("missing minf box")
 	}
 
-	stbl, ok, err := isobmff.FindChild(data, minf.PayloadStart, minf.End, "stbl")
+	stbl, ok, err := boxes.FindChild(data, minf.PayloadStart, minf.End, "stbl")
 	if err != nil {
 		return isobmff.Box{}, false, err
 	}
@@ -249,7 +252,7 @@ func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error
 		return isobmff.Box{}, false, fmt.Errorf("missing stbl box")
 	}
 
-	stsd, ok, err := isobmff.FindChild(data, stbl.PayloadStart, stbl.End, "stsd")
+	stsd, ok, err := boxes.FindChild(data, stbl.PayloadStart, stbl.End, "stsd")
 	if err != nil {
 		return isobmff.Box{}, false, err
 	}
@@ -283,7 +286,7 @@ func findVideoConfigInSampleDescriptions(data []byte, stsd isobmff.Box) (isobmff
 	}
 
 	for i := 0; i < entryCount; i++ {
-		entry, err := isobmff.ReadBox(data, offset, stsd.End)
+		entry, err := boxes.ReadBox(data, offset, stsd.End)
 		if err != nil {
 			return isobmff.Box{}, false, err
 		}
@@ -295,7 +298,7 @@ func findVideoConfigInSampleDescriptions(data []byte, stsd isobmff.Box) (isobmff
 				return isobmff.Box{}, false, fmt.Errorf("invalid %s sample entry", entry.Type)
 			}
 
-			config, ok, findErr := isobmff.FindChild(data, childStart, entry.End, configType)
+			config, ok, findErr := boxes.FindChild(data, childStart, entry.End, configType)
 			if findErr != nil {
 				return isobmff.Box{}, false, findErr
 			}
@@ -311,7 +314,7 @@ func findVideoConfigInSampleDescriptions(data []byte, stsd isobmff.Box) (isobmff
 }
 
 func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSampleFormat) (int, error) {
-	topLevel, err := isobmff.ChildBoxes(data, 0, len(data))
+	topLevel, err := boxes.ChildBoxes(data, 0, len(data))
 	if err != nil {
 		return 0, err
 	}
@@ -421,7 +424,7 @@ func sampleWithinMdat(start int64, end int64, mdatRanges [][2]int64) bool {
 }
 
 func parseTrackFragments(data []byte, moof isobmff.Box) ([]trackFragment, error) {
-	children, err := isobmff.ChildBoxes(data, moof.PayloadStart, moof.End)
+	children, err := boxes.ChildBoxes(data, moof.PayloadStart, moof.End)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +450,7 @@ func parseTrackFragments(data []byte, moof isobmff.Box) ([]trackFragment, error)
 }
 
 func parseTrackFragment(data []byte, moof isobmff.Box, traf isobmff.Box) (trackFragment, error) {
-	children, err := isobmff.ChildBoxes(data, traf.PayloadStart, traf.End)
+	children, err := boxes.ChildBoxes(data, traf.PayloadStart, traf.End)
 	if err != nil {
 		return trackFragment{}, err
 	}

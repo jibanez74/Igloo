@@ -278,7 +278,7 @@ func TestParseVideoTrackConfig_IgnoresFakeAvcCBytePatternOutsideSampleEntry(t *t
 	initData := fmp4testutil.BuildInitMP4()
 	moov, videoTrak := videoTrakForTest(t, initData)
 
-	tkhd, found, err := isobmff.FindChild(initData, videoTrak.PayloadStart, videoTrak.End, "tkhd")
+	tkhd, found, err := boxes.FindChild(initData, videoTrak.PayloadStart, videoTrak.End, "tkhd")
 	if err != nil {
 		t.Fatalf("find tkhd: %v", err)
 	}
@@ -648,7 +648,7 @@ func FuzzRemuxParsers(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		_, _, _ = parseVideoTrackConfig(data)
-		_, _ = isobmff.ChildBoxes(data, 0, len(data))
+		_, _ = boxes.ChildBoxes(data, 0, len(data))
 		_, _ = validateSegmentVideoTrack(data, 1, videoSampleFormat{nalLengthSize: 4})
 		_, _ = validateSegmentVideoTrack(data, 1, videoSampleFormat{nalLengthSize: 4, hevc: true})
 	})

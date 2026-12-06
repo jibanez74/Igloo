@@ -217,7 +217,7 @@ func hlsTestNvidiaCapabilities(tonemap bool) Capabilities {
 func readTestBox(t *testing.T, typ string, payload []byte) ([]byte, isobmff.Box) {
 	t.Helper()
 	data := fmp4testutil.Box(typ, payload)
-	box, err := isobmff.ReadBox(data, 0, len(data))
+	box, err := boxes.ReadBox(data, 0, len(data))
 	if err != nil {
 		t.Fatalf("read %s box: %v", typ, err)
 	}
@@ -246,11 +246,11 @@ func appendNALForTest(destination []byte, width int, payload []byte) []byte {
 // videoTrakForTest resolves moov and its video trak in an init segment.
 func videoTrakForTest(t *testing.T, initData []byte) (isobmff.Box, isobmff.Box) {
 	t.Helper()
-	moov, found, err := isobmff.FindChild(initData, 0, len(initData), "moov")
+	moov, found, err := boxes.FindChild(initData, 0, len(initData), "moov")
 	if err != nil || !found {
 		t.Fatalf("find moov: found=%v err=%v", found, err)
 	}
-	traks, err := isobmff.ChildBoxes(initData, moov.PayloadStart, moov.End)
+	traks, err := boxes.ChildBoxes(initData, moov.PayloadStart, moov.End)
 	if err != nil {
 		t.Fatalf("list traks: %v", err)
 	}
@@ -273,15 +273,15 @@ func videoTrakForTest(t *testing.T, initData []byte) (isobmff.Box, isobmff.Box) 
 // firstBoxInTrafForTest resolves moof -> traf -> typ in a generated segment.
 func firstBoxInTrafForTest(t *testing.T, segment []byte, typ string) isobmff.Box {
 	t.Helper()
-	moof, found, err := isobmff.FindChild(segment, 0, len(segment), "moof")
+	moof, found, err := boxes.FindChild(segment, 0, len(segment), "moof")
 	if err != nil || !found {
 		t.Fatalf("find moof: found=%v err=%v", found, err)
 	}
-	traf, found, err := isobmff.FindChild(segment, moof.PayloadStart, moof.End, "traf")
+	traf, found, err := boxes.FindChild(segment, moof.PayloadStart, moof.End, "traf")
 	if err != nil || !found {
 		t.Fatalf("find traf: found=%v err=%v", found, err)
 	}
-	box, found, err := isobmff.FindChild(segment, traf.PayloadStart, traf.End, typ)
+	box, found, err := boxes.FindChild(segment, traf.PayloadStart, traf.End, typ)
 	if err != nil || !found {
 		t.Fatalf("find %s: found=%v err=%v", typ, found, err)
 	}

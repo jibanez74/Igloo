@@ -12,7 +12,7 @@ Release binaries of Igloo embed `ffmpeg` and `ffprobe` executables. Igloo runs t
   - **Source code:** the [`media-8.1.3-igloo.4`](https://github.com/jibanez74/igloo-ffmpeg/releases/tag/media-8.1.3-igloo.4) release holds the complete corresponding source for both platforms, `igloo-ffmpeg-8.1.3-sources.tar`: every source tarball, the patches and the build recipe.
 - FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 
-Development builds (`externalbin` tag) do not include FFmpeg. They use the `ffmpeg`/`ffprobe` on the host's `PATH`, or the pinned builds that `make media-bin` links.
+Development builds (`externalbin` tag) do not include FFmpeg. They run Igloo's pinned builds, which `make media-bin` links for `PATH` or an explicit override names.
 
 ## Inter typeface
 

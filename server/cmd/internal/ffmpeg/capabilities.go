@@ -399,7 +399,7 @@ func parseFFmpegNamedRows(output string) map[string]bool {
 		if len(flags) < 2 || strings.HasPrefix(flags, "-") {
 			continue
 		}
-		name := strings.ToLower(fields[1])
+		name := normalizeCapabilityName(fields[1])
 		if name != "" && !strings.Contains(name, "=") {
 			found[name] = true
 		}

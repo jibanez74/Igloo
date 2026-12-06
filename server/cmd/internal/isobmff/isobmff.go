@@ -86,8 +86,16 @@ type Box struct {
 	End          int
 }
 
+// Reader reads the boxes inside an in-memory payload.
+type Reader struct {
+	// ZeroLargeSizeToEnd reads an extended box whose largesize is 0 as running
+	// to its parent's end, as the iTunes catalog reader always has. Without it
+	// such a box is invalid, as the remux validator has always held.
+	ZeroLargeSizeToEnd bool
+}
+
 // ReadBox reads the box at start, which must end by end.
-func ReadBox(data []byte, start, end int) (Box, error) {
+func (r Reader) ReadBox(data []byte, start, end int) (Box, error) {
 	if start < 0 || end < start || end > len(data) || end-start < 8 {
 		return Box{}, fmt.Errorf("invalid MP4 box bounds")
 	}
@@ -104,9 +112,7 @@ func ReadBox(data []byte, start, end int) (Box, error) {
 		}
 		boxSize = binary.BigEndian.Uint64(data[start+8 : start+16])
 		headerSize = 16
-		// A zero largesize runs to the parent's end, as a zero size does; the
-		// iTunes catalog reader has always accepted it.
-		if boxSize == 0 {
+		if boxSize == 0 && r.ZeroLargeSizeToEnd {
 			boxSize = uint64(end - start)
 		}
 	}
@@ -127,10 +133,10 @@ func ReadBox(data []byte, start, end int) (Box, error) {
 }
 
 // ChildBoxes lists the boxes between start and end of data.
-func ChildBoxes(data []byte, start, end int) ([]Box, error) {
+func (r Reader) ChildBoxes(data []byte, start, end int) ([]Box, error) {
 	boxes := make([]Box, 0, 8)
 	for offset := start; offset < end; {
-		box, err := ReadBox(data, offset, end)
+		box, err := r.ReadBox(data, offset, end)
 		if err != nil {
 			return nil, err
 		}
@@ -140,16 +146,20 @@ func ChildBoxes(data []byte, start, end int) ([]Box, error) {
 	return boxes, nil
 }
 
-// FindChild returns the first box of boxType between start and end of data.
-func FindChild(data []byte, start, end int, boxType string) (Box, bool, error) {
-	boxes, err := ChildBoxes(data, start, end)
-	if err != nil {
-		return Box{}, false, err
-	}
-	for _, box := range boxes {
-		if box.Type == boxType {
-			return box, true, nil
+// FindChild returns the first box of boxType between start and end of data,
+// once every sibling there has been read without error.
+func (r Reader) FindChild(data []byte, start, end int, boxType string) (Box, bool, error) {
+	var found Box
+	ok := false
+	for offset := start; offset < end; {
+		box, err := r.ReadBox(data, offset, end)
+		if err != nil {
+			return Box{}, false, err
 		}
+		if !ok && box.Type == boxType {
+			found, ok = box, true
+		}
+		offset = box.End
 	}
-	return Box{}, false, nil
+	return found, ok, nil
 }
