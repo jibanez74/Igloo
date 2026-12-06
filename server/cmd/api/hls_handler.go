@@ -177,7 +177,7 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 }
 
 // The effective profile can differ after a remux fallback. X-Igloo-Actual-Start
-// reports the measured landing capped at the requested offset.
+// is StartSec, or for a copy-video start the measured landing capped at it.
 func writeHLSPlaylistHeaders(w http.ResponseWriter, session *HLSSession) {
 	w.Header().Set("Content-Type", hlsPlaylistContentType)
 	if session.EffectiveProfile != "" {

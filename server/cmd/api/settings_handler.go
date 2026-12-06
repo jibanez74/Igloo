@@ -298,7 +298,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		app.syncArtwork()
 	}
 	// A new static dir needs album art copied again. A lookup-setting change
-	// stops the running stage, which requests no pass of its own: request one.
+	// stops the running stage, which requests no pass of its own: request one
+	// while MusicBrainz or Spotify is on.
 	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
 		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
 		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||
