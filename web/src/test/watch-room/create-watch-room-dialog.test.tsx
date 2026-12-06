@@ -14,8 +14,10 @@ import type {
   CreateWatchRoomResponseType,
   WatchRoomInviteUsersResponseType,
 } from "@/types/watch-rooms";
-import type { MovieTechnicalDetailsResponse } from "@/types/movies";
-import type { SubtitleType } from "@/types/movies";
+import type {
+  MovieTechnicalDetailsResponse,
+  SubtitleType,
+} from "@/types/movies";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {

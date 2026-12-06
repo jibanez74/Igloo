@@ -879,4 +879,3 @@ export const leaveWatchRoom = (id: number) =>
 
 export const deleteWatchRoom = (id: number) =>
   apiRequest(`/api/watch-rooms/${id}`, { method: "DELETE" });
-

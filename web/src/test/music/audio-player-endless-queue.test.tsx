@@ -13,11 +13,10 @@ vi.mock("@/lib/api", () => ({
   getShuffleTracks: vi.fn(),
   getTracksPaginated: vi.fn(),
   recordPlayEvent: vi.fn(),
-  // Only the liked-ids query goes through it here.
-  apiRequest: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
+  apiRequest: (endpoint: string) =>
+    endpoint === "/api/music/tracks/liked-ids"
+      ? Promise.resolve({ error: false, data: { liked_track_ids: [] } })
+      : Promise.reject(new Error(`unexpected ${endpoint}`)),
   toggleLikeTrack: vi.fn(),
 }));
 

@@ -10,6 +10,7 @@ import {
   CARD_OVERLAY_REVEAL_CLASS,
   CONTENT_FADE_ENTER_CLASS,
   CONTENT_FADE_EXIT_CLASS,
+  CONTENT_FADE_TRANSITION_MS,
   DETAIL_PAGE_CONTENT_ENTER_CLASS,
   MOTION_CONTROL_THUMB_TRANSFORM_CLASS,
   MOTION_LOADING_STATE_CLASS,
@@ -31,6 +32,7 @@ import {
   MOTION_TRACK_ROW_CLASS,
 } from "@/lib/constants";
 import * as constants from "@/lib/constants";
+import { MOTION_DURATIONS_MS } from "@/lib/theme-tokens";
 
 function findInlineMotionViolations(name: string, source: string) {
   const violations: string[] = [];
@@ -164,6 +166,10 @@ function findButtonTransitionOverrides(name: string, source: string) {
 }
 
 describe("motion contracts", () => {
+  it("fades content over the standard duration", () => {
+    expect(CONTENT_FADE_TRANSITION_MS).toBe(MOTION_DURATIONS_MS.standard);
+  });
+
   it("keeps existing contracts reduced-motion safe", () => {
     for (const className of [
       DETAIL_PAGE_CONTENT_ENTER_CLASS,

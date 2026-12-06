@@ -21,7 +21,7 @@ function renderSidebar() {
 
 describe("Sidebar on a phone", () => {
   beforeEach(() => {
-    setMatchingMediaQueries("(max-width: 767px)");
+    setMatchingMediaQueries("(width < 48rem)");
   });
 
   afterEach(restoreMatchMedia);

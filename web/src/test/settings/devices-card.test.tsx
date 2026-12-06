@@ -12,8 +12,10 @@ const showSuccessMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  // The devices list is the only query here.
-  apiRequest: () => getDevicesMock(),
+  apiRequest: (endpoint: string) =>
+    endpoint === "/api/devices"
+      ? getDevicesMock()
+      : Promise.reject(new Error(`unexpected ${endpoint}`)),
   renameDevice: (...args: unknown[]) => renameDeviceMock(...args),
   revokeDevice: (...args: unknown[]) => revokeDeviceMock(...args),
 }));

@@ -52,7 +52,7 @@ function SidebarProvider({
   children,
   ...props
 }: React.ComponentProps<"div">) {
-  const isMobile = useMediaQuery("(max-width: 767px)")
+  const isMobile = useMediaQuery("(width < 48rem)")
   const [open, setOpen] = React.useState(readStoredOpen)
   const [openMobile, setOpenMobile] = React.useState(false)
 

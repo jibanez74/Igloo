@@ -1,7 +1,8 @@
 // Fetch-mocking primitives shared by the route and dialog suites: build a JSON
 // `Response`, normalize whatever `RequestInfo` form the caller passed, count
-// how often a URL was requested, and (`stubApi`) answer a whole page's
-// requests from a route table.
+// how often a URL was requested, (`stubApi`) answer a whole page's requests
+// from a route table, and (`mockApiRequest`) route `apiRequest` in a module
+// mock.
 
 import { expect, onTestFinished, vi } from "vitest";
 import type { AuthUser } from "@/types/user";
@@ -149,20 +150,26 @@ export function stubApi(
 }
 
 type ApiModule = typeof import("@/lib/api");
+type ApiRequestOptions = Parameters<ApiModule["apiRequest"]>[1];
 
 /**
- * A `vi.mock("@/lib/api")` module whose `apiRequest`, the one the query
- * factories call, answers each endpoint in `routes` from its route and hands
- * any other endpoint to the real one.
+ * A `vi.mock("@/lib/api")` module whose `apiRequest` answers each endpoint in
+ * `routes` from its route and hands any other endpoint to the real one. Only
+ * direct `apiRequest` callers (the query factories) are routed: getPage,
+ * getOffsetPage, getTracksPaginated and getWatchRoom call api.ts's own
+ * binding, which routes never see.
  */
 export async function mockApiRequest(
   importOriginal: () => Promise<ApiModule>,
-  routes: Record<string, (endpoint: string) => unknown>,
+  routes: Record<
+    string,
+    (endpoint: string, options: ApiRequestOptions) => unknown
+  >,
 ) {
   const api = await importOriginal();
   const apiRequest = (async (endpoint, options) =>
-    endpoint in routes
-      ? routes[endpoint](endpoint)
+    Object.hasOwn(routes, endpoint)
+      ? routes[endpoint](endpoint, options)
       : api.apiRequest(endpoint, options)) as ApiModule["apiRequest"];
   return { ...api, apiRequest };
 }

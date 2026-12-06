@@ -10,7 +10,7 @@ type NullableStringLike = { Valid: boolean; String: string };
 /** Shape of nullable int from backend. */
 type NullableInt64Like = { Valid: boolean; Int64: number };
 
-/** Shape of nullable float from backend (NullableFloat64, etc.) */
+/** Shape of nullable float from backend (SqlNullFloat64, etc.) */
 type NullableFloat64Like = { Valid: boolean; Float64: number };
 
 /**

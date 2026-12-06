@@ -32,9 +32,8 @@ import { showActionFailed } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
 import { refreshWatchQueries } from "@/lib/video-playback-exit";
 import type { ApiResponseType } from "@/types/api";
-import type { WatchProgressType } from "@/types/playback";
 import type { LibraryMovieDetailsMovieType } from "@/types/movies";
-import type { PlaybackSettings } from "@/types/playback";
+import type { PlaybackSettings, WatchProgressType } from "@/types/playback";
 import type { AuthUser } from "@/types/user";
 
 type MovieDetailsHeroActionsProps = {

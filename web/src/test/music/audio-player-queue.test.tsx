@@ -786,7 +786,9 @@ describe("artwork reset", () => {
 
     // The next album's cover was refreshed too, before its track came up.
     await waitFor(() => {
-      expect(albumDetails).toHaveBeenCalledWith("/api/music/albums/details/2");
+      expect(albumDetails).toHaveBeenCalledWith("/api/music/albums/details/2", {
+        signal: expect.any(AbortSignal),
+      });
     });
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     await waitFor(() => {

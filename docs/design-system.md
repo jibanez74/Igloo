@@ -272,18 +272,18 @@ constant exists — and when you create a new recurring one, add it there so
 `motion-contracts.test.ts` guards it.
 
 - **Durations**: 150ms micro (controls), 200ms standard (surfaces, fades),
-  300ms page enter — exported both as numbers (`MOTION_DURATION_*_MS`) and in
-  the class constants. Easing is `ease-out` (exits `ease-in`). Applied to
+  300ms page enter — numbers in `MOTION_DURATIONS_MS` and baked into the
+  class constants. Easing is `ease-out` (exits `ease-in`). Applied to
   color changes: control/text hovers use 150ms (`MOTION_MICRO_COLORS_CLASS`);
   whole-card surface tints use 200ms (`MOTION_SETTINGS_SURFACE_CLASS`).
   Applied to floating surfaces: modal surfaces (dialog, sheet, alert-dialog)
   enter/exit at 200ms standard; anchored transient popups (popover, dropdown,
   select) at 150ms micro — this split is deliberate, don't unify it.
   The three numbers are defined once, as `MOTION_DURATIONS_MS` in
-  `src/lib/theme-tokens.ts`: `constants.ts` re-exports them as
-  `MOTION_DURATION_*_MS`, and they are the utilities `duration-micro`,
-  `duration-standard` and `duration-page`. Class strings use those names,
-  never `duration-150` / `-200` / `-300`. Easing stays on Tailwind's
+  `src/lib/theme-tokens.ts`; `constants.ts` re-exports the one runtime code
+  reads as `MOTION_DURATION_STANDARD_MS`. They are also the utilities
+  `duration-micro`, `duration-standard` and `duration-page`. Class strings
+  use those names, never `duration-150` / `-200` / `-300`. Easing stays on Tailwind's
   `ease-out` / `ease-in`.
 - **Transitions enumerate properties** — e.g.
   `transition-[background-color,border-color,color,box-shadow,opacity]` —
@@ -873,7 +873,7 @@ The styling families:
   (§1.6).
 - **Motion** — `MOTION_*`: page/section, media-overlay and -dialog,
   player-chrome, track-row and settings-surface classes, plus the
-  loading/spinner states and the three `MOTION_DURATION_*_MS` numbers (§1.5).
+  loading/spinner states and `MOTION_DURATION_STANDARD_MS` (§1.5).
 - **Focus** — the three ring recipes (§1.7). `DETAIL_SECTION_HEADING_CLASS`,
   `DETAIL_RAIL_HEADING_CLASS`, `SKIP_LINK_CLASS`, `PLAYER_ICON_BUTTON_CLASS`
   and `PLAYER_PRIMARY_BUTTON_CLASS` all compose `FOCUS_VISIBLE_RING_CLASS`
@@ -953,9 +953,10 @@ commit the outputs; `icon-drift.test.ts` diffs the SVG and manifest against
 their renders and checks the ICO structure, while the PNG bytes are not
 compared because they vary by Chromium version.
 
-`src/lib/theme.ts` needs no codegen — it imports the module directly and
-derives `THEME_COLORS` from the canvas tokens; it
-remains the runtime API: `getStoredTheme()` (boot-time persistence read,
+`src/lib/theme.ts` needs no codegen. It spells the two canvas hexes as
+literals in `THEME_COLORS`, so `THEME_TOKENS` stays out of the bundle, and
+`theme-drift.test.ts` fails if they drift from the tokens. It remains the
+runtime API: `getStoredTheme()` (boot-time persistence read,
 defaults `"dark"`), `getActiveTheme()` (the applied in-memory theme),
 `applyTheme()` (class + meta + active state + listeners), `setTheme()`
 (persists when possible and always applies), and `subscribeTheme()` for

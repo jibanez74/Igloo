@@ -14,10 +14,13 @@ const getTmdbStatusMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  apiRequest: (endpoint: string) =>
-    endpoint === "/api/tmdb/status"
-      ? getTmdbStatusMock()
-      : getTrailerPreferencesMock(),
+  apiRequest: (endpoint: string) => {
+    if (endpoint === "/api/tmdb/status") return getTmdbStatusMock();
+    if (endpoint === "/api/user/preferences/trailers") {
+      return getTrailerPreferencesMock();
+    }
+    return Promise.reject(new Error(`unexpected ${endpoint}`));
+  },
   updateTrailerPreferences: (...args: unknown[]) =>
     updateTrailerPreferencesMock(...args),
 }));

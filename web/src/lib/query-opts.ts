@@ -24,6 +24,7 @@ import type {
   GeneralSettingsResponseType,
   PlaybackSettingsResponseType,
   PlaybackSettingsType,
+  ScanStatuses,
   SettingsType,
 } from "@/types/settings";
 import type {
@@ -71,7 +72,6 @@ import type {
   WatchRoomType,
 } from "@/types/watch-rooms";
 import type { PersonData } from "@/types/people";
-import type { ScanStatuses } from "@/types/settings";
 import { unwrapApiData } from "@/lib/is-api-failure";
 import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
 import type { PlaylistKind, PlaylistPickerRow } from "@/lib/playlist-kinds";
@@ -612,9 +612,7 @@ export function mediaTechnicalDetailsQueryOpts(media: PlaybackMediaRef) {
         : [EPISODE_TECHNICAL_DETAILS_KEY, media.id],
     queryFn: ({ signal }) =>
       apiRequest<PlaybackTechnicalDetailsType>(
-        media.kind === "movie"
-          ? `/api/movies/${media.id}/technical-details`
-          : `/api/shows/episodes/${media.id}/technical-details`,
+        `${mediaApiBasePath(media)}/technical-details`,
         { signal },
       ),
     enabled: media.id > 0,

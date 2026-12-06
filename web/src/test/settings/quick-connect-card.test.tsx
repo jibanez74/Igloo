@@ -16,8 +16,10 @@ const showActionFailedMock = vi.fn();
 vi.mock("@/lib/api", () => ({
   lookupQuickConnect: (...args: unknown[]) => lookupQuickConnectMock(...args),
   approveQuickConnect: (...args: unknown[]) => approveQuickConnectMock(...args),
-  // The devices list is the only query here.
-  apiRequest: () => getDevicesMock(),
+  apiRequest: (endpoint: string) =>
+    endpoint === "/api/devices"
+      ? getDevicesMock()
+      : Promise.reject(new Error(`unexpected ${endpoint}`)),
 }));
 
 vi.mock("@/lib/toast-helpers", () => ({
