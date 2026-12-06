@@ -33,7 +33,7 @@ import {
   MOTION_TRACK_ROW_CLASS,
 } from "@/lib/constants";
 import * as constants from "@/lib/constants";
-import { MOTION_DURATIONS_MS } from "@/lib/theme-tokens";
+import { THEME_SWITCH_CLASS } from "@/lib/theme";
 
 function findInlineMotionViolations(name: string, source: string) {
   const violations: string[] = [];
@@ -168,16 +168,15 @@ function findButtonTransitionOverrides(name: string, source: string) {
 
 describe("motion contracts", () => {
   it("fades content over the standard duration", () => {
-    expect(CONTENT_FADE_TRANSITION_MS).toBe(MOTION_DURATIONS_MS.standard);
+    expect(CONTENT_FADE_TRANSITION_MS).toBe(MOTION_DURATION_STANDARD_MS);
   });
 
   it("cross-fades a theme switch for as long as theme.ts waits", () => {
     const css = readFileSync(resolve(process.cwd(), "src/assets/styles.css"), "utf8");
-    const start = css.indexOf("html.theme-switching *::after");
-    const fade = css.slice(start, css.indexOf("!important;", start));
-    const durations = [...fade.matchAll(/(\d+)ms/g)].map((match) => Number(match[1]));
-    expect(durations).toHaveLength(5);
-    expect(new Set(durations)).toEqual(new Set([MOTION_DURATION_STANDARD_MS]));
+    const rule = new RegExp(`html\\.${THEME_SWITCH_CLASS} \\*::after \\{([^}]*)\\}`);
+    const times = css.match(rule)?.[1].match(/\b[\d.]+m?s\b/g) ?? [];
+    expect(times).toHaveLength(5);
+    expect(new Set(times)).toEqual(new Set([`${MOTION_DURATION_STANDARD_MS}ms`]));
   });
 
   it("keeps existing contracts reduced-motion safe", () => {

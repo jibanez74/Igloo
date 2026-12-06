@@ -4,10 +4,11 @@
  * — same shape from the backend. Also accepts already-plain values for API responses that send strings/numbers.
  */
 
-import type { components } from "@/types/openapi.gen";
-import type { NullableInt64, NullableString } from "@/types/nullable";
-
-type NullableFloat64 = components["schemas"]["SqlNullFloat64"];
+import type {
+  NullableFloat64,
+  NullableInt64,
+  NullableString,
+} from "@/types/nullable";
 
 /**
  * Returns a string or null. Accepts nullable object (Valid + String) or plain string.

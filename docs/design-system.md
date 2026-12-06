@@ -273,7 +273,8 @@ constant exists — and when you create a new recurring one, add it there so
 
 - **Durations**: 150ms micro (controls), 200ms standard (surfaces, fades),
   300ms page enter — numbers in `MOTION_DURATIONS_MS`, which the class
-  constants name through the `duration-*` utilities. Easing is `ease-out` (exits `ease-in`). Applied to
+  constants name through the `duration-*` utilities. Easing is `ease-out`
+  (exits `ease-in`). Applied to
   color changes: control/text hovers use 150ms (`MOTION_MICRO_COLORS_CLASS`);
   whole-card surface tints use 200ms (`MOTION_SETTINGS_SURFACE_CLASS`).
   Applied to floating surfaces: modal surfaces (dialog, sheet, alert-dialog)
