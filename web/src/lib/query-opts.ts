@@ -1,84 +1,75 @@
 import { infiniteQueryOptions, noop, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
+  AdminUserType,
+  AlbumDetailsResponseType,
+  AlbumSearchStatusType,
+  AlbumsListResponseType,
   ApiResponseType,
   AuthUser,
+  ContinueWatchingDataType,
+  DevicesListResponseType,
+  GeneralSettingsResponseType,
+  LatestAlbumsResponseType,
+  LatestMovieType,
+  LatestShowsDataType,
+  LibraryMovieDetailsResponse,
+  LikedTrackIdsResponseType,
+  LikedTracksResponseType,
+  MovieDetailsType,
+  MovieGenresDataType,
+  MoviePlaylistDetailResponseType,
   MoviePlaylistsListResponseType,
   MoviePlaylistSummaryType,
+  MoviePrerollData,
+  MoviesLibraryPaginatedDataType,
+  MoviesStatsDataType,
   MovieTechnicalDetailsResponse,
+  MusicianDetailsResponseType,
+  MusiciansListResponseType,
+  MusicStatsType,
+  NotificationsListResponseType,
   PagedSearchTab,
   PlaybackMediaRef,
   PlaybackSettingsResponseType,
   PlaybackSettingsType,
+  PlaylistDetailResponseType,
   PlaylistsListResponseType,
   PlaylistSummaryType,
+  PlaylistTracksResponseType,
+  SearchAllResponseType,
+  SearchCategoryData,
+  SettingsType,
+  ShowDetailsDataType,
+  ShowEpisodePlaybackDataType,
   ShowEpisodeTechnicalDetailsDataType,
+  ShowGenresDataType,
+  ShowSeasonEpisodesDataType,
+  ShowsLibraryDataType,
+  ShowsStatsDataType,
   SortOrder,
+  SpotifyStatusType,
+  TheaterMovieType,
+  TmdbStatusType,
+  TrailerPreferencesData,
+  UnreadNotificationCountResponseType,
   WatchProgressType,
+  WatchRoomInviteUsersResponseType,
   WatchRoomMemberType,
+  WatchRoomType,
 } from "@/types";
+import type { PersonData } from "@/types/people";
+import type { ScanStatuses } from "@/types/settings";
 import { unwrapApiData } from "@/lib/is-api-failure";
-import { movieMediaRef } from "@/lib/media-ref";
+import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
 import type { PlaylistKind, PlaylistPickerRow } from "@/lib/playlist-kinds";
 import {
-  adminGetUsers,
-  getAlbumDetails,
-  getPerson,
-  getAlbumsPaginated,
-  getAuthUser,
-  getContinueWatching,
-  getDevices,
-  getGeneralSettings,
-  getPlaybackSettings,
-  getLatestAlbums,
-  getLatestMovies,
-  getLatestShows,
-  getShowDetails,
-  getShowsLibrary,
-  getShowGenresWithCounts,
-  getShowsByGenre,
-  getShowsStats,
-  getShowSeasonEpisodes,
-  getShowEpisode,
-  getShowEpisodeTechnicalDetails,
-  getMediaWatchProgress,
-  getLikedMovies,
-  getLikedTracks,
-  getLikedTrackIds,
-  getMovieDetails,
-  getScanStatus,
-  getMovieInTheaterDetails,
-  getMoviePlaylistDetails,
-  getMoviePlaylistMovies,
-  getMoviePlaylists,
-  getMoviesInTheaters,
-  getMovieGenresWithCounts,
-  getMovieLikeStatus,
-  getTmdbStatus,
-  getMoviesByGenre,
-  getMoviesLibrary,
-  getMoviesStats,
-  getMovieTechnicalDetails,
-  getMusicianDetails,
-  getMusiciansPaginated,
-  getMusicStats,
-  getNotifications,
-  getUnreadNotificationCount,
-  getUserPin,
-  getAlbumSearchStatus,
-  getSpotifyStatus,
-  getPlaylistDetails,
-  getPlaylists,
-  getPlaylistTracks,
-  getSettings,
+  apiRequest,
+  getOffsetPage,
+  getPage,
   getTracksPaginated,
   getWatchRoom,
-  getWatchRoomInviteUsers,
-  getWatchRooms,
-  searchAll,
-  searchCategory,
-  getTrailerPreferences,
-  getMoviePreroll,
+  withQuery,
 } from "@/lib/api";
 import {
   ADMIN_USERS_KEY,
@@ -148,6 +139,7 @@ import {
   MUSICIANS_PER_PAGE,
   TRAILER_PREFERENCES_KEY,
   MOVIE_PREROLL_KEY,
+  PREROLL_FETCH_TIMEOUT_MS,
 } from "@/lib/constants";
 import {
   freshFor,
@@ -176,7 +168,7 @@ import {
 export function authUserQueryOpts(options?: { revalidate?: boolean }) {
   return queryOptions({
     queryKey: [AUTH_USER_KEY],
-    queryFn: ({ signal }) => getAuthUser(signal),
+    queryFn: ({ signal }) => apiRequest<{ user: AuthUser }>("/api/auth/user", { signal }),
     staleTime: options?.revalidate ? 0 : freshFor(STALE_1M),
   });
 }
@@ -210,7 +202,8 @@ export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
 export function userPinQueryOpts() {
   return queryOptions({
     queryKey: [USER_PIN_KEY],
-    queryFn: ({ signal }) => getUserPin(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ pin: string | null }>("/api/user/pin", { signal }),
     staleTime: 0,
     gcTime: 0,
   });
@@ -219,7 +212,8 @@ export function userPinQueryOpts() {
 export function trailerPreferencesQueryOpts() {
   return queryOptions({
     queryKey: [TRAILER_PREFERENCES_KEY],
-    queryFn: ({ signal }) => getTrailerPreferences(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<TrailerPreferencesData>("/api/user/preferences/trailers", { signal }),
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
   });
@@ -232,7 +226,8 @@ export function trailerPreferencesQueryOpts() {
 export function devicesQueryOpts() {
   return queryOptions({
     queryKey: [DEVICES_KEY],
-    queryFn: ({ signal }) => getDevices(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<DevicesListResponseType>("/api/devices", { signal }),
     staleTime: freshFor(STALE_30S),
   });
 }
@@ -244,7 +239,8 @@ export function devicesQueryOpts() {
 export function notificationsQueryOpts() {
   return queryOptions({
     queryKey: [NOTIFICATIONS_KEY],
-    queryFn: ({ signal }) => getNotifications(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<NotificationsListResponseType>("/api/notifications", { signal }),
     staleTime: 0,
   });
 }
@@ -262,7 +258,8 @@ export function invalidateNotifications(queryClient: QueryClient) {
 export function unreadNotificationCountQueryOpts() {
   return queryOptions({
     queryKey: [NOTIFICATIONS_UNREAD_COUNT_KEY],
-    queryFn: ({ signal }) => getUnreadNotificationCount(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<UnreadNotificationCountResponseType>("/api/notifications/unread-count", { signal }),
     staleTime: freshFor(STALE_30S),
     // Poll so the bell badge reflects new requests without a manual refresh.
     refetchInterval: 30_000,
@@ -276,7 +273,8 @@ export function unreadNotificationCountQueryOpts() {
 export function latestMoviesQueryOpts() {
   return queryOptions({
     queryKey: [LATEST_MOVIES_KEY],
-    queryFn: ({ signal }) => getLatestMovies(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ movies: LatestMovieType[] }>("/api/movies/latest", { signal }),
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
   });
@@ -285,7 +283,8 @@ export function latestMoviesQueryOpts() {
 export function latestShowsQueryOpts() {
   return queryOptions({
     queryKey: [LATEST_SHOWS_KEY],
-    queryFn: ({ signal }) => getLatestShows(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<LatestShowsDataType>("/api/shows/latest", { signal }),
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
   });
@@ -294,7 +293,8 @@ export function latestShowsQueryOpts() {
 export function latestAlbumsQueryOpts() {
   return queryOptions({
     queryKey: [LATEST_ALBUMS_KEY],
-    queryFn: ({ signal }) => getLatestAlbums(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<LatestAlbumsResponseType>("/api/music/albums/latest", { signal }),
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
   });
@@ -306,7 +306,8 @@ export function latestAlbumsQueryOpts() {
 export function continueWatchingQueryOpts() {
   return queryOptions({
     queryKey: [CONTINUE_WATCHING_KEY],
-    queryFn: ({ signal }) => getContinueWatching(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<ContinueWatchingDataType>("/api/continue-watching", { signal }),
     staleTime: freshFor(STALE_30S),
   });
 }
@@ -314,18 +315,19 @@ export function continueWatchingQueryOpts() {
 export function inTheatersQueryOpts() {
   return queryOptions({
     queryKey: [MOVIES_IN_THEATERS_KEY],
-    queryFn: ({ signal }) => getMoviesInTheaters(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ movies: TheaterMovieType[] }>("/api/tmdb/movies/in-theaters", { signal }),
     staleTime: freshFor(STALE_THEATERS),
     gcTime: GC_LONG,
   });
 }
 
-// Detail for a TMDB in-theater movie (not a library movie — see
-// libraryMovieDetailsQueryOpts for that). Backed by getMovieInTheaterDetails.
+// A TMDB in-theater movie, not a library one (libraryMovieDetailsQueryOpts).
 export function movieDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [MOVIE_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getMovieInTheaterDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ movie: MovieDetailsType }>(`/api/tmdb/movies/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
@@ -335,7 +337,7 @@ export function movieDetailsQueryOpts(id: number) {
 export function tmdbStatusQueryOpts() {
   return queryOptions({
     queryKey: [TMDB_STATUS_KEY],
-    queryFn: ({ signal }) => getTmdbStatus(signal),
+    queryFn: ({ signal }) => apiRequest<TmdbStatusType>("/api/tmdb/status", { signal }),
     staleTime: freshFor(STALE_CATALOG),
   });
 }
@@ -343,7 +345,8 @@ export function tmdbStatusQueryOpts() {
 export function albumSearchStatusQueryOpts() {
   return queryOptions({
     queryKey: [ALBUM_SEARCH_STATUS_KEY],
-    queryFn: ({ signal }) => getAlbumSearchStatus(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<AlbumSearchStatusType>("/api/music/album-search/status", { signal }),
     staleTime: freshFor(STALE_CATALOG),
   });
 }
@@ -351,7 +354,8 @@ export function albumSearchStatusQueryOpts() {
 export function spotifyStatusQueryOpts() {
   return queryOptions({
     queryKey: [SPOTIFY_STATUS_KEY],
-    queryFn: ({ signal }) => getSpotifyStatus(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<SpotifyStatusType>("/api/spotify/status", { signal }),
     staleTime: freshFor(STALE_CATALOG),
   });
 }
@@ -363,7 +367,8 @@ export function spotifyStatusQueryOpts() {
 export function libraryMovieDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [LIBRARY_MOVIE_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getMovieDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<LibraryMovieDetailsResponse>(`/api/movies/details/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -372,7 +377,8 @@ export function libraryMovieDetailsQueryOpts(id: number) {
 export function movieTechnicalDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [MOVIE_TECHNICAL_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getMovieTechnicalDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MovieTechnicalDetailsResponse>(`/api/movies/${id}/technical-details`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_TECH),
     gcTime: GC_LONG,
@@ -386,7 +392,8 @@ export function moviesLibraryQueryOpts(
 ) {
   return queryOptions({
     queryKey: [MOVIES_LIBRARY_KEY, page, perPage, sort],
-    queryFn: ({ signal }) => getMoviesLibrary(page, perPage, sort, signal),
+    queryFn: ({ signal }) =>
+      getPage<MoviesLibraryPaginatedDataType>("/api/movies/library", page, perPage, { sort, signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -394,7 +401,8 @@ export function moviesLibraryQueryOpts(
 export function moviesGenresQueryOpts() {
   return queryOptions({
     queryKey: [MOVIES_GENRES_KEY],
-    queryFn: ({ signal }) => getMovieGenresWithCounts(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MovieGenresDataType>("/api/movies/genres", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -408,7 +416,9 @@ export function moviesByGenreQueryOpts(
   return queryOptions({
     queryKey: [MOVIES_BY_GENRE_KEY, genreId, page, perPage, sort],
     queryFn: ({ signal }) =>
-      getMoviesByGenre(genreId, page, perPage, sort, signal),
+      getPage<MoviesLibraryPaginatedDataType>(
+        `/api/movies/genres/${genreId}/movies`, page, perPage, { sort, signal },
+      ),
     enabled: genreId > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -417,7 +427,8 @@ export function moviesByGenreQueryOpts(
 export function moviesStatsQueryOpts() {
   return queryOptions({
     queryKey: [MOVIES_STATS_KEY],
-    queryFn: ({ signal }) => getMoviesStats(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MoviesStatsDataType>("/api/movies/stats", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -429,7 +440,8 @@ export function likedMoviesQueryOpts(
 ) {
   return queryOptions({
     queryKey: [MOVIES_LIKED_KEY, page, perPage, sort],
-    queryFn: ({ signal }) => getLikedMovies(page, perPage, sort, signal),
+    queryFn: ({ signal }) =>
+      getPage<MoviesLibraryPaginatedDataType>("/api/movies/liked", page, perPage, { sort, signal }),
     staleTime: freshFor(STALE_1M),
   });
 }
@@ -437,7 +449,8 @@ export function likedMoviesQueryOpts(
 export function movieLikeStatusQueryOpts(movieId: number) {
   return queryOptions({
     queryKey: [MOVIE_LIKE_STATUS_KEY, movieId],
-    queryFn: ({ signal }) => getMovieLikeStatus(movieId, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ is_liked: boolean }>(`/api/movies/${movieId}/like-status`, { signal }),
     enabled: movieId > 0,
     staleTime: freshFor(STALE_1M),
   });
@@ -453,7 +466,11 @@ export function movieLikeStatusQueryOpts(movieId: number) {
 export function moviePrerollQueryOpts(movieId: number) {
   return queryOptions({
     queryKey: [MOVIE_PREROLL_KEY, movieId],
-    queryFn: ({ signal }) => getMoviePreroll(movieId, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MoviePrerollData>(`/api/movies/${movieId}/preroll`, {
+        signal,
+        timeoutMs: PREROLL_FETCH_TIMEOUT_MS,
+      }),
     enabled: movieId > 0,
     retry: false,
     staleTime: "static",
@@ -468,7 +485,8 @@ export function moviePrerollQueryOpts(movieId: number) {
 export function showDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [SHOW_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getShowDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<ShowDetailsDataType>(`/api/shows/details/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -489,7 +507,9 @@ export function showSeasonEpisodesQueryOpts(
   return queryOptions({
     queryKey: [SHOW_SEASON_EPISODES_KEY, showId, seasonNumber],
     queryFn: ({ signal }) =>
-      getShowSeasonEpisodes(showId, seasonNumber, signal),
+      apiRequest<ShowSeasonEpisodesDataType>(
+        `/api/shows/${showId}/seasons/${seasonNumber}/episodes`, { signal },
+      ),
     enabled: showId > 0 && seasonNumber >= 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -502,7 +522,8 @@ export function showsLibraryQueryOpts(
 ) {
   return queryOptions({
     queryKey: [SHOWS_LIBRARY_KEY, page, perPage, sort],
-    queryFn: ({ signal }) => getShowsLibrary(page, perPage, sort, signal),
+    queryFn: ({ signal }) =>
+      getPage<ShowsLibraryDataType>("/api/shows/library", page, perPage, { sort, signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -510,7 +531,8 @@ export function showsLibraryQueryOpts(
 export function showsGenresQueryOpts() {
   return queryOptions({
     queryKey: [SHOWS_GENRES_KEY],
-    queryFn: ({ signal }) => getShowGenresWithCounts(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<ShowGenresDataType>("/api/shows/genres", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -524,7 +546,9 @@ export function showsByGenreQueryOpts(
   return queryOptions({
     queryKey: [SHOWS_BY_GENRE_KEY, genreId, page, perPage, sort],
     queryFn: ({ signal }) =>
-      getShowsByGenre(genreId, page, perPage, sort, signal),
+      getPage<ShowsLibraryDataType>(
+        `/api/shows/genres/${genreId}/shows`, page, perPage, { sort, signal },
+      ),
     enabled: genreId > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -533,7 +557,8 @@ export function showsByGenreQueryOpts(
 export function showsStatsQueryOpts() {
   return queryOptions({
     queryKey: [SHOWS_STATS_KEY],
-    queryFn: ({ signal }) => getShowsStats(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<ShowsStatsDataType>("/api/shows/stats", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -541,7 +566,8 @@ export function showsStatsQueryOpts() {
 export function showEpisodeQueryOpts(episodeId: number) {
   return queryOptions({
     queryKey: [EPISODE_KEY, episodeId],
-    queryFn: ({ signal }) => getShowEpisode(episodeId, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<ShowEpisodePlaybackDataType>(`/api/shows/episodes/${episodeId}`, { signal }),
     enabled: episodeId > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -576,9 +602,12 @@ export function mediaTechnicalDetailsQueryOpts(media: PlaybackMediaRef) {
         ? [MOVIE_TECHNICAL_DETAILS_KEY, media.id]
         : [EPISODE_TECHNICAL_DETAILS_KEY, media.id],
     queryFn: ({ signal }) =>
-      media.kind === "movie"
-        ? getMovieTechnicalDetails(media.id, signal)
-        : getShowEpisodeTechnicalDetails(media.id, signal),
+      apiRequest<PlaybackTechnicalDetailsType>(
+        media.kind === "movie"
+          ? `/api/movies/${media.id}/technical-details`
+          : `/api/shows/episodes/${media.id}/technical-details`,
+        { signal },
+      ),
     enabled: media.id > 0,
     staleTime: freshFor(STALE_TECH),
     gcTime: GC_LONG,
@@ -590,7 +619,8 @@ export function mediaTechnicalDetailsQueryOpts(media: PlaybackMediaRef) {
 export function mediaWatchProgressQueryOpts(media: PlaybackMediaRef) {
   return queryOptions<ApiResponseType<WatchProgressType>>({
     queryKey: mediaWatchProgressQueryKey(media),
-    queryFn: ({ signal }) => getMediaWatchProgress(media, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<WatchProgressType>(`${mediaApiBasePath(media)}/watch-progress`, { signal }),
     enabled: media.id > 0,
     staleTime: freshFor(STALE_30S),
   });
@@ -613,7 +643,8 @@ export function movieWatchProgressQueryOpts(id: number) {
 export function albumDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [ALBUM_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getAlbumDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<AlbumDetailsResponseType>(`/api/music/albums/details/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -625,7 +656,8 @@ export function albumsPaginatedQueryOpts(
 ) {
   return queryOptions({
     queryKey: [ALBUMS_PAGINATED_KEY, page, perPage],
-    queryFn: ({ signal }) => getAlbumsPaginated(page, perPage, signal),
+    queryFn: ({ signal }) =>
+      getPage<AlbumsListResponseType>("/api/music/albums", page, perPage, { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -657,7 +689,8 @@ export function tracksInfiniteQueryOpts(pageSize = TRACKS_INFINITE_PAGE_SIZE) {
 export function likedTrackIdsQueryOpts() {
   return queryOptions({
     queryKey: [LIKED_TRACK_IDS_KEY],
-    queryFn: ({ signal }) => getLikedTrackIds(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<LikedTrackIdsResponseType>("/api/music/tracks/liked-ids", { signal }),
     staleTime: freshFor(STALE_1M),
   });
 }
@@ -677,7 +710,8 @@ export function likedTracksQueryOpts(
 ) {
   return queryOptions({
     queryKey: [LIKED_TRACKS_KEY, page, perPage],
-    queryFn: ({ signal }) => getLikedTracks(page, perPage, signal),
+    queryFn: ({ signal }) =>
+      getPage<LikedTracksResponseType>("/api/music/tracks/liked", page, perPage, { signal }),
     staleTime: freshFor(STALE_1M),
   });
 }
@@ -688,7 +722,8 @@ export function musiciansPaginatedQueryOpts(
 ) {
   return queryOptions({
     queryKey: [MUSICIANS_PAGINATED_KEY, page, perPage],
-    queryFn: ({ signal }) => getMusiciansPaginated(page, perPage, signal),
+    queryFn: ({ signal }) =>
+      getPage<MusiciansListResponseType>("/api/music/musicians", page, perPage, { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -696,7 +731,8 @@ export function musiciansPaginatedQueryOpts(
 export function musicianDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [MUSICIAN_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getMusicianDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MusicianDetailsResponseType>(`/api/music/musicians/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -705,7 +741,7 @@ export function musicianDetailsQueryOpts(id: number) {
 export function musicStatsQueryOpts() {
   return queryOptions({
     queryKey: [MUSIC_STATS_KEY],
-    queryFn: ({ signal }) => getMusicStats(signal),
+    queryFn: ({ signal }) => apiRequest<MusicStatsType>("/api/music/stats", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -717,7 +753,8 @@ export function musicStatsQueryOpts() {
 export function playlistsQueryOpts() {
   return queryOptions({
     queryKey: [PLAYLISTS_KEY],
-    queryFn: ({ signal }) => getPlaylists(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<PlaylistsListResponseType>("/api/music/playlists", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -725,7 +762,8 @@ export function playlistsQueryOpts() {
 export function playlistDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [PLAYLIST_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getPlaylistDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<PlaylistDetailResponseType>(`/api/music/playlists/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -739,7 +777,9 @@ export function playlistTracksInfiniteQueryOpts(
     queryKey: [PLAYLIST_TRACKS_KEY, playlistId, pageSize],
     queryFn: async ({ pageParam, signal }) =>
       unwrapApiData(
-        await getPlaylistTracks(playlistId, pageSize, pageParam, signal),
+        await getOffsetPage<PlaylistTracksResponseType>(
+          `/api/music/playlists/${playlistId}/tracks`, pageSize, pageParam, signal,
+        ),
       ),
     initialPageParam: 0,
     getNextPageParam: lastPage =>
@@ -752,7 +792,8 @@ export function playlistTracksInfiniteQueryOpts(
 export function moviePlaylistsQueryOpts() {
   return queryOptions({
     queryKey: [MOVIE_PLAYLISTS_KEY],
-    queryFn: ({ signal }) => getMoviePlaylists(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MoviePlaylistsListResponseType>("/api/movies/playlists", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -771,7 +812,9 @@ export function playlistPickerQueryOpts(kind: PlaylistKind) {
       | ApiResponseType<PlaylistsListResponseType>
       | ApiResponseType<MoviePlaylistsListResponseType>
     > =>
-      kind === "music" ? getPlaylists(signal) : getMoviePlaylists(signal),
+      kind === "music"
+        ? apiRequest<PlaylistsListResponseType>("/api/music/playlists", { signal })
+        : apiRequest<MoviePlaylistsListResponseType>("/api/movies/playlists", { signal }),
     select: (data): PlaylistPickerRow[] | null =>
       data.error ? null : data.data.playlists.map(toPlaylistPickerRow),
     staleTime: freshFor(STALE_LIST),
@@ -793,7 +836,8 @@ function toPlaylistPickerRow(
 export function moviePlaylistDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [MOVIE_PLAYLIST_DETAILS_KEY, id],
-    queryFn: ({ signal }) => getMoviePlaylistDetails(id, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<MoviePlaylistDetailResponseType>(`/api/movies/playlists/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -808,7 +852,9 @@ export function moviePlaylistMoviesQueryOpts(
   return queryOptions({
     queryKey: [MOVIE_PLAYLIST_MOVIES_KEY, playlistId, page, perPage, sort],
     queryFn: ({ signal }) =>
-      getMoviePlaylistMovies(playlistId, page, perPage, sort, signal),
+      getPage<MoviesLibraryPaginatedDataType>(
+        `/api/movies/playlists/${playlistId}/movies`, page, perPage, { sort, signal },
+      ),
     enabled: playlistId > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -821,7 +867,7 @@ export function moviePlaylistMoviesQueryOpts(
 export function personQueryOpts(id: number) {
   return queryOptions({
     queryKey: [PERSON_KEY, id],
-    queryFn: ({ signal }) => getPerson(id, signal),
+    queryFn: ({ signal }) => apiRequest<PersonData>(`/api/people/${id}`, { signal }),
     enabled: id > 0,
     staleTime: freshFor(STALE_CATALOG),
   });
@@ -834,7 +880,7 @@ export function personQueryOpts(id: number) {
 export function settingsQueryOpts() {
   return queryOptions({
     queryKey: [SETTINGS_KEY],
-    queryFn: ({ signal }) => getSettings(signal),
+    queryFn: ({ signal }) => apiRequest<SettingsType>("/api/settings", { signal }),
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
   });
@@ -843,7 +889,8 @@ export function settingsQueryOpts() {
 export function generalSettingsQueryOpts() {
   return queryOptions({
     queryKey: [GENERAL_SETTINGS_KEY],
-    queryFn: ({ signal }) => getGeneralSettings(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<GeneralSettingsResponseType>("/api/settings/general", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -853,7 +900,8 @@ export function generalSettingsQueryOpts() {
 export function playbackSettingsQueryOpts() {
   return queryOptions({
     queryKey: [PLAYBACK_SETTINGS_KEY],
-    queryFn: ({ signal }) => getPlaybackSettings(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<PlaybackSettingsResponseType>("/api/settings/playback", { signal }),
     staleTime: freshFor(STALE_CATALOG),
     gcTime: GC_LONG,
   });
@@ -873,7 +921,8 @@ export function playbackSettingsFromResponse(
 export function adminUsersQueryOpts() {
   return queryOptions({
     queryKey: [ADMIN_USERS_KEY],
-    queryFn: ({ signal }) => adminGetUsers(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ users: AdminUserType[] }>("/api/admin/users", { signal }),
     staleTime: freshFor(STALE_LIST),
   });
 }
@@ -887,7 +936,8 @@ export function searchAllQueryOpts(q: string) {
   const trimmed = q.trim();
   return queryOptions({
     queryKey: [SEARCH_ALL_KEY, trimmed],
-    queryFn: ({ signal }) => searchAll(trimmed, signal),
+    queryFn: ({ signal }) =>
+      apiRequest<SearchAllResponseType>(withQuery("/api/search", { q: trimmed }), { signal }),
     enabled: trimmed.length > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -903,7 +953,10 @@ export function searchCategoryQueryOpts<K extends PagedSearchTab>(
   return queryOptions({
     queryKey: [SEARCH_CATEGORY_KEYS[kind], trimmed, page, perPage],
     queryFn: ({ signal }) =>
-      searchCategory(kind, trimmed, page, perPage, signal),
+      getPage<SearchCategoryData[K]>(`/api/search/${kind}`, page, perPage, {
+        params: { q: trimmed },
+        signal,
+      }),
     enabled: trimmed.length > 0,
     staleTime: freshFor(STALE_LIST),
   });
@@ -916,7 +969,8 @@ export function searchCategoryQueryOpts<K extends PagedSearchTab>(
 export function watchRoomsQueryOpts() {
   return queryOptions({
     queryKey: [WATCH_ROOMS_KEY],
-    queryFn: ({ signal }) => getWatchRooms(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<{ rooms: WatchRoomType[] }>("/api/watch-rooms", { signal }),
     staleTime: freshFor(STALE_30S),
   });
 }
@@ -1012,7 +1066,8 @@ export function setWatchRoomMembers(
 export function watchRoomInviteUsersQueryOpts(enabled: boolean = true) {
   return queryOptions({
     queryKey: [WATCH_ROOM_INVITE_USERS_KEY],
-    queryFn: ({ signal }) => getWatchRoomInviteUsers(signal),
+    queryFn: ({ signal }) =>
+      apiRequest<WatchRoomInviteUsersResponseType>("/api/users", { signal }),
     enabled,
     staleTime: freshFor(STALE_30S),
   });
@@ -1028,6 +1083,7 @@ export function watchRoomInviteUsersQueryOpts(enabled: boolean = true) {
 export const scanStatusQueryOpts = () =>
   queryOptions({
     queryKey: [SCAN_STATUS_KEY],
-    queryFn: async ({ signal }) => unwrapApiData(await getScanStatus(signal)),
+    queryFn: async ({ signal }) =>
+      unwrapApiData(await apiRequest<ScanStatuses>("/api/settings/scan", { signal })),
     retry: false,
   });

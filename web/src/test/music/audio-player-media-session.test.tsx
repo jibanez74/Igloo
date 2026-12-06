@@ -20,13 +20,10 @@ import { nullableInt64 } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 import { stubMediaElement } from "../helpers/dom";
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-}));
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
+  return mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds() });
+});
 
 const prefersCoarse = vi.hoisted(() => ({ value: false }));
 vi.mock("@/hooks/use-coarse-pointer", () => ({

@@ -61,15 +61,13 @@ vi.mock("@tanstack/react-router", async () =>
   }),
 );
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
   return {
-    ...actual,
+    ...(await mockApiRequest(importOriginal, {
+      "/api/movies/22/technical-details": () => getMovieTechnicalDetailsMock(),
+    })),
     createWatchRoom: (...args: unknown[]) => createWatchRoomMock(...args),
-    getMovieTechnicalDetails: (...args: unknown[]) =>
-      getMovieTechnicalDetailsMock(...args),
   };
 });
 

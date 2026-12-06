@@ -8,13 +8,10 @@ import { convertToAudioTrack } from "@/lib/audio-utils";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { stubMediaElement } from "../helpers/dom";
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-}));
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
+  return mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds() });
+});
 
 // The shell asks the router one thing: whether a matched route wants the
 // window to itself. Each test answers through this.

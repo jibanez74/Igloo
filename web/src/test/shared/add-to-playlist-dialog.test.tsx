@@ -27,17 +27,16 @@ const showAddedMock = vi.fn();
 const showInfoMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
   return {
-    ...actual,
+    ...(await mockApiRequest(importOriginal, {
+      "/api/music/playlists": () => getPlaylistsMock(),
+      "/api/movies/playlists": () => getMoviePlaylistsMock(),
+    })),
     addTracksToPlaylist: (...args: unknown[]) => addTracksToPlaylistMock(...args),
     addMoviesToMoviePlaylist: (...args: unknown[]) =>
       addMoviesToMoviePlaylistMock(...args),
-    getPlaylists: () => getPlaylistsMock(),
-    getMoviePlaylists: () => getMoviePlaylistsMock(),
   };
 });
 

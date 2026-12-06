@@ -147,3 +147,28 @@ export function stubApi(
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
+
+type ApiModule = typeof import("@/lib/api");
+
+/**
+ * A `vi.mock("@/lib/api")` module whose `apiRequest`, the one the query
+ * factories call, answers each endpoint in `routes` from its route and hands
+ * any other endpoint to the real one.
+ */
+export async function mockApiRequest(
+  importOriginal: () => Promise<ApiModule>,
+  routes: Record<string, (endpoint: string) => unknown>,
+) {
+  const api = await importOriginal();
+  const apiRequest = (async (endpoint, options) =>
+    endpoint in routes
+      ? routes[endpoint](endpoint)
+      : api.apiRequest(endpoint, options)) as ApiModule["apiRequest"];
+  return { ...api, apiRequest };
+}
+
+export const LIKED_TRACK_IDS_URL = "/api/music/tracks/liked-ids";
+
+export function likedTrackIds(ids: number[] = []) {
+  return { error: false as const, data: { liked_track_ids: ids } };
+}

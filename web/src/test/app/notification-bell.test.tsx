@@ -24,15 +24,13 @@ const toastMocks = vi.hoisted(() => ({
   showActionFailed: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
   return {
-    ...actual,
-    getNotifications: (...args: unknown[]) => apiMocks.getNotifications(...args),
-    getUnreadNotificationCount: (...args: unknown[]) =>
-      apiMocks.getUnreadNotificationCount(...args),
+    ...(await mockApiRequest(importOriginal, {
+      "/api/notifications": () => apiMocks.getNotifications(),
+      "/api/notifications/unread-count": () => apiMocks.getUnreadNotificationCount(),
+    })),
     markNotificationRead: (...args: unknown[]) =>
       apiMocks.markNotificationRead(...args),
     markAllNotificationsRead: (...args: unknown[]) =>

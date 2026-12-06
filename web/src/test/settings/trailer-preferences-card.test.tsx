@@ -14,11 +14,12 @@ const getTmdbStatusMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  getTrailerPreferences: (...args: unknown[]) =>
-    getTrailerPreferencesMock(...args),
+  apiRequest: (endpoint: string) =>
+    endpoint === "/api/tmdb/status"
+      ? getTmdbStatusMock()
+      : getTrailerPreferencesMock(),
   updateTrailerPreferences: (...args: unknown[]) =>
     updateTrailerPreferencesMock(...args),
-  getTmdbStatus: (...args: unknown[]) => getTmdbStatusMock(...args),
 }));
 
 vi.mock("@/lib/toast-helpers", () => ({

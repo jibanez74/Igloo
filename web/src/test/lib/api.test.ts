@@ -5,9 +5,7 @@ import {
   PREROLL_FETCH_TIMEOUT_MS,
 } from "@/lib/constants";
 import {
-  getAuthUser,
-  getMoviePreroll,
-  getNotifications,
+  apiRequest,
   login,
   logout,
   onSessionExpired,
@@ -16,6 +14,8 @@ import {
   updateUserPin,
   uploadUserAvatar,
 } from "@/lib/api";
+import { createQueryClient } from "@/lib/query-client";
+import { moviePrerollQueryOpts } from "@/lib/query-opts";
 import { forgetEndedSession } from "@/lib/session";
 import { deferredResponse, jsonResponse } from "../helpers/api";
 
@@ -42,7 +42,7 @@ describe("session expiry", () => {
   // The previous reader's request, still in flight when they signed out and
   // the next reader signed in: its 401 is about the session it was sent in.
   it.each([
-    ["getNotifications", () => getNotifications()],
+    ["a GET", () => apiRequest("/api/notifications")],
     ["uploadUserAvatar", () => uploadUserAvatar(new File(["x"], "me.png"))],
   ])("ignores a %s 401 that answers a session already over", async (_name, send) => {
     const answer = deferredResponse();
@@ -62,7 +62,7 @@ describe("session expiry", () => {
     answerEveryRequest(() => jsonResponse(NOT_AUTHORIZED, 401));
     const listener = listenForExpiry();
 
-    const res = await getNotifications();
+    const res = await apiRequest("/api/notifications");
 
     expect(listener).toHaveBeenCalledOnce();
     expect(res).toEqual({ ...NOT_AUTHORIZED, status: 401 });
@@ -75,7 +75,7 @@ describe("session expiry", () => {
     );
     const listener = listenForExpiry();
 
-    const res = await getAuthUser();
+    const res = await apiRequest("/api/auth/user");
 
     expect(listener).toHaveBeenCalledOnce();
     expect(res.error).toBe(true);
@@ -150,12 +150,12 @@ describe("session expiry", () => {
     answerEveryRequest(() => jsonResponse({ error: true, message: "boom" }, 500));
     const listener = listenForExpiry();
 
-    await getNotifications();
+    await apiRequest("/api/notifications");
     expect(listener).not.toHaveBeenCalled();
 
     unsubscribe?.();
     answerEveryRequest(() => jsonResponse(NOT_AUTHORIZED, 401));
-    await getNotifications();
+    await apiRequest("/api/notifications");
 
     expect(listener).not.toHaveBeenCalled();
   });
@@ -193,7 +193,7 @@ describe("response envelopes", () => {
     answerEveryRequest(() => htmlResponse(401));
     listenForExpiry();
 
-    const res = await getNotifications();
+    const res = await apiRequest("/api/notifications");
 
     expect(res).toMatchObject({ error: true, status: 401 });
   });
@@ -346,7 +346,7 @@ describe("request deadline", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     neverAnswer();
     let settled = false;
-    const pending = getNotifications().then((res) => {
+    const pending = apiRequest("/api/notifications").then((res) => {
       settled = true;
       return res;
     });
@@ -377,14 +377,18 @@ describe("request deadline", () => {
       }),
     );
 
-    const pending = getNotifications();
+    const pending = apiRequest("/api/notifications");
     await vi.advanceTimersByTimeAsync(API_REQUEST_TIMEOUT_MS);
 
     await expect(pending).resolves.toEqual(TIMED_OUT);
   });
 
   it.each([
-    ["the preroll queue", () => getMoviePreroll(7), PREROLL_FETCH_TIMEOUT_MS],
+    [
+      "the preroll queue",
+      () => createQueryClient().query(moviePrerollQueryOpts(7)),
+      PREROLL_FETCH_TIMEOUT_MS,
+    ],
     [
       "an avatar upload",
       () => uploadUserAvatar(new File(["x"], "me.png")),
@@ -412,7 +416,7 @@ describe("request deadline", () => {
     neverAnswer();
     const caller = new AbortController();
 
-    const pending = getMoviePreroll(7, caller.signal);
+    const pending = apiRequest("/api/notifications", { signal: caller.signal });
     caller.abort();
 
     await expect(pending).resolves.toMatchObject({ error: true, status: 500 });
@@ -426,7 +430,7 @@ describe("request deadline", () => {
     neverAnswer();
     const caller = new AbortController();
 
-    const pending = getMoviePreroll(7, caller.signal);
+    const pending = apiRequest("/api/notifications", { signal: caller.signal });
     caller.abort(new DOMException("caller bound", "TimeoutError"));
 
     await expect(pending).resolves.toMatchObject({ error: true, status: 500 });
@@ -454,7 +458,7 @@ describe("request deadline", () => {
     );
     const caller = new AbortController();
 
-    const pending = getMoviePreroll(7, caller.signal);
+    const pending = apiRequest("/api/notifications", { signal: caller.signal });
     await bodyStarted;
     caller.abort();
 
@@ -467,7 +471,7 @@ describe("request deadline", () => {
     const caller = new AbortController();
     caller.abort();
 
-    await expect(getMoviePreroll(7, caller.signal)).resolves.toMatchObject({
+    await expect(apiRequest("/api/notifications", { signal: caller.signal })).resolves.toMatchObject({
       status: 500,
     });
     expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
@@ -479,7 +483,7 @@ describe("request deadline", () => {
     const caller = new AbortController();
     const remove = vi.spyOn(caller.signal, "removeEventListener");
 
-    await expect(getMoviePreroll(7, caller.signal)).resolves.toMatchObject({
+    await expect(apiRequest("/api/notifications", { signal: caller.signal })).resolves.toMatchObject({
       error: false,
     });
 

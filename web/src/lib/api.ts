@@ -1,16 +1,11 @@
-import type { PersonData } from "@/types/people";
-import type { ScanStatuses } from "@/types/settings";
 import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
 import { sessionEndedSince, sessionStamp, type SessionStamp } from "@/lib/session";
 import {
   API_REQUEST_TIMEOUT_MS,
   AVATAR_UPLOAD_TIMEOUT_MS,
-  PREROLL_FETCH_TIMEOUT_MS,
 } from "@/lib/constants";
 import type {
   AddMoviesToPlaylistRequest,
-  AlbumDetailsResponseType,
-  AlbumsListResponseType,
   AdminUserType,
   ApiFailureType,
   ApiResponseType,
@@ -19,57 +14,22 @@ import type {
   CreateMoviePlaylistRequest,
   CreateNotificationRequest,
   CreateNotificationResponseType,
-  DevicesListResponseType,
   QuickConnectLookupType,
-  NotificationsListResponseType,
-  UnreadNotificationCountResponseType,
   CreatePlaylistRequest,
   CreateWatchRoomRequestType,
   CreateWatchRoomResponseType,
   JoinWatchRoomResponseType,
   LeaveWatchRoomResponseType,
   UpdateWatchRoomMembersRequestType,
-  ContinueWatchingDataType,
-  LatestMovieType,
-  LatestShowsDataType,
-  ShowsLibraryDataType,
-  ShowsStatsDataType,
-  ShowGenresDataType,
-  ShowDetailsDataType,
-  ShowSeasonEpisodesDataType,
-  LibraryMovieDetailsResponse,
-  GeneralSettingsResponseType,
   PlaybackSettingsResponseType,
-  MovieDetailsType,
-  MoviePlaylistDetailResponseType,
   MoviePlaylistRowType,
-  MoviePlaylistsListResponseType,
-  MovieTechnicalDetailsResponse,
   PlaybackMediaRef,
-  ShowEpisodePlaybackDataType,
-  ShowEpisodeTechnicalDetailsDataType,
-  WatchProgressType,
-  MovieGenresDataType,
-  MoviesLibraryPaginatedDataType,
-  MoviesStatsDataType,
   TmdbSearchResultType,
-  MusicianDetailsResponseType,
-  MusicStatsType,
-  MusiciansListResponseType,
-  PlaylistDetailResponseType,
-  PlaylistsListResponseType,
   PlaylistMutationResponseType,
-  PlaylistTracksResponseType,
-  LikedTracksResponseType,
   ShuffleTracksResponseType,
-  SettingsType,
-  LatestAlbumsResponseType,
-  LikedTrackIdsResponseType,
   RecordedPlayResponseType,
   TrackLikeToggleResponseType,
   BulkAddResponseType,
-  TheaterMovieType,
-  TmdbStatusType,
   TmdbSearchMoviesRequest,
   TracksListResponseType,
   UpdateMovieMetadataRequest,
@@ -80,24 +40,16 @@ import type {
   UpdatePlaybackSettingsRequest,
   UpdatePlaylistRequest,
   UpdateMoviePlaylistRequest,
-  WatchRoomInviteUsersResponseType,
   WatchRoomResponseType,
-  WatchRoomType,
-  PagedSearchTab,
-  SearchAllResponseType,
-  SearchCategoryData,
   AlbumSearchRequest,
   AlbumSearchResponseType,
-  AlbumSearchStatusType,
   MusicMatchRequest,
   MusicianMatchResponseType,
   MusicianMatchSearchRequest,
   SpotifyTrackSearchRequest,
   SpotifyTrackSearchResponseType,
-  SpotifyStatusType,
   TrailerPreferencesData,
   UpdateTrailerPreferencesRequest,
-  MoviePrerollData,
   SortOrder,
 } from "@/types";
 
@@ -133,10 +85,9 @@ type ApiRequestOptions = {
   /** Sent as JSON, or as multipart form data when it is a FormData. */
   body?: unknown;
   /**
-   * Aborting resolves the usual network-failure envelope; it never throws.
-   * Each query factory passes its query's signal through the GET helpers, so
-   * a request nobody observes any more is aborted, and React Query, which has
-   * already settled that query, discards the envelope.
+   * Aborting resolves the network-failure envelope; it never throws. Each
+   * query factory passes its query's signal, so a request nobody observes any
+   * more is aborted.
    */
   signal?: AbortSignal;
   /**
@@ -186,7 +137,7 @@ function warnUnlessAborted(endpoint: string, err: unknown) {
   }
 }
 
-function withQuery(path: string, params: Record<string, string | number | boolean>) {
+export function withQuery(path: string, params: Record<string, string | number | boolean>) {
   const query = new URLSearchParams();
 
   for (const [key, value] of Object.entries(params)) {
@@ -200,7 +151,7 @@ function withQuery(path: string, params: Record<string, string | number | boolea
  * One page of a paged list: `page`/`per_page`, plus `sort` where the list
  * takes one and any other `params` it filters by.
  */
-function getPage<T extends Record<string, unknown>>(
+export function getPage<T extends Record<string, unknown>>(
   path: string,
   page: number,
   perPage: number,
@@ -226,7 +177,7 @@ function getPage<T extends Record<string, unknown>>(
 }
 
 /** One slice of a list paged by `limit`/`offset` (the infinite track lists). */
-function getOffsetPage<T extends Record<string, unknown>>(
+export function getOffsetPage<T extends Record<string, unknown>>(
   path: string,
   limit: number,
   offset: number,
@@ -235,11 +186,7 @@ function getOffsetPage<T extends Record<string, unknown>>(
   return apiRequest<T>(withQuery(path, { limit, offset }), { signal });
 }
 
-/**
- * Generic API request handler that consolidates error handling and fetch configuration.
- * All API functions should use this to avoid repetition.
- */
-async function apiRequest<T extends Record<string, unknown>>(
+export async function apiRequest<T extends Record<string, unknown>>(
   endpoint: string,
   options: ApiRequestOptions = {},
 ): Promise<ApiResponseType<T>> {
@@ -404,9 +351,6 @@ export const logout = () =>
     handlesUnauthorized: true,
   });
 
-export const getAuthUser = (signal?: AbortSignal) =>
-  apiRequest<{ user: AuthUser }>("/api/auth/user", { signal });
-
 // ============================================================================
 // Devices (Quick Connect)
 // ============================================================================
@@ -422,9 +366,6 @@ export const approveQuickConnect = (code: string) =>
     method: "POST",
     body: { code },
   });
-
-export const getDevices = (signal?: AbortSignal) =>
-  apiRequest<DevicesListResponseType>("/api/devices", { signal });
 
 export const renameDevice = (id: number, name: string) =>
   apiRequest(`/api/devices/${id}`, {
@@ -462,9 +403,6 @@ export const updateUserPassword = (
     body: { current_password: currentPassword, new_password: newPassword },
     handlesUnauthorized: true,
   });
-
-export const getUserPin = (signal?: AbortSignal) =>
-  apiRequest<{ pin: string | null }>("/api/user/pin", { signal });
 
 export const updateUserPin = (pin: string, currentPin?: string) =>
   apiRequest<{ user: AuthUser }>("/api/user/pin", {
@@ -510,15 +448,6 @@ export const createNotification = (body: CreateNotificationRequest): Promise<Cre
     body,
   });
 
-export const getNotifications = (signal?: AbortSignal) =>
-  apiRequest<NotificationsListResponseType>("/api/notifications", { signal });
-
-export const getUnreadNotificationCount = (signal?: AbortSignal) =>
-  apiRequest<UnreadNotificationCountResponseType>(
-    "/api/notifications/unread-count",
-    { signal },
-  );
-
 export const markNotificationRead = (id: number) =>
   apiRequest(`/api/notifications/${id}/read`, { method: "POST" });
 
@@ -532,103 +461,10 @@ export const deleteNotification = (id: number) =>
 // Home / catalog + external metadata (TMDB / Spotify)
 // ============================================================================
 
-export const getLatestAlbums = (signal?: AbortSignal) =>
-  apiRequest<LatestAlbumsResponseType>("/api/music/albums/latest", { signal });
-
-export const getLatestMovies = (signal?: AbortSignal) =>
-  apiRequest<{ movies: LatestMovieType[] }>("/api/movies/latest", { signal });
-
-export const getLatestShows = (signal?: AbortSignal) =>
-  apiRequest<LatestShowsDataType>("/api/shows/latest", { signal });
-
-export const getShowDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<ShowDetailsDataType>(`/api/shows/details/${id}`, { signal });
-
-export const getShowSeasonEpisodes = (
-  showId: number,
-  seasonNumber: number,
-  signal?: AbortSignal,
-) =>
-  apiRequest<ShowSeasonEpisodesDataType>(
-    `/api/shows/${showId}/seasons/${seasonNumber}/episodes`,
-    { signal },
-  );
-
-export const getShowEpisode = (episodeId: number, signal?: AbortSignal) =>
-  apiRequest<ShowEpisodePlaybackDataType>(
-    `/api/shows/episodes/${episodeId}`,
-    { signal },
-  );
-
-export const getShowEpisodeTechnicalDetails = (
-  episodeId: number,
-  signal?: AbortSignal,
-) =>
-  apiRequest<ShowEpisodeTechnicalDetailsDataType>(
-    `/api/shows/episodes/${episodeId}/technical-details`,
-    { signal },
-  );
-
-export const getShowsLibrary = (
-  page: number,
-  perPage: number,
-  sort: SortOrder,
-  signal?: AbortSignal,
-) =>
-  getPage<ShowsLibraryDataType>(
-    "/api/shows/library",
-    page,
-    perPage,
-    { sort, signal },
-  );
-
-export const getShowGenresWithCounts = (signal?: AbortSignal) =>
-  apiRequest<ShowGenresDataType>("/api/shows/genres", { signal });
-
-export const getShowsByGenre = (
-  genreId: number,
-  page: number,
-  perPage: number,
-  sort: SortOrder,
-  signal?: AbortSignal,
-) =>
-  getPage<ShowsLibraryDataType>(
-    `/api/shows/genres/${genreId}/shows`,
-    page,
-    perPage,
-    { sort, signal },
-  );
-
-export const getShowsStats = (signal?: AbortSignal) =>
-  apiRequest<ShowsStatsDataType>("/api/shows/stats", { signal });
-
-export const getContinueWatching = (signal?: AbortSignal) =>
-  apiRequest<ContinueWatchingDataType>("/api/continue-watching", { signal });
-
-export const getMoviesInTheaters = (signal?: AbortSignal) =>
-  apiRequest<{ movies: TheaterMovieType[] }>(
-    "/api/tmdb/movies/in-theaters",
-    { signal },
-  );
-
-export const getMovieInTheaterDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<{ movie: MovieDetailsType }>(`/api/tmdb/movies/${id}`, { signal });
-
-export const getTmdbStatus = (signal?: AbortSignal) =>
-  apiRequest<TmdbStatusType>("/api/tmdb/status", { signal });
-
-export const getSpotifyStatus = (signal?: AbortSignal) =>
-  apiRequest<SpotifyStatusType>("/api/spotify/status", { signal });
-
 export const searchTmdbMovies = (body: TmdbSearchMoviesRequest) =>
   apiRequest<{ results: TmdbSearchResultType[] }>("/api/tmdb/movies/search", {
     method: "POST",
     body,
-  });
-
-export const getAlbumSearchStatus = (signal?: AbortSignal) =>
-  apiRequest<AlbumSearchStatusType>("/api/music/album-search/status", {
-    signal,
   });
 
 // MusicBrainz first, then Spotify when MusicBrainz finds none.
@@ -702,18 +538,6 @@ export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>
 // Movies library (details, metadata editing, browsing, likes, watch progress)
 // ============================================================================
 
-export const getMovieDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<LibraryMovieDetailsResponse>(
-    `/api/movies/details/${id}`,
-    { signal },
-  );
-
-export const getMovieTechnicalDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<MovieTechnicalDetailsResponse>(
-    `/api/movies/${id}/technical-details`,
-    { signal },
-  );
-
 export const identifyMovie = (movieId: number, tmdbId: number) =>
   apiRequest<Record<string, never>>(`/api/movies/${movieId}/identify`, {
     method: "PUT",
@@ -735,61 +559,6 @@ export const deleteMovie = (movieId: number, deleteFile: boolean) =>
     body: { delete_file: deleteFile },
   });
 
-export const getMoviesLibrary = (
-  page: number,
-  perPage: number,
-  sort: SortOrder,
-  signal?: AbortSignal,
-) =>
-  getPage<MoviesLibraryPaginatedDataType>(
-    "/api/movies/library",
-    page,
-    perPage,
-    { sort, signal },
-  );
-
-export const getMovieGenresWithCounts = (signal?: AbortSignal) =>
-  apiRequest<MovieGenresDataType>(
-    "/api/movies/genres",
-    { signal },
-  );
-
-export const getMoviesByGenre = (
-  genreId: number,
-  page: number,
-  perPage: number,
-  sort: SortOrder,
-  signal?: AbortSignal,
-) =>
-  getPage<MoviesLibraryPaginatedDataType>(
-    `/api/movies/genres/${genreId}/movies`,
-    page,
-    perPage,
-    { sort, signal },
-  );
-
-export const getMoviesStats = (signal?: AbortSignal) =>
-  apiRequest<MoviesStatsDataType>("/api/movies/stats", { signal });
-
-export const getLikedMovies = (
-  page: number,
-  perPage: number,
-  sort: SortOrder,
-  signal?: AbortSignal,
-) =>
-  getPage<MoviesLibraryPaginatedDataType>(
-    "/api/movies/liked",
-    page,
-    perPage,
-    { sort, signal },
-  );
-
-export const getMovieLikeStatus = (movieId: number, signal?: AbortSignal) =>
-  apiRequest<{ is_liked: boolean }>(
-    `/api/movies/${movieId}/like-status`,
-    { signal },
-  );
-
 export const toggleLikeMovie = (movieId: number) =>
   apiRequest<{ movie_id: number; is_liked: boolean }>(
     `/api/movies/${movieId}/like`,
@@ -799,15 +568,6 @@ export const toggleLikeMovie = (movieId: number) =>
 // Watch progress is one contract for movies and TV episodes; only the route
 // prefix differs (see mediaApiBasePath). The movie-named wrappers below keep
 // the movie call sites readable.
-
-export const getMediaWatchProgress = (
-  media: PlaybackMediaRef,
-  signal?: AbortSignal,
-) =>
-  apiRequest<WatchProgressType>(
-    `${mediaApiBasePath(media)}/watch-progress`,
-    { signal },
-  );
 
 export const updateMediaWatchProgress = (
   media: PlaybackMediaRef,
@@ -853,28 +613,10 @@ export const setMovieWatched = (movieId: number, watched: boolean) =>
 // Music (albums, tracks, musicians, stats, play events)
 // ============================================================================
 
-export const getAlbumDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<AlbumDetailsResponseType>(
-    `/api/music/albums/details/${id}`,
-    { signal },
-  );
-
 export const deleteAlbum = (id: number) =>
   apiRequest<Record<string, never>>(`/api/music/albums/${id}`, {
     method: "DELETE",
   });
-
-export const getAlbumsPaginated = (
-  page: number,
-  perPage: number,
-  signal?: AbortSignal,
-) =>
-  getPage<AlbumsListResponseType>(
-    "/api/music/albums",
-    page,
-    perPage,
-    { signal },
-  );
 
 export const getTracksPaginated = (
   limit: number,
@@ -905,45 +647,6 @@ export const toggleLikeTrack = (trackId: number) =>
     { method: "POST" },
   );
 
-export const getLikedTracks = (
-  page: number,
-  perPage: number,
-  signal?: AbortSignal,
-) =>
-  getPage<LikedTracksResponseType>(
-    "/api/music/tracks/liked",
-    page,
-    perPage,
-    { signal },
-  );
-
-export const getLikedTrackIds = (signal?: AbortSignal) =>
-  apiRequest<LikedTrackIdsResponseType>(
-    "/api/music/tracks/liked-ids",
-    { signal },
-  );
-
-export const getMusiciansPaginated = (
-  page: number,
-  perPage: number,
-  signal?: AbortSignal,
-) =>
-  getPage<MusiciansListResponseType>(
-    "/api/music/musicians",
-    page,
-    perPage,
-    { signal },
-  );
-
-export const getMusicianDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<MusicianDetailsResponseType>(
-    `/api/music/musicians/${id}`,
-    { signal },
-  );
-
-export const getMusicStats = (signal?: AbortSignal) =>
-  apiRequest<MusicStatsType>("/api/music/stats", { signal });
-
 export const recordPlayEvent = (
   trackId: number,
   durationPlayed: number,
@@ -961,28 +664,6 @@ export const recordPlayEvent = (
 // ============================================================================
 // Playlists (music + movie)
 // ============================================================================
-
-export const getPlaylists = (signal?: AbortSignal) =>
-  apiRequest<PlaylistsListResponseType>("/api/music/playlists", { signal });
-
-export const getPlaylistDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<PlaylistDetailResponseType>(
-    `/api/music/playlists/${id}`,
-    { signal },
-  );
-
-export const getPlaylistTracks = (
-  id: number,
-  limit: number,
-  offset: number,
-  signal?: AbortSignal,
-) =>
-  getOffsetPage<PlaylistTracksResponseType>(
-    `/api/music/playlists/${id}/tracks`,
-    limit,
-    offset,
-    signal,
-  );
 
 export const createPlaylist = (data: CreatePlaylistRequest) =>
   apiRequest<PlaylistMutationResponseType>("/api/music/playlists", {
@@ -1026,32 +707,6 @@ export const reorderPlaylistTracks = (playlistId: number, trackIds: number[]) =>
       method: "PUT",
       body: { track_ids: trackIds },
     },
-  );
-
-export const getMoviePlaylists = (signal?: AbortSignal) =>
-  apiRequest<MoviePlaylistsListResponseType>(
-    "/api/movies/playlists",
-    { signal },
-  );
-
-export const getMoviePlaylistDetails = (id: number, signal?: AbortSignal) =>
-  apiRequest<MoviePlaylistDetailResponseType>(
-    `/api/movies/playlists/${id}`,
-    { signal },
-  );
-
-export const getMoviePlaylistMovies = (
-  playlistId: number,
-  page: number,
-  perPage: number,
-  sort: SortOrder,
-  signal?: AbortSignal,
-) =>
-  getPage<MoviesLibraryPaginatedDataType>(
-    `/api/movies/playlists/${playlistId}/movies`,
-    page,
-    perPage,
-    { sort, signal },
   );
 
 export const createMoviePlaylist = (data: CreateMoviePlaylistRequest) =>
@@ -1099,12 +754,6 @@ export const removeMovieFromMoviePlaylist = (
 // Settings
 // ============================================================================
 
-export const getSettings = (signal?: AbortSignal) =>
-  apiRequest<SettingsType>("/api/settings", { signal });
-
-export const getGeneralSettings = (signal?: AbortSignal) =>
-  apiRequest<GeneralSettingsResponseType>("/api/settings/general", { signal });
-
 export const updateGeneralSettings = (data: UpdateGeneralSettingsRequest) =>
   apiRequest<UpdateGeneralSettingsResponseType>("/api/settings/general", {
     method: "PUT",
@@ -1117,12 +766,6 @@ export const updateLibrarySettings = (data: UpdateLibrarySettingsRequest) =>
     body: data,
   });
 
-export const getPlaybackSettings = (signal?: AbortSignal) =>
-  apiRequest<PlaybackSettingsResponseType>(
-    "/api/settings/playback",
-    { signal },
-  );
-
 export const updatePlaybackSettings = (data: UpdatePlaybackSettingsRequest) =>
   apiRequest<PlaybackSettingsResponseType>("/api/settings/playback", {
     method: "PUT",
@@ -1133,33 +776,16 @@ export const updatePlaybackSettings = (data: UpdatePlaybackSettingsRequest) =>
 // Trailer pre-roll
 // ============================================================================
 
-export const getTrailerPreferences = (signal?: AbortSignal) =>
-  apiRequest<TrailerPreferencesData>(
-    "/api/user/preferences/trailers",
-    { signal },
-  );
-
 export const updateTrailerPreferences = (data: UpdateTrailerPreferencesRequest) =>
   apiRequest<TrailerPreferencesData>("/api/user/preferences/trailers", {
     method: "PUT",
     body: data,
   });
 
-// Bounded tighter than the default, so a slow server never delays the movie.
-export const getMoviePreroll = (movieId: number, signal?: AbortSignal) =>
-  apiRequest<MoviePrerollData>(`/api/movies/${movieId}/preroll`, {
-    signal,
-    timeoutMs: PREROLL_FETCH_TIMEOUT_MS,
-  });
-
 export const triggerMusicScan = () =>
   apiRequest<{ message: string }>("/api/settings/scan/music", {
     method: "POST",
   });
-
-// Every library's scan report in one response, so one poll covers all three.
-export const getScanStatus = (signal?: AbortSignal) =>
-  apiRequest<ScanStatuses>("/api/settings/scan", { signal });
 
 export const triggerMovieScan = () =>
   apiRequest<{ message: string }>("/api/settings/scan/movies", {
@@ -1174,9 +800,6 @@ export const triggerShowScan = () =>
 // ============================================================================
 // Admin user management
 // ============================================================================
-
-export const adminGetUsers = (signal?: AbortSignal) =>
-  apiRequest<{ users: AdminUserType[] }>("/api/admin/users", { signal });
 
 export const adminCreateUser = (data: {
   name: string;
@@ -1210,34 +833,8 @@ export const adminResetUserPassword = (id: number, password: string) =>
   });
 
 // ============================================================================
-// Search (FTS5-backed library search across movies, shows, albums, musicians,
-// tracks)
-// ============================================================================
-
-export const searchAll = (q: string, signal?: AbortSignal) =>
-  apiRequest<SearchAllResponseType>(
-    withQuery("/api/search", { q }),
-    { signal },
-  );
-
-export const searchCategory = <K extends PagedSearchTab>(
-  kind: K,
-  q: string,
-  page: number,
-  perPage: number,
-  signal?: AbortSignal,
-) =>
-  getPage<SearchCategoryData[K]>(`/api/search/${kind}`, page, perPage, {
-    params: { q },
-    signal,
-  });
-
-// ============================================================================
 // Watch rooms
 // ============================================================================
-
-export const getWatchRoomInviteUsers = (signal?: AbortSignal) =>
-  apiRequest<WatchRoomInviteUsersResponseType>("/api/users", { signal });
 
 export const createWatchRoom = (
   body: CreateWatchRoomRequestType,
@@ -1270,11 +867,6 @@ export const leaveWatchRoom = (id: number) =>
     method: "POST",
   });
 
-export const getWatchRooms = (signal?: AbortSignal) =>
-  apiRequest<{ rooms: WatchRoomType[] }>("/api/watch-rooms", { signal });
-
 export const deleteWatchRoom = (id: number) =>
   apiRequest(`/api/watch-rooms/${id}`, { method: "DELETE" });
 
-export const getPerson = (id: number, signal?: AbortSignal) =>
-  apiRequest<PersonData>(`/api/people/${id}`, { signal });

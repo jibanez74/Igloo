@@ -12,7 +12,8 @@ const showSuccessMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  getDevices: (...args: unknown[]) => getDevicesMock(...args),
+  // The devices list is the only query here.
+  apiRequest: () => getDevicesMock(),
   renameDevice: (...args: unknown[]) => renameDeviceMock(...args),
   revokeDevice: (...args: unknown[]) => revokeDeviceMock(...args),
 }));

@@ -13,7 +13,8 @@ vi.mock("@/lib/api", () => ({
   getShuffleTracks: vi.fn(),
   getTracksPaginated: vi.fn(),
   recordPlayEvent: vi.fn(),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
+  // Only the liked-ids query goes through it here.
+  apiRequest: vi.fn().mockResolvedValue({
     error: false,
     data: { liked_track_ids: [] },
   }),

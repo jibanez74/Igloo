@@ -14,13 +14,10 @@ vi.mock("@/hooks/useTrackPlaybackMatcher", () => ({
   useTrackPlaybackMatcher: () => () => ({ isCurrentTrack: false, isPlaying: false }),
 }));
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-}));
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
+  return mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds() });
+});
 
 function renderList(
   tracks = [playlistTrack({ id: 1, title: "Alabaster", position: 1 }), playlistTrack({ id: 2, title: "Borrowed Light", position: 2 })],
