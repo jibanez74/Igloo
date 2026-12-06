@@ -1,7 +1,7 @@
 import { expect, test } from "./e2e-test";
 import type { APIRequestContext, Page, Response } from "@playwright/test";
 
-import type { AuthUser } from "../src/types";
+import type { AuthUser } from "../src/types/user";
 import { readE2EEnv, requireRealInstance, type Credentials } from "./e2e-env";
 import { isApiResourceEcho } from "./e2e-browser-issues";
 import { getApiData } from "./e2e-api";

@@ -24,7 +24,7 @@ import TrackItem from "./TrackItem";
 import { trackRowProps } from "@/lib/track-row-props";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import type { PlaylistTrackType } from "@/types";
+import type { PlaylistTrackType } from "@/types/music";
 
 type DraggableTrackListProps = {
   tracks: PlaylistTrackType[];

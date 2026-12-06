@@ -1,45 +1,47 @@
 import { infiniteQueryOptions, noop, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import type { AdminUserType, AuthUser } from "@/types/user";
 import type {
-  AdminUserType,
   AlbumDetailsResponseType,
   AlbumSearchStatusType,
   AlbumsListResponseType,
-  ApiResponseType,
-  AuthUser,
-  ContinueWatchingDataType,
-  DevicesListResponseType,
-  GeneralSettingsResponseType,
   LatestAlbumsResponseType,
-  LatestMovieType,
-  LatestShowsDataType,
-  LibraryMovieDetailsResponse,
   LikedTrackIdsResponseType,
   LikedTracksResponseType,
+  MusicianDetailsResponseType,
+  MusiciansListResponseType,
+  MusicStatsType,
+  PlaylistDetailResponseType,
+  PlaylistsListResponseType,
+  PlaylistSummaryType,
+  PlaylistTracksResponseType,
+  SpotifyStatusType,
+} from "@/types/music";
+import type { ApiResponseType, SortOrder } from "@/types/api";
+import type { ContinueWatchingDataType } from "@/types/home";
+import type { DevicesListResponseType } from "@/types/devices";
+import type {
+  GeneralSettingsResponseType,
+  PlaybackSettingsResponseType,
+  PlaybackSettingsType,
+  SettingsType,
+} from "@/types/settings";
+import type {
+  LatestMovieType,
+  LibraryMovieDetailsResponse,
   MovieDetailsType,
   MovieGenresDataType,
   MoviePlaylistDetailResponseType,
   MoviePlaylistsListResponseType,
   MoviePlaylistSummaryType,
-  MoviePrerollData,
   MoviesLibraryPaginatedDataType,
   MoviesStatsDataType,
   MovieTechnicalDetailsResponse,
-  MusicianDetailsResponseType,
-  MusiciansListResponseType,
-  MusicStatsType,
-  NotificationsListResponseType,
-  PagedSearchTab,
-  PlaybackMediaRef,
-  PlaybackSettingsResponseType,
-  PlaybackSettingsType,
-  PlaylistDetailResponseType,
-  PlaylistsListResponseType,
-  PlaylistSummaryType,
-  PlaylistTracksResponseType,
-  SearchAllResponseType,
-  SearchCategoryData,
-  SettingsType,
+  TheaterMovieType,
+  TmdbStatusType,
+} from "@/types/movies";
+import type {
+  LatestShowsDataType,
   ShowDetailsDataType,
   ShowEpisodePlaybackDataType,
   ShowEpisodeTechnicalDetailsDataType,
@@ -47,17 +49,27 @@ import type {
   ShowSeasonEpisodesDataType,
   ShowsLibraryDataType,
   ShowsStatsDataType,
-  SortOrder,
-  SpotifyStatusType,
-  TheaterMovieType,
-  TmdbStatusType,
+} from "@/types/shows";
+import type {
+  MoviePrerollData,
+  PlaybackMediaRef,
   TrailerPreferencesData,
-  UnreadNotificationCountResponseType,
   WatchProgressType,
+} from "@/types/playback";
+import type {
+  NotificationsListResponseType,
+  UnreadNotificationCountResponseType,
+} from "@/types/notifications";
+import type {
+  PagedSearchTab,
+  SearchAllResponseType,
+  SearchCategoryData,
+} from "@/types/search";
+import type {
   WatchRoomInviteUsersResponseType,
   WatchRoomMemberType,
   WatchRoomType,
-} from "@/types";
+} from "@/types/watch-rooms";
 import type { PersonData } from "@/types/people";
 import type { ScanStatuses } from "@/types/settings";
 import { unwrapApiData } from "@/lib/is-api-failure";

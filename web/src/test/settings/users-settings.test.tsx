@@ -2,7 +2,7 @@ import type React from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { AuthUser } from "@/types";
+import type { AuthUser } from "@/types/user";
 import { jsonResponse, requestURL, stubApi, type StubApiRequest, type StubApiRoute } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { passwordCases } from "../helpers/password-cases";

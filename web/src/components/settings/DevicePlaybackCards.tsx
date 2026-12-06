@@ -23,7 +23,8 @@ import { useDevicePlaybackPreferences } from "@/hooks/useDevicePlaybackPreferenc
 import { parseMbpsInput } from "@/lib/playback";
 import { setDevicePlaybackPreferences } from "@/lib/playback-preferences";
 import { recommendedProfileId } from "@/lib/playback-recommendation";
-import type { DevicePlaybackPreferences, PlaybackSettingsType } from "@/types";
+import type { DevicePlaybackPreferences } from "@/types/playback";
+import type { PlaybackSettingsType } from "@/types/settings";
 
 const NO_SELECTION_VALUE = "__none__";
 const DOWNLOAD_SPEED_VALIDATION_MESSAGE =

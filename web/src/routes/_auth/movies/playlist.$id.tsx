@@ -35,7 +35,7 @@ import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
 import { loadOnEntry } from "@/lib/route-loads";
 import { moviePlaylistSearchSchema } from "@/lib/route-search";
-import type { MoviePlaylistDetailResponseType } from "@/types";
+import type { MoviePlaylistDetailResponseType } from "@/types/movies";
 
 const MOVIE_PLAYLIST_FALLBACK_HEAD = routeHead("Movie Playlist");
 

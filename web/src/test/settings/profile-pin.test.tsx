@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProfilePinCard from "@/components/settings/ProfilePinCard";
-import type { AuthUser } from "@/types";
+import type { AuthUser } from "@/types/user";
 import { authUser, authUserData } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 

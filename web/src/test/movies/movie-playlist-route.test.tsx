@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MOVIES_PER_PAGE } from "@/lib/constants";
 import { deferredResponse, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
-import type { UserSummaryType } from "@/types";
+import type { UserSummaryType } from "@/types/user";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { moviePlaylist, moviePlaylistDetail } from "../helpers/movies";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";

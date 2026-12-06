@@ -10,11 +10,7 @@ import {
   FOCUS_VISIBLE_RING_CLASS,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import type {
-  VideoStreamType,
-  AudioStreamType,
-  SubtitleType,
-} from "@/types";
+import type { VideoStreamType, AudioStreamType, SubtitleType } from "@/types/movies";
 import {
   Dialog,
   DialogContent,

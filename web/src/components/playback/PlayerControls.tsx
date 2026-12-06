@@ -22,7 +22,7 @@ import {
 import { formatTimecode } from "@/lib/format";
 import { fullscreenToggleLabel } from "@/lib/fullscreen";
 import { cn } from "@/lib/utils";
-import type { PlaybackChapterType } from "@/types";
+import type { PlaybackChapterType } from "@/types/playback";
 
 type PlayerControlsProps = {
   chromeFullscreenMode: boolean;

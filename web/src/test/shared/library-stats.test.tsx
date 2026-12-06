@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Disc3, Film, Music, User } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import LibraryStats from "@/components/shared/LibraryStats";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 import { renderWithQueryClient } from "../helpers/render";
 
 type MoviesPayload = { total_movies: number };

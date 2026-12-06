@@ -1,14 +1,16 @@
 import { expect, test } from "./e2e-test";
 import type { Locator, Page } from "@playwright/test";
 
+import type { AdminUserType } from "../src/types/user";
 import type {
-  AdminUserType,
   DevicePlaybackPreferences,
+  TrailerPreferencesData,
+} from "../src/types/playback";
+import type {
   PlaybackSettingsResponseType,
   PlaybackSettingsType,
-  TrailerPreferencesData,
   UpdatePlaybackSettingsRequest,
-} from "../src/types";
+} from "../src/types/settings";
 import { PLAYBACK_PREFERENCES_STORAGE_PREFIX } from "../src/lib/playback-preferences";
 import { fulfillJSON, getApiData, putApiData } from "./e2e-api";
 import { loginPageViaApi, logoutViaApi } from "./e2e-auth";

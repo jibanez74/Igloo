@@ -40,7 +40,7 @@ import type {
   HardwareAccelerationDevice,
   PlaybackSettingsType,
   UpdatePlaybackSettingsRequest,
-} from "@/types";
+} from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 

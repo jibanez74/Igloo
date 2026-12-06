@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { PrerollTrailer } from "@/types";
+import type { PrerollTrailer } from "@/types/playback";
 
 type PrerollQueueOptions = {
   /** The trailer queue; undefined while the request is still in flight. */

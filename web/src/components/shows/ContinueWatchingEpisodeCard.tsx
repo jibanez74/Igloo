@@ -6,7 +6,7 @@ import { episodeCode, watchProgressPercent } from "@/lib/format";
 import { showDetailsQueryOpts } from "@/lib/query-opts";
 import { unwrapString } from "@/lib/nullable";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
-import type { ContinueWatchingEpisodeItemType } from "@/types";
+import type { ContinueWatchingEpisodeItemType } from "@/types/home";
 
 type ContinueWatchingEpisodeCardProps = {
   episode: ContinueWatchingEpisodeItemType;

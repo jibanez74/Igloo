@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WatchRooms from "@/components/watch-room/WatchRooms";
-import type { WatchRoomType } from "@/types";
+import type { WatchRoomType } from "@/types/watch-rooms";
 
 const useQueryMock = vi.fn();
 

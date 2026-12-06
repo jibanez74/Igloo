@@ -1,4 +1,4 @@
-import type { WatchRoomServerEventType } from "@/types";
+import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
 
 /**

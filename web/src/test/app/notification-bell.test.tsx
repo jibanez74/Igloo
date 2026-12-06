@@ -4,12 +4,12 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import NotificationBell from "@/components/app/NotificationBell";
 import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants";
 import { authUserQueryOpts } from "@/lib/query-opts";
+import type { ApiResponseType } from "@/types/api";
 import type {
-  ApiResponseType,
   NotificationListItemType,
   NotificationsListResponseType,
   UnreadNotificationCountResponseType,
-} from "@/types";
+} from "@/types/notifications";
 import { authUser } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 

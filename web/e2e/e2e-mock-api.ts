@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import type { AuthUser } from "../src/types";
+import type { AuthUser } from "../src/types/user";
 import { authUser } from "../src/test/helpers/fixtures";
 import { apiResponse, fulfillIdleScanStatus, fulfillJSON } from "./e2e-api";
 

@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import InTheatersCard from "@/components/home/InTheatersCard";
-import type { TheaterMovieType } from "@/types";
+import type { TheaterMovieType } from "@/types/movies";
 import { renderWithQueryClient } from "../helpers/render";
 
 vi.mock("@tanstack/react-router", async () =>

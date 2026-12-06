@@ -5,7 +5,7 @@ import type {
   GeneralSettingsResponseType,
   GeneralSettingsType,
   UpdateGeneralSettingsRequest,
-} from "../src/types";
+} from "../src/types/settings";
 import { getApiData, putApiData, readJSON } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { expectedRefusalRules } from "./e2e-browser-issues";

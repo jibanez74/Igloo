@@ -9,7 +9,7 @@ import { showSeasonEpisodesQueryOpts } from "@/lib/query-opts";
 import { showActionFailed } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
 import { refreshWatchQueries } from "@/lib/video-playback-exit";
-import type { ShowSeasonEpisodesDataType } from "@/types";
+import type { ShowSeasonEpisodesDataType } from "@/types/shows";
 
 type EpisodeRow = ShowSeasonEpisodesDataType["episodes"][number];
 type EpisodeWatchState = Pick<EpisodeRow, "watched" | "progress_sec">;

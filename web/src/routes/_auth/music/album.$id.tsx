@@ -52,7 +52,7 @@ import type {
   ArtistType,
   TrackGenreType,
   TrackType,
-} from "@/types";
+} from "@/types/music";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import MusicDetailBackdrop from "@/components/music/MusicDetailBackdrop";
 import MusicDetailBackNav from "@/components/music/MusicDetailBackNav";

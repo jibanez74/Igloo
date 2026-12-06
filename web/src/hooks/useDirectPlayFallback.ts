@@ -5,7 +5,7 @@ import {
   shouldDirectPlayFallback,
   type DirectPlayFallbackTrigger,
 } from "@/lib/video-playback";
-import type { StreamModeId } from "@/types";
+import type { StreamModeId } from "@/types/playback";
 
 type DirectPlayFallbackOptions = {
   streamWindowKey: string;

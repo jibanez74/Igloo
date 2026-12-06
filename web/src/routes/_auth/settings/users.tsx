@@ -47,7 +47,7 @@ import {
 } from "@/lib/form-validation";
 import { cn, codePointLength, describedBy, getInitials } from "@/lib/utils";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
-import type { AdminUserType } from "@/types";
+import type { AdminUserType } from "@/types/user";
 import { useDialogFocusRestore } from "@/hooks/useDialogFocusRestore";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";

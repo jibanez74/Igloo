@@ -4,7 +4,7 @@
 // requests from a route table.
 
 import { expect, onTestFinished, vi } from "vitest";
-import type { AuthUser } from "@/types";
+import type { AuthUser } from "@/types/user";
 import { authUser } from "./fixtures";
 
 /** Resolves to a JSON `Response`, matching what the real API returns. */

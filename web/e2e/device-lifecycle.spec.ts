@@ -1,7 +1,7 @@
 import { expect, test } from "./e2e-test";
 import type { APIRequestContext } from "@playwright/test";
 
-import type { DevicesListResponseType } from "../src/types";
+import type { DevicesListResponseType } from "../src/types/devices";
 import type { components } from "../src/types/openapi.gen";
 import { getApiData, readJSON } from "./e2e-api";
 import { isApiResourceEcho } from "./e2e-browser-issues";

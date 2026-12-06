@@ -5,7 +5,7 @@ import { searchMusicAlbums } from "@/lib/api";
 import { catalogYear, pluralize } from "@/lib/format";
 import { showActionFailed } from "@/lib/toast-helpers";
 import { MUSIC_MATCH_PROVIDER_NAMES as PROVIDER_NAMES } from "@/lib/music-match";
-import type { AlbumSearchResultType } from "@/types";
+import type { AlbumSearchResultType } from "@/types/music";
 
 type RequestAlbumDialogProps = {
   open: boolean;

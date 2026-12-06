@@ -22,7 +22,7 @@ import {
   showActionFailed,
   showCreated,
 } from "@/lib/toast-helpers";
-import type { TmdbSearchResultType } from "@/types";
+import type { TmdbSearchResultType } from "@/types/movies";
 
 type RequestMovieDialogProps = {
   open: boolean;

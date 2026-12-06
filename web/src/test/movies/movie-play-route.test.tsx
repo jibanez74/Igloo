@@ -18,8 +18,8 @@ import {
 import type {
   LibraryMovieDetailsResponse,
   MovieTechnicalDetailsResponse,
-  PrerollTrailer,
-} from "@/types";
+} from "@/types/movies";
+import type { PrerollTrailer } from "@/types/playback";
 import { jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
 import {

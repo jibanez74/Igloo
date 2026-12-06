@@ -13,15 +13,15 @@ import {
   nullableString,
 } from "./e2e-api";
 import { mockApi } from "./e2e-mock-api";
+import type { ContinueWatchingItemType } from "../src/types/home";
 import type {
-  ContinueWatchingItemType,
   LatestMovieType,
-  LatestShowType,
   MovieDetailsType,
-  SimpleAlbumType,
   TheaterMovieType,
-  WatchRoomType,
-} from "../src/types";
+} from "../src/types/movies";
+import type { LatestShowType } from "../src/types/shows";
+import type { SimpleAlbumType } from "../src/types/music";
+import type { WatchRoomType } from "../src/types/watch-rooms";
 
 // The home sections' content, motion and empty states are unit-tested
 // (src/test/app/home-route.test.tsx); this covers what needs a browser: the

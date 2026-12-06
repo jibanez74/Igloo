@@ -9,7 +9,7 @@ import { toggleLikeMovie } from "@/lib/api";
 import { MOVIES_LIKED_KEY } from "@/lib/constants";
 import { movieLikeStatusQueryOpts } from "@/lib/query-opts";
 import { cn } from "@/lib/utils";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 
 type LikeStatusPayload = { is_liked: boolean };
 

@@ -1,6 +1,6 @@
 import { ArrowDownAZ, ArrowUpAZ } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { SortOrder } from "@/types";
+import type { SortOrder } from "@/types/api";
 
 type LibrarySortToggleProps = {
   sort: SortOrder;

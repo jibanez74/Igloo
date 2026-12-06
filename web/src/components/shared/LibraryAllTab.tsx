@@ -17,7 +17,7 @@ import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
 import { scrollWindowToTop } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import type { ApiResponseType, SortOrder } from "@/types";
+import type { ApiResponseType, SortOrder } from "@/types/api";
 
 /**
  * The query a library tab owns: the page prepares the queryOptions(), the tab

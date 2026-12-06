@@ -6,7 +6,7 @@ import { toggleLikeTrack } from "@/lib/api";
 import { showActionFailed } from "@/lib/toast-helpers";
 import { likedTrackIds as likedIds } from "@/test/helpers/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 import { stubMediaElement } from "../helpers/dom";
 
 const likedIdsRequest = vi.hoisted(() => vi.fn());

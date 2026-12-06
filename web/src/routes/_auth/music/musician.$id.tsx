@@ -59,11 +59,8 @@ import {
   MUSIC_DETAIL_SHELL_CLASS,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import type {
-  MusicianAlbumType,
-  MusicianDetailsResponseType,
-  PlayableTrackData,
-} from "@/types";
+import type { MusicianAlbumType, MusicianDetailsResponseType } from "@/types/music";
+import type { PlayableTrackData } from "@/types/audio-player";
 
 type MusicianHeadData = {
   name: string;

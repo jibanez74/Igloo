@@ -10,11 +10,9 @@ import {
   PLAYLISTS_KEY,
 } from "@/lib/constants";
 import type { PlaylistKind } from "@/lib/playlist-kinds";
-import type {
-  ApiResponseType,
-  MoviePlaylistsListResponseType,
-  PlaylistsListResponseType,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { MoviePlaylistsListResponseType } from "@/types/movies";
+import type { PlaylistsListResponseType } from "@/types/music";
 import { moviePlaylistSummary } from "../helpers/movies";
 import { playlistSummary } from "../helpers/music";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";

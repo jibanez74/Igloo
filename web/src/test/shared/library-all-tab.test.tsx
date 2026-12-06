@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { Tv } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import LibraryAllTab from "@/components/shared/LibraryAllTab";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 import { renderWithQueryClient } from "../helpers/render";
 
 type Item = { id: number; name: string };

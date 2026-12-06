@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useEffectEvent } from "react";
-import type { TrackType } from "@/types";
+import type { TrackType } from "@/types/music";
 import MiniPlayerBar from "@/components/playback/MiniPlayerBar";
 import NowPlayingDialog from "@/components/playback/NowPlayingDialog";
 import {

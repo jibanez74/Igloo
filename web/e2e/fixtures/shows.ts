@@ -1,4 +1,4 @@
-import type { ShowDetailsDataType, ShowLibraryItemType } from "../../src/types";
+import type { ShowDetailsDataType, ShowLibraryItemType } from "../../src/types/shows";
 import { seasonEpisodes, showDetails } from "../../src/test/helpers/show-details";
 import { nullableInt64, nullableString } from "../e2e-api";
 

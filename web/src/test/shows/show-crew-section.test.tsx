@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import ShowCrewSection from "@/components/shows/ShowCrewSection";
-import type { ShowCrewCreditType, ShowPersonType } from "@/types";
+import type { ShowCrewCreditType, ShowPersonType } from "@/types/shows";
 
 // PersonLink needs a router; these tests are about the heading and the rows.
 vi.mock("@/components/shared/PersonLink", () => ({

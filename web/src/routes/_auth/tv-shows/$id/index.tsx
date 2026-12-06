@@ -39,7 +39,7 @@ import ShowSeasonsSection, {
 import ShowCrewSection from "@/components/shows/ShowCrewSection";
 import ShowAboutSection from "@/components/shows/ShowAboutSection";
 import type { CastSectionItem } from "@/components/shared/CastSection";
-import type { ShowDetailsDataType } from "@/types";
+import type { ShowDetailsDataType } from "@/types/shows";
 
 export const Route = createFileRoute("/_auth/tv-shows/$id/")({
   validateSearch: showDetailsSearchSchema,

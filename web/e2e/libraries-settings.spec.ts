@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
 
-import type { SettingsType } from "../src/types";
+import type { SettingsType } from "../src/types/settings";
 import {
   fulfillJSON,
   getApiData,

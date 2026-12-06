@@ -9,12 +9,12 @@ import {
   WATCH_ROOM_INVITE_USERS_KEY,
   WATCH_ROOMS_KEY,
 } from "@/lib/constants";
+import type { ApiResponseType } from "@/types/api";
 import type {
-  ApiResponseType,
   CreateWatchRoomResponseType,
-  MovieTechnicalDetailsResponse,
   WatchRoomInviteUsersResponseType,
-} from "@/types";
+} from "@/types/watch-rooms";
+import type { MovieTechnicalDetailsResponse } from "@/types/movies";
 import type { SubtitleType } from "@/types/movies";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";

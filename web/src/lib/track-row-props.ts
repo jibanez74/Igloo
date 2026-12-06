@@ -1,6 +1,6 @@
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 
 /**
  * The `TrackItem` props every list derives the same way from an API track row:

@@ -3,7 +3,7 @@ import type {
   ShowEpisodeType,
   ShowSeasonEpisodesDataType,
   ShowSeasonSummaryType,
-} from "@/types";
+} from "@/types/shows";
 import {
   nullableFloat64,
   nullableInt64,

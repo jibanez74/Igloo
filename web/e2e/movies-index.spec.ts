@@ -9,7 +9,7 @@ import type {
   MoviePlaylistSummaryType,
   MoviesLibraryListItemType,
   UpdateMoviePlaylistRequest,
-} from "../src/types";
+} from "../src/types/movies";
 import {
   apiResponse,
   fulfillJSON,

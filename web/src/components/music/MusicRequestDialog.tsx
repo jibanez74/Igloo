@@ -21,7 +21,7 @@ import {
   invalidateNotifications,
 } from "@/lib/query-opts";
 import { showActionFailed, showCreated } from "@/lib/toast-helpers";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 
 const KIND_COPY = {
   album: {

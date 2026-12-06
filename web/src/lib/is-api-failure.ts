@@ -1,4 +1,4 @@
-import type { ApiFailureType, ApiResponseType } from "@/types";
+import type { ApiFailureType, ApiResponseType } from "@/types/api";
 
 /**
  * What a query throws when it must fail as a query instead of caching the

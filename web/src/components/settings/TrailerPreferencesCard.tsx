@@ -31,10 +31,7 @@ import {
 } from "@/lib/query-opts";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { showActionFailed } from "@/lib/toast-helpers";
-import type {
-  TrailerPreferencesData,
-  TrailerSource,
-} from "@/types";
+import type { TrailerPreferencesData, TrailerSource } from "@/types/playback";
 
 /** Explains that this card writes to the account rather than the browser. */
 const ACCOUNT_SCOPE_DESCRIPTION =

@@ -17,7 +17,7 @@ import {
 } from "@/lib/format";
 import { trimmedOrNull } from "@/lib/nullable";
 import { cn } from "@/lib/utils";
-import type { PlaybackChapterType } from "@/types";
+import type { PlaybackChapterType } from "@/types/playback";
 
 type ChapterMenuProps = {
   chapters: PlaybackChapterType[];

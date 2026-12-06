@@ -9,7 +9,7 @@ import {
   auroraPines,
   glacierSessions,
 } from "./fixtures/music";
-import type { AlbumSearchResultType, MusicMatchRequest } from "../src/types";
+import type { AlbumSearchResultType, MusicMatchRequest } from "../src/types/music";
 
 function albumMatch(fields: Partial<AlbumSearchResultType>): AlbumSearchResultType {
   return {

@@ -9,8 +9,8 @@ import type {
   AudioPlayerActions,
   AudioPlayerQueueState,
   PlayableTrackData,
-  TrackType,
-} from "@/types";
+} from "@/types/audio-player";
+import type { TrackType } from "@/types/music";
 import AudioPlayer from "@/components/playback/AudioPlayer";
 import {
   AudioPlayerActionsContext,

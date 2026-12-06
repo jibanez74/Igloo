@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import type { AdminUserType } from "../src/types";
+import type { AdminUserType } from "../src/types/user";
 import { getApiData, readJSON } from "./e2e-api";
 
 // Disposable accounts for specs that drive the Users API. Every helper runs on

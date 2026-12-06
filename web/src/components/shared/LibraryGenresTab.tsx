@@ -37,7 +37,7 @@ import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
 import { scrollWindowToTop } from "@/lib/motion";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
-import type { SortOrder } from "@/types";
+import type { SortOrder } from "@/types/api";
 
 
 // One tile geometry whether or not a genre is selected: the grid used to swap

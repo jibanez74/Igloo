@@ -75,7 +75,7 @@ import {
   type WatchRoomConnectionState,
 } from "./useWatchRoomConnection";
 import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
-import type { WatchRoomDetailType, WatchRoomMemberType } from "@/types";
+import type { WatchRoomDetailType, WatchRoomMemberType } from "@/types/watch-rooms";
 
 const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
   "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host needs to close this room and start a new one.";

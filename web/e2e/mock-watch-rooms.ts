@@ -7,7 +7,7 @@ import type {
   WatchRoomMemberType,
   WatchRoomServerEventType,
   WatchRoomType,
-} from "../src/types";
+} from "../src/types/watch-rooms";
 import { WATCH_ROOM_CLIENT_EVENT_TYPES, WATCH_ROOM_EVENT_TYPES } from "../src/lib/constants";
 
 // Watch rooms for the stateful mock API: the HTTP routes and the room socket,

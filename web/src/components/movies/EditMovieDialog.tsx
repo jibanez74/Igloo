@@ -38,7 +38,7 @@ import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import type {
   LibraryMovieDetailsMovieType,
   UpdateMovieMetadataRequest,
-} from "@/types";
+} from "@/types/movies";
 
 type Props = {
   movieId: number;

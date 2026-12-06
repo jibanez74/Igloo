@@ -1,6 +1,6 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
-import type { TrailerPreferencesData } from "../src/types";
+import type { TrailerPreferencesData } from "../src/types/playback";
 import { getApiData, putApiData } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { requireMockApi } from "./e2e-env";

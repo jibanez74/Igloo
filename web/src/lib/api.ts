@@ -6,41 +6,34 @@ import {
 } from "@/lib/constants";
 import type {
   AddMoviesToPlaylistRequest,
-  AdminUserType,
+  CreateMoviePlaylistRequest,
+  MoviePlaylistRowType,
+  TmdbSearchResultType,
+  TmdbSearchMoviesRequest,
+  UpdateMovieMetadataRequest,
+  UpdateMoviePlaylistRequest,
+} from "@/types/movies";
+import type { AdminUserType, AuthUser } from "@/types/user";
+import type {
   ApiFailureType,
   ApiResponseType,
   ApiSuccessType,
-  AuthUser,
-  CreateMoviePlaylistRequest,
+  SortOrder,
+} from "@/types/api";
+import type {
   CreateNotificationRequest,
   CreateNotificationResponseType,
-  QuickConnectLookupType,
+} from "@/types/notifications";
+import type { QuickConnectLookupType } from "@/types/devices";
+import type {
   CreatePlaylistRequest,
-  CreateWatchRoomRequestType,
-  CreateWatchRoomResponseType,
-  JoinWatchRoomResponseType,
-  LeaveWatchRoomResponseType,
-  UpdateWatchRoomMembersRequestType,
-  PlaybackSettingsResponseType,
-  MoviePlaylistRowType,
-  PlaybackMediaRef,
-  TmdbSearchResultType,
   PlaylistMutationResponseType,
   ShuffleTracksResponseType,
   RecordedPlayResponseType,
   TrackLikeToggleResponseType,
   BulkAddResponseType,
-  TmdbSearchMoviesRequest,
   TracksListResponseType,
-  UpdateMovieMetadataRequest,
-  UpdateGeneralSettingsRequest,
-  UpdateGeneralSettingsResponseType,
-  UpdateLibrarySettingsRequest,
-  UpdateLibrarySettingsResponseType,
-  UpdatePlaybackSettingsRequest,
   UpdatePlaylistRequest,
-  UpdateMoviePlaylistRequest,
-  WatchRoomResponseType,
   AlbumSearchRequest,
   AlbumSearchResponseType,
   MusicMatchRequest,
@@ -48,10 +41,28 @@ import type {
   MusicianMatchSearchRequest,
   SpotifyTrackSearchRequest,
   SpotifyTrackSearchResponseType,
+} from "@/types/music";
+import type {
+  CreateWatchRoomRequestType,
+  CreateWatchRoomResponseType,
+  JoinWatchRoomResponseType,
+  LeaveWatchRoomResponseType,
+  UpdateWatchRoomMembersRequestType,
+  WatchRoomResponseType,
+} from "@/types/watch-rooms";
+import type {
+  PlaybackSettingsResponseType,
+  UpdateGeneralSettingsRequest,
+  UpdateGeneralSettingsResponseType,
+  UpdateLibrarySettingsRequest,
+  UpdateLibrarySettingsResponseType,
+  UpdatePlaybackSettingsRequest,
+} from "@/types/settings";
+import type {
+  PlaybackMediaRef,
   TrailerPreferencesData,
   UpdateTrailerPreferencesRequest,
-  SortOrder,
-} from "@/types";
+} from "@/types/playback";
 
 // ============================================================================
 // Request handling (shared)

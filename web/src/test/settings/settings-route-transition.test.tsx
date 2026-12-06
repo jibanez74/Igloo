@@ -10,7 +10,7 @@ import {
   PLAYBACK_SETTINGS_KEY,
   SETTINGS_KEY,
 } from "@/lib/constants";
-import type { AudioPlayerNowPlaying } from "@/types";
+import type { AudioPlayerNowPlaying } from "@/types/audio-player";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import { stubApi } from "../helpers/api";
 import { restoreMatchMedia, expectNoClass } from "../helpers/dom";

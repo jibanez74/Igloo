@@ -6,7 +6,7 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { convertToAudioTrack } from "@/lib/audio-utils";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 import { stubMediaElement } from "../helpers/dom";
 
 const albumDetails = vi.hoisted(() => vi.fn());

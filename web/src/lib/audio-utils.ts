@@ -1,5 +1,5 @@
 import { unwrapString } from "@/lib/nullable";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 
 // Start playback, swallowing the rejection browsers throw when autoplay is
 // blocked — the UI simply stays paused in that case.

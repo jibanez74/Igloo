@@ -8,7 +8,7 @@ import {
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
 } from "@/lib/constants";
-import type { StreamModeId } from "@/types";
+import type { StreamModeId } from "@/types/playback";
 
 const eligibleArgs = {
   trigger: MEDIA_ERR_SRC_NOT_SUPPORTED as number | "stall",

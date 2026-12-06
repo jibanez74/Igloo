@@ -1,7 +1,7 @@
 import { expect, test } from "./e2e-test";
 import type { APIRequestContext, Page } from "@playwright/test";
 
-import type { NotificationTitle } from "../src/types";
+import type { NotificationTitle } from "../src/types/notifications";
 import type { components } from "../src/types/openapi.gen";
 import { getApiData, readJSON } from "./e2e-api";
 import { loginPageViaApi, loginViaApi } from "./e2e-auth";

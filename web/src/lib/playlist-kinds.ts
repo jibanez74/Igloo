@@ -20,7 +20,8 @@ import {
   PLAYLIST_TRACKS_KEY,
   PLAYLISTS_KEY,
 } from "@/lib/constants";
-import type { ApiResponseType, BulkAddResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { BulkAddResponseType } from "@/types/music";
 import type { components } from "@/types/openapi.gen";
 
 export type PlaylistKind = "music" | "movie";

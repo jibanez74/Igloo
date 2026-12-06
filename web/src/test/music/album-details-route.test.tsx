@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ALBUMS_PER_PAGE, DETAIL_PAGE_CONTENT_ENTER_CLASS } from "@/lib/constants";
 import { albumDetailsQueryOpts, likedTrackIdsQueryOpts } from "@/lib/query-opts";
 import { routeTree } from "@/routeTree.gen";
-import type { AlbumDetailsResponseType } from "@/types";
+import type { AlbumDetailsResponseType } from "@/types/music";
 import { countFetchRequests, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";

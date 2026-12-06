@@ -6,7 +6,7 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import type { TrackListItemType } from "@/types";
+import type { TrackListItemType } from "@/types/music";
 import { stubMediaElement } from "../helpers/dom";
 
 vi.mock("@/lib/api", () => ({

@@ -16,7 +16,7 @@ import { MOTION_SETTINGS_SURFACE_CLASS } from "@/lib/constants";
 import { parseServerTimestamp } from "@/lib/format";
 import { devicesQueryOpts } from "@/lib/query-opts";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
-import type { DeviceType } from "@/types";
+import type { DeviceType } from "@/types/devices";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 function formatDeviceDate(value: string) {

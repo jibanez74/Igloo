@@ -38,12 +38,8 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { scrollWindowToTop } from "@/lib/motion";
-import type {
-  PagedSearchTab,
-  SearchCategoryData,
-  SearchTab,
-  TrackListItemType,
-} from "@/types";
+import type { PagedSearchTab, SearchCategoryData, SearchTab } from "@/types/search";
+import type { TrackListItemType } from "@/types/music";
 import { searchSearchSchema, type SearchParams } from "@/lib/route-search";
 import { nounForCount, pluralize } from "@/lib/format";
 import { routeHead } from "@/lib/route-head";

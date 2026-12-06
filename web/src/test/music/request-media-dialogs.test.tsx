@@ -5,12 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import RequestAlbumDialog from "@/components/music/RequestAlbumDialog";
 import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import { AUTH_USER_KEY } from "@/lib/constants";
-import type {
-  ApiResponseType,
-  CreateNotificationResponseType,
-  AlbumSearchResultType,
-  SpotifyTrackSearchResultType,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { CreateNotificationResponseType } from "@/types/notifications";
+import type { AlbumSearchResultType, SpotifyTrackSearchResultType } from "@/types/music";
 import { authUserData } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 

@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import MusicRequestDialog from "@/components/music/MusicRequestDialog";
 import { searchSpotifyTracks } from "@/lib/api";
 import { formatTrackDuration } from "@/lib/format";
-import type { SpotifyTrackSearchResultType } from "@/types";
+import type { SpotifyTrackSearchResultType } from "@/types/music";
 
 type RequestTrackDialogProps = {
   open: boolean;

@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 import PlaybackStatusScreen from "@/components/playback/PlaybackStatusScreen";
 import { capitalize } from "@/lib/format";
-import type { PlaybackStatus } from "@/types";
+import type { PlaybackStatus } from "@/types/playback";
 
 type PlaybackStatusViewProps = {
   status: Exclude<PlaybackStatus, { kind: "ready" }>;

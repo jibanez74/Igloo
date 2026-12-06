@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import TrackActionsMenu from "@/components/music/TrackActionsMenu";
-import type { TrackItemVariant } from "@/types";
+import type { TrackItemVariant } from "@/types/music";
 
 export type TrackItemProps = {
   // Core track data

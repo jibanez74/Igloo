@@ -8,7 +8,8 @@ import {
   WATCH_ROOM_KEY,
   WATCH_ROOMS_KEY,
 } from "@/lib/constants";
-import type { ApiResponseType, WatchRoomType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { WatchRoomType } from "@/types/watch-rooms";
 import { renderWithQueryClient } from "@/test/helpers/render";
 
 const deleteWatchRoomMock = vi.fn();

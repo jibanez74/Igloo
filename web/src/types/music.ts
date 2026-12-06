@@ -109,8 +109,6 @@ export type PlaylistTrackType = Schema["PlaylistTrack"];
 
 export type PlaylistTracksResponseType = Schema["PlaylistTracksData"];
 
-export type PlaylistCollaboratorType = Schema["PlaylistCollaborator"];
-
 export type PlaylistDetailResponseType = Schema["MusicPlaylistDetailData"];
 
 // Create and update answer with the bare playlist row, without the summary's

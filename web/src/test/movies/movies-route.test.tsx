@@ -9,7 +9,7 @@ import {
   MOVIES_PER_PAGE,
   MOVIES_STATS_KEY,
 } from "@/lib/constants";
-import type { MoviePlaylistSummaryType } from "@/types";
+import type { MoviePlaylistSummaryType } from "@/types/movies";
 import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import {

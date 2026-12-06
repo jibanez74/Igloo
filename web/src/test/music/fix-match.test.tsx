@@ -6,7 +6,7 @@ import type {
   AlbumSearchResultType,
   MusicianDetailsResponseType,
   MusicianMatchResultType,
-} from "@/types";
+} from "@/types/music";
 import {
   countFetchRequests,
   deferredResponse,

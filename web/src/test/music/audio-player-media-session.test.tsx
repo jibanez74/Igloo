@@ -15,7 +15,7 @@ import {
   MOTION_PLAYER_CHROME_BUTTON_CLASS,
   MOTION_PLAYER_CHROME_ENTER_CLASS,
 } from "@/lib/constants";
-import type { TrackType } from "@/types";
+import type { TrackType } from "@/types/music";
 import { nullableInt64 } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 import { stubMediaElement } from "../helpers/dom";

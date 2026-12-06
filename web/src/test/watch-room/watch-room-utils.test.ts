@@ -4,7 +4,7 @@ import {
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
 } from "@/lib/watch-room";
-import type { WatchRoomServerEventType } from "@/types";
+import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
   it("builds direct and HLS stream URLs from the room playback mode", () => {

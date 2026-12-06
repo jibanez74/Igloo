@@ -2,7 +2,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
-import type { AlbumSearchResultType, ApiResponseType } from "@/types";
+import type { AlbumSearchResultType } from "@/types/music";
+import type { ApiResponseType } from "@/types/api";
 import { renderWithQueryClient } from "../helpers/render";
 
 const toastMocks = vi.hoisted(() => ({

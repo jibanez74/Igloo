@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TrailerPreferencesCard from "@/components/settings/TrailerPreferencesCard";
 import { BUSY_CONTROL_CLASS, LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
-import type { TrailerPreferencesData } from "@/types";
+import type { TrailerPreferencesData } from "@/types/playback";
 import { mutationSettled, renderAcrossSessions } from "../helpers/session";
 import { renderWithQueryClient } from "../helpers/render";
 

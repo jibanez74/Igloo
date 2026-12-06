@@ -58,7 +58,7 @@ import { cn } from "@/lib/utils";
 import type {
   LibraryMovieDetailsMovieType,
   LibraryMovieDetailsResponse,
-} from "@/types";
+} from "@/types/movies";
 import type { CastSectionItem } from "@/components/shared/CastSection";
 
 // The stored year, else the release date's; the page and its head both show it.
