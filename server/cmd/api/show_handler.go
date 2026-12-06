@@ -316,9 +316,8 @@ func (app *Application) GetShowGenresList(w http.ResponseWriter, r *http.Request
 }
 
 func (app *Application) GetShowsByGenreLibrary(w http.ResponseWriter, r *http.Request) {
-	genreID, err := strconv.ParseInt(chi.URLParam(r, "genreId"), 10, 64)
-	if err != nil || genreID <= 0 {
-		helpers.ErrorJSON(w, errors.New("invalid genre id"), http.StatusBadRequest)
+	genreID, ok := parseIDParam(w, r, "genreId", "invalid genre id")
+	if !ok {
 		return
 	}
 

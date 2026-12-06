@@ -6,10 +6,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"net/http"
-	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // notificationListLimit caps how many notifications a single list request
@@ -58,16 +55,6 @@ func (app *Application) notificationViewerIsAdmin(w http.ResponseWriter, r *http
 	}
 
 	return isAdmin, true
-}
-
-func parseNotificationID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		helpers.ErrorJSON(w, errors.New("invalid notification id"), http.StatusBadRequest)
-		return 0, false
-	}
-
-	return id, true
 }
 
 func (app *Application) CreateNotification(w http.ResponseWriter, r *http.Request) {
@@ -182,7 +169,7 @@ func (app *Application) GetUnreadNotificationCount(w http.ResponseWriter, r *htt
 func (app *Application) MarkNotificationRead(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	notificationID, ok := parseNotificationID(w, r)
+	notificationID, ok := parseIDParam(w, r, "id", "invalid notification id")
 	if !ok {
 		return
 	}
@@ -234,7 +221,7 @@ func (app *Application) MarkAllNotificationsRead(w http.ResponseWriter, r *http.
 func (app *Application) DeleteNotification(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	notificationID, ok := parseNotificationID(w, r)
+	notificationID, ok := parseIDParam(w, r, "id", "invalid notification id")
 	if !ok {
 		return
 	}

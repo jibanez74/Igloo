@@ -7,9 +7,6 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"net/http"
-	"strconv"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // The page size every paginated library listing answers with — movies, shows,
@@ -171,10 +168,8 @@ func (app *Application) GetMovieGenresList(w http.ResponseWriter, r *http.Reques
 }
 
 func (app *Application) GetMoviesByGenreLibrary(w http.ResponseWriter, r *http.Request) {
-	genreIDStr := chi.URLParam(r, "genreId")
-	genreID, err := strconv.ParseInt(genreIDStr, 10, 64)
-	if err != nil || genreID <= 0 {
-		helpers.ErrorJSON(w, errors.New("invalid genre id"), http.StatusBadRequest)
+	genreID, ok := parseIDParam(w, r, "genreId", "invalid genre id")
+	if !ok {
 		return
 	}
 
@@ -241,10 +236,8 @@ func (app *Application) GetLikedMovies(w http.ResponseWriter, r *http.Request) {
 
 func (app *Application) GetMovieLikeStatus(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
-	idParam := chi.URLParam(r, "id")
-	movieID, err := strconv.ParseInt(idParam, 10, 64)
-	if err != nil || movieID <= 0 {
-		helpers.ErrorJSON(w, errors.New(invalidMovieIDMessage), http.StatusBadRequest)
+	movieID, ok := parseIDParam(w, r, "id", invalidMovieIDMessage)
+	if !ok {
 		return
 	}
 

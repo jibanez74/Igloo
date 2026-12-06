@@ -10,8 +10,6 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
-
-	"github.com/go-chi/chi/v5"
 )
 
 const watchRoomPlaybackModeDirect = "direct"
@@ -48,15 +46,6 @@ type createWatchRoomRequest struct {
 	AudioTrack     int64   `json:"audio_track"`
 	SubtitleTrack  *int64  `json:"subtitle_track"`
 	InvitedUserIDs []int64 `json:"invited_user_ids"`
-}
-
-func parseRoomID(r *http.Request) (int64, error) {
-	idParam := chi.URLParam(r, "id")
-	roomID, err := strconv.ParseInt(idParam, 10, 64)
-	if err != nil || roomID <= 0 {
-		return 0, errors.New("invalid room id")
-	}
-	return roomID, nil
 }
 
 func isValidPlaybackMode(mode string) bool {
@@ -486,13 +475,12 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	roomID, err := parseRoomID(r)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
+	roomID, ok := parseIDParam(w, r, "id", "invalid room id")
+	if !ok {
 		return
 	}
 
-	_, err = app.Queries.GetWatchRoomByID(r.Context(), roomID)
+	_, err := app.Queries.GetWatchRoomByID(r.Context(), roomID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
@@ -522,9 +510,8 @@ func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {
 func (app *Application) DeleteWatchRoom(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	roomID, err := parseRoomID(r)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
+	roomID, ok := parseIDParam(w, r, "id", "invalid room id")
+	if !ok {
 		return
 	}
 
@@ -568,9 +555,8 @@ type updateWatchRoomMembersRequest struct {
 func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	roomID, err := parseRoomID(r)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
+	roomID, ok := parseIDParam(w, r, "id", "invalid room id")
+	if !ok {
 		return
 	}
 
@@ -724,9 +710,8 @@ func (app *Application) replaceWatchRoomInvitees(ctx context.Context, roomID, ow
 func (app *Application) LeaveWatchRoom(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	roomID, err := parseRoomID(r)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
+	roomID, ok := parseIDParam(w, r, "id", "invalid room id")
+	if !ok {
 		return
 	}
 

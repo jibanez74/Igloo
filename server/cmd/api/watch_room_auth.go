@@ -129,9 +129,8 @@ func (app *Application) loadAuthorizedWatchRoom(ctx context.Context, roomID, use
 func (app *Application) loadAuthorizedWatchRoomForRequest(w http.ResponseWriter, r *http.Request) (database.WatchRoom, int64, bool) {
 	userID := app.userIDFromRequest(r)
 
-	roomID, err := parseRoomID(r)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
+	roomID, ok := parseIDParam(w, r, "id", "invalid room id")
+	if !ok {
 		return database.WatchRoom{}, 0, false
 	}
 
