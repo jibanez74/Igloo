@@ -3,8 +3,10 @@ import type { RefObject } from "react";
 import { AUDIO_SEEK_STEP_SECONDS } from "@/lib/constants";
 import { playMediaElement } from "@/lib/audio-utils";
 import {
+  absoluteArtworkUrl,
   claimMediaSession,
   getMediaSessionOwner,
+  mediaSessionSupported,
   ownsMediaSession,
   releaseMediaSession,
   subscribeMediaSessionOwner,
@@ -23,12 +25,7 @@ function trackMetadata(
     return null;
   }
 
-  // MediaMetadata artwork wants absolute URLs; new URL() leaves already
-  // absolute covers untouched and resolves /api paths against the origin.
-  const artworkUrl = albumCover
-    ? new URL(albumCover, window.location.origin).toString()
-    : null;
-
+  const artworkUrl = absoluteArtworkUrl(albumCover);
   return new MediaMetadata({
     title: trackTitle,
     artist: musicianName ?? albumTitle,
@@ -39,8 +36,7 @@ function trackMetadata(
 
 function positionStateSupported() {
   return (
-    typeof navigator !== "undefined" &&
-    "mediaSession" in navigator &&
+    mediaSessionSupported() &&
     typeof navigator.mediaSession?.setPositionState === "function"
   );
 }
@@ -153,7 +149,7 @@ export function useAudioMediaSession({
     sessionOwner === null || sessionOwner === MUSIC_SESSION;
 
   useEffect(() => {
-    if (!("mediaSession" in navigator)) return;
+    if (!mediaSessionSupported()) return;
 
     // Clear stale lock-screen/OS media info once playback stops; otherwise
     // the last track keeps showing after the player is closed.
@@ -176,7 +172,7 @@ export function useAudioMediaSession({
   // "music is playing": a video page claims them while music's own pause is
   // still on its way, and must not lose them back in that moment.
   useEffect(() => {
-    if (!("mediaSession" in navigator)) return;
+    if (!mediaSessionSupported()) return;
     if (isPlaying && currentTrackId !== null) claimSession();
   }, [isPlaying, currentTrackId]);
 

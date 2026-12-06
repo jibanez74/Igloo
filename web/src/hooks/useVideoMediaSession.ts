@@ -7,8 +7,10 @@ import {
 } from "react";
 import type { RefObject } from "react";
 import {
+  absoluteArtworkUrl,
   claimMediaSession,
   getMediaSessionOwner,
+  mediaSessionSupported,
   releaseMediaSession,
   subscribeMediaSessionOwner,
   updateMediaSessionMetadata,
@@ -39,32 +41,14 @@ const DEFAULT_SEEK_STEP_SEC = 10;
  */
 const MEDIA_SESSION_POSITION_MIN_DELTA_SEC = 5;
 
-function mediaSessionSupported() {
-  return (
-    typeof navigator !== "undefined" &&
-    "mediaSession" in navigator &&
-    typeof window !== "undefined"
-  );
-}
-
-function mediaMetadataSupported() {
-  return typeof MediaMetadata !== "undefined";
-}
-
-function toAbsoluteArtworkUrl(url: string | null | undefined) {
-  if (!url) return null;
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  return `${window.location.origin}${url}`;
-}
-
 function videoMetadata(
   title: string,
   artist: string | undefined,
   artworkUrl: string | null | undefined,
 ) {
-  if (!mediaMetadataSupported()) return null;
+  if (typeof MediaMetadata === "undefined") return null;
 
-  const artwork = toAbsoluteArtworkUrl(artworkUrl);
+  const artwork = absoluteArtworkUrl(artworkUrl);
   return new MediaMetadata({
     title,
     artist,

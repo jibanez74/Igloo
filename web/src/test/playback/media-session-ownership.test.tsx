@@ -2,7 +2,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAudioMediaSession } from "@/hooks/useAudioMediaSession";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
-import { MEDIA_SESSION_ACTIONS } from "@/lib/media-session";
+import { absoluteArtworkUrl, MEDIA_SESSION_ACTIONS } from "@/lib/media-session";
 
 // Music and video share navigator.mediaSession. These mount both real hooks,
 // the way the app does (the music player stays mounted under every page), and
@@ -265,5 +265,20 @@ describe("Media Session ownership between music and video", () => {
 
     expect(fake.session.metadata?.title).toBe("Song");
     expect(registered()).toEqual([...MEDIA_SESSION_ACTIONS]);
+  });
+});
+
+describe("absoluteArtworkUrl", () => {
+  it.each([
+    ["https://image.tmdb.org/t/p/w500/a.jpg", "https://image.tmdb.org/t/p/w500/a.jpg"],
+    ["/api/static/movies/1/poster.jpg", `${window.location.origin}/api/static/movies/1/poster.jpg`],
+    ["//cdn.example.com/a.jpg", `${window.location.protocol}//cdn.example.com/a.jpg`],
+  ])("resolves %s against the page", (url, expected) => {
+    expect(absoluteArtworkUrl(url)).toBe(expected);
+  });
+
+  it("has nothing for no artwork", () => {
+    expect(absoluteArtworkUrl(null)).toBeNull();
+    expect(absoluteArtworkUrl("")).toBeNull();
   });
 });
