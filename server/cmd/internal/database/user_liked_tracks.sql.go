@@ -95,9 +95,9 @@ type GetLikedTracksForUserRow struct {
 	MusicianName sql.NullString `json:"musician_name"`
 }
 
-// created_at has one-second resolution, so the rowid (insertion order) orders
-// likes made in the same second; idx_user_liked_tracks_user_created is
-// ascending so a backward scan of it serves both terms.
+// created_at has one-second resolution, so the rowid orders same-second likes;
+// idx_user_liked_tracks_user_created is ascending so a backward scan serves
+// both terms.
 func (q *Queries) GetLikedTracksForUser(ctx context.Context, arg GetLikedTracksForUserParams) ([]GetLikedTracksForUserRow, error) {
 	rows, err := q.query(ctx, q.getLikedTracksForUserStmt, getLikedTracksForUser, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {

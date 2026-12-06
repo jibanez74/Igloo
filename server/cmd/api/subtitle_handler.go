@@ -182,6 +182,8 @@ func (app *Application) cachedSubtitleWebVTT(cacheKey string, generation uint64)
 // a whole-file read for Matroska. Each caller waits in a goroutine counted in
 // app.Wait before returning, so shutdown never passes Wait with a run to start.
 func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, generation uint64) ([]byte, error) {
+	// Buffered: a caller whose ctx ended stops reading, and the send must not
+	// strand this goroutine before its app.Wait.Done.
 	results := make(chan singleflight.Result, 1)
 	app.Wait.Add(1)
 	go func() {

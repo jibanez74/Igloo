@@ -28,14 +28,18 @@ type Album struct {
 }
 
 type Candidate struct {
-	ID             string
-	Title          string
-	Artist         string
-	ArtistName     string
-	ArtistIDs      []string
-	Tracks         int
-	Year           int
-	Official       bool
+	ID     string
+	Title  string
+	Artist string
+	// The credit with each artist's own name, where the catalog tells it from
+	// the credited one; blank when it gives none.
+	ArtistName string
+	ArtistIDs  []string
+	Tracks     int
+	Year       int
+	Official   bool
+	// Lower case, as rate compares them: album, single, ep, broadcast or other;
+	// secondary types such as live, soundtrack, compilation or remix.
 	Type           string
 	SecondaryTypes []string
 	Relevance      int

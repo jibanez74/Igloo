@@ -88,9 +88,11 @@ type HLSSession struct {
 	// Closes when a copy-video start measurement finishes; nil when the start
 	// was known at creation.
 	actualStartReady chan struct{}
-	SourceFrameRate  float64
-	StartedAt        time.Time
-	FirstServeOnce   sync.Once
+	// The playlist-sizing rate (hlsPlaylistFrameRate), not the nominal rate
+	// HLSParams gets; zero means unknown.
+	SourceFrameRate float64
+	StartedAt       time.Time
+	FirstServeOnce  sync.Once
 }
 
 func (s *HLSSession) setActualStartSec(startSec float64) {

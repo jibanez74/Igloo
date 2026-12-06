@@ -12,9 +12,9 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// Changing the password bumps the version, so every other session stops
-// matching; a deleted user has none. IsAuth checks both on every cookie
-// request. Device tokens are revoked by deleting their rows instead.
+// A cookie session records its user's version at login; a password change bumps
+// it and a deleted user has none, which IsAuth checks on every cookie request.
+// Device tokens are revoked by deleting their rows instead.
 const cookieSessionVersion = "session_version"
 
 const (
@@ -96,8 +96,9 @@ func (app *Application) requireCurrentCookieSession(w http.ResponseWriter, r *ht
 	return false
 }
 
-// Every cookie session that recorded the old version stops matching; the caller
-// decides whether its own carries on.
+// Hash, version bump and device revocation commit together, so a new password
+// never leaves old device tokens valid. Every cookie session on the old
+// version stops matching; the caller decides whether its own carries on.
 func (app *Application) changePassword(ctx context.Context, userID int64, passwordHash string) (int64, error) {
 	tx, err := app.DB.BeginTx(ctx, nil)
 	if err != nil {

@@ -37,6 +37,8 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 	}
 	report.status.EnrichmentTotal += int(total)
 	s.publish(report)
+	// A nil answer means Apple no longer lists the collection; a failed request
+	// leaves its ids absent, so their albums wait for the next scan.
 	answers := make(map[int64]*itunes.Album)
 	var after int64
 	for !scan.appleBreaker.Stopped {
@@ -243,9 +245,9 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 	return owner, saveAppleOutcome(ctx, qtx, txScan, musicEntityAlbum, owner, &resolvedMatch{status: musicStatusMatched})
 }
 
-// A merge deletes the redundant album with its title, artist and match lock, so
-// an admin-fixed album, or one whose files make the collection, takes it from a
-// holder whose match is not fixed or whose last track left.
+// The merge deletes the redundant album's title, artist and match lock. A fixed
+// album takes the collection from an unfixed or empty holder, an unfixed one
+// only from an unfixed, empty holder.
 func albumKeepingCollection(ctx context.Context, qtx *database.Queries, holder, albumID int64, appleID sql.NullInt64) (int64, int64, error) {
 	lock, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
 	if err != nil {

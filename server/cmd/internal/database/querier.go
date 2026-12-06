@@ -11,53 +11,38 @@ import (
 
 type Querier interface {
 	AddCollaborator(ctx context.Context, arg AddCollaboratorParams) (PlaylistCollaborator, error)
-	// Zero rows affected means the movie was already in the playlist; the unique
-	// constraint replaces a separate membership pre-check.
+	// Zero rows affected means already in the playlist; the unique constraint
+	// replaces a membership pre-check.
 	AddMovieToPlaylist(ctx context.Context, arg AddMovieToPlaylistParams) (int64, error)
-	// Zero rows affected means the track was already in the playlist; the unique
-	// constraint replaces a separate membership pre-check.
+	// Zero rows affected means already in the playlist; the unique constraint
+	// replaces a membership pre-check.
 	AddTrackToPlaylist(ctx context.Context, arg AddTrackToPlaylistParams) (int64, error)
 	AddWatchRoomMember(ctx context.Context, arg AddWatchRoomMemberParams) error
 	AdminUpdateUser(ctx context.Context, arg AdminUpdateUserParams) (AdminUpdateUserRow, error)
-	// Gives the album the cover the lookup stages found, the Cover Art Archive's
-	// first, then fanart.tv's, then Spotify's (Spotify's first for an album whose
-	// match was fixed on Spotify), unless Apple set another since the stages last
-	// gave it one.
+	// Cover order: Cover Art Archive, fanart.tv, Spotify (Spotify first for a
+	// Spotify-fixed match); skipped when Apple set another since the stages last
+	// gave one.
 	ApplyMusicAlbumArtCover(ctx context.Context, id int64) error
-	// Gives the artist the photo and background the artist stages found:
-	// TheAudioDB's first, then fanart.tv's, then, for a photo, Spotify's
-	// (Spotify's first for an artist whose match was fixed on Spotify).
+	// Photo and background order: TheAudioDB, fanart.tv, then Spotify for a photo
+	// (Spotify first for a Spotify-fixed match).
 	ApplyMusicianArt(ctx context.Context, id int64) error
 	ClearArtworkStaticDir(ctx context.Context) error
 	ClearMovieTmdbRetry(ctx context.Context, movieID int64) error
-	// Drops the covers found for the album's release group, which a new group
-	// makes another album's.
 	ClearMusicAlbumCoverArt(ctx context.Context, albumID int64) error
-	// Takes the album's Spotify id away: a match its tracks contradicted, one an
-	// admin replaced or reset, or one another album takes. With
-	// ClearMusicAlbumSpotifyFallback, which clears the values the match gave, it
-	// is followed by the rules that rebuild the album's date, type, track count
-	// and cover without them (applyAlbumValues).
+	// Paired with ClearMusicAlbumSpotifyFallback, then the rules that rebuild date,
+	// type, track count and cover (applyAlbumValues).
 	ClearMusicAlbumSpotify(ctx context.Context, id int64) error
 	ClearMusicAlbumSpotifyFallback(ctx context.Context, albumID int64) error
-	// Drops the album's Spotify track pairings; a track Apple paired keeps the
-	// explicit flag Apple gave it.
+	// A track Apple paired keeps the explicit flag Apple gave it.
 	ClearMusicAlbumTrackLinks(ctx context.Context, albumID sql.NullInt64) error
-	// Drops an artist's Spotify match: its id and the photo it gave.
 	ClearMusicArtistSpotify(ctx context.Context, id int64) error
-	// Drops one track's Spotify pairing; a track Apple paired keeps the explicit
-	// flag Apple gave it.
 	ClearMusicTrackSpotify(ctx context.Context, id int64) error
-	// Drops what the worker found for an artist by its MusicBrainz id, and the id:
-	// photos, backgrounds and the biography belong to the artist it named.
 	ClearMusicianLookups(ctx context.Context, musicianID int64) error
 	ClearShowEpisodeRetry(ctx context.Context, episodeID int64) error
 	ClearShowRetry(ctx context.Context, showID int64) error
 	ClearShowSeasonRetry(ctx context.Context, seasonID int64) error
 	CountAdmins(ctx context.Context) (int64, error)
 	CountMoviesForGenre(ctx context.Context, genreID int64) (int64, error)
-	// The pending_enrichment a scan reports when it reads only part of the index:
-	// a movie with no TMDB match or a queued retry.
 	CountMoviesPendingEnrichment(ctx context.Context) (int64, error)
 	CountMusicAlbumTracks(ctx context.Context, albumID sql.NullInt64) (int64, error)
 	CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error)
@@ -69,12 +54,9 @@ type Querier interface {
 	CountUserLikedTracks(ctx context.Context, userID int64) (int64, error)
 	CountUsersByIDs(ctx context.Context, ids []int64) (int64, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (CreateDeviceRow, error)
-	// Link a movie to an extra video (trailer/special feature). Idempotent.
 	CreateMovieExtraVideo(ctx context.Context, arg CreateMovieExtraVideoParams) error
-	// Link movie to genre via junction table
 	CreateMovieGenre(ctx context.Context, arg CreateMovieGenreParams) error
 	CreateMoviePlaylist(ctx context.Context, arg CreateMoviePlaylistParams) (Playlist, error)
-	// Link movie to production company via junction table
 	CreateMovieProductionCompany(ctx context.Context, arg CreateMovieProductionCompanyParams) error
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
 	CreatePlaylist(ctx context.Context, arg CreatePlaylistParams) (Playlist, error)
@@ -95,7 +77,6 @@ type Querier interface {
 	CreateTrackMusician(ctx context.Context, arg CreateTrackMusicianParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateWatchRoom(ctx context.Context, arg CreateWatchRoomParams) (WatchRoom, error)
-	// RETURNING doubles as the existence check: no row means no such album.
 	DeleteAlbum(ctx context.Context, id int64) (string, error)
 	DeleteDevice(ctx context.Context, id int64) error
 	DeleteDeviceForUser(ctx context.Context, arg DeleteDeviceForUserParams) (int64, error)
@@ -107,46 +88,29 @@ type Querier interface {
 	DeleteMissingMovie(ctx context.Context, arg DeleteMissingMovieParams) (int64, error)
 	DeleteMissingShowFile(ctx context.Context, arg DeleteMissingShowFileParams) (int64, error)
 	DeleteMissingTrack(ctx context.Context, arg DeleteMissingTrackParams) (int64, error)
-	// Delete a movie by ID. Related data is cascade-deleted via ON DELETE CASCADE.
 	DeleteMovie(ctx context.Context, id int64) error
-	// Delete all audio streams for a movie
 	DeleteMovieAudioStreams(ctx context.Context, movieID int64) error
-	// Remove all cast entries for a movie (used before re-identifying with TMDB).
 	DeleteMovieCast(ctx context.Context, movieID int64) error
-	// Delete all chapters for a movie
 	DeleteMovieChapters(ctx context.Context, movieID int64) error
-	// Remove all crew entries for a movie (used before re-identifying with TMDB).
 	DeleteMovieCrew(ctx context.Context, movieID int64) error
-	// Remove all extra-video links for a movie (e.g. before re-scanning).
 	DeleteMovieExtraVideos(ctx context.Context, movieID int64) error
-	// Remove all genre links for a movie
 	DeleteMovieGenres(ctx context.Context, movieID int64) error
-	// Remove all production company links for a movie
 	DeleteMovieProductionCompanies(ctx context.Context, movieID int64) error
 	DeleteMovieRemuxSafetyVerdicts(ctx context.Context, movieID int64) error
-	// Delete all subtitles for a movie
 	DeleteMovieSubtitles(ctx context.Context, movieID int64) error
-	// Delete all video streams for a movie
 	DeleteMovieVideoStreams(ctx context.Context, movieID int64) error
 	DeleteMovieWatchProgress(ctx context.Context, arg DeleteMovieWatchProgressParams) error
-	// Forgets the album's Cover Art Archive and fanart.tv outcomes, as when the
-	// covers they found are dropped for a release group the album no longer has:
-	// should it get that group back, it is asked again.
+	// Asked again should the album get its release group back.
 	DeleteMusicAlbumArtOutcomes(ctx context.Context, entityID int64) error
-	// Forgets the outcomes of the background worker's lookups of the album and of
-	// its tracks (Spotify's pairings), so its next pass looks the album up again.
-	// Apple's, which a scan settles, stay.
+	// Apple's outcomes, which a scan settles, stay.
 	DeleteMusicAlbumLookupOutcomes(ctx context.Context, albumID int64) error
 	DeleteMusicAlbumTrackMatches(ctx context.Context, albumID sql.NullInt64) error
 	DeleteMusicCreditIDs(ctx context.Context, trackID int64) error
 	DeleteMusicCreditMetadata(ctx context.Context, trackID int64) error
-	// Every provider's outcome for the entity.
 	DeleteMusicProviderMatches(ctx context.Context, arg DeleteMusicProviderMatchesParams) error
-	// Forgets every outcome of one provider, so its next pass looks everything up
-	// again: a new key may answer what the old one could not.
+	// A new key may answer what the old one could not.
 	DeleteMusicProviderOutcomes(ctx context.Context, provider string) error
-	// Forgets the artist's TheAudioDB and fanart.tv outcomes, as when it lost the
-	// id they were looked up by: should it get that id back, it is asked again.
+	// Asked again should the artist get its id back.
 	DeleteMusicianArtOutcomes(ctx context.Context, entityID int64) error
 	DeleteMusicianLookupOutcomes(ctx context.Context, entityID int64) error
 	DeleteNotificationForUser(ctx context.Context, notificationID int64) (int64, error)
@@ -169,10 +133,7 @@ type Querier interface {
 	DeleteShowSeasonCast(ctx context.Context, seasonID int64) error
 	DeleteShowSeasonCrew(ctx context.Context, seasonID int64) error
 	DeleteShowSeasonExtraVideo(ctx context.Context, seasonID int64) error
-	// Deletes all genre relationships for a track.
 	DeleteTrackGenres(ctx context.Context, trackID int64) error
-	// Deletes all genre relationships for a track except the specified genres.
-	// Used to efficiently update genres: only removes stale relationships.
 	DeleteTrackGenresExcept(ctx context.Context, arg DeleteTrackGenresExceptParams) error
 	DeleteTrackMusicians(ctx context.Context, trackID int64) error
 	DeleteTrackMusiciansExcept(ctx context.Context, arg DeleteTrackMusiciansExceptParams) error
@@ -181,479 +142,290 @@ type Querier interface {
 	FindMusicAlbumIdentity(ctx context.Context, arg FindMusicAlbumIdentityParams) (int64, error)
 	FindMusicArtistIdentity(ctx context.Context, identityKey string) (int64, error)
 	FindMusicGenreIdentity(ctx context.Context, identityKey string) (int64, error)
-	// A moved file whose name and folders can give it its title, album, artist or
-	// numbers, or one without a disc number moved into a disc folder
-	// (into_disc_folder), forgets its content digest: the next run that reads it
-	// resolves it again rather than only recording its new fingerprint. A disc
-	// tag outranks the folder, so a tagged disc keeps its digest, and with it its
-	// provider pairing. The rest of the fingerprint stays, so a second move is
-	// still recognized.
+	// A moved file whose name or folders can give it its title, album, artist or
+	// numbers, or that moved into a disc folder (into_disc_folder), forgets its
+	// content digest so the next run resolves it again. A disc tag outranks the
+	// folder, so a tagged disc keeps its digest and provider pairing. The rest of
+	// the fingerprint stays so a second move is recognized.
 	ForgetTrackFingerprintHash(ctx context.Context, arg ForgetTrackFingerprintHashParams) (int64, error)
 	GetAdminUser(ctx context.Context) (int64, error)
 	GetAlbumByAppleID(ctx context.Context, appleID sql.NullInt64) (int64, error)
 	GetAlbumByID(ctx context.Context, id int64) (Album, error)
 	GetAlbumBySpotifyID(ctx context.Context, spotifyID sql.NullString) (GetAlbumBySpotifyIDRow, error)
-	// Returns all genres associated with an album
 	GetAlbumGenres(ctx context.Context, albumID int64) ([]string, error)
-	// Returns albums sorted alphabetically by title with pagination.
-	// Non-alphabetic titles (numbers, symbols) are grouped under '#' and sorted first.
 	GetAlbumsAlphabetical(ctx context.Context, arg GetAlbumsAlphabeticalParams) ([]GetAlbumsAlphabeticalRow, error)
-	// Sorted by release date (newest first), then by title. The track count is a
-	// correlated subquery: one probe of idx_track_album per album in the artist's
-	// discography, which is tens of rows. The grouped-pass form that lived here
-	// was uncorrelated, so SQLite materialized it by scanning every track in the
-	// library on each artist-detail request.
-	// Undated albums sort last (NULL is smallest); the id orders albums that
-	// share a date, year and sort title.
+	// Track count is a correlated subquery: one idx_track_album probe per
+	// discography album. An uncorrelated grouped form made SQLite scan every track
+	// per request.
+	// Undated albums sort last (NULL is smallest); id orders albums sharing a date,
+	// year and sort title.
 	GetAlbumsByMusicianID(ctx context.Context, musicianID int64) ([]GetAlbumsByMusicianIDRow, error)
-	// The album search's MusicBrainz results in the library, by release group.
-	// The column is not unique, and the caller keeps the last row of a group, so
-	// the oldest album with tracks answers for it: one its last track left keeps
-	// its row and group, and would open an empty page.
+	// Not unique: the caller keeps each group's last row, so this order lets the
+	// oldest album with tracks answer (an emptied one would open an empty page).
 	GetAlbumsByReleaseGroupIDs(ctx context.Context, groupIds []sql.NullString) ([]GetAlbumsByReleaseGroupIDsRow, error)
-	// Batch form of GetAlbumBySpotifyID for the album search's Spotify results:
-	// it only needs the library id per match, not the whole album row.
 	GetAlbumsBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetAlbumsBySpotifyIDsRow, error)
 	GetAlbumsCount(ctx context.Context) (int64, error)
-	// Name fallback for the MusicBrainz results, as
-	// GetAlbumsWithoutSpotifyIDByIdentityKeys is for Spotify's: library albums
-	// with no release group, by the (title, artist) alias keys of the results.
 	GetAlbumsWithoutReleaseGroupByIdentityKeys(ctx context.Context, identityKeys string) ([]MusicAlbumIdentity, error)
-	// Name fallback for the same results: library albums without a Spotify id, by
-	// the (title, artist) alias keys derived from a page of results. The pairs
-	// arrive as a JSON array of two-element arrays, like GetRandomTracks's
-	// exclusions, so the statement stays preparable; each pair is a primary-key
-	// probe of music_album_identity.
+	// Pairs arrive as a JSON array of two-element arrays so the statement stays
+	// preparable.
 	GetAlbumsWithoutSpotifyIDByIdentityKeys(ctx context.Context, identityKeys string) ([]MusicAlbumIdentity, error)
-	// has_pin instead of the PIN itself: the admin listing only shows whether one
-	// is set, so the values never leave the database.
 	GetAllUsers(ctx context.Context) ([]GetAllUsersRow, error)
 	GetArtistByTmdbID(ctx context.Context, tmdbID int64) (Artist, error)
-	// Library artwork, kept by the artwork syncer. Each image column is the value
-	// the API returns and its _source column the provider reference; the triggers
-	// at the end of schema.sql keep the two in step for every other writer. The
-	// syncer's writes leave updated_at alone, like the triggers.
-	//
-	// A full pass lists every table with List*Artwork. A pass of changes lists the
-	// images that still return their source with ListPending*Artwork, through the
-	// partial indexes they name, then every row of the folders those belong in
-	// with List*ArtworkInFolders. Each repeats its table's List*Artwork columns,
-	// so one mapper reads all three; keys arrive as a JSON array of strings, which
-	// integer columns compare as numbers.
+	// Written by the artwork syncer; triggers in schema.sql keep each image column
+	// and its _source in step for other writers. Syncer writes leave updated_at
+	// alone. List*Artwork, ListPending*Artwork and List*ArtworkInFolders repeat the
+	// same columns so one mapper reads all; keys arrive as a JSON array of strings.
 	GetArtworkStaticDir(ctx context.Context) (string, error)
-	// Audio streams for a movie (for technical details and playback settings).
 	GetAudioStreamsByMovieID(ctx context.Context, movieID int64) ([]AudioStream, error)
-	// Cast for a movie with artist name and profile (for details view).
 	GetCastByMovieID(ctx context.Context, movieID int64) ([]GetCastByMovieIDRow, error)
-	// Aggregate cast with artist name and profile. show_cast has no row id, so
-	// credit_id is the stable identity; TMDB can credit one artist with several
-	// roles, which is why the artist id alone will not do.
-	//
-	// Capped at 100 rows. TMDB aggregate credits for a long-running show reach into
-	// the thousands, while the details page bills a few dozen; the cap follows
-	// cast_order, so the billing TMDB considers most relevant is what survives it.
-	// The cap is part of the HTTP contract - see docs/openapi.json.
+	// credit_id is the stable identity (show_cast has no row id; one artist can
+	// have several roles). Capped at 100 rows, following cast_order; the cap is
+	// part of the HTTP contract (docs/openapi.json).
 	GetCastByShowID(ctx context.Context, showID int64) ([]GetCastByShowIDRow, error)
-	// Chapters for a movie (for technical details display).
 	GetChaptersByMovieID(ctx context.Context, movieID int64) ([]Chapter, error)
-	// The episode half of the home "Continue Watching" row. Mirrors
-	// GetContinueWatchingMovies, including the 30-second floor that must match the
-	// web client's WATCH_PROGRESS_MIN_SECONDS, with two differences. An episode the
-	// scanner knows but has no file for cannot be resumed, so the same EXISTS guard
-	// GetShowNextEpisode uses skips it. And a show contributes one card rather than
-	// one per episode: its most recently watched in-progress episode. updated_at
-	// has one-second resolution, so the window breaks a tie on the episode id, as
-	// the outer order and the movie half do; a GROUP BY with a bare MAX() took
-	// whichever tied row the plan reached first. The limit comes from the caller,
-	// as GetContinueWatchingMovies' does.
-	// The episode id orders saves in the same second as the handler's merge does,
-	// so the limit keeps the rows the merged row would.
+	// Mirrors GetContinueWatchingMovies, including the 30-second floor matching the
+	// web client's WATCH_PROGRESS_MIN_SECONDS. An episode with no file cannot be
+	// resumed (same EXISTS guard as GetShowNextEpisode), and a show yields one
+	// card: its latest in-progress episode. The window breaks updated_at ties on
+	// episode id; a bare MAX() took whichever tied row the plan reached first.
+	// Episode id orders same-second saves as the handler's merge does, so the limit
+	// keeps the rows the merged row would.
 	GetContinueWatchingEpisodes(ctx context.Context, arg GetContinueWatchingEpisodesParams) ([]GetContinueWatchingEpisodesRow, error)
-	// The 30-second floor must match the web client's
-	// WATCH_PROGRESS_MIN_SECONDS resume-eligibility floor. The caller passes the
-	// limit so the movie half, the episode half and the merged row all cap at the
-	// handler's continueWatchingLimit.
-	//
-	// backdrop_path and overview are for the home billboard, which features the
-	// first item of the merged row.
-	// updated_at has one-second resolution; the movie id orders saves in the same
-	// second as the handler's merge does, so the limit keeps the rows the merged
-	// row would. idx_movie_watch_progress_user_updated_at ends in movie_id so its
-	// forward scan serves both terms.
+	// The 30-second floor must match the web client's WATCH_PROGRESS_MIN_SECONDS.
+	// The caller passes the limit so the movie half, the episode half and the
+	// merged row all cap at continueWatchingLimit.
+	// updated_at has one-second resolution; movie id orders same-second saves as
+	// the handler's merge does, and idx_movie_watch_progress_user_updated_at ends
+	// in movie_id so one forward scan serves both terms.
 	GetContinueWatchingMovies(ctx context.Context, arg GetContinueWatchingMoviesParams) ([]GetContinueWatchingMoviesRow, error)
-	// Series creators, billed ahead of the aggregate crew on the details page.
 	GetCreatorsByShowID(ctx context.Context, showID int64) ([]GetCreatorsByShowIDRow, error)
-	// Crew for a movie with artist name (for details view).
 	GetCrewByMovieID(ctx context.Context, movieID int64) ([]GetCrewByMovieIDRow, error)
-	// Aggregate crew with artist name. credit_id is the stable identity, as in
-	// GetCastByShowID, and the same 100-row cap applies for the same reason.
+	// Same 100-row cap as GetCastByShowID.
 	GetCrewByShowID(ctx context.Context, showID int64) ([]GetCrewByShowIDRow, error)
 	GetDeviceByTokenHash(ctx context.Context, tokenHash string) (GetDeviceByTokenHashRow, error)
 	GetDevicesByUser(ctx context.Context, userID int64) ([]GetDevicesByUserRow, error)
 	GetGenresByAlbumID(ctx context.Context, albumID sql.NullInt64) ([]GetGenresByAlbumIDRow, error)
-	// Genres linked to a movie (for details view).
 	GetGenresByMovieID(ctx context.Context, movieID int64) ([]GetGenresByMovieIDRow, error)
-	// Returns all genres associated with a musician
 	GetGenresByMusicianID(ctx context.Context, musicianID int64) ([]string, error)
-	// Genres linked to a show (for details view).
 	GetGenresByShowID(ctx context.Context, showID int64) ([]GetGenresByShowIDRow, error)
-	// A scan imports many albums in one second, so the id orders them; read
-	// backwards, the ascending idx_albums_created_at yields both terms.
+	// A scan imports many albums per second, so id breaks ties; the ascending
+	// idx_albums_created_at read backwards yields both terms.
 	GetLatestAlbums(ctx context.Context) ([]GetLatestAlbumsRow, error)
-	// The home rail renders title, poster and year; backdrop_path and overview
-	// are for the billboard, which features the newest movie when nothing is in
-	// progress. Certification is deliberately absent so the row matches the
-	// documented LatestMovie exactly.
-	// CURRENT_TIMESTAMP only has second resolution, so id breaks the ties a bulk
-	// scan creates, as GetLatestShows does.
+	// Certification is deliberately absent so the row matches the documented
+	// LatestMovie. CURRENT_TIMESTAMP has second resolution, so id breaks bulk-scan
+	// ties.
 	GetLatestMovies(ctx context.Context) ([]GetLatestMoviesRow, error)
-	// created_at is written once by UpsertLocalShow, so it orders by first discovery.
-	// CURRENT_TIMESTAMP only has second resolution, so id breaks the ties a bulk scan creates.
+	// CURRENT_TIMESTAMP has second resolution, so id breaks bulk-scan ties.
 	GetLatestShows(ctx context.Context) ([]GetLatestShowsRow, error)
-	// id tie-breaker so LIMIT/OFFSET is stable when titles match.
+	// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 	GetLikedMoviesForUserAsc(ctx context.Context, arg GetLikedMoviesForUserAscParams) ([]GetLikedMoviesForUserAscRow, error)
-	// id tie-breaker so LIMIT/OFFSET is stable when titles match.
+	// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 	GetLikedMoviesForUserDesc(ctx context.Context, arg GetLikedMoviesForUserDescParams) ([]GetLikedMoviesForUserDescRow, error)
 	GetLikedTrackIDsByUserID(ctx context.Context, userID int64) ([]int64, error)
-	// created_at has one-second resolution, so the rowid (insertion order) orders
-	// likes made in the same second; idx_user_liked_tracks_user_created is
-	// ascending so a backward scan of it serves both terms.
+	// created_at has one-second resolution, so the rowid orders same-second likes;
+	// idx_user_liked_tracks_user_created is ascending so a backward scan serves
+	// both terms.
 	GetLikedTracksForUser(ctx context.Context, arg GetLikedTracksForUserParams) ([]GetLikedTracksForUserRow, error)
 	GetMovieByID(ctx context.Context, id int64) (Movie, error)
 	GetMovieByPath(ctx context.Context, filePath string) (GetMovieByPathRow, error)
 	GetMovieDetails(ctx context.Context, id int64) (GetMovieDetailsRow, error)
-	// List all extra videos (trailers, special features) linked to a movie.
 	GetMovieExtraVideos(ctx context.Context, movieID int64) ([]GetMovieExtraVideosRow, error)
 	GetMovieFileFingerprint(ctx context.Context, movieID int64) (GetMovieFileFingerprintRow, error)
 	GetMovieForDirectStream(ctx context.Context, id int64) (GetMovieForDirectStreamRow, error)
-	// Movie genres with counts per tag (genre_type movie only).
-	//
-	// backdrop_candidates is a JSON array of up to eight backdrops, newest movie
-	// first, for the genre tile. The handler picks one per genre: a single pick
-	// here would repeat, because the newest movie is the newest in each of its
-	// genres. Walking idx_movie_genres_genre backwards reads the newest first
-	// without a sort.
+	// backdrop_candidates holds up to eight backdrops, newest movie first; the
+	// handler picks one per genre because a single pick here would repeat (the
+	// newest movie is newest in each of its genres). Walking idx_movie_genres_genre
+	// backwards reads them without a sort.
 	GetMovieGenresWithCounts(ctx context.Context) ([]GetMovieGenresWithCountsRow, error)
-	// The movie twin of GetPlaylistsWithCollaboratorAccess; see the notes there.
-	// artwork holds the posters of the first 24 movies in the order they were
-	// added; the handler keeps the first four distinct ones.
-	// updated_at has one-second resolution; the id keeps same-second ties stable.
+	// The movie twin of GetPlaylistsWithCollaboratorAccess; artwork holds posters
+	// of the first 24 movies in added order.
 	GetMoviePlaylistsWithCollaboratorAccess(ctx context.Context, requestingUserID int64) ([]GetMoviePlaylistsWithCollaboratorAccessRow, error)
 	GetMovieScanIndex(ctx context.Context) ([]GetMovieScanIndexRow, error)
-	// GetMovieScanIndex for one path a run of watcher-detected changes covers:
-	// the file at path, or every file beneath it. lower and upper bound the
-	// children, path + '/' and path + '0' ('/' + 1), so the UNIQUE index seeks.
+	// lower and upper are path + '/' and path + '0' ('/' + 1): the children form
+	// one range the UNIQUE index seeks.
 	GetMovieScanIndexUnder(ctx context.Context, arg GetMovieScanIndexUnderParams) ([]GetMovieScanIndexUnderRow, error)
 	GetMovieWatchProgress(ctx context.Context, arg GetMovieWatchProgressParams) (GetMovieWatchProgressRow, error)
 	GetMoviesByGenreAsc(ctx context.Context, arg GetMoviesByGenreAscParams) ([]GetMoviesByGenreAscRow, error)
 	GetMoviesByGenreDesc(ctx context.Context, arg GetMoviesByGenreDescParams) ([]GetMoviesByGenreDescRow, error)
-	// Resolves a batch of TMDB ids to library movies for the TMDB search mapper and
-	// the person page, which mark each title "already in library". One indexed
-	// pass over idx_movies_tmdb_id instead of a point query per title. tmdb_id is
-	// not unique (two files of one film), so the lowest id is the one linked.
+	// tmdb_id is not unique (two files of one film); the lowest id is the one
+	// linked.
 	GetMoviesByTmdbIDs(ctx context.Context, tmdbIds []sql.NullInt64) ([]GetMoviesByTmdbIDsRow, error)
 	GetMoviesCount(ctx context.Context) (int64, error)
-	// Paginated library A-Z (id tie-breaker so LIMIT/OFFSET is stable when titles match).
+	// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 	GetMoviesLibraryAsc(ctx context.Context, arg GetMoviesLibraryAscParams) ([]GetMoviesLibraryAscRow, error)
-	// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when titles match).
+	// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 	GetMoviesLibraryDesc(ctx context.Context, arg GetMoviesLibraryDescParams) ([]GetMoviesLibraryDescRow, error)
-	// What the cover-art stage reads for one album: its covers and release group,
-	// the covers the lookup stages found, and its Cover Art Archive and fanart.tv
-	// outcomes.
 	GetMusicAlbumCoverArtLookup(ctx context.Context, id int64) (GetMusicAlbumCoverArtLookupRow, error)
 	GetMusicAlbumLocalCover(ctx context.Context, id int64) (GetMusicAlbumLocalCoverRow, error)
 	GetMusicAlbumMatchLock(ctx context.Context, id int64) (sql.NullString, error)
-	// What the MusicBrainz stage reads for one album: its title, artist, year,
-	// the tracks it is known to have (counted as the Spotify stage counts them)
-	// and whether a disc was counted by its files, having more of them than its
-	// tags total, which leaves the count a lower bound, the track count Apple,
-	// else Spotify, gives and Apple's own, which Fix match scores with, the
-	// release, release group and album artist ids most of its tracks carry, its
-	// MusicBrainz outcome, and the release and group that outcome stored.
 	GetMusicAlbumMusicBrainzLookup(ctx context.Context, id int64) (GetMusicAlbumMusicBrainzLookupRow, error)
-	// What the Spotify stage reads for one album: its title, artist and year, its
-	// file count and the tracks it is known to have (each disc's files or the
-	// largest total its tags give, whichever is more, summed: taggers count a
-	// disc's tracks, and a disc with no totals still holds its files; a track
-	// with no disc number is on disc 1; a total past 9999 is a broken tag, read
-	// as 9999), its Apple and Spotify ids, the release its
-	// MusicBrainz match stored, its MusicBrainz and Spotify outcomes, and whether
-	// a track waits to be paired with its Spotify match: one without a Spotify
-	// outcome, or with a failed one whose wait has passed.
+	// Disc totals: each disc's files or its largest tag total, whichever is more,
+	// summed; no disc number is disc 1; a total past 9999 is a broken tag and reads
+	// as 9999.
 	GetMusicAlbumSpotifyLookup(ctx context.Context, id int64) (GetMusicAlbumSpotifyLookupRow, error)
-	// The music stats endpoint needs all three; one round trip instead of three.
 	GetMusicLibraryCounts(ctx context.Context) (GetMusicLibraryCountsRow, error)
-	// The failure bookkeeping of the provider's failed outcome for the entity; no
-	// row otherwise.
 	GetMusicProviderMatchFailure(ctx context.Context, arg GetMusicProviderMatchFailureParams) (GetMusicProviderMatchFailureRow, error)
 	GetMusicianByID(ctx context.Context, id int64) (Musician, error)
 	GetMusicianBySpotifyID(ctx context.Context, spotifyID sql.NullString) (GetMusicianBySpotifyIDRow, error)
-	// What the artist stages read for one artist: its name, whether a track
-	// credits it, its MusicBrainz and Spotify ids and photo, what TheAudioDB and
-	// fanart.tv had, and its outcomes of each.
 	GetMusicianLookup(ctx context.Context, id int64) (GetMusicianLookupRow, error)
-	// Returns musicians sorted alphabetically by sort_name with pagination.
-	// Non-alphabetic names (numbers, symbols) are grouped under '#' and sorted first.
 	// sort_name is not unique, so id breaks ties and pages stay stable.
 	GetMusiciansAlphabetical(ctx context.Context, arg GetMusiciansAlphabeticalParams) ([]GetMusiciansAlphabeticalRow, error)
 	GetMusiciansByAlbumID(ctx context.Context, albumID int64) ([]GetMusiciansByAlbumIDRow, error)
-	// Fix match's Spotify results in the library, by artist id.
 	GetMusiciansBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetMusiciansBySpotifyIDsRow, error)
 	GetMusiciansCount(ctx context.Context) (int64, error)
-	// Networks linked to a show, with the logo and country the About section
-	// renders. The only query in the project that reads networks.
 	GetNetworksByShowID(ctx context.Context, showID int64) ([]GetNetworksByShowIDRow, error)
-	// The viewer's admin flag and unread count in one round trip. The client polls
-	// the badge endpoint, the list endpoint needs both values too, and the database
-	// runs on a single shared connection (InitDB), so the admin check and the count
-	// share one statement. The queue is admin-only, so a non-admin short-circuits
-	// to 0 without touching notifications at all. No rows means the session
-	// outlived its user, which the handlers treat as a stale session.
+	// One statement because the database runs on a single shared connection
+	// (InitDB). A non-admin short-circuits to 0; no rows means a stale session.
 	GetNotificationBadgeForUser(ctx context.Context, userID int64) (GetNotificationBadgeForUserRow, error)
 	GetOrCreateGenre(ctx context.Context, arg GetOrCreateGenreParams) (int64, error)
-	// The show-level retry row is joined in, so its miss backoff needs no second
-	// lookup per show. The season and episode branches are uncorrelated, so each
-	// list is built once per statement from its retry table (CROSS JOIN keeps the
-	// small retry table outermost) instead of walking every season and episode of
-	// every show. The OR only builds them when a show has no show-level retry row.
+	// The season and episode branches are uncorrelated so each list is built once
+	// from its retry table (CROSS JOIN keeps the small retry table outermost)
+	// instead of walking every season and episode; the OR builds them only when a
+	// show has no show-level retry row.
 	GetPendingShows(ctx context.Context, afterID int64) ([]GetPendingShowsRow, error)
 	GetPersonLocalCredits(ctx context.Context, artistID int64) ([]GetPersonLocalCreditsRow, error)
-	// Oldest first; the id orders collaborators added in the same second.
 	GetPlaylistCollaborators(ctx context.Context, playlistID int64) ([]GetPlaylistCollaboratorsRow, error)
-	// Title order matches GET /api/movies/library sort=asc.
 	GetPlaylistMoviesPaginatedAsc(ctx context.Context, arg GetPlaylistMoviesPaginatedAscParams) ([]GetPlaylistMoviesPaginatedAscRow, error)
 	GetPlaylistMoviesPaginatedDesc(ctx context.Context, arg GetPlaylistMoviesPaginatedDescParams) ([]GetPlaylistMoviesPaginatedDescRow, error)
-	// Count, total duration and artwork for the playlist detail response.
-	// artwork is built like GetPlaylistsWithCollaboratorAccess's: the album covers
-	// of the first 24 tracks in playlist order, taken before the covers are looked
-	// at, as a JSON array; the handler keeps the first four distinct ones for the
-	// header's collage.
+	// artwork: album covers of the first 24 tracks in playlist order, taken before
+	// covers are looked at; the handler keeps the first four distinct.
 	GetPlaylistTrackSummary(ctx context.Context, playlistID int64) (GetPlaylistTrackSummaryRow, error)
-	// A reorder that leaves tracks out can tie their positions with listed ones;
-	// id keeps tied tracks in the order they were added, so pages stay stable.
+	// A reorder that leaves tracks out can tie positions; id keeps pages stable.
 	GetPlaylistTracksInfinite(ctx context.Context, arg GetPlaylistTracksInfiniteParams) ([]GetPlaylistTracksInfiniteRow, error)
-	// One seek for every playlist authorization decision: the playlist row by
-	// primary key plus this user's collaborator row (if any) by the
-	// (playlist_id, user_id) unique index. collaborator_can_edit is NULL when the
-	// user is not a collaborator; the handler derives owner/edit/view from that
-	// and p.user_id/p.is_public.
+	// One seek per authorization decision; collaborator_can_edit is NULL when the
+	// user is not a collaborator.
 	GetPlaylistWithAccess(ctx context.Context, arg GetPlaylistWithAccessParams) (GetPlaylistWithAccessRow, error)
-	// Playlists the user owns or collaborates on, newest-updated first. The two
-	// access paths are separate indexed lookups (idx_playlist_user_content, then
-	// idx_playlist_collaborators_user) glued with UNION ALL -- an OR would force a
-	// scan of every user's playlists -- and they are disjoint because the
-	// collaborator branch excludes playlists the user owns.
-	//
-	// Track count and total duration are correlated subqueries, deliberately. The
-	// grouped-pass form that lived here had no correlation to the requesting user,
-	// so SQLite materialized it by scanning the whole tracks table and aggregating
-	// every playlist in the database to annotate this user's handful of rows. Per
-	// row these are index probes on idx_playlist_tracks_position (and the
-	// (playlist_id, track_id) primary key), which is bounded by the page the
-	// handler actually returns.
-	//
-	// owner_name and owner_avatar name the playlist's owner, which a collaborator's
-	// card shows; the handler folds them into an owner object.
-	//
-	// artwork is a JSON array of the album covers of the playlist's first 24
-	// tracks, in playlist order, for the card's collage. The handler keeps the
-	// first four distinct ones. The 24 are taken before the covers are looked at,
-	// so a long playlist without covers is still a short walk of
-	// idx_playlist_tracks_position.
-	// updated_at has one-second resolution; the id keeps same-second ties stable.
+	// Owned and collaborated playlists are separate indexed lookups glued with
+	// UNION ALL (an OR would scan every user's playlists); disjoint because the
+	// collaborator branch excludes owned ones. Track count and duration are
+	// correlated subqueries on purpose: the grouped form had no user correlation,
+	// so SQLite scanned the whole tracks table to annotate a handful of rows.
+	// artwork: covers of the first 24 tracks in playlist order, taken before covers
+	// are looked at so a long playlist without covers is a short
+	// idx_playlist_tracks_position walk; the handler keeps four distinct.
 	GetPlaylistsWithCollaboratorAccess(ctx context.Context, requestingUserID int64) ([]GetPlaylistsWithCollaboratorAccessRow, error)
-	// Production companies linked to a movie (for details view).
 	GetProductionCompaniesByMovieID(ctx context.Context, movieID int64) ([]GetProductionCompaniesByMovieIDRow, error)
-	// Production companies linked to a show (for details view).
 	GetProductionCompaniesByShowID(ctx context.Context, showID int64) ([]GetProductionCompaniesByShowIDRow, error)
-	// One random YouTube trailer per movie, bounded by row_limit, for the pre-roll
-	// library pool. The bare ev.key under GROUP BY picks any of the movie's trailers.
-	// The pick runs on the link table alone, so movies is read only for the chosen
-	// rows; the movie_id foreign key means the join drops none of them. The outer
-	// ORDER BY keeps the random order, which preroll.Select consumes as given.
+	// The pick runs on the link table alone so movies is read only for chosen rows;
+	// the bare ev.key under GROUP BY picks any trailer. The outer ORDER BY keeps
+	// the random order preroll.Select consumes.
 	GetRandomLibraryTrailers(ctx context.Context, arg GetRandomLibraryTrailersParams) ([]GetRandomLibraryTrailersRow, error)
-	// The random pick happens over the bare tracks primary key, so the album and
-	// musician joins run only for the chosen rows instead of the whole library.
-	// The outer ORDER BY RANDOM() re-shuffles just those winners so playback order
-	// stays random too.
-	//
-	// exclude_ids lets an endless shuffle queue say what it already holds. Without
-	// it every refill re-samples the whole table blind, so a library smaller than
-	// the queue returns nothing but duplicates and the client burns a full scan per
-	// retry.
+	// The random pick runs over the bare tracks primary key so the joins run only
+	// for chosen rows; the outer ORDER BY RANDOM() re-shuffles the winners.
+	// exclude_ids stops an endless shuffle queue from re-sampling duplicates when
+	// the library is smaller than the queue.
 	GetRandomTracks(ctx context.Context, arg GetRandomTracksParams) ([]GetRandomTracksRow, error)
-	// Persisted remux-safety verdict for one video stream; the caller compares
-	// the stored fingerprint and treats a mismatch as a miss.
+	// The caller treats a stored-fingerprint mismatch as a miss.
 	GetRemuxSafetyVerdict(ctx context.Context, arg GetRemuxSafetyVerdictParams) (GetRemuxSafetyVerdictRow, error)
 	GetSettings(ctx context.Context) (Setting, error)
 	GetShow(ctx context.Context, id int64) (Show, error)
 	GetShowAudioStreamsByFileID(ctx context.Context, fileID int64) ([]GetShowAudioStreamsByFileIDRow, error)
 	GetShowChaptersByFileID(ctx context.Context, fileID int64) ([]ShowChapter, error)
-	// ============================================================================
-	// Show details page reads.
-	//
-	// The queries below build the show details payload. Like GetLatestShows above,
-	// they are explicit projections that never expose directory_path or local_name,
-	// and they address a season by its number rather than by an internal row id;
-	// the rest of the queries above serve the scanner.
-	// ============================================================================
-	// Show header for the details page. Omits the filesystem columns and the
-	// fields the page does not render (adult, imdb_id, homepage, popularity,
-	// timestamps).
+	// Explicit projections never expose directory_path or local_name; seasons are
+	// addressed by number, not internal id.
 	GetShowDetails(ctx context.Context, id int64) (GetShowDetailsRow, error)
 	GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, error)
-	// Player header for one episode: the episode row plus the season number and
-	// show identity the page titles itself with and navigates back to.
 	GetShowEpisodePlaybackDetails(ctx context.Context, id int64) (GetShowEpisodePlaybackDetailsRow, error)
 	GetShowEpisodeWatchProgress(ctx context.Context, arg GetShowEpisodeWatchProgressParams) (GetShowEpisodeWatchProgressRow, error)
 	GetShowEpisodes(ctx context.Context, seasonID int64) ([]ShowEpisode, error)
-	// Episodes of one season, addressed by (show_id, season_number) so the route
-	// never exposes an internal season id. Carries no file, stream, codec, or
-	// chapter data: those belong to a physical file, and one file can back several
-	// episodes. The requesting user's watch progress rides along so the episode
-	// list can show resume and watched state without a query per row; the CAST
-	// keeps sqlc typing `watched` as a plain bool across the LEFT JOIN.
+	// Addressed by (show_id, season_number) so the route never exposes an internal
+	// season id. No file data: one file can back several episodes. The CAST keeps
+	// sqlc typing `watched` as a plain bool across the LEFT JOIN.
 	GetShowEpisodesBySeasonNumber(ctx context.Context, arg GetShowEpisodesBySeasonNumberParams) ([]GetShowEpisodesBySeasonNumberRow, error)
-	// List all extra videos (trailers, special features) linked to a show.
 	GetShowExtraVideos(ctx context.Context, showID int64) ([]GetShowExtraVideosRow, error)
 	GetShowFileByPath(ctx context.Context, filePath string) (ShowFile, error)
-	// Episodes linked to a file, read before a deletion cascades the links away so
-	// the per-episode runtime caches can be evicted after commit.
+	// Read before a deletion cascades the links away, so runtime caches can be
+	// evicted after commit.
 	GetShowFileEpisodeIDs(ctx context.Context, fileID int64) ([]int64, error)
-	// The physical file behind an episode, for playback and for direct streaming.
-	// An episode may be linked to more than one file (duplicate copies), so the
-	// lowest file id is the deterministic playback target; a combined file is
-	// returned whole, playback never seeks to a guessed episode offset. Ordering on
-	// l.file_id (equal to f.id through the join) lets the (episode_id, file_id)
-	// primary key supply the order.
+	// The lowest file id is the deterministic playback target for duplicate copies;
+	// a combined file is returned whole. Ordering on l.file_id lets the
+	// (episode_id, file_id) primary key supply the order.
 	GetShowFileForEpisode(ctx context.Context, episodeID int64) (GetShowFileForEpisodeRow, error)
-	// Show genres with counts per tag (genre_type show only). backdrop_candidates
-	// is the show twin of the column in GetMovieGenresWithCounts; see the notes
-	// there.
 	GetShowGenresWithCounts(ctx context.Context) ([]GetShowGenresWithCountsRow, error)
-	// The episode the player advances to when one ends: the first episode of the
-	// same show that sorts after the current one in the order the season listing
-	// uses (specials last, then season, then episode number). A candidate has to
-	// own a file, and the file playback would pick for it has to be one other than
-	// the file that just played: that skips both metadata-only episodes the
-	// scanner knows but has no media for and the siblings of a combined file,
-	// since that file plays whole and they have already been seen. The requesting
-	// user's progress rides along so the player can resume the next episode where
-	// it was left.
+	// Next episode in season-listing order (specials last). The candidate's
+	// selected file must differ from the one that just played, which skips
+	// metadata-only episodes and siblings of a combined file.
 	GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisodeParams) (GetShowNextEpisodeRow, error)
 	GetShowPendingEpisodeIDs(ctx context.Context, showID int64) ([]int64, error)
 	GetShowPendingSeasonIDs(ctx context.Context, showID int64) ([]int64, error)
-	// Persisted remux-safety verdict for one video stream of a show file; the
-	// caller compares the stored fingerprint and treats a mismatch as a miss.
+	// The caller treats a stored-fingerprint mismatch as a miss.
 	GetShowRemuxSafetyVerdict(ctx context.Context, arg GetShowRemuxSafetyVerdictParams) (GetShowRemuxSafetyVerdictRow, error)
 	GetShowScanEpisodeLinks(ctx context.Context) ([]GetShowScanEpisodeLinksRow, error)
-	// GetShowScanEpisodeLinks for the files GetShowScanIndexUnder returns.
 	GetShowScanEpisodeLinksUnder(ctx context.Context, arg GetShowScanEpisodeLinksUnderParams) ([]GetShowScanEpisodeLinksUnderRow, error)
 	GetShowScanIndex(ctx context.Context) ([]GetShowScanIndexRow, error)
-	// GetShowScanIndex for one path a run of watcher-detected changes covers;
-	// lower and upper bound its children as in GetMovieScanIndexUnder.
 	GetShowScanIndexUnder(ctx context.Context, arg GetShowScanIndexUnderParams) ([]GetShowScanIndexUnderRow, error)
 	GetShowSeason(ctx context.Context, id int64) (ShowSeason, error)
-	// Seasons with the count of episodes actually present. Pruning deletes episodes
-	// that lost their last file, so a stored episode always has one and the stored
-	// count is the available count; TMDB's tmdb_episode_count rides alongside it so
-	// the page can state how much of a season is here. Specials (season 0) sort
-	// last rather than first.
+	// Pruning deletes episodes that lost their last file, so the stored count is
+	// the available count. Specials (season 0) sort last.
 	GetShowSeasonSummaries(ctx context.Context, showID int64) ([]GetShowSeasonSummariesRow, error)
-	// The GetShowSeasonSummaries aggregate for one season, addressed by number.
 	GetShowSeasonSummaryByNumber(ctx context.Context, arg GetShowSeasonSummaryByNumberParams) (GetShowSeasonSummaryByNumberRow, error)
 	GetShowSeasons(ctx context.Context, showID int64) ([]ShowSeason, error)
 	GetShowSubtitlesByFileID(ctx context.Context, fileID int64) ([]GetShowSubtitlesByFileIDRow, error)
-	// Video streams of a show file, in the same order the movie twin uses.
 	GetShowVideoStreamsByFileID(ctx context.Context, fileID int64) ([]GetShowVideoStreamsByFileIDRow, error)
 	GetShowsByGenreAsc(ctx context.Context, arg GetShowsByGenreAscParams) ([]GetShowsByGenreAscRow, error)
 	GetShowsByGenreDesc(ctx context.Context, arg GetShowsByGenreDescParams) ([]GetShowsByGenreDescRow, error)
-	// The show twin of GetMoviesByTmdbIDs.
 	GetShowsByTmdbIDs(ctx context.Context, tmdbIds []sql.NullInt64) ([]GetShowsByTmdbIDsRow, error)
 	GetShowsCount(ctx context.Context) (int64, error)
-	// Paginated library A-Z (id tie-breaker so LIMIT/OFFSET is stable when names match).
+	// id tie-breaker keeps LIMIT/OFFSET stable when names match.
 	GetShowsLibraryAsc(ctx context.Context, arg GetShowsLibraryAscParams) ([]GetShowsLibraryAscRow, error)
-	// The shows stats endpoint needs all three; one round trip instead of three.
-	// show_seasons and show_episodes only hold what the scanner found on disk
-	// (UpsertLocalShowEpisode is the sole writer, and the Prune* queries drop
-	// rows whose files are gone), so COUNT(*) is the library total. TMDB's
-	// figures live in the tmdb_*_count columns, not in rows.
+	// show_seasons and show_episodes hold only what the scanner found on disk
+	// (UpsertLocalShowEpisode is the sole writer; Prune* drops rows whose files are
+	// gone), so COUNT(*) is the library total; TMDB's figures live in tmdb_*_count.
 	GetShowsLibraryCounts(ctx context.Context) (GetShowsLibraryCountsRow, error)
-	// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when names match).
+	// id tie-breaker keeps LIMIT/OFFSET stable when names match.
 	GetShowsLibraryDesc(ctx context.Context, arg GetShowsLibraryDescParams) ([]GetShowsLibraryDescRow, error)
-	// Subtitle tracks for a movie (for technical details display).
 	GetSubtitlesByMovieID(ctx context.Context, movieID int64) ([]Subtitle, error)
 	GetTrack(ctx context.Context, id int64) (GetTrackRow, error)
 	GetTrackForDirectStream(ctx context.Context, id int64) (GetTrackForDirectStreamRow, error)
-	// The page is chosen from idx_track_alpha alone, so the rows OFFSET skips cost
-	// an index step each instead of a track row read plus two joins. CROSS JOIN
-	// keeps the page as the outer loop; left to itself the planner walks every
-	// track in index order and probes the page instead. id breaks title ties so
-	// pages stay stable.
+	// The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
+	// index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
+	// planner walks every track in index order.
 	GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphabeticalParams) ([]GetTracksAlphabeticalRow, error)
-	// Untagged tracks share track_index 0, so the id keeps their order stable;
+	// Untagged tracks share track_index 0, so id keeps their order stable;
 	// idx_track_album ends in the rowid, which serves the third term.
 	GetTracksByAlbumID(ctx context.Context, albumID sql.NullInt64) ([]GetTracksByAlbumIDRow, error)
-	// Reads the credits from track_musicians alone, like GetMusiciansAlphabetical's
-	// track_count, so the list and the count on the artist's card agree.
+	// Reads credits from track_musicians alone, like GetMusiciansAlphabetical's
+	// track_count, so the list and the artist card agree.
 	GetTracksByMusicianID(ctx context.Context, musicianID int64) ([]GetTracksByMusicianIDRow, error)
 	GetTracksCount(ctx context.Context) (int64, error)
 	GetUser(ctx context.Context, id int64) (User, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
-	// Narrow admin check for hot paths (middleware, notification actions);
-	// avoids shipping the full user row with its password hash.
 	GetUserIsAdmin(ctx context.Context, id int64) (bool, error)
-	// Returns overall listening statistics for a user
 	GetUserListeningStats(ctx context.Context, userID int64) (GetUserListeningStatsRow, error)
 	GetUserPin(ctx context.Context, id int64) (sql.NullString, error)
 	GetUserPreferences(ctx context.Context, userID int64) (GetUserPreferencesRow, error)
-	// Returns the user's recently played tracks
-	// played_at has one-second resolution, so the id orders plays logged in the
-	// same second; idx_user_play_history_played_at is ascending so a backward
-	// scan of it serves both terms.
+	// played_at has one-second resolution, so the id orders same-second plays;
+	// idx_user_play_history_played_at is ascending so a backward scan serves both
+	// terms.
 	GetUserRecentlyPlayed(ctx context.Context, arg GetUserRecentlyPlayedParams) ([]GetUserRecentlyPlayedRow, error)
 	GetUserSessionVersion(ctx context.Context, id int64) (int64, error)
-	// The public face of a user shown on resources other users can open (playlist
-	// owner, watch-room members): no email, password hash, admin flag or PIN.
+	// No email, password hash, admin flag or PIN: shown on resources other users
+	// can open.
 	GetUserSummary(ctx context.Context, id int64) (GetUserSummaryRow, error)
-	// Returns the user's most listened albums
 	// The id orders equal totals, so offset pages neither repeat nor skip one.
 	GetUserTopAlbums(ctx context.Context, arg GetUserTopAlbumsParams) ([]GetUserTopAlbumsRow, error)
-	// Returns the user's most listened genres
 	// The id orders equal totals, so the list does not reshuffle between reads.
 	GetUserTopGenres(ctx context.Context, arg GetUserTopGenresParams) ([]GetUserTopGenresRow, error)
-	// Returns the user's most listened musicians by total play count
 	// The id orders equal totals, so offset pages neither repeat nor skip one.
 	GetUserTopMusicians(ctx context.Context, arg GetUserTopMusiciansParams) ([]GetUserTopMusiciansRow, error)
-	// ============================================================================
-	// USER STATISTICS QUERIES
-	// ============================================================================
-	// Returns the user's most played tracks
 	// The track id orders tracks with the same play count, so offset pages
 	// neither repeat nor skip one; idx_user_track_stats_play_count ends in
 	// track_id so its forward scan serves both terms.
 	GetUserTopTracks(ctx context.Context, arg GetUserTopTracksParams) ([]GetUserTopTracksRow, error)
 	GetUsersExcluding(ctx context.Context, arg GetUsersExcludingParams) ([]GetUsersExcludingRow, error)
-	// Video streams for a movie (for technical details display).
 	GetVideoStreamsByMovieID(ctx context.Context, movieID int64) ([]VideoStream, error)
 	GetWatchRoomByID(ctx context.Context, id int64) (int64, error)
-	// The room row, but only when the user is a member: the auth check every
-	// room media request (manifest, each segment, direct stream, websocket)
-	// performs. One PK seek plus one (room_id, user_id) unique-index seek;
-	// sql.ErrNoRows covers both "no such room" and "not a member", which callers
-	// deliberately do not distinguish.
+	// The auth check for every room media request; sql.ErrNoRows covers both "no
+	// such room" and "not a member", which callers deliberately do not distinguish.
 	GetWatchRoomForMember(ctx context.Context, arg GetWatchRoomForMemberParams) (WatchRoom, error)
-	// GetWatchRoomForMember plus the requesting member's presence summary
-	// (name, avatar) and the movie's duration, for the websocket upgrade only:
-	// it needs all three and runs once per socket. HTTP media requests keep the
-	// leaner GetWatchRoomForMember.
+	// Adds the member's presence summary and the movie's duration for the websocket
+	// upgrade only; HTTP media requests keep the leaner GetWatchRoomForMember.
 	GetWatchRoomForMemberWithSummary(ctx context.Context, arg GetWatchRoomForMemberWithSummaryParams) (GetWatchRoomForMemberWithSummaryRow, error)
-	// Join order. The owner and the first invitees are inserted in the same
-	// second, owner first, so the id breaks the tie.
+	// The owner and first invitees join in the same second, owner first, so id
+	// breaks the tie.
 	GetWatchRoomMembers(ctx context.Context, roomID int64) ([]GetWatchRoomMembersRow, error)
 	GetWatchRoomMembersByRoomIDs(ctx context.Context, roomIds []int64) ([]GetWatchRoomMembersByRoomIDsRow, error)
-	// The movie's card fields ride along, so the listing needs no second lookup;
-	// the movie_id foreign key cascades, so the inner join drops no room.
+	// The movie_id foreign key cascades, so the inner join drops no room.
 	// created_at has one-second resolution; the id orders rooms created in the
 	// same second.
 	GetWatchRoomsForUser(ctx context.Context, userID int64) ([]GetWatchRoomsForUserRow, error)
@@ -669,61 +441,39 @@ type Querier interface {
 	InsertVideoStream(ctx context.Context, arg InsertVideoStreamParams) error
 	IsMovieLiked(ctx context.Context, arg IsMovieLikedParams) (bool, error)
 	IsWatchRoomMember(ctx context.Context, arg IsWatchRoomMemberParams) (bool, error)
-	// Idempotent: duplicate (user_id, movie_id) is a no-op (no error).
 	LikeMovie(ctx context.Context, arg LikeMovieParams) error
 	LikeTrack(ctx context.Context, arg LikeTrackParams) error
-	// Guarded like LinkMusicTrackSpotify. iTunes files always carry their track
-	// number, so none is filled in.
+	// iTunes files always carry their track number, so none is filled in.
 	LinkMusicTrackApple(ctx context.Context, arg LinkMusicTrackAppleParams) error
-	// Guarded so an unchanged link does not advance updated_at. The track number
-	// stays the file's: a match never changes an album's structure, and a track
-	// Apple paired keeps the explicit flag Apple gave it.
+	// Guarded so an unchanged link does not advance updated_at; a match never
+	// changes an album's structure.
 	LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error
 	LinkShowEpisodeFile(ctx context.Context, arg LinkShowEpisodeFileParams) error
-	// The ID of the provider that matched an album names its folder: Spotify's,
-	// else Apple's, else its MusicBrainz release group. An album with art of its
-	// own shows that, so the syncer leaves it out.
 	ListAlbumArtwork(ctx context.Context, arg ListAlbumArtworkParams) ([]ListAlbumArtworkRow, error)
-	// Any of the IDs may name a folder, so all are matched; the syncer keeps the
-	// albums whose own folder it asked for.
 	ListAlbumArtworkInFolders(ctx context.Context, keys string) ([]ListAlbumArtworkInFoldersRow, error)
 	ListArtistArtwork(ctx context.Context, arg ListArtistArtworkParams) ([]ListArtistArtworkRow, error)
 	ListArtistArtworkInFolders(ctx context.Context, keys string) ([]ListArtistArtworkInFoldersRow, error)
 	ListLibraryMountPoints(ctx context.Context, root string) ([]string, error)
 	ListMovieArtwork(ctx context.Context, arg ListMovieArtworkParams) ([]ListMovieArtworkRow, error)
 	ListMovieArtworkInFolders(ctx context.Context, keys string) ([]ListMovieArtworkInFoldersRow, error)
-	// An album's tracks in play order, with the picture each embeds and the
-	// fingerprint that tells when the file changed: its modification time and
-	// content digest.
 	ListMusicAlbumArtTracks(ctx context.Context, albumID sql.NullInt64) ([]ListMusicAlbumArtTracksRow, error)
-	// One page of the albums a full local-art pass reads.
 	ListMusicAlbumIDs(ctx context.Context, arg ListMusicAlbumIDsParams) ([]int64, error)
 	ListMusicAlbumMusicians(ctx context.Context, albumID int64) ([]ListMusicAlbumMusiciansRow, error)
-	// The artists credited on the albums whose ids are the JSON array.
 	ListMusicAlbumsMusicianIDs(ctx context.Context, albumIds string) ([]int64, error)
-	// The albums whose art copies a full pass keeps.
 	ListMusicAlbumsWithLocalCover(ctx context.Context) ([]int64, error)
-	// The album of every track beneath a folder; lower and upper bound its
-	// children as in ListMusicTrackScanIndexUnder.
 	ListMusicTrackAlbumsUnder(ctx context.Context, arg ListMusicTrackAlbumsUnderParams) ([]ListMusicTrackAlbumsUnderRow, error)
 	ListMusicTrackScanIndex(ctx context.Context) ([]ListMusicTrackScanIndexRow, error)
-	// ListMusicTrackScanIndex for one path a run of watcher-detected changes
-	// covers; lower and upper bound its children as in GetMovieScanIndexUnder.
 	ListMusicTrackScanIndexUnder(ctx context.Context, arg ListMusicTrackScanIndexUnderParams) ([]ListMusicTrackScanIndexUnderRow, error)
 	ListMusicianAlbumIDs(ctx context.Context, musicianID int64) ([]int64, error)
-	// A musician's folder is its Spotify ID, else its MusicBrainz artist.
 	ListMusicianArtwork(ctx context.Context, arg ListMusicianArtworkParams) ([]ListMusicianArtworkRow, error)
 	ListMusicianArtworkInFolders(ctx context.Context, keys string) ([]ListMusicianArtworkInFoldersRow, error)
 	ListMusicianIDs(ctx context.Context) ([]int64, error)
-	// The albums the artists whose ids are the JSON array are credited on.
 	ListMusiciansAlbumIDs(ctx context.Context, musicianIds string) ([]int64, error)
 	ListNetworkArtwork(ctx context.Context, arg ListNetworkArtworkParams) ([]ListNetworkArtworkRow, error)
 	ListNetworkArtworkInFolders(ctx context.Context, keys string) ([]ListNetworkArtworkInFoldersRow, error)
-	// The shared admin request queue, newest first. Visibility is admin-only and
-	// enforced by the handlers; user_id here only selects the viewer's read state
-	// from notification_reads. created_at has one-second resolution, so the id
-	// orders requests filed in the same second; idx_notifications_created_at is
-	// ascending so a backward scan of it serves both terms.
+	// Visibility is admin-only, enforced by handlers; user_id only selects read
+	// state. id orders same-second requests; idx_notifications_created_at is
+	// ascending so a backward scan serves both terms.
 	ListNotificationsForUser(ctx context.Context, arg ListNotificationsForUserParams) ([]ListNotificationsForUserRow, error)
 	ListPendingAlbumArtwork(ctx context.Context, arg ListPendingAlbumArtworkParams) ([]ListPendingAlbumArtworkRow, error)
 	ListPendingArtistArtwork(ctx context.Context, arg ListPendingArtistArtworkParams) ([]ListPendingArtistArtworkRow, error)
@@ -737,27 +487,23 @@ type Querier interface {
 	ListShowArtworkInFolders(ctx context.Context, keys string) ([]ListShowArtworkInFoldersRow, error)
 	ListShowEpisodeArtwork(ctx context.Context, arg ListShowEpisodeArtworkParams) ([]ListShowEpisodeArtworkRow, error)
 	ListShowEpisodeArtworkInFolders(ctx context.Context, keys string) ([]ListShowEpisodeArtworkInFoldersRow, error)
-	// Season and episode copies live in their show's folder, named by its TMDB id.
 	ListShowSeasonArtwork(ctx context.Context, arg ListShowSeasonArtworkParams) ([]ListShowSeasonArtworkRow, error)
 	ListShowSeasonArtworkInFolders(ctx context.Context, keys string) ([]ListShowSeasonArtworkInFoldersRow, error)
-	// The rooms a user belongs to but does not own: deleting the user cascades
-	// their membership away, and the rooms' remaining members are told.
 	ListWatchRoomIDsByMemberID(ctx context.Context, userID int64) ([]int64, error)
 	ListWatchRoomIDsByMovieID(ctx context.Context, movieID int64) ([]int64, error)
-	// Deleting a user cascades away the rooms they own; the ids are read in the
-	// same transaction so the rooms' live state can be torn down after the commit.
+	// Ids are read in the same transaction so live room state can be torn down
+	// after commit.
 	ListWatchRoomIDsByOwnerID(ctx context.Context, ownerUserID int64) ([]int64, error)
 	ListWatchRoomMemberIDs(ctx context.Context, roomID int64) ([]int64, error)
-	// SQLite needs a WHERE clause before an upsert's ON CONFLICT in INSERT ... SELECT,
-	// or it parses ON as a join constraint.
+	// SQLite needs a WHERE before an upsert's ON CONFLICT in INSERT ... SELECT, or
+	// it parses ON as a join constraint.
 	MarkAllNotificationsReadForUser(ctx context.Context, userID int64) error
-	// A reprobe keeps an existing miss backoff: the search is derived from the
-	// file name, which a technical change to the same path leaves alone.
+	// A reprobe keeps an existing miss backoff: the search derives from the file
+	// name, which a technical change to the same path leaves alone.
 	MarkMovieTmdbRetry(ctx context.Context, movieID int64) error
 	MarkMovieUnwatched(ctx context.Context, arg MarkMovieUnwatchedParams) error
 	MarkMovieWatched(ctx context.Context, arg MarkMovieWatchedParams) error
 	MarkMovieWatchedFromProgress(ctx context.Context, arg MarkMovieWatchedFromProgressParams) error
-	// Idempotent: marking an already-read or nonexistent notification is a no-op.
 	MarkNotificationReadForUser(ctx context.Context, arg MarkNotificationReadForUserParams) error
 	MarkShowEpisodeRetry(ctx context.Context, episodeID int64) error
 	MarkShowEpisodeUnwatched(ctx context.Context, arg MarkShowEpisodeUnwatchedParams) error
@@ -765,108 +511,67 @@ type Querier interface {
 	MarkShowEpisodeWatchedFromProgress(ctx context.Context, arg MarkShowEpisodeWatchedFromProgressParams) error
 	MarkShowRetry(ctx context.Context, showID int64) error
 	MarkShowSeasonRetry(ctx context.Context, seasonID int64) error
-	// A file renamed or moved within the library keeps its row, and everything
-	// that refers to it. A renamed unmatched movie's title and year follow the
-	// new file name, as an import's do; a move that keeps the name keeps them,
-	// edits included. SET reads the row as it was, so file_name is the old name.
+	// A renamed or moved file keeps its row and references. A renamed unmatched
+	// movie's title and year follow the new file name; a move that keeps the name
+	// keeps them, edits included. SET reads the old row, so file_name is the old
+	// name.
 	MoveMovieFile(ctx context.Context, arg MoveMovieFileParams) (int64, error)
 	MoveMusicAlbumAliases(ctx context.Context, arg MoveMusicAlbumAliasesParams) error
-	// The owner's own type wins; a row it holds only for its local cover still
-	// takes the redundant album's. The MusicBrainz values move together, from one
-	// match, unless the owner's match is fixed on Spotify, which holds no
-	// MusicBrainz match. The Spotify values stay behind: they describe the
-	// redundant album's Spotify match, which goes with it.
+	// The owner's own type wins. MusicBrainz values move together from one match,
+	// unless the owner's match is fixed on Spotify, which holds none. Spotify
+	// values stay: they describe the redundant album's match, which goes with it.
 	MoveMusicAlbumFallback(ctx context.Context, arg MoveMusicAlbumFallbackParams) error
 	MoveMusicAlbumTracks(ctx context.Context, arg MoveMusicAlbumTracksParams) error
-	// A renamed show folder keeps its show, seasons and episodes, and with them
-	// watch progress. Its local name follows the folder, and so does an unmatched
-	// show's display name. A folder that already has a show is left alone. The
-	// caller rolls the move back for a matched show the new name contradicts.
+	// A renamed show folder keeps its show, seasons, episodes and watch progress; a
+	// folder that already has a show is left alone. The caller rolls the move back
+	// for a matched show the new name contradicts.
 	MoveShowDirectory(ctx context.Context, arg MoveShowDirectoryParams) (MoveShowDirectoryRow, error)
-	// A file renamed or moved within its season keeps its row. Processing then
-	// checks it like any other file, and links it to the episodes its new name
-	// gives.
 	MoveShowFile(ctx context.Context, arg MoveShowFileParams) (int64, error)
-	// A file renamed or moved within the library keeps its row, and with it its
-	// likes and playlist entries.
 	MoveTrackFile(ctx context.Context, arg MoveTrackFileParams) (int64, error)
-	// Existence probe for handlers that only need to 404 on an unknown movie;
-	// avoids shipping the full 27-column row.
 	MovieExists(ctx context.Context, id int64) (bool, error)
-	// The album's Apple collection ids with how many of its tracks carry each,
-	// the one most of them carry first.
 	MusicAlbumAppleCollections(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumAppleCollectionsRow, error)
 	MusicAlbumTrackIDs(ctx context.Context, albumID sql.NullInt64) ([]int64, error)
-	// Every track of the album with its Spotify outcome: one without an outcome, or with
-	// a failed one whose wait has passed, is paired; a matched one holds its Spotify track.
 	MusicAlbumTracksToLink(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToLinkRow, error)
-	// The album's tracks without an Apple outcome, with the Apple track id each file
-	// carries.
 	MusicAlbumTracksToPairApple(ctx context.Context, albumID sql.NullInt64) ([]MusicAlbumTracksToPairAppleRow, error)
-	// Albums for the Apple pass: one Apple has not settled whose files carry an
-	// Apple collection id, one Apple did not list whose files carry a collection
-	// id its outcome's candidate does not name (the ids asked about), and an
-	// Apple-matched one with tracks Apple has still to pair (files added or
-	// changed since it matched).
 	MusicAppleAlbumCandidates(ctx context.Context, afterID int64) ([]MusicAppleAlbumCandidatesRow, error)
-	// MusicAppleAlbumCandidates limited to the albums a run of watcher-detected
-	// changes touched.
 	MusicAppleAlbumCandidatesIn(ctx context.Context, ids []int64) ([]MusicAppleAlbumCandidatesInRow, error)
-	// The album and artists a track contributes to, read before a rewrite or delete
-	// so both sides can be reconciled. One row per artist (album_id repeats); a
-	// single row with a NULL musician_id means no artists; no rows means no track.
+	// Read before a rewrite or delete, so the old album and artists get reconciled.
+	// One row per artist (album_id repeats); a single row with NULL musician_id
+	// means no artists; no rows means no track.
 	MusicTrackAffected(ctx context.Context, filePath string) ([]MusicTrackAffectedRow, error)
 	MusicianIsCredited(ctx context.Context, musicianID int64) (bool, error)
 	PruneShow(ctx context.Context, id int64) error
 	PruneShowSeason(ctx context.Context, id int64) (int64, error)
-	// Pruning is scoped to the season a file change touched: cascades leave the
-	// catalog rows behind, and a full-table NOT EXISTS per file did not scale.
+	// Pruning is scoped to the touched season: a full-table NOT EXISTS per file did
+	// not scale.
 	PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) error
-	// The fixed match's date, then the most common valid track date, earliest on
-	// a tie, then the MusicBrainz match's, then the Spotify match's.
 	ReconcileMusicAlbumDate(ctx context.Context, id int64) error
-	// The fixed match's track count, else the one Apple gives, else the album's
-	// MusicBrainz release's, else its Spotify match's, else none: the providers
-	// are the only source.
+	// Fixed match, then Apple, MusicBrainz, Spotify; there is no local source.
 	ReconcileMusicAlbumProviderTotal(ctx context.Context, id int64) error
 	ReconcileMusicAlbumReleaseGroupID(ctx context.Context, id int64) error
-	// The release of the album's fixed MusicBrainz match, else the one most of
-	// its tracks carry, ties to the lowest, else the one the MusicBrainz lookup
-	// matched; ReconcileMusicAlbumReleaseGroupID is the same for the release group.
 	ReconcileMusicAlbumReleaseID(ctx context.Context, id int64) error
 	ReconcileMusicAlbumSort(ctx context.Context, id int64) error
-	// The fixed match's type first. Then local wins: an album most of whose
-	// tracks carry the compilation flag is a compilation whatever its provider
-	// says; any other takes the type Apple gives, else MusicBrainz's, else
-	// Spotify's.
+	// A fixed match's type first; else most tracks carrying the compilation flag
+	// make a compilation, else Apple's type, then MusicBrainz's, then Spotify's.
 	ReconcileMusicAlbumType(ctx context.Context, id int64) error
 	ReconcileMusicAlbumYear(ctx context.Context, id int64) error
-	// The id of the artist's fixed MusicBrainz match, else the id most of its
-	// credits carry, ties to the lowest, else the one the background worker found.
 	ReconcileMusicArtistMusicBrainzID(ctx context.Context, id int64) error
 	ReconcileMusicArtistSort(ctx context.Context, id int64) error
 	RecordMovieTmdbMiss(ctx context.Context, arg RecordMovieTmdbMissParams) error
-	// ============================================================================
-	// PLAY HISTORY RECORDING
-	// ============================================================================
-	// Records a new play event when a track is played
 	RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error
 	RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error
-	// Lets go of a match fixed on Spotify, for an album whose Spotify id another
-	// album takes: a Spotify lock with no id would keep it from being matched.
+	// A Spotify lock with no id would keep the album from being matched.
 	ReleaseMusicAlbumSpotifyLock(ctx context.Context, id int64) error
-	// ReleaseMusicAlbumSpotifyLock for artists.
 	ReleaseMusicianSpotifyLock(ctx context.Context, id int64) error
 	RemoveCollaborator(ctx context.Context, arg RemoveCollaboratorParams) error
 	RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) error
 	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error
 	RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoomMemberParams) (int64, error)
 	RenameDevice(ctx context.Context, arg RenameDeviceParams) (int64, error)
-	// An album a track left whose Spotify match fewer than half its tracks still
-	// pair (the files that paired went) is read again: its unmatched tracks lose
-	// their outcomes, so the album stage pairs them anew and judges the match on
-	// the tracks left. A failed outcome keeps its retry time, and a match Apple's
-	// overrides or an admin fixed is left alone.
+	// Re-reads an album whose Spotify match fewer than half its tracks still pair:
+	// unmatched tracks lose their outcomes so the album stage judges the match
+	// anew. A failed outcome keeps its retry time; Apple-overridden or admin-fixed
+	// matches are left alone.
 	ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error
 	RevertAlbumCoverArtwork(ctx context.Context) (int64, error)
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)
@@ -879,19 +584,11 @@ type Querier interface {
 	RevertShowEpisodeStillArtwork(ctx context.Context) (int64, error)
 	RevertShowPosterArtwork(ctx context.Context) (int64, error)
 	RevertShowSeasonPosterArtwork(ctx context.Context) (int64, error)
-	// The type and track count Apple gives; an unknown type or a missing count
-	// keeps the one stored.
 	SaveMusicAlbumApple(ctx context.Context, arg SaveMusicAlbumAppleParams) error
-	// The covers the Cover Art Archive and fanart.tv have for the album's release
-	// group, and that group; nothing for an album deleted since it was read.
 	SaveMusicAlbumCoverArt(ctx context.Context, arg SaveMusicAlbumCoverArtParams) error
 	SaveMusicAlbumIdentity(ctx context.Context, arg SaveMusicAlbumIdentityParams) error
 	SaveMusicAlbumLocalCoverFingerprint(ctx context.Context, arg SaveMusicAlbumLocalCoverFingerprintParams) error
-	// The release a MusicBrainz lookup matched, or none; nothing for an album
-	// deleted since it was read.
 	SaveMusicAlbumMusicBrainz(ctx context.Context, arg SaveMusicAlbumMusicBrainzParams) error
-	// What the album's Spotify match gives; nothing for an album deleted since
-	// it was read.
 	SaveMusicAlbumSpotify(ctx context.Context, arg SaveMusicAlbumSpotifyParams) error
 	SaveMusicArtistIdentity(ctx context.Context, arg SaveMusicArtistIdentityParams) error
 	SaveMusicCreditID(ctx context.Context, arg SaveMusicCreditIDParams) error
@@ -900,48 +597,36 @@ type Querier interface {
 	SaveMusicTrackMetadata(ctx context.Context, arg SaveMusicTrackMetadataParams) error
 	SaveMusicianAudioDB(ctx context.Context, arg SaveMusicianAudioDBParams) error
 	SaveMusicianFanartTV(ctx context.Context, arg SaveMusicianFanartTVParams) error
-	// The MusicBrainz artist the worker found for the artist; nothing for an
-	// artist deleted since it was read.
 	SaveMusicianMusicBrainzID(ctx context.Context, arg SaveMusicianMusicBrainzIDParams) error
 	SaveMusicianSpotify(ctx context.Context, arg SaveMusicianSpotifyParams) error
-	// A copy is published only while key is still the folder the row names, by
-	// the precedence albumImages reads (an empty ID names no folder, as in
-	// providerKey): a match found meanwhile moves it.
+	// A copy is published only while key is still the folder the row names (an
+	// empty ID names no folder, as in providerKey).
 	SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error)
 	SetArtistProfileArtwork(ctx context.Context, arg SetArtistProfileArtworkParams) (int64, error)
 	SetArtworkStaticDir(ctx context.Context, staticDir string) error
 	SetMovieBackdropArtwork(ctx context.Context, arg SetMovieBackdropArtworkParams) (int64, error)
-	// Applies only while the source the value was made from is still the row's,
-	// so a source a scanner wrote meanwhile wins, and a copy only while the row's
-	// provider ID still names the folder key it is in: a new ID returned the
-	// source, and a copy in the old folder would be taken for an orphan.
+	// Applies only while the row's source is still the one the value was made from,
+	// and the copy only while the row's provider ID still names its folder key: a
+	// new ID returned the source and the old-folder copy would be taken for an
+	// orphan.
 	SetMoviePosterArtwork(ctx context.Context, arg SetMoviePosterArtworkParams) (int64, error)
 	SetMusicAlbumAppleID(ctx context.Context, arg SetMusicAlbumAppleIDParams) error
-	// Records the cover ApplyMusicAlbumArtCover gave the album, when it holds it.
 	SetMusicAlbumArtCover(ctx context.Context, albumID int64) error
-	// Writes nothing for an album deleted since it was read.
 	SetMusicAlbumLocalCover(ctx context.Context, arg SetMusicAlbumLocalCoverParams) (int64, error)
 	SetMusicAlbumMatchLock(ctx context.Context, arg SetMusicAlbumMatchLockParams) (int64, error)
 	SetMusicAlbumSpotifyID(ctx context.Context, arg SetMusicAlbumSpotifyIDParams) error
 	SetMusicArtistSpotifyID(ctx context.Context, arg SetMusicArtistSpotifyIDParams) error
-	// Records the MusicBrainz id the artist's TheAudioDB and fanart.tv values
-	// were found for.
 	SetMusicianArtID(ctx context.Context, arg SetMusicianArtIDParams) error
 	SetMusicianFanartArtwork(ctx context.Context, arg SetMusicianFanartArtworkParams) (int64, error)
 	SetMusicianMatchLock(ctx context.Context, arg SetMusicianMatchLockParams) (int64, error)
-	// The artist's biography, which only TheAudioDB gives.
 	SetMusicianSummary(ctx context.Context, arg SetMusicianSummaryParams) error
-	// As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 	SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error)
 	SetNetworkLogoArtwork(ctx context.Context, arg SetNetworkLogoArtworkParams) (int64, error)
 	SetShowBackdropArtwork(ctx context.Context, arg SetShowBackdropArtworkParams) (int64, error)
 	SetShowEpisodeStillArtwork(ctx context.Context, arg SetShowEpisodeStillArtworkParams) (int64, error)
 	SetShowPosterArtwork(ctx context.Context, arg SetShowPosterArtworkParams) (int64, error)
 	SetShowSeasonPosterArtwork(ctx context.Context, arg SetShowSeasonPosterArtworkParams) (int64, error)
-	// Existence probe for the watch-progress handlers, which only need to 404 on
-	// an unknown episode.
 	ShowEpisodeExists(ctx context.Context, id int64) (bool, error)
-	// Existence probe for handlers that only need to 404 on an unknown track.
 	TrackExists(ctx context.Context, id int64) (bool, error)
 	UnlikeMovie(ctx context.Context, arg UnlikeMovieParams) (int64, error)
 	UnlikeTrack(ctx context.Context, arg UnlikeTrackParams) (int64, error)
@@ -949,8 +634,8 @@ type Querier interface {
 	UpdateDeviceLastUsed(ctx context.Context, id int64) error
 	UpdateGeneralSettings(ctx context.Context, arg UpdateGeneralSettingsParams) (Setting, error)
 	UpdateLibrarySettings(ctx context.Context, arg UpdateLibrarySettingsParams) (Setting, error)
-	// Dedicated UPDATE for movie metadata (used by Edit feature).
-	// Does NOT touch file-level fields (file_path, file_name, size, container, mime_type).
+	// Does NOT touch file-level fields (file_path, file_name, size, container,
+	// mime_type).
 	UpdateMovie(ctx context.Context, arg UpdateMovieParams) (int64, error)
 	UpdateMoviePlaylist(ctx context.Context, arg UpdateMoviePlaylistParams) (Playlist, error)
 	UpdateMovieTmdbMetadata(ctx context.Context, arg UpdateMovieTmdbMetadataParams) error
@@ -964,23 +649,20 @@ type Querier interface {
 	UpdateUserAvatar(ctx context.Context, arg UpdateUserAvatarParams) (UpdateUserAvatarRow, error)
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (UpdateUserEmailRow, error)
 	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (UpdateUserNameRow, error)
-	// Bumping session_version ends every cookie session that recorded the old
-	// one (see IsAuth).
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)
 	UpdateUserPin(ctx context.Context, arg UpdateUserPinParams) (UpdateUserPinRow, error)
-	// Matches idx_albums_title_musician, which treats a missing musician as '' so an
-	// untagged album cannot be inserted twice.
+	// Matches idx_albums_title_musician, which treats a missing musician as '' so
+	// an untagged album cannot be inserted twice.
 	UpsertAlbum(ctx context.Context, arg UpsertAlbumParams) (UpsertAlbumRow, error)
 	UpsertArtist(ctx context.Context, arg UpsertArtistParams) (int64, error)
 	UpsertCast(ctx context.Context, arg UpsertCastParams) error
 	UpsertCrew(ctx context.Context, arg UpsertCrewParams) error
-	// Insert or update an extra video by external_id (e.g. TMDB video id). Use for trailers/special features.
-	// Call with a non-null external_id so conflicts are detected; then link via CreateMovieExtraVideo.
+	// Call with a non-null external_id so conflicts are detected; then link via
+	// CreateMovieExtraVideo.
 	UpsertExtraVideo(ctx context.Context, arg UpsertExtraVideoParams) (int64, error)
 	UpsertLocalShow(ctx context.Context, arg UpsertLocalShowParams) (Show, error)
 	UpsertLocalShowEpisode(ctx context.Context, arg UpsertLocalShowEpisodeParams) (ShowEpisode, error)
 	UpsertLocalShowSeason(ctx context.Context, arg UpsertLocalShowSeasonParams) (ShowSeason, error)
-	// Existing movies retain descriptions; confirmed TMDB details are applied separately.
 	UpsertMovie(ctx context.Context, arg UpsertMovieParams) (int64, error)
 	UpsertMovieFileFingerprint(ctx context.Context, arg UpsertMovieFileFingerprintParams) (int64, error)
 	UpsertMovieWatchProgress(ctx context.Context, arg UpsertMovieWatchProgressParams) error
@@ -993,12 +675,9 @@ type Querier interface {
 	UpsertShowFile(ctx context.Context, arg UpsertShowFileParams) (ShowFile, error)
 	UpsertShowFingerprint(ctx context.Context, arg UpsertShowFingerprintParams) error
 	UpsertShowRemuxSafetyVerdict(ctx context.Context, arg UpsertShowRemuxSafetyVerdictParams) error
-	// A changed file loses its provider pairing; the scan pairs it again with the
-	// rest of its album.
 	UpsertTrack(ctx context.Context, arg UpsertTrackParams) (int64, error)
 	UpsertTrackFileFingerprint(ctx context.Context, arg UpsertTrackFileFingerprintParams) (int64, error)
 	UpsertUserPreferences(ctx context.Context, arg UpsertUserPreferencesParams) (UpsertUserPreferencesRow, error)
-	// Updates aggregated stats when a play event is recorded
 	UpsertUserTrackStats(ctx context.Context, arg UpsertUserTrackStatsParams) error
 	UserExists(ctx context.Context, id int64) (bool, error)
 }

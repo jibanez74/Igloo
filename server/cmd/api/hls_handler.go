@@ -78,12 +78,10 @@ var errHLSSessionFailed = errors.New("transcoding stopped before publishing a pl
 var errHLSShuttingDown = errors.New("server is shutting down")
 
 type hlsRequestParams struct {
-	Media      mediaRef
-	Profile    string
-	AudioTrack *int
-
-	AudioProfile *helpers.HLSAudioProfileRequest
-
+	Media           mediaRef
+	Profile         string
+	AudioTrack      *int
+	AudioProfile    *helpers.HLSAudioProfileRequest
 	VideoCodecs     helpers.HLSVideoCodecs
 	PlaybackSession string
 	StartSec        int
@@ -101,6 +99,7 @@ func (app *Application) EpisodeHLSManifest(w http.ResponseWriter, r *http.Reques
 // Rebased sessions are session-local VOD playlists starting at segment_0; the
 // web player converts seeks to session-relative time client-side.
 func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request, kind mediaKind) {
+	// First, so error answers are no-store too.
 	w.Header().Set("Cache-Control", "no-store")
 
 	userID := app.userIDFromRequest(r)
@@ -177,8 +176,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 }
 
 // The requested profile is in the URL but the one that ran may differ (remux
-// fell back to a transcode), and a copy-video session starts at the source
-// keyframe at or before the requested offset.
+// fell back to a transcode), and a copy-video session starts where its seek
+// landed, capped at the requested offset (measureHLSActualStart).
 func writeHLSPlaylistHeaders(w http.ResponseWriter, session *HLSSession) {
 	w.Header().Set("Content-Type", hlsPlaylistContentType)
 	if session.EffectiveProfile != "" {
@@ -371,7 +370,8 @@ func serveReadyHLSSegment(w http.ResponseWriter, r *http.Request, session *HLSSe
 		if segmentReady(session, filename) {
 			file, openErr := os.Open(filePath)
 			if openErr != nil {
-
+				// A stop can remove the temp dir between the ready check and
+				// the open.
 				if session.stopped() {
 					helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
 					return

@@ -81,8 +81,8 @@ func WriteJSON(w http.ResponseWriter, status int, data any, headers ...http.Head
 	return WriteBody(w, status, buf.Bytes())
 }
 
-// Files and media never come through here: compressing them would take them off
-// the sendfile path.
+// The caller sets Content-Type first. Files and media never come through here:
+// compressing them would take them off the sendfile path.
 func WriteBody(w http.ResponseWriter, status int, body []byte) error {
 	header := w.Header()
 

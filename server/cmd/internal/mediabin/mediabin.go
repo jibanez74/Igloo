@@ -191,6 +191,8 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// Removes older releases' extractions so upgrades do not accumulate 100MB+
+// payloads.
 func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 	entries, err := os.ReadDir(binRoot)
 	if err != nil {
@@ -205,6 +207,8 @@ func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 	}
 }
 
+// dir is "" for a cached or external binary, and os.RemoveAll("") is a no-op;
+// never Clean it, as Clean("") is ".".
 func cleanupExtracted(binaryName, dir string) error {
 	err := os.RemoveAll(dir)
 	if err != nil {

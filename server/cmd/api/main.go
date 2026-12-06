@@ -47,6 +47,7 @@ func main() {
 		app.runDeviceExpirySweeper(deviceExpiryCtx)
 	})
 
+	// ScanContext: every way out of the process cancels it before app.Wait.Wait.
 	app.Wait.Go(func() {
 		app.runSubtitleTrackCacheSweeper(app.ScanContext)
 	})

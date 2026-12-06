@@ -28,8 +28,8 @@ func (e *hlsStorageCapacityError) Error() string {
 const (
 	hlsCPUTranscodeDefaultDivisor = 4
 
-	// Three is the consumer NVENC session limit and a safe floor for QSV and
-	// VideoToolbox; HLS_MAX_HW_TRANSCODES raises it.
+	// Three is the historical consumer NVENC session limit and a safe floor for
+	// QSV and VideoToolbox; HLS_MAX_HW_TRANSCODES raises it.
 	hlsHWTranscodeDefault = 3
 
 	hlsMaxPersonalSessionsPerUserDefault = 3

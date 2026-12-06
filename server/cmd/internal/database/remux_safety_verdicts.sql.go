@@ -30,8 +30,7 @@ type GetRemuxSafetyVerdictRow struct {
 	Reason      string `json:"reason"`
 }
 
-// Persisted remux-safety verdict for one video stream; the caller compares
-// the stored fingerprint and treats a mismatch as a miss.
+// The caller treats a stored-fingerprint mismatch as a miss.
 func (q *Queries) GetRemuxSafetyVerdict(ctx context.Context, arg GetRemuxSafetyVerdictParams) (GetRemuxSafetyVerdictRow, error) {
 	row := q.queryRow(ctx, q.getRemuxSafetyVerdictStmt, getRemuxSafetyVerdict, arg.MovieID, arg.StreamIndex)
 	var i GetRemuxSafetyVerdictRow

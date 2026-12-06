@@ -56,7 +56,7 @@ type GetLikedMoviesForUserAscRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// id tie-breaker so LIMIT/OFFSET is stable when titles match.
+// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 func (q *Queries) GetLikedMoviesForUserAsc(ctx context.Context, arg GetLikedMoviesForUserAscParams) ([]GetLikedMoviesForUserAscRow, error) {
 	rows, err := q.query(ctx, q.getLikedMoviesForUserAscStmt, getLikedMoviesForUserAsc, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {
@@ -118,7 +118,7 @@ type GetLikedMoviesForUserDescRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// id tie-breaker so LIMIT/OFFSET is stable when titles match.
+// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 func (q *Queries) GetLikedMoviesForUserDesc(ctx context.Context, arg GetLikedMoviesForUserDescParams) ([]GetLikedMoviesForUserDescRow, error) {
 	rows, err := q.query(ctx, q.getLikedMoviesForUserDescStmt, getLikedMoviesForUserDesc, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {
@@ -185,7 +185,6 @@ type LikeMovieParams struct {
 	MovieID int64 `json:"movie_id"`
 }
 
-// Idempotent: duplicate (user_id, movie_id) is a no-op (no error).
 func (q *Queries) LikeMovie(ctx context.Context, arg LikeMovieParams) error {
 	_, err := q.exec(ctx, q.likeMovieStmt, likeMovie, arg.UserID, arg.MovieID)
 	return err

@@ -37,6 +37,8 @@ func isExpectedHLSStderrClose(err error) bool {
 	return errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
 }
 
+// VideoStreamIndex and AudioStreamIndex are absolute ffprobe stream indices,
+// used as -map 0:<index>, not per-type ordinals.
 type HLSParams struct {
 	SourcePath       string
 	OutDir           string
@@ -101,10 +103,10 @@ func HLSSegmentsAreIndependent(p HLSParams) bool {
 // that never exists.
 const hlsFallbackFrameRate = 24.0
 
-// The muxer opens a segment only on a keyframe video packet past each segment
-// boundary, so the count follows the last video frame, not the container
-// duration (which runs a few ms past video; ceil(duration/segment) would list a
-// segment FFmpeg never writes).
+// The muxer opens a segment only on a keyframe video packet at or past each
+// segment boundary, so the count follows the last video frame, not the
+// container duration (which runs a few ms past video; ceil(duration/segment)
+// would list a segment FFmpeg never writes).
 func HLSSegmentCount(durationSec float64, frameRate float64) int {
 	if frameRate <= 0 {
 		frameRate = hlsFallbackFrameRate
@@ -154,10 +156,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 
 	// Thread count is left unset so a single transcode can use the whole
 	// machine; the limiter in the api package bounds CPU pressure.
-	// -nostats is load-bearing: its progress lines end in \r, so the line-based
-	// stderr tail grew one huge line and overflowed the scanner, losing the real
-	// error.
-	// -nostdin keeps the process from reading the terminal.
+	// -nostats is load-bearing: progress lines end in \r, so the line-based
+	// stderr tail would grow one huge line, overflow the scanner and lose the
+	// real error. -nostdin keeps the process from reading the terminal.
 	args := []string{"-nostdin", "-nostats", "-y"}
 	args = append(args, hlsProbeArgs()...)
 

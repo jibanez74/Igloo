@@ -39,8 +39,6 @@ SELECT COUNT(*) FROM movies c
 WHERE c.tmdb_id IS NULL OR EXISTS (SELECT 1 FROM movie_tmdb_retries r WHERE r.movie_id = c.id)
 `
 
-// The pending_enrichment a scan reports when it reads only part of the index:
-// a movie with no TMDB match or a queued retry.
 func (q *Queries) CountMoviesPendingEnrichment(ctx context.Context) (int64, error) {
 	row := q.queryRow(ctx, q.countMoviesPendingEnrichmentStmt, countMoviesPendingEnrichment)
 	var count int64
@@ -63,7 +61,6 @@ type CreateMovieExtraVideoParams struct {
 	ExtraVideoID int64 `json:"extra_video_id"`
 }
 
-// Link a movie to an extra video (trailer/special feature). Idempotent.
 func (q *Queries) CreateMovieExtraVideo(ctx context.Context, arg CreateMovieExtraVideoParams) error {
 	_, err := q.exec(ctx, q.createMovieExtraVideoStmt, createMovieExtraVideo, arg.MovieID, arg.ExtraVideoID)
 	return err
@@ -84,7 +81,6 @@ type CreateMovieGenreParams struct {
 	GenreID int64 `json:"genre_id"`
 }
 
-// Link movie to genre via junction table
 func (q *Queries) CreateMovieGenre(ctx context.Context, arg CreateMovieGenreParams) error {
 	_, err := q.exec(ctx, q.createMovieGenreStmt, createMovieGenre, arg.MovieID, arg.GenreID)
 	return err
@@ -105,7 +101,6 @@ type CreateMovieProductionCompanyParams struct {
 	ProductionCompanyID int64 `json:"production_company_id"`
 }
 
-// Link movie to production company via junction table
 func (q *Queries) CreateMovieProductionCompany(ctx context.Context, arg CreateMovieProductionCompanyParams) error {
 	_, err := q.exec(ctx, q.createMovieProductionCompanyStmt, createMovieProductionCompany, arg.MovieID, arg.ProductionCompanyID)
 	return err
@@ -133,7 +128,6 @@ DELETE FROM movies
 WHERE id = ?
 `
 
-// Delete a movie by ID. Related data is cascade-deleted via ON DELETE CASCADE.
 func (q *Queries) DeleteMovie(ctx context.Context, id int64) error {
 	_, err := q.exec(ctx, q.deleteMovieStmt, deleteMovie, id)
 	return err
@@ -144,7 +138,6 @@ DELETE FROM audio_streams
 WHERE movie_id = ?
 `
 
-// Delete all audio streams for a movie
 func (q *Queries) DeleteMovieAudioStreams(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieAudioStreamsStmt, deleteMovieAudioStreams, movieID)
 	return err
@@ -155,7 +148,6 @@ DELETE FROM cast
 WHERE movie_id = ?
 `
 
-// Remove all cast entries for a movie (used before re-identifying with TMDB).
 func (q *Queries) DeleteMovieCast(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieCastStmt, deleteMovieCast, movieID)
 	return err
@@ -166,7 +158,6 @@ DELETE FROM chapters
 WHERE movie_id = ?
 `
 
-// Delete all chapters for a movie
 func (q *Queries) DeleteMovieChapters(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieChaptersStmt, deleteMovieChapters, movieID)
 	return err
@@ -177,7 +168,6 @@ DELETE FROM crew
 WHERE movie_id = ?
 `
 
-// Remove all crew entries for a movie (used before re-identifying with TMDB).
 func (q *Queries) DeleteMovieCrew(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieCrewStmt, deleteMovieCrew, movieID)
 	return err
@@ -188,7 +178,6 @@ DELETE FROM movie_extra_videos
 WHERE movie_id = ?
 `
 
-// Remove all extra-video links for a movie (e.g. before re-scanning).
 func (q *Queries) DeleteMovieExtraVideos(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieExtraVideosStmt, deleteMovieExtraVideos, movieID)
 	return err
@@ -199,7 +188,6 @@ DELETE FROM movie_genres
 WHERE movie_id = ?
 `
 
-// Remove all genre links for a movie
 func (q *Queries) DeleteMovieGenres(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieGenresStmt, deleteMovieGenres, movieID)
 	return err
@@ -210,7 +198,6 @@ DELETE FROM movie_production_companies
 WHERE movie_id = ?
 `
 
-// Remove all production company links for a movie
 func (q *Queries) DeleteMovieProductionCompanies(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieProductionCompaniesStmt, deleteMovieProductionCompanies, movieID)
 	return err
@@ -221,7 +208,6 @@ DELETE FROM subtitles
 WHERE movie_id = ?
 `
 
-// Delete all subtitles for a movie
 func (q *Queries) DeleteMovieSubtitles(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieSubtitlesStmt, deleteMovieSubtitles, movieID)
 	return err
@@ -232,7 +218,6 @@ DELETE FROM video_streams
 WHERE movie_id = ?
 `
 
-// Delete all video streams for a movie
 func (q *Queries) DeleteMovieVideoStreams(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.deleteMovieVideoStreamsStmt, deleteMovieVideoStreams, movieID)
 	return err
@@ -246,7 +231,6 @@ WHERE movie_id = ?
 ORDER BY stream_index
 `
 
-// Audio streams for a movie (for technical details and playback settings).
 func (q *Queries) GetAudioStreamsByMovieID(ctx context.Context, movieID int64) ([]AudioStream, error) {
 	rows, err := q.query(ctx, q.getAudioStreamsByMovieIDStmt, getAudioStreamsByMovieID, movieID)
 	if err != nil {
@@ -307,7 +291,6 @@ type GetCastByMovieIDRow struct {
 	ArtistProfile sql.NullString `json:"artist_profile"`
 }
 
-// Cast for a movie with artist name and profile (for details view).
 func (q *Queries) GetCastByMovieID(ctx context.Context, movieID int64) ([]GetCastByMovieIDRow, error) {
 	rows, err := q.query(ctx, q.getCastByMovieIDStmt, getCastByMovieID, movieID)
 	if err != nil {
@@ -346,7 +329,6 @@ WHERE movie_id = ?
 ORDER BY start_time
 `
 
-// Chapters for a movie (for technical details display).
 func (q *Queries) GetChaptersByMovieID(ctx context.Context, movieID int64) ([]Chapter, error) {
 	rows, err := q.query(ctx, q.getChaptersByMovieIDStmt, getChaptersByMovieID, movieID)
 	if err != nil {
@@ -399,7 +381,6 @@ type GetCrewByMovieIDRow struct {
 	ArtistName string `json:"artist_name"`
 }
 
-// Crew for a movie with artist name (for details view).
 func (q *Queries) GetCrewByMovieID(ctx context.Context, movieID int64) ([]GetCrewByMovieIDRow, error) {
 	rows, err := q.query(ctx, q.getCrewByMovieIDStmt, getCrewByMovieID, movieID)
 	if err != nil {
@@ -445,7 +426,6 @@ type GetGenresByMovieIDRow struct {
 	Tag string `json:"tag"`
 }
 
-// Genres linked to a movie (for details view).
 func (q *Queries) GetGenresByMovieID(ctx context.Context, movieID int64) ([]GetGenresByMovieIDRow, error) {
 	rows, err := q.query(ctx, q.getGenresByMovieIDStmt, getGenresByMovieID, movieID)
 	if err != nil {
@@ -491,12 +471,9 @@ type GetLatestMoviesRow struct {
 	Year         sql.NullInt64  `json:"year"`
 }
 
-// The home rail renders title, poster and year; backdrop_path and overview
-// are for the billboard, which features the newest movie when nothing is in
-// progress. Certification is deliberately absent so the row matches the
-// documented LatestMovie exactly.
-// CURRENT_TIMESTAMP only has second resolution, so id breaks the ties a bulk
-// scan creates, as GetLatestShows does.
+// Certification is deliberately absent so the row matches the documented
+// LatestMovie. CURRENT_TIMESTAMP has second resolution, so id breaks bulk-scan
+// ties.
 func (q *Queries) GetLatestMovies(ctx context.Context) ([]GetLatestMoviesRow, error) {
 	rows, err := q.query(ctx, q.getLatestMoviesStmt, getLatestMovies)
 	if err != nil {
@@ -687,7 +664,6 @@ type GetMovieExtraVideosRow struct {
 	Site  string `json:"site"`
 }
 
-// List all extra videos (trailers, special features) linked to a movie.
 func (q *Queries) GetMovieExtraVideos(ctx context.Context, movieID int64) ([]GetMovieExtraVideosRow, error) {
 	rows, err := q.query(ctx, q.getMovieExtraVideosStmt, getMovieExtraVideos, movieID)
 	if err != nil {
@@ -782,13 +758,10 @@ type GetMovieGenresWithCountsRow struct {
 	BackdropCandidates string `json:"backdrop_candidates"`
 }
 
-// Movie genres with counts per tag (genre_type movie only).
-//
-// backdrop_candidates is a JSON array of up to eight backdrops, newest movie
-// first, for the genre tile. The handler picks one per genre: a single pick
-// here would repeat, because the newest movie is the newest in each of its
-// genres. Walking idx_movie_genres_genre backwards reads the newest first
-// without a sort.
+// backdrop_candidates holds up to eight backdrops, newest movie first; the
+// handler picks one per genre because a single pick here would repeat (the
+// newest movie is newest in each of its genres). Walking idx_movie_genres_genre
+// backwards reads them without a sort.
 func (q *Queries) GetMovieGenresWithCounts(ctx context.Context) ([]GetMovieGenresWithCountsRow, error) {
 	rows, err := q.query(ctx, q.getMovieGenresWithCountsStmt, getMovieGenresWithCounts)
 	if err != nil {
@@ -901,9 +874,8 @@ type GetMovieScanIndexUnderRow struct {
 	Inode         sql.NullString `json:"inode"`
 }
 
-// GetMovieScanIndex for one path a run of watcher-detected changes covers:
-// the file at path, or every file beneath it. lower and upper bound the
-// children, path + '/' and path + '0' ('/' + 1), so the UNIQUE index seeks.
+// lower and upper are path + '/' and path + '0' ('/' + 1): the children form
+// one range the UNIQUE index seeks.
 func (q *Queries) GetMovieScanIndexUnder(ctx context.Context, arg GetMovieScanIndexUnderParams) ([]GetMovieScanIndexUnderRow, error) {
 	rows, err := q.query(ctx, q.getMovieScanIndexUnderStmt, getMovieScanIndexUnder, arg.Path, arg.Lower, arg.Upper)
 	if err != nil {
@@ -1075,10 +1047,8 @@ type GetMoviesByTmdbIDsRow struct {
 	ID     int64         `json:"id"`
 }
 
-// Resolves a batch of TMDB ids to library movies for the TMDB search mapper and
-// the person page, which mark each title "already in library". One indexed
-// pass over idx_movies_tmdb_id instead of a point query per title. tmdb_id is
-// not unique (two files of one film), so the lowest id is the one linked.
+// tmdb_id is not unique (two files of one film); the lowest id is the one
+// linked.
 func (q *Queries) GetMoviesByTmdbIDs(ctx context.Context, tmdbIds []sql.NullInt64) ([]GetMoviesByTmdbIDsRow, error) {
 	query := getMoviesByTmdbIDs
 	var queryParams []interface{}
@@ -1153,7 +1123,7 @@ type GetMoviesLibraryAscRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// Paginated library A-Z (id tie-breaker so LIMIT/OFFSET is stable when titles match).
+// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 func (q *Queries) GetMoviesLibraryAsc(ctx context.Context, arg GetMoviesLibraryAscParams) ([]GetMoviesLibraryAscRow, error) {
 	rows, err := q.query(ctx, q.getMoviesLibraryAscStmt, getMoviesLibraryAsc, arg.Limit, arg.Offset)
 	if err != nil {
@@ -1211,7 +1181,7 @@ type GetMoviesLibraryDescRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when titles match).
+// id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 func (q *Queries) GetMoviesLibraryDesc(ctx context.Context, arg GetMoviesLibraryDescParams) ([]GetMoviesLibraryDescRow, error) {
 	rows, err := q.query(ctx, q.getMoviesLibraryDescStmt, getMoviesLibraryDesc, arg.Limit, arg.Offset)
 	if err != nil {
@@ -1257,7 +1227,6 @@ type GetProductionCompaniesByMovieIDRow struct {
 	Name string `json:"name"`
 }
 
-// Production companies linked to a movie (for details view).
 func (q *Queries) GetProductionCompaniesByMovieID(ctx context.Context, movieID int64) ([]GetProductionCompaniesByMovieIDRow, error) {
 	rows, err := q.query(ctx, q.getProductionCompaniesByMovieIDStmt, getProductionCompaniesByMovieID, movieID)
 	if err != nil {
@@ -1310,11 +1279,9 @@ type GetRandomLibraryTrailersRow struct {
 	YoutubeKey string        `json:"youtube_key"`
 }
 
-// One random YouTube trailer per movie, bounded by row_limit, for the pre-roll
-// library pool. The bare ev.key under GROUP BY picks any of the movie's trailers.
-// The pick runs on the link table alone, so movies is read only for the chosen
-// rows; the movie_id foreign key means the join drops none of them. The outer
-// ORDER BY keeps the random order, which preroll.Select consumes as given.
+// The pick runs on the link table alone so movies is read only for chosen rows;
+// the bare ev.key under GROUP BY picks any trailer. The outer ORDER BY keeps
+// the random order preroll.Select consumes.
 func (q *Queries) GetRandomLibraryTrailers(ctx context.Context, arg GetRandomLibraryTrailersParams) ([]GetRandomLibraryTrailersRow, error) {
 	rows, err := q.query(ctx, q.getRandomLibraryTrailersStmt, getRandomLibraryTrailers, arg.ExcludeMovieID, arg.RowLimit)
 	if err != nil {
@@ -1351,7 +1318,6 @@ WHERE movie_id = ?
 ORDER BY stream_index
 `
 
-// Subtitle tracks for a movie (for technical details display).
 func (q *Queries) GetSubtitlesByMovieID(ctx context.Context, movieID int64) ([]Subtitle, error) {
 	rows, err := q.query(ctx, q.getSubtitlesByMovieIDStmt, getSubtitlesByMovieID, movieID)
 	if err != nil {
@@ -1392,7 +1358,6 @@ WHERE movie_id = ?
 ORDER BY stream_index
 `
 
-// Video streams for a movie (for technical details display).
 func (q *Queries) GetVideoStreamsByMovieID(ctx context.Context, movieID int64) ([]VideoStream, error) {
 	rows, err := q.query(ctx, q.getVideoStreamsByMovieIDStmt, getVideoStreamsByMovieID, movieID)
 	if err != nil {
@@ -1657,8 +1622,8 @@ INSERT INTO movie_tmdb_retries (movie_id) VALUES (?)
 ON CONFLICT (movie_id) DO NOTHING
 `
 
-// A reprobe keeps an existing miss backoff: the search is derived from the
-// file name, which a technical change to the same path leaves alone.
+// A reprobe keeps an existing miss backoff: the search derives from the file
+// name, which a technical change to the same path leaves alone.
 func (q *Queries) MarkMovieTmdbRetry(ctx context.Context, movieID int64) error {
 	_, err := q.exec(ctx, q.markMovieTmdbRetryStmt, markMovieTmdbRetry, movieID)
 	return err
@@ -1682,10 +1647,10 @@ type MoveMovieFileParams struct {
 	FilePath string        `json:"file_path"`
 }
 
-// A file renamed or moved within the library keeps its row, and everything
-// that refers to it. A renamed unmatched movie's title and year follow the
-// new file name, as an import's do; a move that keeps the name keeps them,
-// edits included. SET reads the row as it was, so file_name is the old name.
+// A renamed or moved file keeps its row and references. A renamed unmatched
+// movie's title and year follow the new file name; a move that keeps the name
+// keeps them, edits included. SET reads the old row, so file_name is the old
+// name.
 func (q *Queries) MoveMovieFile(ctx context.Context, arg MoveMovieFileParams) (int64, error) {
 	result, err := q.exec(ctx, q.moveMovieFileStmt, moveMovieFile,
 		arg.NewPath,
@@ -1710,8 +1675,6 @@ SELECT
   )
 `
 
-// Existence probe for handlers that only need to 404 on an unknown movie;
-// avoids shipping the full 27-column row.
 func (q *Queries) MovieExists(ctx context.Context, id int64) (bool, error) {
 	row := q.queryRow(ctx, q.movieExistsStmt, movieExists, id)
 	var exists bool
@@ -1779,8 +1742,8 @@ type UpdateMovieParams struct {
 	ID                 int64           `json:"id"`
 }
 
-// Dedicated UPDATE for movie metadata (used by Edit feature).
-// Does NOT touch file-level fields (file_path, file_name, size, container, mime_type).
+// Does NOT touch file-level fields (file_path, file_name, size, container,
+// mime_type).
 func (q *Queries) UpdateMovie(ctx context.Context, arg UpdateMovieParams) (int64, error) {
 	result, err := q.exec(ctx, q.updateMovieStmt, updateMovie,
 		arg.Title,
@@ -1972,8 +1935,8 @@ type UpsertExtraVideoParams struct {
 	Site       string         `json:"site"`
 }
 
-// Insert or update an extra video by external_id (e.g. TMDB video id). Use for trailers/special features.
-// Call with a non-null external_id so conflicts are detected; then link via CreateMovieExtraVideo.
+// Call with a non-null external_id so conflicts are detected; then link via
+// CreateMovieExtraVideo.
 func (q *Queries) UpsertExtraVideo(ctx context.Context, arg UpsertExtraVideoParams) (int64, error) {
 	row := q.queryRow(ctx, q.upsertExtraVideoStmt, upsertExtraVideo,
 		arg.Title,
@@ -2053,7 +2016,6 @@ type UpsertMovieParams struct {
 	Duration           sql.NullFloat64 `json:"duration"`
 }
 
-// Existing movies retain descriptions; confirmed TMDB details are applied separately.
 func (q *Queries) UpsertMovie(ctx context.Context, arg UpsertMovieParams) (int64, error) {
 	row := q.queryRow(ctx, q.upsertMovieStmt, upsertMovie,
 		arg.Title,

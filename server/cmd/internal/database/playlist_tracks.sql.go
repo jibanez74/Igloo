@@ -37,8 +37,8 @@ type AddTrackToPlaylistParams struct {
 	AddedBy    sql.NullInt64 `json:"added_by"`
 }
 
-// Zero rows affected means the track was already in the playlist; the unique
-// constraint replaces a separate membership pre-check.
+// Zero rows affected means already in the playlist; the unique constraint
+// replaces a membership pre-check.
 func (q *Queries) AddTrackToPlaylist(ctx context.Context, arg AddTrackToPlaylistParams) (int64, error) {
 	result, err := q.exec(ctx, q.addTrackToPlaylistStmt, addTrackToPlaylist, arg.PlaylistID, arg.TrackID, arg.AddedBy)
 	if err != nil {
@@ -103,11 +103,8 @@ type GetPlaylistTrackSummaryRow struct {
 	Artwork       string      `json:"artwork"`
 }
 
-// Count, total duration and artwork for the playlist detail response.
-// artwork is built like GetPlaylistsWithCollaboratorAccess's: the album covers
-// of the first 24 tracks in playlist order, taken before the covers are looked
-// at, as a JSON array; the handler keeps the first four distinct ones for the
-// header's collage.
+// artwork: album covers of the first 24 tracks in playlist order, taken before
+// covers are looked at; the handler keeps the first four distinct.
 func (q *Queries) GetPlaylistTrackSummary(ctx context.Context, playlistID int64) (GetPlaylistTrackSummaryRow, error) {
 	row := q.queryRow(ctx, q.getPlaylistTrackSummaryStmt, getPlaylistTrackSummary, playlistID)
 	var i GetPlaylistTrackSummaryRow
@@ -167,8 +164,7 @@ type GetPlaylistTracksInfiniteRow struct {
 	MusicianName    sql.NullString `json:"musician_name"`
 }
 
-// A reorder that leaves tracks out can tie their positions with listed ones;
-// id keeps tied tracks in the order they were added, so pages stay stable.
+// A reorder that leaves tracks out can tie positions; id keeps pages stable.
 func (q *Queries) GetPlaylistTracksInfinite(ctx context.Context, arg GetPlaylistTracksInfiniteParams) ([]GetPlaylistTracksInfiniteRow, error) {
 	rows, err := q.query(ctx, q.getPlaylistTracksInfiniteStmt, getPlaylistTracksInfinite, arg.PlaylistID, arg.Limit, arg.Offset)
 	if err != nil {

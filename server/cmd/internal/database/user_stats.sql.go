@@ -33,7 +33,6 @@ type GetUserListeningStatsRow struct {
 	LikedTracksCount   int64       `json:"liked_tracks_count"`
 }
 
-// Returns overall listening statistics for a user
 func (q *Queries) GetUserListeningStats(ctx context.Context, userID int64) (GetUserListeningStatsRow, error) {
 	row := q.queryRow(ctx, q.getUserListeningStatsStmt, getUserListeningStats, userID)
 	var i GetUserListeningStatsRow
@@ -90,10 +89,9 @@ type GetUserRecentlyPlayedRow struct {
 	MusicianName   sql.NullString `json:"musician_name"`
 }
 
-// Returns the user's recently played tracks
-// played_at has one-second resolution, so the id orders plays logged in the
-// same second; idx_user_play_history_played_at is ascending so a backward
-// scan of it serves both terms.
+// played_at has one-second resolution, so the id orders same-second plays;
+// idx_user_play_history_played_at is ascending so a backward scan serves both
+// terms.
 func (q *Queries) GetUserRecentlyPlayed(ctx context.Context, arg GetUserRecentlyPlayedParams) ([]GetUserRecentlyPlayedRow, error) {
 	rows, err := q.query(ctx, q.getUserRecentlyPlayedStmt, getUserRecentlyPlayed, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {
@@ -173,7 +171,6 @@ type GetUserTopAlbumsRow struct {
 	UniqueTracksPlayed int64           `json:"unique_tracks_played"`
 }
 
-// Returns the user's most listened albums
 // The id orders equal totals, so offset pages neither repeat nor skip one.
 func (q *Queries) GetUserTopAlbums(ctx context.Context, arg GetUserTopAlbumsParams) ([]GetUserTopAlbumsRow, error) {
 	rows, err := q.query(ctx, q.getUserTopAlbumsStmt, getUserTopAlbums, arg.UserID, arg.Limit, arg.Offset)
@@ -244,7 +241,6 @@ type GetUserTopGenresRow struct {
 	UniqueTracksPlayed int64           `json:"unique_tracks_played"`
 }
 
-// Returns the user's most listened genres
 // The id orders equal totals, so the list does not reshuffle between reads.
 func (q *Queries) GetUserTopGenres(ctx context.Context, arg GetUserTopGenresParams) ([]GetUserTopGenresRow, error) {
 	rows, err := q.query(ctx, q.getUserTopGenresStmt, getUserTopGenres, arg.UserID, arg.Limit)
@@ -316,7 +312,6 @@ type GetUserTopMusiciansRow struct {
 	UniqueTracksPlayed int64           `json:"unique_tracks_played"`
 }
 
-// Returns the user's most listened musicians by total play count
 // The id orders equal totals, so offset pages neither repeat nor skip one.
 func (q *Queries) GetUserTopMusicians(ctx context.Context, arg GetUserTopMusiciansParams) ([]GetUserTopMusiciansRow, error) {
 	rows, err := q.query(ctx, q.getUserTopMusiciansStmt, getUserTopMusicians, arg.UserID, arg.Limit, arg.Offset)
@@ -349,7 +344,6 @@ func (q *Queries) GetUserTopMusicians(ctx context.Context, arg GetUserTopMusicia
 }
 
 const getUserTopTracks = `-- name: GetUserTopTracks :many
-
 SELECT
   uts.play_count,
   uts.total_time_played,
@@ -395,10 +389,6 @@ type GetUserTopTracksRow struct {
 	MusicianName    sql.NullString `json:"musician_name"`
 }
 
-// ============================================================================
-// USER STATISTICS QUERIES
-// ============================================================================
-// Returns the user's most played tracks
 // The track id orders tracks with the same play count, so offset pages
 // neither repeat nor skip one; idx_user_track_stats_play_count ends in
 // track_id so its forward scan serves both terms.
@@ -438,7 +428,6 @@ func (q *Queries) GetUserTopTracks(ctx context.Context, arg GetUserTopTracksPara
 }
 
 const recordPlayEvent = `-- name: RecordPlayEvent :exec
-
 INSERT INTO user_play_history (
   user_id,
   track_id,
@@ -456,10 +445,6 @@ type RecordPlayEventParams struct {
 	Completed      bool  `json:"completed"`
 }
 
-// ============================================================================
-// PLAY HISTORY RECORDING
-// ============================================================================
-// Records a new play event when a track is played
 func (q *Queries) RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error {
 	_, err := q.exec(ctx, q.recordPlayEventStmt, recordPlayEvent,
 		arg.UserID,
@@ -493,7 +478,6 @@ type UpsertUserTrackStatsParams struct {
 	TotalTimePlayed int64 `json:"total_time_played"`
 }
 
-// Updates aggregated stats when a play event is recorded
 func (q *Queries) UpsertUserTrackStats(ctx context.Context, arg UpsertUserTrackStatsParams) error {
 	_, err := q.exec(ctx, q.upsertUserTrackStatsStmt, upsertUserTrackStats, arg.UserID, arg.TrackID, arg.TotalTimePlayed)
 	return err

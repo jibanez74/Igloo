@@ -73,9 +73,10 @@ type Kept struct {
 // filesystem leaves an empty readable mount point. It keeps every file when
 // the walk found none, else the missing files beneath a recorded mount point
 // that is not mounted now (a disk up late after a power cut). Mount points
-// are recorded by path because device numbers change across boots. Every run
-// that reaches cleanup, a run of changes too, records the mount points it
-// walked through; an admin's library scan deletes every missing file.
+// are recorded by path because device numbers change across boots. Other
+// runs add the mount points they walked (a run of changes may have imported
+// a disk's first files), so a disk still missing stays protected; an admin's
+// scan deletes every missing file and replaces the record with what it walked.
 func (r *Reconciliation) Guard(ctx context.Context, tx TxRunner, changes *Changes, mountPoints func() ([]string, error)) (Kept, error) {
 	points, err := mountPoints()
 	if err != nil {

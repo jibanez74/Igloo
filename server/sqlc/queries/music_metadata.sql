@@ -83,7 +83,8 @@ ON CONFLICT(album_id) DO UPDATE SET apple_album_type=COALESCE(excluded.apple_alb
 apple_total_tracks=COALESCE(excluded.apple_total_tracks, music_album_metadata.apple_total_tracks);
 
 -- name: ReconcileMusicAlbumType :exec
--- Most tracks carrying the compilation flag wins over any provider's type.
+-- A fixed match's type first; else most tracks carrying the compilation flag
+-- make a compilation, else Apple's type, then MusicBrainz's, then Spotify's.
 UPDATE albums SET album_type=COALESCE((SELECT CASE albums.match_locked WHEN 'musicbrainz' THEN musicbrainz_album_type WHEN 'spotify' THEN spotify_album_type END FROM music_album_metadata WHERE album_id=albums.id),
 CASE WHEN (SELECT 2*COALESCE(SUM(m.compilation),0)>COUNT(*) FROM tracks t LEFT JOIN music_track_metadata m ON m.track_id=t.id
 WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album_type,musicbrainz_album_type,spotify_album_type) FROM music_album_metadata WHERE album_id=albums.id) END), updated_at = CURRENT_TIMESTAMP
@@ -95,6 +96,7 @@ WHERE t.album_id=albums.id) THEN 'compilation' ELSE (SELECT COALESCE(apple_album
 UPDATE albums SET year=CAST(substr(release_date,1,4) AS INTEGER), updated_at = CURRENT_TIMESTAMP WHERE id=? AND year IS NOT CAST(substr(release_date,1,4) AS INTEGER);
 
 -- name: MusicTrackAffected :many
+-- Read before a rewrite or delete, so the old album and artists get reconciled.
 -- One row per artist (album_id repeats); a single row with NULL musician_id
 -- means no artists; no rows means no track.
 SELECT t.album_id, tm.musician_id FROM tracks t LEFT JOIN track_musicians tm ON tm.track_id=t.id

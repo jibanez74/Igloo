@@ -1,4 +1,3 @@
-
 -- name: RecordPlayEvent :exec
 INSERT INTO user_play_history (
   user_id,
@@ -24,7 +23,6 @@ SET
   play_count = user_track_stats.play_count + 1,
   total_time_played = user_track_stats.total_time_played + excluded.total_time_played,
   last_played_at = CURRENT_TIMESTAMP;
-
 
 -- name: GetUserTopTracks :many
 SELECT

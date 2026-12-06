@@ -353,7 +353,6 @@ DELETE FROM show_episode_guest_cast WHERE episode_id = ?;
 -- name: CreateShowEpisodeGuestCast :exec
 INSERT INTO show_episode_guest_cast (episode_id, artist_id, character, cast_order, credit_id, episode_count) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
 
-
 -- name: GetShowDetails :one
 -- Explicit projections never expose directory_path or local_name; seasons are
 -- addressed by number, not internal id.

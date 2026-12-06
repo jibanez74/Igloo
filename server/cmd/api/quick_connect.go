@@ -20,6 +20,7 @@ const (
 	// from many source IPs; the per-IP limiter caps one IP at ~50 live entries.
 	quickConnectMaxPendingCodes = 1000
 
+	// No I, L, O, 0 or 1, so codes read unambiguously on a TV screen.
 	quickConnectCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 )
 

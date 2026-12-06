@@ -30,9 +30,10 @@ const (
 )
 
 type Dependencies struct {
-	DB               *sql.DB
-	Queries          *database.Queries
-	Logger           logger.LoggerInterface
+	DB      *sql.DB
+	Queries *database.Queries
+	Logger  logger.LoggerInterface
+	// Must be the shared scanner write mutex; New's private default is for tests.
 	ScannerDBMu      *sync.Mutex
 	Context          context.Context
 	Wait             *sync.WaitGroup
@@ -120,8 +121,8 @@ func New(deps Dependencies) *Syncer {
 	}
 }
 
-// Requests made while a pass runs share one pass after it, full if any asked
-// for full.
+// Request asks for a full pass. Requests made while a pass runs share one pass
+// after it, full if any asked for full.
 func (s *Syncer) Request() {
 	s.request(true)
 }

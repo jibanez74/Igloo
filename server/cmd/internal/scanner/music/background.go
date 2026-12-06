@@ -29,6 +29,7 @@ const (
 	artworkRequestInterval = 2 * time.Minute
 )
 
+// LookupState mirrors the lookups state enum in docs/openapi.json.
 type LookupState string
 
 const (
@@ -37,6 +38,8 @@ const (
 	LookupPaused  LookupState = "paused"
 )
 
+// LookupStage and every Stage* constant mirror the lookups stage enum in
+// docs/openapi.json.
 type LookupStage string
 
 const StageLocalArt LookupStage = "local-art"

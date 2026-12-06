@@ -40,8 +40,8 @@ LEFT JOIN movie_file_fingerprints f ON f.movie_id = c.id
 LEFT JOIN movie_tmdb_retries r ON r.movie_id = c.id;
 
 -- name: GetMovieScanIndexUnder :many
--- lower and upper bound the children (path + '/' and path + '0') so the UNIQUE
--- index seeks.
+-- lower and upper are path + '/' and path + '0' ('/' + 1): the children form
+-- one range the UNIQUE index seeks.
 SELECT c.id, c.file_path, c.tmdb_id, r.movie_id IS NOT NULL AS pending_retry, r.attempts AS retry_attempts, r.last_attempt_at, c.size, f.mtime_ns, f.ctime_ns, f.device, f.inode
 FROM movies c
 LEFT JOIN movie_file_fingerprints f ON f.movie_id = c.id

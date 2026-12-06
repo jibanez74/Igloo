@@ -297,9 +297,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	if artworkChanged {
 		app.syncArtwork()
 	}
-	// Albums' own art is copied whatever the download setting, so a new one needs
-	// the copies made again. Lookup-stage changes ask for no pass of their own:
-	// a running stage picks them up and the stages take up what it left.
+	// A new static dir needs album art copied again. A lookup-setting change
+	// stops the running stage with nothing left; request a pass if a stage is on.
 	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
 		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
 		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||

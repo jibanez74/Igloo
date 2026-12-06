@@ -283,8 +283,9 @@ func (app *Application) GetContinueWatching(w http.ResponseWriter, r *http.Reque
 		})
 	}
 
-	// updated_at has second resolution as text; ties break on kind then id so the
-	// row does not reshuffle between refetches.
+	// updated_at is "YYYY-MM-DD HH:MM:SS" text, so the strings compare as
+	// instants; at second resolution, ties break on kind then id so the row
+	// does not reshuffle between refetches.
 	slices.SortStableFunc(items, func(a, b continueWatchingItem) int {
 		if order := cmp.Compare(b.updatedAt, a.updatedAt); order != 0 {
 			return order

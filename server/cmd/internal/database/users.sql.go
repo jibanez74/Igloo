@@ -177,8 +177,6 @@ type GetAllUsersRow struct {
 	UpdatedAt string         `json:"updated_at"`
 }
 
-// has_pin instead of the PIN itself: the admin listing only shows whether one
-// is set, so the values never leave the database.
 func (q *Queries) GetAllUsers(ctx context.Context) ([]GetAllUsersRow, error) {
 	rows, err := q.query(ctx, q.getAllUsersStmt, getAllUsers)
 	if err != nil {
@@ -271,8 +269,6 @@ WHERE id = ?
 LIMIT 1
 `
 
-// Narrow admin check for hot paths (middleware, notification actions);
-// avoids shipping the full user row with its password hash.
 func (q *Queries) GetUserIsAdmin(ctx context.Context, id int64) (bool, error) {
 	row := q.queryRow(ctx, q.getUserIsAdminStmt, getUserIsAdmin, id)
 	var is_admin bool
@@ -322,8 +318,8 @@ type GetUserSummaryRow struct {
 	Avatar sql.NullString `json:"avatar"`
 }
 
-// The public face of a user shown on resources other users can open (playlist
-// owner, watch-room members): no email, password hash, admin flag or PIN.
+// No email, password hash, admin flag or PIN: shown on resources other users
+// can open.
 func (q *Queries) GetUserSummary(ctx context.Context, id int64) (GetUserSummaryRow, error) {
 	row := q.queryRow(ctx, q.getUserSummaryStmt, getUserSummary, id)
 	var i GetUserSummaryRow
@@ -525,8 +521,6 @@ type UpdateUserPasswordParams struct {
 	ID       int64  `json:"id"`
 }
 
-// Bumping session_version ends every cookie session that recorded the old
-// one (see IsAuth).
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error) {
 	row := q.queryRow(ctx, q.updateUserPasswordStmt, updateUserPassword, arg.Password, arg.ID)
 	var session_version int64

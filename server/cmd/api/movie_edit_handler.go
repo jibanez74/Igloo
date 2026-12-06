@@ -221,6 +221,7 @@ func (app *Application) DeleteMovie(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		DeleteFile bool `json:"delete_file"`
 	}
+	// DELETE may omit the body; delete_file then defaults to false.
 	_ = helpers.ReadJSON(w, r, &payload)
 
 	ctx := r.Context()

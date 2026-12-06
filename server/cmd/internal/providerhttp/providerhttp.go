@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	// MusicBrainz asks every client for an app name and a contact.
 	UserAgent    = "Igloo/0.1.0 ( https://github.com/jibanez74/Igloo )"
 	MaxRetries   = 2
 	retryWaitMin = time.Second

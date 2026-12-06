@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// Writing or deleting under the static directory never happens in an overlapping
-// folder: a library's own files could be taken for its copies. Symlinks are
-// resolved on both sides.
+// Reports the last library root dir is, contains or lies inside, symlinks
+// resolved on both sides. Any unresolvable path overlaps; an unresolvable dir
+// returns its error text in place of a root.
 func OverlappingLibrary(dir string, roots []string) (string, bool) {
 	resolvedDir, err := ResolvedPath(dir)
 	if err != nil {

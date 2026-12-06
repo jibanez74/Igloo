@@ -39,6 +39,8 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		// A row deleted or replaced since the probe must never be recreated
+		// by in-flight work.
 		replaced := current.ID != movie.baseline.ID || current.FilePath != movie.baseline.FilePath
 		if replaced {
 			return &scanner.FileDeferral{Reason: scanner.FileChanged}
@@ -69,9 +71,9 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil {
 			return fmt.Errorf("process chapters failed: %w", err)
 		}
-		// Technical changes invalidate persisted playback work in the same
-		// transaction; readers key on movies.updated_at, so UpsertMovie alone
-		// already invalidates them.
+		// Dropped in the same transaction on every rescan; skipping a
+		// metadata-only one gains nothing, since UpsertMovie bumps the
+		// updated_at the verdicts' fingerprint (sourceStreamFingerprintBase) reads.
 		err = qtx.DeleteMovieRemuxSafetyVerdicts(ctx, movieID)
 		if err != nil {
 			return err

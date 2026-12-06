@@ -107,6 +107,8 @@ type Release struct {
 	Score          int
 }
 
+// Name is the credit as the release writes it, ArtistName the artist's own
+// name, which differs for one credited under an earlier or another name.
 type Credit struct {
 	Name       string
 	ArtistName string

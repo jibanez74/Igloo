@@ -17,7 +17,8 @@ type lookupStage[T, R any] struct {
 	items    []T
 	id       func(T) int64
 	// Runs once for all the items a stage leaves, so a pause waits for one query.
-	albums   func(ctx context.Context, items []T) ([]int64, error)
+	albums func(ctx context.Context, items []T) ([]int64, error)
+	// Returns only a provider's errors: each feeds the breaker and the outcome.
 	look     func(ctx context.Context, item T) (R, error)
 	save     func(ctx context.Context, item T, found R, lookupErr error) (status string, changed bool, err error)
 	art      bool

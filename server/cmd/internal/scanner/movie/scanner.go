@@ -16,14 +16,15 @@ import (
 // DB, Queries, Logger and Ffprobe are required. Tmdb is optional: without it
 // movies are indexed from filenames alone. New defaults the rest.
 type Dependencies struct {
-	Now                         func() time.Time
-	DB                          *sql.DB
-	Queries                     *database.Queries
-	Logger                      logger.LoggerInterface
-	Ffprobe                     ffprobe.FfprobeInterface
-	Tmdb                        tmdb.TmdbInterface
-	ScanContext                 context.Context
-	Wait                        *sync.WaitGroup
+	Now         func() time.Time
+	DB          *sql.DB
+	Queries     *database.Queries
+	Logger      logger.LoggerInterface
+	Ffprobe     ffprobe.FfprobeInterface
+	Tmdb        tmdb.TmdbInterface
+	ScanContext context.Context
+	Wait        *sync.WaitGroup
+	// Must be the shared scanner write mutex; New's private default is for tests.
 	ScannerDBMu                 *sync.Mutex
 	CurrentMoviesDirectory      func() sql.NullString
 	InvalidateCommittedMovie    func(movieID int64)

@@ -1,7 +1,6 @@
 -- Startup reapplies this schema; object creation and seed inserts must remain
 -- idempotent.
 
-
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -77,7 +76,6 @@ CREATE INDEX IF NOT EXISTS idx_devices_user_id ON devices (user_id);
 
 CREATE INDEX IF NOT EXISTS idx_devices_last_used_at ON devices (last_used_at);
 
-
 CREATE TABLE IF NOT EXISTS production_companies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -107,7 +105,6 @@ CREATE TABLE IF NOT EXISTS extra_videos (
   type TEXT NOT NULL CHECK (type IN ('trailer', 'special_feature', 'other')),
   site TEXT NOT NULL CHECK (site IN ('youtube', 'vimeo', 'other'))
 );
-
 
 CREATE TABLE IF NOT EXISTS musicians (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,7 +169,8 @@ CREATE INDEX IF NOT EXISTS idx_albums_alpha ON albums (
   UPPER(title)
 );
 
--- Ascending on purpose: read backwards it yields created_at DESC, id DESC.
+-- Ascending on purpose: GetLatestAlbums reads it backwards, which yields its
+-- ORDER BY created_at DESC, id DESC.
 CREATE INDEX IF NOT EXISTS idx_albums_created_at ON albums (created_at);
 
 CREATE TABLE IF NOT EXISTS tracks (
@@ -297,9 +295,10 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
   genre_id INTEGER NOT NULL REFERENCES genres (id) ON DELETE CASCADE
 );
 
--- path_dependent: the name or folders gave the file its title, album, artist or
--- track number, or its disc number; a move resolves it again
--- (ForgetTrackFingerprintHash).
+-- mb_recording_id, isrc and label are written but not read yet: kept for
+-- recording-level lookups (docs/known-issues.md). path_dependent: the name or
+-- folders can give the title, album, artist or track number, or gave the disc
+-- number; a move resolves the file again (ForgetTrackFingerprintHash).
 CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
   album_sort TEXT NOT NULL,
@@ -387,7 +386,8 @@ CREATE TABLE IF NOT EXISTS music_musician_metadata (
 -- other providers record a claimed Spotify id as unmatched, reason claimed.
 -- attempts counts consecutive failed runs, failed_at is the run start (unix ms)
 -- so a run counts once, and from the second retry_after (unix s) holds the
--- entity back.
+-- entity back. No FK: entity_type picks the owner, and the
+-- music_provider_matches_*_ad triggers delete a deleted owner's rows.
 CREATE TABLE IF NOT EXISTS music_provider_matches (
   entity_type TEXT NOT NULL CHECK (entity_type IN ('album', 'musician', 'track')),
   entity_id INTEGER NOT NULL,
@@ -411,7 +411,6 @@ CREATE TABLE IF NOT EXISTS track_file_fingerprints (
   inode TEXT NOT NULL,
   sha256 BLOB NOT NULL CHECK (typeof(sha256) = 'blob' AND length(sha256) = 32)
 );
-
 
 CREATE TABLE IF NOT EXISTS movies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -480,8 +479,8 @@ CREATE TABLE IF NOT EXISTS video_streams (
   field_order TEXT,
   -- No display matrix is NULL; an explicit zero-degree matrix is 0.
   rotation INTEGER,
-  -- Compatibility id 0 (profile 5) has no HDR10 or SDR base layer to play
-  -- without it.
+  -- Dolby Vision record, NULL without one. Compatibility id 0 (profile 5) has
+  -- no HDR10 or SDR base layer to fall back on.
   dv_profile INTEGER,
   dv_bl_signal_compatibility_id INTEGER,
   language TEXT,
@@ -616,7 +615,6 @@ CREATE TABLE IF NOT EXISTS movie_tmdb_retries (
   last_attempt_at INTEGER
 );
 
-
 -- save_session_id and save_sequence order progress writes within a playback
 -- session.
 CREATE TABLE IF NOT EXISTS movie_watch_progress (
@@ -693,7 +691,6 @@ CREATE INDEX IF NOT EXISTS idx_user_track_stats_play_count ON user_track_stats (
 
 CREATE INDEX IF NOT EXISTS idx_user_track_stats_track ON user_track_stats (track_id);
 
-
 CREATE TABLE IF NOT EXISTS playlists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -766,7 +763,6 @@ CREATE TABLE IF NOT EXISTS playlist_collaborators (
 
 CREATE INDEX IF NOT EXISTS idx_playlist_collaborators_user ON playlist_collaborators (user_id);
 
-
 CREATE TABLE IF NOT EXISTS watch_rooms (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_user_id INTEGER NOT NULL,
@@ -803,7 +799,6 @@ CREATE TABLE IF NOT EXISTS watch_room_members (
 
 CREATE INDEX IF NOT EXISTS idx_watch_room_members_user ON watch_room_members (user_id);
 
-
 -- Request-queue visibility is admin-only and enforced by handlers, not per-user
 -- targeting.
 CREATE TABLE IF NOT EXISTS notifications (
@@ -829,7 +824,6 @@ CREATE TABLE IF NOT EXISTS notification_reads (
 );
 
 CREATE INDEX IF NOT EXISTS idx_notification_reads_user ON notification_reads (user_id);
-
 
 -- Generations invalidate the bounded in-memory typo indexes. Seed inserts must
 -- preserve existing generations when startup reapplies this schema.
@@ -887,8 +881,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS albums_fts_vocab USING fts5vocab (albums_fts,
 CREATE VIRTUAL TABLE IF NOT EXISTS musicians_fts_vocab USING fts5vocab (musicians_fts, 'row');
 
 CREATE VIRTUAL TABLE IF NOT EXISTS tracks_search_fts_vocab USING fts5vocab (tracks_search_fts, 'row');
-
-
 
 CREATE TRIGGER IF NOT EXISTS music_provider_matches_album_ad
 AFTER DELETE ON albums
@@ -1327,7 +1319,8 @@ CREATE TABLE IF NOT EXISTS shows (
 );
 -- Keep this expression and tie-breaker aligned with GetShowsLibraryAsc/Desc.
 CREATE INDEX IF NOT EXISTS idx_shows_name ON shows (LOWER(name), id);
--- Ascending on purpose: read backwards it yields created_at DESC, id DESC.
+-- Ascending on purpose: GetLatestShows reads it backwards, which yields its
+-- ORDER BY created_at DESC, id DESC.
 CREATE INDEX IF NOT EXISTS idx_shows_created_at ON shows (created_at);
 
 -- Mirrors the movies index above; lives here because CREATE TRIGGER ... ON
@@ -1885,6 +1878,8 @@ BEGIN
   UPDATE albums SET cover = cover_source WHERE id = new.id AND cover_local IS NULL AND cover LIKE '/api/static/%';
 END;
 
+-- Folder key as musicianImages and SetMusician*Artwork read it: Spotify ID,
+-- else MusicBrainz id.
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_key_au
 AFTER UPDATE OF spotify_id, musicbrainz_id ON musicians
 WHEN COALESCE(NULLIF(new.spotify_id, ''), NULLIF(new.musicbrainz_id, ''))

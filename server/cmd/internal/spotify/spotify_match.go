@@ -541,6 +541,7 @@ func MatchAlbumTracks(pending []TrackQuery, held []HeldTrack, tracks []SimpleTra
 			edges = append(edges, edge)
 		}
 	}
+	// Stable, so a tie keeps the album's file order and Spotify's track order.
 	slices.SortStableFunc(edges, func(a, b trackEdge) int {
 		return cmp.Or(cmp.Compare(b.tier, a.tier), cmp.Compare(b.score, a.score), cmp.Compare(a.gap, b.gap))
 	})

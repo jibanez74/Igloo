@@ -38,6 +38,8 @@ type SubtitleExtractParams struct {
 	MaxBytes int64
 }
 
+// Call Wait only once Read has reached EOF or the stream's context has ended;
+// it reports a failure with FFmpeg's stderr tail.
 type SubtitleStream interface {
 	io.Reader
 	Wait() error

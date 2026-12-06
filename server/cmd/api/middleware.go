@@ -128,6 +128,8 @@ func (w *sessionErrorResponseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
+// For the watch-room WebSocket: it never wraps the writer, which the upgrade
+// must hijack, and never commits the session.
 func (app *Application) LoadSessionReadOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Cookie")
@@ -149,7 +151,7 @@ func (app *Application) LoadSessionReadOnly(next http.Handler) http.Handler {
 }
 
 // A cookie session must belong to a user who still exists and has not changed
-// their password since it was created.
+// their password since it was created; DeviceTokenAuth checks device tokens.
 func (app *Application) IsAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if deviceAuthFrom(r.Context()) != nil {

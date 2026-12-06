@@ -68,6 +68,8 @@ func ReadCatalogIDs(ctx context.Context, r io.ReaderAt, size int64) (CatalogIDs,
 	return ids, nil
 }
 
+// The data payload holds a type word and a locale word ahead of the value; an
+// unexpected width, or a value not positive, reads as absent.
 func integerItem(moov []byte, item isobmff.Box) (int64, error) {
 	data, found, err := boxes.FindChild(moov, item.PayloadStart, item.End, "data")
 	if err != nil || !found {

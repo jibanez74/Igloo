@@ -95,6 +95,8 @@ type SubtitleFields struct {
 }
 
 // Attached pictures and cover-art codecs are skipped: artwork, not video.
+// Callback errors come back wrapped as "insert <kind> failed: %w"; do not wrap
+// them again.
 func ClassifyStreams(
 	streams []ffprobe.Stream,
 	onVideo func(VideoStreamFields) error,

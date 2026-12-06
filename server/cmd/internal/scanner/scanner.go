@@ -114,9 +114,9 @@ type launchRequest struct {
 // begin runs first so a status poll right after the request sees the run. A
 // library scan requested during a run of changes is queued, not refused, so a
 // busy watcher cannot starve it; it reads the directory again at launch.
-// Queued requests coalesce into one walk, which cleans up like a library scan
-// if an admin asked, else is a catch-up. A run of changes is refused while any
-// run is in progress; the watcher retries.
+// Queued requests coalesce into one walk: a catch-up if one was queued (it
+// hands deferred files back to the watcher), Manual if an admin asked. A run
+// of changes is refused while any run is in progress; the watcher retries.
 func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begin func(ScanScope), run func(directory string, changes *Changes)) StartResult {
 	configured := directory()
 	result := StartResult{Directory: configured.String}

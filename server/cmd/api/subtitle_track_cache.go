@@ -280,6 +280,8 @@ func (app *Application) subtitleTrackCacheGeneration() uint64 {
 	return app.SubtitleTrackCacheGeneration
 }
 
+// Stops every copy being made from being published; call it before scheduling
+// the removal it announces.
 func (app *Application) advanceSubtitleTrackCacheGeneration() {
 	app.SubtitleTrackCacheMu.Lock()
 	defer app.SubtitleTrackCacheMu.Unlock()

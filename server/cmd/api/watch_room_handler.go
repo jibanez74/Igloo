@@ -277,7 +277,6 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Validate the subtitle ordinal too.
 	var subtitleStreams []database.Subtitle
 	if req.SubtitleTrack != nil {
 		subtitleStreams, err = app.Queries.GetSubtitlesByMovieID(r.Context(), req.MovieID)

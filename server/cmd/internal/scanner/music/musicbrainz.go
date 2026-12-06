@@ -398,10 +398,10 @@ func musicBrainzAlbumType(release musicbrainz.Release) string {
 	return ""
 }
 
-// Tags keep winning over these fallbacks. A failed lookup keeps the release an
-// earlier one stored, and so does a fixed match MusicBrainz no longer lists.
-// Writes nothing, reporting lookupSkipped, for an album deleted since it was
-// read or whose match was fixed or reset meanwhile.
+// The album's tags keep winning over what MusicBrainz gives. A failed lookup
+// keeps the release an earlier one stored, and so does a fixed match
+// MusicBrainz no longer lists. Writes nothing, reporting lookupSkipped, for an
+// album deleted since it was read or whose match was fixed or reset meanwhile.
 func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database.GetMusicAlbumMusicBrainzLookupRow, match musicBrainzMatch, lookupErr error) (string, bool, error) {
 	if lookupErr != nil {
 		match = musicBrainzMatch{outcome: resolvedMatch{status: musicStatusFailed}}

@@ -17,10 +17,11 @@ type SeekLandingParams struct {
 	StartSec         float64
 }
 
-// The input seek does not simply land on the last keyframe at or before the
-// start: with B-frames Matroska aims 3/23 s early (a whole GOP back), and MP4
-// picks by decode time. Rather than model those rules, run the same seek and
-// copy a single packet.
+// Returns the first copied video packet's time in seconds from the container
+// start, not its raw PTS. The input seek does not simply land on the last
+// keyframe at or before the start: with B-frames Matroska aims 3/23 s early (a
+// whole GOP back), and MP4 picks by decode time, which can land after the
+// start. Rather than model those rules, run the same seek.
 func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (float64, error) {
 	if strings.TrimSpace(params.SourcePath) == "" {
 		return 0, fmt.Errorf("source path is required")

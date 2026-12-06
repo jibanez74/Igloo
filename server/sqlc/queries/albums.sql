@@ -31,8 +31,8 @@ JOIN albums AS a
 WHERE a.spotify_id IS NULL;
 
 -- name: GetAlbumsByReleaseGroupIDs :many
--- Not unique; the oldest album with tracks answers, since one its last track
--- left would open an empty page.
+-- Not unique: the caller keeps each group's last row, so this order lets the
+-- oldest album with tracks answer (an emptied one would open an empty page).
 SELECT
   id,
   musicbrainz_release_group_id

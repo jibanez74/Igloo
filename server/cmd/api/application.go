@@ -577,6 +577,7 @@ func (app *Application) endDeletedUserRooms(ctx context.Context, rooms deletedUs
 // A cache missing from this list serves pre-rescan data until its TTL expires.
 // A method so the test harness wires the same list.
 func (app *Application) invalidateCommittedMovie(movieID int64) {
+	// Track copies first, so a new WebVTT generation cannot convert an old copy.
 	app.invalidateSubtitleTrackCache(mediaKindMovie, movieID)
 	app.invalidateSubtitleVTTCache(mediaKindMovie, movieID)
 	app.StreamFileCache.invalidate(movieStreamFileKey(movieID))
@@ -590,6 +591,7 @@ func (app *Application) invalidateCommittedMovie(movieID int64) {
 // removed the links). No MovieStreamsCache twin: it only serves watch-room
 // pins.
 func (app *Application) invalidateCommittedShowFile(fileID int64, episodeIDs []int64) {
+	// Track copies first, so a new WebVTT generation cannot convert an old copy.
 	app.invalidateSubtitleTrackCache(mediaKindEpisode, fileID)
 	app.invalidateSubtitleVTTCache(mediaKindEpisode, fileID)
 	for _, episodeID := range episodeIDs {
@@ -624,6 +626,7 @@ func (app *Application) initRuntimeCaches() {
 	app.SubtitleStreamSlots = make(chan struct{}, subtitleStreamMaxOpen)
 	app.SubtitleTrackExtractSlot = make(chan struct{}, 1)
 	app.SubtitleTrackSmallExtractSlot = make(chan struct{}, 1)
+	// Captures app.Tmdb, so the TMDB step must run first; nil gives an empty pool.
 	app.PrerollTheaters = preroll.NewTheatersPool(app.Tmdb, app.Logger)
 	app.RoomHLSTombstone = cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep)
 

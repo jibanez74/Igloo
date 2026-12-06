@@ -152,11 +152,8 @@ type GetWatchRoomForMemberParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// The room row, but only when the user is a member: the auth check every
-// room media request (manifest, each segment, direct stream, websocket)
-// performs. One PK seek plus one (room_id, user_id) unique-index seek;
-// sql.ErrNoRows covers both "no such room" and "not a member", which callers
-// deliberately do not distinguish.
+// The auth check for every room media request; sql.ErrNoRows covers both "no
+// such room" and "not a member", which callers deliberately do not distinguish.
 func (q *Queries) GetWatchRoomForMember(ctx context.Context, arg GetWatchRoomForMemberParams) (WatchRoom, error) {
 	row := q.queryRow(ctx, q.getWatchRoomForMemberStmt, getWatchRoomForMember, arg.ID, arg.UserID)
 	var i WatchRoom
@@ -216,10 +213,8 @@ type GetWatchRoomForMemberWithSummaryRow struct {
 	MovieDuration       sql.NullFloat64 `json:"movie_duration"`
 }
 
-// GetWatchRoomForMember plus the requesting member's presence summary
-// (name, avatar) and the movie's duration, for the websocket upgrade only:
-// it needs all three and runs once per socket. HTTP media requests keep the
-// leaner GetWatchRoomForMember.
+// Adds the member's presence summary and the movie's duration for the websocket
+// upgrade only; HTTP media requests keep the leaner GetWatchRoomForMember.
 func (q *Queries) GetWatchRoomForMemberWithSummary(ctx context.Context, arg GetWatchRoomForMemberWithSummaryParams) (GetWatchRoomForMemberWithSummaryRow, error) {
 	row := q.queryRow(ctx, q.getWatchRoomForMemberWithSummaryStmt, getWatchRoomForMemberWithSummary, arg.ID, arg.UserID)
 	var i GetWatchRoomForMemberWithSummaryRow
@@ -260,8 +255,8 @@ type GetWatchRoomMembersRow struct {
 	Avatar sql.NullString `json:"avatar"`
 }
 
-// Join order. The owner and the first invitees are inserted in the same
-// second, owner first, so the id breaks the tie.
+// The owner and first invitees join in the same second, owner first, so id
+// breaks the tie.
 func (q *Queries) GetWatchRoomMembers(ctx context.Context, roomID int64) ([]GetWatchRoomMembersRow, error) {
 	rows, err := q.query(ctx, q.getWatchRoomMembersStmt, getWatchRoomMembers, roomID)
 	if err != nil {
@@ -367,8 +362,7 @@ type GetWatchRoomsForUserRow struct {
 	MoviePosterPath sql.NullString `json:"movie_poster_path"`
 }
 
-// The movie's card fields ride along, so the listing needs no second lookup;
-// the movie_id foreign key cascades, so the inner join drops no room.
+// The movie_id foreign key cascades, so the inner join drops no room.
 // created_at has one-second resolution; the id orders rooms created in the
 // same second.
 func (q *Queries) GetWatchRoomsForUser(ctx context.Context, userID int64) ([]GetWatchRoomsForUserRow, error) {
@@ -433,8 +427,6 @@ WHERE wrm.user_id = ?
 ORDER BY room_id
 `
 
-// The rooms a user belongs to but does not own: deleting the user cascades
-// their membership away, and the rooms' remaining members are told.
 func (q *Queries) ListWatchRoomIDsByMemberID(ctx context.Context, userID int64) ([]int64, error) {
 	rows, err := q.query(ctx, q.listWatchRoomIDsByMemberIDStmt, listWatchRoomIDsByMemberID, userID)
 	if err != nil {
@@ -493,8 +485,8 @@ WHERE owner_user_id = ?
 ORDER BY id
 `
 
-// Deleting a user cascades away the rooms they own; the ids are read in the
-// same transaction so the rooms' live state can be torn down after the commit.
+// Ids are read in the same transaction so live room state can be torn down
+// after commit.
 func (q *Queries) ListWatchRoomIDsByOwnerID(ctx context.Context, ownerUserID int64) ([]int64, error) {
 	rows, err := q.query(ctx, q.listWatchRoomIDsByOwnerIDStmt, listWatchRoomIDsByOwnerID, ownerUserID)
 	if err != nil {

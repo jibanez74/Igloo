@@ -89,6 +89,7 @@ func (app *Application) rejectDriftedWatchRoom(w http.ResponseWriter, room datab
 }
 
 func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Request) {
+	// First, so error answers are no-store too.
 	w.Header().Set("Cache-Control", "no-store")
 
 	room, _, ok := app.loadAuthorizedWatchRoomForRequest(w, r)

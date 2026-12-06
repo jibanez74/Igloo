@@ -498,6 +498,7 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	// column holds now is never overwritten before the column moves on.
 	sum := sha256.Sum256(content)
 	version := hex.EncodeToString(sum[:4])
+	// Again: an extraction takes a while; the settings or folders may have changed.
 	err = art.check()
 	if err != nil {
 		return localCopy{}, err
@@ -806,6 +807,7 @@ func openManagedDir(staticDir, rel string) (*os.Root, error) {
 	return current, nil
 }
 
+// Lstat, open, then SameFile: a swap for a link between check and open is caught.
 func openRealDir(parent *os.Root, name string) (*os.Root, error) {
 	entry, err := parent.Lstat(name)
 	if err != nil {

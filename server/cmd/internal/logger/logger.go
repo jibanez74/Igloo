@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 )
 
-// Every request is a line of about 250 bytes, HLS segments included; 1 MiB held
-// about an hour of streaming.
+// Rotation size; one rotated file is kept. A request line, HLS segments
+// included, is about 250 bytes, so the old 1 MiB held only an hour of streaming.
 const loggerMaxBytes = 8 << 20
 
 type LoggerInterface interface {

@@ -77,6 +77,7 @@ func AlbumURL(id int64) string {
 	return "https://music.apple.com/" + storefront + "/album/" + strconv.FormatInt(id, 10)
 }
 
+// No credentials, so nothing is fatal; throttling and outages are transient.
 func ProviderFailure(err error) (fatal, transient bool) {
 	return false, err != nil
 }

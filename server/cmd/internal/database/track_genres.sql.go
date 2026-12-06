@@ -36,7 +36,6 @@ DELETE FROM track_genres
 WHERE track_id = ?
 `
 
-// Deletes all genre relationships for a track.
 func (q *Queries) DeleteTrackGenres(ctx context.Context, trackID int64) error {
 	_, err := q.exec(ctx, q.deleteTrackGenresStmt, deleteTrackGenres, trackID)
 	return err
@@ -53,8 +52,6 @@ type DeleteTrackGenresExceptParams struct {
 	GenreIds []int64 `json:"genre_ids"`
 }
 
-// Deletes all genre relationships for a track except the specified genres.
-// Used to efficiently update genres: only removes stale relationships.
 func (q *Queries) DeleteTrackGenresExcept(ctx context.Context, arg DeleteTrackGenresExceptParams) error {
 	query := deleteTrackGenresExcept
 	var queryParams []interface{}

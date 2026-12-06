@@ -67,12 +67,8 @@ type GetNotificationBadgeForUserRow struct {
 	UnreadCount int64 `json:"unread_count"`
 }
 
-// The viewer's admin flag and unread count in one round trip. The client polls
-// the badge endpoint, the list endpoint needs both values too, and the database
-// runs on a single shared connection (InitDB), so the admin check and the count
-// share one statement. The queue is admin-only, so a non-admin short-circuits
-// to 0 without touching notifications at all. No rows means the session
-// outlived its user, which the handlers treat as a stale session.
+// One statement because the database runs on a single shared connection
+// (InitDB). A non-admin short-circuits to 0; no rows means a stale session.
 func (q *Queries) GetNotificationBadgeForUser(ctx context.Context, userID int64) (GetNotificationBadgeForUserRow, error) {
 	row := q.queryRow(ctx, q.getNotificationBadgeForUserStmt, getNotificationBadgeForUser, userID)
 	var i GetNotificationBadgeForUserRow
@@ -112,11 +108,9 @@ type ListNotificationsForUserRow struct {
 	IsRead        bool   `json:"is_read"`
 }
 
-// The shared admin request queue, newest first. Visibility is admin-only and
-// enforced by the handlers; user_id here only selects the viewer's read state
-// from notification_reads. created_at has one-second resolution, so the id
-// orders requests filed in the same second; idx_notifications_created_at is
-// ascending so a backward scan of it serves both terms.
+// Visibility is admin-only, enforced by handlers; user_id only selects read
+// state. id orders same-second requests; idx_notifications_created_at is
+// ascending so a backward scan serves both terms.
 func (q *Queries) ListNotificationsForUser(ctx context.Context, arg ListNotificationsForUserParams) ([]ListNotificationsForUserRow, error) {
 	rows, err := q.query(ctx, q.listNotificationsForUserStmt, listNotificationsForUser, arg.UserID, arg.RowLimit)
 	if err != nil {
@@ -155,8 +149,8 @@ WHERE true
 ON CONFLICT (notification_id, user_id) DO NOTHING
 `
 
-// SQLite needs a WHERE clause before an upsert's ON CONFLICT in INSERT ... SELECT,
-// or it parses ON as a join constraint.
+// SQLite needs a WHERE before an upsert's ON CONFLICT in INSERT ... SELECT, or
+// it parses ON as a join constraint.
 func (q *Queries) MarkAllNotificationsReadForUser(ctx context.Context, userID int64) error {
 	_, err := q.exec(ctx, q.markAllNotificationsReadForUserStmt, markAllNotificationsReadForUser, userID)
 	return err
@@ -175,7 +169,6 @@ type MarkNotificationReadForUserParams struct {
 	NotificationID int64 `json:"notification_id"`
 }
 
-// Idempotent: marking an already-read or nonexistent notification is a no-op.
 func (q *Queries) MarkNotificationReadForUser(ctx context.Context, arg MarkNotificationReadForUserParams) error {
 	_, err := q.exec(ctx, q.markNotificationReadForUserStmt, markNotificationReadForUser, arg.UserID, arg.NotificationID)
 	return err

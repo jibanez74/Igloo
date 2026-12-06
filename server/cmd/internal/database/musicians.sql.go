@@ -43,13 +43,11 @@ type GetAlbumsByMusicianIDRow struct {
 	TrackCount  int64          `json:"track_count"`
 }
 
-// Sorted by release date (newest first), then by title. The track count is a
-// correlated subquery: one probe of idx_track_album per album in the artist's
-// discography, which is tens of rows. The grouped-pass form that lived here
-// was uncorrelated, so SQLite materialized it by scanning every track in the
-// library on each artist-detail request.
-// Undated albums sort last (NULL is smallest); the id orders albums that
-// share a date, year and sort title.
+// Track count is a correlated subquery: one idx_track_album probe per
+// discography album. An uncorrelated grouped form made SQLite scan every track
+// per request.
+// Undated albums sort last (NULL is smallest); id orders albums sharing a date,
+// year and sort title.
 func (q *Queries) GetAlbumsByMusicianID(ctx context.Context, musicianID int64) ([]GetAlbumsByMusicianIDRow, error) {
 	rows, err := q.query(ctx, q.getAlbumsByMusicianIDStmt, getAlbumsByMusicianID, musicianID)
 	if err != nil {
@@ -139,12 +137,10 @@ SELECT
     FROM musician_albums AS ma
     WHERE ma.musician_id = m.id
   ) AS album_count,
-  -- Every credit has a track_musicians row, the primary one included: the
-  -- scanner writes tracks.musician_id and that link in one transaction, so the
-  -- link table alone counts each credited track once.
-  -- searchMusiciansSQL in cmd/api/search_handler.go must keep this identical: it
-  -- scans into this same row type, so a divergence shows the same artist card
-  -- with two different track counts.
+  -- Every credit, the primary one included, has a track_musicians row, so the
+  -- link table alone counts each credited track once. searchMusiciansSQL in
+  -- cmd/api/search_handler.go must stay identical or one artist card shows two
+  -- track counts.
   (
     SELECT COUNT(*)
     FROM track_musicians AS tm
@@ -175,8 +171,6 @@ type GetMusiciansAlphabeticalRow struct {
 	TrackCount int64          `json:"track_count"`
 }
 
-// Returns musicians sorted alphabetically by sort_name with pagination.
-// Non-alphabetic names (numbers, symbols) are grouped under '#' and sorted first.
 // sort_name is not unique, so id breaks ties and pages stay stable.
 func (q *Queries) GetMusiciansAlphabetical(ctx context.Context, arg GetMusiciansAlphabeticalParams) ([]GetMusiciansAlphabeticalRow, error) {
 	rows, err := q.query(ctx, q.getMusiciansAlphabeticalStmt, getMusiciansAlphabetical, arg.Limit, arg.Offset)
@@ -261,7 +255,6 @@ type GetMusiciansBySpotifyIDsRow struct {
 	SpotifyID sql.NullString `json:"spotify_id"`
 }
 
-// Fix match's Spotify results in the library, by artist id.
 func (q *Queries) GetMusiciansBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetMusiciansBySpotifyIDsRow, error) {
 	query := getMusiciansBySpotifyIDs
 	var queryParams []interface{}
@@ -327,8 +320,8 @@ type GetTracksByMusicianIDRow struct {
 	AlbumCover sql.NullString `json:"album_cover"`
 }
 
-// Reads the credits from track_musicians alone, like GetMusiciansAlphabetical's
-// track_count, so the list and the count on the artist's card agree.
+// Reads credits from track_musicians alone, like GetMusiciansAlphabetical's
+// track_count, so the list and the artist card agree.
 func (q *Queries) GetTracksByMusicianID(ctx context.Context, musicianID int64) ([]GetTracksByMusicianIDRow, error) {
 	rows, err := q.query(ctx, q.getTracksByMusicianIDStmt, getTracksByMusicianID, musicianID)
 	if err != nil {

@@ -139,7 +139,8 @@ func (hub *WatchRoomHub) getOrCreateSession(roomID int64) *watchRoomSession {
 	return session
 }
 
-// A closed client is skipped: its read loop removes it shortly. Caller holds hub.mu.
+// Skips closed clients, whose queue writePump still flushes, so what they were
+// last told (room_access_revoked) stays last. Caller holds hub.mu.
 func broadcastLocked(session *watchRoomSession, sender *watchRoomClient, payload watchRoomServerEvent) {
 	data, err := json.Marshal(payload)
 	if err != nil {

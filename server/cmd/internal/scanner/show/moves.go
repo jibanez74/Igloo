@@ -29,7 +29,8 @@ type showMove struct {
 // to other episode numbers is processed again, which links it to them.
 func (s *Scanner) applyMoves(ctx context.Context, scan *showScanContext, report *scanReport, reconciliation *scanner.Reconciliation, root string, files []scanner.ScanFile) {
 	groups := make(map[string][]showMove)
-	// destinations: a folder split across two does not move.
+	// destinations includes files moved to another season, so a folder split
+	// across two does not move.
 	destinations := make(map[string][]string)
 	var folders []string
 	for _, file := range files {

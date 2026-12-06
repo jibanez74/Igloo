@@ -72,6 +72,7 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 	app.DeviceExpiryCancel()
 	app.ScanCancel()
 
+	// Before the database and logger close: background tasks still use them.
 	app.Wait.Wait()
 
 	app.SubtitleVTTCache.Flush()

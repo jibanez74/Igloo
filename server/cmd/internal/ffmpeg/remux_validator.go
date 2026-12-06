@@ -352,6 +352,8 @@ func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSam
 		for _, run := range fragment.Runs {
 			if run.DataOffset != nil {
 				dataOffset := int64(*run.DataOffset)
+				// baseOffset >= 0 (a moof start, or a tfhd offset parseTFHD bounds)
+				// and dataOffset is an int32: only the positive side overflows.
 				if dataOffset > 0 && baseOffset > math.MaxInt64-dataOffset {
 					return 0, fmt.Errorf("sample data offset overflows")
 				}

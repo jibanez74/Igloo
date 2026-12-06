@@ -214,9 +214,10 @@ func compoundCredits(credit string, anchors creditAnchors) compoundArtistCredits
 	return protectedCredits(credit, anchors, false)
 }
 
-// A leader's own group (companionCredit) stays with the name " & " joins it to,
-// so "Duke Ellington & His Orchestra, Ella Fitzgerald" reads as two names. Checks
-// whether a text reads as several names keep compoundCredits.
+// For a credit being resolved: a leader's own group (companionCredit) stays
+// with the name " & " joins it to, so "Duke Ellington & His Orchestra, Ella
+// Fitzgerald" reads as two names. Asking whether a text reads as several names
+// (a single ARTISTS value, a lone credit beside one id) uses compoundCredits.
 func creditsWithCompanions(credit string, anchors creditAnchors) compoundArtistCredits {
 	return protectedCredits(credit, anchors, true)
 }

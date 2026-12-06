@@ -205,9 +205,9 @@ func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 		s.lastFullPass = started
 		s.copyDirs = maps.Clone(p.localDirs)
 	}
-	// No copy listed and none of the former folders present is most likely an
-	// unmounted disk; healing would download everything again beneath the mount
-	// point. A pass of changes checks the former folders instead.
+	// Every listed copy gone along with its folder is most likely an unmounted
+	// disk; healing would download it all beneath the mount point. A pass of
+	// changes lists too few copies to tell, so it relies on the check above.
 	allMissing := full && p.localSeen > 0 && p.localMissing == p.localSeen
 	if allMissing && !anyDirExists(staticDir, p.localDirs, os.Lstat) {
 		s.logger.Warn(unmountedWarning, "static_dir", staticDir, "copies", p.localSeen)
@@ -285,7 +285,8 @@ func (s *Syncer) listImages(ctx context.Context, pending bool) ([]image, error) 
 }
 
 // Folders are fixed before any is listed, so a row a scanner writes meanwhile
-// cannot leave one half listed.
+// cannot leave one half listed. Images keep full-pass order (table, then id),
+// so plan picks the same source for a shared stem as a full pass would.
 func (s *Syncer) listChanges(ctx context.Context, skipped map[string]string) (map[string]bool, []image, error) {
 	pending, err := s.listImages(ctx, true)
 	if err != nil {
@@ -615,8 +616,9 @@ func isPermanentDownloadFailure(err error) bool {
 	return errors.Is(err, helpers.ErrUnsupportedImageType) || errors.Is(err, helpers.ErrImageTooLarge) || errors.Is(err, errLinkedKeyFolder)
 }
 
-// Stops, incomplete, at shutdown or when the library roots change: a folder it
-// would delete from may be a library's now.
+// kept nil removes every managed file; folders nil covers every key folder, an
+// empty map none. Stops, incomplete, at shutdown or when the library roots
+// change: a folder it would delete from may be a library's now.
 func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bool, skipped map[string]string, folders map[string]bool, librariesChanged func() bool) (int, bool) {
 	stopped := func() bool { return ctx.Err() != nil || librariesChanged() }
 	removed := 0
@@ -658,6 +660,7 @@ func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bo
 			return removed, false
 		}
 		if kept == nil {
+			// Fails while anything is left; never RemoveAll: foreign files stay.
 			_ = os.Remove(root)
 		}
 	}
@@ -665,6 +668,8 @@ func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bo
 	return removed, complete
 }
 
+// Each named folder is looked up on its own, so a large managed folder is never
+// read whole.
 func keyFolders(root, dir string, folders map[string]bool) ([]fs.DirEntry, error) {
 	if folders == nil {
 		return os.ReadDir(root)
@@ -722,6 +727,7 @@ func (s *Syncer) pruneFolder(dir, folder, key string, kept map[string]bool, stop
 	if stopped() {
 		return removed, false
 	}
+	// Fails while anything is left; never RemoveAll: foreign files stay.
 	_ = os.Remove(folder)
 
 	return removed, complete
