@@ -61,6 +61,10 @@ type RuntimeConfig struct {
 // envFile is the optional startup seed file, read from the working directory.
 const envFile = ".env"
 
+// Read by the settings seed and by the startup check that warns when the stored
+// device differs from it.
+const envHardwareAccelerationDevice = "HARDWARE_ACCELERATION_DEVICE"
+
 // LoadRuntimeEnvFile reports whether envFile was found and loaded.
 func LoadRuntimeEnvFile() (bool, error) {
 	err := helpers.LoadEnvFile(envFile)
@@ -116,7 +120,7 @@ func NewRuntimeConfig() (RuntimeConfig, error) {
 		MusicBrainzURL:             envString("MUSICBRAINZ_URL", musicbrainz.DefaultURL),
 		TheAudioDBKey:              strings.TrimSpace(os.Getenv("THEAUDIODB_API_KEY")),
 		FanartTVKey:                strings.TrimSpace(os.Getenv("FANARTTV_API_KEY")),
-		HardwareAccelerationDevice: envString("HARDWARE_ACCELERATION_DEVICE", helpers.HARDWARE_ACCELERATION_DEVICE_CPU),
+		HardwareAccelerationDevice: envString(envHardwareAccelerationDevice, helpers.HARDWARE_ACCELERATION_DEVICE_CPU),
 		EnableWatcher:              envBool("ENABLE_WATCHER", false),
 		DownloadImages:             envBool("DOWNLOAD_IMAGES", false),
 		MoviesDir:                  strings.TrimSpace(os.Getenv("MOVIES_DIR")),

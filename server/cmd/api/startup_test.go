@@ -815,7 +815,7 @@ func TestInitDefaultUser_RequiresConfiguredPassword(t *testing.T) {
 		t.Fatal("expected missing bootstrap password to fail")
 	}
 	if !strings.Contains(err.Error(), "DEFAULT_ADMIN_PASSWORD") {
-		t.Fatalf("expected error to mention %s, got %v", "DEFAULT_ADMIN_PASSWORD", err)
+		t.Fatalf("expected error to mention DEFAULT_ADMIN_PASSWORD, got %v", err)
 	}
 }
 

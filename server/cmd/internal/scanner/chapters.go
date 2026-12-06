@@ -1,20 +1,22 @@
 package scanner
 
 import (
+	"context"
 	"fmt"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 )
 
 // ReplaceChapters swaps a file's stored chapters for the probed ones.
-func ReplaceChapters(chapters []ffprobe.Chapter, tables StreamTables) error {
-	err := tables.DeleteChapters()
+func ReplaceChapters(ctx context.Context, q *database.Queries, id int64, chapters []ffprobe.Chapter, tables *StreamTables) error {
+	err := tables.DeleteChapters(q, ctx, id)
 	if err != nil {
 		return fmt.Errorf("delete %s chapters failed: %w", tables.Kind, err)
 	}
 	for _, chapter := range chapters {
-		err := tables.InsertChapter(chapter.Tags.Title, ChapterStartTimeSeconds(chapter))
+		err := tables.InsertChapter(q, ctx, id, chapter.Tags.Title, ChapterStartTimeSeconds(chapter))
 		if err != nil {
 			return fmt.Errorf("insert chapter failed: %w", err)
 		}

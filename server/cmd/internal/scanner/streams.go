@@ -1,12 +1,14 @@
 package scanner
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 )
@@ -16,32 +18,35 @@ import (
 type StreamTables struct {
 	// Kind names the catalog in error messages.
 	Kind            string
-	DeleteVideo     func() error
-	DeleteAudio     func() error
-	DeleteSubtitles func() error
-	DeleteChapters  func() error
-	InsertVideo     func(VideoStreamFields) error
-	InsertAudio     func(AudioStreamFields) error
-	InsertSubtitle  func(SubtitleFields) error
-	InsertChapter   func(title string, startTime int64) error
+	DeleteVideo     func(*database.Queries, context.Context, int64) error
+	DeleteAudio     func(*database.Queries, context.Context, int64) error
+	DeleteSubtitles func(*database.Queries, context.Context, int64) error
+	DeleteChapters  func(*database.Queries, context.Context, int64) error
+	InsertVideo     func(*database.Queries, context.Context, int64, VideoStreamFields) error
+	InsertAudio     func(*database.Queries, context.Context, int64, AudioStreamFields) error
+	InsertSubtitle  func(*database.Queries, context.Context, int64, SubtitleFields) error
+	InsertChapter   func(q *database.Queries, ctx context.Context, id int64, title string, startTime int64) error
 }
 
 // ReplaceStreams swaps a file's stored streams for the probed ones and returns
 // how many video streams it stored.
-func ReplaceStreams(streams []ffprobe.Stream, tables StreamTables) (int, error) {
-	err := tables.DeleteVideo()
+func ReplaceStreams(ctx context.Context, q *database.Queries, id int64, streams []ffprobe.Stream, tables *StreamTables) (int, error) {
+	err := tables.DeleteVideo(q, ctx, id)
 	if err != nil {
 		return 0, fmt.Errorf("delete %s video streams failed: %w", tables.Kind, err)
 	}
-	err = tables.DeleteAudio()
+	err = tables.DeleteAudio(q, ctx, id)
 	if err != nil {
 		return 0, fmt.Errorf("delete %s audio streams failed: %w", tables.Kind, err)
 	}
-	err = tables.DeleteSubtitles()
+	err = tables.DeleteSubtitles(q, ctx, id)
 	if err != nil {
 		return 0, fmt.Errorf("delete %s subtitles failed: %w", tables.Kind, err)
 	}
-	return ClassifyStreams(streams, tables.InsertVideo, tables.InsertAudio, tables.InsertSubtitle)
+	return ClassifyStreams(streams,
+		func(v VideoStreamFields) error { return tables.InsertVideo(q, ctx, id, v) },
+		func(a AudioStreamFields) error { return tables.InsertAudio(q, ctx, id, a) },
+		func(s SubtitleFields) error { return tables.InsertSubtitle(q, ctx, id, s) })
 }
 
 // VideoStreamFields, AudioStreamFields, and SubtitleFields carry one probed

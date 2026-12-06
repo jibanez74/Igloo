@@ -162,8 +162,8 @@ var tables = []table{
 }
 
 // rowImages maps one query's rows to their images, with the last row's id and
-// the number of rows. Every row gives at least one image, so the last image is
-// the last row's.
+// the number of rows; it takes the query's error and returns it unchanged. Every
+// row gives at least one image, so the last image is the last row's.
 func rowImages[R any](rows []R, err error, imagesOf func(R) []image) ([]image, int64, int, error) {
 	if err != nil {
 		return nil, 0, 0, err

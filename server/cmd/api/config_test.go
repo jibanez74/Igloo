@@ -248,7 +248,7 @@ func TestParseTrustedProxiesRejectsBadEntries(t *testing.T) {
 			t.Fatalf("parseTrustedProxies(%q) succeeded, want an error", value)
 		}
 		if !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
-			t.Fatalf("parseTrustedProxies(%q) error %q does not name %s", value, err, "TRUSTED_PROXIES")
+			t.Fatalf("parseTrustedProxies(%q) error %q does not name TRUSTED_PROXIES", value, err)
 		}
 	}
 }
