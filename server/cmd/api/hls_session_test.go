@@ -60,18 +60,24 @@ func TestHLSSessionKey(t *testing.T) {
 		})
 	}
 
-	base := HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456)
+	baseParams := hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}
+	base := HLSSessionKey(baseParams, 456)
+	vary := func(change func(*hlsRequestParams)) string {
+		params := baseParams
+		change(&params)
+		return HLSSessionKey(params, 456)
+	}
 	otherAudioTrack := 3
 	variants := map[string]string{
-		"owner":            HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 457),
-		"movie":            HLSSessionKey(hlsRequestParams{Media: movieRef(124), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456),
-		"profile":          HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "1080p_8mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456),
-		"audio track":      HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &otherAudioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456),
-		"audio mode":       HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, AudioProfile: explicitAudioRequest(helpers.HLSAudioCodecAC3, 6), PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456),
-		"playback session": HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testOtherPlaybackSessionID, StartSec: 40}, 456),
-		"start":            HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 41}, 456),
-		"media kind":       HLSSessionKey(hlsRequestParams{Media: episodeRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456),
-		"video codecs":     HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, VideoCodecs: helpers.HLSVideoCodecs{HEVC: true}, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456),
+		"owner":            HLSSessionKey(baseParams, 457),
+		"movie":            vary(func(p *hlsRequestParams) { p.Media = movieRef(124) }),
+		"profile":          vary(func(p *hlsRequestParams) { p.Profile = "1080p_8mbps" }),
+		"audio track":      vary(func(p *hlsRequestParams) { p.AudioTrack = &otherAudioTrack }),
+		"audio mode":       vary(func(p *hlsRequestParams) { p.AudioProfile = explicitAudioRequest(helpers.HLSAudioCodecAC3, 6) }),
+		"playback session": vary(func(p *hlsRequestParams) { p.PlaybackSession = testOtherPlaybackSessionID }),
+		"start":            vary(func(p *hlsRequestParams) { p.StartSec = 41 }),
+		"media kind":       vary(func(p *hlsRequestParams) { p.Media = episodeRef(123) }),
+		"video codecs":     vary(func(p *hlsRequestParams) { p.VideoCodecs = helpers.HLSVideoCodecs{HEVC: true} }),
 	}
 	for dimension, key := range variants {
 		if key == base {

@@ -1579,7 +1579,6 @@ func (app *Application) RefreshHLSSession(ctx context.Context, params hlsRequest
 // GetOrCreateHLSSession returns a cached personal session or creates a new one.
 // Personal sessions are isolated by owner, playback_session, and normalized start time.
 func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, string, error) {
-	media := params.Media
 	cached, target, err := app.lookupPersonalHLSSession(ctx, params, ownerUserID)
 	if err != nil || cached != nil {
 		return cached, target.key, err
@@ -1589,13 +1588,13 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 	effectiveStartSec := target.effectiveStartSec
 
 	session, err := app.doHLSSessionFlight(ctx, key, func() (*HLSSession, error) {
-		existing, cacheErr := app.cachedPersonalHLSSession(key, media, ownerUserID)
+		existing, cacheErr := app.cachedPersonalHLSSession(key, params.Media, ownerUserID)
 		if cacheErr != nil || existing != nil {
 			return existing, cacheErr
 		}
 
 		reservation, reserveErr := app.reservePersonalHLSSession(
-			media,
+			params.Media,
 			ownerUserID,
 			params.PlaybackSession,
 		)
@@ -1628,7 +1627,7 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 		if ctxErr != nil {
 			return nil, ctxErr
 		}
-		app.retireSupersededPersonalHLSSessions(media, ownerUserID, params.PlaybackSession, key)
+		app.retireSupersededPersonalHLSSessions(params.Media, ownerUserID, params.PlaybackSession, key)
 
 		session, createErr := app.runHLSSessionPlan(ctx, plan, 0)
 		if createErr != nil {
@@ -1645,7 +1644,7 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 			if atCapacity {
 				if !app.reclaimIdlePersonalHLSSessionForOwner(ownerUserID, capErr.Pool) {
 					app.Logger.Info("hls limiter reclaim found no idle session",
-						"media", media.String(),
+						"media", params.Media.String(),
 						"owner_user_id", ownerUserID,
 						"pool", capErr.Pool.String(),
 					)
@@ -1658,17 +1657,13 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 		}
 		session.OwnerUserID = ownerUserID
 
-		commitErr := reservation.commit(media, key, session)
+		commitErr := reservation.commit(params.Media, key, session)
 		if commitErr != nil {
 			return nil, commitErr
 		}
 		return session, nil
 	})
-
-	if err != nil {
-		return nil, key, err
-	}
-	return session, key, nil
+	return session, key, err
 }
 
 // hlsSessionFlightAttempts bounds how often a caller re-runs a creation whose
@@ -1695,9 +1690,9 @@ func (app *Application) doHLSSessionFlight(ctx context.Context, key string, crea
 	if err != nil {
 		return nil, err
 	}
-	session, ok := value.(*HLSSession)
-	if !ok || session == nil {
-		return nil, fmt.Errorf("singleflight returned unexpected HLS session type %T for %q", value, key)
+	session, _ := value.(*HLSSession)
+	if session == nil {
+		return nil, fmt.Errorf("HLS session flight for %q returned no session", key)
 	}
 	return session, nil
 }
@@ -1767,11 +1762,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		}
 		return session, nil
 	})
-
-	if err != nil {
-		return nil, err
-	}
-	return session, nil
+	return session, err
 }
 
 // CleanupRoomHLSSession stops and removes the HLS session for a watch room, if

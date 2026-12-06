@@ -797,8 +797,8 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write segment: %v", err)
 	}
-	// A temp_file session judges a segment by its own final name, so no
-	// successor file is needed for it to serve.
+	// A segment is judged by its own final name, so no successor file is
+	// needed for it to serve.
 	session := &HLSSession{TempDir: tempDir}
 
 	t.Run("serves completed segment with shared headers", func(t *testing.T) {
@@ -1068,41 +1068,32 @@ func TestHLSRetryable503ConformsToOpenAPI(t *testing.T) {
 }
 
 func TestSegmentReadyTempFile(t *testing.T) {
-	prefix := helpers.HLS_SEGMENT_FILENAME_PREFIX
-	suffix := helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	segName := func(n int) string {
-		return fmt.Sprintf("%s%d%s", prefix, n, suffix)
-	}
-	newSession := func(dir string) *HLSSession {
-		return &HLSSession{TempDir: dir}
-	}
-
 	t.Run("a segment is ready by its own final name", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 
-		if segmentReady(session, segName(0)) {
+		if segmentReady(session, hlsSegmentFilename(0)) {
 			t.Error("missing segment must not be ready")
 		}
 
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
+		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if !segmentReady(session, segName(0)) {
+		if !segmentReady(session, hlsSegmentFilename(0)) {
 			t.Error("a renamed segment is complete and must be ready without a successor")
 		}
 	})
 
 	t.Run("an empty segment file is not ready", func(t *testing.T) {
 		dir := t.TempDir()
-		err := os.WriteFile(filepath.Join(dir, segName(0)), nil, 0o644)
+		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), nil, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if segmentReady(newSession(dir), segName(0)) {
+		if segmentReady(&HLSSession{TempDir: dir}, hlsSegmentFilename(0)) {
 			t.Error("zero-byte segment must not be ready")
 		}
 	})
@@ -1116,14 +1107,14 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 		// The hls muxer opens init.mp4 under its final name directly, so
 		// existence does not prove it was closed.
-		if segmentReady(newSession(dir), helpers.HLS_INIT_FILENAME) {
+		if segmentReady(&HLSSession{TempDir: dir}, helpers.HLS_INIT_FILENAME) {
 			t.Error("init must not be ready without evidence FFmpeg moved past it")
 		}
 	})
 
 	t.Run("init is ready once segment_0's temp file appears", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
@@ -1131,7 +1122,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 		// The muxer opens segment_0's .tmp only after closing init.mp4, so
 		// even an empty .tmp is proof init is final.
-		err = os.WriteFile(filepath.Join(dir, segName(0)+hlsTempFileSuffix), nil, 0o644)
+		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)+hlsTempFileSuffix), nil, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1143,12 +1134,12 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 	t.Run("init is ready once segment_0's final name appears", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
+		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1160,12 +1151,12 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 	t.Run("an empty init file is never ready", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), nil, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
+		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1177,7 +1168,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 	t.Run("a dead session's init is final", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		session.Exited = true
 
 		if segmentReady(session, helpers.HLS_INIT_FILENAME) {

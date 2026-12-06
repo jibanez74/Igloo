@@ -960,7 +960,8 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 					t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
 				}
 				wantTone := audioDelay - start.sec
-				if tone := firstSoundSeconds(t, ffmpegPath, playlist); math.Abs(tone-wantTone) > 0.1 {
+				tone := firstSoundSeconds(t, ffmpegPath, playlist)
+				if math.Abs(tone-wantTone) > 0.1 {
 					t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
 				}
 			})

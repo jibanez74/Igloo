@@ -756,16 +756,17 @@ func fileReady(path string) bool {
 	return info.Size() > 0
 }
 
-// segmentReady returns true when FFmpeg has finished writing the file, which
-// is what prevents serving partially-written files that would cause hls.js
-// decode errors and infinite retries.
+// segmentReady returns true when FFmpeg has finished writing the file, which is
+// what prevents serving partially-written files that would cause hls.js decode
+// errors and infinite retries.
 //
-// With -hls_flags temp_file, segments are written to a .tmp name and renamed
-// on close, so a segment's final name existing non-empty means it is complete. init.mp4 is the one file the hls
-// muxer opens under its final name directly (verified by strace against the
-// embedded build), so it stays gated on evidence FFmpeg moved past it: the
-// muxer opens segment_0's .tmp only after closing the init file, making
-// either segment_0 name — temp or final — proof that init.mp4 is final.
+// With -hls_flags temp_file, segments are written to a .tmp name and renamed on
+// close, so a segment's final name existing non-empty means it is complete.
+// init.mp4 is the one file the hls muxer opens under its final name directly
+// (verified by strace against the embedded build), so it stays gated on
+// evidence FFmpeg moved past it: the muxer opens segment_0's .tmp only after
+// closing the init file, making either segment_0 name — temp or final — proof
+// that init.mp4 is final.
 func segmentReady(session *HLSSession, filename string) bool {
 	dir := session.TempDir
 

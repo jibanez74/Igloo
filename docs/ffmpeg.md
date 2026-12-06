@@ -42,9 +42,9 @@ Before the Linux switch on 2026-11-05, Igloo's build was compared with Jellyfin'
 
 Jellyfin's Intel QSV and VA-API fixes are not in Igloo's build. Both builds failed QSV the same way on the one Intel test host, so QSV success on Igloo's build is unverified. igloo-ffmpeg's [`verify/`](https://github.com/jibanez74/igloo-ffmpeg/tree/main/verify) has the comparison scripts for the next version bump.
 
-[`mediabin`](../server/cmd/internal/mediabin/mediabin.go) extracts embedded binaries into `os.UserCacheDir()/igloo/bin/<binary>-<hash>/`, using the first 16 hexadecimal characters of the compressed payload's SHA-256. Reuse checks the executable against its `.sha256` marker. A newly extracted cache entry prunes older entries for that binary. Cache failure falls back to a randomized operating-system temporary directory. Cleanup removes fallback directories and resets the wrapper singletons; cached executables remain.
+[`mediabin`](../server/cmd/internal/mediabin/mediabin.go) extracts embedded binaries into `os.UserCacheDir()/igloo/bin/<binary>-<hash>/`, using the first 16 hexadecimal characters of the compressed payload's SHA-256. Reuse checks the executable against its `.sha256` marker. A newly extracted cache entry prunes older entries for that binary. Cache failure falls back to a randomized operating-system temporary directory. One [`Binary`](../server/cmd/internal/mediabin/binary.go) singleton per wrapper resolves, verifies and owns that extraction; Cleanup removes fallback directories and resets the singleton; cached executables remain.
 
-Development and tests use `externalbin`, resolving an explicit override or a command on `PATH`; see the [settings table](#operational-settings-and-budgets). An invalid override fails validation without falling back. Embedded builds ignore overrides. Make's development/test prerequisites independently require `ffmpeg` and `ffprobe` on `PATH` even when overrides are supplied.
+Development and tests use `externalbin`, resolving an explicit override or a command on `PATH`; see the [settings table](#operational-settings-and-budgets). Either must be Igloo's pinned build (`make media-bin` links it), because the options below are passed without probing. An invalid override fails validation without falling back. Embedded builds ignore overrides. Make's development/test prerequisites independently require `ffmpeg` and `ffprobe` on `PATH` even when overrides are supplied.
 
 Both wrappers verify executability with `-version` before accepting their singleton. FFmpeg then inventories encoders, filters and hardware methods. Options the pinned build always has (read-rate pacing, the HLS muxer's `temp_file`, the NVENC/QSV encoder and CUDA/QSV filter options) are passed without probing. Selected hardware paths also receive runtime probes, as described under [hardware acceleration](#hardware-acceleration-and-hdr). Startup does not prove every codec, decoder, filter, or source combination usable.
 
@@ -485,11 +485,11 @@ These tests provide complementary evidence:
 
 | Area | Existing coverage |
 | --- | --- |
-| Binary extraction/resolution and probes | `mediabin_test.go`, FFmpeg/ffprobe lifecycle tests, `capabilities_test.go`, `capabilities_probe_test.go` |
+| Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go` |
 | Probed metadata and scanner persistence | `ffprobe_metadata_test.go`, scanner stream/fingerprint/probe integration tests |
 | Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_stream_handler_test.go`, `watch_room_handler_test.go` |
 | HLS keys, admission, eviction, shutdown, HTTP | API `hls_session*_test.go`, `hls_limiter_test.go`, `hls_shutdown_test.go`, `hls_handler_test.go`, `hls_room_test.go` |
-| Remux safety | FFmpeg `remux_validator_test.go`, `remux_parser_test.go`, `remux_fuzz_test.go`; API `hls_remux_safety_test.go` |
+| Remux safety | FFmpeg `remux_validator_test.go`; box reader `isobmff_test.go`; API `hls_remux_safety_test.go` |
 | Profiles, audio, hardware arguments, real CPU output | Helpers profile tests; `ffmpeg_hls_args_test.go`, `ffmpeg_hls_hardware_args_test.go`, `ffmpeg_integration_externalbin_test.go` |
 | Seeking and playlists | API `hls_actual_start_test.go`, `hls_playlist_test.go`; FFmpeg `ffmpeg_seek_landing*_test.go`, segment-count tests |
 | Subtitle timing, caching, transport | `ffmpeg_subtitles_test.go`, `ffmpeg_subtitle_streams_externalbin_test.go`; API subtitle tests including real-FFmpeg HTTP tests; `matroska_stream_test.go` |
