@@ -46,7 +46,7 @@ func serveFrontend(app *Application, method, target string, headers map[string]s
 }
 
 func TestServeFrontend_ServesEmbeddedAssets(t *testing.T) {
-	t.Setenv(envViteDevServer, "")
+	t.Setenv("VITE_DEV_SERVER", "")
 	app := newFrontendTestApp(t, testFrontendFS())
 
 	tests := []struct {
@@ -93,7 +93,7 @@ func TestServeFrontend_ServesEmbeddedAssets(t *testing.T) {
 }
 
 func TestServeFrontend_ETagRevalidation(t *testing.T) {
-	t.Setenv(envViteDevServer, "")
+	t.Setenv("VITE_DEV_SERVER", "")
 	app := newFrontendTestApp(t, testFrontendFS())
 
 	first := serveFrontend(app, http.MethodGet, "/", nil)
@@ -117,7 +117,7 @@ func TestServeFrontend_ETagRevalidation(t *testing.T) {
 }
 
 func TestServeFrontend_RejectionsAndMissingAssets(t *testing.T) {
-	t.Setenv(envViteDevServer, "")
+	t.Setenv("VITE_DEV_SERVER", "")
 
 	tests := []struct {
 		name       string
@@ -145,7 +145,7 @@ func TestServeFrontend_RejectionsAndMissingAssets(t *testing.T) {
 }
 
 func TestServeFrontend_RedirectsToViteDevServer(t *testing.T) {
-	t.Setenv(envViteDevServer, "http://localhost:3000/")
+	t.Setenv("VITE_DEV_SERVER", "http://localhost:3000/")
 	app := newFrontendTestApp(t, testFrontendFS())
 
 	recorder := serveFrontend(app, http.MethodGet, "/movies/42?tab=cast", nil)
@@ -160,7 +160,7 @@ func TestServeFrontend_RedirectsToViteDevServer(t *testing.T) {
 // HEAD has its own registration in routes.go because chi answers HEAD on a
 // GET-only route with 405; the SPA must answer it with headers and no body.
 func TestServeFrontend_HeadThroughRouter(t *testing.T) {
-	t.Setenv(envViteDevServer, "")
+	t.Setenv("VITE_DEV_SERVER", "")
 	app := setupTestApp(t)
 	app.FrontendAssets = testFrontendFS()
 	handler := authenticatedRouter(t, app, 0)
@@ -182,7 +182,7 @@ func TestServeFrontend_HeadThroughRouter(t *testing.T) {
 // everyone, and the session's Vary: Cookie had browsers revalidate year-cached
 // assets whenever the cookie changed. The API keeps its session.
 func TestServeFrontend_SkipsTheSessionThroughRouter(t *testing.T) {
-	t.Setenv(envViteDevServer, "")
+	t.Setenv("VITE_DEV_SERVER", "")
 	app := setupTestApp(t)
 	app.FrontendAssets = testFrontendFS()
 	handler := authenticatedRouter(t, app, 1)
@@ -213,7 +213,7 @@ func TestServeFrontend_SkipsTheSessionThroughRouter(t *testing.T) {
 // Text assets are compressed once at load and sent gzipped to clients that ask
 // for it; everyone else, and anything gzip barely shrinks, gets the original.
 func TestServeFrontend_GzipsTextAssetsForClientsThatAcceptIt(t *testing.T) {
-	t.Setenv(envViteDevServer, "")
+	t.Setenv("VITE_DEV_SERVER", "")
 	bundle := strings.Repeat("console.log('igloo');\n", 500)
 	fsys := testFrontendFS()
 	fsys["webdist/assets/bundle.abc123.js"] = &fstest.MapFile{Data: []byte(bundle)}
