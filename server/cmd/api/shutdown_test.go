@@ -42,10 +42,7 @@ func TestStopHLSSessions_RefusesNewSessionsWithRetryableError(t *testing.T) {
 
 	app.stopHLSSessions()
 
-	_, _, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, 100,
-	)
+	_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
 	if !errors.Is(err, errHLSShuttingDown) {
 		t.Fatalf("GetOrCreateHLSSession err = %v, want errHLSShuttingDown", err)
 	}
@@ -117,10 +114,7 @@ func TestStopHLSSessions_RefusesACreationThatFinishesAfterIt(t *testing.T) {
 	}
 	resultCh := make(chan createResult, 1)
 	go func() {
-		session, _, err := app.GetOrCreateHLSSession(
-			context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-			testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, 100,
-		)
+		session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
 		resultCh <- createResult{session: session, err: err}
 	}()
 
@@ -168,10 +162,7 @@ func TestStopHLSSessions_ReleasesAStartParkedOnAFullPool(t *testing.T) {
 
 	resultCh := make(chan error, 1)
 	go func() {
-		_, _, err := app.GetOrCreateHLSSession(
-			context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-			testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, 100,
-		)
+		_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
 		resultCh <- err
 	}()
 	select {

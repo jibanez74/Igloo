@@ -138,17 +138,7 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 	if refreshOnly {
 		getSession = app.RefreshHLSSession
 	}
-	session, key, err := getSession(
-		r.Context(),
-		params.Media,
-		params.Profile,
-		params.AudioTrack,
-		params.AudioProfile,
-		params.VideoCodecs,
-		params.PlaybackSession,
-		params.StartSec,
-		userID,
-	)
+	session, key, err := getSession(r.Context(), params, userID)
 	if err != nil {
 		// Session creation can park waiting for a transcode permit, so a client
 		// that navigates away lands here. That is not a server failure, and
@@ -267,7 +257,7 @@ func (app *Application) serveHLSSegment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	key := HLSSessionKey(params.Media, params.Profile, params.AudioTrack, params.AudioProfile, params.VideoCodecs, params.PlaybackSession, params.StartSec, userID)
+	key := HLSSessionKey(params, userID)
 	raw, ok := app.HLSSessionCache.Get(key)
 	if !ok {
 		helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
