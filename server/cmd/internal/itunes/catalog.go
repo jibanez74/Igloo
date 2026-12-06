@@ -11,17 +11,11 @@ import (
 // boxes keeps the zero-largesize tolerance this reader has always had.
 var boxes = isobmff.Reader{ZeroLargeSizeToEnd: true}
 
-// CatalogIDs are the Apple catalog ids an iTunes Store purchase carries: the
-// track's own id (the cnID atom) and its album's collection id (plID). Zero
-// means the file does not carry that id.
 type CatalogIDs struct {
 	Track int64
 	Album int64
 }
 
-// ReadCatalogIDs reads the catalog ids from an MP4 file's iTunes metadata
-// (moov/udta/meta/ilst). A file without that metadata has no ids and no
-// error; an error means the box structure itself is unreadable.
 func ReadCatalogIDs(ctx context.Context, r io.ReaderAt, size int64) (CatalogIDs, error) {
 	moov, err := isobmff.ReadMoov(ctx, r, size)
 	if err != nil {
@@ -74,9 +68,6 @@ func ReadCatalogIDs(ctx context.Context, r io.ReaderAt, size int64) (CatalogIDs,
 	return ids, nil
 }
 
-// integerItem reads an ilst item's data box as a big-endian integer. The data
-// payload is a type word and a locale word ahead of the value; a value of an
-// unexpected width, or not positive, reads as absent.
 func integerItem(moov []byte, item isobmff.Box) (int64, error) {
 	data, found, err := boxes.FindChild(moov, item.PayloadStart, item.End, "data")
 	if err != nil || !found {

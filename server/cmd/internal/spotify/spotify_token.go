@@ -14,14 +14,10 @@ import (
 
 const (
 	spotifyTokenURL = "https://accounts.spotify.com/api/token"
-	// A token this close to expiring is replaced, so a request never carries
-	// one that lapses in flight.
+	// Replace a token about to lapse so none expires in flight.
 	spotifyTokenExpiryMargin = time.Minute
 )
 
-// TokenError is a non-2xx answer from the token endpoint. Reason carries
-// Spotify's error code and description; a 400 or 401 means the client
-// credentials were rejected.
 type TokenError struct {
 	StatusCode int
 	Reason     string
@@ -31,8 +27,7 @@ func (e *TokenError) Error() string {
 	return fmt.Sprintf("spotify token request failed: status %d: %s", e.StatusCode, e.Reason)
 }
 
-// tokenSource holds the app token from Spotify's client-credentials flow. The
-// mutex is held across a fetch, so concurrent callers share one refresh.
+// The mutex is held across a fetch, so concurrent callers share one refresh.
 type tokenSource struct {
 	clientID     string
 	clientSecret string

@@ -11,25 +11,19 @@ import (
 	"igloo/cmd/internal/providerhttp"
 )
 
-// DefaultURL is the archive's service.
 const DefaultURL = "https://coverartarchive.org"
 
-// Client reads the archive at its base URL. It is safe for concurrent use.
 type Client struct {
 	http  *providerhttp.Client
 	pacer *providerhttp.Pacer
 	base  string
 }
 
-// New returns a client of the archive at DefaultURL. The archive sets no
-// request limit, and the worker's requests go one at a time.
+// The archive sets no request limit.
 func New() *Client {
 	return &Client{http: providerhttp.New(), pacer: &providerhttp.Pacer{}, base: DefaultURL}
 }
 
-// GroupFront returns the 500 pixel image of the release group's front cover:
-// the cover of the release the archive picks for the group. A group with no
-// front cover is providerhttp.ErrNotFound.
 func (c *Client) GroupFront(ctx context.Context, groupID string) (string, error) {
 	var body struct {
 		Images []struct {
@@ -55,8 +49,7 @@ func (c *Client) GroupFront(ctx context.Context, groupID string) (string, error)
 	return "", providerhttp.ErrNotFound
 }
 
-// secure asks for the archive's https address: its answers still name
-// http ones, which a page served over https would not load.
+// Answers name http addresses, which a page served over https would not load.
 func secure(raw string) string {
 	rest, ok := strings.CutPrefix(raw, "http://")
 	if !ok {
@@ -65,9 +58,6 @@ func secure(raw string) string {
 	return "https://" + rest
 }
 
-// GroupThumbURL is the address of the 250 pixel image of the release group's
-// front cover, for a browser to load. It costs no request; a group with no
-// front cover answers it with 404.
 func GroupThumbURL(groupID string) string {
 	return DefaultURL + "/release-group/" + url.PathEscape(groupID) + "/front-250"
 }

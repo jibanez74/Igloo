@@ -17,7 +17,6 @@ import (
 
 var ErrNoMoviesFound = errors.New("no movies found with the given query")
 
-// TmdbVideoResult is a single video (trailer, featurette, etc.) from TMDB videos.results.
 type TmdbVideoResult struct {
 	ID       string `json:"id"`
 	Key      string `json:"key"`
@@ -27,8 +26,6 @@ type TmdbVideoResult struct {
 	Official bool   `json:"official"`
 }
 
-// ExtraVideoType maps TMDB's free-form video type onto the extra_videos.type
-// vocabulary shared by the movie and TV catalogs.
 func (v TmdbVideoResult) ExtraVideoType() string {
 	switch strings.ToLower(strings.TrimSpace(v.Type)) {
 	case "trailer", "teaser":
@@ -40,7 +37,6 @@ func (v TmdbVideoResult) ExtraVideoType() string {
 	}
 }
 
-// ExtraVideoSite maps the hosting site onto the extra_videos.site vocabulary.
 func (v TmdbVideoResult) ExtraVideoSite() string {
 	switch strings.ToLower(strings.TrimSpace(v.Site)) {
 	case "youtube":
@@ -80,11 +76,8 @@ type CrewCredit struct {
 	ProfilePath string `json:"profile_path"`
 }
 
-// TmdbMovie is serialized straight to the client by GetMovieByTmdbID, so a
-// field with no Go reader is not necessarily unused: Homepage and Status are
-// in the required list of the TmdbMovie schema in docs/openapi.json, and the
-// in-theaters page reads status and genre ids. Check the contract and web/src
-// before dropping anything here.
+// Serialized straight to the client, so a field with no Go reader may be used:
+// check docs/openapi.json and web/src before dropping one.
 type TmdbMovie struct {
 	TmdbID              int                 `json:"id"`
 	Title               string              `json:"title"`
@@ -126,8 +119,6 @@ type TmdbMovie struct {
 	} `json:"release_dates"`
 }
 
-// Certification returns the parental rating (e.g. PG-13, R) from TMDB release_dates.
-// Prefers US certification; otherwise returns the first non-empty certification from any country.
 func (m *TmdbMovie) Certification() string {
 	firstCert := ""
 	for _, r := range m.ReleaseDates.Results {
@@ -197,7 +188,6 @@ func (t *tmdbClient) SearchMoviesByTitleAndYear(ctx context.Context, title strin
 		return nil, err
 	}
 
-	// If the year-filtered search returned nothing, retry without the year constraint.
 	if len(results) == 0 && hasYear {
 		params.Del("year")
 		results, err = t.getMovieList(ctx, "/search/movie", params, "unable to search movies from tmdb")
@@ -225,8 +215,8 @@ func (t *tmdbClient) GetMoviesInTheaters(ctx context.Context) ([]*TmdbMovie, err
 		}
 
 		results = fetched
-		// An empty list is not kept, so the preroll pool's short retry for
-		// one reaches TMDB again.
+		// An empty list is not kept, so the preroll pool's short retry reaches TMDB
+		// again.
 		if len(results) > 0 {
 			t.inTheaters.Set(inTheatersCacheKey, results, tmdbInTheatersCacheTTL)
 		}
@@ -241,8 +231,6 @@ func (t *tmdbClient) GetMoviesInTheaters(ctx context.Context) ([]*TmdbMovie, err
 	return pointers, nil
 }
 
-// clone copies m together with every slice it holds, so the copy shares no
-// backing array with m.
 func (m TmdbMovie) clone() TmdbMovie {
 	m.GenreIDs = slices.Clone(m.GenreIDs)
 	m.ProductionCompanies = slices.Clone(m.ProductionCompanies)
@@ -330,7 +318,6 @@ func retryableTmdbStatus(statusCode int) bool {
 	return statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError
 }
 
-// StatusError retains the provider status without exposing request URLs or keys.
 type StatusError struct {
 	StatusCode int
 	Message    string
@@ -340,15 +327,11 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("tmdb status %d: %s", e.StatusCode, e.Message)
 }
 
-// IsNotFound reports whether TMDB answered 404, which for a lookup by id means
-// the id names nothing on TMDB.
 func IsNotFound(err error) bool {
 	var status *StatusError
 	return errors.As(err, &status) && status.StatusCode == http.StatusNotFound
 }
 
-// ProviderFailure classifies failures for scan dispatch. Valid no-match results
-// are handled separately; transport and malformed-response errors are transient.
 func ProviderFailure(err error) (authentication, transient bool) {
 	var status *StatusError
 	isStatus := errors.As(err, &status)
@@ -366,8 +349,6 @@ func tmdbStatusError(statusCode int, fallback string) error {
 	return &StatusError{StatusCode: statusCode, Message: fallback}
 }
 
-// retryDelay honors a Retry-After header (seconds or an HTTP date, capped);
-// headers is nil after a transport failure, which Get reads as empty.
 func (t *tmdbClient) retryDelay(headers http.Header, attempt int) time.Duration {
 	retryAfter, ok := helpers.RetryAfter(headers, time.Now())
 	if ok {

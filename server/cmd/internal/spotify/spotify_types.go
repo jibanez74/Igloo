@@ -5,9 +5,8 @@ import (
 	"time"
 )
 
-// These types mirror the Spotify Web API objects, trimmed to the fields Igloo
-// reads. Popularity, followers, genres and labels are not decoded: Spotify
-// stopped sending them to Development Mode apps in February 2026.
+// Popularity, followers, genres and labels are not decoded: Spotify stopped
+// sending them to Development Mode apps in February 2026.
 
 const spotifyOpenURL = "https://open.spotify.com"
 
@@ -17,8 +16,6 @@ func (id ID) String() string {
 	return string(id)
 }
 
-// Numeric decodes a JSON number sent as either an integer or a float, and a
-// null as zero.
 type Numeric int
 
 func (n *Numeric) UnmarshalJSON(data []byte) error {
@@ -58,9 +55,6 @@ type SimpleAlbum struct {
 	TotalTracks          Numeric           `json:"total_tracks"`
 }
 
-// ReleaseDateTime parses ReleaseDate at its precision; a "month" or "year"
-// date reads as the first day of that period. A missing or unparseable date,
-// and Spotify's "0000" placeholder year, return the zero time.
 func (a SimpleAlbum) ReleaseDateTime() time.Time {
 	layout := "2006"
 	switch a.ReleaseDatePrecision {
@@ -83,13 +77,11 @@ func (a SimpleAlbum) ReleaseDateTime() time.Time {
 	return date
 }
 
-// FullAlbum is an album's details together with its complete track list.
 type FullAlbum struct {
 	SimpleAlbum
 	Tracks []SimpleTrack
 }
 
-// SimpleTrack is a track as listed on its album.
 type SimpleTrack struct {
 	ID          ID      `json:"id"`
 	Name        string  `json:"name"`
@@ -99,15 +91,11 @@ type SimpleTrack struct {
 	Explicit    bool    `json:"explicit"`
 }
 
-// trackPage is one page of an album's track list; Total counts every track
-// on the album, so a caller knows whether more pages follow.
 type trackPage struct {
 	Items []SimpleTrack `json:"items"`
 	Total Numeric       `json:"total"`
 }
 
-// albumDetails is the GET /albums/{id} payload: the album with the first page
-// of its tracks.
 type albumDetails struct {
 	SimpleAlbum
 	Tracks trackPage `json:"tracks"`
@@ -122,8 +110,7 @@ type FullTrack struct {
 	ExternalURLs map[string]string `json:"external_urls"`
 }
 
-// searchResult holds the pages of one search. A page Spotify did not return
-// stays nil, which callers distinguish from a page with no items.
+// A page Spotify did not return stays nil, distinct from a page with no items.
 type searchResult struct {
 	Artists *struct {
 		Items []FullArtist `json:"items"`
@@ -136,8 +123,6 @@ type searchResult struct {
 	} `json:"tracks"`
 }
 
-// FirstImageURL is the URL of the first of images, Spotify's largest, and ""
-// for none.
 func FirstImageURL(images []Image) string {
 	if len(images) == 0 {
 		return ""
@@ -145,7 +130,6 @@ func FirstImageURL(images []Image) string {
 	return images[0].URL
 }
 
-// AlbumURL and ArtistURL are the public Spotify pages for stored catalog ids.
 func AlbumURL(id string) string {
 	return spotifyOpenURL + "/album/" + id
 }

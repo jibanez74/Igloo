@@ -8,18 +8,14 @@ import (
 	"time"
 )
 
-// normalizeCodec puts an ffprobe codec name into the form the lookup tables in
-// this package are keyed by. Every codec predicate goes through it so that
-// whitespace and casing cannot make two of them disagree about one stream.
+// Every codec predicate goes through this so whitespace and casing cannot make
+// two disagree about one stream.
 func normalizeCodec(codec string) string {
 	return strings.ToLower(strings.TrimSpace(codec))
 }
 
-// ParseFrameRate parses an FFPROBE-style frame rate string into frames per second.
-// Supports fraction form (e.g. "24000/1001") and decimal form (e.g. "23.976").
-// Returns 0 if the string is empty or cannot be parsed, and for negative, NaN or
-// infinite rates: strconv.ParseFloat accepts "Inf" and "NaN", and callers already
-// read 0 as an unknown rate rather than carrying a value they cannot compute with.
+// Returns 0 for empty, unparsable, negative, NaN or infinite rates (ParseFloat
+// accepts "Inf" and "NaN"); callers read 0 as unknown.
 func ParseFrameRate(s string) float64 {
 	numerator, denominator, isFraction := strings.Cut(s, "/")
 	if !isFraction {
@@ -47,10 +43,6 @@ func finiteFrameRate(rate float64) float64 {
 	return rate
 }
 
-// ParseDurationSeconds parses ffprobe's seconds-with-decimals duration string
-// (e.g. "245.123456"). It reports false for empty, unparsable, negative, NaN or
-// infinite input: strconv.ParseFloat accepts "Inf" and "NaN", and a duration of
-// either is not something any caller can store or compute with.
 func ParseDurationSeconds(s string) (float64, bool) {
 	seconds, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	if err != nil {
@@ -64,8 +56,6 @@ func ParseDurationSeconds(s string) (float64, bool) {
 	return seconds, true
 }
 
-// ParseDurationMs is ParseDurationSeconds expressed in milliseconds.
-// Example: "245.123456" -> 245123
 func ParseDurationMs(s string) (int64, error) {
 	seconds, ok := ParseDurationSeconds(s)
 	if !ok {
@@ -75,8 +65,6 @@ func ParseDurationMs(s string) (int64, error) {
 	return int64(seconds * 1000), nil
 }
 
-// ParseSlashNumbers parses a "1/12" format string into its number and total.
-// A bare number, or a total that does not parse, has a total of 0.
 func ParseSlashNumbers(s string) (number, total int64, err error) {
 	numberText, totalText, _ := strings.Cut(s, "/")
 	if numberText == "" {
@@ -96,7 +84,6 @@ func ParseSlashNumbers(s string) (number, total int64, err error) {
 	return number, total, nil
 }
 
-// ParseBitRate returns 0 if parsing fails or the input is empty.
 func ParseBitRate(bitRateStr string) int64 {
 	parsed, err := strconv.ParseInt(bitRateStr, 10, 64)
 	if err != nil {
@@ -105,11 +92,9 @@ func ParseBitRate(bitRateStr string) int64 {
 	return parsed
 }
 
-// ParseDate attempts common audio metadata date formats.
 func ParseDate(s string) (time.Time, error) {
-	// Common date formats in audio metadata. A timestamp keeps the calendar
-	// date it was written with: iTunes stores release dates as UTC instants
-	// such as 2019-01-04T08:00:00Z, and callers format in the parsed zone.
+	// A timestamp keeps the calendar date it was written with: iTunes stores UTC
+	// instants like 2019-01-04T08:00:00Z and callers format in the parsed zone.
 	formats := []string{
 		"2006-01-02",          // ISO 8601
 		"2006-1-2",            // ISO 8601 without leading zeros (e.g. TMDB-style)

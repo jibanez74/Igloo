@@ -38,12 +38,10 @@ var instance = mediabin.Binary[FFmpegInterface]{
 	},
 }
 
-// New returns the process-wide FFmpeg, probing its capabilities on first use.
 func New() (FFmpegInterface, error) {
 	return instance.Get()
 }
 
-// Cleanup releases the binary at shutdown; New may run again afterwards.
 func Cleanup() error {
 	return instance.Cleanup()
 }

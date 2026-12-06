@@ -9,10 +9,6 @@ import (
 	"igloo/cmd/internal/itunes"
 )
 
-// M4A returns an MP4 file whose ilst carries the given ids: cnID as the 4-byte
-// value and plID as the 8-byte value iTunes writes. A zero id is left out.
-// moovAtEnd places moov after mdat, the layout of a file that was not
-// optimized for streaming.
 func M4A(ids itunes.CatalogIDs, moovAtEnd bool) []byte {
 	var items [][]byte
 	if ids.Track != 0 {
@@ -32,8 +28,6 @@ func M4A(ids itunes.CatalogIDs, moovAtEnd bool) []byte {
 	return bytes.Join([][]byte{ftyp, moov, mdat}, nil)
 }
 
-// item is an ilst integer item: a data box whose type word marks a signed
-// big-endian integer (21), then a zero locale, then the value.
 func item(atom string, value []byte) []byte {
 	return fmp4testutil.Box(atom, fmp4testutil.Box("data", fmp4testutil.U32(21), fmp4testutil.U32(0), value))
 }

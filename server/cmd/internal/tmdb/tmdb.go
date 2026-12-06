@@ -10,8 +10,6 @@ import (
 	cache "github.com/patrickmn/go-cache"
 )
 
-// TMDB request locale. The catalog is English-language and certifications are
-// taken from the US rating board; the region only scopes the now-playing list.
 const (
 	tmdbRequestLanguage      = "en-US"
 	tmdbRequestRegion        = "US"
@@ -23,8 +21,7 @@ const (
 	tmdbHTTPMaxRetries     = 3
 	tmdbHTTPRetryBaseDelay = 250 * time.Millisecond
 	tmdbHTTPRetryMaxDelay  = 2 * time.Second
-	// The largest responses, a long-running show with its credits, are a few
-	// megabytes; a body cut off here fails to parse.
+	// The largest responses (a long show with credits) are a few MB.
 	tmdbMaxResponseBytes = 32 << 20
 )
 

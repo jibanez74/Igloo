@@ -15,28 +15,22 @@ import (
 )
 
 const (
-	// DefaultURL is the service's API.
 	DefaultURL = "https://www.theaudiodb.com/api/v1/json/"
-	// PublicKey is the key the service gives every client without an account.
-	PublicKey = "123"
+	PublicKey  = "123"
 	// The service allows 30 requests a minute on the public key and 100 on a
 	// personal one.
 	publicSpacing   = 2 * time.Second
 	personalSpacing = 600 * time.Millisecond
 )
 
-// errRejected is the service's 404, its answer for a key it does not accept.
 var errRejected = errors.New("theaudiodb artist: status 404 (is the API key valid?)")
 
-// Artist is what the service has for one artist; a field it lacks is "".
 type Artist struct {
 	Thumb     string
 	Fanart    string
 	Biography string
 }
 
-// Client paces the requests of each key it is given. It is long-lived, so a
-// key's pace outlasts one pass; it is safe for concurrent use.
 type Client struct {
 	http *providerhttp.Client
 	base string
@@ -49,7 +43,6 @@ func New() *Client {
 	return &Client{http: providerhttp.New(), base: DefaultURL, pacers: make(map[string]*providerhttp.Pacer)}
 }
 
-// Service reads the service with key; a blank key is PublicKey.
 func (c *Client) Service(key string) *Service {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -68,16 +61,12 @@ func (c *Client) Service(key string) *Service {
 	return &Service{client: c, key: key, pacer: p}
 }
 
-// Service is the client bound to one key.
 type Service struct {
 	client *Client
 	key    string
 	pacer  *providerhttp.Pacer
 }
 
-// Artist looks the artist up by its MusicBrainz id. An artist the service
-// does not know, no artists in a successful response, is
-// providerhttp.ErrNotFound.
 func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	var body struct {
 		Artists []struct {
@@ -98,7 +87,6 @@ func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	if err != nil {
 		return Artist{}, err
 	}
-	// The service answers an id it does not know with no artists.
 	if len(body.Artists) == 0 {
 		return Artist{}, providerhttp.ErrNotFound
 	}

@@ -8,10 +8,8 @@ import (
 	"path/filepath"
 )
 
-// loggerMaxBytes is the size at which the log file is rotated; one rotated
-// file is kept. Every request is a line of about 250 bytes, HLS segments
-// included, so 1 MiB held about an hour of an evening's streaming and a
-// scan's errors were gone by the next morning.
+// Every request is a line of about 250 bytes, HLS segments included; 1 MiB held
+// about an hour of streaming.
 const loggerMaxBytes = 8 << 20
 
 type LoggerInterface interface {
@@ -28,10 +26,8 @@ type LoggerConfig struct {
 	LogFile string
 }
 
-// New creates a configured logger and cleanup function. Debug selects the
-// level and Stdout the sink, independently, so LOG_TO_STDOUT=false keeps
-// debug records in the file (as .env.example documents). File logging requires
-// an existing LogDir.
+// Debug and Stdout are independent, so LOG_TO_STDOUT=false keeps debug records
+// in the file.
 func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 	if cfg == nil {
 		return nil, nil, fmt.Errorf("logger config is required")
@@ -43,8 +39,6 @@ func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 	}
 
 	if cfg.Stdout {
-		// Debug runs are read by a person in a terminal, so they get text;
-		// everything else stays machine-readable.
 		var handler slog.Handler
 		if cfg.Debug {
 			handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})
@@ -87,7 +81,6 @@ func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 	return slog.New(newFileHandler(rw, level)), rw.Close, nil
 }
 
-// newFileHandler writes JSON records to rw and flushes it after severe ones.
 func newFileHandler(rw *rotatingWriter, level slog.Level) slog.Handler {
 	handler := slog.NewJSONHandler(rw, &slog.HandlerOptions{
 		Level: level,
@@ -96,9 +89,6 @@ func newFileHandler(rw *rotatingWriter, level slog.Level) slog.Handler {
 	return flushOnSevereHandler{Handler: handler, flush: rw.Flush}
 }
 
-// flushOnSevereHandler flushes the rotating writer after WARN and ERROR
-// records, so severe entries reach disk immediately while routine request
-// logging stays buffered.
 type flushOnSevereHandler struct {
 	slog.Handler
 	flush func() error

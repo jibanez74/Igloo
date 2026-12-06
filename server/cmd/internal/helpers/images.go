@@ -11,11 +11,8 @@ import (
 	"strings"
 )
 
-// imageSniffLength is the most http.DetectContentType looks at.
 const imageSniffLength = 512
 
-// maxDownloadedImageSize is far above any artwork size Igloo requests; it only
-// bounds what a misbehaving server can write to disk.
 const maxDownloadedImageSize = 10 << 20
 
 var (
@@ -23,9 +20,8 @@ var (
 	ErrImageTooLarge        = errors.New("image too large")
 )
 
-// imageExtensions maps the image types SaveImage accepts to the extension the
-// saved file gets. SVG is left out on purpose: served from the API's origin,
-// an SVG document can run script.
+// SVG is left out on purpose: served from the API's origin, an SVG can run
+// script.
 var imageExtensions = map[string]string{
 	"image/jpeg": ".jpg",
 	"image/png":  ".png",
@@ -33,7 +29,6 @@ var imageExtensions = map[string]string{
 	"image/webp": ".webp",
 }
 
-// IsImageExtension reports whether ext is an extension SaveImage gives a file.
 func IsImageExtension(ext string) bool {
 	for _, allowed := range imageExtensions {
 		if ext == allowed {
@@ -44,8 +39,6 @@ func IsImageExtension(ext string) bool {
 	return false
 }
 
-// ImageExtension is the extension SaveImage gives an image whose bytes start
-// with prefix, or ErrUnsupportedImageType for a type outside imageExtensions.
 func ImageExtension(prefix []byte) (string, error) {
 	ext, ok := imageExtensions[http.DetectContentType(prefix)]
 	if !ok {
@@ -54,12 +47,6 @@ func ImageExtension(prefix []byte) (string, error) {
 	return ext, nil
 }
 
-// SaveImage stores the image src carries as name, plus the extension of the
-// type its bytes sniff as, in dir, which it creates if needed, and returns the
-// full path of the saved file. A type outside imageExtensions returns
-// ErrUnsupportedImageType, and more than maxBytes returns ErrImageTooLarge;
-// on any failure nothing is left in dir, and an existing file of the same
-// name is kept.
 func SaveImage(dir, name string, src io.Reader, maxBytes int64) (string, error) {
 	isPlainName := name != "" && !strings.HasPrefix(name, ".") && filepath.Base(name) == name
 	if !isPlainName {
@@ -95,8 +82,6 @@ func SaveImage(dir, name string, src io.Reader, maxBytes int64) (string, error) 
 	return path, nil
 }
 
-// ImageStatusError reports a download the server answered with a status other
-// than 200.
 type ImageStatusError struct {
 	StatusCode int
 }
@@ -105,10 +90,6 @@ func (e *ImageStatusError) Error() string {
 	return fmt.Sprintf("image request returned status %d", e.StatusCode)
 }
 
-// DownloadImage fetches the image at imageURL and stores it through SaveImage
-// as name in dir, returning the full path of the saved file. A response other
-// than 200 returns an *ImageStatusError, and a body that is not a supported
-// image returns ErrUnsupportedImageType.
 func DownloadImage(ctx context.Context, client *http.Client, imageURL, dir, name string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
 	if err != nil {
@@ -129,8 +110,6 @@ func DownloadImage(ctx context.Context, client *http.Client, imageURL, dir, name
 	return SaveImage(dir, name, resp.Body, maxDownloadedImageSize)
 }
 
-// cappedReader passes through at most remaining bytes of src and fails with
-// ErrImageTooLarge once src turns out to hold more.
 type cappedReader struct {
 	src       io.Reader
 	remaining int64

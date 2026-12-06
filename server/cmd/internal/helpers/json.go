@@ -13,26 +13,21 @@ import (
 )
 
 const (
-	// gzipMinBytes is about one TCP segment: a smaller body is a single packet
-	// either way, so compressing it only costs CPU.
-	gzipMinBytes = 1400
-	// maxPooledBuffer keeps one unusually large response from staying in the
-	// pool for the life of the process.
+	gzipMinBytes    = 1400
 	maxPooledBuffer = 1 << 20
 )
 
 var responseBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 // BestSpeed shrinks the API's JSON to about a quarter in half the CPU of the
-// default level, which gains only another tenth.
+// default level.
 var gzipWriters = sync.Pool{New: func() any {
 	writer, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
 	return writer
 }}
 
-// gzipAccepter is a response writer that knows whether its client accepts
-// gzip. WriteBody takes no request, so the middleware that wraps the writer
-// records the answer on it.
+// WriteBody takes no request, so the wrapping middleware records the client's
+// gzip answer here.
 type gzipAccepter interface {
 	AcceptsGzip() bool
 }
@@ -49,17 +44,12 @@ func putResponseBuffer(buf *bytes.Buffer) {
 	}
 }
 
-// readJSONTimeout bounds how long a handler will wait for a request body.
-// http.MaxBytesReader caps the body's size but not the time taken to send it,
-// so a slow client could otherwise hold a goroutine open indefinitely. This is
-// applied per request in ReadJSON rather than as http.Server.ReadTimeout,
-// which would also apply to the hijacked watch-room WebSocket.
+// Applied per request rather than as http.Server.ReadTimeout, which would also
+// hit the hijacked watch-room WebSocket.
 const readJSONTimeout = 15 * time.Second
 
-// setReadDeadline bounds (deadline) or clears (zero deadline) the time allowed
-// to read the rest of the request. Responses that do not support deadlines —
-// httptest.ResponseRecorder in the handler tests — are left alone; nothing else
-// is worth failing a request over, since the deadline is only a guard rail.
+// Writers without deadline support (httptest.ResponseRecorder) are left alone;
+// the deadline is only a guard rail.
 func setReadDeadline(w http.ResponseWriter, deadline time.Time) {
 	_ = http.NewResponseController(w).SetReadDeadline(deadline)
 }
@@ -70,15 +60,10 @@ type JSONResponse struct {
 	Data    any    `json:"data,omitempty"`
 }
 
-// WriteJSON marshals data to JSON and writes it to the response with the given status code.
-// Optional headers can be provided to add custom response headers.
 func WriteJSON(w http.ResponseWriter, status int, data any, headers ...http.Header) error {
 	buf := getResponseBuffer()
 	defer putResponseBuffer(buf)
 
-	// The encoder writes into a reused buffer where json.Marshal returns a
-	// fresh copy of every body. It ends the value with a newline that Marshal
-	// does not write.
 	err := json.NewEncoder(buf).Encode(data)
 	if err != nil {
 		return err
@@ -96,10 +81,8 @@ func WriteJSON(w http.ResponseWriter, status int, data any, headers ...http.Head
 	return WriteBody(w, status, buf.Bytes())
 }
 
-// WriteBody writes a text body the handler has in full, gzip-compressed when
-// the client accepts it and the body is large enough to gain. The caller sets
-// Content-Type first. Files and media never come through here: they are
-// streamed, and compressing them would take them off the sendfile path.
+// Files and media never come through here: compressing them would take them off
+// the sendfile path.
 func WriteBody(w http.ResponseWriter, status int, body []byte) error {
 	header := w.Header()
 
@@ -138,12 +121,8 @@ func WriteBody(w http.ResponseWriter, status int, body []byte) error {
 	return err
 }
 
-// maxRequestBytes is the body limit ReadJSON applies to every request, a
-// ceiling no endpoint is expected to approach.
 const maxRequestBytes int64 = 1024 * 1024
 
-// ReadJSON decodes JSON from the request body into data.
-// It enforces a maximum body size, a read deadline, and rejects unknown fields.
 func ReadJSON(w http.ResponseWriter, r *http.Request, data any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	defer setReadDeadline(w, time.Time{})
@@ -165,7 +144,6 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, data any) error {
 	return nil
 }
 
-// ErrorJSON writes an error response with the given status code (defaults to 500).
 func ErrorJSON(w http.ResponseWriter, err error, status ...int) error {
 	statusCode := http.StatusInternalServerError
 	if len(status) > 0 {

@@ -9,8 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// LoadEnvFile loads KEY=VALUE pairs from path without overwriting existing
-// process environment variables.
 func LoadEnvFile(path string) error {
 	file, err := os.Open(path)
 	if err != nil {

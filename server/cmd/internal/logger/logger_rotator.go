@@ -11,17 +11,11 @@ import (
 
 const loggerFlushInterval = time.Second
 
-// openLogFile is os.OpenFile, swappable so tests can fail the reopen paths.
 var openLogFile = os.OpenFile
 
-// rotatingWriter keeps recent slog JSON entries in a bounded pair of files:
-// the live log plus one rotated predecessor (path + ".1").
-//
-// Writes are buffered and flushed by a background ticker, on severe records
-// (see flushOnSevereHandler), and on Close — not per line. Request logging
-// sits on the HTTP hot path, and a write syscall per log line dominated the
-// server's idle disk writes. The trade-off is that a hard crash can lose up
-// to a second of buffered INFO lines.
+// Writes are buffered (ticker, severe records, Close), not per line: a syscall
+// per request line dominated idle disk writes. A hard crash can lose up to a
+// second of INFO lines.
 type rotatingWriter struct {
 	mu            sync.Mutex
 	path          string
@@ -83,8 +77,6 @@ func (w *rotatingWriter) flushLoop() {
 		case <-ticker.C:
 			w.mu.Lock()
 			if !w.closed {
-				// A flush failure here has nowhere to be reported; the next
-				// Write surfaces the buffered writer's sticky error instead.
 				_ = w.buf.Flush()
 			}
 			w.mu.Unlock()
@@ -92,7 +84,6 @@ func (w *rotatingWriter) flushLoop() {
 	}
 }
 
-// Write implements io.Writer. Each slog entry is one JSON line.
 func (w *rotatingWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -101,8 +92,6 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 		return 0, fmt.Errorf("log writer is closed")
 	}
 
-	// A single entry larger than the cap is still written whole; the next
-	// entry rotates it away.
 	if w.size > 0 && w.size+int64(len(p)) > w.maxBytes {
 		if err := w.rotate(); err != nil {
 			return 0, fmt.Errorf("failed to rotate log file: %w", err)
@@ -119,16 +108,12 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// rotate renames the live file to its ".1" sibling (replacing any previous
-// one) and starts a fresh live file, an O(1) rotation. A failed step must not
-// leave the writer over a closed file or a sticky bufio error, which would end
-// logging for good: the live file is reopened for append and the size counter
-// restarts, losing only the triggering entry (and any unflushed buffer).
+// A failed step must not leave the writer over a closed file or a sticky bufio
+// error, which would end logging for good, so the live file is reopened and the
+// size counter restarts.
 func (w *rotatingWriter) rotate() error {
 	err := w.buf.Flush()
 	if err != nil {
-		// The flush error is the one worth reporting; closing only releases
-		// the descriptor before the reopen.
 		_ = w.file.Close()
 		return w.reopenAfterFailedRotate(err)
 	}
@@ -168,8 +153,6 @@ func (w *rotatingWriter) reopenAfterFailedRotate(rotateErr error) error {
 	return rotateErr
 }
 
-// Flush forces buffered entries to disk; severe records use it so warnings
-// and errors never sit in the buffer.
 func (w *rotatingWriter) Flush() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

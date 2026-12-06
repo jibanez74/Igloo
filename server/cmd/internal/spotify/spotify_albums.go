@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// spotifyAlbumTracksPageLimit is the most tracks one album-tracks request
-// returns.
 const spotifyAlbumTracksPageLimit = 50
 
 func (c *Client) SearchAlbums(ctx context.Context, title string) ([]SimpleAlbum, error) {
@@ -33,8 +31,6 @@ func (c *Client) SearchAlbums(ctx context.Context, title string) ([]SimpleAlbum,
 	return results.Albums.Items, nil
 }
 
-// SearchAlbumsByArtist runs a field search for albums titled title by
-// artist, or by anyone when artist is blank, best results first.
 func (c *Client) SearchAlbumsByArtist(ctx context.Context, title, artist string) ([]SimpleAlbum, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -59,7 +55,6 @@ func (c *Client) SearchAlbumsByArtist(ctx context.Context, title, artist string)
 	return results.Albums.Items, nil
 }
 
-// GetAlbum loads an album by id with every page of its track list.
 func (c *Client) GetAlbum(ctx context.Context, id ID) (*FullAlbum, error) {
 	ctx, cancel := spotifyRequestContext(ctx)
 	defer cancel()

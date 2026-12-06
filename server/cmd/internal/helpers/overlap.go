@@ -7,13 +7,9 @@ import (
 	"strings"
 )
 
-// OverlappingLibrary reports a library root (the last, when several) that dir is,
-// contains or lies inside. Symlinks are resolved on both sides, since a
-// folder that links into a library is that library. A dir that cannot be
-// resolved overlaps and reports its error; a root that cannot be resolved
-// overlaps too. Code that writes and deletes under the static directory never
-// does so in an overlapping folder: a library's own files could be taken for
-// its copies.
+// Writing or deleting under the static directory never happens in an overlapping
+// folder: a library's own files could be taken for its copies. Symlinks are
+// resolved on both sides.
 func OverlappingLibrary(dir string, roots []string) (string, bool) {
 	resolvedDir, err := ResolvedPath(dir)
 	if err != nil {
@@ -31,10 +27,8 @@ func OverlappingLibrary(dir string, roots []string) (string, bool) {
 	return found, overlaps
 }
 
-// ResolvedPath is the absolute path p leads to with every symlink in it
-// resolved. A path that does not exist yet resolves through its nearest
-// existing ancestor, since a folder created there lands wherever that
-// ancestor leads.
+// A path that does not exist yet resolves through its nearest existing ancestor,
+// since a folder created there lands wherever that leads.
 func ResolvedPath(p string) (string, error) {
 	current, err := filepath.Abs(p)
 	if err != nil {
@@ -60,8 +54,6 @@ func ResolvedPath(p string) (string, error) {
 	}
 }
 
-// PathsOverlap reports whether one of two clean absolute paths is or lies
-// beneath the other, the filesystem root included.
 func PathsOverlap(a, b string) bool {
 	return isWithin(a, b) || isWithin(b, a)
 }

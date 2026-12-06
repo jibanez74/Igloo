@@ -106,21 +106,19 @@ type TVSeason struct {
 	Videos           TVVideos           `json:"videos"`
 }
 type TVEpisode struct {
-	ID             int     `json:"id"`
-	SeasonNumber   int     `json:"season_number"`
-	EpisodeNumber  int     `json:"episode_number"`
-	Name           string  `json:"name"`
-	Overview       string  `json:"overview"`
-	AirDate        string  `json:"air_date"`
-	StillPath      string  `json:"still_path"`
-	ProductionCode string  `json:"production_code"`
-	Runtime        int     `json:"runtime"`
-	VoteAverage    float64 `json:"vote_average"`
-	VoteCount      int     `json:"vote_count"`
-	// GuestStars and Crew ride along in the season payload, so episode credits
-	// never need a request of their own.
-	GuestStars []TVCastCredit `json:"guest_stars"`
-	Crew       []TVCrewCredit `json:"crew"`
+	ID             int            `json:"id"`
+	SeasonNumber   int            `json:"season_number"`
+	EpisodeNumber  int            `json:"episode_number"`
+	Name           string         `json:"name"`
+	Overview       string         `json:"overview"`
+	AirDate        string         `json:"air_date"`
+	StillPath      string         `json:"still_path"`
+	ProductionCode string         `json:"production_code"`
+	Runtime        int            `json:"runtime"`
+	VoteAverage    float64        `json:"vote_average"`
+	VoteCount      int            `json:"vote_count"`
+	GuestStars     []TVCastCredit `json:"guest_stars"`
+	Crew           []TVCrewCredit `json:"crew"`
 }
 
 func (s *TVShow) Certification() string {
@@ -140,8 +138,8 @@ func (s *TVShow) Certification() string {
 	return first
 }
 
-// Decode a fresh value even on cache hits, so callers cannot mutate cached slices.
-// Required appended responses must be complete before the response is cached.
+// Decode a fresh value even on cache hits so callers cannot mutate cached
+// slices. Required appended responses must be complete before caching.
 func (t *tmdbClient) getMetadata(ctx context.Context, path string, params url.Values, result any, validate func() error, required ...string) error {
 	err := ctx.Err()
 	if err != nil {

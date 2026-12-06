@@ -28,7 +28,6 @@ type Stream struct {
 	Channels      int    `json:"channels"`
 	ChannelLayout string `json:"channel_layout"`
 
-	// Video-specific fields
 	Width          int              `json:"width"`
 	Height         int              `json:"height"`
 	CodedWidth     int              `json:"coded_width"`
@@ -51,16 +50,12 @@ type Stream struct {
 }
 
 type StreamSideData struct {
-	SideDataType string `json:"side_data_type"`
-	Rotation     int64  `json:"rotation"`
-	// Set on the "DOVI configuration record" entry.
-	DVProfile                 int64 `json:"dv_profile"`
-	DVBLSignalCompatibilityID int64 `json:"dv_bl_signal_compatibility_id"`
+	SideDataType              string `json:"side_data_type"`
+	Rotation                  int64  `json:"rotation"`
+	DVProfile                 int64  `json:"dv_profile"`
+	DVBLSignalCompatibilityID int64  `json:"dv_bl_signal_compatibility_id"`
 }
 
-// Rotation returns the display-matrix rotation in degrees and whether a
-// display matrix was present at all, so callers can distinguish an explicit
-// 0-degree matrix from no rotation side data.
 func (s Stream) Rotation() (int64, bool) {
 	for _, sideData := range s.SideDataList {
 		if sideData.SideDataType == "Display Matrix" {
@@ -70,9 +65,6 @@ func (s Stream) Rotation() (int64, bool) {
 	return 0, false
 }
 
-// DolbyVision returns the stream's Dolby Vision profile and base-layer
-// compatibility id, and whether it carries a configuration record at all, so
-// callers can tell a compatibility id of 0 from no Dolby Vision.
 func (s Stream) DolbyVision() (int64, int64, bool) {
 	for _, sideData := range s.SideDataList {
 		if sideData.SideDataType == "DOVI configuration record" {
@@ -82,9 +74,6 @@ func (s Stream) DolbyVision() (int64, int64, bool) {
 	return 0, 0, false
 }
 
-// StreamDisposition carries only the flags Igloo acts on: cover-art detection
-// and the default/forced track hints that reach the database and direct-play
-// eligibility. ffprobe reports several more; decoding them earns nothing.
 type StreamDisposition struct {
 	AttachedPic int `json:"attached_pic"`
 	Default     int `json:"default"`
@@ -94,17 +83,12 @@ type StreamDisposition struct {
 type StreamTags struct {
 	Title    string `json:"title"`
 	Language string `json:"language"`
-	// Comment names an attached picture's role in MP3 and FLAC files, such as
-	// "Cover (front)".
-	Comment string `json:"comment"`
-	// Music is the stream's full music tag set: Opus and Ogg Vorbis files
-	// carry every tag on their audio stream and none on the container.
+	Comment  string `json:"comment"`
+	// Opus and Ogg Vorbis keep every tag on the audio stream, none on the
+	// container.
 	Music FormatTags `json:"-"`
 }
 
-// UnmarshalJSON normalizes stream tag keys the same way FormatTags does, so
-// Matroska muxers that write TITLE/LANGUAGE (or the "lang" alias) still
-// produce labelled, preference-matchable streams.
 func (t *StreamTags) UnmarshalJSON(data []byte) error {
 	values, err := decodeTagValues(data)
 	if err != nil {
@@ -120,9 +104,7 @@ func (t *StreamTags) UnmarshalJSON(data []byte) error {
 }
 
 type Format struct {
-	Duration string `json:"duration"`
-	// StartTime is the container's start, which FFmpeg subtracts from every
-	// timestamp it reads unless told to keep them.
+	Duration  string     `json:"duration"`
 	StartTime string     `json:"start_time"`
 	BitRate   string     `json:"bit_rate"`
 	Tags      FormatTags `json:"tags"`
@@ -143,15 +125,13 @@ type FormatTags struct {
 	SortAlbum   string `json:"sort_album"`
 	SortArtist  string `json:"sort_artist"`
 	Language    string `json:"language"`
-	// The fields below are music-only. Key spellings differ by container
-	// (Vorbis MUSICBRAINZ_ALBUMID, ID3 TXXX "MusicBrainz Album Id", MP4
-	// freeform atoms), and normalizeTagKey makes each one key.
+	// Key spellings differ by container (Vorbis MUSICBRAINZ_ALBUMID, ID3 TXXX,
+	// MP4 freeform atoms); normalizeTagKey unifies them.
 	Compilation string `json:"compilation"`
 	TrackTotal  string `json:"track_total"`
 	ISRC        string `json:"isrc"`
 	Label       string `json:"label"`
-	// Artists is the multi-value ARTISTS tag, which ffprobe joins with ";"
-	// for Vorbis comments and cuts to its first value for ID3 and MP4.
+	// ffprobe joins Vorbis values with ";" but cuts ID3 and MP4 to the first.
 	Artists                   string `json:"artists"`
 	MusicBrainzReleaseID      string `json:"musicbrainz_release_id"`
 	MusicBrainzReleaseGroupID string `json:"musicbrainz_release_group_id"`
@@ -189,8 +169,8 @@ func formatTagsFrom(values map[string]string) FormatTags {
 		Language:    firstTagValue(values, "language", "lang"),
 		Compilation: firstTagValue(values, "compilation"),
 		TrackTotal:  firstTagValue(values, "tracktotal", "totaltracks"),
-		// ffprobe leaves the ID3 ISRC frame under its raw id, TSRC, and maps the
-		// ID3 label frame (TPUB) to publisher; Vorbis also has ORGANIZATION.
+		// ffprobe leaves the ID3 ISRC frame under TSRC and maps the label frame
+		// (TPUB) to publisher; Vorbis also has ORGANIZATION.
 		ISRC:                      firstTagValue(values, "isrc", "tsrc"),
 		Label:                     firstTagValue(values, "label", "publisher", "organization"),
 		Artists:                   firstTagValue(values, "artists"),
@@ -198,14 +178,12 @@ func formatTagsFrom(values map[string]string) FormatTags {
 		MusicBrainzReleaseGroupID: firstTagValue(values, "musicbrainz_releasegroupid"),
 		MusicBrainzArtistID:       firstTagValue(values, "musicbrainz_artistid"),
 		MusicBrainzAlbumArtistID:  firstTagValue(values, "musicbrainz_albumartistid"),
-		// Picard writes the recording id as MUSICBRAINZ_TRACKID in Vorbis and
-		// MP4; in ID3 it goes into a UFID frame, which ffprobe does not expose.
+		// Picard writes MUSICBRAINZ_TRACKID in Vorbis and MP4; in ID3 it is a
+		// UFID frame ffprobe does not expose.
 		MusicBrainzRecordingID: firstTagValue(values, "musicbrainz_trackid"),
 	}
 }
 
-// AudioTags returns the container's tags with each blank field filled from
-// the first audio stream's tags, where Opus and Ogg Vorbis keep them.
 func (r *FfprobeResult) AudioTags() FormatTags {
 	tags := r.Format.Tags
 	for _, stream := range r.Streams {
@@ -330,9 +308,8 @@ func (f *ffprobe) GetAudioMetadata(ctx context.Context, filePath string) (*Ffpro
 	)
 }
 
-// runMetadata caps every probe at metadataTimeout while still honoring the
-// caller's context, so a canceled library scan kills its in-flight ffprobe
-// instead of leaving shutdown to wait out the timeout.
+// Caps the probe at metadataTimeout while honoring the caller's context, so a
+// canceled scan kills its ffprobe.
 func (f *ffprobe) runMetadata(ctx context.Context, filePath string, args ...string) (*FfprobeResult, error) {
 	if strings.TrimSpace(filePath) == "" {
 		return nil, fmt.Errorf("file path is required")
@@ -345,8 +322,8 @@ func (f *ffprobe) runMetadata(ctx context.Context, filePath string, args ...stri
 
 	output, err := cmd.Output()
 	if err != nil {
-		// A caller that went away and a probe that outlasted its own deadline are
-		// different failures: only the latter says the file is slow to read.
+		// Only an outlasted deadline says the file is slow to read, not a caller
+		// that went away.
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("ffprobe canceled for %s: %w", filePath, ctx.Err())
 		}

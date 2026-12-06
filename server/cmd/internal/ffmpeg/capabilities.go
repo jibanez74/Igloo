@@ -13,17 +13,14 @@ import (
 
 const ffmpegProbeTimeout = 5 * time.Second
 
-// ffmpegUnknownVersion stands in when the `-version` banner is missing or
-// unparseable. It is a stable value on purpose: an unreadable banner must not
-// churn the remux-safety fingerprints that embed it.
+// Stable on purpose: an unreadable banner must not churn the remux-safety
+// fingerprints that embed it.
 const ffmpegUnknownVersion = "unknown"
 
 type Capabilities struct {
 	Probed bool
-	// Version is the token FFmpeg prints in its `-version` banner (for example
-	// "7.0.2-Jellyfin"), or "unknown" when the banner could not be read. It
-	// identifies the muxer that produced a remux-safety verdict, so a binary
-	// swap or upgrade invalidates verdicts it did not produce.
+	// Identifies the muxer behind a remux-safety verdict, so a binary swap
+	// invalidates verdicts it did not produce.
 	Version                        string
 	Encoders                       map[string]bool
 	Filters                        map[string]bool
@@ -44,9 +41,9 @@ type HLSDeviceDecision struct {
 	Reason     string
 }
 
-// normalizeCapabilityName keys every capability map read and write: a key
-// spelled differently from its Supports* lookup silently demotes playback to
-// the CPU path.
+// Every capability map read and write goes through this: a key spelled
+// differently from its Supports* lookup silently demotes playback to the CPU
+// path.
 func normalizeCapabilityName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
@@ -100,9 +97,8 @@ func (c Capabilities) SupportsIntelQSVScale() bool {
 		c.SupportsFilter("scale_qsv")
 }
 
-// SupportsAppleVTTonemap reports whether HDR sources can be tone-mapped by
-// scale_vt. Listing the filter proves nothing about the chain, so the runtime
-// probe that ran it decides; without it Apple tone-maps in software.
+// Listing the filter proves nothing about the chain, so the runtime probe
+// decides.
 func (c Capabilities) SupportsAppleVTTonemap() bool {
 	if !c.Probed {
 		return false
@@ -169,9 +165,8 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 	return decision
 }
 
-// probeCapabilities inspects one FFmpeg binary. versionOutput is the `-version`
-// banner the caller already ran to prove the binary executes, reused here so
-// startup does not invoke it twice.
+// versionOutput is the banner the caller already ran, reused so startup does not
+// invoke it twice.
 func probeCapabilities(bin string, versionOutput string) Capabilities {
 	caps := Capabilities{
 		Probed:   true,
@@ -226,11 +221,9 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 	return caps
 }
 
-// NVENC rejects an H.264 frame below a minimum size that depends on the GPU
-// and driver ("Frame Dimension less than the minimum supported value"; 145x49
-// on the QA server's GTX 1660 SUPER), so the NVIDIA runtime probes encode a
-// frame that clears the minimums NVIDIA reports. A 128x72 frame failed the
-// probe and sent every transcode to libx264 on hardware that works.
+// NVENC rejects H.264 frames below a GPU/driver-dependent minimum (145x49 on a
+// GTX 1660 SUPER), so the probe encodes a frame that clears the reported
+// minimums; 128x72 failed and sent every transcode to libx264.
 const (
 	nvidiaProbeSource = "testsrc2=s=256x144:d=0.1"
 	nvidiaProbeHeight = "144"
@@ -270,9 +263,8 @@ func probeNvidiaCUDAScale(bin string) bool {
 	return err == nil
 }
 
-// tonemap_cuda refuses a frame whose transfer characteristic is not PQ or HLG
-// ("unsupported input transfer characteristic: unknown"), and a lavfi test
-// frame carries none, so the probe tags it the way an HDR10 source arrives.
+// tonemap_cuda refuses a frame with no PQ/HLG transfer, and a lavfi test frame
+// has none, so the probe tags it like an HDR10 source.
 func probeNvidiaCUDATonemap(bin string) bool {
 	_, err := runFFmpegProbe(
 		bin,
@@ -327,12 +319,8 @@ func probeQSVScale(bin string) bool {
 	return err == nil
 }
 
-// appleProbeHeight matches the NVIDIA probe frame, which already clears the
-// hardware encoders' minimum frame sizes.
 const appleProbeHeight = 144
 
-// probeAppleVTTonemap runs the HDR chain the Apple transcode uses on a test
-// frame tagged the way an HDR10 source arrives, through the same encoder.
 func probeAppleVTTonemap(bin string) bool {
 	_, err := runFFmpegProbe(
 		bin,
@@ -370,10 +358,8 @@ func runFFmpegProbeContext(ctx context.Context, bin string, args ...string) (str
 	return string(output), nil
 }
 
-// parseFFmpegVersion pulls the version token out of the `-version` banner,
-// whose first line reads "ffmpeg version <token> Copyright ...". Anything that
-// does not match that shape yields ffmpegUnknownVersion rather than a partial
-// string, so the value stays stable across probes of the same binary.
+// The result stays stable across probes of the same binary: anything off-shape
+// yields ffmpegUnknownVersion, never a partial string.
 func parseFFmpegVersion(output string) string {
 	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Fields(line)

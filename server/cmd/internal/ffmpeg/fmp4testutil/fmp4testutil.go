@@ -13,12 +13,9 @@ import (
 const (
 	boxHeaderSize = 8
 
-	// nonIDRSampleFlags marks a sample whose first VCL NAL is not an IDR.
-	// It deliberately leaves the sample_is_non_sync bit (0x00010000, see
-	// isSyncSample in remux_validator.go) clear, so the validator reads these
-	// samples as sync samples and rejects the fixture for starting a sync sample
-	// on a non-IDR NAL. Setting the real non-sync bit would make the unsafe
-	// fixture produce no sync samples at all and test a different path.
+	// Leaves the sample_is_non_sync bit (0x00010000) clear on purpose: the
+	// validator then reads these as sync samples and rejects the fixture. The
+	// real non-sync bit would yield no sync samples and test a different path.
 	nonIDRSampleFlags = 0x00000001
 )
 
@@ -26,9 +23,7 @@ type Fixture struct {
 	SafeVideo  bool
 	AudioNoise bool
 	Segments   int
-	// HEVC writes an hvc1 track whose sync samples start on a CRA when
-	// SafeVideo is set and on a trailing picture otherwise.
-	HEVC bool
+	HEVC       bool
 }
 
 type sampleSpec struct {
@@ -58,8 +53,6 @@ func WriteHLSFixture(outDir string, fixture Fixture) error {
 	}
 	segments := make([][]byte, 0, fixture.Segments)
 	for i := 0; i < fixture.Segments; i++ {
-		// HEVC samples are always flagged sync, like the H.264 unsafe
-		// fixture, so the validator reads their NAL types.
 		segment := BuildSegment(videoSample, fixture.AudioNoise)
 		if fixture.HEVC {
 			segment = BuildSegmentWithFlags(videoSample, 0, fixture.AudioNoise)
@@ -75,9 +68,6 @@ func WriteHLSFixture(outDir string, fixture Fixture) error {
 	return os.WriteFile(filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME), []byte(playlist), 0o644)
 }
 
-// WriteFragmentFiles writes an init segment plus the supplied media segments
-// under the names ValidateRemuxSafety reads, so tests can hand it segments
-// they have corrupted on purpose.
 func WriteFragmentFiles(outDir string, initData []byte, segments ...[]byte) error {
 	err := os.WriteFile(filepath.Join(outDir, helpers.HLS_INIT_FILENAME), initData, 0o644)
 	if err != nil {
@@ -105,19 +95,14 @@ func BuildInitMP4() []byte {
 	))
 }
 
-// BuildHEVCInitMP4 is BuildInitMP4 with an HEVC sample entry of the given
-// type (hvc1 or hev1) and an hvcC declaring 4-byte NAL lengths.
 func BuildHEVCInitMP4(sampleEntryType string) []byte {
 	return BuildHEVCInitMP4WithConfig(sampleEntryType, HEVCConfigPayload(4))
 }
 
-// BuildHEVCInitMP4WithConfig is BuildHEVCInitMP4 with the given hvcC payload.
 func BuildHEVCInitMP4WithConfig(sampleEntryType string, hvcCPayload []byte) []byte {
 	return buildInitMP4(visualSampleEntry(sampleEntryType, Box("hvcC", hvcCPayload)))
 }
 
-// HEVCConfigPayload is a 23-byte hvcC with no parameter-set arrays whose
-// lengthSizeMinusOne (low two bits of byte 21) declares nalLengthSize.
 func HEVCConfigPayload(nalLengthSize int) []byte {
 	payload := make([]byte, 23)
 	payload[0] = 1
@@ -157,9 +142,6 @@ func BuildSegment(videoSample []byte, includeAudioNoise bool) []byte {
 	return BuildSegmentWithFlags(videoSample, videoSampleFlags(videoSample), includeAudioNoise)
 }
 
-// BuildSegmentWithFlags is BuildSegment with explicit video sample flags, for
-// samples whose sync status videoSampleFlags cannot read (HEVC). Zero marks
-// a sync sample.
 func BuildSegmentWithFlags(videoSample []byte, videoFlags uint32, includeAudioNoise bool) []byte {
 	tracks := make([]fragmentTrack, 0, 2)
 	mdatPayload := make([]byte, 0, len(videoSample)+3)
@@ -222,27 +204,21 @@ func BuildVideoSample(safe bool) []byte {
 	return out
 }
 
-// HEVC NAL unit types the fixtures use.
 const (
-	HEVCNALTrailR    = 1
-	HEVCNALRASLN     = 8
-	HEVCNALBLAWLP    = 16
-	HEVCNALIDRWRADL  = 19
-	HEVCNALIDRNLP    = 20
-	HEVCNALCRA       = 21
-	HEVCNALVPS       = 32
-	HEVCNALSPS       = 33
-	HEVCNALPPS       = 34
-	HEVCNALPrefixSEI = 39
-	// HEVCNALDolbyVisionRPU and HEVCNALDolbyVisionEL are the unspecified
-	// types Dolby Vision profiles 7 and 8 carry in-band.
+	HEVCNALTrailR         = 1
+	HEVCNALRASLN          = 8
+	HEVCNALBLAWLP         = 16
+	HEVCNALIDRWRADL       = 19
+	HEVCNALIDRNLP         = 20
+	HEVCNALCRA            = 21
+	HEVCNALVPS            = 32
+	HEVCNALSPS            = 33
+	HEVCNALPPS            = 34
+	HEVCNALPrefixSEI      = 39
 	HEVCNALDolbyVisionRPU = 62
 	HEVCNALDolbyVisionEL  = 63
 )
 
-// BuildHEVCVideoSample builds a 4-byte length-prefixed HEVC access unit:
-// parameter sets and an SEI, then the given NAL types in order (VCL or
-// otherwise), as a Blu-ray or Dolby Vision copy carries them.
 func BuildHEVCVideoSample(nalTypes ...byte) []byte {
 	out := make([]byte, 0, 64)
 	for _, nalType := range []byte{HEVCNALVPS, HEVCNALSPS, HEVCNALPPS, HEVCNALPrefixSEI} {
@@ -254,8 +230,6 @@ func BuildHEVCVideoSample(nalTypes ...byte) []byte {
 	return out
 }
 
-// hevcNAL is a NAL unit with HEVC's two-byte header (layer 0, temporal id
-// plus one 1) and a short payload.
 func hevcNAL(nalType byte) []byte {
 	return []byte{nalType << 1, 0x01, 0xaf, 0x09}
 }
@@ -325,8 +299,6 @@ func mvhd() []byte {
 	return Box("mvhd", payload)
 }
 
-// mfhd and tfdt write the single-fragment values the fixtures
-// need: sequence number 0 and base media decode time 0.
 func mfhd() []byte {
 	return Box("mfhd", FullBoxPayload(0, U32(0)))
 }
@@ -364,8 +336,6 @@ func videoSampleFlags(sample []byte) uint32 {
 	return nonIDRSampleFlags
 }
 
-// trun writes a single-sample run with an explicit data offset, sample size
-// and sample flags; trafSize is the size of the traf such a run produces.
 func trun(sample sampleSpec) []byte {
 	flags := uint32(0x000001 | 0x000200 | 0x000400)
 	return Box("trun", FullBoxPayload(
@@ -382,8 +352,6 @@ func trafSize() int {
 	return boxHeaderSize + len(tfhd(0)) + len(tfdt()) + trunSize
 }
 
-// FullBoxPayload builds an ISO-BMFF full-box payload: a zero version byte, the
-// 24-bit flags field, then the supplied fields.
 func FullBoxPayload(flags uint32, payloadParts ...[]byte) []byte {
 	out := []byte{0, byte(flags >> 16), byte(flags >> 8), byte(flags)}
 	for _, part := range payloadParts {
@@ -392,21 +360,18 @@ func FullBoxPayload(flags uint32, payloadParts ...[]byte) []byte {
 	return out
 }
 
-// U32 encodes value as a big-endian 32-bit field.
 func U32(value uint32) []byte {
 	out := make([]byte, 4)
 	binary.BigEndian.PutUint32(out, value)
 	return out
 }
 
-// U64 encodes value as a big-endian 64-bit field.
 func U64(value uint64) []byte {
 	out := make([]byte, 8)
 	binary.BigEndian.PutUint64(out, value)
 	return out
 }
 
-// Box builds an ISO-BMFF box with a 32-bit size header of the given type.
 func Box(typ string, payloadParts ...[]byte) []byte {
 	payloadLen := 0
 	for _, part := range payloadParts {

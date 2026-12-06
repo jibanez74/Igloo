@@ -8,24 +8,15 @@ import (
 	"strings"
 )
 
-// webvttCueTiming matches the timing line of a WebVTT cue. WebVTT accepts both
-// `MM:SS.mmm` and `HH:MM:SS.mmm`, and anything after the end timestamp is cue
-// settings (`align:start`, `position:50%`, …) that must survive untouched.
+// Anything after the end timestamp is cue settings that must survive untouched.
 var webvttCueTiming = regexp.MustCompile(
 	`^((?:\d+:)?\d{2}:\d{2}\.\d{3})\s+-->\s+((?:\d+:)?\d{2}:\d{2}\.\d{3})(.*)$`,
 )
 
-// ShiftWebVTT rebases cue timings by offsetSec seconds.
-//
-// Subtitles are extracted from the source with absolute timestamps, but an HLS
-// session started with `-ss` has a media timeline that begins at zero. Handing
-// the browser absolute cues against a rebased timeline puts every subtitle out
-// by the session start, so the cues are shifted to match the session they will
-// be played against.
-//
-// Cues that end before the new zero are dropped; a cue straddling it is kept
-// with its start clamped to zero. Headers, `NOTE`/`STYLE`/`REGION` blocks, cue
-// identifiers and cue text all pass through unchanged.
+// Cues are extracted with absolute timestamps but an HLS session started with
+// -ss has a timeline beginning at zero, so cues shift to match. Cues ending
+// before the new zero are dropped; one straddling it keeps its text with start
+// clamped to zero.
 func ShiftWebVTT(raw []byte, offsetSec float64) []byte {
 	if len(raw) == 0 || offsetSec <= 0 {
 		return raw
@@ -34,8 +25,6 @@ func ShiftWebVTT(raw []byte, offsetSec float64) []byte {
 	lines := strings.Split(string(raw), "\n")
 	shifted := make([]string, 0, len(lines))
 
-	// A dropped cue takes its identifier and text with it, so track whether the
-	// block currently being copied belongs to a cue that fell before zero.
 	droppingCue := false
 
 	for i := 0; i < len(lines); i++ {
@@ -66,8 +55,6 @@ func ShiftWebVTT(raw []byte, offsetSec float64) []byte {
 
 		newEnd := endSec - offsetSec
 		if newEnd < 0 {
-			// The cue is entirely before the session start. Drop it, and drop
-			// the identifier line already emitted for it.
 			droppingCue = true
 			shifted = dropTrailingCueIdentifier(shifted)
 			continue
@@ -87,8 +74,6 @@ func ShiftWebVTT(raw []byte, offsetSec float64) []byte {
 	return []byte(strings.Join(shifted, "\n"))
 }
 
-// dropTrailingCueIdentifier removes the optional identifier line that precedes
-// a cue's timing line, so dropping a cue does not leave its label behind.
 func dropTrailingCueIdentifier(lines []string) []string {
 	if len(lines) == 0 {
 		return lines
@@ -99,7 +84,6 @@ func dropTrailingCueIdentifier(lines []string) []string {
 		return lines
 	}
 
-	// Structural blocks are not cue identifiers and must be preserved.
 	if strings.HasPrefix(last, "WEBVTT") ||
 		strings.HasPrefix(last, "NOTE") ||
 		strings.HasPrefix(last, "STYLE") ||
@@ -110,7 +94,6 @@ func dropTrailingCueIdentifier(lines []string) []string {
 	return lines[:len(lines)-1]
 }
 
-// parseWebVTTTimestamp reads mm:ss.ttt or hh:mm:ss.ttt.
 func parseWebVTTTimestamp(value string) (float64, error) {
 	parts := strings.Split(value, ":")
 	if len(parts) == 2 {

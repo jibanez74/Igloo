@@ -22,17 +22,14 @@ const (
 	hlsNvidiaCUDADeviceName = "igloo_cuda"
 	hlsAppleVTDeviceName    = "igloo_vt"
 
-	// Keep FFmpeg roughly hlsReadrateSpeed times realtime after an initial
-	// burst that fills the player buffer. Applied only when supported.
 	hlsReadrateSpeed           = 4
 	hlsReadrateInitialBurstSec = 60
 	hlsStderrTailLines         = 20
 	hlsStderrScannerBufferSize = 64 * 1024
 	hlsStderrScannerMaxToken   = 1024 * 1024
 	hlsSDRColorParams          = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
-	// hlsBT601ToBT709Matrix converts pixels between the two matrices. The
-	// setparams tag above only relabels frames, so without this a BT.601
-	// source is shown through the BT.709 matrix and its reds and greens shift.
+	// The setparams tag only relabels frames; without this a BT.601 source's
+	// reds and greens shift.
 	hlsBT601ToBT709Matrix = "in_color_matrix=bt601:out_color_matrix=bt709"
 )
 
@@ -40,10 +37,6 @@ func isExpectedHLSStderrClose(err error) bool {
 	return errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
 }
 
-// HLSParams holds inputs for HLS transcoding: argument building and RunHLS.
-//
-// VideoStreamIndex and AudioStreamIndex are global ffprobe stream indices
-// used directly with -map 0:<index>.
 type HLSParams struct {
 	SourcePath       string
 	OutDir           string
@@ -52,43 +45,28 @@ type HLSParams struct {
 	AudioStreamIndex int
 	HWDevice         string
 	CopyVideo        bool
-	// CopyVideoTag is the MP4 sample-entry tag for copied video
-	// (helpers.HLSCopyVideoTag); empty keeps FFmpeg's default.
-	CopyVideoTag string
-	CopyAudio    bool
-	// AudioProfile, when non-nil, is a resolved explicit audio profile
-	// (server-owned encoder, channels, bitrate, sample rate) that replaces the
-	// legacy CopyAudio/AAC-stereo audio arguments. Nil keeps legacy behavior
-	// byte-for-byte.
+	CopyVideoTag     string
+	CopyAudio        bool
+	// Nil keeps the legacy CopyAudio/AAC-stereo arguments.
 	AudioProfile    *helpers.HLSResolvedAudioProfile
 	StartSec        float64
 	TonemapHDR      bool // true when source is HDR and the profile requires SDR output
 	Deinterlace     bool // true when the scanned field_order marks the source interlaced
 	SourceFrameRate float64
 	Capabilities    Capabilities
-	// ConvertBT601 is true when the source's pixels use the BT.601 matrix, so
-	// an SDR transcode converts them to the BT.709 its output is tagged with.
-	ConvertBT601 bool
+	ConvertBT601    bool
 }
 
-// hlsEncoderByDevice maps hardware acceleration device IDs to FFmpeg encoder
-// names. CPU and unknown devices fall back to libx264. Decode flags are not
-// table-driven: only two of the three devices enable one, and each is gated on
-// a different condition (see the -hwaccel switch in buildHLSArgs).
 var hlsEncoderByDevice = map[string]string{
 	helpers.HARDWARE_ACCELERATION_DEVICE_APPLE:  "h264_videotoolbox",
 	helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA: "h264_nvenc",
 	helpers.HARDWARE_ACCELERATION_DEVICE_INTEL:  "h264_qsv",
 }
 
-// hlsCopiesVideo reports whether a session hands FFmpeg -c:v copy. The remux
-// profile implies it regardless of what the caller asked for.
 func hlsCopiesVideo(p HLSParams) bool {
 	return p.CopyVideo || p.Profile == helpers.HLS_PROFILE_REMUX
 }
 
-// hlsVideoEncoder resolves the encoder a transcode uses for an already-resolved
-// hardware device. Unknown devices fall back to libx264, same as the CPU path.
 func hlsVideoEncoder(hwDevice string) string {
 	encoder, ok := hlsEncoderByDevice[hwDevice]
 	if !ok {
@@ -97,27 +75,19 @@ func hlsVideoEncoder(hwDevice string) string {
 	return encoder
 }
 
-// hlsEncoderForcesIDR reports whether -force_key_frames yields IDR frames on
-// this encoder. NVENC and QSV do only because their encoder args set the
-// forced-IDR option.
+// NVENC and QSV force IDR only because their encoder args set the forced-IDR
+// option.
 func hlsEncoderForcesIDR(encoder string) bool {
 	switch strings.ToLower(encoder) {
 	case "libx264", "h264_videotoolbox", "h264_nvenc", "h264_qsv":
 		return true
 	default:
-		// Refuse the guarantee for an encoder added to hlsVideoEncoder
-		// without a case here.
 		return false
 	}
 }
 
-// HLSSegmentsAreIndependent reports whether every segment of a session built
-// from these params is guaranteed to start on an IDR frame, which is what
-// #EXT-X-INDEPENDENT-SEGMENTS asserts to a native HLS player.
-//
-// Copy-video is always false: the remux validator only inspects
-// HLS_REMUX_PREVALIDATE_SEGMENTS fragments at the session's start offset, so a
-// GOP structure that changes later in the source is never ruled out.
+// Copy-video is always false: the remux validator inspects only a few fragments
+// at the start offset, so a later GOP change is never ruled out.
 func HLSSegmentsAreIndependent(p HLSParams) bool {
 	if hlsCopiesVideo(p) {
 		return false
@@ -126,29 +96,22 @@ func HLSSegmentsAreIndependent(p HLSParams) bool {
 	return hlsEncoderForcesIDR(hlsVideoEncoder(deviceDecision.Effective))
 }
 
-// hlsFallbackFrameRate stands in when a stream's frame rate is unknown. It
-// is the slowest common rate on purpose: overestimating the frame duration can
-// only drop a real final segment shorter than one frame, while underestimating
-// it would advertise a segment that never exists.
+// Slowest common rate on purpose: overestimating the frame duration only drops a
+// final segment shorter than one frame; underestimating advertises a segment
+// that never exists.
 const hlsFallbackFrameRate = 24.0
 
-// HLSSegmentCount is the number of segments the hls muxer writes for a
-// transcode of durationSec at frameRate, and so the number a synthesized
-// playlist may list. The muxer opens a new segment only on a video packet at
-// or past each HLS_SEGMENT_TIME_SEC boundary, which -force_key_frames makes
-// a keyframe, so the count is decided by the last video frame rather than by
-// the container duration: a container usually runs a few milliseconds past
-// its video (audio priming, rounding), and ceil(duration / segment) then
-// lists a final segment FFmpeg never produces. A constant-rate video within
-// durationSec holds at most floor(durationSec * frameRate) frames, the last
-// of them at (frames - 1) / frameRate.
+// The muxer opens a segment only on a keyframe video packet past each segment
+// boundary, so the count follows the last video frame, not the container
+// duration (which runs a few ms past video; ceil(duration/segment) would list a
+// segment FFmpeg never writes).
 func HLSSegmentCount(durationSec float64, frameRate float64) int {
 	if frameRate <= 0 {
 		frameRate = hlsFallbackFrameRate
 	}
 
-	// The epsilon absorbs float noise in a duration that sits exactly on a
-	// frame boundary, so 961/24 counts 961 frames rather than 960.
+	// The epsilon absorbs float noise on exact frame boundaries (961/24 must
+	// count 961 frames).
 	frames := math.Floor(durationSec*frameRate + 1e-6)
 	if frames < 1 {
 		return 1
@@ -189,17 +152,12 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		}
 	}
 
-	// Thread count is intentionally left unset: libx264 (and the hardware
-	// encoders) auto-detect an appropriate value, which lets a single transcode
-	// use the whole machine. Total CPU pressure is bounded by the concurrency
-	// limiter in the api package, not by a per-process thread cap.
-	//
-	// -nostats is load-bearing, not tidiness: FFmpeg's progress report ends
-	// each update with \r rather than \n, so the line-based stderr tail in
-	// RunHLS saw one line that grew for the whole encode. It was logged as the
-	// ffmpeg_tail of every failure, and after about 87 minutes of encoding it
-	// overflowed the scanner and cost the real final error. -nostdin keeps a
-	// background process from ever reading the terminal.
+	// Thread count is left unset so a single transcode can use the whole
+	// machine; the limiter in the api package bounds CPU pressure.
+	// -nostats is load-bearing: its progress lines end in \r, so the line-based
+	// stderr tail grew one huge line and overflowed the scanner, losing the real
+	// error.
+	// -nostdin keeps the process from reading the terminal.
 	args := []string{"-nostdin", "-nostats", "-y"}
 	args = append(args, hlsProbeArgs()...)
 
@@ -212,8 +170,7 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		!p.TonemapHDR &&
 		p.Capabilities.SupportsIntelQSVScale()
 	// The startup probe proves only the progressive chain, so interlaced HDR
-	// sources (vanishingly rare — interlacing is legacy broadcast SDR) take the
-	// software tone-map chain instead.
+	// takes the software tone-map chain.
 	useAppleVTTonemap := !copyVideo &&
 		hwLower == helpers.HARDWARE_ACCELERATION_DEVICE_APPLE &&
 		p.TonemapHDR &&
@@ -244,12 +201,10 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 				"-filter_hw_device", hlsAppleVTDeviceName,
 			)
 		}
-		// -hwaccel without -hwaccel_output_format decodes on the GPU when the
-		// codec is supported and transparently falls back to software decode
-		// otherwise; decoded frames land in system memory either way, so the
-		// software and hwupload filter chains below work unchanged. QSV decode
-		// is intentionally not enabled here: its generic hwaccel does not fall
-		// back as reliably across driver stacks.
+		// -hwaccel without -hwaccel_output_format falls back to software decode
+		// transparently and leaves frames in system memory, so the filter chains
+		// below work unchanged. QSV decode is not enabled: its generic hwaccel
+		// does not fall back reliably.
 		switch {
 		case hwLower == helpers.HARDWARE_ACCELERATION_DEVICE_APPLE:
 			args = append(args, "-hwaccel", "videotoolbox")
@@ -289,15 +244,12 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		args = append(args, "-c:v", encoder, "-profile:v", "high")
 		switch hwLower {
 		case helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA:
-			// -forced-idr makes -force_key_frames produce IDR frames.
 			args = append(args, "-rc", "vbr", "-preset", "p4", "-forced-idr", "1")
 		case helpers.HARDWARE_ACCELERATION_DEVICE_INTEL:
 			args = append(args, "-preset", "veryfast", "-look_ahead", "1", "-forced_idr", "1")
 		case helpers.HARDWARE_ACCELERATION_DEVICE_CPU:
-			// veryfast rather than fast: on real 1080p and 720p film it halves the
-			// CPU each stream takes with no measurable quality loss at these
-			// bitrates (see docs/ffmpeg.md). HLS_MAX_CPU_TRANSCODES still caps
-			// how many run; the saving is headroom under that cap.
+			// veryfast rather than fast: halves CPU per stream on real
+			// 1080p/720p film with no measurable quality loss (docs/ffmpeg.md).
 			args = append(args, "-preset", "veryfast")
 		}
 
@@ -322,12 +274,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	if hasAudio {
 		switch {
 		case p.AudioProfile != nil:
-			// Explicit mode always encodes with the resolved server-owned
-			// profile. Include LFE in stereo downmixes and normalize the matrix
-			// to avoid clipping. The encoder gets the layout itself, not -ac:
-			// -ac lets it choose its own layout for the channel count, which
-			// drops the LFE of 2.1, 3.1 and 4.1. Encoders may still normalize
-			// the final layout label.
+			// Pass the layout itself, not -ac: -ac lets the encoder pick its own
+			// layout and drops the LFE of 2.1, 3.1 and 4.1. Stereo downmixes
+			// include LFE and normalize the matrix to avoid clipping.
 			audioFilter := "aresample=out_chlayout=" + p.AudioProfile.ChannelLayout + ":lfe_mix_level=0.70710678:rematrix_maxval=1"
 			if hlsPadsAudioStart(p.StartSec, copyVideo) {
 				audioFilter += ":" + hlsAudioStartPadOptions
@@ -360,12 +309,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		"-hls_segment_options", "movflags=+frag_discont",
 		"-hls_playlist_type", "event",
 	)
-	// FFmpeg reads a single -hls_flags value, so every flag must merge into
-	// one plus-joined occurrence — a second -hls_flags would silently replace
-	// the first.
+	// A second -hls_flags would replace the first, so merge every flag into one
+	// plus-joined value.
 	hlsFlags := "temp_file"
-	// independent_segments only adds the playlist tag; segmentation is
-	// unaffected.
 	if HLSSegmentsAreIndependent(p) {
 		hlsFlags = "independent_segments+temp_file"
 	}
@@ -381,9 +327,8 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	return args, nil
 }
 
-// hlsProbeArgs bound how much of a source FFmpeg reads to identify its
-// streams. What that probe finds also moves an input seek (see SeekLanding),
-// so every command that must land where an HLS session lands uses these.
+// Probe bounds also move an input seek (see SeekLanding), so every command that
+// must land where a session lands uses these.
 func hlsProbeArgs() []string {
 	return []string{
 		"-fflags", "+genpts",
@@ -391,8 +336,6 @@ func hlsProbeArgs() []string {
 	}
 }
 
-// hlsSeekArgs are the input seek of an HLS session starting at startSec, or
-// nothing for a start at zero.
 func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	if startSec <= 0 {
 		return nil
@@ -401,38 +344,27 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 		return []string{"-ss", fmt.Sprintf("%.3f", startSec)}
 	}
 	// Copied video starts at the keyframe the seek lands on, but an accurate
-	// seek trims decoded audio to the target itself, so encoded audio would
-	// begin up to a GOP late. When that gap outlasts the first segment, the
-	// fMP4 muxer writes init.mp4 before any E-AC-3 packet is parsed: no dec3,
-	// no mvex, and Media3 fails. Starting audio at the same keyframe keeps the
-	// timestamps (and A/V sync) unchanged and matches what copied audio
-	// already does.
+	// seek trims decoded audio to the target, so encoded audio would start up to
+	// a GOP late. If that gap outlasts the first segment, the fMP4 muxer writes
+	// init.mp4 without dec3/mvex and Media3 fails. Starting audio at the same
+	// keyframe keeps A/V sync.
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// hlsAudioStartPadOptions make aresample fill encoded audio with silence from
-// output time zero up to its first sample. async=1 turns on filling and
-// trimming without any stretching, first_pts=0 is where audio should begin,
-// and the huge min_hard_comp keeps later timestamp gaps as they are: only the
-// first frame is compared against first_pts unconditionally. On a source
-// whose audio already starts at zero the output is identical.
+// async=1 fills and trims without stretching, first_pts=0 is where audio begins,
+// and the huge min_hard_comp keeps later gaps as they are.
 const hlsAudioStartPadOptions = "async=1:first_pts=0:min_hard_comp=1000000"
 
-// hlsPadsAudioStart reports whether explicit (AC-3/E-AC-3) audio is padded
-// back to output time zero. A source whose audio starts more than a segment
-// after its video otherwise has no Dolby packet when the first segment
-// closes, and the fMP4 muxer writes init.mp4 without dec3 or mvex, which
-// Media3 cannot play. Starts at zero and accurately seeked (transcoded)
-// sessions put the video at zero, so padding there aligns audio with it.
-// A copy-video seek is excluded: its video and audio start at the keyframe
-// before the target, below zero, and first_pts=0 would trim that audio away.
+// A source whose audio starts over a segment after its video otherwise has no
+// Dolby packet when the first segment closes, so init.mp4 lacks dec3/mvex and
+// Media3 cannot play it. Copy-video seeks are excluded: their audio starts below
+// zero and first_pts=0 would trim it.
 func hlsPadsAudioStart(startSec float64, copyVideo bool) bool {
 	return startSec <= 0 || !copyVideo
 }
 
-// validateHLSAudioProfile rejects a resolved audio profile whose fields did
-// not come from the server-owned tables in helpers, so a bug upstream cannot
-// smuggle raw query values into the FFmpeg command line.
+// Rejects fields that did not come from the server-owned tables, so raw query
+// values never reach the FFmpeg command line.
 func validateHLSAudioProfile(profile *helpers.HLSResolvedAudioProfile) error {
 	if profile.Encoder == "" || profile.Encoder != helpers.HLSAudioEncoder(profile.Codec) {
 		return fmt.Errorf("invalid HLS audio encoder %q for codec %q", profile.Encoder, profile.Codec)
@@ -452,17 +384,14 @@ func validateHLSAudioProfile(profile *helpers.HLSResolvedAudioProfile) error {
 	return nil
 }
 
-// hlsFilterChain records which hardware filter chain a transcode runs, each
-// already gated on the device and its probed capabilities.
 type hlsFilterChain struct {
 	cudaFilters    bool
 	qsvScale       bool
 	appleVTTonemap bool
 }
 
-// shouldSetHLSPixelFormat reports whether -pix_fmt yuv420p is passed. Chains
-// that end on hardware frames choose the pixel format inside the chain, and
-// a -pix_fmt after them asks for a software conversion the frames cannot reach.
+// Chains ending on hardware frames pick the pixel format inside the chain; a
+// later -pix_fmt asks for a software conversion the frames cannot reach.
 func shouldSetHLSPixelFormat(encoder string, chain hlsFilterChain) bool {
 	if chain.cudaFilters || chain.appleVTTonemap {
 		return false
@@ -479,8 +408,8 @@ func hlsSoftwareOutputPixelFormat(hwDevice string) string {
 
 func hlsVideoFilter(cfg helpers.HLSProfileConfig, p HLSParams, hwDevice string, chain hlsFilterChain) string {
 	deinterlace := p.Deinterlace
-	// The hardware SDR chains scale after the upload, so a BT.601 source gets
-	// its matrix converted by a software pass at native resolution before it.
+	// Hardware SDR chains scale after upload, so a BT.601 matrix conversion runs
+	// in software first.
 	matrixPrepass := ""
 	if p.ConvertBT601 && !p.TonemapHDR {
 		matrixPrepass = "scale=" + hlsBT601ToBT709Matrix + ","
@@ -493,10 +422,9 @@ func hlsVideoFilter(cfg helpers.HLSProfileConfig, p HLSParams, hwDevice string, 
 				"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0",
 			cfg.Height,
 		))
-	// The frames are tagged BT.709 before upload, as the software chains tag
-	// theirs: with -hwaccel cuda decode of an untagged source, the -colorspace
-	// output option otherwise asks FFmpeg for a conversion it can only do in
-	// software, which CUDA frames cannot reach, and the session fails to start.
+	// Tagged BT.709 before upload: with -hwaccel cuda decode of an untagged
+	// source, -colorspace otherwise requests a software-only conversion CUDA
+	// frames cannot reach and the session fails.
 	case chain.cudaFilters:
 		return hlsMaybeDeinterlace(deinterlace, fmt.Sprintf(
 			"%sformat=nv12,%s,hwupload,scale_cuda=w=-2:h=%d:format=yuv420p",
@@ -533,10 +461,8 @@ func hlsVideoFilter(cfg helpers.HLSProfileConfig, p HLSParams, hwDevice string, 
 	}
 }
 
-// hlsAppleVTTonemapFilter scales and converts HDR to SDR in VideoToolbox. The
-// decoded frames are in system memory (no path sets -hwaccel_output_format),
-// and scale_vt only accepts hardware frames, so they are uploaded first. The
-// startup probe runs this exact chain, which is what gates it.
+// scale_vt accepts only hardware frames, so decoded system-memory frames are
+// uploaded first. The startup probe runs this exact chain.
 func hlsAppleVTTonemapFilter(height int) string {
 	return fmt.Sprintf(
 		"format=p010le,hwupload,scale_vt=w=-2:h=%d:color_matrix=bt709:color_primaries=bt709:color_transfer=bt709",
@@ -544,13 +470,9 @@ func hlsAppleVTTonemapFilter(height int) string {
 	)
 }
 
-// hlsMaybeDeinterlace prepends a software yadif (send_frame, so the output
-// frame rate — and with it the GOP math in appendHLSKeyframeArgs — is
-// unchanged) ahead of the chain. Deinterlacing must happen at native
-// resolution before any scaling, and decoded frames are in system memory at
-// the head of every chain that reaches here: no path sets
-// -hwaccel_output_format, and the CUDA/QSV chains hwupload from system
-// memory.
+// yadif uses send_frame so the output frame rate (and GOP math in
+// appendHLSKeyframeArgs) is unchanged; it runs at native resolution before any
+// scaling.
 func hlsMaybeDeinterlace(deinterlace bool, chain string) string {
 	if deinterlace {
 		return "yadif," + chain
@@ -571,14 +493,10 @@ func appendHLSKeyframeArgs(args []string, encoder string, frameRate float64) []s
 		}
 	}
 
-	// Keyframes are forced on segment boundaries via an expression for every
-	// encoder, even when -g/-keyint_min were set above: those make the GOP the
-	// right *size*, while -force_key_frames is what actually pins keyframes to
-	// the exact segment timestamps so every HLS segment starts on an IDR frame.
-	// GOP counting alone drifts on VFR sources and non-integer frame rates
-	// (23.976 → gop 96 ≈ 4.004s), splitting segments later and later.
-	// -sc_threshold:v:0 0 disables libx264 scene-cut keyframes so it does not
-	// insert extra, unaligned IDR frames between the forced ones.
+	// -force_key_frames pins keyframes to exact segment timestamps;
+	// -g/-keyint_min only set the GOP size and drift on VFR and non-integer
+	// rates (23.976 -> gop 96 = 4.004s).
+	// -sc_threshold:v:0 0 stops libx264 inserting unaligned scene-cut IDRs.
 	args = append(args,
 		"-force_key_frames:0",
 		fmt.Sprintf("expr:gte(t,n_forced*%d)", helpers.HLS_SEGMENT_TIME_SEC),
@@ -589,11 +507,7 @@ func appendHLSKeyframeArgs(args []string, encoder string, frameRate float64) []s
 	return args
 }
 
-// RunHLS starts FFmpeg in the background for HLS transcoding.
-// It does not block on process exit. onExit is called asynchronously when
-// the process finishes; stderrTail contains the last hlsStderrTailLines
-// of FFmpeg's stderr output for error diagnostics. The returned command is
-// for process lifecycle control only; RunHLS owns cmd.Wait and exit delivery.
+// The returned command is for lifecycle control only; RunHLS owns cmd.Wait.
 func (f *ffmpeg) RunHLS(
 	ctx context.Context,
 	params HLSParams,

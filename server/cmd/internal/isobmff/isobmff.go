@@ -11,15 +11,12 @@ import (
 	"io"
 )
 
-// MaxMoovPayloadBytes caps the moov read. A corrupt or hostile file must cost
-// a bounded read and a clean fallback, never an OOM.
+// A corrupt or hostile file must cost a bounded read and a clean fallback, never
+// an OOM.
 const MaxMoovPayloadBytes = 32 << 20
 
-// ErrMoovTooLarge means the file's moov box exceeds MaxMoovPayloadBytes.
 var ErrMoovTooLarge = errors.New("isobmff: moov box too large")
 
-// ReadMoov walks top-level boxes to find moov wherever the muxer put it and
-// reads its payload with a single sequential read.
 func ReadMoov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 	offset := int64(0)
 	for offset < size {
@@ -42,7 +39,6 @@ func ReadMoov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 		payloadStart := offset + 8
 		switch boxSize {
 		case 0:
-			// Box extends to end of file.
 			boxSize = size - offset
 		case 1:
 			if n < 16 {
@@ -78,7 +74,6 @@ func ReadMoov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 	return nil, fmt.Errorf("missing moov box")
 }
 
-// Box delimits one box inside an in-memory payload.
 type Box struct {
 	Type         string
 	Start        int
@@ -86,7 +81,6 @@ type Box struct {
 	End          int
 }
 
-// Reader reads the boxes inside an in-memory payload.
 type Reader struct {
 	// ZeroLargeSizeToEnd reads an extended box whose largesize is 0 as running
 	// to its parent's end, as the iTunes catalog reader always has. Without it
@@ -94,7 +88,6 @@ type Reader struct {
 	ZeroLargeSizeToEnd bool
 }
 
-// ReadBox reads the box at start, which must end by end.
 func (r Reader) ReadBox(data []byte, start, end int) (Box, error) {
 	if start < 0 || end < start || end > len(data) || end-start < 8 {
 		return Box{}, fmt.Errorf("invalid MP4 box bounds")
@@ -132,7 +125,6 @@ func (r Reader) ReadBox(data []byte, start, end int) (Box, error) {
 	}, nil
 }
 
-// ChildBoxes lists the boxes between start and end of data.
 func (r Reader) ChildBoxes(data []byte, start, end int) ([]Box, error) {
 	boxes := make([]Box, 0, 8)
 	for offset := start; offset < end; {

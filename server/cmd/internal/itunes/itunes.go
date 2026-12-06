@@ -17,29 +17,22 @@ import (
 )
 
 const (
-	lookupURL = "https://itunes.apple.com/lookup"
-	// storefront is the store whose catalog lookups and album links use.
-	storefront = "us"
-	// MaxLookupIDs is the most collection ids one lookup request carries.
+	lookupURL    = "https://itunes.apple.com/lookup"
+	storefront   = "us"
 	MaxLookupIDs = 50
-	// albumTrackLimit is the most songs a lookup returns per collection; the
-	// API's default is 50 and 200 is its cap.
+	// The API's default is 50 and 200 is its cap.
 	albumTrackLimit = 200
-	// requestSpacing keeps lookups under the API's documented allowance of
-	// roughly 20 calls a minute.
+	// The API documents roughly 20 calls a minute.
 	requestSpacing = 3 * time.Second
 	artworkSize    = "640x640bb"
 )
 
-// Client looks albums up by collection id. It makes one attempt per request
-// and spaces requests out; it is safe for concurrent use.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
 	pacer      providerhttp.Pacer
 }
 
-// New returns a client for the US storefront.
 func New() *Client {
 	return &Client{
 		baseURL:    lookupURL,
@@ -48,7 +41,6 @@ func New() *Client {
 	}
 }
 
-// Album is a collection the catalog lists, with the songs it returned.
 type Album struct {
 	ID            int64
 	Name          string
@@ -58,14 +50,12 @@ type Album struct {
 	Tracks        map[int64]Track
 }
 
-// Track is one song of a listed collection.
 type Track struct {
 	Explicit bool
 }
 
-// Type maps the collection onto the album types the library stores. The
-// catalog reports every collection as an album, so singles and EPs are told
-// apart by the title suffix the store gives them.
+// The catalog reports every collection as an album; singles and EPs are told
+// apart by the title suffix.
 func (a Album) Type() string {
 	single := strings.HasSuffix(a.Name, " - Single") || strings.HasSuffix(a.Name, " - EP")
 	switch {
@@ -77,21 +67,16 @@ func (a Album) Type() string {
 	return "album"
 }
 
-// CoverURL is the collection's artwork at 640x640, the size of the covers the
-// library takes from Spotify. Artwork URLs encode their size, so the 100px
-// URL the lookup returns is resized in place.
+// 640x640, the size of the covers taken from Spotify. Artwork URLs encode
+// their size, so the 100px URL is resized in place.
 func (a Album) CoverURL() string {
 	return strings.Replace(a.ArtworkURL100, "100x100bb", artworkSize, 1)
 }
 
-// AlbumURL is the collection's page on Apple Music.
 func AlbumURL(id int64) string {
 	return "https://music.apple.com/" + storefront + "/album/" + strconv.FormatInt(id, 10)
 }
 
-// ProviderFailure classifies a lookup error for scanner.ProviderBreaker. The
-// API takes no credentials, so no answer rejects them for good; throttling and
-// outages are transient alike.
 func ProviderFailure(err error) (fatal, transient bool) {
 	return false, err != nil
 }
@@ -111,9 +96,8 @@ type lookupResult struct {
 	TrackExplicitness string `json:"trackExplicitness"`
 }
 
-// LookupAlbums looks up to MaxLookupIDs collection ids up in one request and
-// returns the listed ones by id. An id the catalog no longer lists is simply
-// absent: the API answers it with no result rather than an error.
+// An id the catalog no longer lists is absent: the API answers it with no
+// result rather than an error.
 func (c *Client) LookupAlbums(ctx context.Context, ids []int64) (map[int64]Album, error) {
 	if len(ids) == 0 {
 		return map[int64]Album{}, nil

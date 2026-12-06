@@ -14,19 +14,15 @@ import (
 )
 
 const (
-	// DefaultURL is the service's music API.
 	DefaultURL = "https://webservice.fanart.tv/v3/music/"
-	// spacing keeps the worker's requests polite; the service sets no limit.
-	spacing = 250 * time.Millisecond
+	spacing    = 250 * time.Millisecond
 )
 
-// image is one image of a kind, as the service lists it.
 type image struct {
 	URL   string `json:"url"`
 	Likes string `json:"likes"`
 }
 
-// best is the most liked image's URL, the first of those tied; "" for none.
 func best(images []image) string {
 	chosen, chosenLikes := "", -1
 	for _, img := range images {
@@ -38,13 +34,11 @@ func best(images []image) string {
 	return chosen
 }
 
-// Artist is what the service has for one artist; a field it lacks is "".
 type Artist struct {
 	Thumb      string
 	Background string
 }
 
-// Client reads the service. It is safe for concurrent use.
 type Client struct {
 	http  *providerhttp.Client
 	pacer *providerhttp.Pacer
@@ -55,12 +49,10 @@ func New() *Client {
 	return &Client{http: providerhttp.New(), pacer: &providerhttp.Pacer{Spacing: spacing}, base: DefaultURL}
 }
 
-// Service reads the service with key.
 func (c *Client) Service(key string) *Service {
 	return &Service{client: c, key: strings.TrimSpace(key)}
 }
 
-// Service is the client bound to one key.
 type Service struct {
 	client *Client
 	key    string
@@ -71,8 +63,6 @@ func (s *Service) get(ctx context.Context, name, path string, out any) error {
 	return s.client.http.GetJSON(ctx, s.client.pacer, name, endpoint, out)
 }
 
-// Artist looks the artist up by its MusicBrainz id; an id the service has no
-// images for is providerhttp.ErrNotFound.
 func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	var body struct {
 		Thumbs      []image `json:"artistthumb"`
@@ -85,8 +75,6 @@ func (s *Service) Artist(ctx context.Context, mbid string) (Artist, error) {
 	return Artist{Thumb: best(body.Thumbs), Background: best(body.Backgrounds)}, nil
 }
 
-// AlbumCover returns the release group's cover, or "" when the service has
-// none.
 func (s *Service) AlbumCover(ctx context.Context, groupID string) (string, error) {
 	var body struct {
 		Albums map[string]struct {
