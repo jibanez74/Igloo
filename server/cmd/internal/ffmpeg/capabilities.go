@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"strings"
 	"time"
@@ -63,34 +64,20 @@ func (c Capabilities) SupportsEncoder(name string) bool {
 
 func cloneCapabilities(source Capabilities) Capabilities {
 	cloned := source
-	cloned.Encoders = cloneBoolMap(source.Encoders)
-	cloned.Filters = cloneBoolMap(source.Filters)
-	cloned.HWAccels = cloneBoolMap(source.HWAccels)
-	cloned.CLIOptions = cloneBoolMap(source.CLIOptions)
+	cloned.Encoders = maps.Clone(source.Encoders)
+	cloned.Filters = maps.Clone(source.Filters)
+	cloned.HWAccels = maps.Clone(source.HWAccels)
+	cloned.CLIOptions = maps.Clone(source.CLIOptions)
 	cloned.FilterOptions = cloneNestedBoolMap(source.FilterOptions)
 	cloned.EncoderOptions = cloneNestedBoolMap(source.EncoderOptions)
 	cloned.MuxerFlags = cloneNestedBoolMap(source.MuxerFlags)
 	return cloned
 }
 
-func cloneBoolMap(source map[string]bool) map[string]bool {
-	if source == nil {
-		return nil
-	}
-	cloned := make(map[string]bool, len(source))
-	for key, value := range source {
-		cloned[key] = value
-	}
-	return cloned
-}
-
 func cloneNestedBoolMap(source map[string]map[string]bool) map[string]map[string]bool {
-	if source == nil {
-		return nil
-	}
-	cloned := make(map[string]map[string]bool, len(source))
-	for key, value := range source {
-		cloned[key] = cloneBoolMap(value)
+	cloned := maps.Clone(source)
+	for key, value := range cloned {
+		cloned[key] = maps.Clone(value)
 	}
 	return cloned
 }
