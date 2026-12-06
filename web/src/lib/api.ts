@@ -577,8 +577,7 @@ export const toggleLikeMovie = (movieId: number) =>
   );
 
 // Watch progress is one contract for movies and TV episodes; only the route
-// prefix differs (see mediaApiBasePath). The movie-named wrappers below keep
-// the movie call sites readable.
+// prefix differs (see mediaApiBasePath).
 
 export const updateMediaWatchProgress = (
   media: PlaybackMediaRef,

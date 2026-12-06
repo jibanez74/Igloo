@@ -169,9 +169,6 @@ import {
 // ============================================================================
 
 /**
- * Current authenticated user. Both route guards and components read this from
- * the shared AUTH_USER_KEY cache entry.
- *
  * Pass `{ revalidate: true }` where the answer must come from the network
  * (staleTime 0): the login page, and the shell's guard when it holds no
  * signed-in user. Everything else, the guard's later navigations included,

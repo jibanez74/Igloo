@@ -252,9 +252,7 @@ export function useYouTubePlayer(
   const { videoId, autoplay = true, controls = true } = options;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // Boolean state mirrors whether the container node is attached, so the init
-  // effect re-runs the moment the DOM node mounts (the node lives in a ref so we
-  // can mutate it directly; state only exists to re-trigger the effect).
+  // Re-runs the init effect the moment the container node mounts.
   const [containerReady, setContainerReady] = useState(false);
   const setContainerRef = (node: HTMLDivElement | null) => {
     containerRef.current = node;
