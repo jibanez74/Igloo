@@ -18,8 +18,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// Bound the source-start probe and the shared WebVTT extraction. Variables
-// let tests exercise timeout cancellation without waiting for production budgets.
+// Variables so tests can exercise timeout cancellation.
 var (
 	subtitleStartProbeTimeout = 10 * time.Second
 	subtitleExtractTimeout    = 60 * time.Second
@@ -31,16 +30,13 @@ const (
 	subtitleCacheCleanup      = 10 * time.Minute
 )
 
-// Said by the subtitle endpoint and by the movie and episode detail handlers
-// that embed the same list.
 const (
 	getSubtitlesLogMessage = "failed to get subtitles"
 	fetchSubtitlesMessage  = "failed to fetch subtitles"
 )
 
-// invalidateSubtitleVTTCache drops every extracted track of one file; the
-// cache is keyed on the physical file, so a combined TV file is cleared for
-// all of its episodes at once.
+// The cache is keyed on the physical file, so a combined TV file is cleared for
+// all its episodes.
 func (app *Application) invalidateSubtitleVTTCache(kind mediaKind, fileID int64) {
 	app.SubtitleVTTCacheMu.Lock()
 	defer app.SubtitleVTTCacheMu.Unlock()
@@ -54,19 +50,14 @@ func (app *Application) invalidateSubtitleVTTCache(kind mediaKind, fileID int64)
 	}
 }
 
-// SubtitleWebVTT converts one of a movie's subtitle tracks to WebVTT.
 func (app *Application) SubtitleWebVTT(w http.ResponseWriter, r *http.Request) {
 	app.serveSubtitleWebVTT(w, r, mediaKindMovie)
 }
 
-// EpisodeSubtitleWebVTT converts one of a TV episode's subtitle tracks to
-// WebVTT.
 func (app *Application) EpisodeSubtitleWebVTT(w http.ResponseWriter, r *http.Request) {
 	app.serveSubtitleWebVTT(w, r, mediaKindEpisode)
 }
 
-// subtitleTrackRequest is a subtitle route's checked request: the media, its
-// source file, the subtitle row trackIndex names, and the session start.
 type subtitleTrackRequest struct {
 	Media    mediaRef
 	Source   playbackSource
@@ -74,10 +65,7 @@ type subtitleTrackRequest struct {
 	StartSec float64
 }
 
-// resolveSubtitleTrackRequest reads a subtitle route's id, trackIndex and
-// start, answering the request itself when they do not name a track.
-// trackIndex refers to the subtitle row order, not the raw ffprobe stream
-// index.
+// trackIndex is the subtitle row order, not the raw ffprobe stream index.
 func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *http.Request, kind mediaKind) (subtitleTrackRequest, bool) {
 	media, err := parseMediaID(chi.URLParam(r, "id"), kind)
 	if err != nil {
@@ -91,10 +79,8 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 		return subtitleTrackRequest{}, false
 	}
 
-	// An HLS session started with -ss has a media timeline that begins at zero,
-	// while subtitle tracks carry absolute source timestamps. `start` is that
-	// session's offset, so the track can be rebased onto the timeline it will
-	// actually be played against.
+	// An HLS session started with -ss has a timeline beginning at zero while tracks
+	// carry absolute source timestamps; start is the offset to rebase by.
 	startSec, err := parseSubtitleStartSec(r)
 	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
@@ -131,8 +117,7 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 }
 
 func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Request, kind mediaKind) {
-	// Capture before reading source/track rows: a rescan can commit while
-	// those queries run, before there is a physical file ID to key on.
+	// Capture before reading source/track rows: a rescan can commit meanwhile.
 	app.SubtitleVTTCacheMu.Lock()
 	generation := app.SubtitleVTTCacheGeneration
 	app.SubtitleVTTCacheMu.Unlock()
@@ -176,7 +161,6 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	writeSubtitleWebVTT(w, out, track.StartSec)
 }
 
-// cachedSubtitleWebVTT renews a hit atomically with respect to invalidation.
 // An older request must neither renew nor overwrite a newer generation's entry.
 func (app *Application) cachedSubtitleWebVTT(cacheKey string, generation uint64) ([]byte, bool) {
 	app.SubtitleVTTCacheMu.Lock()
@@ -192,18 +176,12 @@ func (app *Application) cachedSubtitleWebVTT(cacheKey string, generation uint64)
 	return vtt, ok
 }
 
-// extractSubtitleWebVTT converts a track once for every request waiting on it
-// (every watch-room member asks for the same .vtt at once) and caches the
-// result. The run is detached from the request that starts it: a player drops
-// its subtitle request whenever it rebuilds the track, which every rebase does,
-// and canceling the shared run would fail each request joined to it and throw
-// away work that, for Matroska, reads the whole file. It ends at its own
-// timeout or when shutdown begins. Each caller waits in a goroutine counted in
-// app.Wait before the caller can return, so shutdown never passes
-// app.Wait.Wait() with a run still to start; the caller stops waiting when its
-// own request ends.
+// Runs once for every request waiting on it (every watch-room member asks at
+// once). Detached from the request: players drop their subtitle request on every
+// rebase, and canceling the shared run would fail all joined requests and waste
+// a whole-file read for Matroska. Each caller waits in a goroutine counted in
+// app.Wait before returning, so shutdown never passes Wait with a run to start.
 func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, generation uint64) ([]byte, error) {
-	// Buffered, so the goroutine never blocks on a caller that stopped waiting.
 	results := make(chan singleflight.Result, 1)
 	app.Wait.Add(1)
 	go func() {
@@ -244,15 +222,12 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 		return nil, result.Err
 	}
 
-	// The flight returns []byte whenever it succeeds.
 	out, _ := result.Val.([]byte)
 	return out, nil
 }
 
-// convertSubtitleToWebVTT converts the track's cached copy when there is one,
-// a read of a few kilobytes, and otherwise the media file, which for Matroska
-// means reading all of it. It never starts a copy into the cache, nor waits
-// for one.
+// Uses the track's cached copy (a few KB) when there is one, else the media file
+// (all of it for Matroska). Never starts or waits for a copy.
 func (app *Application) convertSubtitleToWebVTT(ctx context.Context, ref subtitleTrackRef) ([]byte, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
 	if cachePath != "" {
@@ -269,13 +244,9 @@ func (app *Application) convertSubtitleToWebVTT(ctx context.Context, ref subtitl
 	return app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
 }
 
-// convertCachedSubtitleToWebVTT converts the cached copy on the timeline the
-// media file's conversion uses, which starts at the container's start time.
-// Reading that takes ffprobe a look at the file's header, not the full read
-// the copy spares.
+// Uses the container's start time; reading it costs ffprobe a header look only.
 func (app *Application) convertCachedSubtitleToWebVTT(ctx context.Context, ref subtitleTrackRef, cachePath string) ([]byte, error) {
-	// A probe of its own budget, so one stuck on a slow share leaves the
-	// conversion time to fall back to the media file.
+	// Own probe budget, so a stuck slow share falls back to the media file.
 	probeCtx, cancel := context.WithTimeout(ctx, subtitleStartProbeTimeout)
 	defer cancel()
 	probe, err := app.Ffprobe.GetMetadata(probeCtx, ref.SourcePath)
@@ -293,8 +264,6 @@ func (app *Application) convertCachedSubtitleToWebVTT(ctx context.Context, ref s
 	return app.FFmpeg.ExtractCachedSubtitleAsWebVTT(ctx, cachePath, startSec)
 }
 
-// parseSubtitleStartSec reads the optional `start` query parameter naming the
-// HLS session offset these cues will be played against.
 func parseSubtitleStartSec(r *http.Request) (float64, error) {
 	raw := strings.TrimSpace(r.URL.Query().Get("start"))
 	if raw == "" {
@@ -306,8 +275,7 @@ func parseSubtitleStartSec(r *http.Request) (float64, error) {
 		return 0, errors.New("invalid start")
 	}
 
-	// ParseFloat accepts "NaN" and "Inf", which would corrupt the cue shifting
-	// math downstream.
+	// ParseFloat accepts NaN and Inf, which would corrupt the cue shifting.
 	if math.IsNaN(startSec) || math.IsInf(startSec, 0) {
 		return 0, errors.New("invalid start")
 	}
@@ -319,11 +287,8 @@ func parseSubtitleStartSec(r *http.Request) (float64, error) {
 	return startSec, nil
 }
 
-// writeSubtitleWebVTT serves the cached absolute-timestamp WebVTT, rebased onto
-// the requesting session's timeline. The cache stays keyed on file and stream
-// alone, so shifting here costs no extra extraction and no extra cache entries.
-// A film's cues are tens of kilobytes of text, sent compressed to a client
-// that accepts gzip.
+// The cache stays keyed on file and stream alone, so rebasing here costs no extra
+// extraction or cache entries.
 func writeSubtitleWebVTT(w http.ResponseWriter, vtt []byte, startSec float64) {
 	w.Header().Set("Content-Type", subtitleWebVTTContentType)
 	w.Header().Set("Cache-Control", "no-cache")

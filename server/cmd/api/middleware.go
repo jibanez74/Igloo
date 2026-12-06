@@ -26,12 +26,10 @@ func deviceAuthFrom(ctx context.Context) *deviceAuth {
 	return auth
 }
 
-// DeviceTokenAuth resolves "Authorization: Bearer igd_..." device tokens on the
-// routes where device auth is part of the contract, so public pairing and login
-// routes stay reachable with a stale token. Requests without such a header pass
-// through; an invalid or revoked token is rejected rather than falling back to
-// cookies, and the session is never written. Resolutions are cached because a
-// TV re-authenticates on every HLS segment; revocation evicts them.
+// Device auth applies only on routes where it is part of the contract, so
+// public pairing and login routes stay reachable with a stale token. An invalid
+// or revoked token is rejected, never falling back to cookies. Resolutions are
+// cached because a TV re-authenticates on every HLS segment.
 func (app *Application) DeviceTokenAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
@@ -69,8 +67,6 @@ func (app *Application) DeviceTokenAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		// A device that has been idle past the inactivity TTL is revoked on
-		// the spot; it must pair again (public pairing routes stay reachable).
 		if device.LastUsedAt < deviceInactivityCutoff(time.Now()) {
 			err = app.Queries.DeleteDevice(r.Context(), device.ID)
 			if err != nil {
@@ -90,7 +86,6 @@ func (app *Application) DeviceTokenAuth(next http.Handler) http.Handler {
 	})
 }
 
-// LoadAndSaveSession wraps the scs session middleware.
 func (app *Application) LoadAndSaveSession(next http.Handler) http.Handler {
 	handler := app.SessionManager.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,8 +93,8 @@ func (app *Application) LoadAndSaveSession(next http.Handler) http.Handler {
 	})
 }
 
-// scs continues writing the handler response after a session commit failure.
-// Suppress those writes so a JSON error cannot be followed by a success body.
+// scs keeps writing the handler response after a session commit failure;
+// suppress it so a JSON error is not followed by a success body.
 type sessionErrorResponseWriter struct {
 	http.ResponseWriter
 	failed bool
@@ -133,8 +128,6 @@ func (w *sessionErrorResponseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-// LoadSessionReadOnly loads the session into the request context without
-// committing changes or wrapping the response writer.
 func (app *Application) LoadSessionReadOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Cookie")
@@ -155,9 +148,8 @@ func (app *Application) LoadSessionReadOnly(next http.Handler) http.Handler {
 	})
 }
 
-// IsAuth rejects unauthenticated requests with 401. A cookie session must
-// also belong to a user who still exists and has not changed their password
-// since it was created; a device token is checked by DeviceTokenAuth instead.
+// A cookie session must belong to a user who still exists and has not changed
+// their password since it was created.
 func (app *Application) IsAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if deviceAuthFrom(r.Context()) != nil {
@@ -178,9 +170,7 @@ func (app *Application) IsAuth(next http.Handler) http.Handler {
 	})
 }
 
-// userIDFromRequest resolves the user from either a device token (context) or
-// the session cookie. It returns 0 when unauthenticated, which IsAuth already
-// rejects, so handlers registered behind IsAuth use it without a check.
+// Returns 0 when unauthenticated, which IsAuth already rejects.
 func (app *Application) userIDFromRequest(r *http.Request) int64 {
 	auth := deviceAuthFrom(r.Context())
 	if auth != nil {
@@ -189,10 +179,8 @@ func (app *Application) userIDFromRequest(r *http.Request) int64 {
 	return app.SessionManager.GetInt64(r.Context(), cookieUserID)
 }
 
-// requireSessionUserID resolves the user from the session cookie only.
-// Device bearer tokens are rejected so a stolen device token cannot manage
-// (enumerate, rename, revoke) devices or approve pairing codes to mint
-// further devices.
+// Cookie only: a stolen device token must not enumerate, rename or revoke
+// devices, or approve pairing codes to mint more.
 func (app *Application) requireSessionUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	if deviceAuthFrom(r.Context()) != nil {
 		helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
@@ -202,8 +190,6 @@ func (app *Application) requireSessionUserID(w http.ResponseWriter, r *http.Requ
 	return app.SessionManager.GetInt64(r.Context(), cookieUserID), true
 }
 
-// touchDeviceLastUsed updates devices.last_used_at, throttled through the
-// DeviceLastSeen cache so each device writes at most once per TTL.
 func (app *Application) touchDeviceLastUsed(ctx context.Context, deviceID int64) {
 	key := strconv.FormatInt(deviceID, 10)
 	_, fresh := app.DeviceLastSeen.Get(key)
@@ -220,8 +206,7 @@ func (app *Application) touchDeviceLastUsed(ctx context.Context, deviceID int64)
 	app.DeviceLastSeen.SetDefault(key, struct{}{})
 }
 
-// forgetDeviceAuth evicts every cached bearer resolution the predicate matches.
-// The cache is keyed by token hash, which no revocation path carries, so its
+// The cache is keyed by token hash, which no revocation path carries, so
 // entries are found by what they resolved to.
 func (app *Application) forgetDeviceAuth(match func(*deviceAuth) bool) {
 	for key, item := range app.DeviceAuthCache.Items() {
@@ -232,8 +217,6 @@ func (app *Application) forgetDeviceAuth(match func(*deviceAuth) bool) {
 	}
 }
 
-// forgetDevice drops the caches keyed on a device so a revoked device is
-// rejected on its next request, and closes the watch-room sockets it opened.
 func (app *Application) forgetDevice(deviceID int64) {
 	app.DeviceLastSeen.Delete(strconv.FormatInt(deviceID, 10))
 	app.forgetDeviceAuth(func(auth *deviceAuth) bool {
@@ -242,10 +225,8 @@ func (app *Application) forgetDevice(deviceID int64) {
 	app.WatchRoomHub.disconnectDevice(deviceID)
 }
 
-// forgetUserDevices drops cached bearer auth for every device belonging to a
-// user. Deleting the user cascades its device rows away, so without this a
-// token could keep authenticating until the cache entry expired. The
-// watch-room sockets those tokens opened are closed too.
+// Deleting the user cascades its device rows away, so without this a token
+// could keep authenticating until its cache entry expired.
 func (app *Application) forgetUserDevices(userID int64) {
 	app.forgetDeviceAuth(func(auth *deviceAuth) bool {
 		return auth.UserID == userID
@@ -253,9 +234,8 @@ func (app *Application) forgetUserDevices(userID int64) {
 	app.WatchRoomHub.disconnectUserDevices(userID)
 }
 
-// RequireAdmin rejects requests from non-admin users with 403. Admin routes
-// take a session cookie only: a device bearer token gets 401, so a stolen TV
-// token cannot manage users, reset passwords or change server settings.
+// Cookie only: a stolen TV token must not manage users, reset passwords or
+// change settings.
 func (app *Application) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := app.requireSessionUserID(w, r)

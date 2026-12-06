@@ -20,18 +20,15 @@ type playbackProfileResponse struct {
 	VideoMbps int    `json:"video_mbps"`
 }
 
-// Server-owned playback data. Per-device preferences (preferred profile,
-// download speed, preferred audio/subtitle language) live in the browser's
-// localStorage, because one account streams from devices with different
-// screens, decoders and network links.
+// Per-device preferences live in the browser's localStorage because one account
+// streams from devices with different screens, decoders and links.
 type playbackSettingsResponse struct {
 	Profiles                   []playbackProfileResponse `json:"profiles"`
 	ServerUploadMbps           *float64                  `json:"server_upload_mbps"`
 	HardwareAccelerationDevice string                    `json:"hardware_acceleration_device"`
-	// The device new transcodes actually run on, which is the stored one
-	// unless the startup capability probe refused it, and the probe's reason
-	// when it did. MaxTranscodeHeight is the tallest profile that device may
-	// serve; the CPU is capped because it cannot sustain 2160p.
+	// The device new transcodes run on: the stored one unless the startup probe
+	// refused it (with its reason). MaxTranscodeHeight is the tallest profile
+	// it may serve; the CPU is capped because it cannot sustain 2160p.
 	EffectiveHardwareAccelerationDevice string `json:"effective_hardware_acceleration_device"`
 	HardwareFallbackReason              string `json:"hardware_fallback_reason"`
 	MaxTranscodeHeight                  int    `json:"max_transcode_height"`
@@ -58,7 +55,6 @@ func validateHardwareAccelerationDevice(value string) bool {
 	}
 }
 
-// playbackProfileCatalog returns the transcode profiles exposed to clients.
 // Remux is excluded because it has no resolution or bitrate constraints.
 func playbackProfileCatalog() []playbackProfileResponse {
 	out := make([]playbackProfileResponse, 0, len(helpers.HLSAllowedProfiles))
@@ -103,10 +99,7 @@ func (app *Application) GetPlaybackSettings(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// UpdatePlaybackSettings writes the server-wide playback settings. The route is
-// admin-gated by RequireAdmin. Per-device preferences are not stored here --
-// they live in the client's local storage. Fields absent from the body keep
-// their current value, so a client may send just the one it changed.
+// Fields absent from the body keep their current value.
 func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Request) {
 	var rawFields map[string]json.RawMessage
 	err := helpers.ReadJSON(w, r, &rawFields)
@@ -121,8 +114,7 @@ func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	// The body is validated before the lock is taken; only the fields that were
-	// actually sent are decoded here, and the rest are filled in from the row
+	// Validated before the lock; the omitted fields are filled from the row
 	// read under the lock below.
 	var serverUpload *sql.NullFloat64
 	if raw, ok := rawFields["server_upload_mbps"]; ok {
@@ -161,9 +153,9 @@ func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Re
 		hardwareDevice = &val
 	}
 
-	// The query writes both columns, so the omitted one has to be carried over
-	// from the current row. Doing that under the write lock is what keeps two
-	// concurrent partial updates from each restoring the other's stale value.
+	// The query writes both columns, so the omitted one is carried over from
+	// the current row. Doing that under the write lock keeps two concurrent
+	// partial updates from restoring each other's stale value.
 	updated, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		params := database.UpdatePlaybackServerSettingsParams{
 			ServerUploadMbps:           current.ServerUploadMbps,

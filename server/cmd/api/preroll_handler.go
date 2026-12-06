@@ -16,12 +16,12 @@ import (
 )
 
 const (
-	// How long a play waits for a cold in-theaters cache before starting with
-	// library trailers only. The refresh keeps running and serves the next play.
+	// A play waits this long for a cold in-theaters cache, then starts with
+	// library trailers only; the refresh keeps running for the next play.
 	prerollTheatersWait = 5 * time.Second
 	// TMDB's now-playing page holds at most this many movies; fetching this
-	// many library rows beyond the count keeps TMDB-id dedupe from starving
-	// the library share.
+	// many extra library rows keeps TMDB-id dedupe from starving the library
+	// share.
 	prerollLibraryOverfetch   = 12
 	prerollQueueFailedMessage = "failed to build the trailer queue"
 )
@@ -51,9 +51,6 @@ func prerollTrailerPayload(trailer preroll.Trailer) prerollTrailerResponse {
 	return payload
 }
 
-// GetMoviePreroll returns the ordered trailer queue to play before a movie,
-// built from the caller's saved preferences. Trailers stream from YouTube;
-// the server only hands out keys it already holds.
 func (app *Application) GetMoviePreroll(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -95,9 +92,9 @@ func (app *Application) GetMoviePreroll(w http.ResponseWriter, r *http.Request) 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"trailers": trailers}})
 }
 
-// buildPrerollQueue loads the library pool first, so a library preference the
-// library can fill never waits on TMDB; theaters are resolved for the other
-// sources, and for a library preference only to top up a short queue.
+// The library pool loads first so a library preference it can fill never waits
+// on TMDB; theaters resolve for the other sources, and for a library preference
+// only to top up a short queue.
 func (app *Application) buildPrerollQueue(ctx context.Context, prefs preroll.Preferences, movie database.Movie) ([]preroll.Trailer, error) {
 	rows, err := app.Queries.GetRandomLibraryTrailers(ctx, database.GetRandomLibraryTrailersParams{
 		ExcludeMovieID: movie.ID,

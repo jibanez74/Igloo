@@ -24,42 +24,31 @@ import (
 
 const (
 	hlsRemuxPrevalidateTimeout = 30 * time.Second
-	// Personal sessions are refreshed by every manifest/segment fetch plus a
-	// periodic client keepalive, so a short TTL doubles as an idle timeout that
-	// reclaims transcode capacity soon after a browser closes without a stop.
+	// Every segment fetch and keepalive refresh a personal session, so a short
+	// TTL reclaims transcode capacity after a browser closes without a stop.
 	hlsPersonalSessionTTL = 5 * time.Minute
-	// Room sessions have no per-client keepalive and always warm from start 0,
-	// so evicting an idle room would restart playback for every participant.
-	hlsRoomSessionTTL    = 30 * time.Minute
-	hlsSessionCacheSweep = 1 * time.Minute
-	// hlsStartClampTailSec is how far before the end a resume start offset at or
-	// past the movie duration is clamped, so stale progress plays out the tail
-	// instead of failing.
-	hlsStartClampTailSec = 5
-	hdrTransferPQ        = "smpte2084"
-	hdrTransferHLG       = "arib-std-b67"
-	// hlsUnknownActualStart marks a session whose real media start has not been
-	// measured; callers fall back to the requested start.
+	// Rooms have no keepalive and always warm from 0; evicting an idle room
+	// would restart playback for everyone.
+	hlsRoomSessionTTL     = 30 * time.Minute
+	hlsSessionCacheSweep  = 1 * time.Minute
+	hlsStartClampTailSec  = 5
+	hdrTransferPQ         = "smpte2084"
+	hdrTransferHLG        = "arib-std-b67"
 	hlsUnknownActualStart = -1.0
-	// A session generates the whole remaining file, so it needs real headroom.
-	// This is a floor that keeps a home server from filling its disk mid-film,
-	// not an estimate of any particular session's output size.
+	// A floor so a home server does not fill its disk mid-film, not an estimate
+	// of any session's output.
 	hlsMinFreeTranscodeBytes = 2 << 30
-	// hlsIdlePermitReclaimThreshold is the minimum idle time before a session may
-	// be reclaimed to free a transcode permit. Active clients refresh the TTL on
-	// every segment fetch, so a session this idle is abandoned or backgrounded.
+	// Active clients refresh the TTL on every segment, so a session this idle
+	// is abandoned.
 	hlsIdlePermitReclaimThreshold = 30 * time.Second
-	// A seek waits on the window it supersedes, whose FFmpeg is killed and
-	// gone within milliseconds, so the exit check runs at that scale; it is a
-	// mutex-guarded flag read.
+	// A seek waits on the window it supersedes, whose FFmpeg dies within
+	// milliseconds, so the exit check runs at that scale.
 	hlsSessionExitPoll = 5 * time.Millisecond
 )
 
-// HLSSession holds state for one HLS transcode session.
 type HLSSession struct {
-	// Media is the client-facing identity the session was created for and
-	// FileID the physical file behind it (see playbackSource): keys, access
-	// checks and stops are scoped by Media, a rescan invalidates by FileID.
+	// Media is the client-facing identity (keys, access checks, stops); FileID
+	// is the physical file a rescan invalidates by.
 	Media           mediaRef
 	FileID          int64
 	OwnerUserID     int64
@@ -69,8 +58,7 @@ type HLSSession struct {
 	Cancel          context.CancelFunc
 	StopOnce        sync.Once
 	CleanupOnce     sync.Once
-	// Logger lets cleanupHLSSession report teardown failures; nil (as in tests
-	// that build bare sessions) suppresses the reporting, never the cleanup.
+	// A nil Logger (bare test sessions) suppresses reporting, never cleanup.
 	Logger        applogger.LoggerInterface
 	DurationSec   float64
 	StartSec      float64
@@ -81,42 +69,26 @@ type HLSSession struct {
 	ExitMu        sync.Mutex
 	IsRoom        bool
 	CopyVideo     bool // true when FFmpeg uses -c:v copy for the effective session profile
-	// TranscodePool names the limiter the session's video encode holds a
-	// permit in, or none when video is copied. It is computed once from the
-	// effective session configuration and remains the source of truth for
-	// permit ownership and idle reclaim.
-	TranscodePool hlsTranscodePool
-	// IndependentSegments gates #EXT-X-INDEPENDENT-SEGMENTS in both playlist
-	// flavors (see ffmpeg.HLSSegmentsAreIndependent).
+	// TranscodePool is the limiter holding the video permit (none when copied);
+	// source of truth for permit ownership and idle reclaim.
+	TranscodePool       hlsTranscodePool
 	IndependentSegments bool
-	// EffectiveProfile is the profile FFmpeg actually ran, which differs from
-	// the requested one whenever the remux safety gate forced a transcode.
-	EffectiveProfile string
-	// RequestedAudioProfile is the validated audio_codec/audio_channels query
-	// pair; nil means legacy audio behavior.
+	// Differs from the requested profile when the remux safety gate forced a
+	// transcode.
+	EffectiveProfile      string
 	RequestedAudioProfile *helpers.HLSAudioProfileRequest
-	// EffectiveAudioProfile is the audio the session actually produces; nil for
-	// video-only sessions. Read-only after construction.
 	EffectiveAudioProfile *helpers.HLSResolvedAudioProfile
-	// ActualStartSec is where the media really begins, which a copy-video
-	// session's keyframe seek can put before StartSec (see
-	// measureHLSActualStart). Negative means unknown. Guarded by ExitMu.
+	// Where the media really begins; a copy-video keyframe seek can land before
+	// StartSec. Negative means unknown. Guarded by ExitMu.
 	ActualStartSec float64
-	// actualStartReady closes once a copy-video session's start measurement
-	// has finished, whatever its outcome. Nil when the start was known at
-	// creation. Read-only after construction.
+	// Closes when a copy-video start measurement finishes; nil when the start
+	// was known at creation.
 	actualStartReady chan struct{}
-	// SourceFrameRate sizes the synthesized transcode playlist (see
-	// hlsPlaylistFrameRate). Zero means unknown. Read-only after construction.
-	SourceFrameRate float64
-	// StartedAt anchors the cold time-to-first-segment metric; zero in bare
-	// test sessions, which suppresses it. Read-only after construction.
-	StartedAt time.Time
-	// FirstServeOnce guards the one-time "hls first segment served" log.
-	FirstServeOnce sync.Once
+	SourceFrameRate  float64
+	StartedAt        time.Time
+	FirstServeOnce   sync.Once
 }
 
-// setActualStartSec records where the session's media really begins.
 func (s *HLSSession) setActualStartSec(startSec float64) {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
@@ -124,8 +96,6 @@ func (s *HLSSession) setActualStartSec(startSec float64) {
 	s.ActualStartSec = startSec
 }
 
-// actualStartSec returns the measured media start, or a negative value when it
-// is unknown and the caller should fall back to the requested start.
 func (s *HLSSession) actualStartSec() float64 {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
@@ -133,9 +103,6 @@ func (s *HLSSession) actualStartSec() float64 {
 	return s.ActualStartSec
 }
 
-// awaitActualStart waits for the session's start measurement until it
-// finishes, ctx ends, or maxWait passes. A session whose start was known at
-// creation returns at once.
 func (s *HLSSession) awaitActualStart(ctx context.Context, maxWait time.Duration) {
 	if s.actualStartReady == nil {
 		return
@@ -150,8 +117,6 @@ func (s *HLSSession) awaitActualStart(ctx context.Context, maxWait time.Duration
 	}
 }
 
-// currentFinalPlaylist returns the finalized VOD playlist, or "" while FFmpeg
-// is still running.
 func (s *HLSSession) currentFinalPlaylist() string {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
@@ -159,7 +124,6 @@ func (s *HLSSession) currentFinalPlaylist() string {
 	return s.FinalPlaylist
 }
 
-// exitStatus reports whether FFmpeg has exited and, if so, with what error.
 func (s *HLSSession) exitStatus() (bool, error) {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
@@ -167,9 +131,8 @@ func (s *HLSSession) exitStatus() (bool, error) {
 	return s.Exited, s.ExitErr
 }
 
-// failed reports whether FFmpeg died on its own with an error. A stop Igloo
-// asked for (eviction, a seek, shutdown) also exits with an error, which
-// ExpectedStop tells apart.
+// ExpectedStop tells an Igloo-requested stop (which also exits with an error)
+// from a real failure.
 func (s *HLSSession) failed() bool {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
@@ -177,9 +140,8 @@ func (s *HLSSession) failed() bool {
 	return s.Exited && s.ExitErr != nil && !s.ExpectedStop
 }
 
-// stopped reports whether Igloo is tearing the session down. cleanupHLSSession
-// sets ExpectedStop before it cancels FFmpeg or removes the temp directory, so
-// a request that finds its file missing after the stop observes it.
+// cleanupHLSSession sets ExpectedStop before canceling FFmpeg or removing the
+// temp dir, so a request that finds its file missing sees the stop.
 func (s *HLSSession) stopped() bool {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
@@ -187,9 +149,7 @@ func (s *HLSSession) stopped() bool {
 	return s.ExpectedStop
 }
 
-// hlsAudioMetadataError reports an explicit audio request against a stream
-// whose stored channel metadata cannot resolve a safe output profile. It is a
-// media-profile problem (HTTP 422), not a malformed query.
+// Maps to HTTP 422: a media-profile problem, not a malformed query.
 type hlsAudioMetadataError struct {
 	Media      mediaRef
 	AudioTrack int
@@ -202,9 +162,7 @@ func (e *hlsAudioMetadataError) Error() string {
 	)
 }
 
-// hlsAudioEncoderUnavailableError reports that the probed FFmpeg build lacks
-// the encoder an explicit audio request needs. This is a non-retryable server
-// installation problem (HTTP 500), not an invalid query.
+// Maps to HTTP 500: a non-retryable install problem.
 type hlsAudioEncoderUnavailableError struct {
 	Encoder string
 }
@@ -213,9 +171,7 @@ func (e *hlsAudioEncoderUnavailableError) Error() string {
 	return fmt.Sprintf("this server's ffmpeg build does not provide the %q audio encoder", e.Encoder)
 }
 
-// hlsInvalidAudioSelectionError reports a syntactically valid request whose
-// audio selection cannot apply to the stored media. PublicMessage is safe to
-// return to clients; Error keeps the media context for server logs.
+// PublicMessage is safe for clients; Error keeps media context for logs.
 type hlsInvalidAudioSelectionError struct {
 	Media         mediaRef
 	PublicMessage string
@@ -225,8 +181,7 @@ func (e *hlsInvalidAudioSelectionError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Media, e.PublicMessage)
 }
 
-// hlsMediaMetadataError reports stored media rows that cannot create an HLS
-// session. A rescan may repair these rows, but changing the request cannot.
+// A rescan may repair these rows; changing the request cannot.
 type hlsMediaMetadataError struct {
 	Media  mediaRef
 	Reason string
@@ -243,37 +198,28 @@ type hlsSessionStartParams struct {
 	RequestedProfile string
 	EffectiveProfile string
 	AudioTrack       *int
-	// RequestedAudioProfile is the validated query pair (nil = legacy) and
-	// ResolvedAudioProfile its resolution against the selected audio row. The
-	// params are copied by the remux-safety fallback, which keeps both.
+	// The remux-safety fallback copies these params and keeps both profiles.
 	RequestedAudioProfile *helpers.HLSAudioProfileRequest
 	ResolvedAudioProfile  *helpers.HLSResolvedAudioProfile
 	PlaybackSession       string
 	StartSec              int
 	IsRoom                bool
-	// Device is resolved once at plan time, so the height cap the plan applied
-	// and the encoder the session runs on agree, even when a capacity retry
-	// reruns the plan after the stored device has changed.
+	// Resolved once at plan time so the height cap and the encoder agree even
+	// if a capacity retry reruns the plan after the stored device changed.
 	Device ffmpeg.HLSDeviceDecision
 
-	// AcquireWait is how long the start may park for a transcode permit; zero
-	// means do not park. It rides on the params so the remux-safety fallback,
-	// which copies this struct, inherits the same budget.
+	// AcquireWait rides on the params so the remux-safety fallback inherits the
+	// same budget.
 	AcquireWait time.Duration
 }
 
-// isHDRStream returns true when the stream's color_transfer indicates HDR content
-// (HDR10/PQ or HLG). These sources require tone-mapping when transcoded to SDR profiles.
 func isHDRStream(stream *database.VideoStream) bool {
 	ct := strings.ToLower(strings.TrimSpace(stream.ColorTransfer.String))
 	return ct == hdrTransferPQ || ct == hdrTransferHLG
 }
 
-// isInterlacedStream returns true when the scanned field_order marks the
-// stream interlaced (tt/bb/tb/bt). "progressive", NULL, and unrecognized
-// values are treated as progressive: ffprobe omits field_order for many
-// streams, the scanner stores that as NULL, and an unknown order must not cost
-// a stream its remux or add a deinterlace pass to its transcode.
+// Unknown or NULL field_order counts as progressive: ffprobe omits it for many
+// streams, and that must not cost a remux or add a deinterlace pass.
 func isInterlacedStream(stream *database.VideoStream) bool {
 	switch strings.ToLower(strings.TrimSpace(stream.FieldOrder.String)) {
 	case "tt", "bb", "tb", "bt":
@@ -282,11 +228,9 @@ func isInterlacedStream(stream *database.VideoStream) bool {
 	return false
 }
 
-// isBT601Stream reports whether the stream's pixels use the BT.601 matrix:
-// tagged NTSC (smpte170m) or PAL (bt470bg), or untagged at standard
-// definition, which is how players read an untagged stream (narrower than 1280
-// and no taller than 576). The transcode tags its output BT.709, so these get
-// their matrix converted rather than only relabelled.
+// Untagged SD (narrower than 1280, at most 576 tall) is BT.601, as players read
+// it. The transcode tags output BT.709, so the matrix is converted, not
+// relabelled.
 func isBT601Stream(stream *database.VideoStream) bool {
 	switch strings.ToLower(strings.TrimSpace(stream.ColorSpace.String)) {
 	case "smpte170m", "bt470bg":
@@ -297,13 +241,10 @@ func isBT601Stream(stream *database.VideoStream) bool {
 	return false
 }
 
-// hlsVFRRelativeTolerance separates real VFR from the rounding noise between
-// a container's nominal and average frame rates (e.g. 23.976 vs 24000/1001).
+// Separates real VFR from rounding noise (23.976 vs 24000/1001).
 const hlsVFRRelativeTolerance = 0.005
 
-// isVFRStream reports whether the container's average frame rate diverges
-// from its nominal rate, the standard variable-frame-rate signal. Detection
-// only feeds the session log today; no filter acts on it.
+// Only feeds the session log; no filter acts on it.
 func isVFRStream(stream *database.VideoStream) bool {
 	if !stream.AvgFrameRate.Valid || stream.FrameRate <= 0 {
 		return false
@@ -315,12 +256,9 @@ func isVFRStream(stream *database.VideoStream) bool {
 	return math.Abs(avg-stream.FrameRate)/stream.FrameRate > hlsVFRRelativeTolerance
 }
 
-// hlsPlaylistFrameRate is the frame rate that sizes a synthesized transcode
-// playlist (ffmpeg.HLSSegmentCount): the lower of the nominal and average
-// rates. Matroska muxers inflate r_frame_rate (1000/1 for jittered timestamps),
-// and an overestimate re-advertises the phantom final segment the count exists
-// to remove, while an underestimate can only drop a sub-frame tail. Zero means
-// unknown. The GOP keeps the nominal rate; -force_key_frames pins boundaries.
+// The lower of nominal and average rates: Matroska muxers inflate r_frame_rate
+// (1000/1), and an overestimate re-advertises the phantom final segment
+// HLSSegmentCount removes. Zero means unknown.
 func hlsPlaylistFrameRate(stream *database.VideoStream) float64 {
 	nominal := stream.FrameRate
 	avg := 0.0
@@ -338,19 +276,14 @@ func hlsPlaylistFrameRate(stream *database.VideoStream) float64 {
 	}
 }
 
-// isCopySafeAACStream returns true when the audio stream is AAC with a
-// confirmed LC profile; HE-AAC support in fMP4 HLS is spotty and an unknown
-// profile cannot prove safety. Channel count is deliberately not gated: every
-// browser that decodes AAC-LC in fMP4 downmixes multichannel itself.
+// HE-AAC in fMP4 HLS is spotty and an unknown profile proves nothing. Channel
+// count is not gated: browsers downmix AAC-LC themselves.
 func isCopySafeAACStream(stream *database.AudioStream) bool {
 	return strings.EqualFold(strings.TrimSpace(stream.Codec), "aac") &&
 		strings.EqualFold(strings.TrimSpace(stream.CodecProfile.String), "LC")
 }
 
-// legacyEffectiveHLSAudio describes legacy audio output for diagnostics
-// (headers and logs): the stored source values when the track is copied, or
-// the stereo AAC fallback when it is transcoded. It never feeds FFmpeg
-// argument construction — legacy sessions keep the CopyAudio flag path.
+// Diagnostics only (headers, logs); never feeds FFmpeg arguments.
 func legacyEffectiveHLSAudio(stream *database.AudioStream, copyAudio bool) *helpers.HLSResolvedAudioProfile {
 	if copyAudio {
 		bitrate := ""
@@ -401,8 +334,6 @@ func isBrowserSafeH264RemuxCandidate(stream *database.VideoStream) (bool, string
 	return true, ""
 }
 
-// isRemuxCandidate is the static remux gate: H.264 under the browser-safe
-// rules for every client, and HEVC only for a client that declared it.
 func isRemuxCandidate(stream *database.VideoStream, videoCodecs helpers.HLSVideoCodecs) (bool, string) {
 	isHEVC := helpers.IsHEVC(stream.Codec)
 	if isHEVC && videoCodecs.HEVC {
@@ -411,26 +342,19 @@ func isRemuxCandidate(stream *database.VideoStream, videoCodecs helpers.HLSVideo
 	return isBrowserSafeH264RemuxCandidate(stream)
 }
 
-// remuxHEVCProfiles are the HEVC profiles a client that decodes HEVC from
-// fMP4 is expected to handle: 4:2:0 at 8 or 10 bits. Rext (4:2:2, 4:4:4,
-// 12-bit) and the multilayer profiles are left to a transcode.
+// 4:2:0 at 8 or 10 bits; Rext and multilayer profiles are left to a transcode.
 var remuxHEVCProfiles = map[string]bool{
 	"main":    true,
 	"main 10": true,
 }
 
-// remuxHEVCPixelFormats is the pixel-format twin of remuxHEVCProfiles.
 var remuxHEVCPixelFormats = map[string]bool{
 	"yuv420p":     true,
 	"yuv420p10le": true,
 }
 
-// remuxDolbyVisionBaseLayers are the base-layer compatibility ids a copy can
-// play as plain HEVC: HDR10 (1, and 6 on Blu-ray profile 7), SDR (2) and HLG
-// (4). The copy carries no Dolby Vision configuration box, so a client plays
-// the base layer and ignores the RPU and enhancement-layer NAL units. Id 0
-// (profile 5) has no such base layer: its colors are only right after Dolby
-// Vision reshaping.
+// Base-layer ids a copy plays as plain HEVC: HDR10 (1, 6), SDR (2), HLG (4). Id
+// 0 (profile 5) has none; its colors need Dolby Vision reshaping.
 var remuxDolbyVisionBaseLayers = map[int64]bool{
 	1: true,
 	2: true,
@@ -484,11 +408,8 @@ func isNonBrowserH264Profile(profile string) bool {
 	return false
 }
 
-// browserSafeH264PixelFormats lists the only pixel formats browsers decode for
-// H.264: 8-bit 4:2:0. An allowlist rather than a marker denylist because
-// substring matching misreads 8-bit names — "nv12" contains "12" and "yuv410p"
-// contains "10". Keep in sync with BROWSER_SAFE_H264_PIXEL_FORMATS in the web
-// client (web/src/lib/playback.ts).
+// An allowlist: substring matching misreads 8-bit names (nv12 contains 12,
+// yuv410p contains 10). Keep in sync with web/src/lib/playback.ts.
 var browserSafeH264PixelFormats = map[string]bool{
 	"yuv420p":  true,
 	"yuvj420p": true,
@@ -512,10 +433,8 @@ func audioTrackCacheKey(audioTrack *int) string {
 	return fmt.Sprintf("audio:%d", *audioTrack)
 }
 
-// hlsAudioModeKey normalizes the requested audio mode for session identity:
-// "legacy" when the query pair is absent, "explicit:<codec>:<max>" otherwise.
-// The effective channel count is deliberately not part of the key — it is
-// deterministically resolved from the movie and selected stored audio row.
+// The effective channel count is not part of the key; it resolves
+// deterministically from the movie and audio row.
 func hlsAudioModeKey(audioProfile *helpers.HLSAudioProfileRequest) string {
 	if audioProfile == nil {
 		return "legacy"
@@ -523,16 +442,13 @@ func hlsAudioModeKey(audioProfile *helpers.HLSAudioProfileRequest) string {
 	return fmt.Sprintf("explicit:%s:%d", audioProfile.Codec, audioProfile.MaxChannels)
 }
 
-// HLSSessionKey returns an owner-scoped personal HLS session identity; Reload
-// is not part of it. The media ref carries its kind ("movie:12",
-// "episode:12"), so a movie and an episode with the same id never share a
-// session.
+// Reload is not part of it. The media ref carries its kind, so a movie and an
+// episode with the same id never share a session.
 func HLSSessionKey(p hlsRequestParams, ownerUserID int64) string {
 	return fmt.Sprintf("user:%d:%s:%s:%s:%s:%s:session:%s:start:%d", ownerUserID, p.Media, p.Profile, audioTrackCacheKey(p.AudioTrack), hlsAudioModeKey(p.AudioProfile), p.VideoCodecs.SessionKey(), p.PlaybackSession, p.StartSec)
 }
 
-// RoomHLSSessionKey returns the HLS session cache key for a watch room.
-// The "room:" prefix ensures it never collides with a personal HLSSessionKey.
+// The room: prefix never collides with a personal key.
 func RoomHLSSessionKey(roomID int64) string {
 	return fmt.Sprintf("room:%d", roomID)
 }
@@ -554,8 +470,7 @@ func (app *Application) RefreshHLSSessionTTL(key string, session *HLSSession) bo
 	return true
 }
 
-// deleteHLSSession removes a cache entry without waiting for teardown. Personal
-// session callers clean up the returned session after releasing PersonalHLSMu.
+// Personal callers clean up the returned session after releasing PersonalHLSMu.
 func (app *Application) deleteHLSSession(key string) *HLSSession {
 	raw, ok := app.HLSSessionCache.Get(key)
 	app.HLSSessionCache.Delete(key)
@@ -577,12 +492,9 @@ func (app *Application) removePersonalHLSSession(key string) {
 	cleanupHLSSession(session)
 }
 
-// cachedPersonalHLSSession returns the owner's live session under key and
-// refreshes its TTL. A nil session with a nil error means create one.
-//
-// A session whose FFmpeg failed is dropped rather than served: every retry
-// would refresh its TTL and get the same failure while it held a per-user slot.
-// Only manifests come through here, so segments keep serving what was written.
+// A failed session is dropped: retries would refresh its TTL and keep getting
+// the same failure while holding a per-user slot. Only manifests come through
+// here, so segments keep serving what was written.
 func (app *Application) cachedPersonalHLSSession(key string, media mediaRef, ownerUserID int64) (*HLSSession, error) {
 	raw, ok := app.HLSSessionCache.Get(key)
 	if !ok {
@@ -607,9 +519,7 @@ func (app *Application) cachedPersonalHLSSession(key string, media mediaRef, own
 	return session, nil
 }
 
-// evictFailedPersonalHLSSession removes a failed session only if it is still
-// the one cached under key, so a replacement a concurrent request already
-// published is left alone.
+// Only if still the cached one, so a concurrent replacement is left alone.
 func (app *Application) evictFailedPersonalHLSSession(key string, session *HLSSession) {
 	app.PersonalHLSMu.Lock()
 	raw, ok := app.HLSSessionCache.Get(key)
@@ -639,9 +549,6 @@ func (app *Application) cleanupPersonalHLSSessionsForOwner(media mediaRef, owner
 	return len(sessions)
 }
 
-// retireSupersededPersonalHLSSessions removes the owner's other windows for
-// this media and playback UUID from the cache and retires them, stopping their
-// FFmpeg in line and deleting their output in the background.
 func (app *Application) retireSupersededPersonalHLSSessions(media mediaRef, ownerUserID int64, playbackSession string, keepKey string) {
 	app.PersonalHLSMu.Lock()
 	removed := app.cleanupPersonalHLSSessionsForOwnerLocked(media, ownerUserID, playbackSession, keepKey)
@@ -650,11 +557,9 @@ func (app *Application) retireSupersededPersonalHLSSessions(media mediaRef, owne
 	app.retireDisplacedHLSSessions(removed)
 }
 
-// cleanupPersonalHLSSessionsForOwnerLocked requires PersonalHLSMu to be held.
-// It removes only the owner's other sessions for this media and this
-// playback_session UUID — superseded windows from the same client (seeks,
-// profile or audio-track switches). Sessions from the owner's other clients
-// (different UUIDs, e.g. a TV playing the same movie) are never touched.
+// Requires PersonalHLSMu. Removes only this client's superseded windows (same
+// media and playback_session UUID); the owner's other clients (e.g. a TV) are
+// never touched.
 func (app *Application) cleanupPersonalHLSSessionsForOwnerLocked(media mediaRef, ownerUserID int64, playbackSession string, keepKey string) []*HLSSession {
 	var removed []*HLSSession
 	for key, item := range app.HLSSessionCache.Items() {
@@ -678,13 +583,9 @@ func cleanupRemovedHLSSessions(sessions []*HLSSession) {
 	}
 }
 
-// retireDisplacedHLSSessions tears down the sessions a personal session start
-// removed from the cache. Their FFmpeg is stopped before the caller goes on,
-// which hands back the transcode permit and the CPU, but their output is
-// deleted in the background: a long session's directory holds gigabytes, and
-// removing it can take the better part of a second the seek would otherwise
-// wait out. On a nearly full disk the deletion stays in line, so the
-// free-space check the start makes next sees the space it frees.
+// FFmpeg stops in line to free the permit and CPU; output deletion runs in the
+// background (gigabytes, up to a second). On a nearly full disk it stays in
+// line so the next free-space check sees the space.
 func (app *Application) retireDisplacedHLSSessions(sessions []*HLSSession) {
 	if len(sessions) == 0 {
 		return
@@ -708,15 +609,11 @@ func (app *Application) retireDisplacedHLSSessions(sessions []*HLSSession) {
 	}
 }
 
-// invalidateHLSSessionsForFile removes every live HLS session (personal and
-// room) built from a file whose stream rows were just rewritten by a rescan:
-// their ffmpeg mappings referenced the replaced file. The next manifest
-// request rebuilds them from the new rows, and rooms re-validate their stored
-// track pins there — so no room tombstone is set; the room still exists.
-// The file is addressed by kind and FileID rather than by media ref because a
-// combined TV file backs several episode refs and the scanner knows the file.
 // Teardown runs in app.Wait-tracked goroutines because the scanner calls this
-// while holding ScannerDBMu and cleanupHLSSession can block for seconds.
+// holding ScannerDBMu and cleanupHLSSession can block for seconds. Addressed by
+// kind and FileID because a combined TV file backs several episode refs. No
+// room tombstone: the room still exists and re-validates its track pins on the
+// next manifest.
 func (app *Application) invalidateHLSSessionsForFile(kind mediaKind, fileID int64) {
 	var removed []*HLSSession
 
@@ -755,9 +652,8 @@ func (app *Application) invalidateHLSSessionsForFile(kind mediaKind, fileID int6
 	}
 }
 
-// stopPersonalHLSSessionsForOwner ends every personal session a deleted user
-// owns. Nothing of theirs can refresh one again, so each would otherwise keep
-// encoding, and holding its transcode permit, until its idle TTL ran out.
+// Nothing of theirs can refresh these, so each would keep encoding and holding
+// its permit until the TTL ran out.
 func (app *Application) stopPersonalHLSSessionsForOwner(ownerUserID int64) {
 	app.PersonalHLSMu.Lock()
 	var removed []*HLSSession
@@ -769,10 +665,8 @@ func (app *Application) stopPersonalHLSSessionsForOwner(ownerUserID int64) {
 	cleanupRemovedHLSSessions(removed)
 }
 
-// personalHLSSessionsForOwnerLocked returns the owner's personal (non-room)
-// session cache entries across all media, sorted least-recently-used first.
-// Every access re-sets the entry with the full personal TTL, so ascending
-// Item.Expiration is LRU order. Requires PersonalHLSMu to be held.
+// Every access resets the full TTL, so ascending Expiration is LRU order.
+// Requires PersonalHLSMu.
 func (app *Application) personalHLSSessionsForOwnerLocked(ownerUserID int64) []hlsOwnedSessionEntry {
 	var entries []hlsOwnedSessionEntry
 	for key, item := range app.HLSSessionCache.Items() {
@@ -797,8 +691,6 @@ type hlsOwnedSessionEntry struct {
 	expiration int64
 }
 
-// hlsPlaybackWindow names the personal windows one client plays of one media:
-// a start for it supersedes every cached window it names.
 type hlsPlaybackWindow struct {
 	ownerUserID     int64
 	media           mediaRef
@@ -813,10 +705,8 @@ func (window hlsPlaybackWindow) names(session *HLSSession) bool {
 type hlsPersonalSessionReservation struct {
 	app         *Application
 	ownerUserID int64
-	// replaces is the window this start supersedes; reservations built
-	// without one (tests) replace nothing.
-	replaces *hlsPlaybackWindow
-	once     sync.Once
+	replaces    *hlsPlaybackWindow
+	once        sync.Once
 }
 
 func (reservation *hlsPersonalSessionReservation) release() {
@@ -828,8 +718,7 @@ func (reservation *hlsPersonalSessionReservation) release() {
 	})
 }
 
-// endLocked hands the reservation's slot and its replaced window back.
-// Requires PersonalHLSMu to be held.
+// Requires PersonalHLSMu.
 func (reservation *hlsPersonalSessionReservation) endLocked() {
 	app := reservation.app
 	remaining := app.PersonalHLSReservations[reservation.ownerUserID] - 1
@@ -851,10 +740,8 @@ func (reservation *hlsPersonalSessionReservation) endLocked() {
 	}
 }
 
-// commit exchanges the reservation for the cached session. It refuses, and
-// stops the session, once shutdown has begun: the shutdown teardown has
-// already emptied the cache under this lock, so a session published after it
-// would keep its FFmpeg running past the server.
+// Refuses and stops the session once shutdown has begun: the shutdown teardown
+// already emptied the cache, so a published session would outlive the server.
 func (reservation *hlsPersonalSessionReservation) commit(
 	media mediaRef,
 	key string,
@@ -891,13 +778,9 @@ func (reservation *hlsPersonalSessionReservation) commit(
 	return commitErr
 }
 
-// reservePersonalHLSSession admits one personal session before FFmpeg starts.
-// Cached sessions and concurrent reservations share the same per-user cap.
-// The windows this start supersedes (same owner, media and playback UUID) are
-// left serving and do not count against the cap: the start retires them once
-// its plan succeeds, so a replacement that fails to plan never ends them. The
-// same holds for the windows other in-flight starts of the owner supersede,
-// whose reservations already count in their place.
+// Windows this start supersedes (and those other in-flight starts supersede) do
+// not count against the cap: the start retires them only once its plan
+// succeeds, so a failed replacement never ends them.
 func (app *Application) reservePersonalHLSSession(
 	media mediaRef,
 	ownerUserID int64,
@@ -950,9 +833,7 @@ func (app *Application) reservePersonalHLSSession(
 	return reservation, nil
 }
 
-// personalHLSWindowReplacedLocked reports a cached session that a start
-// already admitted, or the one being admitted (current), will retire.
-// Requires PersonalHLSMu to be held.
+// Requires PersonalHLSMu.
 func (app *Application) personalHLSWindowReplacedLocked(current hlsPlaybackWindow, session *HLSSession) bool {
 	if current.names(session) {
 		return true
@@ -965,12 +846,9 @@ func (app *Application) personalHLSWindowReplacedLocked(current hlsPlaybackWindo
 	return false
 }
 
-// reclaimIdlePersonalHLSSessionForOwner evicts the owner's least-recently-used
-// session that holds a permit in the given pool and has been idle for at least
-// hlsIdlePermitReclaimThreshold, freeing that permit. Only the requested pool
-// is searched: evicting a hardware encode frees nothing for a CPU waiter.
-// Active clients refresh the TTL on every segment fetch, so a genuinely-playing
-// device is never reclaimed. Returns whether a session was evicted.
+// Only the requested pool is searched: evicting a hardware encode frees nothing
+// for a CPU waiter. Active clients refresh the TTL on every segment, so a
+// playing device is never reclaimed.
 func (app *Application) reclaimIdlePersonalHLSSessionForOwner(ownerUserID int64, pool hlsTranscodePool) bool {
 	app.PersonalHLSMu.Lock()
 
@@ -1016,8 +894,6 @@ func canAccessPersonalHLSSession(session *HLSSession, media mediaRef, ownerUserI
 		session.OwnerUserID == ownerUserID
 }
 
-// errWatchRoomDeleted marks a room HLS request that raced the room's deletion.
-// It answers 404, the same as a room that was already gone.
 var errWatchRoomDeleted = errors.New("watch room was deleted")
 
 func (app *Application) markRoomHLSSessionDeleted(roomID int64) {
@@ -1040,11 +916,9 @@ func (app *Application) storeRoomHLSSessionIfActive(roomID int64, key string, se
 	}
 	deleted := app.isRoomHLSSessionDeleted(roomID)
 	if !deleted {
-		// Set does not fire OnEvicted — only Delete and DeleteExpired do — so
-		// overwriting a key whose entry expired before the janitor swept it
-		// would drop the old session without tearing it down, leaking its
-		// FFmpeg process and temp dir until the next boot sweep. Sweeping
-		// first is what reservePersonalHLSSession does for the same reason.
+		// Set does not fire OnEvicted, so overwriting an expired but unswept
+		// key would leak its FFmpeg and temp dir. Sweep first, as
+		// reservePersonalHLSSession does.
 		app.HLSSessionCache.DeleteExpired()
 		app.HLSSessionCache.Set(key, session, hlsRoomSessionTTL)
 	}
@@ -1079,10 +953,9 @@ func (app *Application) getActiveRoomHLSSession(roomID int64, key string) (*HLSS
 	return session, true, nil
 }
 
-// liveRoomHLSSession is getActiveRoomHLSSession for the manifest path: a room
-// session whose FFmpeg failed is dropped and reported missing so the caller
-// starts a new one; every member's requests refresh its TTL, so it would never
-// expire. Segments keep using getActiveRoomHLSSession.
+// A failed room session is dropped so the caller starts a new one; member
+// requests refresh its TTL, so it would never expire. Segments use
+// getActiveRoomHLSSession.
 func (app *Application) liveRoomHLSSession(roomID int64, key string) (*HLSSession, bool, error) {
 	session, found, err := app.getActiveRoomHLSSession(roomID, key)
 	if err != nil || !found || !session.failed() {
@@ -1130,9 +1003,6 @@ func cleanupHLSSession(session *HLSSession) {
 	})
 }
 
-// stopHLSSession marks the session stopped, cancels its FFmpeg and waits for
-// the process to exit, killing it when it outlives the grace period. Callers
-// that arrive while another one is stopping the session wait for that stop.
 func stopHLSSession(session *HLSSession) {
 	session.StopOnce.Do(func() {
 		session.ExitMu.Lock()
@@ -1159,8 +1029,6 @@ func (app *Application) hlsTranscodeRoot() string {
 	return app.transcodeRootOf(app.CurrentSettings())
 }
 
-// transcodeRootOf is the transcode directory settings name, or the startup
-// config's when they name none.
 func (app *Application) transcodeRootOf(settings *database.Setting) string {
 	if strings.TrimSpace(settings.TranscodeDir) != "" {
 		return settings.TranscodeDir
@@ -1190,9 +1058,8 @@ func normalizedHLSStartSec(startSec int, durationSec float64) int {
 	return max(0, int(durationSec)-hlsStartClampTailSec)
 }
 
-// checkHLSTranscodeSpace refuses a new session when the transcode filesystem is
-// too full to hold its output. A failure to measure the filesystem is not
-// treated as a refusal: an unreadable statfs should not take playback down.
+// An unreadable statfs must not take playback down, so a measuring failure is
+// not a refusal.
 func (app *Application) checkHLSTranscodeSpace(transcodeRoot string) error {
 	freeBytes, err := freeDiskBytes(transcodeRoot)
 	if err != nil {
@@ -1219,7 +1086,6 @@ func (app *Application) checkHLSTranscodeSpace(transcodeRoot string) error {
 	}
 }
 
-// hlsShuttingDown reports whether shutdown has begun (see stopHLSSessions).
 func (app *Application) hlsShuttingDown() bool {
 	return app.HLSShutdown != nil && app.HLSShutdown.Err() != nil
 }
@@ -1271,9 +1137,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to create transcode directory %s: %w", transcodeRoot, mkdirErr)
 	}
 
-	// A session writes the whole remaining movie ahead of the playhead, so a
-	// nearly-full disk should refuse playback up front rather than fail
-	// mid-stream with a truncated stream and a confusing player error.
+	// A session writes the whole remaining movie, so refuse up front on a
+	// nearly full disk rather than truncate mid-stream.
 	spaceErr := app.checkHLSTranscodeSpace(transcodeRoot)
 	if spaceErr != nil {
 		return nil, spaceErr
@@ -1347,15 +1212,11 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		StartedAt:      startedAt,
 	}
 
-	// AudioTrack is *int with nil meaning "video-only movie"; log the ordinal,
-	// not the pointer.
 	audioTrackLogValue := "none"
 	if params.AudioTrack != nil {
 		audioTrackLogValue = strconv.Itoa(*params.AudioTrack)
 	}
 
-	// Rotation is nullable: "none" means no display matrix, while an explicit
-	// 0-degree matrix logs as "0".
 	rotationLogValue := "none"
 	if params.PrimaryVideo.Rotation.Valid {
 		rotationLogValue = strconv.FormatInt(params.PrimaryVideo.Rotation.Int64, 10)
@@ -1421,8 +1282,6 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 	app.Logger.Info("hls session starting", startLogAttrs...)
 
-	// Captured outside the closure so a runtime FFmpeg failure can be tied to
-	// the audio profile that produced it. Empty/zero for video-only sessions.
 	exitAudioCodec := ""
 	exitAudioChannels := 0
 	if effectiveAudio != nil {
@@ -1431,12 +1290,9 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 
 	onExit := func(exitErr error, stderrTail []string) {
-		// Published for failed exits too, not just clean ones. Whatever FFmpeg
-		// wrote before it died is what exists on disk, and terminating that
-		// with ENDLIST lets the client play up to the failure and stop. The
-		// alternative — leaving the un-terminated live file as the only answer
-		// — is an EVENT playlist the client reloads forever. A playlist with
-		// no playable segment still reports as empty downstream.
+		// Published for failed exits too: terminating what FFmpeg wrote with
+		// ENDLIST lets the client play to the failure instead of reloading an
+		// EVENT playlist forever.
 		raw, readErr := os.ReadFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME))
 		if readErr == nil {
 			session.ExitMu.Lock()
@@ -1456,8 +1312,6 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		session.ExitErr = exitErr
 		session.ExitMu.Unlock()
 
-		// Millisecond precision: whole seconds hide everything at the
-		// cold-start scale this log is used to measure.
 		elapsed := time.Since(startedAt).Round(time.Millisecond)
 
 		exitLogAttrs := []any{
@@ -1489,9 +1343,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to start ffmpeg: %w", err)
 	}
 
-	// Stream copy starts on whichever keyframe FFmpeg's input seek lands on,
-	// which can be a GOP before the requested start. It is measured alongside
-	// the session (see measureHLSActualStart); a start of 0 is already exact.
+	// Stream copy starts on the keyframe FFmpeg's input seek lands on, possibly
+	// a GOP before the requested start; measured alongside the session.
 	measureStart := copyVideo && startSec > 0
 	if measureStart {
 		session.setActualStartSec(hlsUnknownActualStart)
@@ -1501,9 +1354,6 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		})
 	}
 
-	// spawn_ms isolates the server's own pre-encode overhead (directories,
-	// limiter, process launch) from encode time, so a slow ttfs_ms can be
-	// attributed to the right side.
 	app.Logger.Info("hls ffmpeg spawned",
 		"session_dir", filepath.Base(tempDir),
 		"media", params.Source.Ref.String(),
@@ -1516,25 +1366,20 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	return session, nil
 }
 
-// personalHLSSessionTarget is where a personal manifest request resolves to
-// once its start is normalized: the cache key and what a creation needs.
 type personalHLSSessionTarget struct {
 	key               string
 	source            playbackSource
 	effectiveStartSec int
 }
 
-// lookupPersonalHLSSession returns the owner's cached session for a manifest
-// request, or a nil session with the normalized target a creation needs.
 func (app *Application) lookupPersonalHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, personalHLSSessionTarget, error) {
 	requestedKey := HLSSessionKey(params, ownerUserID)
 	target := personalHLSSessionTarget{key: requestedKey}
 
-	// Warm path first, before touching the database. The stored key uses the
-	// normalized start, which equals the raw start whenever it was not clamped
-	// to the duration tail -- every keepalive and live-playlist re-fetch -- so
-	// this lookup hits without needing the media row. A clamped start simply
-	// misses here and takes the load-and-normalize path below.
+	// Warm path before touching the database: the stored key uses the
+	// normalized start, which equals the raw start unless clamped to the
+	// duration tail (every keepalive and live-playlist re-fetch). A clamped
+	// start misses and takes the load path.
 	cached, err := app.cachedPersonalHLSSession(requestedKey, params.Media, ownerUserID)
 	if err != nil || cached != nil {
 		return cached, target, err
@@ -1560,11 +1405,9 @@ func (app *Application) lookupPersonalHLSSession(ctx context.Context, params hls
 	return nil, target, nil
 }
 
-// RefreshHLSSession refreshes the TTL of a cached personal session and never
-// creates one, answering errHLSSessionNotFound when it is gone. It serves the
-// client's keepalive ping: a manifest request would recreate an evicted
-// session at the window start, which after a long sleep can be far behind the
-// playhead, whereas a miss tells the client to rebase where it is.
+// Serves the client keepalive and never creates: a manifest request would
+// recreate an evicted session at the window start, possibly far behind the
+// playhead, whereas a miss tells the client to rebase.
 func (app *Application) RefreshHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, string, error) {
 	cached, target, err := app.lookupPersonalHLSSession(ctx, params, ownerUserID)
 	if err != nil {
@@ -1576,8 +1419,6 @@ func (app *Application) RefreshHLSSession(ctx context.Context, params hlsRequest
 	return cached, target.key, nil
 }
 
-// GetOrCreateHLSSession returns a cached personal session or creates a new one.
-// Personal sessions are isolated by owner, playback_session, and normalized start time.
 func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, string, error) {
 	cached, target, err := app.lookupPersonalHLSSession(ctx, params, ownerUserID)
 	if err != nil || cached != nil {
@@ -1631,15 +1472,11 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 
 		session, createErr := app.runHLSSessionPlan(ctx, plan, 0)
 		if createErr != nil {
-			// On a full transcode pool, an abandoned client (closed browser that
-			// never sent a stop) may be holding a permit. Reclaim the owner's
-			// least-recently-used idle session in that pool, then rerun the same
-			// plan with a wait budget: reclaim covers the abandoned case
-			// instantly, and parking covers the case where every permit belongs
-			// to a stream that is genuinely playing, which reclaim can never
-			// resolve. Rerunning the plan rather than re-planning means a remux
-			// preflight that already failed is not paid again. Only a request
-			// that outlasts the budget falls through to 503 + Retry-After.
+			// On a full transcode pool an abandoned client may hold a permit:
+			// reclaim the owner's LRU idle session in that pool, then rerun the
+			// same plan with a wait budget (parking covers permits held by
+			// genuinely playing streams). Rerunning the plan avoids repaying
+			// the remux preflight. Past the budget: 503 + Retry-After.
 			capErr, atCapacity := errors.AsType[*hlsTranscodeCapacityError](createErr)
 			if atCapacity {
 				if !app.reclaimIdlePersonalHLSSessionForOwner(ownerUserID, capErr.Pool) {
@@ -1666,16 +1503,11 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 	return session, key, err
 }
 
-// hlsSessionFlightAttempts bounds how often a caller re-runs a creation whose
-// shared flight ended in someone else's cancellation.
 const hlsSessionFlightAttempts = 3
 
-// doHLSSessionFlight runs create once per key across concurrent callers. The
-// flight runs on the context of the request that started it, so when that
-// client goes away (a seek, a closed tab, an aborted keepalive) every request
-// that joined it receives the same context.Canceled. A joined request whose
-// own context is still live would answer its client with nothing at all, so it
-// runs the creation again under its own context instead.
+// The flight runs on the starting request's context, so when that client goes
+// away every joined request gets context.Canceled. A joined request whose own
+// context is live reruns the creation under it instead of answering nothing.
 func (app *Application) doHLSSessionFlight(ctx context.Context, key string, create func() (*HLSSession, error)) (*HLSSession, error) {
 	run := func() (any, error) { return create() }
 	var value any
@@ -1698,10 +1530,6 @@ func (app *Application) doHLSSessionFlight(ctx context.Context, key string, crea
 	return session, nil
 }
 
-// GetOrCreateRoomHLSSession returns a cached room-scoped HLS session or
-// creates a new one, always from 0 so members start at the beginning; room
-// creation calls it to warm the session up. preloaded and preloadedAudio, when
-// non-nil, are rows the caller already fetched and skip the re-fetch on a miss.
 func (app *Application) GetOrCreateRoomHLSSession(
 	ctx context.Context,
 	roomID int64,
@@ -1766,9 +1594,8 @@ func (app *Application) GetOrCreateRoomHLSSession(
 	return session, err
 }
 
-// CleanupRoomHLSSession stops and removes the HLS session for a watch room, if
-// any. Teardown runs after RoomHLSMu is released, because cleanupHLSSession
-// waits seconds for FFmpeg and would stall every room request behind it.
+// Teardown runs after RoomHLSMu is released: cleanupHLSSession waits seconds
+// for FFmpeg and would stall every room request.
 func (app *Application) CleanupRoomHLSSession(roomID int64) {
 	key := RoomHLSSessionKey(roomID)
 
@@ -1780,8 +1607,6 @@ func (app *Application) CleanupRoomHLSSession(roomID int64) {
 	cleanupHLSSession(session)
 }
 
-// validateHLSSourceDuration is the duration check every HLS session creation
-// requires, shared by loadHLSSourceForSession and the preloaded-row path.
 func validateHLSSourceDuration(source playbackSource) error {
 	if !source.Duration.Valid || source.Duration.Float64 <= 0 {
 		return &hlsMediaMetadataError{Media: source.Ref, Reason: "no valid duration is stored"}
@@ -1789,9 +1614,6 @@ func validateHLSSourceDuration(source playbackSource) error {
 	return nil
 }
 
-// loadHLSSourceForSession loads the file behind the media, validates that it
-// has a usable duration, and normalizes the requested start into the duration
-// tail.
 func (app *Application) loadHLSSourceForSession(
 	ctx context.Context,
 	media mediaRef,
@@ -1824,10 +1646,8 @@ func (app *Application) loadHLSSourceForSession(
 	return source, effectiveStartSec, nil
 }
 
-// hlsSessionPlan is everything decided before FFmpeg starts: the start
-// parameters plus what the remux gate concluded. Planning is separate from
-// running so that a retry after a capacity refusal reuses the decision instead
-// of loading the streams and paying the remux preflight a second time.
+// Planning is separate from running so a capacity retry reuses the decision
+// instead of reloading streams and repaying the remux preflight.
 type hlsSessionPlan struct {
 	params          hlsSessionStartParams
 	fallbackProfile string
@@ -1838,10 +1658,8 @@ type hlsSessionPlan struct {
 	needsRemuxPreflight bool
 }
 
-// createHLSSession plans and runs a session in one step, for callers that never
-// retry on capacity: rooms and the tests. The source and startSec must come
-// from loadHLSSourceForSession. FFmpeg runs on context.Background() so it
-// outlives the request; the session cache owns its lifecycle.
+// FFmpeg runs on context.Background() so it outlives the request; the session
+// cache owns its lifecycle.
 func (app *Application) createHLSSession(
 	ctx context.Context,
 	source *playbackSource,
@@ -1862,17 +1680,13 @@ func (app *Application) createHLSSession(
 	return app.runHLSSessionPlan(ctx, plan, acquireWait)
 }
 
-// hlsBandwidthHeadroomFactor is the share of a bandwidth figure a transcode
-// may spend on video. It mirrors HEADROOM_FACTOR in the web client's playback
-// recommendation, so the server-chosen fallback and the client's own pick
-// agree on what a link can carry.
+// Mirrors HEADROOM_FACTOR in the web playback recommendation so server fallback
+// and client pick agree.
 const hlsBandwidthHeadroomFactor = 0.8
 
-// constrainedHLSFallbackProfile is the transcode a refused remux falls back
-// to: the best fit for the source, lowered to what the effective device can
-// encode in real time and to what the configured server upload can carry.
-// A TV client asks for remux without knowing either, and a 4K source on a
-// 5 Mbps link must not be handed 16 Mbps because the source is tall.
+// The transcode a refused remux falls back to, lowered to what the device can
+// encode in real time and the upload can carry: a 4K source on a 5 Mbps link
+// must not get 16 Mbps. TV clients ask for remux without knowing either.
 func (app *Application) constrainedHLSFallbackProfile(media mediaRef, primaryVideo *database.VideoStream, source playbackSource, maxHeight int, serverUpload sql.NullFloat64) string {
 	bestFit := helpers.BestFitHLSFallbackProfile(primaryVideo.Height, sourceVideoBitRate(source, primaryVideo))
 
@@ -1960,8 +1774,9 @@ func (app *Application) planHLSSession(
 				PublicMessage: "audio_track is out of range",
 			}
 		}
-		// audioTrack is an ordinal into the stream_index-ordered audio rows, the
-		// same ordering the client's audio picker renders, not an ffprobe index.
+		// audioTrack is an ordinal into the stream_index-ordered audio rows,
+		// the same ordering the client's audio picker renders, not an ffprobe
+		// index.
 		selectedAudio = &audioStreams[*audioTrack]
 	}
 
@@ -2080,10 +1895,9 @@ func (app *Application) planHLSSession(
 	}, nil
 }
 
-// runHLSSessionPlan starts the planned session, running the remux preflight
-// when the plan calls for one. A preflight that rules remux out rewrites the
-// plan to its fallback profile before starting it, so a capacity refusal on
-// that fallback leaves a plan the caller can rerun without another preflight.
+// A preflight that rules remux out rewrites the plan to its fallback first, so
+// a capacity refusal leaves a plan the caller can rerun without another
+// preflight.
 func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionPlan, acquireWait time.Duration) (*HLSSession, error) {
 	plan.params.AcquireWait = acquireWait
 	media := plan.params.Source.Ref
@@ -2112,8 +1926,9 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		hlsRemuxPrevalidateTimeout,
 	)
 	if waitErr != nil {
-		// Preflight wait failures can be transient (timeout, early exit, partial output),
-		// so fall back without persisting an unsafe remux verdict.
+		// Preflight wait failures can be transient (timeout, early exit,
+		// partial output), so fall back without persisting an unsafe remux
+		// verdict.
 		app.Logger.Warn("remux safety fallback engaged",
 			"media", media.String(),
 			"requested_profile", requestedProfile,

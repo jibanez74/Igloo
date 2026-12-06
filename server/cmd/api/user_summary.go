@@ -6,9 +6,7 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// userSummary is the public face of a user carried by resources other users
-// can see (watch rooms, playlists): no email, admin flag or PIN. It is the
-// UserSummary schema in docs/openapi.json.
+// Public face of a user for resources others can see: no email, admin flag or PIN.
 type userSummary struct {
 	ID     int64   `json:"id"`
 	Name   string  `json:"name"`

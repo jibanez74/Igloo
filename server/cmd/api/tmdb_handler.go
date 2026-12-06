@@ -102,8 +102,6 @@ func (app *Application) ProxyTmdbImage(w http.ResponseWriter, r *http.Request) {
 	app.proxyImage(w, r, app.TmdbImageHTTPClient, "TMDB image", app.tmdbImageBaseURL(), size, file)
 }
 
-// tmdbImageBaseURL is where TMDB images are fetched from: the CDN, or the
-// stand-in a test sets.
 func (app *Application) tmdbImageBaseURL() string {
 	return cmp.Or(strings.TrimRight(app.TmdbImageBaseURL, "/"), helpers.TMDB_IMAGE_BASE_URL)
 }
@@ -114,8 +112,6 @@ func (app *Application) searchTmdbMovies(ctx context.Context, payload tmdbSearch
 
 		err := app.Tmdb.GetTmdbMovieByID(ctx, movie)
 		if tmdb.IsNotFound(err) {
-			// An id TMDB does not know matches nothing, like a title that
-			// finds nothing.
 			return []tmdbSearchResult{}, nil
 		}
 		if err != nil {
@@ -214,8 +210,7 @@ func (app *Application) GetMovieByTmdbID(w http.ResponseWriter, r *http.Request)
 	movie := &tmdb.TmdbMovie{TmdbID: int(id)}
 	err := app.Tmdb.GetTmdbMovieByID(r.Context(), movie)
 	if err != nil {
-		// An id TMDB does not know is the reader's mistake, not an outage: answer
-		// 404 so the client words it as a missing movie rather than a failure.
+		// An id TMDB does not know is the reader's mistake, not an outage: 404.
 		if tmdb.IsNotFound(err) {
 			helpers.ErrorJSON(w, errors.New("movie not found on tmdb"), http.StatusNotFound)
 			return
@@ -236,10 +231,8 @@ func (app *Application) ensureTmdbAvailable(w http.ResponseWriter) bool {
 	return false
 }
 
-// libraryMovieIDsByTmdbID resolves a whole page of TMDB ids in one query. A
-// lookup per result row would be ~20 serialized point queries per search on a
-// pool pinned to a single connection. A failure is not fatal: the caller falls
-// back to an empty map and every result is reported as not-in-library.
+// One query for a page of ids: a lookup per row is ~20 serialized queries on the
+// single-connection pool. A failure falls back to an empty map (not-in-library).
 func (app *Application) libraryMovieIDsByTmdbID(ctx context.Context, movies []*tmdb.TmdbMovie) map[int64]int64 {
 	tmdbIDs := make([]sql.NullInt64, 0, len(movies))
 	seen := make(map[int64]struct{}, len(movies))

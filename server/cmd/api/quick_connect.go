@@ -16,12 +16,10 @@ const (
 	quickConnectCodeTTL    = 5 * time.Minute
 	quickConnectCodeLength = 6
 
-	// Hard ceiling on pending codes so the public initiate endpoint cannot
-	// grow the map unbounded from many source IPs. Legitimate use is a
-	// handful of codes; the per-IP limiter caps one IP at ~50 live entries.
+	// Ceiling so the public initiate endpoint cannot grow the map unbounded
+	// from many source IPs; the per-IP limiter caps one IP at ~50 live entries.
 	quickConnectMaxPendingCodes = 1000
 
-	// No I, L, O, 0 or 1 so codes are unambiguous on a TV screen.
 	quickConnectCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 )
 
@@ -36,15 +34,13 @@ type quickConnectEntry struct {
 	secretHash     [32]byte
 	approvedUserID int64
 	expiresAt      time.Time
-	// Set while one redeem request is issuing the device token, so a second
-	// request for the same code cannot issue another.
+	// Set while a redeem is issuing the device token, so a second request for
+	// the code cannot issue another.
 	issuing bool
 }
 
-// QuickConnectBroker holds pending quick-connect codes in memory. Codes are
-// short-lived pairing ephemera, so they are not persisted: a restart simply
-// forces the device to request a new code. Expired entries are purged lazily
-// on every operation, so no background cleanup is needed.
+// Codes are short-lived and not persisted: a restart just forces a new code.
+// Expired entries are purged lazily on every operation.
 type QuickConnectBroker struct {
 	mu      sync.Mutex
 	entries map[string]*quickConnectEntry
@@ -58,8 +54,6 @@ func NewQuickConnectBroker() *QuickConnectBroker {
 	}
 }
 
-// Initiate registers a new pending code and returns it together with the
-// device-held secret required to redeem it once approved.
 func (b *QuickConnectBroker) Initiate(deviceName, platform, appVersion string) (string, string, error) {
 	secretBytes := make([]byte, 32)
 	rand.Read(secretBytes)
@@ -91,8 +85,6 @@ func (b *QuickConnectBroker) Initiate(deviceName, platform, appVersion string) (
 	return code, secret, nil
 }
 
-// Approve binds a pending code to the approving user. It returns false when
-// the code is unknown, expired, or already approved.
 func (b *QuickConnectBroker) Approve(code string, userID int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -110,10 +102,7 @@ func (b *QuickConnectBroker) Approve(code string, userID int64) bool {
 	return true
 }
 
-// Lookup returns the pending device's metadata without binding or consuming
-// the code, so the approving user can see what they are approving. ok is
-// false for unknown, expired, or already-approved codes — exactly the
-// conditions under which Approve fails, so lookup leaks nothing extra.
+// ok is false exactly when Approve would fail, so lookup leaks nothing extra.
 func (b *QuickConnectBroker) Lookup(code string) (quickConnectDeviceInfo, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -144,11 +133,10 @@ type redeemResult struct {
 	userID int64
 }
 
-// Redeem checks a code+secret pair. An approved entry is claimed for the
-// caller rather than consumed: the caller issues the device token, then calls
-// Consume on success or Release on failure, so a failed issuance leaves the
-// code redeemable on the device's next poll. While the claim is held, another
-// redeem of the same code reports pending instead of issuing a second token.
+// An approved entry is claimed, not consumed: the caller issues the device
+// token, then calls Consume on success or Release on failure, so a failed
+// issuance stays redeemable on the next poll. While claimed, another redeem
+// reports pending.
 func (b *QuickConnectBroker) Redeem(code, secret string) redeemResult {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -177,17 +165,14 @@ func (b *QuickConnectBroker) Redeem(code, secret string) redeemResult {
 	}
 }
 
-// Consume removes a code after its device token has been issued, so the code
-// cannot mint another token.
 func (b *QuickConnectBroker) Consume(code string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.entries, code)
 }
 
-// Release gives up the claim Redeem took when issuing the device token
-// failed. The entry may already have expired and been purged; the code's TTL
-// bounds a claim nobody releases.
+// The entry may already have expired and been purged; the TTL bounds a claim
+// nobody releases.
 func (b *QuickConnectBroker) Release(code string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -208,10 +193,9 @@ func (b *QuickConnectBroker) purgeExpiredLocked() {
 }
 
 func generateQuickConnectCode() string {
-	// 256 is not a multiple of the alphabet length, so plain modulo would make
-	// the first 256%len symbols more likely. Bytes at or above the largest
-	// whole multiple are rejected instead, which keeps every symbol equally
-	// likely at the cost of redrawing ~3% of the time.
+	// 256 is not a multiple of the alphabet length, so plain modulo would favor
+	// the first 256%len symbols. Bytes at or above the largest whole multiple
+	// are redrawn (~3% of the time).
 	unbiasedLimit := 256 - (256 % len(quickConnectCodeAlphabet))
 
 	code := make([]byte, 0, quickConnectCodeLength)

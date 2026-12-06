@@ -18,9 +18,7 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// userResponse is the JSON shape of a user for the auth, user and admin
-// endpoints. It takes explicit fields because the sqlc row types differ per
-// query. The plaintext PIN is never included — only whether one is set.
+// The plaintext PIN is never included, only whether one is set.
 type userResponse struct {
 	ID        int64   `json:"id"`
 	Name      string  `json:"name"`
@@ -45,8 +43,6 @@ func newUserResponse(id int64, name, email string, isAdmin bool, avatar sql.Null
 	}
 }
 
-// userLookupFailed answers a failed lookup of the signed-in user: no row means
-// the session outlived its user (401), anything else is a 500.
 func (app *Application) userLookupFailed(w http.ResponseWriter, err error, logMessage string, userID int64) {
 	if errors.Is(err, sql.ErrNoRows) {
 		helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
@@ -55,8 +51,6 @@ func (app *Application) userLookupFailed(w http.ResponseWriter, err error, logMe
 	app.serverError(w, err, logMessage, internalServerErrorMessage, "user_id", userID)
 }
 
-// validatePassword enforces the shared password length bounds. label is the noun
-// used in the error message (e.g. "password" or "new password").
 func validatePassword(password, label string) error {
 	passwordLength := utf8.RuneCountInString(password)
 	if passwordLength < 9 {
@@ -74,20 +68,16 @@ const (
 	userEmailMaxLength = 255
 )
 
-// Said by both the self-service and the admin user handlers.
 const (
 	userNotFoundMessage    = "user not found"
 	nameRequiredMessage    = "name is required"
 	emailRequiredMessage   = "email is required"
 	isAdminRequiredMessage = "is_admin is required"
 
-	// The fragment SQLite puts in the error when an insert or update collides
-	// with a unique index, which is how a taken email is detected.
+	// How SQLite words a unique-index collision; detects a taken email.
 	uniqueConstraintErrorFragment = "UNIQUE constraint"
 )
 
-// validateUserName requires a name within the shared length bound in
-// characters (runes), matching the web client's validation.
 func validateUserName(name string) error {
 	if name == "" {
 		return errors.New(nameRequiredMessage)
@@ -98,9 +88,6 @@ func validateUserName(name string) error {
 	return nil
 }
 
-// validateUserEmail checks a trimmed email for the self-service and admin
-// handlers alike: required, and at most userEmailMaxLength characters. The
-// format is not validated.
 func validateUserEmail(email string) error {
 	if email == "" {
 		return errors.New(emailRequiredMessage)
@@ -149,8 +136,8 @@ type UpdateUserEmailRequest struct {
 	Email string `json:"email"`
 }
 
-// UpdateUserEmail takes a cookie session only: the email is the sign-in name,
-// so a stolen device token must not be able to move the account.
+// Cookie session only: the email is the sign-in name, so a stolen device token
+// must not move the account.
 func (app *Application) UpdateUserEmail(w http.ResponseWriter, r *http.Request) {
 	userID, ok := app.requireSessionUserID(w, r)
 	if !ok {
@@ -195,8 +182,8 @@ type UpdateUserPasswordRequest struct {
 	NewPassword     string `json:"new_password"`
 }
 
-// UpdateUserPassword takes a cookie session only: a stolen device token must
-// not be able to try passwords or lock the owner out.
+// Cookie session only: a stolen device token must not guess passwords or lock
+// the owner out.
 func (app *Application) UpdateUserPassword(w http.ResponseWriter, r *http.Request) {
 	userID, ok := app.requireSessionUserID(w, r)
 	if !ok {
@@ -225,8 +212,7 @@ func (app *Application) UpdateUserPassword(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// The current-password check is a password oracle, so it shares the
-	// login budget's size, per user rather than per address.
+	// The current-password check is a password oracle: login budget size, per user.
 	if allowed, wait := app.AuthLimiter.Allow("password:"+strconv.FormatInt(userID, 10), loginAttemptLimit, loginAttemptWindow); !allowed {
 		tooManyAttempts(w, wait)
 		return
@@ -262,7 +248,6 @@ func (app *Application) UpdateUserPassword(w http.ResponseWriter, r *http.Reques
 }
 
 type UpdateUserAvatarRequest struct {
-	// A pointer so a missing avatar is a 400 rather than a silent clear.
 	Avatar *string `json:"avatar"`
 }
 
@@ -281,8 +266,7 @@ func (app *Application) UpdateUserAvatar(w http.ResponseWriter, r *http.Request)
 	}
 	avatar := *req.Avatar
 
-	// Uploaded avatars are set only by UploadUserAvatar; this endpoint takes an
-	// external image URL or clears the avatar.
+	// Uploaded avatars are set only by UploadUserAvatar.
 	if !isOptionalHTTPURL(avatar) {
 		helpers.ErrorJSON(w, errors.New("avatar must be an http or https URL"), http.StatusBadRequest)
 		return
@@ -294,7 +278,6 @@ func (app *Application) UpdateUserAvatar(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Only now that the account no longer points at it.
 	if replaced.Valid {
 		app.deleteUploadedAvatar(userID, replaced.String)
 	}
@@ -322,8 +305,6 @@ func isOptionalHTTPURL(value string) bool {
 	return parsed.Hostname() != ""
 }
 
-// uploadedAvatarURLPrefix is the URL UploadUserAvatar publishes an avatar
-// under; the file behind it is static/avatars/<userID>-<unix nanos><ext>.
 const uploadedAvatarURLPrefix = helpers.STATIC_URL_PREFIX + "avatars/"
 
 const maxAvatarSize = 20 << 20
@@ -349,10 +330,8 @@ func (app *Application) UploadUserAvatar(w http.ResponseWriter, r *http.Request)
 	}
 	defer file.Close()
 
-	// Every upload gets a file name of its own. Static files are served with
-	// a year-long max-age, so a reused name would keep showing the previous
-	// image, and writing over the file the account points at would change the
-	// avatar even when the account update below fails.
+	// Every upload gets a new name: static files are cached for a year, and
+	// overwriting the current file would change the avatar even if the update fails.
 	avatarsDir := filepath.Join(app.CurrentSettings().StaticDir, "avatars")
 	name := fmt.Sprintf("%d-%d", userID, time.Now().UnixNano())
 
@@ -401,11 +380,8 @@ func (app *Application) UploadUserAvatar(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// replaceUserAvatar points the account at avatar and returns the value it
-// replaced, read in the same transaction. The pool's single connection
-// serializes transactions, so of two concurrent changes each gets the value it
-// actually replaced and deletes only that file; reading the old value first
-// would let both delete the same file and orphan the first new upload.
+// The single connection serializes transactions, so each concurrent change deletes
+// only the value it replaced; reading first would orphan the first upload.
 func (app *Application) replaceUserAvatar(ctx context.Context, userID int64, avatar sql.NullString) (database.UpdateUserAvatarRow, sql.NullString, error) {
 	tx, err := app.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -432,8 +408,6 @@ func (app *Application) replaceUserAvatar(ctx context.Context, userID int64, ava
 	return user, current.Avatar, nil
 }
 
-// uploadedAvatarFileName returns the file name an uploaded avatar URL points
-// at, or "" for any other avatar value.
 func uploadedAvatarFileName(avatarURL string) string {
 	name, ok := strings.CutPrefix(avatarURL, uploadedAvatarURLPrefix)
 	if !ok {
@@ -442,9 +416,7 @@ func uploadedAvatarFileName(avatarURL string) string {
 	return name
 }
 
-// isOwnUploadedAvatarName reports whether name has the exact shape
-// UploadUserAvatar gives userID's files: <userID>-<digits><allowed ext>. The
-// name comes from a stored value, and this shape cannot reach another user's
+// The name comes from a stored value; this shape cannot reach another user's
 // file or leave the avatars directory.
 func isOwnUploadedAvatarName(userID int64, name string) bool {
 	rest, ok := strings.CutPrefix(name, strconv.FormatInt(userID, 10)+"-")
@@ -459,10 +431,8 @@ func isOwnUploadedAvatarName(userID int64, name string) bool {
 	return helpers.IsImageExtension(ext)
 }
 
-// deleteUploadedAvatar removes the file UploadUserAvatar wrote for userID.
-// The path comes from a stored value, so only the exact name the upload
-// produces for this user is deleted; any other value, including another user's
-// file or one that climbs out of the static directory, is left alone.
+// The path comes from a stored value, so only the exact name the upload makes
+// for this user is deleted.
 func (app *Application) deleteUploadedAvatar(userID int64, avatarURL string) {
 	name := uploadedAvatarFileName(avatarURL)
 	if !isOwnUploadedAvatarName(userID, name) {
@@ -479,8 +449,8 @@ func (app *Application) deleteUploadedAvatar(userID int64, avatarURL string) {
 	}
 }
 
-// DeleteUserAccount takes a cookie session only, like the other account
-// changes a stolen device token must not reach.
+// Cookie session only, like other account changes a stolen device token must
+// not reach.
 func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request) {
 	userID, ok := app.requireSessionUserID(w, r)
 	if !ok {
@@ -523,8 +493,6 @@ func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Account deleted successfully"})
 }
 
-// deleteUserWithRooms deletes the user and returns the watch rooms the cascade
-// changed, read in the same transaction.
 func (app *Application) deleteUserWithRooms(ctx context.Context, userID int64) (deletedUserRooms, error) {
 	tx, err := app.DB.BeginTx(ctx, nil)
 	if err != nil {

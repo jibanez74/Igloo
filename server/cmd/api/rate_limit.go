@@ -17,9 +17,8 @@ type rateBucket struct {
 	windowStart time.Time
 }
 
-// rateLimiter is a minimal fixed-window limiter for auth endpoints. State is
-// in-memory and per-process, which is sufficient for the single-binary home
-// server deployment; it resets on restart.
+// Fixed-window limiter for auth endpoints; in-memory and per-process, which
+// suits the single-binary deployment.
 type rateLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]rateBucket
@@ -33,10 +32,8 @@ func newRateLimiter() *rateLimiter {
 	}
 }
 
-// Allow reports whether another attempt is permitted for key within the given
-// fixed window, and records the attempt when it is. A refused attempt also
-// gets the time left until the window ends, when the next one is admitted;
-// an allowed one gets zero.
+// A refused attempt gets the time left until the window ends; an allowed one
+// gets zero.
 func (l *rateLimiter) Allow(key string, limit int, window time.Duration) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -63,10 +60,8 @@ func (l *rateLimiter) Allow(key string, limit int, window time.Duration) (bool, 
 	return true, 0
 }
 
-// evictOverflowLocked drops arbitrary buckets until the map is back at the
-// threshold. Under a flood from many distinct IPs, bounded memory matters
-// more than perfect per-key limiting; an evicted key merely restarts its
-// window on the next attempt.
+// Under a flood from many IPs, bounded memory beats perfect per-key limiting;
+// an evicted key just restarts its window.
 func (l *rateLimiter) evictOverflowLocked() {
 	for key := range l.buckets {
 		if len(l.buckets) <= rateLimiterPruneThreshold {
@@ -77,8 +72,8 @@ func (l *rateLimiter) evictOverflowLocked() {
 }
 
 func (l *rateLimiter) pruneLocked(now time.Time) {
-	// Buckets older than the longest window used anywhere (5 minutes) can no
-	// longer influence a decision.
+	// Buckets older than the longest window used (5 minutes) cannot influence a
+	// decision.
 	const maxWindow = 5 * time.Minute
 	for key, bucket := range l.buckets {
 		if now.Sub(bucket.windowStart) >= maxWindow {
@@ -87,12 +82,11 @@ func (l *rateLimiter) pruneLocked(now time.Time) {
 	}
 }
 
-// clientIPMiddleware records each request's client IP for clientIP. With no
-// trusted proxies the client is the TCP peer and forwarded headers are
-// ignored, since any client can send them. With trusted proxies, a request
-// whose peer is one of them names its client in X-Forwarded-For: the
-// right-most entry that is not itself a trusted proxy. RemoteAddr is never
-// rewritten, so the request log keeps the real peer.
+// With no trusted proxies the client is the TCP peer and forwarded headers are
+// ignored, since any client can send them. With trusted proxies, a request from
+// one names its client in X-Forwarded-For: the right-most entry that is not
+// itself trusted. RemoteAddr is never rewritten, so the request log keeps the
+// real peer.
 func clientIPMiddleware(trustedProxies []netip.Prefix) func(http.Handler) http.Handler {
 	if len(trustedProxies) == 0 {
 		return middleware.ClientIPFromRemoteAddr
@@ -105,10 +99,8 @@ func clientIPMiddleware(trustedProxies []netip.Prefix) func(http.Handler) http.H
 	return middleware.ClientIPFromXFF(prefixes...)
 }
 
-// clientIP returns the IP that rate limits key on, as clientIPMiddleware
-// resolved it. When it resolved none (a trusted proxy sent no usable
-// X-Forwarded-For), the peer stands in: the proxy's shared bucket is the
-// safe answer, never a header value.
+// When none was resolved (a trusted proxy sent no usable X-Forwarded-For) the
+// peer stands in: the proxy's shared bucket is safe, a header value never is.
 func clientIP(r *http.Request) string {
 	if ip := middleware.GetClientIP(r.Context()); ip != "" {
 		return ip
@@ -117,9 +109,8 @@ func clientIP(r *http.Request) string {
 	return remoteAddrIP(r.RemoteAddr)
 }
 
-// remoteAddrIP returns the host of remoteAddr, with an IPv4-mapped address
-// folded to IPv4 as clientIPMiddleware stores it, so the fallback keys a
-// client the same way.
+// IPv4-mapped addresses fold to IPv4 as clientIPMiddleware stores them, so the
+// fallback keys a client the same way.
 func remoteAddrIP(remoteAddr string) string {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {

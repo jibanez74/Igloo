@@ -37,22 +37,18 @@ type searchCategoryData[T any] struct {
 }
 
 // sqlc cannot parse FTS5 MATCH expressions, so these queries are hand-written
-// and executed directly against app.DB. Result columns are scanned into the
-// existing sqlc-generated row types so the JSON shape matches the regular
-// list endpoints and the frontend cards work unchanged.
-//
-// bm25() column weights bias ranking toward name/title matches over
-// descriptive fields when the exact/prefix CASE buckets tie.
-//
-// The FTS table joins its rows with CROSS JOIN, which SQLite never reorders, so
-// the MATCH runs once as the outer loop. With an INNER JOIN, statistics taken
-// while a library was tiny put the FTS table on the inner side and re-ran the
-// prefix match for every row of the table. Each ORDER BY ends in the id, so the
-// join changes neither the rows nor their order.
-//
-// The ranking buckets compare with NOCASE and a plain LIKE, not LOWER() on both
-// sides, which copied every string it compared. Without ICU, lower(), NOCASE
-// and LIKE all fold ASCII letters only, so every row lands in the same bucket.
+// and scanned into the sqlc row types so the JSON shape matches the list
+// endpoints.
+// bm25() weights bias ranking toward name/title matches when the exact/prefix
+// CASE buckets tie.
+// The FTS table joins with CROSS JOIN, which SQLite never reorders, so MATCH
+// runs once as the outer loop. With INNER JOIN, statistics taken while a
+// library was tiny put the FTS table on the inner side and re-ran the prefix
+// match per row. Each ORDER BY ends in the id, so the join changes neither rows
+// nor order.
+// Ranking buckets use NOCASE and plain LIKE, not LOWER() on both sides, which
+// copied every string compared. Without ICU, lower(), NOCASE and LIKE all fold
+// ASCII only, so every row lands in the same bucket.
 
 const searchMoviesSQL = `
 SELECT m.id, m.title, m.poster_path, m.year, m.certification
@@ -170,9 +166,6 @@ ORDER BY
   t.id
 LIMIT ? OFFSET ?`
 
-// searchEntity describes one searchable category: its SQL, the fts5vocab
-// table used for typo correction, the positional ranking arguments its page
-// query expects, and how to scan a result row.
 type searchEntity[T any] struct {
 	name       string
 	pageSQL    string
@@ -290,8 +283,6 @@ func normalizeSearchPage(page, total, perPage int64) (int64, int64) {
 	return page, pages
 }
 
-// searchStatementQueries are the hand-written search queries, prepared once at
-// startup by prepareSearchStatements.
 var searchStatementQueries = []string{
 	searchMoviesSQL, searchMoviesCountSQL,
 	searchShowsSQL, searchShowsCountSQL,
@@ -301,11 +292,9 @@ var searchStatementQueries = []string{
 	searchVocabGenerationSQL,
 }
 
-// searchStatements holds the search queries prepared at startup, next to
-// database.Prepare for the sqlc queries, so a search skips SQLite's parse and
-// plan for every query it runs and a broken query fails the boot rather than
-// the first search. Up to ten queries make up one /api/search request. The map
-// is written once before the server starts and only read afterwards.
+// Prepared at startup so a search skips SQLite's parse and plan (up to ten
+// queries per /api/search request) and a broken query fails the boot. Written
+// once before the server starts, read-only afterwards.
 type searchStatements map[string]*sql.Stmt
 
 func prepareSearchStatements(ctx context.Context, db *sql.DB) (searchStatements, error) {
@@ -352,8 +341,7 @@ func (app *Application) searchCount(ctx context.Context, query, match string) (i
 	return total, nil
 }
 
-// searchEntityPage runs the entity's page query for an already-resolved MATCH
-// expression. raw is the user's original query, used only for ranking.
+// raw is the user's original query, used only for ranking.
 func searchEntityPage[T any](ctx context.Context, app *Application, e searchEntity[T], raw, match string, limit, offset int64) ([]T, error) {
 	exact, prefix := searchRankArgs(raw)
 	args := append([]any{match}, e.rankArgs(exact, prefix)...)
@@ -384,8 +372,6 @@ func searchEntityPage[T any](ctx context.Context, app *Application, e searchEnti
 	return out, nil
 }
 
-// searchEntityTopN resolves the match for one entity and returns its top
-// results plus the total match count, for the combined /api/search response.
 func searchEntityTopN[T any](ctx context.Context, app *Application, e searchEntity[T], raw string, limit int64) (searchSection[T], error) {
 	section := searchSection[T]{Results: []T{}}
 
@@ -453,9 +439,8 @@ func (app *Application) SearchAll(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSearchCategory implements the shared paginated category endpoint
-// behavior. Exported per-category methods below exist so the router and
-// OpenAPI coverage keep stable handler names.
+// The exported per-category methods exist so the router and OpenAPI coverage
+// keep stable handler names.
 func handleSearchCategory[T any](app *Application, e searchEntity[T], w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	page, perPage := parsePageAndPerPage(r, libraryDefaultPerPage, libraryMaxPerPage)

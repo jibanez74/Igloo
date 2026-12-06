@@ -11,22 +11,17 @@ import (
 	"sync"
 )
 
-// spotifySearcher is the part of the Spotify client the Request Track picker
-// uses; the Request Album search uses the worker's album searches.
 type spotifySearcher interface {
 	SearchTracks(ctx context.Context, title string) ([]spotify.FullTrack, error)
 	SearchArtists(ctx context.Context, name string) ([]spotify.FullArtist, error)
 }
 
-// spotifyClient is the Spotify client as the app uses it: the request
-// pickers' searches and the music worker's lookups.
 type spotifyClient interface {
 	spotifySearcher
 	music.SpotifyService
 }
 
-// spotifyClients keeps the client of the latest credentials, so the app token
-// it holds serves every request and pass until the credentials change.
+// Keeps the client of the latest credentials so its app token is reused.
 type spotifyClients struct {
 	mu     sync.Mutex
 	key    [2]string
@@ -43,8 +38,6 @@ func (c *spotifyClients) get(clientID, clientSecret string) spotifyClient {
 	return c.client
 }
 
-// currentSpotify is the client for the credentials the settings hold now,
-// nil without both of them.
 func (app *Application) currentSpotify() spotifyClient {
 	settings := app.CurrentSettings()
 	clientID, clientSecret := settings.SpotifyClientID.String, settings.SpotifyClientSecret.String
@@ -62,9 +55,6 @@ func (app *Application) GetSpotifyStatus(w http.ResponseWriter, r *http.Request)
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"available": app.currentSpotify() != nil}})
 }
 
-// readSpotifySearchTitle reads the title a Spotify track search names and returns
-// the client to search with, answering 503 when Spotify is not configured and
-// 400 for a bad body or a blank title.
 func (app *Application) readSpotifySearchTitle(w http.ResponseWriter, r *http.Request) (spotifySearcher, string, bool) {
 	client := app.currentSpotify()
 	if client == nil {
@@ -97,8 +87,6 @@ type spotifyTrackSearchResult struct {
 	SpotifyURL  string   `json:"spotify_url"`
 }
 
-// SearchSpotifyTracks backs the "Request Track" picker. Unlike album results,
-// track results carry no "already in library" flag.
 func (app *Application) SearchSpotifyTracks(w http.ResponseWriter, r *http.Request) {
 	client, title, ok := app.readSpotifySearchTitle(w, r)
 	if !ok {

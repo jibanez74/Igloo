@@ -34,8 +34,8 @@ func (app *Application) IdentifyMovie(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
-	// Answer an unknown movie before spending a TMDB request on it. The
-	// transaction below looks the movie up again for a concurrent delete.
+	// Answer an unknown movie before spending a TMDB request; the transaction
+	// below rechecks for a concurrent delete.
 	exists, err := app.Queries.MovieExists(ctx, id)
 	if err != nil {
 		app.serverError(w, err, getMovieLogMessage, "failed to fetch movie", "id", id)
@@ -48,8 +48,8 @@ func (app *Application) IdentifyMovie(w http.ResponseWriter, r *http.Request) {
 
 	tmdbMovie := &tmdb.TmdbMovie{TmdbID: payload.TmdbID}
 	if err := app.Tmdb.GetTmdbMovieByID(ctx, tmdbMovie); err != nil {
-		// 404 already answers an unknown local movie here, so an id TMDB does
-		// not know is a bad request field rather than a missing resource.
+		// 404 already covers an unknown local movie, so an id TMDB does not
+		// know is a bad request field.
 		if tmdb.IsNotFound(err) {
 			helpers.ErrorJSON(w, errors.New("tmdb_id not found on TMDB"), http.StatusBadRequest)
 			return
@@ -80,9 +80,6 @@ func (app *Application) IdentifyMovie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The scanner owns the definition of which relationships a TMDB match
-	// replaces, so identifying a movie by hand reuses it. The wrapped error
-	// names the step that failed.
 	err = moviescanner.ApplyTmdbMetadata(ctx, qtx, movie.ID, tmdbMovie)
 	if err != nil {
 		app.serverError(w, err, "failed to apply tmdb metadata", "failed to update movie metadata", "movie_id", movie.ID)
@@ -142,7 +139,6 @@ func (app *Application) UpdateMovieMetadata(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Start from current values; only override fields present in the request.
 	params := database.UpdateMovieParams{
 		ID:                 movie.ID,
 		Title:              movie.Title,
@@ -182,9 +178,9 @@ func (app *Application) UpdateMovieMetadata(w http.ResponseWriter, r *http.Reque
 	if payload.Certification != nil {
 		params.Certification = helpers.NullString(*payload.Certification)
 	}
-	// A value equal to the one the movie returns, or the URL of any
-	// downloaded copy, which a form opened before the copies were reverted
-	// may still send, leaves that image as it is: a copy is never a source.
+	// A value equal to what the movie returns, or the URL of any downloaded
+	// copy (a form opened before the copies were reverted may still send one),
+	// leaves the image as is: a copy is never a source.
 	isNewPoster := isNewArtworkSource(payload.PosterPath, movie.PosterPath)
 	if isNewPoster {
 		params.PosterPathSource = helpers.NullString(*payload.PosterPath)
@@ -225,7 +221,6 @@ func (app *Application) DeleteMovie(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		DeleteFile bool `json:"delete_file"`
 	}
-	// DELETE may omit the body; delete_file defaults to false.
 	_ = helpers.ReadJSON(w, r, &payload)
 
 	ctx := r.Context()
@@ -240,10 +235,10 @@ func (app *Application) DeleteMovie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The cascade removes the movie's watch rooms, so their ids are read in the
-	// same transaction and invalidated after the commit, as the scanner does.
-	// Caches are evicted after the delete, never before: a request that missed
-	// the cache while the row still existed would otherwise republish it.
+	// The cascade removes the movie's watch rooms, so read their ids in the
+	// same transaction and invalidate after the commit. Evict caches after the
+	// delete, never before: a request that missed the cache while the row
+	// existed would republish it.
 	var roomIDs []int64
 	tx := scanner.TxRunner{DB: app.DB, Mu: &app.ScannerDBMu, Queries: app.Queries}
 	err = tx.Run(ctx, func(qtx *database.Queries) error {
@@ -271,9 +266,6 @@ func (app *Application) DeleteMovie(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "movie deleted successfully"})
 }
 
-// isNewArtworkSource reports whether an edited image path is a source to
-// store: one sent, other than the value the movie returns and not the URL of
-// a downloaded copy.
 func isNewArtworkSource(sent *string, current sql.NullString) bool {
 	if sent == nil || *sent == current.String {
 		return false

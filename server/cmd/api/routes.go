@@ -17,24 +17,22 @@ func (app *Application) InitRouter() {
 	app.registerWebSocketRoutes(router)
 
 	// A static document needs no session, so it stays outside the session
-	// group: nothing to load or save, and no session failure to answer.
+	// group.
 	router.Get("/api/openapi.json", app.ServeOpenAPIDocument)
 
 	router.Group(func(r chi.Router) {
 		r.Use(app.LoadAndSaveSession)
-		// The session middleware is where io.ReaderFrom is lost, so the
-		// capability is restored immediately inside it.
+		// The session middleware is where io.ReaderFrom is lost, so restore it
+		// immediately inside.
 		r.Use(restoreSendfile)
 		app.registerAPIRoutes(r)
 	})
 
-	// The SPA's files are the same for everyone and never read the session,
-	// so they skip it too: loading one per asset was wasted work, and its
-	// Vary: Cookie had browsers revalidate year-cached assets whenever the
-	// cookie changed. /api paths still resolve to the API routes above.
+	// The SPA's files never read the session, so they skip it: its Vary: Cookie
+	// made browsers revalidate year-cached assets whenever the cookie changed.
+	// /api paths still resolve to the API routes above.
 	// HEAD needs its own registration: chi resolves methods separately, so a
-	// GET-only route answers HEAD with 405. ServeFrontend serves HEAD correctly
-	// through http.ServeContent.
+	// GET-only route answers HEAD with 405.
 	router.Get("/*", app.ServeFrontend)
 	router.Head("/*", app.ServeFrontend)
 
@@ -203,8 +201,8 @@ func (app *Application) registerShowRoutes(r chi.Router) {
 		r.Get("/genres/{genreId}/shows", app.GetShowsByGenreLibrary)
 		r.Get("/details/{id}", app.GetShowDetails)
 		r.Get("/{id}/seasons/{seasonNumber}/episodes", app.GetShowSeasonEpisodes)
-		// Episode playback mirrors the movie routes one for one; the static
-		// "episodes" segment wins over "{id}" in chi, as "details" does above.
+		// Mirrors the movie routes; the static "episodes" segment wins over
+		// "{id}" in chi.
 		r.Route("/episodes/{id}", func(r chi.Router) {
 			r.Get("/", app.GetShowEpisode)
 			r.Get("/technical-details", app.GetShowEpisodeTechnicalDetails)

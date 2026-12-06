@@ -116,8 +116,8 @@ func (app *Application) LookupQuickConnect(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Shares the approve bucket so lookup cannot be used to guess codes
-	// faster than approve alone would allow.
+	// Shares the approve bucket so lookup cannot guess codes faster than
+	// approve allows.
 	if allowed, wait := app.AuthLimiter.Allow("approve:"+strconv.FormatInt(userID, 10), 10, 5*time.Minute); !allowed {
 		tooManyAttempts(w, wait)
 		return
@@ -186,9 +186,8 @@ func (app *Application) ApproveQuickConnect(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// issueDeviceToken creates the devices row for a freshly authenticated
-// device. The plaintext token exists only in the caller's response; on
-// failure an error response has already been written and ok is false.
+// The plaintext token exists only in the caller's response; on failure an error
+// response has already been written and ok is false.
 func (app *Application) issueDeviceToken(w http.ResponseWriter, r *http.Request, userID int64, deviceName, platform, appVersion string) (string, database.CreateDeviceRow, bool) {
 	token, tokenHash := generateDeviceToken()
 	device, err := app.Queries.CreateDevice(r.Context(), database.CreateDeviceParams{
@@ -208,10 +207,8 @@ func (app *Application) issueDeviceToken(w http.ResponseWriter, r *http.Request,
 	return token, device, true
 }
 
-// normalizeQuickConnectCode accepts a code the way a person reads it off a
-// screen: any casing, and with the spacing or dashes a client may use to make
-// it legible. Only separators are dropped. Removing every character outside the
-// alphabet would let a mistyped "ABC2340" collapse into a valid code.
+// Only separators are dropped: removing every character outside the alphabet
+// would let a mistyped "ABC2340" collapse into a valid code.
 func normalizeQuickConnectCode(code string) string {
 	stripSeparators := func(r rune) rune {
 		isSeparator := r == ' ' || r == '\t' || r == '-'

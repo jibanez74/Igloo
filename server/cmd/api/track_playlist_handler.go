@@ -9,15 +9,11 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// playlistSummary is a listed music playlist. Its Artwork replaces the row's
-// JSON text of the same name with the decoded list of covers for the card, and
-// Owner folds the row's owner columns, which it hides, into a userSummary.
 type playlistSummary struct {
 	database.GetPlaylistsWithCollaboratorAccessRow
 	Artwork []string    `json:"artwork"`
 	Owner   userSummary `json:"owner"`
-	// The always-nil shadows keep the row's owner_name and owner_avatar out
-	// of the JSON: a shallower field of the same name hides the embedded one.
+	// Always-nil shadows keep owner_name and owner_avatar out of the JSON.
 	OwnerName   *struct{} `json:"owner_name,omitempty"`
 	OwnerAvatar *struct{} `json:"owner_avatar,omitempty"`
 }
@@ -389,9 +385,8 @@ func (app *Application) ReorderPlaylistTracks(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// One transaction for the whole reorder, so a long playlist costs one fsync
-	// and a failed update leaves no partial order behind. An id that is not in
-	// the playlist updates no row, which is not an error.
+	// One transaction: a failed update leaves no partial order. An id not in the
+	// playlist updates no row, which is not an error.
 	tx, err := app.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		app.serverError(w, err, "failed to begin reorder transaction", "failed to reorder tracks", "playlist_id", playlistId)
@@ -500,7 +495,7 @@ func (app *Application) addCollaborator(
 		return
 	}
 
-	// A missing user_id decodes to 0; it is a bad request, not an unknown user.
+	// A missing user_id decodes to 0; that is a bad request.
 	if req.UserId < 1 {
 		helpers.ErrorJSON(w, errors.New("user_id is required"), http.StatusBadRequest)
 		return

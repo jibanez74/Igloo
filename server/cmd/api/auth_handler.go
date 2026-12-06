@@ -15,8 +15,6 @@ const (
 	cookieUserID              = "user_id"
 	invalidCredentialsMessage = "invalid email or password provided"
 
-	// Logged wherever a stored hash is compared: login, device login, and the
-	// password change in user_handler.go.
 	comparePasswordHashLogMessage = "failed to compare password hash"
 )
 
@@ -25,9 +23,8 @@ type AuthRequest struct {
 	Password string `json:"password"`
 }
 
-// Browser and device logins accept the same credentials, so they draw on one
-// per-IP budget; a limit on only one of them would leave the other open to
-// password guessing.
+// Browser and device logins share one per-IP budget; limiting only one would
+// leave the other open to guessing.
 const (
 	loginAttemptLimit  = 10
 	loginAttemptWindow = 5 * time.Minute
@@ -37,8 +34,6 @@ func (app *Application) allowLoginAttempt(r *http.Request) (bool, time.Duration)
 	return app.AuthLimiter.Allow("login:"+clientIP(r), loginAttemptLimit, loginAttemptWindow)
 }
 
-// verifyCredentials loads the user an email and password sign in as, answering
-// 401 for an unknown email or a wrong password and 500 for a failed lookup.
 func (app *Application) verifyCredentials(w http.ResponseWriter, r *http.Request, email, password string) (database.User, bool) {
 	user, err := app.Queries.GetUserByEmail(r.Context(), email)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -117,8 +112,6 @@ type DeviceAuthRequest struct {
 	AppVersion string `json:"app_version"`
 }
 
-// AuthenticateDevice is the password-based login path for TV / mobile
-// clients. It issues a long-lived bearer token and never touches the session.
 func (app *Application) AuthenticateDevice(w http.ResponseWriter, r *http.Request) {
 	if allowed, wait := app.allowLoginAttempt(r); !allowed {
 		tooManyAttempts(w, wait)

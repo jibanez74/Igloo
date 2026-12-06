@@ -16,8 +16,7 @@ const (
 	pinAttemptWindow = time.Minute
 )
 
-// validatePin enforces exactly 4 ASCII digits. Byte-wise comparison rejects
-// non-ASCII digit runes that a rune-based check would accept.
+// Byte-wise: a rune-based check would accept non-ASCII digits.
 func validatePin(pin string) error {
 	if len(pin) != userPinLength {
 		return errors.New("pin must be exactly 4 digits")
@@ -30,23 +29,18 @@ func validatePin(pin string) error {
 	return nil
 }
 
-// allowPinAttempt rate-limits every code path that compares a stored PIN. The
-// 4-digit keyspace is small, so guesses through verify and change share one
-// per-user bucket.
+// The 4-digit keyspace is small, so verify and change share one per-user bucket.
 func (app *Application) allowPinAttempt(userID int64) (bool, time.Duration) {
 	return app.AuthLimiter.Allow("pin:"+strconv.FormatInt(userID, 10), pinAttemptLimit, pinAttemptWindow)
 }
 
 type UpdateUserPinRequest struct {
-	// A pointer so a missing pin is a 400 rather than a silent removal.
 	Pin        *string `json:"pin"`
 	CurrentPin string  `json:"current_pin"`
 }
 
-// UpdateUserPin sets, changes, or removes the profile PIN. An empty pin
-// removes it (mirroring the avatar convention). Device tokens are allowed so
-// a TV client can set the PIN on first sign-in, but changing or removing an
-// existing PIN requires the current PIN.
+// Device tokens may set the first PIN (TV sign-in); changing or removing one
+// requires the current PIN.
 func (app *Application) UpdateUserPin(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -125,8 +119,7 @@ func (app *Application) UpdateUserPin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetUserPin returns the plaintext PIN to its owner. Session cookie only —
-// a device bearer token from a shared TV must never be able to read it.
+// Session cookie only: a shared TV's device token must never read the PIN.
 func (app *Application) GetUserPin(w http.ResponseWriter, r *http.Request) {
 	userID, ok := app.requireSessionUserID(w, r)
 	if !ok {
@@ -149,9 +142,7 @@ type VerifyUserPinRequest struct {
 	Pin string `json:"pin"`
 }
 
-// VerifyUserPin checks a PIN for the TV profile-switch flow. A wrong PIN is
-// an expected domain outcome, so both match and mismatch return 200 with
-// data.valid — 401 stays reserved for missing/revoked credentials.
+// Mismatch is an expected outcome: 200 with data.valid; 401 means bad credentials.
 func (app *Application) VerifyUserPin(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 

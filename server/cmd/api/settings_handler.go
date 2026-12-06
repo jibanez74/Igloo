@@ -27,9 +27,8 @@ type generalSettingsResponse struct {
 	TranscodeDir        string  `json:"transcode_dir"`
 }
 
-// Every field is a pointer: the endpoint replaces the whole configuration, so
-// a missing or null field is a 400 rather than a silent blank or false that
-// would erase the stored value.
+// Every field is a pointer so a missing or null field is a 400, not a silent
+// blank that would erase the stored value.
 type updateGeneralSettingsRequest struct {
 	TmdbKey             *string `json:"tmdb_key"`
 	SpotifyClientID     *string `json:"spotify_client_id"`
@@ -45,14 +44,11 @@ type updateGeneralSettingsRequest struct {
 	TranscodeDir        *string `json:"transcode_dir"`
 }
 
-// generalSettingsValues is the request with every field present and trimmed.
 type generalSettingsValues struct {
 	tmdbKey, spotifyClientID, spotifyClientSecret, musicBrainzURL, audioDBKey, fanartKey, staticDir, transcodeDir string
 	enableAppleLookups, enableMusicBrainz, enableWatcher, downloadImages                                          bool
 }
 
-// missingField names the first required field the request
-// leaves out or sets to null, or "" when every field is present.
 func (req *updateGeneralSettingsRequest) missingField() string {
 	stringFields := []struct {
 		name  string
@@ -105,7 +101,6 @@ func (req *updateGeneralSettingsRequest) values() generalSettingsValues {
 	}
 }
 
-// librarySettings is both the library settings response and the update request.
 type librarySettings struct {
 	MoviesDir *string `json:"movies_dir"`
 	ShowsDir  *string `json:"shows_dir"`
@@ -137,10 +132,8 @@ func mapLibrarySettingsResponse(settings database.Setting) librarySettings {
 	}
 }
 
-// CurrentSettings returns the in-memory settings copy that every write path
-// refreshes. The returned pointer is only ever replaced, never mutated in
-// place, so callers may read it without holding the lock -- but they must take
-// it from here rather than from the field, or the read races the replacement.
+// Read through here, not the field: the pointer is only replaced, never
+// mutated, so a direct read races the replacement.
 func (app *Application) CurrentSettings() *database.Setting {
 	app.settingsMu.RLock()
 	defer app.settingsMu.RUnlock()
@@ -148,7 +141,6 @@ func (app *Application) CurrentSettings() *database.Setting {
 	return app.settings
 }
 
-// SetSettings replaces the in-memory settings copy.
 func (app *Application) SetSettings(settings *database.Setting) {
 	app.settingsMu.Lock()
 	defer app.settingsMu.Unlock()
@@ -156,16 +148,11 @@ func (app *Application) SetSettings(settings *database.Setting) {
 	app.settings = settings
 }
 
-// withSettingsWrite runs read-modify-writes against the settings row one at a
-// time, so two concurrent admin updates cannot both read the same row and then
-// each write back the other's omitted fields. fn receives the current row and
-// returns the updated one; the cache is refreshed on success. Readers keep the
-// current copy until then: fn writes the database, whose one connection can
-// be busy with a scanner batch, and holding settingsMu meanwhile stalled every
-// CurrentSettings caller, every poster and HLS start among them.
-//
-// Anything that touches the filesystem or the network must be validated before
-// calling this -- other writers wait for the whole callback.
+// Serializes read-modify-writes so concurrent admin updates cannot overwrite
+// each other's omitted fields. Readers keep the old copy until fn succeeds: fn
+// writes the database, whose one connection can be busy with a scanner batch.
+// Validate anything touching the filesystem or network before calling; other
+// writers wait for fn.
 func (app *Application) withSettingsWrite(fn func(current database.Setting) (database.Setting, error)) (database.Setting, error) {
 	app.settingsWriteMu.Lock()
 	defer app.settingsWriteMu.Unlock()
@@ -239,15 +226,12 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// The directory validation above touches the filesystem, so it stays
-	// outside the lock; only the read-compare-write runs under it.
+	// Directory validation touches the filesystem, so it stays outside the lock.
 	var restartRequired bool
 	var previous database.Setting
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
-		// The new keys and the forgetting of the old keys' outcomes commit
-		// together: a key saved with its old outcomes left would never look
-		// them up again, as saving it once more changes nothing.
+		// Saved with its old outcomes left, a key would never look them up again.
 		tx, err := app.DB.BeginTx(r.Context(), nil)
 		if err != nil {
 			return database.Setting{}, err
@@ -271,8 +255,7 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return database.Setting{}, err
 		}
-		// Outcomes recorded under another key, failures and misses alike, are
-		// looked up again with the new one.
+		// Outcomes recorded under another key are looked up again with the new one.
 		for provider, changed := range map[string]bool{
 			"theaudiodb": current.TheaudiodbKey != updated.TheaudiodbKey,
 			"fanarttv":   current.FanarttvKey != updated.FanarttvKey,
@@ -304,8 +287,7 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	if transcodeRootMoved {
 		app.removeSubtitleTrackCacheRoot(previousTranscodeRoot)
 	}
-	// Copies stop being served when downloads go off, and the URLs of the
-	// old directory's copies stop resolving when it moves.
+	// Copies stop being served when downloads go off or the directory moves.
 	dropsCopies := previous.DownloadImages &&
 		(!updatedSettings.DownloadImages || previous.StaticDir != updatedSettings.StaticDir)
 	if dropsCopies {
@@ -315,13 +297,9 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	if artworkChanged {
 		app.syncArtwork()
 	}
-	// Albums' own art is copied into the static directory whatever the
-	// download setting, so a new one needs the copies made again. A change to
-	// anything the lookup stages read stops the stage running, which asks for
-	// no pass of its own: while a stage is still on, lookups turned on, moved
-	// to another MusicBrainz service or given other keys or Spotify
-	// credentials look up what they have not, and the stages take up what the
-	// stopped one left.
+	// Albums' own art is copied whatever the download setting, so a new one needs
+	// the copies made again. Lookup-stage changes ask for no pass of their own:
+	// a running stage picks them up and the stages take up what it left.
 	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
 		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
 		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||
@@ -341,10 +319,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// syncWatcher applies the stored watcher setting and library roots, outside
-// the settings lock. It reads the stored settings rather than the caller's
-// copy, so concurrent writes settle on the last one. Turning the watcher off
-// returns once it has released its watches.
+// Reads the stored settings, not the caller's copy, so concurrent writes settle
+// on the last one. Turning the watcher off waits for it to release its watches.
 func (app *Application) syncWatcher() {
 	if app.Watcher == nil {
 		return
@@ -352,13 +328,8 @@ func (app *Application) syncWatcher() {
 	app.Watcher.Sync(app.CurrentSettings().EnableWatcher)
 }
 
-// generalSettingsRestartRequired reports whether a change only takes effect
-// after a restart: the TMDB client is built once at startup. The static and
-// transcode directories are read live, Apple lookups are read at each music
-// scan start, MusicBrainz, TheAudioDB, fanart.tv and Spotify lookups at each
-// background pass, the Spotify request pickers at each search, the watcher
-// starts and stops with its flag, and a change to the image-download flag or
-// the static directory starts an artwork pass.
+// Only the TMDB client is built once at startup; every other setting is read
+// live or starts its own pass.
 func generalSettingsRestartRequired(previous *database.Setting, next database.Setting) bool {
 	return previous.TmdbKey != next.TmdbKey
 }
@@ -394,8 +365,6 @@ func (app *Application) UpdateLibrarySettings(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// The directory validation above touches the filesystem, so it stays
-	// outside the lock; only the write and the cache refresh run under it.
 	updatedSettings, err := app.withSettingsWrite(func(database.Setting) (database.Setting, error) {
 		return app.Queries.UpdateLibrarySettings(r.Context(), database.UpdateLibrarySettingsParams{
 			MoviesDir: moviesDir,
@@ -428,8 +397,7 @@ func validatedOptionalMediaDir(value *string) (sql.NullString, error) {
 		return sql.NullString{}, nil
 	}
 
-	// The same check startup runs, which also opens the directory: a path
-	// saved here that startup would reject is blanked at the next restart.
+	// Same check startup runs: a path startup would reject is blanked at restart.
 	err := helpers.ValidateDir(dir)
 	if err != nil {
 		return sql.NullString{}, err
@@ -438,8 +406,6 @@ func validatedOptionalMediaDir(value *string) (sql.NullString, error) {
 	return helpers.NullString(dir), nil
 }
 
-// scanLibrary carries the wording the scan endpoints and startup logs use for
-// one library.
 type scanLibrary struct {
 	name      string // "movie"
 	directory string // "movies"
@@ -484,10 +450,7 @@ func (app *Application) triggerScan(w http.ResponseWriter, library scanLibrary, 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: library.title + " library scan started"})
 }
 
-// GetScanStatus reports every library scanner in one response, so the admin
-// client polls one route for all three. Each Status copies its scanner's
-// report under that scanner's lock, one after another: the three are not one
-// snapshot, which a progress poll does not need.
+// Each Status copies under its scanner's lock; the three are not one snapshot.
 func (app *Application) GetScanStatus(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{
 		"movies": app.MovieScanner.Status(),

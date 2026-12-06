@@ -24,9 +24,9 @@ type watchRoomAuthEntry struct {
 	expiresAt time.Time
 }
 
-// watchRoomAuthCache keeps successful membership checks off SQLite on the
-// room media hot path. The generation and entries share one mutex so an
-// invalidation cannot race with publication from an older database lookup.
+// Keeps membership checks off SQLite on the room media hot path. Generation and
+// entries share one mutex so an invalidation cannot race a publication from an
+// older lookup.
 type watchRoomAuthCache struct {
 	mu         sync.Mutex
 	generation uint64
@@ -95,9 +95,7 @@ func (auth *watchRoomAuthCache) load(
 	return room, nil
 }
 
-// invalidateRoom advances the generation before removing every cached member
-// authorization for the room. Any lookup already in flight sees the older
-// generation and cannot publish its result after this method returns.
+// A lookup already in flight sees the older generation and cannot publish.
 func (auth *watchRoomAuthCache) invalidateRoom(roomID int64) {
 	auth.mu.Lock()
 	auth.generation++
@@ -109,12 +107,9 @@ func (auth *watchRoomAuthCache) invalidateRoom(roomID int64) {
 	auth.mu.Unlock()
 }
 
-// loadAuthorizedWatchRoom returns the room only when the user is a member.
-// This runs on every room media request -- each HLS segment, and each
-// byte-range request a browser issues while seeking a direct-play file -- so
-// it is a single joined query and successful results are briefly cached.
-// sql.ErrNoRows means "no room or no access" and callers do not distinguish
-// the two. Denials and query failures are never cached.
+// Runs on every room media request (each segment, each seek range request), so
+// it is one joined query with brief caching of successes. sql.ErrNoRows means no
+// room or no access, undistinguished. Denials and failures are never cached.
 func (app *Application) loadAuthorizedWatchRoom(ctx context.Context, roomID, userID int64) (database.WatchRoom, error) {
 	lookup := func(ctx context.Context, roomID, userID int64) (database.WatchRoom, error) {
 		return app.Queries.GetWatchRoomForMember(ctx, database.GetWatchRoomForMemberParams{
@@ -148,9 +143,8 @@ func (app *Application) loadAuthorizedWatchRoomForRequest(w http.ResponseWriter,
 	return room, userID, true
 }
 
-// deleteWatchRoom invalidates authorization immediately after the database
-// deletion succeeds. Callers may then clean up HLS and WebSocket state without
-// leaving a window where a stale authorization can be republished.
+// Invalidates right after the delete so cleanup cannot leave a stale
+// authorization republishable.
 func (app *Application) deleteWatchRoom(ctx context.Context, roomID int64) error {
 	err := app.Queries.DeleteWatchRoom(ctx, roomID)
 	if err != nil {

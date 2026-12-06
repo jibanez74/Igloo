@@ -15,45 +15,38 @@ import (
 	"igloo/cmd/internal/spotify"
 )
 
-// Fix match: an admin searches MusicBrainz, and Spotify when it has
-// credentials, for an album's or an artist's match, applies one, resets the
-// entity to its automatic match, or refreshes it. The music scanner does the
-// writing (scanner/music/fixmatch.go), so the background worker stays the
-// catalog's one writer beside it.
+// Fix match: an admin searches MusicBrainz (and Spotify with credentials) for
+// an album's or artist's match, applies one, resets to the automatic match, or
+// refreshes. The music scanner does the writing (scanner/music/fixmatch.go) so
+// the background worker stays the catalog's one writer.
 
 const (
-	// providerIDMaxLength bounds a provider id; MusicBrainz ids are UUIDs and
-	// Spotify's 22 characters.
 	providerIDMaxLength = 64
 )
 
-// musicianMatchSearchRequest is an artist's Fix match search: its name. An
-// album's search is Request Album's albumSearchRequest; each has its own
-// shape, so a field of the other is refused as unknown.
+// Each of album and artist search has its own shape, so a field of the other is
+// refused as unknown.
 type musicianMatchSearchRequest struct {
 	Name string `json:"name"`
 }
 
-// musicMatchRequest names the match to apply.
 type musicMatchRequest struct {
 	Provider   string `json:"provider"`
 	ProviderID string `json:"provider_id"`
 }
 
-// musicianMatchResult is one artist a Fix match search found.
 type musicianMatchResult struct {
 	Provider    string `json:"provider"`
 	ProviderID  string `json:"provider_id"`
 	ProviderURL string `json:"provider_url"`
 	Name        string `json:"name"`
-	// Details tells apart artists of one name: MusicBrainz's disambiguation,
-	// type and country.
+	// Tells apart artists of one name: MusicBrainz disambiguation, type and
+	// country.
 	Details           string `json:"details"`
 	ImageURL          string `json:"image_url"`
 	LibraryMusicianID *int64 `json:"library_musician_id,omitempty"`
 }
 
-// readMusicMatch reads and checks the match to apply.
 func readMusicMatch(w http.ResponseWriter, r *http.Request) (musicMatchRequest, bool) {
 	var payload musicMatchRequest
 	ok := readRequestJSON(w, r, &payload)
@@ -73,7 +66,6 @@ func readMusicMatch(w http.ResponseWriter, r *http.Request) (musicMatchRequest, 
 	return payload, true
 }
 
-// writeMusicMatchError answers a failed fix, reset or refresh.
 func (app *Application) writeMusicMatchError(w http.ResponseWriter, err error, noun string, provider string) {
 	providerName := "MusicBrainz"
 	if provider == albumSearchProviderSpotify {
@@ -96,9 +88,7 @@ func (app *Application) writeMusicMatchError(w http.ResponseWriter, err error, n
 	}
 }
 
-// SearchAlbumMatches backs the album Fix match picker: MusicBrainz release
-// groups and, with Spotify credentials, Spotify albums, side by side. A
-// result is marked when it is the album's own match, or, for Spotify, when
+// A result is marked when it is the album's own match, or, for Spotify, when
 // another album holds it.
 func (app *Application) SearchAlbumMatches(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid album id")
@@ -159,8 +149,7 @@ func (app *Application) SearchAlbumMatches(w http.ResponseWriter, r *http.Reques
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"results": results}})
 }
 
-// markSpotifyAlbums marks the Spotify results a library album holds; unlike
-// Request Album's marks, never by name.
+// Unlike Request Album's marks, never by name.
 func (app *Application) markSpotifyAlbums(ctx context.Context, results []albumSearchResult) error {
 	if len(results) == 0 {
 		return nil
@@ -178,7 +167,6 @@ func (app *Application) markSpotifyAlbums(ctx context.Context, results []albumSe
 	return nil
 }
 
-// FixAlbumMatch applies the chosen match and locks the album on it.
 func (app *Application) FixAlbumMatch(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid album id")
 	if !ok {
@@ -197,7 +185,6 @@ func (app *Application) FixAlbumMatch(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Album match fixed"})
 }
 
-// ResetAlbumMatch unlocks the album and drops its lookup matches.
 func (app *Application) ResetAlbumMatch(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid album id")
 	if !ok {
@@ -211,7 +198,6 @@ func (app *Application) ResetAlbumMatch(w http.ResponseWriter, r *http.Request) 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Album match reset"})
 }
 
-// RefreshAlbum queues the album's lookups ahead of the worker's other work.
 func (app *Application) RefreshAlbum(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid album id")
 	if !ok {
@@ -225,9 +211,7 @@ func (app *Application) RefreshAlbum(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Album refresh queued"})
 }
 
-// SearchMusicianMatches backs the artist Fix match picker: MusicBrainz
-// artists and, with Spotify credentials, Spotify artists, side by side. A
-// result is marked when it is the artist's own match, or, for Spotify, when
+// A result is marked when it is the artist's own match, or, for Spotify, when
 // another artist holds it.
 func (app *Application) SearchMusicianMatches(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid musician id")
@@ -294,8 +278,6 @@ func (app *Application) SearchMusicianMatches(w http.ResponseWriter, r *http.Req
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"results": results}})
 }
 
-// searchMusicBrainzArtists finds the artists named name, or known by it,
-// ahead of the music worker's requests.
 func searchMusicBrainzArtists(ctx context.Context, mb *musicbrainz.Service, name string) ([]musicianMatchResult, error) {
 	ctx, cancel := context.WithTimeout(providerhttp.WithPriority(ctx), albumSearchBudget)
 	defer cancel()
@@ -325,7 +307,6 @@ func searchMusicBrainzArtists(ctx context.Context, mb *musicbrainz.Service, name
 	return results, nil
 }
 
-// searchSpotifyArtists finds the artists a Spotify search for name lists.
 func searchSpotifyArtists(ctx context.Context, sp spotifyClient, name string) ([]musicianMatchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, albumSearchBudget)
 	defer cancel()
@@ -350,7 +331,6 @@ func searchSpotifyArtists(ctx context.Context, sp spotifyClient, name string) ([
 	return results, nil
 }
 
-// markSpotifyMusicians marks the Spotify results a library artist holds.
 func (app *Application) markSpotifyMusicians(ctx context.Context, results []musicianMatchResult) error {
 	if len(results) == 0 {
 		return nil
@@ -373,7 +353,6 @@ func (app *Application) markSpotifyMusicians(ctx context.Context, results []musi
 	return nil
 }
 
-// FixMusicianMatch applies the chosen match and locks the artist on it.
 func (app *Application) FixMusicianMatch(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid musician id")
 	if !ok {
@@ -392,7 +371,6 @@ func (app *Application) FixMusicianMatch(w http.ResponseWriter, r *http.Request)
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Musician match fixed"})
 }
 
-// ResetMusicianMatch unlocks the artist and drops its lookup matches.
 func (app *Application) ResetMusicianMatch(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid musician id")
 	if !ok {
@@ -406,8 +384,6 @@ func (app *Application) ResetMusicianMatch(w http.ResponseWriter, r *http.Reques
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Musician match reset"})
 }
 
-// RefreshMusician queues the artist's lookups ahead of the worker's other
-// work.
 func (app *Application) RefreshMusician(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid musician id")
 	if !ok {

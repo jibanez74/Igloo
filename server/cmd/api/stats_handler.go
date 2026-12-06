@@ -15,7 +15,6 @@ type RecordPlayEventRequest struct {
 	Completed      bool  `json:"completed"`
 }
 
-// The frontend records a play after its playback threshold is met.
 func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -36,11 +35,9 @@ func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) 
 
 	ctx := r.Context()
 
-	// The play-event log and the aggregate stats are one fact recorded twice;
-	// they used to be two untransacted writes, so a failure in between left
-	// them disagreeing. The track_id foreign key replaces the TrackExists
-	// pre-check that ran first: an unknown track fails the insert, and only
-	// then do we probe to tell 404 from 500.
+	// The play event and the aggregate stats are one fact, so they commit together.
+	// The track_id foreign key replaces a TrackExists pre-check: probe only after
+	// the insert fails, to tell 404 from 500.
 	err := app.recordTrackPlay(ctx, userID, req)
 	if err != nil {
 		trackOK, existsErr := app.Queries.TrackExists(ctx, req.TrackID)
@@ -56,8 +53,6 @@ func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"recorded": true}})
 }
 
-// recordTrackPlay writes the play event and the rolled-up per-track stats in
-// one transaction so the two cannot diverge.
 func (app *Application) recordTrackPlay(ctx context.Context, userID int64, req RecordPlayEventRequest) error {
 	tx, err := app.DB.BeginTx(ctx, nil)
 	if err != nil {

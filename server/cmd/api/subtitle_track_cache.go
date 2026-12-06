@@ -14,49 +14,32 @@ import (
 	"igloo/cmd/internal/ffmpeg"
 )
 
-// The subtitle track cache keeps a copy of each subtitle track a TV has
-// streamed, as a single-track Matroska file, so later streams of it — every
-// seek back inside a session reloads the stream from its start — read a few
-// megabytes instead of the whole media file again. Copies live in
-// <transcode root>/igloo-subtitle-cache/<kind>/<file id>/ and are named
-// <stream index>-<source size>-<source mtime ns>.mkv, so a changed source
-// simply misses.
+// Keeps a single-track Matroska copy of each streamed subtitle track (a seek
+// reloads the stream from its start). Named by stream index, source size and
+// mtime, so a changed source simply misses.
 const (
-	subtitleTrackCacheDirName = "igloo-subtitle-cache"
-	// A copy unused for this long is deleted; serving a copy marks it used.
+	subtitleTrackCacheDirName       = "igloo-subtitle-cache"
 	subtitleTrackCacheRetention     = 30 * 24 * time.Hour
 	subtitleTrackCacheSweepInterval = 24 * time.Hour
-	// Copying a track reads its whole media file, which takes minutes for a
-	// large remux on slow disks.
-	subtitleTrackExtractTimeout = 3 * time.Hour
-	subtitleTrackCacheExt       = ".mkv"
-	subtitleTrackTempExt        = ".tmp"
+	subtitleTrackExtractTimeout     = 3 * time.Hour
+	subtitleTrackCacheExt           = ".mkv"
+	subtitleTrackTempExt            = ".tmp"
 )
 
-// subtitleTrackCacheMaxBytes caps a copy, far above any real track — a whole
-// film of image subtitles runs to tens of megabytes — so a copy cannot eat the
-// space the transcode directory keeps free for HLS sessions. A copy that
-// reaches it is discarded. A variable so tests can shrink it.
+// Far above any real track; keeps a copy from eating the transcode directory's
+// free space for HLS.
 var subtitleTrackCacheMaxBytes int64 = 512 << 20
 
-// removeSubtitleTrackCacheDir removes an invalidated directory. A variable so
-// tests can hold a removal in progress.
 var removeSubtitleTrackCacheDir = os.RemoveAll
 
-// subtitleTrackCacheGate is how long a stream must stay open before its
-// track is copied: a TV opens and drops a stream on every start at a
-// position, and copying a track only glanced at in a menu wastes a full read
-// of the file. A variable so tests can shorten it.
+// A TV opens and drops a stream on every start at a position; copying a track
+// only glanced at wastes a full file read.
 var subtitleTrackCacheGate = 30 * time.Second
 
-// subtitleTrackSmallSourceBytes is the size below which a track copy may use
-// the second copy slot. A copy reads its whole media file, so copies run one
-// at a time to keep reads from a network share sequential; but one 50 GB
-// remux then held up every other track for half an hour. Sources under this
-// size can run beside it. A variable so tests can move the line.
+// Copies run one at a time to keep network-share reads sequential, but a 50 GB
+// remux then held up every other track; sources under this size use a second slot.
 var subtitleTrackSmallSourceBytes int64 = 8 << 30
 
-// subtitleTrackRef names one subtitle track of one media file.
 type subtitleTrackRef struct {
 	Kind            mediaKind
 	FileID          int64
@@ -77,16 +60,11 @@ func subtitleTrackCacheDir(transcodeRoot string, kind mediaKind, fileID int64) s
 	return filepath.Join(subtitleTrackCacheRoot(transcodeRoot), string(kind), fmt.Sprint(fileID))
 }
 
-// subtitleTrackCachePath is where the copy of ref made from the source as
-// described by info lives.
 func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.FileInfo) string {
 	name := fmt.Sprintf("%d-%d-%d%s", ref.StreamIndex, info.Size(), info.ModTime().UnixNano(), subtitleTrackCacheExt)
 	return filepath.Join(subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID), name)
 }
 
-// cachedSubtitleTrack returns the copy of ref made from its source as it is
-// now and marks it used, after deleting copies of the same track made from
-// an older version of the source. It returns "" when there is none.
 func (app *Application) cachedSubtitleTrack(ref subtitleTrackRef) string {
 	transcodeRoot := app.hlsTranscodeRoot()
 	if strings.TrimSpace(transcodeRoot) == "" {
@@ -117,8 +95,6 @@ func (app *Application) cachedSubtitleTrack(ref subtitleTrackRef) string {
 	return cachePath
 }
 
-// removeStaleSubtitleTrackCopies deletes the copies of one stream in dir
-// other than keep: they were made from an older version of the source.
 func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -134,10 +110,8 @@ func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string) 
 	}
 }
 
-// scheduleSubtitleTrackCache copies ref into the cache once the stream that
-// asks for it has stayed open for subtitleTrackCacheGate. It must be called
-// from the request goroutine, before the handler returns, so app.Wait counts
-// the waiter before shutdown can wait on it.
+// Must be called from the request goroutine so app.Wait counts the waiter before
+// shutdown waits.
 func (app *Application) scheduleSubtitleTrackCache(streamCtx context.Context, ref subtitleTrackRef) {
 	if app.hlsShuttingDown() {
 		return
@@ -154,10 +128,6 @@ func (app *Application) scheduleSubtitleTrackCache(streamCtx context.Context, re
 	})
 }
 
-// cacheSubtitleTrack copies ref into the cache unless a copy already
-// matches its source. Requests for one track share a run. Runs wait for a
-// copy slot (acquireSubtitleTrackExtractSlot), so at most one large and one
-// small media file are read at a time server-wide.
 func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
 	_, _, _ = app.SubtitleTrackCacheGroup.Do(ref.String(), func() (any, error) {
 		release, ok := app.acquireSubtitleTrackExtractSlot(ref)
@@ -171,11 +141,7 @@ func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
 	})
 }
 
-// acquireSubtitleTrackExtractSlot waits for a copy slot for ref and returns
-// its release. A source of subtitleTrackSmallSourceBytes or more takes only
-// the main slot, so large files are copied one at a time. A smaller source
-// prefers the small slot and takes whichever frees first, so it never waits
-// behind a large copy. It reports false when the server shuts down first.
+// Large sources take only the main slot; smaller ones take whichever frees first.
 func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (func(), bool) {
 	main := app.SubtitleTrackExtractSlot
 	small := app.SubtitleTrackSmallExtractSlot
@@ -271,19 +237,17 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef) {
 		return
 	}
 
-	// A source rewritten while it was read, or a transcode directory moved
-	// meanwhile, leaves a copy nobody would look for.
+	// A source rewritten meanwhile, or a moved transcode directory, leaves an
+	// unreachable copy.
 	after, err := os.Stat(ref.SourcePath)
 	sourceUnchanged := err == nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime())
 	rootUnchanged := app.hlsTranscodeRoot() == transcodeRoot
 	if !sourceUnchanged || !rootUnchanged {
 		return
 	}
-	// A source replaced without changing its size or modification time is
-	// only told apart by the scanner, whose invalidation may already have
-	// removed this directory. Holding the lock across the rename means an
-	// invalidation either comes first and stops it, or comes after and removes
-	// what it published.
+	// Only the scanner tells apart a source replaced with the same size and mtime,
+	// and its invalidation may have removed this directory. Holding the lock across
+	// the rename makes an invalidation either stop it or remove what it published.
 	app.SubtitleTrackCacheMu.Lock()
 	invalidated := app.SubtitleTrackCacheGeneration != generation
 	if !invalidated {
@@ -316,8 +280,6 @@ func (app *Application) subtitleTrackCacheGeneration() uint64 {
 	return app.SubtitleTrackCacheGeneration
 }
 
-// advanceSubtitleTrackCacheGeneration stops every copy being made from being
-// published. It must run before the removal it announces is scheduled.
 func (app *Application) advanceSubtitleTrackCacheGeneration() {
 	app.SubtitleTrackCacheMu.Lock()
 	defer app.SubtitleTrackCacheMu.Unlock()
@@ -330,12 +292,10 @@ func (app *Application) subtitleTrackCacheDirRemoving(dir string) bool {
 	return app.SubtitleTrackCacheRemoving[dir] > 0
 }
 
-// invalidateSubtitleTrackCache deletes every cached track of one media file,
-// and keeps a copy being made of any track from being published, since it may
-// have been read from the old file. The deletion runs off the caller's
-// goroutine because the scanner calls it holding its lock; until it is done
-// the file's copies are not served, since a source replaced keeping its size
-// and modification time would still find its old copy.
+// Also stops copies in progress from being published (they may have read the old
+// file). Deletion runs off the caller's goroutine because the scanner calls this
+// holding its lock; until it is done copies are not served, since a source
+// replaced with the same size and mtime would find its old copy.
 func (app *Application) invalidateSubtitleTrackCache(kind mediaKind, fileID int64) {
 	transcodeRoot := app.hlsTranscodeRoot()
 	if strings.TrimSpace(transcodeRoot) == "" {
@@ -364,8 +324,6 @@ func (app *Application) invalidateSubtitleTrackCache(kind mediaKind, fileID int6
 	})
 }
 
-// removeSubtitleTrackCacheRoot deletes the cache a previous transcode root
-// held; nothing reads it once the root has moved.
 func (app *Application) removeSubtitleTrackCacheRoot(transcodeRoot string) {
 	if strings.TrimSpace(transcodeRoot) == "" {
 		return
@@ -380,8 +338,6 @@ func (app *Application) removeSubtitleTrackCacheRoot(transcodeRoot string) {
 	})
 }
 
-// runSubtitleTrackCacheSweeper sweeps the cache now and then once a day
-// until ctx ends.
 func (app *Application) runSubtitleTrackCacheSweeper(ctx context.Context) {
 	ticker := time.NewTicker(subtitleTrackCacheSweepInterval)
 	defer ticker.Stop()
@@ -396,9 +352,6 @@ func (app *Application) runSubtitleTrackCacheSweeper(ctx context.Context) {
 	}
 }
 
-// sweepSubtitleTrackCache deletes copies unused for
-// subtitleTrackCacheRetention, temporary files older than any extraction can
-// run, and the directories left empty.
 func (app *Application) sweepSubtitleTrackCache(now time.Time) {
 	transcodeRoot := app.hlsTranscodeRoot()
 	if strings.TrimSpace(transcodeRoot) == "" {
@@ -439,8 +392,7 @@ func (app *Application) sweepSubtitleTrackCache(now time.Time) {
 		app.Logger.Warn("could not sweep the subtitle track cache", "path", root, "error", walkErr)
 	}
 
-	// Deepest first, so a file directory emptied above lets its kind
-	// directory go too; a directory still holding copies stays.
+	// Deepest first, so an emptied file directory lets its kind directory go too.
 	slices.Reverse(dirs)
 	for _, dir := range dirs {
 		_ = os.Remove(dir)

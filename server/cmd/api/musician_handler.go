@@ -42,8 +42,6 @@ func (app *Application) GetMusiciansAlphabetical(w http.ResponseWriter, r *http.
 	})
 }
 
-// musicianWithCatalogURLs is the musician row plus its pages on Spotify and
-// MusicBrainz, like albumWithCatalogURLs.
 type musicianWithCatalogURLs struct {
 	database.Musician
 	SpotifyURL     *string `json:"spotify_url"`

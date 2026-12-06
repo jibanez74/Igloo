@@ -15,15 +15,11 @@ import (
 	"igloo/cmd/internal/ffprobe"
 )
 
-// serveUntilShutdown runs the HTTP server and returns once ListenForShutdown
-// has finished cleaning up. ListenAndServe returns the moment Shutdown closes
-// the listener, before any cleanup has run; returning from main on that alone
-// ended the process mid-teardown, with FFmpeg children orphaned, temp
-// directories left behind, and the database and logger never closed.
+// Returns only once ListenForShutdown has finished cleaning up: ListenAndServe
+// returns as soon as Shutdown closes the listener, before any cleanup runs.
 func (app *Application) serveUntilShutdown() error {
-	// Subscribe before the listener binds: a signal landing after the port is
-	// open but before the goroutine below had registered took the default
-	// action and ended the process mid-startup with no cleanup at all.
+	// Subscribe before the listener binds so an early signal cannot take the default
+	// action and end the process mid-startup.
 	quit := subscribeShutdownSignals()
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -40,17 +36,12 @@ func (app *Application) serveUntilShutdown() error {
 	return nil
 }
 
-// subscribeShutdownSignals returns a channel that receives the first SIGINT
-// or SIGTERM; ListenForShutdown stops the subscription once it fires.
 func subscribeShutdownSignals() chan os.Signal {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	return quit
 }
 
-// ListenForShutdown blocks until quit delivers a signal, then stops the HTTP
-// server and releases every resource the process owns. It returns rather than
-// exiting so the caller decides when the process ends.
 func (app *Application) ListenForShutdown(quit chan os.Signal) {
 	<-quit
 
@@ -66,9 +57,8 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 
 	err := app.Server.Shutdown(ctx)
 	if err != nil {
-		// What outlives the grace period is a response that ends only when its
-		// client stops reading, such as a direct-play stream, which the
-		// process exit would cut anyway.
+		// What outlives the grace period is a stream that ends only when its client
+		// stops reading, which process exit would cut anyway.
 		app.Logger.Warn("closing connections still open after the shutdown grace period", "error", err)
 		closeErr := app.Server.Close()
 		if closeErr != nil {
@@ -82,7 +72,6 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 	app.DeviceExpiryCancel()
 	app.ScanCancel()
 
-	// Background tasks may still need database and logger access.
 	app.Wait.Wait()
 
 	app.SubtitleVTTCache.Flush()
@@ -93,27 +82,20 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 	app.closeLogger()
 }
 
-// shutdownGracePeriod bounds how long in-flight requests get to finish once
-// HLS is stopped. API requests take milliseconds; what is still open past it
-// is a stream that would otherwise hold the shutdown for its full length.
+// Bounds in-flight requests after HLS is stopped; API requests take milliseconds.
 const shutdownGracePeriod = 10 * time.Second
 
-// stopHLSSessions stops every FFmpeg session, which must happen before the
-// FFmpeg binary is cleaned up, and it runs before the HTTP server's graceful
-// shutdown: a segment request long-polls for up to two minutes and a manifest
-// for up to 45 seconds, Shutdown waits for every one of them, and only a
-// stopped session answers them, with the 404 clients rebase on once the server
-// is back. From here on no session starts or is published; the cache is
-// emptied under both locks the publishers take, so a creation that raced the
-// shutdown either is in this snapshot or sees the refusal.
+// Must run before the FFmpeg binary is cleaned up and before the HTTP graceful
+// shutdown: segment and manifest requests long-poll (up to 2 min / 45 s) and only
+// a stopped session answers them. The cache is emptied under both publisher
+// locks, so a creation racing shutdown is either in this snapshot or refused.
 func (app *Application) stopHLSSessions() {
 	app.beginHLSShutdown()
 
 	app.PersonalHLSMu.Lock()
 	app.RoomHLSMu.Lock()
-	// Items skips entries that expired before the janitor swept them, and
-	// Flush drops entries without OnEvicted, so the expired ones are torn
-	// down through the eviction path (tracked in app.Wait) first.
+	// Items skips expired entries and Flush skips OnEvicted, so expired ones are
+	// torn down through the eviction path first.
 	app.HLSSessionCache.DeleteExpired()
 	var sessions []*HLSSession
 	for _, item := range app.HLSSessionCache.Items() {
@@ -126,7 +108,6 @@ func (app *Application) stopHLSSessions() {
 	app.RoomHLSMu.Unlock()
 	app.PersonalHLSMu.Unlock()
 
-	// Each stop can wait seconds for FFmpeg to exit, so they run together.
 	var stops sync.WaitGroup
 	for _, session := range sessions {
 		stops.Go(func() {
@@ -172,15 +153,12 @@ func (app *Application) closeDatabase() {
 		return
 	}
 
-	// Fold this run's accumulated statistics back into sqlite_stat1 so the next
-	// startup plans against them. Best effort: a failure here must not block
-	// shutdown.
+	// Best effort: a failure must not block shutdown.
 	err := app.RefreshQueryPlannerStats(context.Background())
 	if err != nil {
 		app.Logger.Error("failed to refresh query planner statistics", "error", err)
 	}
 
-	// Close prepared statements before the connection that owns them.
 	if app.Queries != nil {
 		err = app.Queries.Close()
 		if err != nil {
