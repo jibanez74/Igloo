@@ -145,17 +145,24 @@ func TestSubtitleWebVTT_CompressesCuesForClientsThatAcceptGzip(t *testing.T) {
 	}
 }
 
-func TestSubtitleWebVTT_RejectsNegativeStart(t *testing.T) {
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	app.FFmpeg = &fakeFFmpeg{}
+func TestSubtitleWebVTT_RejectsBadRequests(t *testing.T) {
+	for _, tt := range []struct{ name, track, query string }{
+		{"RejectsNegativeStart", "0", "?start=-5"},
+		{"TrackIndexOutOfRange", "5", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			app.FFmpeg = &fakeFFmpeg{}
 
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
 
-	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=-5")
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, tt.track, tt.query)
 
-	must.Status(t, recorder, http.StatusBadRequest)
+			must.Status(t, recorder, http.StatusBadRequest)
+		})
+	}
 }
 
 func TestSubtitleWebVTT_ExtractsOnceAndServesFromCache(t *testing.T) {
@@ -218,19 +225,6 @@ func TestSubtitleWebVTT_RejectsBitmapSubtitle(t *testing.T) {
 	if fake.SubtitleCallCount() != 0 {
 		t.Fatalf("extractor call count = %d, want 0 for bitmap codec", fake.SubtitleCallCount())
 	}
-}
-
-func TestSubtitleWebVTT_TrackIndexOutOfRange(t *testing.T) {
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	app.FFmpeg = &fakeFFmpeg{}
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
-
-	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "5", "")
-
-	must.Status(t, recorder, http.StatusBadRequest)
 }
 
 // blockingSubtitleFFmpeg holds every extraction until release closes, and

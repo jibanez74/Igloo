@@ -191,22 +191,30 @@ func TestQuickConnect_ApproveUnknownCodeReturnsNotFound(t *testing.T) {
 	must.Status(t, w, http.StatusNotFound)
 }
 
-func TestQuickConnect_ApproveRejectsDeviceTokenAuth(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
+// Approving and looking up a pairing code both take a session cookie only.
+func TestQuickConnect_RejectsDeviceTokenAuth(t *testing.T) {
+	for _, tt := range []struct{ name, path string }{
+		{"Approve", "/api/quick-connect/approve"},
+		{"Lookup", "/api/quick-connect/lookup"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			app.InitRouter()
 
-	user := createTestUser(t, app, "Approver", "approver@example.com", false)
-	token := createTestDevice(t, app, user.ID, "Phone", "android")
+			user := createTestUser(t, app, "Approver", "approver@example.com", false)
+			token := createTestDevice(t, app, user.ID, "Phone", "android")
 
-	code, _ := initiateQuickConnectForTest(t, app)
+			code, _ := initiateQuickConnectForTest(t, app)
 
-	body := fmt.Sprintf(`{"code":%q}`, code)
-	req := httptest.NewRequest(http.MethodPost, "/api/quick-connect/approve", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
+			body := fmt.Sprintf(`{"code":%q}`, code)
+			req := httptest.NewRequest(http.MethodPost, tt.path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			app.Router.ServeHTTP(w, req)
 
-	must.Status(t, w, http.StatusUnauthorized)
+			must.Status(t, w, http.StatusUnauthorized)
+		})
+	}
 }
 
 func TestQuickConnect_LookupDoesNotBindOrConsumeCode(t *testing.T) {
@@ -262,24 +270,6 @@ func TestQuickConnect_LookupApprovedCodeReturnsNotFound(t *testing.T) {
 	// An already-approved code is indistinguishable from an unknown one.
 	w = lookupQuickConnectForTest(t, app, code, cookie)
 	must.Status(t, w, http.StatusNotFound)
-}
-
-func TestQuickConnect_LookupRejectsDeviceTokenAuth(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	user := createTestUser(t, app, "Approver", "approver@example.com", false)
-	token := createTestDevice(t, app, user.ID, "Phone", "android")
-
-	code, _ := initiateQuickConnectForTest(t, app)
-
-	body := fmt.Sprintf(`{"code":%q}`, code)
-	req := httptest.NewRequest(http.MethodPost, "/api/quick-connect/lookup", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	must.Status(t, w, http.StatusUnauthorized)
 }
 
 func TestQuickConnect_LookupSharesApproveRateLimit(t *testing.T) {
