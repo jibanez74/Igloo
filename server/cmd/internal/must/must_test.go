@@ -74,4 +74,9 @@ func TestStatus(t *testing.T) {
 	if !r.failed || r.message != "status = 404, want 200: missing" {
 		t.Fatalf("Status reported failed=%v %q", r.failed, r.message)
 	}
+	r = &recorder{}
+	Status(r, rec, 200, "lookup")
+	if !r.failed || r.message != "lookup status = 404, want 200: missing" {
+		t.Fatalf("labeled Status reported failed=%v %q", r.failed, r.message)
+	}
 }

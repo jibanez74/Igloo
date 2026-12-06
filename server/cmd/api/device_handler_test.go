@@ -69,7 +69,7 @@ func TestAuthenticateDevice_IsRateLimited(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/device-login", strings.NewReader(body))
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusTooManyRequests)
+	must.Status(t, w, http.StatusTooManyRequests, "11th attempt")
 	if got, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || got < 1 || got > 300 {
 		t.Fatalf("Retry-After = %q, want whole seconds within the 5-minute window", w.Header().Get("Retry-After"))
 	}

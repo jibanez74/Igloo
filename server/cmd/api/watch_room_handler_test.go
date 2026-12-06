@@ -204,6 +204,8 @@ func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 		seed        func(t *testing.T, app *Application, movieID int64)
 		wantStatus  int
 		wantMessage string
+		// Omit subtitle_track and invited_user_ids: both are optional.
+		minimalBody bool
 	}{
 		{
 			name: "DirectWithNonBrowserSafeH264Rejected",
@@ -224,7 +226,8 @@ func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 				})
 				must.NoErr(t, err, "insert feature video stream")
 			},
-			wantStatus: http.StatusCreated,
+			wantStatus:  http.StatusCreated,
+			minimalBody: true,
 		},
 		{
 			name:       "DirectWithNoVideoStreamsRejected",
@@ -242,7 +245,7 @@ func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 		{name: "DirectWithBrowserIncompatibleAudioRejected/dts", seed: withAudio("dts", "aac"), wantStatus: http.StatusBadRequest, wantMessage: audioMessage},
 		{name: "DirectWithBrowserIncompatibleAudioRejected/truehd", seed: withAudio("truehd", "aac"), wantStatus: http.StatusBadRequest, wantMessage: audioMessage},
 		{name: "DirectWithBrowserIncompatibleAudioRejected/eac3", seed: withAudio("eac3", "aac"), wantStatus: http.StatusBadRequest, wantMessage: audioMessage},
-		{name: "DirectWithFirstStreamDefaultAccepted", seed: withAudio("aac", "truehd"), wantStatus: http.StatusCreated},
+		{name: "DirectWithFirstStreamDefaultAccepted", seed: withAudio("aac", "truehd"), wantStatus: http.StatusCreated, minimalBody: true},
 	}
 
 	for _, tt := range tests {
@@ -253,17 +256,20 @@ func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 			handler := authenticatedRouter(t, app, ownerID)
 
 			body := fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":null,"invited_user_ids":[]}`, movieID)
+			if tt.minimalBody {
+				body = fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0}`, movieID)
+			}
 			req := newOpenAPIJSONRequest(http.MethodPost, "/api/watch-rooms", body)
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
 
+			assertOpenAPIExchange(t, "createWatchRoom", req, w)
 			if w.Code != tt.wantStatus {
-				t.Errorf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
+				t.Fatalf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
 			}
 			if !strings.Contains(w.Body.String(), tt.wantMessage) {
 				t.Errorf("body = %s, want it to contain %q", w.Body.String(), tt.wantMessage)
 			}
-			assertOpenAPIExchange(t, "createWatchRoom", req, w)
 		})
 	}
 }
@@ -590,7 +596,7 @@ func TestWatchRoomAccess_HTTP(t *testing.T) {
 			authenticatedRouter(t, app, tt.userID).ServeHTTP(w, req)
 
 			if w.Code != tt.want {
-				t.Errorf("status = %d, want %d: %s", w.Code, tt.want, w.Body.String())
+				t.Fatalf("status = %d, want %d: %s", w.Code, tt.want, w.Body.String())
 			}
 			assertOpenAPIExchange(t, tt.operationID, req, w)
 		})

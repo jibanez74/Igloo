@@ -26,10 +26,16 @@ func Eq[T comparable](t testing.TB, label string, got, want T) {
 	}
 }
 
-// Status stops the test unless rec answered code, printing the body.
-func Status(t testing.TB, rec *httptest.ResponseRecorder, code int) {
+// Status stops the test unless rec answered code, printing the body, prefixed
+// by label when given.
+func Status(t testing.TB, rec *httptest.ResponseRecorder, code int, label ...string) {
 	t.Helper()
-	if rec.Code != code {
-		t.Fatalf("status = %d, want %d: %s", rec.Code, code, rec.Body.String())
+	if rec.Code == code {
+		return
 	}
+	prefix := ""
+	if len(label) > 0 {
+		prefix = label[0] + " "
+	}
+	t.Fatalf("%sstatus = %d, want %d: %s", prefix, rec.Code, code, rec.Body.String())
 }

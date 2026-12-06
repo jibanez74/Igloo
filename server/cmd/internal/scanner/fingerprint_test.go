@@ -291,10 +291,12 @@ func BenchmarkStreamingHash(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		_, err = f.Seek(0, io.SeekStart)
-		must.NoErr(b, err)
-		_, err = hashFile(context.Background(), f)
-		must.NoErr(b, err)
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := hashFile(context.Background(), f); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

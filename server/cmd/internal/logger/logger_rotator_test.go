@@ -426,8 +426,9 @@ func BenchmarkRotatingWriterWrite(b *testing.B) {
 	b.SetBytes(int64(len(line)))
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := w.Write(line)
-		must.NoErr(b, err)
+		if _, err := w.Write(line); err != nil {
+			b.Fatal(err)
+		}
 	}
 	// Close flushes the buffer and closes the file, so keep it out of the
 	// per-line measurement.

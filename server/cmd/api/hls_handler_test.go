@@ -1280,7 +1280,9 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 
 	gzipRequest := httptest.NewRequest(http.MethodGet, manifestURL, nil)
 	gzipRequest.Header.Set("Accept-Encoding", "gzip")
-	compressed := serveOpenAPIExchange(t, handler, "hlsManifest", gzipRequest, http.StatusOK)
+	compressed := httptest.NewRecorder()
+	handler.ServeHTTP(compressed, gzipRequest)
+	must.Status(t, compressed, http.StatusOK)
 	if compressed.Header().Get("Content-Encoding") != "gzip" {
 		t.Fatalf("Content-Encoding = %q, want gzip", compressed.Header().Get("Content-Encoding"))
 	}
@@ -1293,6 +1295,7 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	if compressed.Body.Len() >= plain.Body.Len()/2 {
 		t.Errorf("compressed playlist is %d bytes of %d", compressed.Body.Len(), plain.Body.Len())
 	}
+	assertOpenAPIExchange(t, "hlsManifest", gzipRequest, compressed)
 
 	reader, err := gzip.NewReader(compressed.Body)
 	must.NoErr(t, err, "playlist is not gzip")

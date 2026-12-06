@@ -305,13 +305,13 @@ func TestQuickConnect_ExpiredCodeCannotBeApprovedOrRedeemed(t *testing.T) {
 
 	cookie := newAuthSessionCookie(t, app, user.ID)
 	w := lookupQuickConnectForTest(t, app, code, cookie)
-	must.Status(t, w, http.StatusNotFound)
+	must.Status(t, w, http.StatusNotFound, "lookup")
 
 	w = approveQuickConnectForTest(t, app, code, cookie)
-	must.Status(t, w, http.StatusNotFound)
+	must.Status(t, w, http.StatusNotFound, "approve")
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	must.Status(t, w, http.StatusNotFound)
+	must.Status(t, w, http.StatusNotFound, "redeem")
 }
 
 func TestNormalizeQuickConnectCode(t *testing.T) {
