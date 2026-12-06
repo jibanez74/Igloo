@@ -445,14 +445,15 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 			return err
 		}
 		id := stored.ID
-		count, err := processStreams(ctx, q, id, info.Streams)
+		tables := showStreamTables(ctx, q, id)
+		count, err := scanner.ReplaceStreams(info.Streams, tables)
 		if err != nil {
 			return err
 		}
 		if count == 0 {
 			return errors.New("no accepted video stream")
 		}
-		err = processChapters(ctx, q, id, info.Chapters)
+		err = scanner.ReplaceChapters(info.Chapters, tables)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"database/sql"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
@@ -10,10 +11,41 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
+// StreamTables are one catalog's queries for a file's streams and chapters.
+// The movie and TV catalogs store the same columns in separate tables.
+type StreamTables struct {
+	// Kind names the catalog in error messages.
+	Kind            string
+	DeleteVideo     func() error
+	DeleteAudio     func() error
+	DeleteSubtitles func() error
+	DeleteChapters  func() error
+	InsertVideo     func(VideoStreamFields) error
+	InsertAudio     func(AudioStreamFields) error
+	InsertSubtitle  func(SubtitleFields) error
+	InsertChapter   func(title string, startTime int64) error
+}
+
+// ReplaceStreams swaps a file's stored streams for the probed ones and returns
+// how many video streams it stored.
+func ReplaceStreams(streams []ffprobe.Stream, tables StreamTables) (int, error) {
+	err := tables.DeleteVideo()
+	if err != nil {
+		return 0, fmt.Errorf("delete %s video streams failed: %w", tables.Kind, err)
+	}
+	err = tables.DeleteAudio()
+	if err != nil {
+		return 0, fmt.Errorf("delete %s audio streams failed: %w", tables.Kind, err)
+	}
+	err = tables.DeleteSubtitles()
+	if err != nil {
+		return 0, fmt.Errorf("delete %s subtitles failed: %w", tables.Kind, err)
+	}
+	return ClassifyStreams(streams, tables.InsertVideo, tables.InsertAudio, tables.InsertSubtitle)
+}
+
 // VideoStreamFields, AudioStreamFields, and SubtitleFields carry one probed
-// stream with every value converted to its column type. The movie and TV
-// catalogs store the same technical columns in separate tables, so each
-// scanner maps these onto its own sqlc params.
+// stream with every value converted to its column type.
 type VideoStreamFields struct {
 	StreamIndex    int64
 	Codec          string
@@ -77,23 +109,27 @@ func ClassifyStreams(
 	videoCount := 0
 	for _, stream := range streams {
 		var err error
+		var kind string
 		switch stream.CodecType {
 		case "video":
 			artwork := stream.Disposition.AttachedPic == 1 || helpers.IsCoverArtVideoCodec(stream.CodecName)
 			if artwork {
 				continue
 			}
+			kind = "video stream"
 			err = onVideo(videoStreamFields(stream))
 			if err == nil {
 				videoCount++
 			}
 		case "audio":
+			kind = "audio stream"
 			err = onAudio(audioStreamFields(stream))
 		case "subtitle":
+			kind = "subtitle"
 			err = onSubtitle(subtitleFields(stream))
 		}
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("insert %s failed: %w", kind, err)
 		}
 	}
 	return videoCount, nil

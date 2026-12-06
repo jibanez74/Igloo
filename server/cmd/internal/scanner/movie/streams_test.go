@@ -8,6 +8,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/scanner"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -51,7 +52,7 @@ func TestProcessMovieStreamsPersistsDispositions(t *testing.T) {
 		},
 	)
 
-	_, err = processMovieStreams(ctx, testScanner.queries, movie.ID, fixture.Streams)
+	_, err = scanner.ReplaceStreams(fixture.Streams, movieStreamTables(ctx, testScanner.queries, movie.ID))
 	if err != nil {
 		t.Fatalf("process movie streams: %v", err)
 	}
@@ -144,7 +145,7 @@ func TestProcessMovieStreamsPersistsFieldOrderAndRotation(t *testing.T) {
 			fixture.Streams[0].FieldOrder = tt.fieldOrder
 			fixture.Streams[0].SideDataList = tt.sideData
 
-			_, err = processMovieStreams(ctx, testScanner.queries, movie.ID, fixture.Streams)
+			_, err = scanner.ReplaceStreams(fixture.Streams, movieStreamTables(ctx, testScanner.queries, movie.ID))
 			if err != nil {
 				t.Fatalf("process movie streams: %v", err)
 			}
@@ -212,7 +213,7 @@ func TestProcessMovieStreamsPersistsDolbyVision(t *testing.T) {
 			fixture := movieScannerMetadataFixture("120")
 			fixture.Streams[0].SideDataList = tt.sideData
 
-			_, err = processMovieStreams(ctx, testScanner.queries, movieID, fixture.Streams)
+			_, err = scanner.ReplaceStreams(fixture.Streams, movieStreamTables(ctx, testScanner.queries, movieID))
 			if err != nil {
 				t.Fatalf("process movie streams: %v", err)
 			}
