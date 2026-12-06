@@ -79,14 +79,18 @@ func TestMovieStreamTablesPersistsDispositions(t *testing.T) {
 
 // field_order and the display-matrix rotation feed the deinterlace and remux
 // decisions, so the scanner must persist them faithfully — including the
-// difference between an explicit 0-degree matrix and no matrix at all.
-func TestMovieStreamTablesPersistsFieldOrderAndRotation(t *testing.T) {
+// difference between an explicit 0-degree matrix and no matrix at all. The
+// remux gate refuses Dolby Vision profile 5 by its compatibility id of 0, so
+// the scanner must also keep 0 apart from a stream without a record.
+func TestMovieStreamTablesPersistsVideoSideData(t *testing.T) {
 	tests := []struct {
-		name         string
-		fieldOrder   string
-		sideData     []ffprobe.StreamSideData
-		wantOrder    sql.NullString
-		wantRotation sql.NullInt64
+		name              string
+		fieldOrder        string
+		sideData          []ffprobe.StreamSideData
+		wantOrder         sql.NullString
+		wantRotation      sql.NullInt64
+		wantProfile       sql.NullInt64
+		wantCompatibility sql.NullInt64
 	}{
 		{
 			name:         "interlaced with rotation",
@@ -109,56 +113,6 @@ func TestMovieStreamTablesPersistsFieldOrderAndRotation(t *testing.T) {
 			name:     "non-matrix side data carries no rotation",
 			sideData: []ffprobe.StreamSideData{{SideDataType: "H.26[45] User Data Unregistered SEI message"}},
 		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			testScanner := setupMovieScanner(t)
-			ctx := context.Background()
-
-			movieID, err := testScanner.queries.UpsertMovie(ctx, database.UpsertMovieParams{
-				Title:     "Field Order Movie",
-				FilePath:  "/movies/Field.Order.Movie.2024.mp4",
-				FileName:  "Field.Order.Movie.2024.mp4",
-				Size:      1024,
-				Container: "mp4",
-				MimeType:  helpers.VideoMimeTypes["mp4"],
-			})
-			must.NoErr(t, err, "insert movie")
-			movie, err := testScanner.queries.GetMovieByID(ctx, movieID)
-			must.NoErr(t, err)
-
-			fixture := movieScannerMetadataFixture("120")
-			fixture.Streams[0].FieldOrder = tt.fieldOrder
-			fixture.Streams[0].SideDataList = tt.sideData
-
-			_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movie.ID, fixture.Streams, &movieStreamTables)
-			must.NoErr(t, err, "replace movie streams")
-
-			videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
-			must.NoErr(t, err, "get video streams")
-			if len(videoStreams) == 0 {
-				t.Fatal("no video streams persisted")
-			}
-			if videoStreams[0].FieldOrder != tt.wantOrder {
-				t.Errorf("field_order = %+v, want %+v", videoStreams[0].FieldOrder, tt.wantOrder)
-			}
-			if videoStreams[0].Rotation != tt.wantRotation {
-				t.Errorf("rotation = %+v, want %+v", videoStreams[0].Rotation, tt.wantRotation)
-			}
-		})
-	}
-}
-
-// The remux gate refuses Dolby Vision profile 5 by its compatibility id of 0,
-// so the scanner must keep 0 apart from a stream without a record.
-func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
-	tests := []struct {
-		name              string
-		sideData          []ffprobe.StreamSideData
-		wantProfile       sql.NullInt64
-		wantCompatibility sql.NullInt64
-	}{
 		{
 			name:              "profile 8.1",
 			sideData:          []ffprobe.StreamSideData{{SideDataType: "DOVI configuration record", DVProfile: 8, DVBLSignalCompatibilityID: 1}},
@@ -171,9 +125,6 @@ func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
 			wantProfile:       sql.NullInt64{Int64: 5, Valid: true},
 			wantCompatibility: sql.NullInt64{Int64: 0, Valid: true},
 		},
-		{
-			name: "no record persists as NULL",
-		},
 	}
 
 	for _, tt := range tests {
@@ -182,9 +133,9 @@ func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
 			ctx := context.Background()
 
 			movieID, err := testScanner.queries.UpsertMovie(ctx, database.UpsertMovieParams{
-				Title:     "Dolby Vision Movie",
-				FilePath:  "/movies/Dolby.Vision.Movie.2024.mkv",
-				FileName:  "Dolby.Vision.Movie.2024.mkv",
+				Title:     "Side Data Movie",
+				FilePath:  "/movies/Side.Data.Movie.2024.mkv",
+				FileName:  "Side.Data.Movie.2024.mkv",
 				Size:      1024,
 				Container: "mkv",
 				MimeType:  helpers.VideoMimeTypes["mkv"],
@@ -192,6 +143,7 @@ func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
 			must.NoErr(t, err, "insert movie")
 
 			fixture := movieScannerMetadataFixture("120")
+			fixture.Streams[0].FieldOrder = tt.fieldOrder
 			fixture.Streams[0].SideDataList = tt.sideData
 
 			_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movieID, fixture.Streams, &movieStreamTables)
@@ -202,8 +154,15 @@ func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
 			if len(videoStreams) == 0 {
 				t.Fatal("no video streams persisted")
 			}
-			if videoStreams[0].DvProfile != tt.wantProfile || videoStreams[0].DvBlSignalCompatibilityID != tt.wantCompatibility {
-				t.Errorf("dolby vision = %+v/%+v, want %+v/%+v", videoStreams[0].DvProfile, videoStreams[0].DvBlSignalCompatibilityID, tt.wantProfile, tt.wantCompatibility)
+			video := videoStreams[0]
+			if video.FieldOrder != tt.wantOrder {
+				t.Errorf("field_order = %+v, want %+v", video.FieldOrder, tt.wantOrder)
+			}
+			if video.Rotation != tt.wantRotation {
+				t.Errorf("rotation = %+v, want %+v", video.Rotation, tt.wantRotation)
+			}
+			if video.DvProfile != tt.wantProfile || video.DvBlSignalCompatibilityID != tt.wantCompatibility {
+				t.Errorf("dolby vision = %+v/%+v, want %+v/%+v", video.DvProfile, video.DvBlSignalCompatibilityID, tt.wantProfile, tt.wantCompatibility)
 			}
 		})
 	}
