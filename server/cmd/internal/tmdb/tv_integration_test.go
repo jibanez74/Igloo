@@ -4,6 +4,7 @@ package tmdb
 
 import (
 	"context"
+	"igloo/cmd/internal/must"
 	"strings"
 	"testing"
 	"time"
@@ -23,15 +24,11 @@ func TestTVMetadataIntegration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// A fresh client makes every search (including fallback) hit TMDB.
 			client, err := New(apiKey)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			shows, err := client.SearchShowsByTitleAndYear(ctx, "Breaking Bad", tc.year...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, show := range shows {
 				name := strings.TrimSpace(show.Name)
 				if show.ID <= 0 || name == "" {
@@ -55,16 +52,12 @@ func TestTVMetadataIntegration(t *testing.T) {
 		t.Fatal("cannot check details without a search-resolved show ID")
 	}
 	client, err := New(apiKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Run("show details", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		show, err := client.GetShowDetails(ctx, showID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		validIdentity := show.ID == showID && show.Name == "Breaking Bad" && strings.HasPrefix(show.FirstAirDate, "2008-")
 		if !validIdentity {
 			t.Fatalf("unexpected show identity: %+v", show)
@@ -86,9 +79,7 @@ func TestTVMetadataIntegration(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		season, err := client.GetSeasonDetails(ctx, showID, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if season.ID <= 0 || season.SeasonNumber != 1 || season.Name == "" || len(season.Episodes) == 0 {
 			t.Fatalf("invalid season identity or episode list: %+v", season)
 		}

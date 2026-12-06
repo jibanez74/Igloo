@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 )
 
@@ -29,9 +30,7 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Service, *Client) {
 func serveFile(t *testing.T, w http.ResponseWriter, name string) {
 	t.Helper()
 	body, err := os.ReadFile("testdata/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
 }
@@ -51,9 +50,7 @@ func TestReleaseReadsTheLookup(t *testing.T) {
 	})
 
 	release, err := service.Release(context.Background(), "4bbe0f83-844a-4c02-9d7e-91d006f2c24f")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if release.Title != "21" || release.Status != "Official" || release.Date != "2011-02-22" {
 		t.Fatalf("release = %+v", release)
 	}
@@ -78,9 +75,7 @@ func TestGroupReleasesBrowsesTheGroup(t *testing.T) {
 	})
 
 	releases, err := service.GroupReleases(context.Background(), "e4174758-d333-4a8e-a31f-dd0edd51518e")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(releases) != 6 {
 		t.Fatalf("releases = %d", len(releases))
 	}
@@ -102,9 +97,7 @@ func TestReleaseKeepsTheArtistsOwnNameBesideTheCredit(t *testing.T) {
 	})
 
 	releases, err := service.SearchReleases(context.Background(), "Need You Now", "Lady A")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(releases) != 1 {
 		t.Fatalf("releases = %+v", releases)
 	}
@@ -125,21 +118,15 @@ func TestSearchReleasesEscapesTheQuery(t *testing.T) {
 	})
 
 	releases, err := service.SearchReleases(context.Background(), `AC/DC: "Live"`, "AC/DC")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := `release:"AC\/DC\: \"Live\"" AND (artist:"AC\/DC" OR artistname:"AC\/DC")`
-	if query != want {
-		t.Fatalf("query = %s, want %s", query, want)
-	}
+	must.Eq(t, "query", query, want)
 	if len(releases) != 6 || releases[0].Score != 100 || releases[0].TrackCount != 15 {
 		t.Fatalf("releases = %d, first %+v", len(releases), releases[0])
 	}
 
 	_, err = service.SearchReleases(context.Background(), "Now 1", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if query != `release:"Now 1"` {
 		t.Fatalf("title-only query = %s", query)
 	}
@@ -163,9 +150,7 @@ func TestSearchReleasesLeavesLoneMarksOutOfThePhrase(t *testing.T) {
 	}
 	for _, tc := range cases {
 		_, err := service.SearchReleases(context.Background(), tc.title, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if query != tc.want {
 			t.Errorf("query for %q = %s, want %s", tc.title, query, tc.want)
 		}
@@ -183,13 +168,9 @@ func TestSearchReleasesByArtistWords(t *testing.T) {
 	})
 
 	releases, err := service.SearchReleasesByArtistWords(context.Background(), "En Vivo", "Los Enanitos (Verdes) AND Co.")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := `release:"En Vivo" AND artist:("Los" OR "Enanitos" OR "\(Verdes\)" OR "AND" OR "Co.")`
-	if query != want {
-		t.Fatalf("query = %s, want %s", query, want)
-	}
+	must.Eq(t, "query", query, want)
 	if len(releases) != 6 {
 		t.Fatalf("releases = %d", len(releases))
 	}
@@ -231,9 +212,7 @@ func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err after %d refusals = %v", providerhttp.MaxRetries, err)
 	}
-	if calls.Load() != providerhttp.MaxRetries+1 {
-		t.Fatalf("calls = %d, want %d", calls.Load(), providerhttp.MaxRetries+1)
-	}
+	must.Eq(t, "calls", calls.Load(), providerhttp.MaxRetries+1)
 
 	for _, status := range statuses {
 		calls.Store(0)
@@ -276,9 +255,7 @@ func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
 	} {
 		sent, retryAfter = nil, tc.header
 		_, err := service.Release(context.Background(), "x")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		gap := sent[1].Sub(sent[0])
 		if gap < tc.least || gap >= tc.under {
 			t.Fatalf("Retry-After %q: retry after %v, want at least %v and under %v", tc.header, gap, tc.least, tc.under)
@@ -347,9 +324,7 @@ func TestSearchArtistsReadsNamesAndAliases(t *testing.T) {
 	})
 
 	artists, err := service.SearchArtists(context.Background(), "Blink-182")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if query != `artist:"Blink\-182"` {
 		t.Fatalf("query = %s", query)
 	}
@@ -375,9 +350,7 @@ func TestSearchArtistsByAliasAsksTheOtherNames(t *testing.T) {
 	})
 
 	artists, err := service.SearchArtistsByAlias(context.Background(), `The "Goo" Dolls`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if query != `alias:"The \"Goo\" Dolls"` {
 		t.Fatalf("query = %s", query)
 	}
@@ -396,9 +369,7 @@ func TestArtistReadsTheLookupWithItsOtherNames(t *testing.T) {
 	})
 
 	artist, err := service.Artist(context.Background(), "a/b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := Artist{ID: "a/b", Name: "Goo Goo Dolls", Disambiguation: "rock band", Type: "Group", Country: "US", Aliases: []string{"The Goo Goo Dolls", "Goo-Goo Dolls"}}
 	if !reflect.DeepEqual(artist, want) {
 		t.Fatalf("artist = %+v, want %+v", artist, want)
@@ -434,9 +405,7 @@ func TestSearchReleaseGroupsReadsTheGroups(t *testing.T) {
 	})
 
 	groups, err := service.SearchReleaseGroups(context.Background(), `Parachutes: "Live"`, "AC/DC")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := `releasegroup:"Parachutes\: \"Live\"" AND artist:"AC\/DC"`; query != want {
 		t.Fatalf("query = %s, want %s", query, want)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/music"
 	spotifyapi "igloo/cmd/internal/spotify"
 )
@@ -81,9 +82,7 @@ func matchExchange(t *testing.T, router http.Handler, operation, method, path, b
 	}
 	var envelope map[string]any
 	err := json.NewDecoder(w.Body).Decode(&envelope)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 	return envelope
 }
 
@@ -163,9 +162,7 @@ func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 	router := adminRouter(t, app)
 	id := libraryAlbum(t, app, "Blue Record", "The Band", sql.NullString{}, "")
 	_, err := app.DB.Exec(`UPDATE albums SET match_locked = 'spotify' WHERE id = ?`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	details := func() any {
 		t.Helper()
@@ -182,9 +179,7 @@ func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 			} `json:"data"`
 		}
 		err := json.NewDecoder(w.Body).Decode(&resp)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resp.Data.Album["match_locked"]
 	}
 	if lock := details(); lock != "spotify" {
@@ -249,9 +244,7 @@ func TestSearchAlbumMatches_HTTP(t *testing.T) {
 	assertOpenAPIExchange(t, "searchAlbumMatches", req, w)
 	var resp albumMatchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := []string{}
 	for _, result := range resp.Data.Results {
 		mark := ""
@@ -279,13 +272,9 @@ func TestSearchMusicianMatches_HTTP(t *testing.T) {
 	app := setupTestApp(t)
 	router := adminRouter(t, app)
 	musician, err := app.Queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{Name: "The Band", SortName: "The Band"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.DB.Exec(`UPDATE musicians SET musicbrainz_id = 'mb-own' WHERE id = ?`, musician.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fake := &fakeMusicBrainz{artists: map[string][]map[string]any{
 		`artist:"The Band"`: {
 			{"id": "mb-own", "name": "The Band", "disambiguation": "Canadian-American rock group", "type": "Group", "country": "CA"},

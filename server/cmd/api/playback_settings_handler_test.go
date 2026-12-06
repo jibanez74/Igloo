@@ -12,6 +12,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 type playbackSettingsEnvelope struct {
@@ -38,9 +39,7 @@ func seedServerPlaybackSettings(t *testing.T, app *Application, device string, u
 		ServerUploadMbps:           helpers.NullFloat64(uploadMbps),
 		HardwareAccelerationDevice: helpers.NullString(device),
 	})
-	if err != nil {
-		t.Fatalf("seed server settings: %v", err)
-	}
+	must.NoErr(t, err, "seed server settings")
 	app.SetSettings(&settings)
 }
 
@@ -115,9 +114,7 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("expected hardware device nvidia after admin set, got %q", settings.HardwareAccelerationDevice)
 	}
 	stored, err := app.Queries.GetSettings(context.Background())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
+	must.NoErr(t, err, "GetSettings")
 	if !stored.ServerUploadMbps.Valid || stored.ServerUploadMbps.Float64 != 50 ||
 		!stored.HardwareAccelerationDevice.Valid || stored.HardwareAccelerationDevice.String != helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA {
 		t.Fatalf("stored settings = %+v, want server_upload_mbps 50 and hardware device nvidia", stored)
@@ -185,9 +182,7 @@ func TestUpdatePlaybackSettings_RegularUserForbidden(t *testing.T) {
 	}
 
 	gotSettings, err := app.Queries.GetSettings(context.Background())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
+	must.NoErr(t, err, "GetSettings")
 	if !gotSettings.ServerUploadMbps.Valid || gotSettings.ServerUploadMbps.Float64 != 22 {
 		t.Fatalf("expected server_upload_mbps unchanged at 22, got valid=%v %v", gotSettings.ServerUploadMbps.Valid, gotSettings.ServerUploadMbps.Float64)
 	}
@@ -230,9 +225,7 @@ func TestUpdatePlaybackSettings_ServerUploadMbpsBoundaries(t *testing.T) {
 			}
 
 			gotSettings, err := app.Queries.GetSettings(context.Background())
-			if err != nil {
-				t.Fatalf("GetSettings: %v", err)
-			}
+			must.NoErr(t, err, "GetSettings")
 			if gotSettings.ServerUploadMbps.Valid != tc.wantValid {
 				t.Fatalf("expected server_upload_mbps valid=%v, got %v", tc.wantValid, gotSettings.ServerUploadMbps.Valid)
 			}
@@ -298,9 +291,7 @@ func TestUpdatePlaybackSettings_ConcurrentPartialUpdatesBothLand(t *testing.T) {
 	}
 
 	settings, err := app.Queries.GetSettings(context.Background())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
+	must.NoErr(t, err, "GetSettings")
 	if !settings.ServerUploadMbps.Valid || settings.ServerUploadMbps.Float64 != 42.5 {
 		t.Errorf("expected server upload 42.5 to survive, got valid=%v %v", settings.ServerUploadMbps.Valid, settings.ServerUploadMbps.Float64)
 	}
@@ -323,9 +314,7 @@ func TestUpdatePlaybackSettings_RejectsUnknownFieldsAndNullBody(t *testing.T) {
 		}
 		assertOpenAPIResponse(t, "updatePlaybackSettings", request, response)
 		settings, err := app.Queries.GetSettings(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if settings.ServerUploadMbps.Float64 != 25 || app.CurrentSettings().ServerUploadMbps.Float64 != 25 {
 			t.Fatal("rejected request changed playback settings")
 		}
@@ -395,9 +384,7 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 			if settings.HardwareFallbackReason != tc.wantReason {
 				t.Fatalf("fallback reason = %q, want %q", settings.HardwareFallbackReason, tc.wantReason)
 			}
-			if settings.MaxTranscodeHeight != tc.wantMaxHeight {
-				t.Fatalf("max transcode height = %d, want %d", settings.MaxTranscodeHeight, tc.wantMaxHeight)
-			}
+			must.Eq(t, "max transcode height", settings.MaxTranscodeHeight, tc.wantMaxHeight)
 		})
 	}
 }

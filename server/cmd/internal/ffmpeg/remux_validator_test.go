@@ -13,6 +13,7 @@ import (
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/isobmff"
+	"igloo/cmd/internal/must"
 )
 
 func TestValidateRemuxSafetyAcceptsSafeFixtures(t *testing.T) {
@@ -34,20 +35,12 @@ func TestValidateRemuxSafetyAcceptsSafeFixtures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			err := fmp4testutil.WriteHLSFixture(dir, tt.fixture)
-			if err != nil {
-				t.Fatalf("WriteHLSFixture: %v", err)
-			}
+			must.NoErr(t, err, "WriteHLSFixture")
 
 			summary, err := ValidateRemuxSafety(dir, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
-			if err != nil {
-				t.Fatalf("ValidateRemuxSafety returned error: %v", err)
-			}
-			if summary.CheckedSegments != helpers.HLS_REMUX_PREVALIDATE_SEGMENTS {
-				t.Fatalf("CheckedSegments = %d, want %d", summary.CheckedSegments, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
-			}
-			if summary.CheckedSyncSamples != helpers.HLS_REMUX_PREVALIDATE_SEGMENTS {
-				t.Fatalf("CheckedSyncSamples = %d, want %d", summary.CheckedSyncSamples, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
-			}
+			must.NoErr(t, err, "ValidateRemuxSafety returned error")
+			must.Eq(t, "CheckedSegments", summary.CheckedSegments, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
+			must.Eq(t, "CheckedSyncSamples", summary.CheckedSyncSamples, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
 		})
 	}
 }
@@ -58,9 +51,7 @@ func TestValidateRemuxSafetyRejectsNonIDRSyncSample(t *testing.T) {
 	dir := t.TempDir()
 	fixture := fmp4testutil.Fixture{SafeVideo: false, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
 	err := fmp4testutil.WriteHLSFixture(dir, fixture)
-	if err != nil {
-		t.Fatalf("WriteHLSFixture: %v", err)
-	}
+	must.NoErr(t, err, "WriteHLSFixture")
 
 	summary, err := ValidateRemuxSafety(dir, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
 	want := "validate segment 0: sync sample starts with non-IDR VCL NAL type 1"
@@ -95,9 +86,7 @@ func TestValidateRemuxSafetyRejectsMissingAndInvalidInitSegments(t *testing.T) {
 	t.Run("invalid", func(t *testing.T) {
 		dir := t.TempDir()
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte("invalid"), 0644)
-		if err != nil {
-			t.Fatalf("write invalid init: %v", err)
-		}
+		must.NoErr(t, err, "write invalid init")
 		_, err = ValidateRemuxSafety(dir, 1)
 		if err == nil || !strings.Contains(err.Error(), "invalid MP4 box bounds") {
 			t.Fatalf("error = %v, want the init segment rejected as a malformed box", err)
@@ -116,9 +105,7 @@ func TestValidateRemuxSafetyRejectsMissingVideoConfiguration(t *testing.T) {
 	mutated := append([]byte(nil), initData...)
 	copy(mutated[avcC.Start+4:avcC.Start+8], []byte("free"))
 	err = os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), mutated, 0644)
-	if err != nil {
-		t.Fatalf("write init: %v", err)
-	}
+	must.NoErr(t, err, "write init")
 
 	_, err = ValidateRemuxSafety(dir, 1)
 	if err == nil || !strings.Contains(err.Error(), "missing avcC") {
@@ -175,20 +162,14 @@ func TestValidateRemuxSafetyRejectsCorruptFragments(t *testing.T) {
 			segment := fmp4testutil.BuildSegment(fmp4testutil.BuildVideoSample(true), false)
 			tt.mutate(t, segment)
 			err := fmp4testutil.WriteFragmentFiles(dir, fmp4testutil.BuildInitMP4(), segment)
-			if err != nil {
-				t.Fatalf("write fixture: %v", err)
-			}
+			must.NoErr(t, err, "write fixture")
 
 			summary, err := ValidateRemuxSafety(dir, 1)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("error = %v, want %q", err, tt.wantErr)
 			}
-			if summary.CheckedSegments != tt.wantSegments {
-				t.Fatalf("CheckedSegments = %d, want %d", summary.CheckedSegments, tt.wantSegments)
-			}
-			if summary.CheckedSyncSamples != tt.wantSyncSamples {
-				t.Fatalf("CheckedSyncSamples = %d, want %d", summary.CheckedSyncSamples, tt.wantSyncSamples)
-			}
+			must.Eq(t, "CheckedSegments", summary.CheckedSegments, tt.wantSegments)
+			must.Eq(t, "CheckedSyncSamples", summary.CheckedSyncSamples, tt.wantSyncSamples)
 		})
 	}
 }
@@ -237,9 +218,7 @@ func TestValidateRemuxSafetyReturnsPartialSummaryOnLaterSegmentFailure(t *testin
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			err := fmp4testutil.WriteFragmentFiles(dir, fmp4testutil.BuildInitMP4(), tt.segments...)
-			if err != nil {
-				t.Fatalf("write fixture: %v", err)
-			}
+			must.NoErr(t, err, "write fixture")
 
 			summary, err := ValidateRemuxSafety(dir, tt.requestCount)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -261,17 +240,11 @@ func TestValidateRemuxSafetyAcceptsHEVCIRAPFragments(t *testing.T) {
 				segments = append(segments, fmp4testutil.BuildSegmentWithFlags(fmp4testutil.BuildHEVCVideoSample(nalType), 0, true))
 			}
 			err := fmp4testutil.WriteFragmentFiles(dir, fmp4testutil.BuildHEVCInitMP4("hvc1"), segments...)
-			if err != nil {
-				t.Fatalf("WriteFragmentFiles: %v", err)
-			}
+			must.NoErr(t, err, "WriteFragmentFiles")
 
 			summary, err := ValidateRemuxSafety(dir, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
-			if err != nil {
-				t.Fatalf("ValidateRemuxSafety returned error: %v", err)
-			}
-			if summary.CheckedSyncSamples != helpers.HLS_REMUX_PREVALIDATE_SEGMENTS {
-				t.Fatalf("CheckedSyncSamples = %d, want %d", summary.CheckedSyncSamples, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
-			}
+			must.NoErr(t, err, "ValidateRemuxSafety returned error")
+			must.Eq(t, "CheckedSyncSamples", summary.CheckedSyncSamples, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS)
 		})
 	}
 }
@@ -280,9 +253,7 @@ func TestValidateRemuxSafetyRejectsHEVCTrailingSyncSample(t *testing.T) {
 	dir := t.TempDir()
 	segment := fmp4testutil.BuildSegmentWithFlags(fmp4testutil.BuildHEVCVideoSample(fmp4testutil.HEVCNALTrailR), 0, false)
 	err := fmp4testutil.WriteFragmentFiles(dir, fmp4testutil.BuildHEVCInitMP4("hev1"), segment)
-	if err != nil {
-		t.Fatalf("WriteFragmentFiles: %v", err)
-	}
+	must.NoErr(t, err, "WriteFragmentFiles")
 
 	_, err = ValidateRemuxSafety(dir, 1)
 	if err == nil || !strings.Contains(err.Error(), "non-IRAP") {
@@ -295,9 +266,7 @@ func TestParseVideoTrackConfig_IgnoresFakeAvcCBytePatternOutsideSampleEntry(t *t
 	moov, videoTrak := videoTrakForTest(t, initData)
 
 	tkhd, found, err := boxes.FindChild(initData, videoTrak.PayloadStart, videoTrak.End, "tkhd")
-	if err != nil {
-		t.Fatalf("find tkhd: %v", err)
-	}
+	must.NoErr(t, err, "find tkhd")
 	if !found {
 		t.Fatal("missing tkhd box")
 	}
@@ -317,9 +286,7 @@ func TestParseVideoTrackConfig_IgnoresFakeAvcCBytePatternOutsideSampleEntry(t *t
 	binary.BigEndian.PutUint32(mutated[videoTrak.Start:], uint32(videoTrak.End-videoTrak.Start+len(fakeBox)))
 
 	trackID, format, err := parseVideoTrackConfig(mutated)
-	if err != nil {
-		t.Fatalf("parseVideoTrackConfig returned error: %v", err)
-	}
+	must.NoErr(t, err, "parseVideoTrackConfig returned error")
 	if trackID != 1 {
 		t.Fatalf("trackID = %d, want 1", trackID)
 	}
@@ -341,9 +308,7 @@ func TestParseTFHDResolvesBaseOffsetsAndDefaults(t *testing.T) {
 	)
 	data, tfhd := readTestBox(t, "tfhd", payload)
 	fragment, err := parseTFHD(data, isobmff.Box{Start: 22}, tfhd)
-	if err != nil {
-		t.Fatalf("parseTFHD: %v", err)
-	}
+	must.NoErr(t, err, "parseTFHD")
 	if fragment.TrackID != 9 || fragment.BaseDataOffset == nil || *fragment.BaseDataOffset != 1234 {
 		t.Fatalf("parsed base fragment = %#v", fragment)
 	}
@@ -357,9 +322,7 @@ func TestParseTFHDResolvesBaseOffsetsAndDefaults(t *testing.T) {
 	defaultMoofPayload := fmp4testutil.FullBoxPayload(0x020000, fmp4testutil.U32(3))
 	defaultMoofData, defaultMoofBox := readTestBox(t, "tfhd", defaultMoofPayload)
 	defaultMoof, err := parseTFHD(defaultMoofData, isobmff.Box{Start: 44}, defaultMoofBox)
-	if err != nil {
-		t.Fatalf("parse default-moof tfhd: %v", err)
-	}
+	must.NoErr(t, err, "parse default-moof tfhd")
 	if defaultMoof.BaseDataOffset == nil || *defaultMoof.BaseDataOffset != 44 {
 		t.Fatalf("default-base-is-moof offset = %v, want 44", defaultMoof.BaseDataOffset)
 	}
@@ -411,9 +374,7 @@ func TestParseTRUNResolvesOffsetsFlagsAndSampleOverrides(t *testing.T) {
 		)
 		data, trun := readTestBox(t, "trun", payload)
 		runResult, err := parseTRUN(data, trun, &defaultSize, &defaultFlags)
-		if err != nil {
-			t.Fatalf("parseTRUN: %v", err)
-		}
+		must.NoErr(t, err, "parseTRUN")
 		if runResult.DataOffset == nil || *runResult.DataOffset != -8 {
 			t.Fatalf("data offset = %v, want -8", runResult.DataOffset)
 		}
@@ -431,9 +392,7 @@ func TestParseTRUNResolvesOffsetsFlagsAndSampleOverrides(t *testing.T) {
 		)
 		data, trun := readTestBox(t, "trun", payload)
 		runResult, err := parseTRUN(data, trun, &defaultSize, &defaultFlags)
-		if err != nil {
-			t.Fatalf("parseTRUN: %v", err)
-		}
+		must.NoErr(t, err, "parseTRUN")
 		if len(runResult.Samples) != 2 || runResult.Samples[0].Size != 5 || runResult.Samples[1].Size != 7 {
 			t.Fatalf("sample size overrides = %#v", runResult.Samples)
 		}
@@ -446,9 +405,7 @@ func TestParseTRUNResolvesOffsetsFlagsAndSampleOverrides(t *testing.T) {
 		payload := fmp4testutil.FullBoxPayload(0, fmp4testutil.U32(1))
 		data, trun := readTestBox(t, "trun", payload)
 		runResult, err := parseTRUN(data, trun, &defaultSize, &defaultFlags)
-		if err != nil {
-			t.Fatalf("parseTRUN: %v", err)
-		}
+		must.NoErr(t, err, "parseTRUN")
 		if len(runResult.Samples) != 1 || runResult.Samples[0].Size != defaultSize || runResult.Samples[0].Flags != defaultFlags {
 			t.Fatalf("default sample resolution = %#v", runResult.Samples)
 		}
@@ -553,9 +510,7 @@ func TestParseVideoTrackConfigReadsHEVCSampleEntries(t *testing.T) {
 	for _, entryType := range []string{"hvc1", "hev1"} {
 		t.Run(entryType, func(t *testing.T) {
 			trackID, format, err := parseVideoTrackConfig(fmp4testutil.BuildHEVCInitMP4(entryType))
-			if err != nil {
-				t.Fatalf("parseVideoTrackConfig returned error: %v", err)
-			}
+			must.NoErr(t, err, "parseVideoTrackConfig returned error")
 			if trackID != 1 || format.nalLengthSize != 4 || !format.hevc {
 				t.Fatalf("trackID = %d, format = %+v; want track 1, 4-byte HEVC", trackID, format)
 			}
@@ -571,12 +526,8 @@ func TestParseVideoTrackConfigReadsHEVCNALLengthSize(t *testing.T) {
 			initData := fmp4testutil.BuildHEVCInitMP4WithConfig("hvc1", fmp4testutil.HEVCConfigPayload(width))
 
 			_, format, err := parseVideoTrackConfig(initData)
-			if err != nil {
-				t.Fatalf("parseVideoTrackConfig returned error: %v", err)
-			}
-			if format.nalLengthSize != width {
-				t.Fatalf("nalLengthSize = %d, want %d", format.nalLengthSize, width)
-			}
+			must.NoErr(t, err, "parseVideoTrackConfig returned error")
+			must.Eq(t, "nalLengthSize", format.nalLengthSize, width)
 		})
 	}
 }
@@ -614,9 +565,7 @@ func TestValidateHEVCSyncSampleAcceptsIRAPPictures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateHEVCSyncSample(fmp4testutil.BuildHEVCVideoSample(tt.nalTypes...), 4)
-			if err != nil {
-				t.Fatalf("validateHEVCSyncSample: %v", err)
-			}
+			must.NoErr(t, err, "validateHEVCSyncSample")
 		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"igloo/cmd/internal/fanarttv"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/theaudiodb"
 )
@@ -58,16 +59,12 @@ func TestMusicianAlbumsListsEveryArtistsAlbumsOnce(t *testing.T) {
 	var rows []database.GetMusicianLookupRow
 	for _, name := range []string{"Band", "Other"} {
 		row, err := f.s.Queries.GetMusicianLookup(context.Background(), f.artist(t, name).id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rows = append(rows, row)
 	}
 
 	albums, err := f.s.musicianAlbums(context.Background(), rows)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var want []int64
 	for _, title := range []string{"First", "Second", "Third"} {
 		want = append(want, f.mbAlbum(t, title).id)
@@ -104,20 +101,14 @@ func TestDeletingAnAlbumVotesItsArtistsIDsAgain(t *testing.T) {
 				if err == nil {
 					_, err = f.s.tx.DB.Exec(`UPDATE musicians SET match_locked = 'musicbrainz', musicbrainz_id = ?2 WHERE id = ?1`, band.id, want)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 
 			var album int64
 			err := f.s.tx.DB.QueryRow(`SELECT id FROM albums WHERE title = 'Deleted'`).Scan(&album)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = f.s.Queries.DeleteAlbum(context.Background(), album)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if band = f.artist(t, "Band"); band.musicbrainzID.String != want {
 				t.Fatalf("id after the delete = %v, want %s", band.musicbrainzID, want)
 			}
@@ -278,17 +269,13 @@ func TestSaveCreditArtistIDsTakesTheWrittenNameFirst(t *testing.T) {
 		{Name: "Lady A", ArtistName: "Lady A", ArtistID: "blues-id"},
 	}
 	err := saveCreditArtistIDs(ctx, f.s.Queries, f.mbAlbum(t, "Shared").id, credits)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := f.artist(t, "Lady A").musicbrainzID.String; got != "blues-id" {
 		t.Fatalf("Lady A id = %q, want the id of the credit written Lady A", got)
 	}
 
 	err = saveCreditArtistIDs(ctx, f.s.Queries, f.mbAlbum(t, "Dots").id, []musicbrainz.Credit{{Name: "Chk Chk Chk", ArtistName: "!!!", ArtistID: "chk-id"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := f.artist(t, "..."); got.musicbrainzID.Valid {
 		t.Fatalf("... id = %v, want none", got.musicbrainzID)
 	}
@@ -304,25 +291,17 @@ func TestArtistSearchKeepsAnIDSetMeanwhile(t *testing.T) {
 	ctx := context.Background()
 	id := f.artist(t, "Solo Act").id
 	row, err := f.s.Queries.GetMusicianLookup(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if row.MusicbrainzID.Valid {
 		t.Fatalf("id = %v, want none before the search", row.MusicbrainzID)
 	}
 
 	err = f.s.Queries.SaveMusicianMusicBrainzID(ctx, database.SaveMusicianMusicBrainzIDParams{MusicianID: id, MusicbrainzID: sql.NullString{String: "credited-id", Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.Queries.ReconcileMusicArtistMusicBrainzID(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status, changed, err := f.s.saveArtistSearch(ctx, 1, row, []musicbrainz.Artist{{ID: "namesake-id", Name: "Solo Act"}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if status != lookupSkipped || changed {
 		t.Fatalf("status %q changed %v, want skipped", status, changed)
 	}
@@ -391,13 +370,9 @@ func TestArtistArtStageGivesPhotoBackgroundAndBiography(t *testing.T) {
 	// TheAudioDB no longer knows the artist's new id: what it gave goes.
 	f.art.reset()
 	_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = 'moved' WHERE id = ?`, band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.artistArtStage(context.Background(), []int64{band.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	band = f.artist(t, "Band")
 	if band.thumb.Valid || band.fanart.Valid || band.summary.Valid || band.audioDBStatus.String != musicStatusUnmatched {
 		t.Fatalf("Band = thumb %v fanart %v summary %v outcome %v", band.thumb, band.fanart, band.summary, band.audioDBStatus)
@@ -413,14 +388,10 @@ func TestApplyMusicianArtLeavesAnUnchangedArtistAlone(t *testing.T) {
 	f.scan(t)
 	band := f.artist(t, "Band")
 	_, err := f.s.tx.DB.Exec(`UPDATE musicians SET updated_at = '2000-01-01 00:00:00' WHERE id = ?`, band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	err = f.s.Queries.ApplyMusicianArt(context.Background(), band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var updated string
 	err = f.s.tx.DB.QueryRow(`SELECT updated_at FROM musicians WHERE id = ?`, band.id).Scan(&updated)
 	if err != nil || updated != "2000-01-01 00:00:00" {
@@ -439,26 +410,18 @@ func TestArtistArtStageWinsOverASpotifyPhoto(t *testing.T) {
 	ctx := context.Background()
 	spotify := "https://i.scdn.co/image/band"
 	err := f.s.Queries.SaveMusicianSpotify(ctx, database.SaveMusicianSpotifyParams{MusicianID: band.id, Thumb: sql.NullString{String: spotify, Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.Queries.ApplyMusicianArt(ctx, band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := f.artist(t, "Band").thumb.String; got != spotify {
 		t.Fatalf("photo = %q, want Spotify's while TheAudioDB has none", got)
 	}
 	_, err = f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE provider = 'theaudiodb'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.art.audioDB = map[string]theaudiodb.Artist{testArtistMBID("Band"): {Thumb: "https://r2.theaudiodb.com/thumb.jpg", Fanart: "https://r2.theaudiodb.com/fanart.jpg"}}
 
 	err = f.s.artistArtStage(context.Background(), []int64{band.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	band = f.artist(t, "Band")
 	if band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.fanart.String != "https://r2.theaudiodb.com/fanart.jpg" {
 		t.Fatalf("Band = thumb %v fanart %v, want TheAudioDB's", band.thumb, band.fanart)
@@ -504,9 +467,7 @@ func TestArtistArtStageKeepsTheAudioDBWhenFanartTVFails(t *testing.T) {
 			if errors.Is(fanartErr, providerhttp.ErrUnavailable) {
 				wantFanart = sql.NullString{}
 			}
-			if band.fanartStatus != wantFanart {
-				t.Fatalf("fanart.tv outcome = %v, want %v", band.fanartStatus, wantFanart)
-			}
+			must.Eq(t, "fanart.tv outcome", band.fanartStatus, wantFanart)
 			// A refusal waits for the retry pass; a failure for its backoff.
 			if wantFanart.Valid {
 				f.retryQueued(t)
@@ -542,13 +503,9 @@ func TestArtistArtStageForgetsFanartTVImagesOfAnOldID(t *testing.T) {
 
 			change(f)
 			_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = 'moved' WHERE id = ?`, band.id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = f.s.artistArtStage(context.Background(), []int64{band.id})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if band = f.artist(t, "Band"); band.fanart.Valid {
 				t.Fatalf("fanart = %v, want the old id's gone", band.fanart)
 			}
@@ -574,14 +531,10 @@ func TestArtistArtStageDropsTheArtOfALostID(t *testing.T) {
 	}
 
 	_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = NULL WHERE id = ?`, band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.art.reset()
 	err = f.s.artistArtStage(context.Background(), []int64{band.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	band = f.artist(t, "Band")
 	if band.thumb.Valid || band.fanart.Valid || band.summary.Valid || band.audioDBStatus.Valid || band.fanartStatus.Valid {
 		t.Fatalf("Band = thumb %v fanart %v summary %v outcomes %v %v, want everything gone", band.thumb, band.fanart, band.summary, band.audioDBStatus, band.fanartStatus)
@@ -590,21 +543,15 @@ func TestArtistArtStageDropsTheArtOfALostID(t *testing.T) {
 		t.Fatalf("requests = %v, want none for an artist with no id", requests)
 	}
 	row, err := f.s.Queries.GetMusicianLookup(context.Background(), band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if holdsArtistArt(row) {
 		t.Fatal("the artist is still read by every pass")
 	}
 
 	_, err = f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = ? WHERE id = ?`, id, band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.artistArtStage(context.Background(), []int64{band.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if band = f.artist(t, "Band"); band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.summary.String != "A band." {
 		t.Fatalf("Band = thumb %v summary %v, want the art back with the id", band.thumb, band.summary)
 	}
@@ -632,13 +579,9 @@ func TestArtistArtStageAsksAgainForAnIDThatComesBack(t *testing.T) {
 
 	for _, mbid := range []string{other, id} {
 		_, err := f.s.tx.DB.Exec(`UPDATE musicians SET musicbrainz_id = ? WHERE id = ?`, mbid, band.id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = f.s.artistArtStage(context.Background(), []int64{band.id})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	if band = f.artist(t, "Band"); band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.fanart.String != "https://assets.fanart.tv/bg.jpg" {
 		t.Fatalf("Band = thumb %v fanart %v, want the returning id's art back", band.thumb, band.fanart)
@@ -659,14 +602,10 @@ func TestArtistArtStageKeepsArtWhenALookupAfterARefreshFails(t *testing.T) {
 	band := f.artist(t, "Band")
 
 	err := f.s.Queries.DeleteMusicianLookupOutcomes(context.Background(), band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.art.err = errors.New("HTTP 500")
 	err = f.s.artistArtStage(context.Background(), []int64{band.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	band = f.artist(t, "Band")
 	if band.thumb.String != "https://r2.theaudiodb.com/thumb.jpg" || band.fanart.String != "https://assets.fanart.tv/bg.jpg" || band.summary.String != "A band." {
 		t.Fatalf("Band = thumb %v fanart %v summary %v, want them kept", band.thumb, band.fanart, band.summary)

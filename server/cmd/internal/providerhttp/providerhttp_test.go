@@ -3,6 +3,7 @@ package providerhttp
 import (
 	"context"
 	"errors"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -163,9 +164,7 @@ func TestRedirectsSendNoReferer(t *testing.T) {
 	t.Cleanup(origin.Close)
 
 	err := New().GetJSON(context.Background(), &Pacer{}, "thing", origin.URL+"/api/v1/json/secret-key/artist", &struct{}{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestPacerSpacesRequests(t *testing.T) {
@@ -173,9 +172,7 @@ func TestPacerSpacesRequests(t *testing.T) {
 	start := time.Now()
 	for range 3 {
 		err := p.Wait(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	if elapsed := time.Since(start); elapsed < 60*time.Millisecond {
 		t.Fatalf("3 requests took %v, want at least 2 spacings", elapsed)
@@ -217,9 +214,7 @@ func TestPriorityRequestsTakeTheNextSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &Pacer{Spacing: time.Second}
 		err := p.Wait(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		sent := make(chan string, 2)
 		go func() {
 			if p.Wait(context.Background()) == nil {
@@ -265,15 +260,11 @@ func TestBackgroundRequestsWaitForPriorityOnes(t *testing.T) {
 		go func() { background <- p.Wait(context.Background()) }()
 		synctest.Wait()
 		err = <-priorityDone
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// It leaving wakes the background request, which would otherwise
 		// wait forever and fail the bubble.
 		err = <-background
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	})
 }
 
@@ -285,9 +276,7 @@ func TestPriorityRequestsAlternateWithWaitingBackgroundOnes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &Pacer{Spacing: time.Second}
 		err := p.Wait(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		sent := make(chan string, 6)
 		wait := func(kind string) {
 			ctx := context.Background()
@@ -327,9 +316,7 @@ func TestPriorityRequestsGoOnWhenTheBackgroundOneLeaves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &Pacer{Spacing: time.Second}
 		err := p.Wait(WithPriority(context.Background()))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
 		background := make(chan error, 1)
@@ -343,9 +330,7 @@ func TestPriorityRequestsGoOnWhenTheBackgroundOneLeaves(t *testing.T) {
 			t.Fatalf("background wait = %v, want its deadline", err)
 		}
 		err = <-priority
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	})
 }
 
@@ -363,7 +348,5 @@ func TestCanceledRequestsTakeNoSlot(t *testing.T) {
 		t.Fatalf("canceled request took the slot: lastSent=%v lastPriority=%v", p.lastSent, p.lastPriority)
 	}
 	err = p.Wait(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }

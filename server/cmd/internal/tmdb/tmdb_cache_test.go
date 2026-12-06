@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -42,9 +43,7 @@ func TestCacheStaysBoundedThroughAScan(t *testing.T) {
 	}))
 
 	_, err := client.GetMoviesInTheaters(context.Background())
-	if err != nil {
-		t.Fatalf("now-playing list: %v", err)
-	}
+	must.NoErr(t, err, "now-playing list")
 
 	for id := 1; id <= tmdbCacheMaxEntries*3; id++ {
 		client.setMovie(id, &TmdbMovie{TmdbID: id})
@@ -81,9 +80,7 @@ func TestCacheStaysBoundedThroughAScan(t *testing.T) {
 		client.setMovie(-len(client.movieCache.Items())-1, &TmdbMovie{})
 	}
 	_, err = client.GetSeasonDetails(context.Background(), 7, 1)
-	if err != nil {
-		t.Fatalf("season request from a full cache: %v", err)
-	}
+	must.NoErr(t, err, "season request from a full cache")
 	if calls.Load() != 1 {
 		t.Errorf("season requests reached TMDB %d times, want 1", calls.Load())
 	}
@@ -94,9 +91,7 @@ func TestCacheStaysBoundedThroughAScan(t *testing.T) {
 
 	// The home page's list lasts its hour whatever a scan stores meanwhile.
 	_, err = client.GetMoviesInTheaters(context.Background())
-	if err != nil {
-		t.Fatalf("now-playing list after the scan: %v", err)
-	}
+	must.NoErr(t, err, "now-playing list after the scan")
 	if listCalls.Load() != 1 {
 		t.Errorf("now-playing requests reached TMDB %d times, want 1", listCalls.Load())
 	}

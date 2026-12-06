@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"igloo/cmd/internal/must"
 	"testing"
 )
 
@@ -15,23 +16,17 @@ func TestMovieStreamsAreServedFromCacheUntilInvalidated(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
 
 	first, err := app.movieStreamsFor(context.Background(), movieID)
-	if err != nil {
-		t.Fatalf("resolve movie streams: %v", err)
-	}
+	must.NoErr(t, err, "resolve movie streams")
 	if len(first.Audio) == 0 {
 		t.Fatal("fixture has no audio streams; the test cannot observe a drift")
 	}
 	original := first.Audio[0].StreamIndex
 
 	_, err = app.DB.Exec(`UPDATE audio_streams SET stream_index = stream_index + 10 WHERE movie_id = ?`, movieID)
-	if err != nil {
-		t.Fatalf("shift audio stream index: %v", err)
-	}
+	must.NoErr(t, err, "shift audio stream index")
 
 	cached, err := app.movieStreamsFor(context.Background(), movieID)
-	if err != nil {
-		t.Fatalf("resolve cached movie streams: %v", err)
-	}
+	must.NoErr(t, err, "resolve cached movie streams")
 	if cached.Audio[0].StreamIndex != original {
 		t.Errorf("second lookup re-queried the database: stream_index = %d, want the cached %d",
 			cached.Audio[0].StreamIndex, original)
@@ -42,9 +37,7 @@ func TestMovieStreamsAreServedFromCacheUntilInvalidated(t *testing.T) {
 	app.invalidateCommittedMovie(movieID)
 
 	fresh, err := app.movieStreamsFor(context.Background(), movieID)
-	if err != nil {
-		t.Fatalf("resolve movie streams after invalidation: %v", err)
-	}
+	must.NoErr(t, err, "resolve movie streams after invalidation")
 	if fresh.Audio[0].StreamIndex != original+10 {
 		t.Errorf("stream_index after invalidation = %d, want %d; the rescan's eviction did not take",
 			fresh.Audio[0].StreamIndex, original+10)

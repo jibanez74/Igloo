@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"igloo/cmd/internal/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,9 +59,7 @@ func TestWriteJSON(t *testing.T) {
 		data := map[string]string{"message": "hello"}
 
 		err := WriteJSON(w, http.StatusOK, data)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Code != http.StatusOK {
 			t.Errorf("expected status %d, got %d", http.StatusOK, w.Code)
@@ -85,9 +84,7 @@ func TestWriteJSON(t *testing.T) {
 		}
 
 		err := WriteJSON(w, http.StatusCreated, data, customHeaders)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Code != http.StatusCreated {
 			t.Errorf("expected status %d, got %d", http.StatusCreated, w.Code)
@@ -102,15 +99,11 @@ func TestWriteJSON(t *testing.T) {
 		for _, count := range []int{0, 1, 400} {
 			data := jsonTestCredits(count)
 			want, err := json.Marshal(data)
-			if err != nil {
-				t.Fatalf("marshal: %v", err)
-			}
+			must.NoErr(t, err, "marshal")
 
 			w := httptest.NewRecorder()
 			err = WriteJSON(w, http.StatusOK, data)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err, "unexpected error")
 
 			if !bytes.Equal(w.Body.Bytes(), want) {
 				t.Errorf("%d credits: body differs from json.Marshal", count)
@@ -130,9 +123,7 @@ func TestWriteJSON(t *testing.T) {
 
 		w := &negotiatingRecorder{ResponseRecorder: httptest.NewRecorder(), accepts: true}
 		err := WriteJSON(w, http.StatusOK, data)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Vary") != "Accept-Encoding" {
 			t.Fatalf("headers = %v, want gzip and Vary: Accept-Encoding", w.Header())
@@ -145,13 +136,9 @@ func TestWriteJSON(t *testing.T) {
 		}
 
 		reader, err := gzip.NewReader(w.Body)
-		if err != nil {
-			t.Fatalf("body is not gzip: %v", err)
-		}
+		must.NoErr(t, err, "body is not gzip")
 		got, err := io.ReadAll(reader)
-		if err != nil {
-			t.Fatalf("read gzip body: %v", err)
-		}
+		must.NoErr(t, err, "read gzip body")
 		if !bytes.Equal(got, want) {
 			t.Error("decompressed body differs from json.Marshal")
 		}
@@ -163,9 +150,7 @@ func TestWriteJSON(t *testing.T) {
 
 		w := &negotiatingRecorder{ResponseRecorder: httptest.NewRecorder()}
 		err := WriteJSON(w, http.StatusOK, data)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Header().Get("Content-Encoding") != "" {
 			t.Errorf("Content-Encoding = %q for a client that refused gzip", w.Header().Get("Content-Encoding"))
@@ -182,9 +167,7 @@ func TestWriteJSON(t *testing.T) {
 	t.Run("leaves a body of one packet alone", func(t *testing.T) {
 		w := &negotiatingRecorder{ResponseRecorder: httptest.NewRecorder(), accepts: true}
 		err := WriteJSON(w, http.StatusOK, jsonTestCredits(3))
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Body.Len() >= gzipMinBytes {
 			t.Fatalf("test body is %d bytes, want one under %d", w.Body.Len(), gzipMinBytes)
@@ -229,9 +212,7 @@ func TestReadJSON(t *testing.T) {
 		}
 
 		err := ReadJSON(w, r, &data)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if data.Name != "test" {
 			t.Errorf("expected name 'test', got '%s'", data.Name)
@@ -296,9 +277,7 @@ func TestErrorJSON(t *testing.T) {
 		testErr := errors.New("something went wrong")
 
 		err := ErrorJSON(w, testErr)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Code != http.StatusInternalServerError {
 			t.Errorf("expected status %d, got %d", http.StatusInternalServerError, w.Code)
@@ -318,9 +297,7 @@ func TestErrorJSON(t *testing.T) {
 		testErr := errors.New("not found")
 
 		err := ErrorJSON(w, testErr, http.StatusNotFound)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if w.Code != http.StatusNotFound {
 			t.Errorf("expected status %d, got %d", http.StatusNotFound, w.Code)

@@ -18,6 +18,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -106,13 +107,9 @@ func (f *artFixture) image(t *testing.T, rel string, content []byte) string {
 	t.Helper()
 	path := filepath.Join(f.musicDir, filepath.FromSlash(rel))
 	err := os.MkdirAll(filepath.Dir(path), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.WriteFile(path, content, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return path
 }
 
@@ -156,9 +153,7 @@ func (f *artFixture) copied(t *testing.T, art albumArt) []byte {
 	rest := strings.TrimPrefix(art.coverLocal.String, helpers.STATIC_URL_PREFIX)
 	rel, _, _ := strings.Cut(rest, "?v=")
 	content, err := os.ReadFile(filepath.Join(f.staticDir, filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatalf("read copy: %v", err)
-	}
+	must.NoErr(t, err, "read copy")
 	return content
 }
 
@@ -182,9 +177,7 @@ func TestEmbeddedPicturePrefersTheFrontCover(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := embeddedPicture(tt.streams)
-			if got != tt.want {
-				t.Fatalf("embeddedPicture = %v, want %v", got, tt.want)
-			}
+			must.Eq(t, "embeddedPicture", got, tt.want)
 		})
 	}
 }
@@ -289,18 +282,14 @@ func TestLocalArtKeepsAnUnchangedCopyAndFollowsAChangedImage(t *testing.T) {
 
 	// A copy deleted by hand is made again.
 	err := os.RemoveAll(filepath.Join(f.staticDir, "local"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
 		t.Fatal("a deleted copy was not made again")
 	}
 
 	err = os.Remove(image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.image(t, "Band/Album/cover.png", pngBytes)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	changed := f.album(t, "Album")
@@ -358,18 +347,14 @@ func TestChangedCoverImageUpdatesItsAlbumsArt(t *testing.T) {
 	}
 
 	err := os.WriteFile(image, pngBytes, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	change("Band/Album/Cover.JPG")
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), pngBytes) {
 		t.Fatal("Album kept the image its folder's was replaced")
 	}
 
 	err = os.Remove(image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	change("Band/Album/Cover.JPG")
 	if art := f.album(t, "Album"); art.coverLocal.Valid {
 		t.Fatalf("Album kept the copy of a deleted image: %v", art.coverLocal)
@@ -401,15 +386,11 @@ func TestDeletedTrackTakesItsAlbumsArtWithIt(t *testing.T) {
 
 	for _, path := range []string{embedded, only} {
 		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	rel := func(path string) string {
 		r, err := filepath.Rel(f.musicDir, path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return filepath.ToSlash(r)
 	}
 	result := f.s.StartChanges(scanner.Changes{Paths: []string{rel(embedded), rel(only)}})
@@ -438,9 +419,7 @@ func TestDeletedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
 	}
 
 	err := os.Remove(gone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Mixed/01.flac"}})
 	if result.Status != scanner.StartStarted {
 		t.Fatalf("start = %+v", result)
@@ -463,19 +442,13 @@ func TestMovedTrackLeavesItsFoldersCoverToTheAlbumLeft(t *testing.T) {
 	f.scan(t)
 	var trackID int64
 	err := f.s.tx.DB.QueryRow(`SELECT id FROM tracks WHERE file_path=?`, old).Scan(&trackID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	moved := filepath.Join(f.musicDir, "Elsewhere", "01.flac")
 	err = os.MkdirAll(filepath.Dir(moved), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(old, moved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.probes[moved] = f.probes[old]
 	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Mixed/01.flac", "Elsewhere/01.flac"}})
 	if result.Status != scanner.StartStarted {
@@ -507,13 +480,9 @@ func TestMovedTrackTakesItsArtToItsNewAlbum(t *testing.T) {
 
 	moved := filepath.Join(f.musicDir, "Band", "Other", "01.flac")
 	err := os.MkdirAll(filepath.Dir(moved), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(old, moved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.probes[moved] = f.probes[old]
 	result := f.s.StartChanges(scanner.Changes{Paths: []string{"Band/Album/01.flac", "Band/Other/01.flac"}})
 	if result.Status != scanner.StartStarted {
@@ -550,17 +519,13 @@ func TestLocalArtGoesAwayWithItsSource(t *testing.T) {
 	f.scan(t)
 	art := f.album(t, "Album")
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET cover_source = 'https://covers.example/a.jpg' WHERE id = ?`, art.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if f.album(t, "Album").cover != art.coverLocal {
 		t.Fatal("a provider cover replaced the album's own")
 	}
 
 	err = os.Remove(image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{albums: map[int64]bool{art.id: true}})
 	gone := f.album(t, "Album")
 	if gone.coverLocal.Valid || gone.fingerprint.Valid || gone.cover.String != "https://covers.example/a.jpg" {
@@ -583,9 +548,7 @@ func TestLocalArtFullPassPrunesFoldersNoAlbumPointsAt(t *testing.T) {
 
 	f.s.runLookups(context.Background(), lookupRequest{albums: map[int64]bool{art.id: true}})
 	_, err := os.Stat(stray)
-	if err != nil {
-		t.Fatalf("a pass of some albums pruned: %v", err)
-	}
+	must.NoErr(t, err, "a pass of some albums pruned")
 
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	_, err = os.Stat(stray)
@@ -593,9 +556,7 @@ func TestLocalArtFullPassPrunesFoldersNoAlbumPointsAt(t *testing.T) {
 		t.Fatalf("the folder of a deleted album survived a full pass: %v", err)
 	}
 	_, err = os.Stat(kept)
-	if err != nil {
-		t.Fatalf("a full pass removed a folder that is not an album's: %v", err)
-	}
+	must.NoErr(t, err, "a full pass removed a folder that is not an album's")
 	f.copied(t, f.album(t, "Album"))
 }
 
@@ -621,9 +582,7 @@ func TestLocalArtRefusesALinkedFolder(t *testing.T) {
 	f.image(t, "Band/Album/cover.jpg", jpegBytes)
 	elsewhere := t.TempDir()
 	err := os.Symlink(elsewhere, filepath.Join(f.staticDir, "local"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.scan(t)
 
 	if f.album(t, "Album").coverLocal.Valid {
@@ -655,9 +614,7 @@ func TestLocalArtIsLeftAloneByTheArtworkSyncer(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET cover_source = 'https://covers.example/a.jpg', spotify_id = 'abc' WHERE id = ?`, art.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	n, err := q.SetAlbumCoverArtwork(ctx, database.SetAlbumCoverArtworkParams{
 		ID: art.id, Value: helpers.NullString("/api/static/albums/abc/album_cover.jpg?v=1"), Source: helpers.NullString("https://covers.example/a.jpg"), Key: "abc",
 	})
@@ -665,9 +622,7 @@ func TestLocalArtIsLeftAloneByTheArtworkSyncer(t *testing.T) {
 		t.Fatalf("the syncer pointed an album with art of its own at a download: %d rows, %v", n, err)
 	}
 	_, err = q.RevertAlbumCoverArtwork(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, list := range []func() (int, error){
 		func() (int, error) {
 			rows, err := q.ListAlbumArtwork(ctx, database.ListAlbumArtworkParams{PageSize: 10})
@@ -752,15 +707,11 @@ func TestLocalArtKeepsTheCopyWhileTheFolderCannotBeRead(t *testing.T) {
 			if hide == "unreadable" {
 				skipIfRoot(t)
 				err := os.Chmod(folder, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
 			} else {
 				err := os.Rename(filepath.Join(f.musicDir, "Band"), filepath.Join(f.musicDir, "Elsewhere"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			f.s.runLookups(context.Background(), lookupRequest{full: true})
 			after := f.album(t, "Album")
@@ -785,14 +736,10 @@ func TestLocalArtCopiesAgainInAStaticDirectoryUsedBefore(t *testing.T) {
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	changed := append(append([]byte{}, jpegBytes...), []byte(" changed")...)
 	err := os.WriteFile(image, changed, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	future := time.Now().Add(time.Minute)
 	err = os.Chtimes(image, future, future)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 
 	f.staticDir = first
@@ -854,9 +801,7 @@ func TestLocalArtStopsWhenTheStaticDirectoryLinkIsRetargeted(t *testing.T) {
 
 	link := filepath.Join(t.TempDir(), "static")
 	err := os.Symlink(f.staticDir, link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.StaticDir = func() string { return link }
 	other := t.TempDir()
 	var once sync.Once
@@ -892,9 +837,7 @@ func TestLocalArtPassStoppedBySettingsStartsOver(t *testing.T) {
 
 	link := filepath.Join(t.TempDir(), "static")
 	err := os.Symlink(f.staticDir, link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.StaticDir = func() string { return link }
 	other := t.TempDir()
 	calls := 0
@@ -930,9 +873,7 @@ func TestLocalArtPassStoppedBySettingsStartsOver(t *testing.T) {
 	}
 	rel := strings.TrimPrefix(strings.SplitN(first.coverLocal.String, "?", 2)[0], helpers.STATIC_URL_PREFIX)
 	_, err = os.Stat(filepath.Join(other, filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatalf("the first album's copy is not in the directory the link leads to now: %v", err)
-	}
+	must.NoErr(t, err, "the first album's copy is not in the directory the link leads to now")
 }
 
 func TestRemoveUnderStaysInTheStaticDirectory(t *testing.T) {
@@ -940,9 +881,7 @@ func TestRemoveUnderStaysInTheStaticDirectory(t *testing.T) {
 	elsewhere := t.TempDir()
 	media := scannertest.WriteFile(t, filepath.Join(elsewhere, "albums", "5", "01.flac"), "audio")
 	err := os.Symlink(elsewhere, filepath.Join(staticDir, "local"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	err = removeUnder(staticDir, filepath.Join(localCoverDir, "5"))
 	if err == nil {
@@ -950,9 +889,7 @@ func TestRemoveUnderStaysInTheStaticDirectory(t *testing.T) {
 	}
 	removeOtherFiles(staticDir, filepath.Join(localCoverDir, "5"), "keep.jpg")
 	_, err = os.Stat(media)
-	if err != nil {
-		t.Fatalf("a removal reached through a swapped folder: %v", err)
-	}
+	must.NoErr(t, err, "a removal reached through a swapped folder")
 }
 
 // os.Root follows a link that stays inside the static directory, so the
@@ -962,36 +899,24 @@ func TestRemovalsRefuseALinkInsideTheStaticDirectory(t *testing.T) {
 	media := scannertest.WriteFile(t, filepath.Join(staticDir, "media", "5", "01.flac"), "audio")
 	albums := filepath.Join(staticDir, localCoverDir)
 	err := os.MkdirAll(albums, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Symlink(filepath.Join("..", "..", "media", "5"), filepath.Join(albums, "5"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	removeOtherFiles(staticDir, filepath.Join(localCoverDir, "5"), "keep.jpg")
 	_, err = os.Stat(media)
-	if err != nil {
-		t.Fatalf("stale-copy cleanup followed a link inside the static directory: %v", err)
-	}
+	must.NoErr(t, err, "stale-copy cleanup followed a link inside the static directory")
 	err = removeUnder(staticDir, filepath.Join(localCoverDir, "5"))
-	if err != nil {
-		t.Fatalf("removeUnder: %v", err)
-	}
+	must.NoErr(t, err, "removeUnder")
 	_, err = os.Stat(media)
-	if err != nil {
-		t.Fatalf("removeUnder followed a link inside the static directory: %v", err)
-	}
+	must.NoErr(t, err, "removeUnder followed a link inside the static directory")
 	_, err = os.Lstat(filepath.Join(albums, "5"))
 	if !os.IsNotExist(err) {
 		t.Fatalf("the link itself was not removed: %v", err)
 	}
 
 	err = removeUnder(t.TempDir(), filepath.Join(localCoverDir, "7"))
-	if err != nil {
-		t.Fatalf("removeUnder of a folder already gone: %v", err)
-	}
+	must.NoErr(t, err, "removeUnder of a folder already gone")
 
 	// A real managed folder is still cleaned.
 	stale := scannertest.WriteFile(t, filepath.Join(albums, "6", "cover-old.jpg"), "old")
@@ -1002,9 +927,7 @@ func TestRemovalsRefuseALinkInsideTheStaticDirectory(t *testing.T) {
 		t.Fatalf("the stale copy survived: %v", err)
 	}
 	_, err = os.Stat(kept)
-	if err != nil {
-		t.Fatalf("the kept copy was removed: %v", err)
-	}
+	must.NoErr(t, err, "the kept copy was removed")
 }
 
 func TestLocalArtTreatsALoneDiscLikeFolderAsTheAlbum(t *testing.T) {
@@ -1039,9 +962,7 @@ func TestLookupsOfSomeAlbumsAddTheirFolderNeighbors(t *testing.T) {
 	f.scan(t)
 
 	ids, err := f.s.withNeighborAlbums(context.Background(), []int64{f.album(t, "Stray").id, f.album(t, "Set Bonus").id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []int64{f.album(t, "Album").id, f.album(t, "Stray").id, f.album(t, "Set").id, f.album(t, "Set Bonus").id}
 	slices.Sort(want)
 	if !slices.Equal(ids, want) {
@@ -1058,14 +979,10 @@ func TestLocalArtGivesEachVersionANameOfItsOwn(t *testing.T) {
 
 	changed := append(append([]byte{}, jpegBytes...), []byte(" changed")...)
 	err := os.WriteFile(image, changed, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	future := time.Now().Add(time.Minute)
 	err = os.Chtimes(image, future, future)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	second := f.album(t, "Album")
 	firstName, _, _ := strings.Cut(first.coverLocal.String, "?")
@@ -1089,14 +1006,10 @@ func TestLocalArtSkipsAnImageItCannotLookAt(t *testing.T) {
 	locked := filepath.Join(t.TempDir(), "locked")
 	scannertest.WriteFile(t, filepath.Join(locked, "cover.jpg"), "hidden")
 	err := os.Symlink(filepath.Join(locked, "cover.jpg"), filepath.Join(f.musicDir, "Band", "Album", "cover.jpg"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	skipIfRoot(t)
 	err = os.Chmod(locked, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 	f.scan(t)
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), pngBytes) {
@@ -1111,16 +1024,12 @@ func TestLocalArtShowsTheProviderCoverWhenTheCopyIsGoneAndTheFolderUnreadable(t 
 	f.scan(t)
 	art := f.album(t, "Album")
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET cover_source = 'https://covers.example/a.jpg' WHERE id = ?`, art.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	folder := filepath.Join(f.musicDir, "Band", "Album")
 	skipIfRoot(t)
 	err = os.Chmod(folder, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
 	f.staticDir = t.TempDir()
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
@@ -1130,9 +1039,7 @@ func TestLocalArtShowsTheProviderCoverWhenTheCopyIsGoneAndTheFolderUnreadable(t 
 	}
 
 	err = os.Chmod(folder, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
 		t.Fatal("the copy was not made again once the folder could be read")
@@ -1152,28 +1059,18 @@ func TestAlbumMergeKeepsTheFallbackDateBesideALocalCover(t *testing.T) {
 		`INSERT INTO music_album_metadata (album_id, apple_album_type, spotify_date, local_cover_fingerprint) VALUES (2, 'single', '2001-02-03', NULL), (3, 'album', NULL, 'def')`,
 	} {
 		_, err := db.Exec(query)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	err := s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var owner, typed, ownerFingerprint string
 	var ownerDate sql.NullString
 	err = db.QueryRow(`SELECT apple_album_type, spotify_date, local_cover_fingerprint FROM music_album_metadata WHERE album_id = 1`).Scan(&owner, &ownerDate, &ownerFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = db.QueryRow(`SELECT apple_album_type FROM music_album_metadata WHERE album_id = 3`).Scan(&typed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if owner != "single" || ownerDate.Valid || ownerFingerprint != "abc" || typed != "album" {
 		t.Fatalf("owner type %q date %v fingerprint %q, typed owner %q; want the moved type, no Spotify date, the fingerprint kept, the own type kept", owner, ownerDate, ownerFingerprint, typed)
 	}
@@ -1185,17 +1082,13 @@ func TestLocalArtCopiesAnImageOnceItCanBeOpened(t *testing.T) {
 	image := f.image(t, "Band/Album/cover.jpg", jpegBytes)
 	skipIfRoot(t)
 	err := os.Chmod(image, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.scan(t)
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), pngBytes) {
 		t.Fatal("an image that cannot be opened did not give way to the embedded picture")
 	}
 	err = os.Chmod(image, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
 		t.Fatal("the image was not copied once it could be opened")
@@ -1214,9 +1107,7 @@ func TestLocalArtKeepsTheCopyWhileTheStaticDirectoryCannotBeRead(t *testing.T) {
 	skipIfRoot(t)
 	for _, dir := range []string{folder, copies} {
 		err := os.Chmod(dir, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 	}
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
@@ -1276,9 +1167,7 @@ func TestLocalArtKeepsTheCopyWhenTheTracksAreGone(t *testing.T) {
 	// is there and empty.
 	for _, path := range []string{track, image} {
 		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if after := f.album(t, "Album"); after != before {
@@ -1318,13 +1207,9 @@ func TestLocalArtKeepsTheCopyWhenATrackLinkLeadsNowhere(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(elsewhere, "01.flac"), "audio")
 	link := filepath.Join(f.musicDir, "Band", "Album", "01.flac")
 	err := os.MkdirAll(filepath.Dir(link), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Symlink(filepath.Join(elsewhere, "01.flac"), link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.probes[link] = testMusicMetadataWithTags(ffprobe.FormatTags{Title: "01", Artist: "Art Band", Album: "Album", Track: "1"})
 	image := f.image(t, "Band/Album/cover.jpg", jpegBytes)
 	f.scan(t)
@@ -1334,13 +1219,9 @@ func TestLocalArtKeepsTheCopyWhenATrackLinkLeadsNowhere(t *testing.T) {
 	}
 
 	err = os.RemoveAll(elsewhere)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Remove(image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if after := f.album(t, "Album"); after != before {
 		t.Fatalf("album = %+v with its track's disk away, want the copy kept: %+v", after, before)
@@ -1359,21 +1240,15 @@ func TestLocalArtDoesNotRewriteTheCopyItKeeps(t *testing.T) {
 	path := filepath.Join(f.staticDir, filepath.FromSlash(rel))
 	past := time.Now().Add(-time.Hour)
 	err := os.Chtimes(path, past, past)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A filesystem may round the time set; compare with what it kept.
 	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// The retried pass copies the same fallback bytes again.
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !info.ModTime().Equal(before.ModTime()) {
 		t.Fatal("the file behind the album's URL was written again")
 	}
@@ -1396,9 +1271,7 @@ func TestLocalArtResumedPassStartsOverWhenTheStaticDirectoryMoved(t *testing.T) 
 			f.s.StaticDir = func() string { return f.staticDir }
 
 			dir, err := helpers.ResolvedPath(f.staticDir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if moved {
 				dir = t.TempDir()
 			}
@@ -1423,9 +1296,7 @@ func TestLocalArtPassChecksTheStaticDirectoryBeforeItEnds(t *testing.T) {
 			f.image(t, "Band/Album/cover.jpg", jpegBytes)
 			link := filepath.Join(t.TempDir(), "static")
 			err := os.Symlink(f.staticDir, link)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			f.s.StaticDir = func() string { return link }
 			f.scan(t)
 			art := f.album(t, "Album")
@@ -1470,9 +1341,7 @@ func TestLocalArtPruneTriesEveryOrphanFolder(t *testing.T) {
 	stuck := scannertest.WriteFile(t, filepath.Join(albums, "2", "inner", "cover-old.jpg"), "old")
 	scannertest.WriteFile(t, filepath.Join(albums, "3", "cover-old.jpg"), "old")
 	err := os.Chmod(filepath.Dir(stuck), 0o500)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(stuck), 0o755) })
 
 	art := &localArt{staticDir: f.staticDir, roots: []string{f.musicDir}, current: func() bool { return true }, owners: map[string]int64{}}
@@ -1505,9 +1374,7 @@ func TestLocalArtFollowsAnEmbeddedPictureReplacedInPlace(t *testing.T) {
 		t.Fatal("a track the scan found unchanged was extracted again")
 	}
 	_, err := f.s.tx.DB.Exec(`UPDATE track_file_fingerprints SET sha256 = randomblob(32)`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), jpegBytes) {
 		t.Fatal("a track whose content changed kept the old picture's copy")
@@ -1520,9 +1387,7 @@ func TestLocalArtFollowsAFolderImageReplacedWithTheSameSizeAndTime(t *testing.T)
 	image := f.image(t, "Band/Album/cover.jpg", jpegBytes)
 	f.scan(t)
 	info, err := os.Stat(image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	replacement := bytes.Clone(jpegBytes)
 	replacement[len(replacement)-1] ^= 0xff
@@ -1531,9 +1396,7 @@ func TestLocalArtFollowsAFolderImageReplacedWithTheSameSizeAndTime(t *testing.T)
 	if err == nil {
 		err = os.Rename(staged, image)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.runLookups(context.Background(), lookupRequest{full: true})
 	if !bytes.Equal(f.copied(t, f.album(t, "Album")), replacement) {
 		t.Fatal("an image replaced with the same size and modification time kept the old copy")
@@ -1580,9 +1443,7 @@ func TestSaveManagedCopyRefusesALinkInsideTheStaticDirectory(t *testing.T) {
 	if err == nil {
 		err = os.Symlink(filepath.Join("..", "..", "media", "5"), filepath.Join(staticDir, localCoverDir, "5"))
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	_, err = saveManagedCopy(staticDir, filepath.Join(localCoverDir, "5"), "cover-1", jpegBytes)
 	if !errors.Is(err, errLinkedLocalCoverDir) {
@@ -1615,13 +1476,9 @@ func TestLocalArtResumedPassChecksTheDirectoryItWritesTo(t *testing.T) {
 
 	link := filepath.Join(t.TempDir(), "static")
 	err := os.Symlink(f.staticDir, link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	dir, err := helpers.ResolvedPath(link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	other := t.TempDir()
 	calls := 0
 	var mu sync.Mutex
@@ -1653,9 +1510,7 @@ func TestLocalArtResumedPassChecksTheDirectoryItWritesTo(t *testing.T) {
 	}
 	rel := strings.TrimPrefix(strings.SplitN(first.coverLocal.String, "?", 2)[0], helpers.STATIC_URL_PREFIX)
 	_, err = os.Stat(filepath.Join(other, filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatalf("album A's copy is not in the directory the link leads to now: %v", err)
-	}
+	must.NoErr(t, err, "album A's copy is not in the directory the link leads to now")
 }
 
 // A FIFO in a cover file's place fails the read at once instead of holding

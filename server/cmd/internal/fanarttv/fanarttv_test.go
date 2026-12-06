@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 )
 
@@ -24,9 +25,7 @@ func testService(t *testing.T, handler http.HandlerFunc) *Service {
 func serveFile(t *testing.T, w http.ResponseWriter, name string) {
 	t.Helper()
 	body, err := os.ReadFile("testdata/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = w.Write(body)
 }
 
@@ -39,9 +38,7 @@ func TestArtistPicksTheMostLikedImages(t *testing.T) {
 	})
 
 	artist, err := service.Artist(context.Background(), "bc710bcf-8815-42cf-bad2-3f1d12246aeb")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	base := "https://assets.fanart.tv/fanart/music/bc710bcf-8815-42cf-bad2-3f1d12246aeb/"
 	if artist.Background != base+"artistbackground/nickelback-2.jpg" || artist.Thumb != base+"artistthumb/nickelback-3.jpg" {
 		t.Fatalf("artist = %+v", artist)
@@ -57,9 +54,7 @@ func TestAlbumCoverReadsTheGroupsCovers(t *testing.T) {
 	})
 
 	cover, err := service.AlbumCover(context.Background(), "5b3a0a68-0000-4000-8000-000000000001")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Tied likes keep the first; the more liked disc art is not a cover.
 	if cover != "https://assets.fanart.tv/fanart/music/bc710bcf-8815-42cf-bad2-3f1d12246aeb/albumcover/silver-side-up-4.jpg" {
 		t.Fatalf("cover = %q", cover)

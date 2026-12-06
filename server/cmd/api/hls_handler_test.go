@@ -22,6 +22,7 @@ import (
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -149,9 +150,7 @@ func TestWriteHLSSessionError(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			writeHLSSessionError(recorder, tt.err)
 
-			if recorder.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantStatus)
-			}
+			must.Eq(t, "status", recorder.Code, tt.wantStatus)
 			if got := recorder.Header().Get("Retry-After"); got != tt.wantRetryAfter {
 				t.Fatalf("Retry-After = %q, want %q", got, tt.wantRetryAfter)
 			}
@@ -418,9 +417,7 @@ func TestSessionPlaylistDurationSec(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := sessionPlaylistDurationSec(tt.session)
-			if got != tt.want {
-				t.Fatalf("sessionPlaylistDurationSec() = %v, want %v", got, tt.want)
-			}
+			must.Eq(t, "sessionPlaylistDurationSec()", got, tt.want)
 		})
 	}
 }
@@ -431,9 +428,7 @@ func TestSessionPlaylistDurationSec(t *testing.T) {
 func seedReadyInitSegment(t *testing.T, dir string) {
 	t.Helper()
 	err := writeReadyInitSegment(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // writeReadyInitSegment is seedReadyInitSegment for goroutines, which must not
@@ -456,18 +451,14 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		session := &HLSSession{DurationSec: 12, CopyVideo: false, TempDir: t.TempDir()}
 		seedReadyInitSegment(t, session.TempDir)
 		generated, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?audio_track=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(generated, "segment_0.m4s?audio_track=0") {
 			t.Fatalf("generated playlist did not include rewritten segment URL: %s", generated)
 		}
 
 		session.FinalPlaylist = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\nsegment_0.m4s\n"
 		finalized, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?audio_track=1")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(finalized, "/api/hls/init.mp4?audio_track=1") {
 			t.Fatalf("final playlist did not rewrite init URL: %s", finalized)
 		}
@@ -486,16 +477,12 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			"#EXTINF:8.466792,\nsegment_0.m4s\n#EXTINF:6.006000,\nsegment_1.m4s\n"
 
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(livePlaylist), 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to seed playlist: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to seed playlist")
 
 		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if !strings.Contains(playlist, "#EXTINF:8.466792,") {
 			t.Fatalf("real segment duration was not preserved: %s", playlist)
@@ -548,9 +535,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			"#EXTINF:8.466792,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(playlist, "/api/hls/init.mp4?start=0") {
 			t.Fatalf("final playlist did not rewrite init URL: %s", playlist)
 		}
@@ -599,9 +584,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		live := "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
 			"#EXTINF:4.000000,\nsegment_0.m4s\n"
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(live), 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to write live playlist: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to write live playlist")
 
 		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
 		session.Exited = true
@@ -643,9 +626,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		seedReadyInitSegment(t, session.TempDir)
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
 			t.Fatalf("synthesized playlist missing segment URL: %s", playlist)
 		}
@@ -694,13 +675,9 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}()
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		seedErr := <-seeded
-		if seedErr != nil {
-			t.Fatal(seedErr)
-		}
+		must.NoErr(t, seedErr)
 		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
 			t.Fatalf("late playlist was not served: %s", playlist)
 		}
@@ -714,9 +691,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		seedReadyInitSegment(t, session.TempDir)
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if got := strings.Count(playlist, "#EXTINF:"); got != 10 {
 			t.Fatalf("segment count = %d, want 10:\n%s", got, playlist)
 		}
@@ -738,13 +713,9 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}()
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		publishErr := <-published
-		if publishErr != nil {
-			t.Fatalf("publish live playlist: %v", publishErr)
-		}
+		must.NoErr(t, publishErr, "publish live playlist")
 		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
 			t.Fatalf("late playlist was not served: %s", playlist)
 		}
@@ -761,9 +732,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			"#EXTINF:0.000000,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
 
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(degenerate), 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to seed playlist: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to seed playlist")
 
 		session := &HLSSession{DurationSec: 30, CopyVideo: true, TempDir: tempDir}
 		session.Exited = true
@@ -794,9 +763,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	filename := helpers.HLS_SEGMENT_FILENAME_PREFIX + "0" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
 	payload := []byte("segment payload")
 	err := os.WriteFile(filepath.Join(tempDir, filename), payload, 0o600)
-	if err != nil {
-		t.Fatalf("write segment: %v", err)
-	}
+	must.NoErr(t, err, "write segment")
 	// A segment is judged by its own final name, so no successor file is
 	// needed for it to serve.
 	session := &HLSSession{TempDir: tempDir}
@@ -866,9 +833,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		}
 
 		file, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("open segment: %v", err)
-		}
+		must.NoErr(t, err, "open segment")
 		info, err := file.Stat()
 		if err != nil {
 			_ = file.Close()
@@ -985,9 +950,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		tempDir := t.TempDir()
 		payload := []byte("init-bytes")
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_INIT_FILENAME), payload, 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to write init segment: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to write init segment")
 
 		session := &HLSSession{TempDir: tempDir, Exited: true, ExitErr: fmt.Errorf("ffmpeg failed")}
 		req := httptest.NewRequest(http.MethodGet, "/init", nil)
@@ -1077,9 +1040,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		}
 
 		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, hlsSegmentFilename(0)) {
 			t.Error("a renamed segment is complete and must be ready without a successor")
@@ -1089,9 +1050,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 	t.Run("an empty segment file is not ready", func(t *testing.T) {
 		dir := t.TempDir()
 		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), nil, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if segmentReady(&HLSSession{TempDir: dir}, hlsSegmentFilename(0)) {
 			t.Error("zero-byte segment must not be ready")
@@ -1101,9 +1060,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 	t.Run("init is not ready on existence alone", func(t *testing.T) {
 		dir := t.TempDir()
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		// The hls muxer opens init.mp4 under its final name directly, so
 		// existence does not prove it was closed.
@@ -1116,16 +1073,12 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		dir := t.TempDir()
 		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		// The muxer opens segment_0's .tmp only after closing init.mp4, so
 		// even an empty .tmp is proof init is final.
 		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)+hlsTempFileSuffix), nil, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("init must be ready once segment_0.m4s.tmp exists")
@@ -1136,13 +1089,9 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		dir := t.TempDir()
 		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("init must be ready once segment_0.m4s exists")
@@ -1153,13 +1102,9 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		dir := t.TempDir()
 		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), nil, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("zero-byte init must not be ready even with segment_0 present")
@@ -1176,9 +1121,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		}
 
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("a dead session that wrote init but never opened segment_0 leaves init final")
@@ -1387,13 +1330,9 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	assertOpenAPIExchange(t, "hlsManifest", gzipRequest, compressed)
 
 	reader, err := gzip.NewReader(compressed.Body)
-	if err != nil {
-		t.Fatalf("playlist is not gzip: %v", err)
-	}
+	must.NoErr(t, err, "playlist is not gzip")
 	playlist, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("read gzip playlist: %v", err)
-	}
+	must.NoErr(t, err, "read gzip playlist")
 	if string(playlist) != plain.Body.String() {
 		t.Error("decompressed playlist differs from the uncompressed one")
 	}
@@ -1460,9 +1399,7 @@ func TestHLSSegment_UsesRequestedRemuxKeyWhenEffectiveProfileFallsBack(t *testin
 	dir := t.TempDir()
 	segmentPath := filepath.Join(dir, "segment_0.m4s")
 	writeErr := os.WriteFile(segmentPath, []byte("segment-bytes"), 0644)
-	if writeErr != nil {
-		t.Fatalf("write segment: %v", writeErr)
-	}
+	must.NoErr(t, writeErr, "write segment")
 
 	session := &HLSSession{
 		Media:            movieRef(5),
@@ -1862,9 +1799,7 @@ func TestHasPlayableSegment(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			got := hasPlayableSegment(testCase.playlist)
-			if got != testCase.want {
-				t.Fatalf("hasPlayableSegment = %v, want %v", got, testCase.want)
-			}
+			must.Eq(t, "hasPlayableSegment", got, testCase.want)
 		})
 	}
 }

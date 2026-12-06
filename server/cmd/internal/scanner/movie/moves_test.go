@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -15,17 +16,11 @@ func movieWatchedAt(t *testing.T, fixture *movieScannerTestContext, path string)
 	t.Helper()
 	var id int64
 	err := fixture.db.QueryRow("SELECT id FROM movies WHERE file_path = ?", path).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = fixture.db.Exec("INSERT INTO users (name, email, password) VALUES ('u', 'u@example.com', 'p')")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = fixture.db.Exec("INSERT INTO movie_watch_progress (user_id, movie_id, progress_sec, duration_sec) VALUES (1, ?, 1800, 6000)", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return id
 }
 
@@ -46,17 +41,11 @@ func TestMovieRenameKeepsTheMovieAndItsProgress(t *testing.T) {
 
 			renamed := filepath.Join(root, "Heat (1995) [Remux]", "Heat 1080p.mkv")
 			err := os.MkdirAll(filepath.Dir(renamed), 0o755)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.Rename(old, renamed)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.Remove(filepath.Dir(old))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if watched {
 				s.scanChanges(root, scanner.Changes{Paths: []string{"Heat (1995)", "Heat (1995) [Remux]/Heat 1080p.mkv"}})
 			} else {
@@ -66,9 +55,7 @@ func TestMovieRenameKeepsTheMovieAndItsProgress(t *testing.T) {
 			var movedID int64
 			var fileName string
 			err = fixture.db.QueryRow("SELECT id, file_name FROM movies WHERE file_path = ?", renamed).Scan(&movedID, &fileName)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if movedID != id || fileName != "Heat 1080p.mkv" {
 				t.Fatalf("moved row id %d (want %d), file name %q", movedID, id, fileName)
 			}
@@ -96,9 +83,7 @@ func TestMovieCopyIsNotAMove(t *testing.T) {
 	original := scannertest.WriteFile(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), "heat")
 	s.scan(root)
 	err := os.Link(original, filepath.Join(root, "Heat (1995)", "Heat copy.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	if got := scannertest.CountRows(t, fixture.db, "SELECT count(*) FROM movies"); got != 2 {
 		t.Fatalf("%d movies, want the original and its link", got)
@@ -115,14 +100,10 @@ func TestMovieRenameClearsTheMissBackoffOfAnUnmatchedMovie(t *testing.T) {
 	old := scannertest.WriteFile(t, filepath.Join(root, "Hete (1995)", "Hete.mkv"), "heat")
 	s.scan(root)
 	_, err := fixture.db.Exec("UPDATE movie_tmdb_retries SET attempts = 3, last_attempt_at = 1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	renamed := filepath.Join(root, "Hete (1995)", "Heat (1995).mkv")
 	err = os.Rename(old, renamed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	var attempts int
 	err = fixture.db.QueryRow("SELECT coalesce(max(attempts), 0) FROM movie_tmdb_retries").Scan(&attempts)
@@ -148,18 +129,12 @@ func TestMovieMovedToAnotherFolderKeepsItsTitle(t *testing.T) {
 	old := scannertest.WriteFile(t, filepath.Join(root, "Home", "VID_20190612.mkv"), "video")
 	s.scan(root)
 	_, err := fixture.db.Exec("UPDATE movies SET title = 'Grandma 80th'")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	moved := filepath.Join(root, "Family", "VID_20190612.mkv")
 	err = os.MkdirAll(filepath.Dir(moved), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(old, moved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	var title string
 	err = fixture.db.QueryRow("SELECT title FROM movies WHERE file_path = ?", moved).Scan(&title)

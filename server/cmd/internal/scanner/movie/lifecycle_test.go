@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 
@@ -19,9 +20,7 @@ func TestStartStatusesAndGuardRelease(t *testing.T) {
 	testScanner := setupMovieScanner(t)
 
 	notConfigured := testScanner.scanner.Start()
-	if notConfigured.Status != scanner.StartNotConfigured {
-		t.Fatalf("unconfigured Start status = %v, want %v", notConfigured.Status, scanner.StartNotConfigured)
-	}
+	must.Eq(t, "unconfigured Start status", notConfigured.Status, scanner.StartNotConfigured)
 
 	testScanner.moviesDir = sql.NullString{String: t.TempDir(), Valid: true}
 	path := filepath.Join(testScanner.moviesDir.String, "Lifecycle.2024.mkv")
@@ -45,16 +44,12 @@ func TestStartStatusesAndGuardRelease(t *testing.T) {
 
 	probe.WaitEntered(t, 5*time.Second, "movie scan reaching probing")
 	alreadyRunning := testScanner.scanner.Start()
-	if alreadyRunning.Status != scanner.StartAlreadyRunning {
-		t.Fatalf("concurrent Start status = %v, want %v", alreadyRunning.Status, scanner.StartAlreadyRunning)
-	}
+	must.Eq(t, "concurrent Start status", alreadyRunning.Status, scanner.StartAlreadyRunning)
 
 	probe.Release()
 	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
 	restarted := testScanner.scanner.Start()
-	if restarted.Status != scanner.StartStarted {
-		t.Fatalf("Start after scan completion = %v, want %v", restarted.Status, scanner.StartStarted)
-	}
+	must.Eq(t, "Start after scan completion", restarted.Status, scanner.StartStarted)
 	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
 }
 
@@ -94,19 +89,13 @@ func TestNewDefaultsOptionalDependencies(t *testing.T) {
 	// Drive the write path directly, since Start short-circuits without a
 	// configured directory: this is what would panic on a nil ScannerDBMu.
 	resolved, err := bare.resolveMovieFile(context.Background(), scanner.ScanFile{Path: path, Ext: "mkv", Size: 5})
-	if err != nil {
-		t.Fatalf("resolve movie with bare dependencies: %v", err)
-	}
+	must.NoErr(t, err, "resolve movie with bare dependencies")
 
 	resolved.inspection, err = scanner.InspectFileMetadata(context.Background(), path, nil, testScanner.scanner.Now, scanner.FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resolved.inspection.Close()
 	err = bare.persistLocalMovie(context.Background(), newMovieScanContext(nil), resolved.localMovie)
-	if err != nil {
-		t.Fatalf("persist movie with bare dependencies: %v", err)
-	}
+	must.NoErr(t, err, "persist movie with bare dependencies")
 
 	got := scannertest.CountRows(t, testScanner.db, "SELECT COUNT(*) FROM movies WHERE file_path = ?", path)
 	if got != 1 {
@@ -170,9 +159,7 @@ func TestRunMovieScan_AcceptsConfiguredVideoExtensions(t *testing.T) {
 
 	testScanner.scanner.scan(testScanner.moviesDir.String)
 
-	if ffprobeStub.Calls() != len(files) {
-		t.Fatalf("ffprobe calls = %d, want %d", ffprobeStub.Calls(), len(files))
-	}
+	must.Eq(t, "ffprobe calls", ffprobeStub.Calls(), len(files))
 
 	for _, file := range files {
 		var container string

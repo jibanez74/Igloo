@@ -8,6 +8,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -25,13 +26,9 @@ func TestMovieStreamTablesPersistsDispositions(t *testing.T) {
 		Container: "mp4",
 		MimeType:  helpers.VideoMimeTypes["mp4"],
 	})
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 	movie, err := testScanner.queries.GetMovieByID(ctx, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	fixture := movieScannerMetadataFixture("120")
 	fixture.Streams = append(fixture.Streams,
@@ -53,14 +50,10 @@ func TestMovieStreamTablesPersistsDispositions(t *testing.T) {
 	)
 
 	_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movie.ID, fixture.Streams, &movieStreamTables)
-	if err != nil {
-		t.Fatalf("replace movie streams: %v", err)
-	}
+	must.NoErr(t, err, "replace movie streams")
 
 	audioStreams, err := testScanner.queries.GetAudioStreamsByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get audio streams: %v", err)
-	}
+	must.NoErr(t, err, "get audio streams")
 	if len(audioStreams) != 2 {
 		t.Fatalf("audio stream count = %d, want 2", len(audioStreams))
 	}
@@ -72,9 +65,7 @@ func TestMovieStreamTablesPersistsDispositions(t *testing.T) {
 	}
 
 	subtitles, err := testScanner.queries.GetSubtitlesByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get subtitles: %v", err)
-	}
+	must.NoErr(t, err, "get subtitles")
 	if len(subtitles) != 2 {
 		t.Fatalf("subtitle count = %d, want 2", len(subtitles))
 	}
@@ -133,27 +124,19 @@ func TestMovieStreamTablesPersistsFieldOrderAndRotation(t *testing.T) {
 				Container: "mp4",
 				MimeType:  helpers.VideoMimeTypes["mp4"],
 			})
-			if err != nil {
-				t.Fatalf("insert movie: %v", err)
-			}
+			must.NoErr(t, err, "insert movie")
 			movie, err := testScanner.queries.GetMovieByID(ctx, movieID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			fixture := movieScannerMetadataFixture("120")
 			fixture.Streams[0].FieldOrder = tt.fieldOrder
 			fixture.Streams[0].SideDataList = tt.sideData
 
 			_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movie.ID, fixture.Streams, &movieStreamTables)
-			if err != nil {
-				t.Fatalf("replace movie streams: %v", err)
-			}
+			must.NoErr(t, err, "replace movie streams")
 
 			videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
-			if err != nil {
-				t.Fatalf("get video streams: %v", err)
-			}
+			must.NoErr(t, err, "get video streams")
 			if len(videoStreams) == 0 {
 				t.Fatal("no video streams persisted")
 			}
@@ -206,22 +189,16 @@ func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
 				Container: "mkv",
 				MimeType:  helpers.VideoMimeTypes["mkv"],
 			})
-			if err != nil {
-				t.Fatalf("insert movie: %v", err)
-			}
+			must.NoErr(t, err, "insert movie")
 
 			fixture := movieScannerMetadataFixture("120")
 			fixture.Streams[0].SideDataList = tt.sideData
 
 			_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movieID, fixture.Streams, &movieStreamTables)
-			if err != nil {
-				t.Fatalf("replace movie streams: %v", err)
-			}
+			must.NoErr(t, err, "replace movie streams")
 
 			videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movieID)
-			if err != nil {
-				t.Fatalf("get video streams: %v", err)
-			}
+			must.NoErr(t, err, "get video streams")
 			if len(videoStreams) == 0 {
 				t.Fatal("no video streams persisted")
 			}

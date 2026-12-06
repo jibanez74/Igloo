@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"igloo/cmd/internal/must"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +23,7 @@ func TestGetOrCreateDir_CreatesNestedDirectories(t *testing.T) {
 	}
 
 	info, err := os.Stat(nestedDir)
-	if err != nil {
-		t.Fatalf("expected directory to exist, got error: %v", err)
-	}
+	must.NoErr(t, err, "expected directory to exist, got error")
 
 	if !info.IsDir() {
 		t.Error("expected path to be a directory")
@@ -36,9 +35,7 @@ func TestGetOrCreateDir_ExistingDirectory(t *testing.T) {
 	existingDir := filepath.Join(tempDir, "existing")
 
 	err := os.Mkdir(existingDir, 0o755)
-	if err != nil {
-		t.Fatalf("failed to create test directory: %v", err)
-	}
+	must.NoErr(t, err, "failed to create test directory")
 
 	created, err := GetOrCreateDir(existingDir)
 	if err != nil {
@@ -77,9 +74,7 @@ func TestGetOrCreateDir_CreatesWithDirMode(t *testing.T) {
 	}
 
 	info, err := os.Stat(newDir)
-	if err != nil {
-		t.Fatalf("expected directory to exist, got error: %v", err)
-	}
+	must.NoErr(t, err, "expected directory to exist, got error")
 
 	mode := info.Mode().Perm()
 	if mode != 0o755 {
@@ -96,9 +91,7 @@ func TestGetOrCreateDir_ReportsCreationFailure(t *testing.T) {
 	readOnlyParent := filepath.Join(tempDir, "readonly")
 
 	err := os.Mkdir(readOnlyParent, 0o500)
-	if err != nil {
-		t.Fatalf("failed to create test directory: %v", err)
-	}
+	must.NoErr(t, err, "failed to create test directory")
 	t.Cleanup(func() { os.Chmod(readOnlyParent, 0o700) })
 
 	created, err := GetOrCreateDir(filepath.Join(readOnlyParent, "child"))
@@ -123,9 +116,7 @@ func TestValidateDir_AcceptsReadableDirectoryAndRejectsFileAndMissingPath(t *tes
 
 	filePath := filepath.Join(tempDir, "file.txt")
 	f, err := os.Create(filePath)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
+	must.NoErr(t, err, "failed to create test file")
 	f.Close()
 
 	err = ValidateDir(filePath)
@@ -150,9 +141,7 @@ func TestValidateDir_ReportsPermissionDenied(t *testing.T) {
 	unreadable := filepath.Join(tempDir, "unreadable")
 
 	err := os.Mkdir(unreadable, 0o000)
-	if err != nil {
-		t.Fatalf("failed to create test directory: %v", err)
-	}
+	must.NoErr(t, err, "failed to create test directory")
 	t.Cleanup(func() { os.Chmod(unreadable, 0o700) })
 
 	err = ValidateDir(unreadable)

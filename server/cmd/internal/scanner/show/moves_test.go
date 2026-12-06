@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -18,17 +19,11 @@ func episodeWatched(t *testing.T, s *Scanner) (int64, int64) {
 	t.Helper()
 	var showID, episodeID int64
 	err := s.DB.QueryRow("SELECT show_id, e.id FROM show_episodes e JOIN show_seasons ss ON ss.id = e.season_id").Scan(&showID, &episodeID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.DB.Exec("INSERT INTO users (name, email, password) VALUES ('u', 'u@example.com', 'p')")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.DB.Exec("INSERT INTO show_episode_watch_progress (user_id, episode_id, progress_sec, duration_sec) VALUES (1, ?, 600, 2400)", episodeID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return showID, episodeID
 }
 
@@ -44,14 +39,10 @@ func TestShowFolderRenameKeepsTheShowAndItsProgress(t *testing.T) {
 			showID, episodeID := episodeWatched(t, s)
 			revision := s.Status().CatalogRevision
 			_, err := s.DB.Exec("UPDATE show_tmdb_retries SET attempts = 3, last_attempt_at = 1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			err = os.Rename(filepath.Join(root, "Show"), filepath.Join(root, "Show (2020)"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if watched {
 				s.scanChanges(root, scanner.Changes{Paths: []string{"Show", "Show (2020)/Season 1/S01E01.mkv"}})
 			} else {
@@ -61,9 +52,7 @@ func TestShowFolderRenameKeepsTheShowAndItsProgress(t *testing.T) {
 			var directory, localName string
 			var year int64
 			err = s.DB.QueryRow("SELECT directory_path, local_name, premiere_year FROM shows WHERE id = ?", showID).Scan(&directory, &localName, &year)
-			if err != nil {
-				t.Fatalf("the show did not survive the rename: %v", err)
-			}
+			must.NoErr(t, err, "the show did not survive the rename")
 			if directory != filepath.Join(root, "Show (2020)") || localName != "Show" || year != 2020 {
 				t.Fatalf("show after the rename: %q %q %d", directory, localName, year)
 			}
@@ -94,13 +83,9 @@ func TestShowFileMovedToAnotherSeasonIsImportedAnew(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/S01E01.mkv"), "e1")
 	scanOK(t, s, root)
 	err := os.MkdirAll(filepath.Join(root, "Show/Season 2"), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(filepath.Join(root, "Show/Season 1/S01E01.mkv"), filepath.Join(root, "Show/Season 2/S02E01.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	status := s.Status()
 	if status.Failed != 0 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
@@ -178,18 +163,14 @@ func TestShowFolderMovesOnlyWhenTheWholeFolderWasRenamed(t *testing.T) {
 func showIDs(t *testing.T, s *Scanner, root string) map[string]int64 {
 	t.Helper()
 	rows, err := s.DB.Query("SELECT id, directory_path FROM shows")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	ids := make(map[string]int64)
 	for rows.Next() {
 		var id int64
 		var directory string
 		err = rows.Scan(&id, &directory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		ids[filepath.Base(directory)] = id
 	}
 	if rows.Err() != nil {
@@ -220,17 +201,13 @@ func TestMatchedShowFolderRename(t *testing.T) {
 			scanOK(t, s, root)
 			showID, episodeID := episodeWatched(t, s)
 			_, err := s.DB.Exec("UPDATE shows SET tmdb_id = 2316, name = 'Show', first_air_date = '2020-03-24'")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rename(t, root, tc.from, tc.folder)
 			scanOK(t, s, root)
 			var id int64
 			var tmdbID sql.NullInt64
 			err = s.DB.QueryRow("SELECT id, tmdb_id FROM shows WHERE directory_path = ?", filepath.Join(root, tc.folder)).Scan(&id, &tmdbID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			kept := id == showID && tmdbID.Valid
 			if kept != tc.kept {
 				t.Fatalf("show %d (was %d), tmdb %v: kept %v, want %v", id, showID, tmdbID, kept, tc.kept)
@@ -255,16 +232,12 @@ func TestShowFileRenamedToAnotherEpisodeIsRelinked(t *testing.T) {
 	scanOK(t, s, root)
 	var fileID int64
 	err := s.DB.QueryRow("SELECT id FROM show_files").Scan(&fileID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rename(t, root, "Show/Season 1/S01E01.mkv", "Show/Season 1/S01E02.mkv")
 	scanOK(t, s, root)
 	var movedID, episode int64
 	err = s.DB.QueryRow("SELECT f.id, e.episode_number FROM show_files f JOIN show_episode_files l ON l.file_id = f.id JOIN show_episodes e ON e.id = l.episode_id").Scan(&movedID, &episode)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if movedID != fileID || episode != 2 {
 		t.Fatalf("after the rename: file %d (want %d) linked to episode %d (want 2)", movedID, fileID, episode)
 	}
@@ -280,9 +253,7 @@ func TestShowFileRelinkEvictsTheFormerEpisode(t *testing.T) {
 	scanOK(t, s, root)
 	var former int64
 	err := s.DB.QueryRow("SELECT episode_id FROM show_episode_files").Scan(&former)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var last []int64
 	s.InvalidateCommittedShowFile = func(_ int64, episodeIDs []int64) {
 		last = append([]int64(nil), episodeIDs...)
@@ -291,9 +262,7 @@ func TestShowFileRelinkEvictsTheFormerEpisode(t *testing.T) {
 	scanOK(t, s, root)
 	var linked int64
 	err = s.DB.QueryRow("SELECT episode_id FROM show_episode_files").Scan(&linked)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if linked == former || !slices.Contains(last, former) || !slices.Contains(last, linked) {
 		t.Fatalf("relink evicted %v, want former episode %d and linked episode %d", last, former, linked)
 	}
@@ -302,21 +271,15 @@ func TestShowFileRelinkEvictsTheFormerEpisode(t *testing.T) {
 func rename(t *testing.T, root, from, to string) {
 	t.Helper()
 	err := os.MkdirAll(filepath.Dir(filepath.Join(root, to)), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(filepath.Join(root, from), filepath.Join(root, to))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func removeAll(t *testing.T, root, path string) {
 	t.Helper()
 	err := os.RemoveAll(filepath.Join(root, path))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // On a filesystem whose rename leaves the file's ctime alone, a file renamed
@@ -328,14 +291,10 @@ func TestShowFileRenamedToAnotherEpisodeIsRelinkedWithoutANewCtime(t *testing.T)
 	scanOK(t, s, root)
 	rename(t, root, "Show/Season 1/S01E01.mkv", "Show/Season 1/S01E02.mkv")
 	info, err := os.Stat(filepath.Join(root, "Show/Season 1/S01E02.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Record the ctime the rename gave, as if the rename had kept it.
 	_, err = s.DB.Exec("UPDATE show_file_fingerprints SET ctime_ns = ?", scanner.FingerprintOf(info).CtimeNS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	var episode int64
 	err = s.DB.QueryRow("SELECT e.episode_number FROM show_episode_files l JOIN show_episodes e ON e.id = l.episode_id").Scan(&episode)

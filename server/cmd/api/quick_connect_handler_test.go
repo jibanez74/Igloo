@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,9 +57,7 @@ func initiateQuickConnectForTest(t *testing.T, app *Application) (string, string
 	if resp.Data.Secret == "" {
 		t.Fatal("expected a device secret")
 	}
-	if resp.Data.PollIntervalSeconds != quickConnectPollSeconds {
-		t.Fatalf("poll interval = %d, want %d", resp.Data.PollIntervalSeconds, quickConnectPollSeconds)
-	}
+	must.Eq(t, "poll interval", resp.Data.PollIntervalSeconds, quickConnectPollSeconds)
 
 	return resp.Data.Code, resp.Data.Secret
 }
@@ -124,9 +123,7 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 	}
 	var pending quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &pending)
-	if err != nil {
-		t.Fatalf("decode pending response: %v", err)
-	}
+	must.NoErr(t, err, "decode pending response")
 	if pending.Data.Status != "pending" {
 		t.Fatalf("status = %q, want pending", pending.Data.Status)
 	}
@@ -139,9 +136,7 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 	}
 	var lookup quickConnectLookupResponse
 	err = json.Unmarshal(w.Body.Bytes(), &lookup)
-	if err != nil {
-		t.Fatalf("decode lookup response: %v", err)
-	}
+	must.NoErr(t, err, "decode lookup response")
 	if lookup.Data.DeviceName != "Living Room TV" || lookup.Data.Platform != "android_tv" {
 		t.Fatalf("lookup device = %+v, want the initiating device", lookup.Data)
 	}
@@ -161,9 +156,7 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 	}
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(w.Body.Bytes(), &approved)
-	if err != nil {
-		t.Fatalf("decode approved response: %v", err)
-	}
+	must.NoErr(t, err, "decode approved response")
 	if approved.Data.Status != "approved" {
 		t.Fatalf("status = %q, want approved", approved.Data.Status)
 	}
@@ -183,9 +176,7 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 		t.Fatalf("bearer auth/user status = %d, want 200, body = %s", w.Code, w.Body.String())
 	}
 	authResp := decodeAuthUserResponse(t, w)
-	if authResp.Data.User.ID != user.ID {
-		t.Fatalf("bearer user id = %d, want %d", authResp.Data.User.ID, user.ID)
-	}
+	must.Eq(t, "bearer user id", authResp.Data.User.ID, user.ID)
 
 	// The code is consumed: a second redeem cannot mint another token.
 	w = redeemQuickConnectForTest(t, app, code, secret)
@@ -264,9 +255,7 @@ func TestQuickConnect_LookupDoesNotBindOrConsumeCode(t *testing.T) {
 	w := redeemQuickConnectForTest(t, app, code, secret)
 	var pending quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &pending)
-	if err != nil {
-		t.Fatalf("decode pending response: %v", err)
-	}
+	must.NoErr(t, err, "decode pending response")
 	if pending.Data.Status != "pending" {
 		t.Fatalf("status after lookups = %q, want pending", pending.Data.Status)
 	}
@@ -423,9 +412,7 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	// The test pool holds a single connection, so taking it blocks the first
 	// redeem between the broker's claim and its device insert.
 	conn, err := app.DB.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	firstReq := newOpenAPIJSONRequest(http.MethodPost, "/api/quick-connect/redeem", fmt.Sprintf(`{"code":%q,"secret":%q}`, code, secret))
 	first := httptest.NewRecorder()
@@ -455,17 +442,13 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	}
 	var pending quickConnectRedeemResponse
 	err = json.Unmarshal(second.Body.Bytes(), &pending)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if pending.Data.Status != "pending" || pending.Data.Token != "" {
 		t.Fatalf("concurrent redeem = %+v, want pending without a token", pending.Data)
 	}
 
 	err = conn.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-done
 
 	if first.Code != http.StatusOK {
@@ -474,9 +457,7 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	assertOpenAPIExchange(t, "redeemQuickConnect", firstReq, first)
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(first.Body.Bytes(), &approved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if approved.Data.Status != "approved" || !strings.HasPrefix(approved.Data.Token, deviceTokenPrefix) {
 		t.Fatalf("first redeem = %+v, want approved with a token", approved.Data)
 	}
@@ -487,9 +468,7 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	}
 
 	devices, err := app.Queries.GetDevicesByUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(devices) != 1 {
 		t.Fatalf("devices = %d, want exactly one from a single approval", len(devices))
 	}
@@ -507,9 +486,7 @@ func TestQuickConnect_FailedIssuanceLeavesCodeRedeemable(t *testing.T) {
 	}
 
 	_, err := app.DB.Exec(`CREATE TRIGGER fail_device_insert BEFORE INSERT ON devices BEGIN SELECT RAISE(FAIL, 'device storage failure'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
 	if w.Code != http.StatusInternalServerError {
@@ -517,9 +494,7 @@ func TestQuickConnect_FailedIssuanceLeavesCodeRedeemable(t *testing.T) {
 	}
 
 	_, err = app.DB.Exec(`DROP TRIGGER fail_device_insert`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// The claim was released, so the device's next poll succeeds.
 	w = redeemQuickConnectForTest(t, app, code, secret)
@@ -528,9 +503,7 @@ func TestQuickConnect_FailedIssuanceLeavesCodeRedeemable(t *testing.T) {
 	}
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(w.Body.Bytes(), &approved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if approved.Data.Status != "approved" {
 		t.Fatalf("retry status = %q, want approved", approved.Data.Status)
 	}
@@ -541,9 +514,7 @@ func TestQuickConnect_FailedIssuanceLeavesCodeRedeemable(t *testing.T) {
 	}
 
 	devices, err := app.Queries.GetDevicesByUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(devices) != 1 {
 		t.Fatalf("devices = %d, want one", len(devices))
 	}

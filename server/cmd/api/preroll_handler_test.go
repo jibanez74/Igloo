@@ -11,6 +11,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/preroll"
 	"igloo/cmd/internal/tmdb"
 )
@@ -69,13 +70,9 @@ func createTrailerMovie(t *testing.T, app *Application, title string, tmdbID int
 		Type:       "trailer",
 		Site:       "youtube",
 	})
-	if err != nil {
-		t.Fatalf("create extra video: %v", err)
-	}
+	must.NoErr(t, err, "create extra video")
 	err = app.Queries.CreateMovieExtraVideo(ctx, database.CreateMovieExtraVideoParams{MovieID: movieID, ExtraVideoID: videoID})
-	if err != nil {
-		t.Fatalf("link extra video: %v", err)
-	}
+	must.NoErr(t, err, "link extra video")
 	return movieID
 }
 
@@ -87,9 +84,7 @@ func savePrerollPrefs(t *testing.T, app *Application, userID int64, enabled bool
 		TrailersCount:   int64(count),
 		TrailersSource:  source,
 	})
-	if err != nil {
-		t.Fatalf("save preferences: %v", err)
-	}
+	must.NoErr(t, err, "save preferences")
 }
 
 // countingTheaterSource counts now-playing lookups; the pool refreshes on its

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -15,22 +16,16 @@ import (
 func TestNotifierRefusesWatchesOnceClosed(t *testing.T) {
 	wait := &sync.WaitGroup{}
 	closed, err := newNotifier(wait)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = closed.close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = closed.add(t.TempDir())
 	if err == nil {
 		t.Fatal("a closed instance added a watch")
 	}
 
 	replacement, err := newNotifier(wait)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() {
 		_ = replacement.close()
 		scannertest.WaitForGroup(t, wait, 5*time.Second, "the notifier readers to exit")
@@ -42,9 +37,7 @@ func TestNotifierRefusesWatchesOnceClosed(t *testing.T) {
 	// The kernel numbers an instance's watches from 1, so a watch the closed
 	// instance leaked into this one would have taken it.
 	wd, err := replacement.add(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if wd != 1 {
 		t.Fatalf("the replacement's first watch is %d: a closed instance added one to it", wd)
 	}

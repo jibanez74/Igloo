@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -176,9 +177,7 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 	adminCookie := newAuthSessionCookie(t, app, admin.ID)
 
 	before, err := app.Queries.GetUser(context.Background(), admin.ID)
-	if err != nil {
-		t.Fatalf("load admin: %v", err)
-	}
+	must.NoErr(t, err, "load admin")
 
 	requests := []struct {
 		method string
@@ -220,9 +219,7 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 	}
 
 	after, err := app.Queries.GetUser(context.Background(), admin.ID)
-	if err != nil {
-		t.Fatalf("reload admin: %v", err)
-	}
+	must.NoErr(t, err, "reload admin")
 	if after.Password != before.Password {
 		t.Fatal("a device token reset the admin's password")
 	}
@@ -252,18 +249,14 @@ func TestDeviceTokenAuth_ThrottlesLastUsedWrites(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	// Backdate last_used_at so the first request visibly bumps it. The
 	// timestamp must stay inside the inactivity cutoff or the middleware
 	// would revoke the device instead.
 	backdated := time.Now().UTC().Add(-time.Hour).Format(sqliteTimeLayout)
 	_, err = app.DB.Exec("UPDATE devices SET last_used_at = ? WHERE id = ?", backdated, device.ID)
-	if err != nil {
-		t.Fatalf("backdate last_used_at: %v", err)
-	}
+	must.NoErr(t, err, "backdate last_used_at")
 
 	makeRequest := func() {
 		req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
@@ -277,24 +270,18 @@ func TestDeviceTokenAuth_ThrottlesLastUsedWrites(t *testing.T) {
 
 	makeRequest()
 	first, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup after first request: %v", err)
-	}
+	must.NoErr(t, err, "lookup after first request")
 	if first.LastUsedAt == backdated {
 		t.Fatal("first request did not update last_used_at")
 	}
 
 	// Backdate again: within the throttle window no further write happens.
 	_, err = app.DB.Exec("UPDATE devices SET last_used_at = ? WHERE id = ?", backdated, device.ID)
-	if err != nil {
-		t.Fatalf("backdate last_used_at: %v", err)
-	}
+	must.NoErr(t, err, "backdate last_used_at")
 
 	makeRequest()
 	second, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup after second request: %v", err)
-	}
+	must.NoErr(t, err, "lookup after second request")
 	if second.LastUsedAt != backdated {
 		t.Fatalf("second request wrote last_used_at = %q despite throttle", second.LastUsedAt)
 	}

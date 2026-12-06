@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"igloo/cmd/internal/must"
 	"strings"
 	"testing"
 	"time"
@@ -11,9 +12,7 @@ func TestQuickConnectBroker_PurgesExpiredEntries(t *testing.T) {
 	broker := NewQuickConnectBroker()
 
 	code, _, err := broker.Initiate("TV", "android_tv", "")
-	if err != nil {
-		t.Fatalf("initiate: %v", err)
-	}
+	must.NoErr(t, err, "initiate")
 
 	broker.now = func() time.Time { return time.Now().Add(quickConnectCodeTTL + time.Second) }
 
@@ -34,9 +33,7 @@ func TestQuickConnectBroker_RedeemLeavesEntryUntilConsumed(t *testing.T) {
 	broker := NewQuickConnectBroker()
 
 	code, secret, err := broker.Initiate("TV", "android_tv", "")
-	if err != nil {
-		t.Fatalf("initiate: %v", err)
-	}
+	must.NoErr(t, err, "initiate")
 	if !broker.Approve(code, 1) {
 		t.Fatal("approve failed")
 	}
@@ -86,9 +83,7 @@ func TestQuickConnectBroker_RejectsWhenAtCapacity(t *testing.T) {
 	// Once entries expire, capacity frees up again.
 	broker.now = func() time.Time { return time.Now().Add(quickConnectCodeTTL + time.Second) }
 	_, _, err = broker.Initiate("TV", "android_tv", "")
-	if err != nil {
-		t.Fatalf("initiate after expiry: %v", err)
-	}
+	must.NoErr(t, err, "initiate after expiry")
 }
 
 func TestGenerateQuickConnectCode_UsesAlphabetAndLength(t *testing.T) {

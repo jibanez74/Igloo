@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 	"io"
 	"os"
@@ -19,9 +20,7 @@ import (
 func inspectTestFile(t testing.TB, path string, previous *FileFingerprint) *FileInspection {
 	t.Helper()
 	result, err := InspectFile(context.Background(), path, previous, func() time.Time { return time.Now().Add(time.Hour) }, FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() {
 		err := result.Close()
 		if err != nil {
@@ -50,9 +49,7 @@ func TestInspectSinglePathAndFullContent(t *testing.T) {
 		scannertest.WriteFile(t, path, string(content))
 		mtime := time.Unix(0, baseline.MtimeNS)
 		err := os.Chtimes(path, mtime, mtime)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		first = inspectTestFile(t, path, &baseline)
 		if first.Outcome != FileNeedsProcessing || first.Fingerprint.SHA256 != sha256.Sum256(content) {
 			t.Fatalf("edit at %d not detected: %+v", offset, first)
@@ -77,9 +74,7 @@ func TestInspectIdenticalBytes(t *testing.T) {
 				scannertest.WriteFile(t, path+".new", "media")
 				err = os.Rename(path+".new", path)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			next := inspectTestFile(t, path, &first.Fingerprint)
 			if next.Outcome != FileFingerprintOnly {
 				t.Fatalf("got %+v", next)
@@ -100,9 +95,7 @@ func TestInspectQuietPeriod(t *testing.T) {
 	for _, delta := range []time.Duration{-time.Nanosecond, 0, time.Nanosecond} {
 		now := func() time.Time { return eligible.Add(delta) }
 		r, err := InspectFile(context.Background(), path, nil, now, FileQuietPeriod)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer r.Close()
 		if delta < 0 {
 			if r.Outcome != FileDeferred || r.Reason != FileTooRecent || r.EligibleAt != eligible || r.file != nil {
@@ -114,26 +107,18 @@ func TestInspectQuietPeriod(t *testing.T) {
 	}
 	future := time.Now().Add(24 * time.Hour)
 	err := os.Chtimes(path, future, future)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r, err := InspectFile(context.Background(), path, &baseline, time.Now, FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.Outcome != FileDeferred || !r.EligibleAt.Equal(future.Add(FileQuietPeriod)) {
 		t.Fatalf("future dated: %+v", r)
 	}
 	// Restoring mtime cannot bypass the later status-change timestamp.
 	past := time.Now().Add(-time.Hour)
 	err = os.Chtimes(path, past, past)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r, err = InspectFile(context.Background(), path, &baseline, time.Now, FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.Outcome != FileDeferred || r.Fingerprint.CtimeNS <= r.Fingerprint.MtimeNS {
 		t.Fatalf("ctime: %+v", r)
 	}
@@ -147,16 +132,12 @@ func TestInspectionRejectsChangesBeforeCommit(t *testing.T) {
 			scannertest.WriteFile(t, path, "media")
 			if change == "symlink" || change == "same target symlink" {
 				err := os.Symlink(path, path+".link")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				path += ".link"
 			}
 			if change == "directory symlink" {
 				err := os.Symlink(dir, dir+".link")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				t.Cleanup(func() { os.Remove(dir + ".link") })
 				path = filepath.Join(dir+".link", "file")
 			}
@@ -191,9 +172,7 @@ func TestInspectionRejectsChangesBeforeCommit(t *testing.T) {
 					err = os.Symlink(other, dir+".link")
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = r.Validate(context.Background())
 			var deferred *FileDeferral
 			if !errors.As(err, &deferred) || deferred.Reason != FileChanged {
@@ -210,13 +189,9 @@ func TestInspectionRacedOpenAndFailures(t *testing.T) {
 	// that boundary to verify the open cannot hang and the race is deferred.
 	clock := func() time.Time {
 		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = syscall.Mkfifo(path, 0600)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return time.Now().Add(time.Hour)
 	}
 	r, err := InspectFile(context.Background(), path, nil, clock, FileQuietPeriod)
@@ -224,9 +199,7 @@ func TestInspectionRacedOpenAndFailures(t *testing.T) {
 		t.Fatalf("raced FIFO: %+v %v", r, err)
 	}
 	err = r.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = InspectFile(context.Background(), path, nil, time.Now, FileQuietPeriod)
 	if err == nil {
 		t.Fatal("accepted special file")
@@ -242,14 +215,10 @@ func TestInspectionRacedOpenAndFailures(t *testing.T) {
 		t.Fatalf("cancellation: %v", err)
 	}
 	err = os.Remove(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scannertest.WriteFile(t, path, "media")
 	err = os.Chmod(path, 0000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if os.Geteuid() != 0 {
 		_, err = InspectFile(context.Background(), path, nil, func() time.Time { return time.Now().Add(time.Hour) }, FileQuietPeriod)
 		if !errors.Is(err, os.ErrPermission) {
@@ -279,9 +248,7 @@ func TestStreamingHashFailuresAndCancellation(t *testing.T) {
 	scannertest.WriteFile(t, path, strings.Repeat("a", 512*1024))
 	r := inspectTestFile(t, path, nil)
 	_, err = r.file.Seek(0, io.SeekStart)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wrote := false
 	_, err = hashFile(context.Background(), callbackReader{read: func(b []byte) (int, error) {
 		n, readErr := r.file.Read(b)
@@ -291,9 +258,7 @@ func TestStreamingHashFailuresAndCancellation(t *testing.T) {
 		}
 		return n, readErr
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = r.Validate(context.Background())
 	_, isDeferred := errors.AsType[*FileDeferral](err)
 	if !isDeferred {
@@ -320,22 +285,16 @@ func BenchmarkStreamingHash(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "file")
 	scannertest.WriteFile(b, path, strings.Repeat("a", 8*1024*1024))
 	f, err := os.Open(path)
-	if err != nil {
-		b.Fatal(err)
-	}
+	must.NoErr(b, err)
 	defer f.Close()
 	b.SetBytes(8 * 1024 * 1024)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
 		_, err = f.Seek(0, io.SeekStart)
-		if err != nil {
-			b.Fatal(err)
-		}
+		must.NoErr(b, err)
 		_, err = hashFile(context.Background(), f)
-		if err != nil {
-			b.Fatal(err)
-		}
+		must.NoErr(b, err)
 	}
 }
 
@@ -344,18 +303,12 @@ func TestMetadataInspectionReadsNoContent(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "sparse.mkv")
 			file, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = file.Truncate(size)
 			file.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			inspection, err := InspectFileMetadata(context.Background(), path, nil, func() time.Time { return time.Now().Add(time.Hour) }, FileQuietPeriod)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer inspection.Close()
 			// The descriptor's offset must remain at zero regardless of sparse size.
 			offset, err := inspection.file.Seek(0, io.SeekCurrent)
@@ -363,9 +316,7 @@ func TestMetadataInspectionReadsNoContent(t *testing.T) {
 				t.Fatalf("inspection read content: offset=%d fingerprint=%+v err=%v", offset, inspection.Fingerprint, err)
 			}
 			err = inspection.Validate(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		})
 	}
 }

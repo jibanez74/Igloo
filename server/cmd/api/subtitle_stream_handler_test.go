@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // A minimal stream the way FFmpeg writes one to a pipe: EBML header, a
@@ -76,9 +77,7 @@ func (s *scriptedSubtitleStream) Read(p []byte) (int, error) {
 func (s *scriptedSubtitleStream) write(t *testing.T, data []byte) {
 	t.Helper()
 	_, err := s.writer.Write(data)
-	if err != nil {
-		t.Fatalf("write scripted subtitle stream: %v", err)
-	}
+	must.NoErr(t, err, "write scripted subtitle stream")
 }
 
 // end closes the output and makes Wait report exitErr.
@@ -163,9 +162,7 @@ func insertSubtitleStreamMovie(t *testing.T, app *Application, container string,
 	t.Helper()
 	sourcePath := filepath.Join(t.TempDir(), "movie source."+container)
 	err := os.WriteFile(sourcePath, []byte("media bytes"), 0o644)
-	if err != nil {
-		t.Fatalf("write source: %v", err)
-	}
+	must.NoErr(t, err, "write source")
 	movieID := insertTestHLSMovieFixtureAt(t, app, "h264", 1080, sourcePath, container)
 	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, codec, "eng")
 	return movieID, sourcePath
@@ -228,9 +225,7 @@ func TestSubtitleStream_CopiesOrConvertsByCodec(t *testing.T) {
 			if recorder.Code != http.StatusOK || len(calls) != 1 {
 				t.Fatalf("status = %d, stream calls = %d", recorder.Code, len(calls))
 			}
-			if calls[0].ConvertToSubRip != tt.wantConvert {
-				t.Fatalf("ConvertToSubRip = %v, want %v", calls[0].ConvertToSubRip, tt.wantConvert)
-			}
+			must.Eq(t, "ConvertToSubRip", calls[0].ConvertToSubRip, tt.wantConvert)
 		})
 	}
 }
@@ -416,9 +411,7 @@ func TestSubtitleStream_ClientLeavingStopsFFmpegAndFreesTheSlot(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+movieSubtitleStreamPath(movieID, "0", ""), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	responses := make(chan *http.Response, 1)
 	go func() {
 		response, doErr := http.DefaultClient.Do(request)
@@ -471,9 +464,7 @@ func TestSubtitleStream_ShutdownEndsTheStreamCleanly(t *testing.T) {
 	app.beginHLSShutdown()
 	waitForStreamEnd(t, stream)
 	rest, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("a stream ended by shutdown was cut: %v", err)
-	}
+	must.NoErr(t, err, "a stream ended by shutdown was cut")
 	if len(rest) != 0 {
 		t.Fatalf("bytes after shutdown: %x", rest)
 	}
@@ -518,14 +509,10 @@ func TestSubtitleStream_CompleteStreamEndsCleanlyOverHTTP(t *testing.T) {
 	server := subtitleStreamServer(t, app, viewer.ID)
 
 	response, err := http.Get(server.URL + movieSubtitleStreamPath(movieID, "0", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("complete stream read: %v", err)
-	}
+	must.NoErr(t, err, "complete stream read")
 	if !bytes.Equal(body, testPrimedStream(testStreamCluster)) {
 		t.Fatalf("body = %x", body)
 	}
@@ -566,9 +553,7 @@ func TestSubtitleStream_KeepsASilentStreamAlive(t *testing.T) {
 	stream.write(t, testStreamCluster)
 	stream.end(nil)
 	rest, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("read rest: %v", err)
-	}
+	must.NoErr(t, err, "read rest")
 	withoutVoids := bytes.ReplaceAll(rest, testStreamVoid, nil)
 	if !bytes.Equal(withoutVoids, testStreamCluster) {
 		t.Fatalf("rest = %x, want Voids then the cluster", rest)

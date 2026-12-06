@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"igloo/cmd/internal/must"
 	"log/slog"
 	"strings"
 	"sync"
@@ -32,9 +33,7 @@ func TestScanFinishedRefreshesPlannerStatisticsAndAsksForArtwork(t *testing.T) {
 	app.ScanContext = t.Context()
 
 	_, err := app.DB.Exec("INSERT INTO albums (title, sort_title) VALUES ('Album', 'album')")
-	if err != nil {
-		t.Fatalf("seed an album: %v", err)
-	}
+	must.NoErr(t, err, "seed an album")
 
 	app.scanFinished(false)
 	if artwork.count.Load() != 1 {
@@ -45,9 +44,7 @@ func TestScanFinishedRefreshesPlannerStatisticsAndAsksForArtwork(t *testing.T) {
 	app.Wait.Wait()
 	var analyzed int
 	err = app.DB.QueryRow("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'albums'").Scan(&analyzed)
-	if err != nil {
-		t.Fatalf("read albums statistics: %v", err)
-	}
+	must.NoErr(t, err, "read albums statistics")
 	if analyzed == 0 {
 		t.Error("want albums analyzed after a scanner run")
 	}

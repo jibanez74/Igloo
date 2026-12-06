@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
@@ -22,9 +23,7 @@ func TestResolveMovieFileFallsBackWhenTmdbUnavailable(t *testing.T) {
 		Ext:  "mkv",
 		Size: 321,
 	})
-	if err != nil {
-		t.Fatalf("resolve movie without tmdb: %v", err)
-	}
+	must.NoErr(t, err, "resolve movie without tmdb")
 	if resolved.tmdbMovie != nil {
 		t.Fatal("expected no tmdb movie when TMDB is not configured")
 	}
@@ -146,9 +145,7 @@ func TestAmbiguousTitleYearSearches(t *testing.T) {
 			}
 			s.Tmdb = client
 			resolved, err := s.resolveMovieFile(context.Background(), scanner.ScanFile{Path: tc.filename, Ext: "mkv"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if resolved.tmdbMovie == nil || resolved.tmdbMovie.TmdbID != 2 || len(client.searchCalls) != tc.calls || len(client.detailCalls) != 1 {
 				t.Fatalf("match=%+v searches=%+v details=%+v", resolved.tmdbMovie, client.searchCalls, client.detailCalls)
 			}

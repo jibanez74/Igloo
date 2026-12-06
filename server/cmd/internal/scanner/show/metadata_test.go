@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
 )
@@ -37,15 +38,11 @@ func TestApplyShowStoresZeroRatingsAndNullsMeaninglessZeros(t *testing.T) {
 		LocalName:     "Unrated",
 		Name:          "Unrated",
 	})
-	if err != nil {
-		t.Fatalf("create show: %v", err)
-	}
+	must.NoErr(t, err, "create show")
 
 	// Everything TMDB could report as zero, reported as zero.
 	err = applyShow(ctx, q, show.ID, &tmdb.TVShow{Name: "Unrated"})
-	if err != nil {
-		t.Fatalf("applyShow: %v", err)
-	}
+	must.NoErr(t, err, "applyShow")
 
 	// A show nobody has rated genuinely has 0 votes and a 0.0 average. That is
 	// a fact about the show, not a missing field, so it must persist as 0.
@@ -86,37 +83,27 @@ func TestApplySeasonAndEpisodeStoreZeroRatingsAndNullUnknownRuntime(t *testing.T
 		LocalName:     "Unrated",
 		Name:          "Unrated",
 	})
-	if err != nil {
-		t.Fatalf("create show: %v", err)
-	}
+	must.NoErr(t, err, "create show")
 
 	season, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{
 		ShowID:       show.ID,
 		SeasonNumber: 1,
 		Name:         "Season 1",
 	})
-	if err != nil {
-		t.Fatalf("create season: %v", err)
-	}
+	must.NoErr(t, err, "create season")
 
 	episode, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{
 		SeasonID:      season.ID,
 		EpisodeNumber: 1,
 		Name:          "Episode 1",
 	})
-	if err != nil {
-		t.Fatalf("create episode: %v", err)
-	}
+	must.NoErr(t, err, "create episode")
 
 	err = applySeason(ctx, q, season.ID, &tmdb.TVSeason{Name: "Season 1"})
-	if err != nil {
-		t.Fatalf("applySeason: %v", err)
-	}
+	must.NoErr(t, err, "applySeason")
 
 	err = applyEpisode(ctx, q, episode.ID, tmdb.TVEpisode{Name: "Episode 1"})
-	if err != nil {
-		t.Fatalf("applyEpisode: %v", err)
-	}
+	must.NoErr(t, err, "applyEpisode")
 
 	got := nullableColumn(t, db, "SELECT vote_average FROM show_seasons WHERE id = ?", season.ID)
 	if got != float64(0) {
@@ -151,9 +138,7 @@ func TestApplyShowReplacesRelationsAndVideos(t *testing.T) {
 	db, q := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
 	ctx := context.Background()
 	show, err := q.UpsertLocalShow(ctx, database.UpsertLocalShowParams{DirectoryPath: "/shows/Full", LocalName: "Full", Name: "Full"})
-	if err != nil {
-		t.Fatalf("create show: %v", err)
-	}
+	must.NoErr(t, err, "create show")
 	full := &tmdb.TVShow{
 		ID:                  10,
 		Name:                "Full",
@@ -173,9 +158,7 @@ func TestApplyShowReplacesRelationsAndVideos(t *testing.T) {
 	}
 	tables := []string{"show_genres", "show_production_companies", "show_networks", "show_creators", "show_cast", "show_crew", "show_extra_videos"}
 	err = applyShow(ctx, q, show.ID, full)
-	if err != nil {
-		t.Fatalf("applyShow: %v", err)
-	}
+	must.NoErr(t, err, "applyShow")
 	for _, table := range tables {
 		want := 1
 		if table == "show_extra_videos" {
@@ -194,9 +177,7 @@ func TestApplyShowReplacesRelationsAndVideos(t *testing.T) {
 	}
 
 	err = applyShow(ctx, q, show.ID, &tmdb.TVShow{ID: 10, Name: "Bare"})
-	if err != nil {
-		t.Fatalf("applyShow without relations: %v", err)
-	}
+	must.NoErr(t, err, "applyShow without relations")
 	for _, table := range tables {
 		count := scannertest.CountRows(t, db, "SELECT count(*) FROM "+table)
 		if count != 0 {
@@ -211,9 +192,7 @@ func TestApplyShowRejectsCreatorWithoutIdentity(t *testing.T) {
 	_, q := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
 	ctx := context.Background()
 	show, err := q.UpsertLocalShow(ctx, database.UpsertLocalShowParams{DirectoryPath: "/shows/Anon", LocalName: "Anon", Name: "Anon"})
-	if err != nil {
-		t.Fatalf("create show: %v", err)
-	}
+	must.NoErr(t, err, "create show")
 	err = applyShow(ctx, q, show.ID, &tmdb.TVShow{ID: 10, Name: "Anon", CreatedBy: []tmdb.TVPerson{{Name: "Nobody"}}})
 	if err == nil || err.Error() != "invalid TMDB person identity" {
 		t.Fatalf("applyShow error = %v, want the invalid person identity", err)
@@ -224,21 +203,13 @@ func TestApplyEpisodeStoresCrew(t *testing.T) {
 	db, q := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
 	ctx := context.Background()
 	show, err := q.UpsertLocalShow(ctx, database.UpsertLocalShowParams{DirectoryPath: "/shows/Crew", LocalName: "Crew", Name: "Crew"})
-	if err != nil {
-		t.Fatalf("create show: %v", err)
-	}
+	must.NoErr(t, err, "create show")
 	season, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{ShowID: show.ID, SeasonNumber: 1, Name: "Season 1"})
-	if err != nil {
-		t.Fatalf("create season: %v", err)
-	}
+	must.NoErr(t, err, "create season")
 	episode, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: 1, Name: "Episode 1"})
-	if err != nil {
-		t.Fatalf("create episode: %v", err)
-	}
+	must.NoErr(t, err, "create episode")
 	err = applyEpisode(ctx, q, episode.ID, tmdb.TVEpisode{Name: "Pilot", Crew: []tmdb.TVCrewCredit{{TVPerson: tmdb.TVPerson{ID: 5, Name: "Director"}, Department: "Directing", Job: "Director", CreditID: "d"}}})
-	if err != nil {
-		t.Fatalf("applyEpisode: %v", err)
-	}
+	must.NoErr(t, err, "applyEpisode")
 	if scannertest.CountRows(t, db, "SELECT count(*) FROM show_episode_crew WHERE job = 'Director' AND department = 'Directing'") != 1 {
 		t.Fatal("episode crew credit not stored")
 	}

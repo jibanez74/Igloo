@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestCreateNotification_HTTPCreatesMovieRequest(t *testing.T) {
@@ -35,18 +36,14 @@ func TestCreateNotification_HTTPCreatesMovieRequest(t *testing.T) {
 
 	var resp helpers.JSONResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("unmarshal response: %v", err)
-	}
+	must.NoErr(t, err, "unmarshal response")
 	if resp.Error || resp.Data != nil {
 		t.Fatalf("expected success without data, got %s", w.Body.String())
 	}
 	var creatorID int64
 	var title, message string
 	err = app.DB.QueryRow("SELECT created_by_user_id, title, message FROM notifications").Scan(&creatorID, &title, &message)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if creatorID != user.ID || title != notificationTitleMovieRequest || message != "Requester: requester@example.com" {
 		t.Fatalf("stored notification = %d/%q/%q", creatorID, title, message)
 	}
@@ -78,9 +75,7 @@ func TestCreateNotification_HTTPRejectsInvalidRequests(t *testing.T) {
 			}
 			var resp helpers.JSONResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("unmarshal response: %v", err)
-			}
+			must.NoErr(t, err, "unmarshal response")
 			if !resp.Error || resp.Message != tt.wantMessage {
 				t.Fatalf("response = %+v, want %q", resp, tt.wantMessage)
 			}
@@ -108,13 +103,9 @@ func seedAdminQueueNotification(t *testing.T, app *Application, requesterID int6
 		Title:           notificationTitleMovieRequest,
 		Message:         message,
 	})
-	if err != nil {
-		t.Fatalf("failed to seed notification: %v", err)
-	}
+	must.NoErr(t, err, "failed to seed notification")
 	rows, err := app.Queries.ListNotificationsForUser(context.Background(), database.ListNotificationsForUserParams{UserID: requesterID, RowLimit: notificationListLimit})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, row := range rows {
 		if row.Message == message {
 			return row
@@ -247,9 +238,7 @@ func TestListNotifications_ReturnsUnauthorizedForStaleSession(t *testing.T) {
 	}
 
 	ctx, err := app.SessionManager.Load(context.Background(), cookie.Value)
-	if err != nil {
-		t.Fatalf("load session after stale request: %v", err)
-	}
+	must.NoErr(t, err, "load session after stale request")
 	if app.SessionManager.Exists(ctx, cookieUserID) {
 		t.Fatal("stale session still has a user id after notification request")
 	}

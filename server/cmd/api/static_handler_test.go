@@ -2,6 +2,7 @@ package main
 
 import (
 	"compress/gzip"
+	"igloo/cmd/internal/must"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -228,9 +229,7 @@ func TestServeFrontend_GzipsTextAssetsForClientsThatAcceptIt(t *testing.T) {
 		t.Fatalf("gzipped body is %d bytes with Content-Length %q, want a smaller body of that length", gzipped.Body.Len(), gzipped.Header().Get("Content-Length"))
 	}
 	reader, err := gzip.NewReader(gzipped.Body)
-	if err != nil {
-		t.Fatalf("open gzipped body: %v", err)
-	}
+	must.NoErr(t, err, "open gzipped body")
 	decoded, err := io.ReadAll(reader)
 	if err != nil || string(decoded) != bundle {
 		t.Fatalf("gzipped body decodes to %d bytes (err %v), want the original %d", len(decoded), err, len(bundle))
@@ -331,13 +330,9 @@ func TestServeStaticFiles_RejectsTraversalDirectoriesAndMissingFiles(t *testing.
 
 	staticDir := app.CurrentSettings().StaticDir
 	err := os.MkdirAll(filepath.Join(staticDir, "posters"), 0o755)
-	if err != nil {
-		t.Fatalf("create static subdirectory: %v", err)
-	}
+	must.NoErr(t, err, "create static subdirectory")
 	err = os.WriteFile(filepath.Join(staticDir, "posters", "one.png"), []byte("png"), 0o644)
-	if err != nil {
-		t.Fatalf("write static file: %v", err)
-	}
+	must.NoErr(t, err, "write static file")
 
 	tests := []struct {
 		name       string

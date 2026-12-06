@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/music"
 	spotifyapi "igloo/cmd/internal/spotify"
 )
@@ -98,9 +99,7 @@ func TestGetSpotifyStatus_HTTP(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.NewDecoder(w.Body).Decode(&unavailableResp)
-	if err != nil {
-		t.Fatalf("decode unavailable response: %v", err)
-	}
+	must.NoErr(t, err, "decode unavailable response")
 	if unavailableResp.Data.Available {
 		t.Fatal("expected Spotify status to be unavailable without credentials")
 	}
@@ -120,9 +119,7 @@ func TestGetSpotifyStatus_HTTP(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.NewDecoder(w.Body).Decode(&availableResp)
-	if err != nil {
-		t.Fatalf("decode available response: %v", err)
-	}
+	must.NoErr(t, err, "decode available response")
 	if !availableResp.Data.Available {
 		t.Fatal("expected Spotify status to be available with credentials")
 	}

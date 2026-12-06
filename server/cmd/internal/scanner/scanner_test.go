@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 	"os"
 	"path/filepath"
@@ -139,9 +140,7 @@ func TestWalkMediaLibrary(t *testing.T) {
 			return nil
 		},
 	)
-	if err != nil {
-		t.Fatalf("WalkMediaLibraryContext returned error: %v", err)
-	}
+	must.NoErr(t, err, "WalkMediaLibraryContext returned error")
 	if walkErrors != 0 {
 		t.Fatalf("unexpected walk errors: %d", walkErrors)
 	}
@@ -223,28 +222,20 @@ func TestWalkMediaLibrarySymlinksAndSpecialFiles(t *testing.T) {
 			directory := filepath.Join(root, "directory."+ext)
 			fifo := filepath.Join(root, "fifo."+ext)
 			err := syscall.Mkfifo(fifo, 0600)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for path, dest := range map[string]string{link: target, broken: filepath.Join(targets, "missing"), directory: targets, filepath.Join(root, "fifo-link."+ext): fifo} {
 				err = os.Symlink(dest, path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			// A directory link must never expose descendants to the walker.
 			scannertest.WriteFile(t, filepath.Join(targets, "hidden."+ext), "hidden")
 			var failures []error
 			var files []ScanFile
 			err = WalkMediaLibraryContext(context.Background(), root, map[string]bool{ext: true}, func(_ string, err error) { failures = append(failures, err) }, func(file ScanFile) error { files = append(files, file); return nil })
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			expected := []ScanFile{{Path: link, Ext: ext}, {Path: regular, Ext: ext, Size: 7}}
 			info, err := os.Stat(target)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			expected[0].Size = info.Size()
 			if !reflect.DeepEqual(files, expected) {
 				t.Fatalf("files=%+v, want %+v", files, expected)

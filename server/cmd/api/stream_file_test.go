@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 type streamTestTrack struct {
@@ -24,9 +25,7 @@ func seedStreamTestTrack(t *testing.T, app *Application, albumID sql.NullInt64, 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Stream Test.flac")
 	err := os.WriteFile(path, content, 0o644)
-	if err != nil {
-		t.Fatalf("write track file: %v", err)
-	}
+	must.NoErr(t, err, "write track file")
 
 	trackID, err := app.Queries.UpsertTrack(context.Background(), database.UpsertTrackParams{
 		Title:     "Stream Test",
@@ -39,13 +38,9 @@ func seedStreamTestTrack(t *testing.T, app *Application, albumID sql.NullInt64, 
 		Size:      int64(len(content)),
 		AlbumID:   albumID,
 	})
-	if err != nil {
-		t.Fatalf("insert track: %v", err)
-	}
+	must.NoErr(t, err, "insert track")
 	track, err := app.Queries.GetTrack(context.Background(), trackID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return streamTestTrack{GetTrackRow: track, FilePath: path}
 }
 
@@ -58,9 +53,7 @@ func TestStreamTrack_MissingTrackReturnsNotFound(t *testing.T) {
 	w := httptest.NewRecorder()
 	authenticatedRouter(t, app, listener.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/music/tracks/999999/stream", nil))
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", w.Code, http.StatusNotFound)
-	}
+	must.Eq(t, "status", w.Code, http.StatusNotFound)
 }
 
 func TestMovieStreamFileServesFromCacheUntilEvicted(t *testing.T) {
@@ -70,21 +63,15 @@ func TestMovieStreamFileServesFromCacheUntilEvicted(t *testing.T) {
 	ctx := context.Background()
 
 	first, err := app.movieStreamFile(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("resolve movie: %v", err)
-	}
+	must.NoErr(t, err, "resolve movie")
 
 	// Deleting the row would make an uncached lookup fail, so a successful
 	// second resolve can only have come from the cache.
 	err = app.Queries.DeleteMovie(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("delete movie: %v", err)
-	}
+	must.NoErr(t, err, "delete movie")
 
 	cached, err := app.movieStreamFile(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("resolve cached movie: %v", err)
-	}
+	must.NoErr(t, err, "resolve cached movie")
 	if cached != first {
 		t.Errorf("cached resolve = %+v, want %+v", cached, first)
 	}
@@ -104,20 +91,14 @@ func TestTrackStreamFileServesFromCacheUntilEvicted(t *testing.T) {
 	ctx := context.Background()
 
 	first, err := app.trackStreamFile(ctx, track.ID)
-	if err != nil {
-		t.Fatalf("resolve track: %v", err)
-	}
+	must.NoErr(t, err, "resolve track")
 
 	// Tracks have no delete query of their own; they go with their album.
 	_, err = app.DB.Exec("DELETE FROM tracks WHERE id = ?", track.ID)
-	if err != nil {
-		t.Fatalf("delete track: %v", err)
-	}
+	must.NoErr(t, err, "delete track")
 
 	cached, err := app.trackStreamFile(ctx, track.ID)
-	if err != nil {
-		t.Fatalf("resolve cached track: %v", err)
-	}
+	must.NoErr(t, err, "resolve cached track")
 	if cached != first {
 		t.Errorf("cached resolve = %+v, want %+v", cached, first)
 	}
@@ -140,9 +121,7 @@ func TestDeleteMovieEvictsStreamFileCache(t *testing.T) {
 	movie := seedStreamTestMovie(t, app, "mp4", "video/mp4", []byte("payload"))
 
 	_, err := app.movieStreamFile(context.Background(), movie.ID)
-	if err != nil {
-		t.Fatalf("resolve movie: %v", err)
-	}
+	must.NoErr(t, err, "resolve movie")
 
 	req := newOpenAPIJSONRequest(http.MethodDelete, fmt.Sprintf("/api/movies/%d", movie.ID), `{}`)
 	req.AddCookie(newAuthSessionCookie(t, app, admin.ID))
@@ -179,20 +158,14 @@ func TestDeleteAlbumEvictsTrackStreamFileCache(t *testing.T) {
 		Title:     "Stream Test Album",
 		SortTitle: "stream test album",
 	})
-	if err != nil {
-		t.Fatalf("seed album: %v", err)
-	}
+	must.NoErr(t, err, "seed album")
 	album, err := app.Queries.GetAlbumByID(context.Background(), albumIdentity.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	track := seedStreamTestTrack(t, app, sql.NullInt64{Int64: album.ID, Valid: true}, []byte("payload"))
 
 	_, err = app.trackStreamFile(context.Background(), track.ID)
-	if err != nil {
-		t.Fatalf("resolve track: %v", err)
-	}
+	must.NoErr(t, err, "resolve track")
 
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/music/albums/%d", album.ID), nil)
 	req.AddCookie(newAuthSessionCookie(t, app, admin.ID))

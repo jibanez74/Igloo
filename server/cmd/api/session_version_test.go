@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -277,9 +278,7 @@ func TestCurrentAuthUserRejectsARevokedSession(t *testing.T) {
 	session := newAuthSessionCookie(t, app, user.ID)
 
 	_, err := app.changePassword(t.Context(), user.ID, "new hash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.AddCookie(session)
 	w := httptest.NewRecorder()

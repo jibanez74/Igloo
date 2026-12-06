@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestValidatePlaylistMetadataCountsUnicodeCodePoints(t *testing.T) {
@@ -73,9 +74,7 @@ func TestValidatePlaylistMetadataCountsUnicodeCodePoints(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validatePlaylistMetadata(tt.playlistName, tt.description)
 			if tt.wantError == "" {
-				if err != nil {
-					t.Fatalf("validatePlaylistMetadata returned error: %v", err)
-				}
+				must.NoErr(t, err, "validatePlaylistMetadata returned error")
 				return
 			}
 
@@ -101,9 +100,7 @@ func TestPlaylistMutationHandlersCountUnicodeCodePoints(t *testing.T) {
 		CoverImage:  sql.NullString{},
 		IsPublic:    false,
 	})
-	if err != nil {
-		t.Fatalf("create track playlist: %v", err)
-	}
+	must.NoErr(t, err, "create track playlist")
 
 	moviePlaylist, err := app.Queries.CreateMoviePlaylist(context.Background(), database.CreateMoviePlaylistParams{
 		UserID:      user.ID,
@@ -113,9 +110,7 @@ func TestPlaylistMutationHandlersCountUnicodeCodePoints(t *testing.T) {
 		IsPublic:    false,
 		MovieID:     sql.NullInt64{},
 	})
-	if err != nil {
-		t.Fatalf("create movie playlist: %v", err)
-	}
+	must.NoErr(t, err, "create movie playlist")
 
 	handler := authenticatedRouter(t, app, user.ID)
 
@@ -192,9 +187,7 @@ func TestPlaylistMutationHandlersCountUnicodeCodePoints(t *testing.T) {
 				"name":        tt.value,
 				"description": "Description",
 			})
-			if err != nil {
-				t.Fatalf("marshal request body: %v", err)
-			}
+			must.NoErr(t, err, "marshal request body")
 
 			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(string(body)))
 			req.Header.Set("Content-Type", "application/json")
@@ -234,9 +227,7 @@ func createPlaylistFixtures(t *testing.T, app *Application) playlistFixtures {
 		CoverImage:  sql.NullString{},
 		IsPublic:    false,
 	})
-	if err != nil {
-		t.Fatalf("create track playlist: %v", err)
-	}
+	must.NoErr(t, err, "create track playlist")
 	moviePlaylist, err := app.Queries.CreateMoviePlaylist(context.Background(), database.CreateMoviePlaylistParams{
 		UserID:      owner.ID,
 		Name:        "Movie Playlist",
@@ -245,9 +236,7 @@ func createPlaylistFixtures(t *testing.T, app *Application) playlistFixtures {
 		IsPublic:    false,
 		MovieID:     sql.NullInt64{},
 	})
-	if err != nil {
-		t.Fatalf("create movie playlist: %v", err)
-	}
+	must.NoErr(t, err, "create movie playlist")
 
 	for _, playlistID := range []int64{trackPlaylist.ID, moviePlaylist.ID} {
 		_, err = app.Queries.AddCollaborator(context.Background(), database.AddCollaboratorParams{
@@ -300,9 +289,7 @@ func TestAddTracksToPlaylist_SkipsUnknownIDs(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(added.Body.Bytes(), &addResponse)
-	if err != nil {
-		t.Fatalf("decode add response: %v", err)
-	}
+	must.NoErr(t, err, "decode add response")
 	if addResponse.Data.Added != 1 || addResponse.Data.Skipped != 2 {
 		t.Fatalf("added/skipped = %d/%d, want 1/2 (the unknown id and the repeat are skipped)", addResponse.Data.Added, addResponse.Data.Skipped)
 	}
@@ -319,17 +306,13 @@ func TestPlaylistAccessAndContentTypes(t *testing.T) {
 		Name:     "Public Track Playlist",
 		IsPublic: true,
 	})
-	if err != nil {
-		t.Fatalf("create public track playlist: %v", err)
-	}
+	must.NoErr(t, err, "create public track playlist")
 	publicMoviePlaylist, err := app.Queries.CreateMoviePlaylist(context.Background(), database.CreateMoviePlaylistParams{
 		UserID:   fixtures.owner.ID,
 		Name:     "Public Movie Playlist",
 		IsPublic: true,
 	})
-	if err != nil {
-		t.Fatalf("create public movie playlist: %v", err)
-	}
+	must.NoErr(t, err, "create public movie playlist")
 
 	type detailEnvelope struct {
 		Data struct {
@@ -376,9 +359,7 @@ func TestPlaylistAccessAndContentTypes(t *testing.T) {
 
 			var response detailEnvelope
 			err := json.Unmarshal(w.Body.Bytes(), &response)
-			if err != nil {
-				t.Fatalf("decode detail response: %v", err)
-			}
+			must.NoErr(t, err, "decode detail response")
 			if response.Data.IsOwner != tt.wantOwner || response.Data.CanEdit != tt.wantEdit {
 				t.Fatalf("access = owner:%v edit:%v, want owner:%v edit:%v", response.Data.IsOwner, response.Data.CanEdit, tt.wantOwner, tt.wantEdit)
 			}
@@ -430,9 +411,7 @@ func TestPlaylistListsExposeOwnerAndEditorAccess(t *testing.T) {
 
 			var response listEnvelope
 			err := json.Unmarshal(w.Body.Bytes(), &response)
-			if err != nil {
-				t.Fatalf("decode list response: %v", err)
-			}
+			must.NoErr(t, err, "decode list response")
 			if len(response.Data.Playlists) != 1 {
 				t.Fatalf("playlist count = %d, want 1", len(response.Data.Playlists))
 			}
@@ -512,9 +491,7 @@ func TestMoviePlaylistCollaboratorManagement(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(w.Body.Bytes(), &listResponse)
-	if err != nil {
-		t.Fatalf("decode collaborators response: %v", err)
-	}
+	must.NoErr(t, err, "decode collaborators response")
 
 	foundOutsider := false
 	for _, collaborator := range listResponse.Data.Collaborators {
@@ -630,9 +607,7 @@ func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(createdTrackResponse.Body.Bytes(), &createdTrack)
-	if err != nil {
-		t.Fatalf("decode created track playlist: %v", err)
-	}
+	must.NoErr(t, err, "decode created track playlist")
 	trackPlaylistID := strconv.FormatInt(createdTrack.Data.Playlist.ID, 10)
 
 	request("getPlaylist", http.MethodGet, "/api/music/playlists/"+trackPlaylistID, "", http.StatusOK)
@@ -653,9 +628,7 @@ func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(createdMovieResponse.Body.Bytes(), &createdMovie)
-	if err != nil {
-		t.Fatalf("decode created movie playlist: %v", err)
-	}
+	must.NoErr(t, err, "decode created movie playlist")
 	moviePlaylistID := strconv.FormatInt(createdMovie.Data.Playlist.ID, 10)
 
 	request("getMoviePlaylist", http.MethodGet, "/api/movies/playlists/"+moviePlaylistID, "", http.StatusOK)
@@ -677,17 +650,13 @@ func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 		Name:     "Public Contract Playlist",
 		IsPublic: true,
 	})
-	if err != nil {
-		t.Fatalf("create public track playlist: %v", err)
-	}
+	must.NoErr(t, err, "create public track playlist")
 	publicMovie, err := app.Queries.CreateMoviePlaylist(context.Background(), database.CreateMoviePlaylistParams{
 		UserID:   owner.ID,
 		Name:     "Public Contract Movie Playlist",
 		IsPublic: true,
 	})
-	if err != nil {
-		t.Fatalf("create public movie playlist: %v", err)
-	}
+	must.NoErr(t, err, "create public movie playlist")
 
 	outsiderHandler := authenticatedRouter(t, app, outsider.ID)
 	publicPaths := []struct {
@@ -733,9 +702,7 @@ func playlistTrackIDs(t *testing.T, app *Application, userID, playlistID int64) 
 		} `json:"data"`
 	}
 	err := json.Unmarshal(w.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode tracks: %v", err)
-	}
+	must.NoErr(t, err, "decode tracks")
 	ids := make([]int64, 0, len(body.Data.Tracks))
 	for _, track := range body.Data.Tracks {
 		ids = append(ids, track.ID)
@@ -857,9 +824,7 @@ func TestMoviePlaylistUpdateAndRemove_ErrorPaths(t *testing.T) {
 	var updatedName string
 	var updatedMovieID sql.NullInt64
 	err := app.DB.QueryRowContext(context.Background(), "SELECT name, movie_id FROM playlists WHERE id = ?", fixtures.moviePlaylist.ID).Scan(&updatedName, &updatedMovieID)
-	if err != nil {
-		t.Fatalf("read updated playlist: %v", err)
-	}
+	must.NoErr(t, err, "read updated playlist")
 	if updatedName != "Renamed" || !updatedMovieID.Valid || updatedMovieID.Int64 != fixtures.movieID {
 		t.Fatalf("updated playlist = (%q, %+v), want Renamed pinned to movie %d", updatedName, updatedMovieID, fixtures.movieID)
 	}
@@ -938,18 +903,14 @@ func TestPlaylistWritesRollBackOnDatabaseFailure(t *testing.T) {
 	}
 
 	_, err := app.DB.Exec(`CREATE TRIGGER fail_position BEFORE UPDATE OF position ON playlist_tracks BEGIN SELECT RAISE(ABORT, 'position update failed'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, trackPath+"/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d,%d]}`, second, fixtures.trackID))
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("reorder status = %d, want 500: %s", w.Code, w.Body.String())
 	}
 
 	_, err = app.DB.Exec(`CREATE TRIGGER fail_timestamp BEFORE UPDATE OF updated_at ON playlists BEGIN SELECT RAISE(ABORT, 'timestamp update failed'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodDelete, trackPath+"/tracks/"+strconv.FormatInt(second, 10), "")
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("remove track status = %d, want 500: %s", w.Code, w.Body.String())

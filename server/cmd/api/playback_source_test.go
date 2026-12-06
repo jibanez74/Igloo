@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 // ffprobe frequently omits a per-stream bit_rate for Matroska, and those are
@@ -67,9 +68,7 @@ func TestSourceVideoBitRate(t *testing.T) {
 			source := playbackSource{Size: tt.size, Duration: tt.dur}
 
 			got := sourceVideoBitRate(source, tt.video)
-			if got != tt.want {
-				t.Fatalf("sourceVideoBitRate() = %d, want %d", got, tt.want)
-			}
+			must.Eq(t, "sourceVideoBitRate()", got, tt.want)
 		})
 	}
 }

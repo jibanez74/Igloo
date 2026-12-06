@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -25,9 +26,7 @@ func TestGetLatestShows_NewestFirst(t *testing.T) {
  INSERT INTO shows (directory_path, local_name, name)
  VALUES ('/shows/Unenriched Show', 'Unenriched Show', 'Unenriched Show');
  `)
-	if err != nil {
-		t.Fatalf("seed shows: %v", err)
-	}
+	must.NoErr(t, err, "seed shows")
 
 	response := httptest.NewRecorder()
 	authenticatedRouter(t, app, user.ID).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/shows/latest", nil))
@@ -43,9 +42,7 @@ func TestGetLatestShows_NewestFirst(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 	if len(body.Data.Shows) != 2 || body.Data.Shows[0].Name != "Unenriched Show" {
 		t.Fatalf("shows = %+v, want the last inserted show first", body.Data.Shows)
 	}
@@ -113,9 +110,7 @@ func TestGetShowDetails_ConformsToOpenAPI(t *testing.T) {
 	// the contract vacuously, so a seeding failure would pass silently.
 	var body showDetailsBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 
 	if body.Data.Show.Name != "Contract Detail Show" {
 		t.Fatalf("show name = %q, want %q", body.Data.Show.Name, "Contract Detail Show")
@@ -249,9 +244,7 @@ func TestGetShowSeasonEpisodes_ConformsToOpenAPI(t *testing.T) {
 
 	var body showSeasonEpisodesBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 
 	if body.Data.Season.SeasonNumber != 1 {
 		t.Fatalf("season_number = %d, want 1", body.Data.Season.SeasonNumber)
@@ -290,9 +283,7 @@ func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 
 	var body showSeasonEpisodesBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 
 	if body.Data.Season.SeasonNumber != 0 {
 		t.Fatalf("season_number = %d, want 0", body.Data.Season.SeasonNumber)
@@ -394,9 +385,7 @@ func TestGetShowsLibrary_SortsAndClampsPerPage(t *testing.T) {
  INSERT INTO shows (directory_path, local_name, name) VALUES ('/shows/Alpha', 'Alpha', 'Alpha');
  INSERT INTO shows (directory_path, local_name, name) VALUES ('/shows/gamma', 'gamma', 'gamma');
  `)
-	if err != nil {
-		t.Fatalf("seed shows: %v", err)
-	}
+	must.NoErr(t, err, "seed shows")
 
 	handler := authenticatedRouter(t, app, user.ID)
 
@@ -431,16 +420,12 @@ func TestGetShowsLibrary_SortsAndClampsPerPage(t *testing.T) {
 				} `json:"data"`
 			}
 			err := json.Unmarshal(response.Body.Bytes(), &body)
-			if err != nil {
-				t.Fatalf("decode body: %v", err)
-			}
+			must.NoErr(t, err, "decode body")
 
 			if body.Data.Total != 3 || body.Data.PerPage != tc.wantPerPage {
 				t.Fatalf("total = %d, per_page = %d, want 3 and %d", body.Data.Total, body.Data.PerPage, tc.wantPerPage)
 			}
-			if len(body.Data.Shows) != len(tc.wantNames) {
-				t.Fatalf("shows length = %d, want %d", len(body.Data.Shows), len(tc.wantNames))
-			}
+			must.Eq(t, "shows length", len(body.Data.Shows), len(tc.wantNames))
 			for i, want := range tc.wantNames {
 				if body.Data.Shows[i].Name != want {
 					t.Fatalf("shows[%d] = %q, want %q", i, body.Data.Shows[i].Name, want)
@@ -461,9 +446,7 @@ func TestGetShowsByGenre_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	showID := seedContractShow(t, app)
 	var genreID int64
 	err := app.DB.QueryRow("SELECT genre_id FROM show_genres WHERE show_id = ?", showID).Scan(&genreID)
-	if err != nil {
-		t.Fatalf("read seeded show genre: %v", err)
-	}
+	must.NoErr(t, err, "read seeded show genre")
 	for _, name := range []string{"beta", "gamma"} {
 		var siblingID int64
 		err = app.DB.QueryRow("INSERT INTO shows (directory_path, local_name, name) VALUES (?, ?, ?) RETURNING id", "/shows/"+name, name, name).Scan(&siblingID)
@@ -532,9 +515,7 @@ func TestGetShowsStats_CountsShowsSeasonsAndEpisodes(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode stats: %v", err)
-	}
+	must.NoErr(t, err, "decode stats")
 
 	if body.Data.TotalShows != 1 || body.Data.TotalSeasons != 3 || body.Data.TotalEpisodes != 4 {
 		t.Fatalf("stats = %+v, want shows=1 seasons=3 episodes=4", body.Data)

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"igloo/cmd/internal/must"
 	"io"
 	"slices"
 	"sync"
@@ -94,17 +95,13 @@ func TestReadMatroskaHeaderAppendsPrimerAfterTracks(t *testing.T) {
 
 			src := bufio.NewReader(reader)
 			header, err := ReadMatroskaHeader(src)
-			if err != nil {
-				t.Fatalf("ReadMatroskaHeader: %v", err)
-			}
+			must.NoErr(t, err, "ReadMatroskaHeader")
 			want := slices.Concat(stream.beforeTracks, stream.tracks, MatroskaPrimerCluster)
 			if !bytes.Equal(header, want) {
 				t.Fatalf("header = %x\nwant     %x", header, want)
 			}
 			rest, err := io.ReadAll(src)
-			if err != nil {
-				t.Fatalf("read rest: %v", err)
-			}
+			must.NoErr(t, err, "read rest")
 			if !bytes.Equal(rest, stream.afterTracks) {
 				t.Fatalf("rest = %x, want %x", rest, stream.afterTracks)
 			}
@@ -119,20 +116,14 @@ func TestMatroskaPrimerClusterIsAnEmptyClusterAtZero(t *testing.T) {
 
 	src := bufio.NewReader(bytes.NewReader(MatroskaPrimerCluster))
 	id, size, unknownSize, raw, err := readMatroskaElementHeader(src)
-	if err != nil {
-		t.Fatalf("read primer header: %v", err)
-	}
+	must.NoErr(t, err, "read primer header")
 	if id != matroskaClusterID || size != 3 || unknownSize || len(raw) != 5 {
 		t.Fatalf("primer header = id %#x size %d unknown %v raw %x", id, size, unknownSize, raw)
 	}
 	id, size, _, _, err = readMatroskaElementHeader(src)
-	if err != nil {
-		t.Fatalf("read timestamp header: %v", err)
-	}
+	must.NoErr(t, err, "read timestamp header")
 	value, err := src.ReadByte()
-	if err != nil {
-		t.Fatalf("read timestamp value: %v", err)
-	}
+	must.NoErr(t, err, "read timestamp value")
 	if id != 0xE7 || size != 1 || value != 0 {
 		t.Fatalf("timestamp = id %#x size %d value %d, want 0xe7 1 0", id, size, value)
 	}
@@ -148,9 +139,7 @@ func TestReadMatroskaHeaderAcceptsKnownSizeSegment(t *testing.T) {
 	input := slices.Concat(before, stream.tracks, stream.afterTracks)
 
 	header, err := ReadMatroskaHeader(bufio.NewReader(bytes.NewReader(input)))
-	if err != nil {
-		t.Fatalf("ReadMatroskaHeader: %v", err)
-	}
+	must.NoErr(t, err, "ReadMatroskaHeader")
 	want := slices.Concat(before, stream.tracks, MatroskaPrimerCluster)
 	if !bytes.Equal(header, want) {
 		t.Fatalf("header = %x, want %x", header, want)
@@ -247,9 +236,7 @@ func TestRelayMatroskaElementsCopiesElementsAndFlushesEachWrite(t *testing.T) {
 	recorder := &relayRecorder{}
 
 	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), recorder, recorder.flush, time.Hour)
-	if err != nil {
-		t.Fatalf("RelayMatroskaElements: %v", err)
-	}
+	must.NoErr(t, err, "RelayMatroskaElements")
 	if !bytes.Equal(recorder.bytes(), stream.afterTracks) {
 		t.Fatalf("relayed = %x, want %x", recorder.bytes(), stream.afterTracks)
 	}
@@ -268,9 +255,7 @@ func TestRelayMatroskaElementsSplitsLargePayloads(t *testing.T) {
 	recorder := &relayRecorder{}
 
 	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(element)), recorder, recorder.flush, time.Hour)
-	if err != nil {
-		t.Fatalf("RelayMatroskaElements: %v", err)
-	}
+	must.NoErr(t, err, "RelayMatroskaElements")
 	if !bytes.Equal(recorder.bytes(), element) {
 		t.Fatal("large element was not relayed byte for byte")
 	}
@@ -362,9 +347,7 @@ func TestRelayMatroskaElementsKeepsSilenceAliveOnlyAtBoundaries(t *testing.T) {
 
 	first := testCluster(1, []byte{0xAA})
 	_, err := pipeWriter.Write(first)
-	if err != nil {
-		t.Fatalf("write first cluster: %v", err)
-	}
+	must.NoErr(t, err, "write first cluster")
 	waitForRelayed(t, recorder, slices.Concat(first, matroskaVoid))
 
 	// The relay passes an element's header on at once and holds a partial
@@ -374,9 +357,7 @@ func TestRelayMatroskaElementsKeepsSilenceAliveOnlyAtBoundaries(t *testing.T) {
 	secondHeader := second[:len(testClusterID)+1]
 	before := recorder.bytes()
 	_, err = pipeWriter.Write(second[:split])
-	if err != nil {
-		t.Fatalf("write half a cluster: %v", err)
-	}
+	must.NoErr(t, err, "write half a cluster")
 	waitForRelayed(t, recorder, slices.Concat(before, secondHeader))
 	time.Sleep(10 * keepalive)
 	midElement := recorder.bytes()
@@ -385,17 +366,11 @@ func TestRelayMatroskaElementsKeepsSilenceAliveOnlyAtBoundaries(t *testing.T) {
 	}
 
 	_, err = pipeWriter.Write(second[split:])
-	if err != nil {
-		t.Fatalf("finish the cluster: %v", err)
-	}
+	must.NoErr(t, err, "finish the cluster")
 	err = pipeWriter.Close()
-	if err != nil {
-		t.Fatalf("close pipe: %v", err)
-	}
+	must.NoErr(t, err, "close pipe")
 	err = <-relayDone
-	if err != nil {
-		t.Fatalf("RelayMatroskaElements: %v", err)
-	}
+	must.NoErr(t, err, "RelayMatroskaElements")
 
 	relayed := recorder.bytes()
 	withoutVoids := bytes.ReplaceAll(relayed, matroskaVoid, nil)
@@ -423,21 +398,15 @@ func TestRelayMatroskaElementsCopiesRawAfterAnUnknownSize(t *testing.T) {
 
 	unknownCluster := slices.Concat(testClusterID, testUnknownSize, []byte{0xE7, 0x81, 0x00})
 	_, err := pipeWriter.Write(unknownCluster)
-	if err != nil {
-		t.Fatalf("write cluster: %v", err)
-	}
+	must.NoErr(t, err, "write cluster")
 	waitForRelayed(t, recorder, unknownCluster)
 	time.Sleep(10 * keepalive)
 	trailing := []byte{0xA3, 0x81, 0x01}
 	_, err = pipeWriter.Write(trailing)
-	if err != nil {
-		t.Fatalf("write trailing bytes: %v", err)
-	}
+	must.NoErr(t, err, "write trailing bytes")
 	waitForRelayed(t, recorder, slices.Concat(unknownCluster, trailing))
 	err = pipeWriter.Close()
-	if err != nil {
-		t.Fatalf("close pipe: %v", err)
-	}
+	must.NoErr(t, err, "close pipe")
 
 	err = <-relayDone
 	if !errors.Is(err, io.ErrUnexpectedEOF) {

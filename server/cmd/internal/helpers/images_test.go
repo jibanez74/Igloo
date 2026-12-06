@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,18 +64,14 @@ func TestSaveImage_NamesTheFileByItsSniffedType(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "movies", "603")
 
 			path, err := SaveImage(dir, "the_matrix_poster", bytes.NewReader(tt.data), 1<<20)
-			if err != nil {
-				t.Fatalf("SaveImage: %v", err)
-			}
+			must.NoErr(t, err, "SaveImage")
 
 			wantPath := filepath.Join(dir, "the_matrix_poster"+tt.wantExt)
 			if path != wantPath {
 				t.Fatalf("path = %q, want %q", path, wantPath)
 			}
 			saved, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read saved image: %v", err)
-			}
+			must.NoErr(t, err, "read saved image")
 			if !bytes.Equal(saved, tt.data) {
 				t.Fatalf("saved %d bytes, want the %d bytes read", len(saved), len(tt.data))
 			}
@@ -121,9 +118,7 @@ func TestSaveImage_SizeLimitKeepsTheExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	existing := testImage(pngSignature, 100)
 	err := os.WriteFile(filepath.Join(dir, "cover.png"), existing, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	_, err = SaveImage(dir, "cover", bytes.NewReader(testImage(pngSignature, 4097)), 4096)
 	if !errors.Is(err, ErrImageTooLarge) {
@@ -131,9 +126,7 @@ func TestSaveImage_SizeLimitKeepsTheExistingFile(t *testing.T) {
 	}
 
 	kept, err := os.ReadFile(filepath.Join(dir, "cover.png"))
-	if err != nil {
-		t.Fatalf("read existing image: %v", err)
-	}
+	must.NoErr(t, err, "read existing image")
 	if !bytes.Equal(kept, existing) {
 		t.Fatal("an oversized image replaced the existing file")
 	}
@@ -143,13 +136,9 @@ func TestSaveImage_SizeLimitKeepsTheExistingFile(t *testing.T) {
 	}
 
 	path, err := SaveImage(dir, "cover", bytes.NewReader(testImage(pngSignature, 4096)), 4096)
-	if err != nil {
-		t.Fatalf("an image of exactly the limit: %v", err)
-	}
+	must.NoErr(t, err, "an image of exactly the limit")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Size() != 4096 {
 		t.Fatalf("saved %d bytes, want 4096", info.Size())
 	}
@@ -159,19 +148,13 @@ func TestSaveImage_ReplacesAnExistingFile(t *testing.T) {
 	dir := t.TempDir()
 
 	_, err := SaveImage(dir, "poster", bytes.NewReader(testImage(jpegSignature, 600)), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	replacement := testImage(jpegSignature, 900)
 	path, err := SaveImage(dir, "poster", bytes.NewReader(replacement), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	saved, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(saved, replacement) {
 		t.Fatal("the second save did not replace the first")
 	}
@@ -248,17 +231,13 @@ func TestDownloadImage_StoresTheBodyUnderItsSniffedType(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "albums", "4aawyAB9vmqN3uQ7FjRGTy")
 
 	path, err := DownloadImage(context.Background(), server.Client(), server.URL+"/image/ab67616d0000b273", dir, "daylight_cover")
-	if err != nil {
-		t.Fatalf("DownloadImage: %v", err)
-	}
+	must.NoErr(t, err, "DownloadImage")
 
 	if path != filepath.Join(dir, "daylight_cover.jpg") {
 		t.Fatalf("path = %q, want daylight_cover.jpg in %s", path, dir)
 	}
 	saved, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(saved, poster) {
 		t.Fatal("saved bytes differ from the response body")
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,19 +20,13 @@ func TestServeOpenAPIDocument(t *testing.T) {
 	// The embedded copy is made by make prepare-openapi-embed; a stale copy
 	// would serve a contract the repository no longer matches.
 	documentPath, err := openAPIDocumentPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := os.ReadFile(documentPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, databaseAvailable := range []bool{true, false} {
 		if !databaseAvailable {
 			err = app.DB.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		for _, credentials := range []string{"none", "cookie", "bearer", "both", "malformed"} {
 			t.Run(fmt.Sprintf("database=%t/%s", databaseAvailable, credentials), func(t *testing.T) {
@@ -76,13 +71,9 @@ func TestServeOpenAPIDocumentGzip(t *testing.T) {
 	app.InitRouter()
 
 	documentPath, err := openAPIDocumentPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := os.ReadFile(documentPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	for _, acceptEncoding := range []string{"gzip", "br, gzip;q=0.5"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
@@ -106,13 +97,9 @@ func TestServeOpenAPIDocumentGzip(t *testing.T) {
 		}
 
 		reader, err := gzip.NewReader(w.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got, err := io.ReadAll(reader)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("%q: decompressed document differs from docs/openapi.json", acceptEncoding)
 		}

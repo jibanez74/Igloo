@@ -15,6 +15,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/musicmatch"
 	"igloo/cmd/internal/scanner/scannertest"
@@ -365,18 +366,14 @@ func TestMusicBrainzStageLooksAgainWhenTheFallbackGroupChanges(t *testing.T) {
 	needs := func() bool {
 		t.Helper()
 		row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return needsMusicBrainz(row, time.Now())
 	}
 	if needs() {
 		t.Fatal("the settled album is looked up again")
 	}
 	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_group_id = ? WHERE track_id IN (SELECT id FROM tracks WHERE album_id = ?)`, otherGroup, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !needs() {
 		t.Fatal("a corrected group tag left the old group's match settled")
 	}
@@ -391,13 +388,9 @@ func TestMusicBrainzStageLooksAgainWhenAReleaseTagMovesToTheGroupTag(t *testing.
 	f.scan(t)
 	album := f.mbAlbum(t, "21")
 	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_id = NULL, mb_release_group_id = ? WHERE track_id IN (SELECT id FROM tracks WHERE album_id = ?)`, group, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !needsMusicBrainz(row, time.Now()) {
 		t.Fatal("the id moved to the group tag left the release tag's outcome settled")
 	}
@@ -539,9 +532,7 @@ func TestMusicBrainzLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {
 	f.scan(t)
 
 	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(context.Background(), f.mbAlbum(t, "Greatest Hits").id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	album := musicBrainzLocalAlbum(row)
 	if album.Tracks != 18 || !album.TracksAtLeast {
 		t.Fatalf("tracks = %d, at least %v, want disc 1's 13 and at least disc 2's 5 files", album.Tracks, album.TracksAtLeast)
@@ -605,9 +596,7 @@ func TestLikelyReleasesLeavesOutAnotherKindOfRelease(t *testing.T) {
 			album := musicmatch.Album{Title: tc.title, Tracks: tc.tracks, TracksAtLeast: tc.atLeast}
 			kept := likelyReleases(album, []musicbrainz.Release{tc.release})
 			likely := len(kept) == 1
-			if likely != tc.likely {
-				t.Fatalf("likely = %v, want %v", likely, tc.likely)
-			}
+			must.Eq(t, "likely", likely, tc.likely)
 		})
 	}
 }
@@ -970,9 +959,7 @@ func TestMusicBrainzTypeIsTheLastFallback(t *testing.T) {
 
 	ctx := context.Background()
 	err := saveAppleAlbum(ctx, f.s.Queries, album.id, "album", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if album := f.mbAlbum(t, "21"); album.albumType.String != "album" {
 		t.Fatalf("type = %v, want the provider's", album.albumType)
 	}
@@ -986,18 +973,14 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 	ctx := context.Background()
 	db := s.tx.DB
 	_, err := db.Exec(`INSERT INTO albums (id, title, sort_title, spotify_id, total_tracks) VALUES (1, 'A', 'A', 'sp', 20), (2, 'B', 'B', NULL, NULL), (3, 'C', 'C', NULL, NULL)`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, params := range []database.SaveMusicAlbumMusicBrainzParams{
 		{AlbumID: 1, ReleaseID: sql.NullString{String: "r1", Valid: true}, TotalTracks: sql.NullInt64{Int64: 12, Valid: true}},
 		{AlbumID: 2, ReleaseID: sql.NullString{String: "r2", Valid: true}, ReleaseGroupID: sql.NullString{String: "g2", Valid: true}, ReleaseDate: sql.NullString{String: "1999-01-02", Valid: true}},
 		{AlbumID: 9},
 	} {
 		err = s.Queries.SaveMusicAlbumMusicBrainz(ctx, params)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	var rows int
 	err = db.QueryRow(`SELECT COUNT(*) FROM music_album_metadata WHERE album_id = 9`).Scan(&rows)
@@ -1006,13 +989,9 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 	}
 
 	err = s.Queries.ClearMusicAlbumSpotify(ctx, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.Queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var total sql.NullInt64
 	err = db.QueryRow(`SELECT total_tracks FROM albums WHERE id = 1`).Scan(&total)
 	if err != nil || total.Int64 != 12 {
@@ -1021,17 +1000,11 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 
 	// 3 has a row of its own, for its local cover only.
 	_, err = db.Exec(`INSERT INTO music_album_metadata (album_id, local_cover_fingerprint) VALUES (3, 'f')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = reconcileAlbum(ctx, s.Queries, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var release, group, date sql.NullString
 	err = db.QueryRow(`SELECT musicbrainz_release_id, musicbrainz_release_group_id, release_date FROM albums WHERE id = 3`).Scan(&release, &group, &date)
 	if err != nil || release.String != "r2" || group.String != "g2" || date.String != "1999-01-02" {
@@ -1039,9 +1012,7 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 	}
 	// An owner with a release of its own keeps all of its values.
 	err = s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = db.QueryRow(`SELECT musicbrainz_release_id, musicbrainz_release_group_id FROM music_album_metadata WHERE album_id = 1`).Scan(&release, &group)
 	if err != nil || release.String != "r1" || group.Valid {
 		t.Fatalf("owner = %v %v %v, want its own release and no group", release, group, err)
@@ -1091,9 +1062,7 @@ func TestMusicBrainzTrackCountFollowsTheRelease(t *testing.T) {
 
 	// Retagged with another release, the album takes that one's count.
 	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_id = 'a0b1c2d3-0000-4000-8000-000000000002'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.RequestLookups()
 	f.wait(t)
 	if album := f.mbAlbum(t, "21"); album.totalTracks.Int64 != 15 {
@@ -1102,13 +1071,9 @@ func TestMusicBrainzTrackCountFollowsTheRelease(t *testing.T) {
 
 	// An Apple match's count wins.
 	_, err = f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5; UPDATE music_track_metadata SET mb_release_id = 'a0b1c2d3-0000-4000-8000-000000000001'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = saveAppleAlbum(context.Background(), f.s.Queries, f.mbAlbum(t, "21").id, "album", 12)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.RequestLookups()
 	f.wait(t)
 	if album := f.mbAlbum(t, "21"); album.totalTracks.Int64 != 12 || album.fallbackRelease.String != "a0b1c2d3-0000-4000-8000-000000000001" {
@@ -1132,9 +1097,7 @@ func TestMusicBrainzNewGroupIgnoresTheEarlierMatchsCount(t *testing.T) {
 	}
 
 	_, err := f.s.tx.DB.Exec(`UPDATE music_track_metadata SET mb_release_group_id = ?`, g2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.s.RequestLookups()
 	f.wait(t)
 	if album := f.mbAlbum(t, "21"); album.fallbackRelease.String != "g2-two" {
@@ -1165,13 +1128,9 @@ func TestMusicBrainzKeepsAProvidersCountEqualToTheEarlierMatchs(t *testing.T) {
 			f.scan(t)
 
 			_, err := f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 5; UPDATE music_track_metadata SET mb_release_group_id = ?`, g2)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = saveAppleAlbum(context.Background(), f.s.Queries, f.mbAlbum(t, "21").id, "album", tc.appleCount)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			f.s.RequestLookups()
 			f.wait(t)
 			if album := f.mbAlbum(t, "21"); album.fallbackRelease.String != tc.want {

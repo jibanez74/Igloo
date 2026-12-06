@@ -15,6 +15,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/movie"
 
@@ -28,9 +29,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
 	root := t.TempDir()
 	_, err := app.DB.Exec("UPDATE movies SET file_path = ? WHERE id = ?", filepath.Join(root, "missing.mp4"), movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	app.SetSettings(&database.Setting{MoviesDir: sql.NullString{String: root, Valid: true}, TranscodeDir: t.TempDir()})
 	rooms := []database.WatchRoom{
 		createTestRoom(t, app, ownerID, movieID),
@@ -42,9 +41,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	for _, room := range rooms {
 		addMembersToRoom(t, app, room.ID, ownerID)
 		_, err = app.loadAuthorizedWatchRoom(ctx, room.ID, ownerID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
 		defer conn.Close()
 		readUntilEventType(t, conn, "room_snapshot")
@@ -74,13 +71,9 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}, {}, {Started: started, Continue: resume}}}
 	audioTrack := 0
 	personal, personalKey, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roomSession, err := app.GetOrCreateRoomHLSSession(ctx, rooms[0].ID, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lateResult := make(chan error, 1)
 	go func() {
 		_, lateErr := app.GetOrCreateRoomHLSSession(ctx, rooms[1].ID, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
@@ -108,9 +101,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 			t.Fatal(event)
 		}
 		err = sockets[i].SetReadDeadline(time.Now().Add(2 * time.Second))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, _, err = sockets[i].ReadMessage()
 		if !websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseAbnormalClosure) {
 			t.Fatalf("socket not closed normally: %v", err)
@@ -141,9 +132,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	close(releaseLookup)
 	releaseLookup = nil
 	err = <-lookupResult
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.loadAuthorizedWatchRoom(ctx, rooms[0].ID, ownerID+100)
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("late authorization fill survived: %v", err)
@@ -156,9 +145,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	}
 	releaseCleanup()
 	err = sockets[2].WriteJSON(map[string]any{"type": "ping"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	readUntilEventType(t, sockets[2], "pong")
 	sockets[2].Close()
 	app.Wait.Wait()
@@ -187,9 +174,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 		t.Fatal("unrelated room tombstoned")
 	}
 	_, err = app.loadAuthorizedWatchRoom(ctx, rooms[2].ID, ownerID)
-	if err != nil {
-		t.Fatalf("unrelated room lost authorization: %v", err)
-	}
+	must.NoErr(t, err, "unrelated room lost authorization")
 
 }
 
@@ -214,9 +199,7 @@ func TestAdminMovieDeleteTearsDownWatchRooms(t *testing.T) {
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID)
 	_, err := app.loadAuthorizedWatchRoom(ctx, room.ID, ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := setupWatchRoomWSTestServer(t, app)
 	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
 	defer conn.Close()
@@ -246,19 +229,13 @@ func TestMovieRescanPreservesWatchRooms(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "movie.mp4")
 	err := os.WriteFile(path, []byte("original"), 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.DB.Exec("UPDATE movies SET file_path = ? WHERE id = ?", path, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID)
 	_, err = app.loadAuthorizedWatchRoom(context.Background(), room.ID, ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := setupWatchRoomWSTestServer(t, app)
 	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
 	defer conn.Close()
@@ -275,9 +252,7 @@ func TestMovieRescanPreservesWatchRooms(t *testing.T) {
 	})
 	for _, content := range []string{"original", "changed bytes"} {
 		err = os.WriteFile(path, []byte(content), 0600)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		result := movieScanner.Start()
 		if result.Status != scanner.StartStarted {
 			t.Fatal(result)
@@ -293,16 +268,12 @@ func TestMovieRescanPreservesWatchRooms(t *testing.T) {
 			t.Fatal("rescan invalidated authorization")
 		}
 		err = conn.WriteJSON(map[string]any{"type": "ping"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		readUntilEventType(t, conn, "pong")
 	}
 	if probe.calls != 2 {
 		t.Fatalf("probes=%d, expected initial and changed-file rescans", probe.calls)
 	}
 	_, err = app.Queries.GetWatchRoomByID(context.Background(), room.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }

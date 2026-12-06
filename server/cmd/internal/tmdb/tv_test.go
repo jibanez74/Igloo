@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/url"
 	"sync/atomic"
@@ -54,9 +55,7 @@ func TestTVRequestsCachingAndFallback(t *testing.T) {
 		t.Fatal("unfiltered search did not reuse fallback cache", err)
 	}
 	show, err := client.GetShowDetails(ctx, 7)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if show.Certification() != "TV-14" || len(show.AggregateCredits.Cast[0].Roles) != 2 || show.ExternalIDs.IMDbID != "tt7" {
 		t.Fatalf("mapping: %+v", show)
 	}

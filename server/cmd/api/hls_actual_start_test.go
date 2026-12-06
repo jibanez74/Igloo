@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // returnSeekLanding answers every seek measurement with landing.
@@ -73,9 +74,7 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 1790, false)
-			if err != nil {
-				t.Fatalf("createHLSSession: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 
 			awaitMeasurement(t, session)
@@ -120,9 +119,7 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
-			if err != nil {
-				t.Fatalf("createHLSSession: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 
 			if session.actualStartReady != nil {
@@ -154,9 +151,7 @@ func TestStartHLSSession_StopEndsTheMeasurement(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 1790, false)
-	if err != nil {
-		t.Fatalf("createHLSSession: %v", err)
-	}
+	must.NoErr(t, err, "createHLSSession")
 	<-entered
 	cleanupHLSSession(session)
 

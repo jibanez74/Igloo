@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 type searchAllHTTPResponse struct {
@@ -244,9 +245,7 @@ func TestSearchAllRouteReturnsSameResultsForSlashVariants(t *testing.T) {
 
 			var resp searchAllHTTPResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
+			must.NoErr(t, err, "decode response")
 			if resp.Error {
 				t.Fatalf("expected success response, got %q", resp.Message)
 			}
@@ -285,9 +284,7 @@ func TestSearchMoviesRouteCorrectsTypos(t *testing.T) {
 
 	var resp searchMoviesHTTPResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 	if resp.Error {
 		t.Fatalf("expected success response, got %q", resp.Message)
 	}
@@ -317,9 +314,7 @@ func TestSearchMoviesRouteNormalizesPagination(t *testing.T) {
 
 	var resp searchMoviesHTTPResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode page response: %v", err)
-	}
+	must.NoErr(t, err, "decode page response")
 	if resp.Data.Page != 2 {
 		t.Fatalf("page = %d, want 2", resp.Data.Page)
 	}
@@ -343,9 +338,7 @@ func TestSearchMoviesRouteNormalizesPagination(t *testing.T) {
 
 	resp = searchMoviesHTTPResponse{}
 	err = json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode cap response: %v", err)
-	}
+	must.NoErr(t, err, "decode cap response")
 	if resp.Data.PerPage != libraryMaxPerPage {
 		t.Fatalf("per_page = %d, want cap %d", resp.Data.PerPage, libraryMaxPerPage)
 	}
@@ -443,9 +436,7 @@ func assertSearchAllSectionsNotEmpty(t *testing.T, body []byte) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(body, &envelope)
-	if err != nil {
-		t.Fatalf("searchAll: decode body: %v", err)
-	}
+	must.NoErr(t, err, "searchAll: decode body")
 	for name, results := range map[string][]json.RawMessage{
 		"movies":    envelope.Data.Movies.Results,
 		"shows":     envelope.Data.Shows.Results,
@@ -497,12 +488,8 @@ func TestNormalizeSearchPage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotPage, gotPages := normalizeSearchPage(tt.page, tt.total, tt.perPage)
-			if gotPage != tt.wantPage {
-				t.Fatalf("normalizeSearchPage page = %d, want %d", gotPage, tt.wantPage)
-			}
-			if gotPages != tt.wantPages {
-				t.Fatalf("normalizeSearchPage pages = %d, want %d", gotPages, tt.wantPages)
-			}
+			must.Eq(t, "normalizeSearchPage page", gotPage, tt.wantPage)
+			must.Eq(t, "normalizeSearchPage pages", gotPages, tt.wantPages)
 		})
 	}
 }
@@ -560,9 +547,7 @@ func TestSearchPageQueriesScanTheFTSTableFirstUnderStaleStatistics(t *testing.T)
 	ctx := context.Background()
 
 	_, err := app.DB.ExecContext(ctx, "ANALYZE; DELETE FROM sqlite_stat1;")
-	if err != nil {
-		t.Fatalf("reset statistics: %v", err)
-	}
+	must.NoErr(t, err, "reset statistics")
 	for _, stat := range searchStaleStats {
 		_, err = app.DB.ExecContext(ctx, "INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)", stat[0], stat[1], stat[2])
 		if err != nil {
@@ -570,9 +555,7 @@ func TestSearchPageQueriesScanTheFTSTableFirstUnderStaleStatistics(t *testing.T)
 		}
 	}
 	_, err = app.DB.ExecContext(ctx, "ANALYZE sqlite_schema;")
-	if err != nil {
-		t.Fatalf("reload statistics: %v", err)
-	}
+	must.NoErr(t, err, "reload statistics")
 
 	cases := []struct {
 		sql string
@@ -599,9 +582,7 @@ func searchQueryPlan(t *testing.T, db *sql.DB, query string) []string {
 
 	args := make([]any, strings.Count(query, "?"))
 	rows, err := db.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query, args...)
-	if err != nil {
-		t.Fatalf("explain: %v", err)
-	}
+	must.NoErr(t, err, "explain")
 	defer rows.Close()
 
 	var plan []string
@@ -609,15 +590,11 @@ func searchQueryPlan(t *testing.T, db *sql.DB, query string) []string {
 		var id, parent, unused int
 		var detail string
 		err = rows.Scan(&id, &parent, &unused, &detail)
-		if err != nil {
-			t.Fatalf("scan plan: %v", err)
-		}
+		must.NoErr(t, err, "scan plan")
 		plan = append(plan, detail)
 	}
 	err = rows.Err()
-	if err != nil {
-		t.Fatalf("read plan: %v", err)
-	}
+	must.NoErr(t, err, "read plan")
 	return plan
 }
 
@@ -629,9 +606,7 @@ func openSearchStatsTestApp(t *testing.T, path string) *Application {
 	app := &Application{Config: RuntimeConfig{DBPath: path}}
 	setupTestLogger(t, app)
 	err := app.InitDB()
-	if err != nil {
-		t.Fatalf("InitDB failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDB failed")
 	t.Cleanup(func() {
 		app.DB.Close()
 	})
@@ -670,9 +645,7 @@ func TestSearchStatementsArePreparedAtStartupAndClosed(t *testing.T) {
 	}
 
 	err := app.SearchStatements.close()
-	if err != nil {
-		t.Fatalf("close: %v", err)
-	}
+	must.NoErr(t, err, "close")
 	if len(app.SearchStatements) != 0 {
 		t.Errorf("%d statements left after close", len(app.SearchStatements))
 	}
@@ -693,9 +666,7 @@ func TestSearchRankBucketsMatchLowerComparisons(t *testing.T) {
 	queries := []string{"the beatles", "THE", "élan", "ÉLAN", "straße", "ωmega", "Ωmega", "100% pure_", "100%", "pure_fun\\"}
 
 	_, err := app.DB.ExecContext(ctx, "CREATE TEMP TABLE rank_values (x TEXT)")
-	if err != nil {
-		t.Fatalf("create table: %v", err)
-	}
+	must.NoErr(t, err, "create table")
 	for _, value := range values {
 		_, err = app.DB.ExecContext(ctx, "INSERT INTO rank_values (x) VALUES (?)", value)
 		if err != nil {
@@ -736,8 +707,6 @@ FROM rank_values`
 		}
 		err = rows.Err()
 		rows.Close()
-		if err != nil {
-			t.Fatalf("read: %v", err)
-		}
+		must.NoErr(t, err, "read")
 	}
 }

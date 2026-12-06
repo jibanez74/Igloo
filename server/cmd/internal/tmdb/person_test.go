@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -20,9 +21,7 @@ func TestPersonDetailsCache(t *testing.T) {
 		fmt.Fprint(w, `{"id":7,"name":"Person","birthday":null,"biography":"First.\n\nSecond.","also_known_as":["Alias"],"combined_credits":{"cast":[{"id":1,"media_type":"movie","character":"A"},{"id":2,"media_type":"tv","name":"Show","first_air_date":"2020-01-01"}],"crew":[{"id":1,"media_type":"movie","job":"Director"}]},"external_ids":{"imdb_id":"nm7","instagram_id":"person"},"images":{"profiles":[{"file_path":"/p.jpg"}]}}`)
 	}))
 	person, err := client.GetPersonDetails(context.Background(), 7)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if person.ID != 7 || person.Birthday != "" || len(person.CombinedCredits.Cast) != 2 || person.ExternalIDs.IMDbID != "nm7" || len(person.Images.Profiles) != 1 {
 		t.Fatalf("person = %+v", person)
 	}

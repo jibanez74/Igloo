@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 )
 
 const testEnvVar = "IGLOO_TEST_MEDIABIN_PATH"
@@ -45,13 +46,9 @@ func TestBinaryGetVerifiesOnceAndReuses(t *testing.T) {
 	t.Setenv(testEnvVar, "  "+script+"  ")
 
 	first, err := b.Get()
-	if err != nil {
-		t.Fatalf("first Get: %v", err)
-	}
+	must.NoErr(t, err, "first Get")
 	second, err := b.Get()
-	if err != nil {
-		t.Fatalf("second Get: %v", err)
-	}
+	must.NoErr(t, err, "second Get")
 	if first != second {
 		t.Fatal("Get did not reuse the binary")
 	}
@@ -93,20 +90,14 @@ func TestBinaryCleanupRemovesOwnedDirectoryAndAllowsFreshGet(t *testing.T) {
 	b := newTestBinary(t)
 	t.Setenv(testEnvVar, versionOnlyBinary(t, ""))
 	first, err := b.Get()
-	if err != nil {
-		t.Fatalf("first Get: %v", err)
-	}
+	must.NoErr(t, err, "first Get")
 
 	ownedDir := filepath.Join(t.TempDir(), "extracted")
 	err = os.Mkdir(ownedDir, 0755)
-	if err != nil {
-		t.Fatalf("mkdir extracted dir: %v", err)
-	}
+	must.NoErr(t, err, "mkdir extracted dir")
 	b.extractedDir = ownedDir
 	err = b.Cleanup()
-	if err != nil {
-		t.Fatalf("Cleanup: %v", err)
-	}
+	must.NoErr(t, err, "Cleanup")
 	_, err = os.Stat(ownedDir)
 	if !os.IsNotExist(err) {
 		t.Fatalf("owned extraction directory still exists: %v", err)
@@ -117,17 +108,13 @@ func TestBinaryCleanupRemovesOwnedDirectoryAndAllowsFreshGet(t *testing.T) {
 
 	// With nothing started, Cleanup is a no-op.
 	err = b.Cleanup()
-	if err != nil {
-		t.Fatalf("idle Cleanup: %v", err)
-	}
+	must.NoErr(t, err, "idle Cleanup")
 
 	callLog := filepath.Join(t.TempDir(), "calls.log")
 	secondScript := versionOnlyBinary(t, callLog)
 	t.Setenv(testEnvVar, secondScript)
 	second, err := b.Get()
-	if err != nil {
-		t.Fatalf("second Get: %v", err)
-	}
+	must.NoErr(t, err, "second Get")
 	if second == first || second.path != secondScript {
 		t.Fatalf("Get after Cleanup = %+v, want a fresh value for %q", *second, secondScript)
 	}
@@ -141,9 +128,7 @@ func TestBinaryGetRejectsInvalidExecutableAndCanRetry(t *testing.T) {
 	b := newTestBinary(t)
 	badPath := filepath.Join(t.TempDir(), "fakebin")
 	err := os.WriteFile(badPath, []byte("not executable\n"), 0644)
-	if err != nil {
-		t.Fatalf("write invalid executable: %v", err)
-	}
+	must.NoErr(t, err, "write invalid executable")
 	t.Setenv(testEnvVar, badPath)
 
 	_, err = b.Get()
@@ -157,9 +142,7 @@ func TestBinaryGetRejectsInvalidExecutableAndCanRetry(t *testing.T) {
 	goodPath := versionOnlyBinary(t, "")
 	t.Setenv(testEnvVar, goodPath)
 	retried, err := b.Get()
-	if err != nil {
-		t.Fatalf("retry Get: %v", err)
-	}
+	must.NoErr(t, err, "retry Get")
 	if retried.path != goodPath {
 		t.Fatalf("retry binary = %q, want %q", retried.path, goodPath)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -53,18 +54,14 @@ func TestProcessMusicBatchSkipsBadTrackAndCommitsGoodTrack(t *testing.T) {
 
 	var goodCount int
 	err := app.tx.DB.QueryRow("SELECT COUNT(*) FROM tracks WHERE file_path = ?", goodPath).Scan(&goodCount)
-	if err != nil {
-		t.Fatalf("count good track: %v", err)
-	}
+	must.NoErr(t, err, "count good track")
 	if goodCount != 1 {
 		t.Fatalf("good track count = %d, want 1", goodCount)
 	}
 
 	var badCount int
 	err = app.tx.DB.QueryRow("SELECT COUNT(*) FROM tracks WHERE file_path = ?", badPath).Scan(&badCount)
-	if err != nil {
-		t.Fatalf("count bad track: %v", err)
-	}
+	must.NoErr(t, err, "count bad track")
 	if badCount != 0 {
 		t.Fatalf("bad track count = %d, want 0", badCount)
 	}
@@ -184,9 +181,7 @@ func TestProcessMusicBatchUpdatesChangedTrackAndReplacesGenre(t *testing.T) {
 	var title string
 	var size int64
 	err := app.tx.DB.QueryRow("SELECT title, size FROM tracks WHERE file_path = ?", trackPath).Scan(&title, &size)
-	if err != nil {
-		t.Fatalf("get updated track: %v", err)
-	}
+	must.NoErr(t, err, "get updated track")
 	if title != "Updated Title" || size != 8 {
 		t.Fatalf("updated track title/size = %q/%d, want Updated Title/8", title, size)
 	}
@@ -265,9 +260,7 @@ func TestProcessMusicBatchClearsArtistAlbumAndJoinRowsWhenTagsRemoved(t *testing
 	var musicianID sql.NullInt64
 	var albumID sql.NullInt64
 	err := app.tx.DB.QueryRow("SELECT musician_id, album_id FROM tracks WHERE file_path = ?", trackPath).Scan(&musicianID, &albumID)
-	if err != nil {
-		t.Fatalf("get rescanned track relationships: %v", err)
-	}
+	must.NoErr(t, err, "get rescanned track relationships")
 	if musicianID.Valid {
 		t.Fatalf("track musician_id = %#v, want null after artist tag removal", musicianID)
 	}
@@ -307,9 +300,7 @@ func TestProcessMusicBatchDoesNotMergeFailedPersistIntoScanContext(t *testing.T)
 		BEGIN
 			SELECT RAISE(ABORT, 'forced track failure');
 		END;`, escapedBadPath))
-	if err != nil {
-		t.Fatalf("create failing trigger: %v", err)
-	}
+	must.NoErr(t, err, "create failing trigger")
 
 	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		badPath: testMusicMetadataWithTags(ffprobe.FormatTags{
@@ -325,9 +316,7 @@ func TestProcessMusicBatchDoesNotMergeFailedPersistIntoScanContext(t *testing.T)
 	})
 
 	scanIndex, _, err := app.loadMusicScanIndex(context.Background(), nil, nil)
-	if err != nil {
-		t.Fatalf("load scan index: %v", err)
-	}
+	must.NoErr(t, err, "load scan index")
 	scan := newMusicScanContext(scanIndex)
 
 	files := []scanner.ScanFile{
@@ -368,9 +357,7 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
 	inspection, inspectErr := scanner.InspectFile(ctx, resolved.params.FilePath, nil, s.Now, scanner.FileQuietPeriod)
-	if inspectErr != nil {
-		t.Fatal(inspectErr)
-	}
+	must.NoErr(t, inspectErr)
 	defer inspection.Close()
 	resolved.inspection = inspection
 	var invalidatedIDs []int64
@@ -397,21 +384,15 @@ func TestPersistResolvedTrackInvalidatesOnlyAfterCommitBeforeMergingCaches(t *te
 	}
 
 	_, err := s.tx.DB.Exec("CREATE TRIGGER fail_track BEFORE INSERT ON tracks BEGIN SELECT RAISE(ABORT, 'failed track'); END")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.persistResolvedTrack(ctx, scan, resolved)
 	if err == nil || len(invalidatedIDs) != 0 {
 		t.Fatalf("failed persist: err=%v, invalidations=%v", err, invalidatedIDs)
 	}
 	_, err = s.tx.DB.Exec("DROP TRIGGER fail_track")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	trackID, err := s.persistResolvedTrack(ctx, scan, resolved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(invalidatedIDs, []int64{trackID}) {
 		t.Fatalf("invalidations = %v, want [%d]", invalidatedIDs, trackID)
 	}
@@ -442,9 +423,7 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			ctx := context.Background()
 			file := scanner.ScanFile{Path: musicDir + "/retry.m4a", Ext: "m4a", Size: 2}
 			_, err := s.Queries.UpsertTrack(ctx, database.UpsertTrackParams{FilePath: file.Path, FileName: "retry.m4a", Title: "Original", Size: 1, Container: "m4a", MimeType: "audio/mp4"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			metadata := testMusicMetadata()
 			metadata.Format.Tags.Genre = "Local Genre"
 			s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
@@ -452,9 +431,7 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 			invalidations := 0
 			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 			_, err = s.tx.DB.Exec("CREATE TRIGGER fail_relationship BEFORE INSERT ON " + tc.table + tc.when + " BEGIN SELECT RAISE(ABORT, 'relationship failure'); END")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			scanned, _, failures := s.processMusicFixtureBatch(t, ctx, scan, []scanner.ScanFile{file})
 			if scanned != 0 || failures != 1 || invalidations != 0 {
 				t.Fatalf("scanned=%d errors=%d invalidations=%d", scanned, failures, invalidations)
@@ -483,9 +460,7 @@ func TestRelationshipFailuresRollBackAndRetry(t *testing.T) {
 				t.Fatalf("failure logs: %+v", logs.WarnEntries)
 			}
 			_, err = s.tx.DB.Exec("DROP TRIGGER fail_relationship")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			scanned, _, failures = s.processMusicFixtureBatch(t, ctx, scan, []scanner.ScanFile{file})
 			if scanned != 1 || failures != 0 || invalidations != 1 {
 				t.Fatalf("retry: scanned=%d errors=%d invalidations=%d", scanned, failures, invalidations)
@@ -560,9 +535,7 @@ func TestAlbumMusicBrainzIDsFollowTheMajorityOfTheirTracks(t *testing.T) {
 		t.Helper()
 		var release, releaseGroup sql.NullString
 		err := s.tx.DB.QueryRow("SELECT musicbrainz_release_id, musicbrainz_release_group_id FROM albums").Scan(&release, &releaseGroup)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return release.String, releaseGroup.String
 	}
 
@@ -595,17 +568,13 @@ func TestArtistMusicBrainzIDsPairWithCreditsOnlyOnePerCredit(t *testing.T) {
 	musicianIDs := func() map[string]string {
 		t.Helper()
 		rows, err := s.tx.DB.Query("SELECT name, COALESCE(musicbrainz_id, '') FROM musicians")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer rows.Close()
 		ids := map[string]string{}
 		for rows.Next() {
 			var name, id string
 			err = rows.Scan(&name, &id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ids[name] = id
 		}
 		return ids
@@ -682,9 +651,7 @@ func TestTrackMetadataKeepsTheTagsLaterPassesRead(t *testing.T) {
 	}
 	err := s.tx.DB.QueryRow(`SELECT isrc, label, mb_recording_id, mb_album_artist_ids, compilation, track_total
 		FROM music_track_metadata`).Scan(&row.isrc, &row.label, &row.recording, &row.albumArtists, &row.compilation, &row.trackTotal)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := struct {
 		isrc, label, recording, albumArtists string
 		compilation                          bool
@@ -710,9 +677,7 @@ func TestArtistMusicBrainzIDGetsOneVotePerTrack(t *testing.T) {
 	}
 	var id string
 	err := s.tx.DB.QueryRow("SELECT musicbrainz_id FROM musicians WHERE name = 'Artist One'").Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if id != first {
 		t.Fatalf("Artist One musicbrainz_id = %q, want the first credit's %q", id, first)
 	}

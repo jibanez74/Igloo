@@ -17,6 +17,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 
 	"github.com/gorilla/websocket"
 )
@@ -59,18 +60,14 @@ func TestWatchRoom_InvitedUsersAddedAsMembers(t *testing.T) {
 	}
 
 	rooms, err := app.Queries.GetWatchRoomsForUser(ctx, ownerID)
-	if err != nil {
-		t.Fatalf("GetWatchRoomsForUser failed: %v", err)
-	}
+	must.NoErr(t, err, "GetWatchRoomsForUser failed")
 	if len(rooms) != 1 {
 		t.Fatalf("expected 1 room for owner, got %d", len(rooms))
 	}
 	room := rooms[0]
 
 	members, err := app.Queries.GetWatchRoomMembers(ctx, room.ID)
-	if err != nil {
-		t.Fatalf("GetWatchRoomMembers failed: %v", err)
-	}
+	must.NoErr(t, err, "GetWatchRoomMembers failed")
 
 	if len(members) != 3 {
 		t.Fatalf("expected 3 members (owner + 2 guests), got %d", len(members))
@@ -178,16 +175,12 @@ func TestCreateWatchRoom_HTTP_Success(t *testing.T) {
 	}
 
 	rooms, err := app.Queries.GetWatchRoomsForUser(context.Background(), ownerID)
-	if err != nil {
-		t.Fatalf("GetWatchRoomsForUser failed: %v", err)
-	}
+	must.NoErr(t, err, "GetWatchRoomsForUser failed")
 	if len(rooms) != 1 {
 		t.Fatalf("expected 1 room for owner, got %d", len(rooms))
 	}
 	members, err := app.Queries.GetWatchRoomMembers(context.Background(), rooms[0].ID)
-	if err != nil {
-		t.Fatalf("GetWatchRoomMembers failed: %v", err)
-	}
+	must.NoErr(t, err, "GetWatchRoomMembers failed")
 	if len(members) != 1 || members[0].ID != ownerID {
 		t.Fatalf("members = %+v, want only the owner", members)
 	}
@@ -249,9 +242,7 @@ func insertWatchRoomTestVideoStream(t *testing.T, app *Application, movieID int6
 		Width:        1920,
 		Height:       1080,
 	})
-	if err != nil {
-		t.Fatalf("insert video stream: %v", err)
-	}
+	must.NoErr(t, err, "insert video stream")
 }
 
 func TestCreateWatchRoom_HTTP_DirectForNonMP4Rejected(t *testing.T) {
@@ -306,9 +297,7 @@ func TestCreateWatchRoom_HTTP_DirectSkipsCoverArtVideoStream(t *testing.T) {
 		Width:       600,
 		Height:      900,
 	})
-	if err != nil {
-		t.Fatalf("insert cover art stream: %v", err)
-	}
+	must.NoErr(t, err, "insert cover art stream")
 
 	err = app.Queries.InsertVideoStream(context.Background(), database.InsertVideoStreamParams{
 		MovieID:      movieID,
@@ -318,9 +307,7 @@ func TestCreateWatchRoom_HTTP_DirectSkipsCoverArtVideoStream(t *testing.T) {
 		Width:        1920,
 		Height:       1080,
 	})
-	if err != nil {
-		t.Fatalf("insert feature video stream: %v", err)
-	}
+	must.NoErr(t, err, "insert feature video stream")
 
 	handler := authenticatedRouter(t, app, ownerID)
 
@@ -460,18 +447,14 @@ func TestGetWatchRooms_HTTP_ProductionRouterResponseShape(t *testing.T) {
 
 	ownerID, movieID := createTestUserAndMovie(t, app)
 	_, err := app.DB.ExecContext(ctx, `UPDATE movies SET poster_path = ? WHERE id = ?`, "/poster.jpg", movieID)
-	if err != nil {
-		t.Fatalf("update movie poster: %v", err)
-	}
+	must.NoErr(t, err, "update movie poster")
 	guest, err := app.Queries.CreateUser(ctx, database.CreateUserParams{
 		Name:     "Invited Guest",
 		Email:    "invited-shape@example.com",
 		Password: "hashed",
 		Avatar:   sql.NullString{String: "avatars/guest.webp", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("create guest: %v", err)
-	}
+	must.NoErr(t, err, "create guest")
 
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
@@ -544,9 +527,7 @@ func TestGetWatchRoom_HTTP_DetailIncludesPlaybackAndNullableFields(t *testing.T)
 
 	ownerID, movieID := createTestUserAndMovie(t, app)
 	_, err := app.DB.ExecContext(ctx, `UPDATE movies SET poster_path = ? WHERE id = ?`, "/detail-poster.jpg", movieID)
-	if err != nil {
-		t.Fatalf("update movie poster: %v", err)
-	}
+	must.NoErr(t, err, "update movie poster")
 
 	room, err := app.Queries.CreateWatchRoom(ctx, database.CreateWatchRoomParams{
 		OwnerUserID:   ownerID,
@@ -555,9 +536,7 @@ func TestGetWatchRoom_HTTP_DetailIncludesPlaybackAndNullableFields(t *testing.T)
 		AudioTrack:    2,
 		SubtitleTrack: sql.NullInt64{Int64: 3, Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("create room: %v", err)
-	}
+	must.NoErr(t, err, "create room")
 	addMembersToRoom(t, app, room.ID, ownerID)
 
 	w := serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d", room.ID), "")
@@ -646,9 +625,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 	}
 
 	rooms, err := app.Queries.GetWatchRoomsForUser(context.Background(), ownerID)
-	if err != nil {
-		t.Fatalf("get rooms after rollback: %v", err)
-	}
+	must.NoErr(t, err, "get rooms after rollback")
 	if len(rooms) != 0 {
 		t.Fatalf("expected no rooms after failed HLS warm-up rollback, got %d", len(rooms))
 	}
@@ -682,9 +659,7 @@ func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
 		t.Fatalf("FFmpeg started %d times on a full pool", fake.CallCount())
 	}
 	rooms, err := app.Queries.GetWatchRoomsForUser(context.Background(), owner.ID)
-	if err != nil {
-		t.Fatalf("get rooms after rollback: %v", err)
-	}
+	must.NoErr(t, err, "get rooms after rollback")
 	if len(rooms) != 0 {
 		t.Fatalf("expected the refused room to be rolled back, got %d rooms", len(rooms))
 	}
@@ -804,9 +779,7 @@ func TestDeleteWatchRoom_HTTP_SuccessForOwner(t *testing.T) {
 		t.Errorf("expected room to be deleted, got: %v", err)
 	}
 	members, err := app.Queries.GetWatchRoomMembers(context.Background(), room.ID)
-	if err != nil {
-		t.Fatalf("GetWatchRoomMembers after delete failed: %v", err)
-	}
+	must.NoErr(t, err, "GetWatchRoomMembers after delete failed")
 	if len(members) != 0 {
 		t.Errorf("expected 0 members after room delete, got %d", len(members))
 	}
@@ -921,9 +894,7 @@ func TestStreamWatchRoomMovie_HTTP_DirectStreamUsesRealMembershipAndMode(t *test
 		SET file_path = ?, file_name = ?, container = 'mp4', mime_type = 'video/mp4', size = ?
 		WHERE id = ?
 	`, moviePath, filepath.Base(moviePath), len(body), movieID)
-	if err != nil {
-		t.Fatalf("update movie path: %v", err)
-	}
+	must.NoErr(t, err, "update movie path")
 	outsider := createTestUser(t, app, "Stream Outsider", "stream-outsider@example.com", false)
 
 	room := createTestRoom(t, app, ownerID, movieID)
@@ -981,17 +952,11 @@ func TestStreamWatchRoomMovie_HTTP_DeletedMovieReturns404(t *testing.T) {
 	// The in-memory test DB has a single pooled connection, so sequential
 	// Execs land on the same connection the pragma applies to.
 	_, err := app.DB.ExecContext(ctx, `PRAGMA foreign_keys = OFF`)
-	if err != nil {
-		t.Fatalf("disable foreign keys: %v", err)
-	}
+	must.NoErr(t, err, "disable foreign keys")
 	_, err = app.DB.ExecContext(ctx, `DELETE FROM movies WHERE id = ?`, movieID)
-	if err != nil {
-		t.Fatalf("delete movie: %v", err)
-	}
+	must.NoErr(t, err, "delete movie")
 	_, err = app.DB.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
-	if err != nil {
-		t.Fatalf("re-enable foreign keys: %v", err)
-	}
+	must.NoErr(t, err, "re-enable foreign keys")
 
 	w := serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID), "")
 	if w.Code != http.StatusNotFound {
@@ -1117,9 +1082,7 @@ func TestCreateWatchRoom_HTTP_NonFirstAudioTrackAcceptedForHLS(t *testing.T) {
 		INSERT INTO audio_streams (movie_id, stream_index, codec, bit_rate, channels, language)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, movieID, 2, "aac", 192000, 2, "spa")
-	if err != nil {
-		t.Fatalf("insert second audio stream: %v", err)
-	}
+	must.NoErr(t, err, "insert second audio stream")
 
 	handler := authenticatedRouter(t, app, owner.ID)
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":1,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
@@ -1138,13 +1101,9 @@ func TestCreateWatchRoom_HTTP_NonFirstAudioTrackAcceptedForHLS(t *testing.T) {
 	}
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
 	storedOwnerID, err := app.Queries.GetWatchRoomByID(context.Background(), roomID)
-	if err != nil {
-		t.Fatalf("get room: %v", err)
-	}
+	must.NoErr(t, err, "get room")
 	room, err := app.Queries.GetWatchRoomForMember(context.Background(), database.GetWatchRoomForMemberParams{ID: roomID, UserID: storedOwnerID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if room.AudioTrack != 1 {
 		t.Fatalf("expected stored audio_track 1, got %d", room.AudioTrack)
 	}
@@ -1171,9 +1130,7 @@ func TestCreateWatchRoom_HTTP_HLSRoomForMovieWithoutAudio(t *testing.T) {
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
 	_, err := app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID)
-	if err != nil {
-		t.Fatalf("delete audio streams: %v", err)
-	}
+	must.NoErr(t, err, "delete audio streams")
 
 	handler := authenticatedRouter(t, app, owner.ID)
 	body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
@@ -1182,9 +1139,7 @@ func TestCreateWatchRoom_HTTP_HLSRoomForMovieWithoutAudio(t *testing.T) {
 
 	var resp helpers.JSONResponse
 	err = json.NewDecoder(w.Body).Decode(&resp)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
 	_, found, err := app.getActiveRoomHLSSession(roomID, RoomHLSSessionKey(roomID))
 	if err != nil || !found {
@@ -1247,9 +1202,7 @@ func TestCreateWatchRoom_PersistsStreamPins(t *testing.T) {
 		Channels:    2,
 		Language:    sql.NullString{String: "eng", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("insert audio stream: %v", err)
-	}
+	must.NoErr(t, err, "insert audio stream")
 	insertTestSubtitle(t, app, movieID, 3, "subrip", "spa")
 	handler := authenticatedRouter(t, app, ownerID)
 
@@ -1269,13 +1222,9 @@ func TestCreateWatchRoom_PersistsStreamPins(t *testing.T) {
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
 
 	storedOwnerID, err := app.Queries.GetWatchRoomByID(context.Background(), roomID)
-	if err != nil {
-		t.Fatalf("load room: %v", err)
-	}
+	must.NoErr(t, err, "load room")
 	room, err := app.Queries.GetWatchRoomForMember(context.Background(), database.GetWatchRoomForMemberParams{ID: roomID, UserID: storedOwnerID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !room.AudioStreamIndex.Valid || room.AudioStreamIndex.Int64 != 1 {
 		t.Errorf("audio_stream_index = %+v, want 1", room.AudioStreamIndex)
 	}
@@ -1302,9 +1251,7 @@ func TestVerifyWatchRoomStreamPins(t *testing.T) {
 		Channels:    2,
 		Language:    sql.NullString{String: "eng", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("insert audio stream: %v", err)
-	}
+	must.NoErr(t, err, "insert audio stream")
 	insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
 
 	pinInt := func(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
@@ -1440,9 +1387,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	// Simulate a rescan of a replaced file whose track layout differs: the
 	// ordinal still resolves, but to a different absolute stream index.
 	_, err := app.DB.Exec(`UPDATE audio_streams SET stream_index = 2 WHERE movie_id = ?`, movieID)
-	if err != nil {
-		t.Fatalf("shift audio stream index: %v", err)
-	}
+	must.NoErr(t, err, "shift audio stream index")
 	// A real rescan ends by calling this; the raw UPDATE above has to do the
 	// same or the pin check keeps reading the pre-drift streams from cache.
 	app.invalidateCommittedMovie(movieID)
@@ -1473,13 +1418,9 @@ func TestWatchRoomMediaSubtitleDriftConformsToOpenAPI(t *testing.T) {
 				room := createTestRoomWithMode(t, app, ownerID, movieID, mode)
 				addMembersToRoom(t, app, room.ID, ownerID)
 				_, err := app.DB.Exec(`UPDATE watch_rooms SET subtitle_track = 0, subtitle_stream_index = 5, subtitle_language = 'eng' WHERE id = ?`, room.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, err = app.DB.Exec(mutation.sql, movieID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				app.invalidateCommittedMovie(movieID)
 				path := fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID)
 				operation := "streamWatchRoomMovie"
@@ -1513,9 +1454,7 @@ func TestUpdateWatchRoomMembers_ReplacesInviteesAndRevokesRemoved(t *testing.T) 
 	server := setupWatchRoomWSTestServer(t, app)
 
 	_, err := app.loadAuthorizedWatchRoom(ctx, room.ID, guest.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
 	defer ownerConn.Close()
@@ -1537,9 +1476,7 @@ func TestUpdateWatchRoomMembers_ReplacesInviteesAndRevokesRemoved(t *testing.T) 
 		} `json:"data"`
 	}
 	err = json.Unmarshal(w.Body.Bytes(), &envelope)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := summaryIDs(envelope.Data.Room.Members); !slices.Equal(got, []int64{ownerID, added.ID}) {
 		t.Fatalf("response members = %v, want owner then added", got)
 	}
@@ -1694,9 +1631,7 @@ func TestReplaceWatchRoomInvitees_RoomDeletedAnswersDeleted(t *testing.T) {
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID)
 	err := app.deleteWatchRoom(context.Background(), room.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	_, _, err = app.replaceWatchRoomInvitees(context.Background(), room.ID, ownerID, []int64{guest.ID})
 	if !errors.Is(err, errWatchRoomDeleted) {
@@ -1720,9 +1655,7 @@ func TestWriteUpdatedWatchRoom_RoomDeletedAfterCommitAnswers404(t *testing.T) {
 	}
 
 	err := app.deleteWatchRoom(context.Background(), room.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w = httptest.NewRecorder()
 	app.writeUpdatedWatchRoom(w, req, room.ID, ownerID)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "room not found") {

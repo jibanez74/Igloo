@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -27,22 +28,14 @@ func TestMusicRenameKeepsTheTrackAndItsLike(t *testing.T) {
 			var id int64
 			revision := s.Status().CatalogRevision
 			err := db.QueryRow("SELECT id FROM tracks WHERE file_path = ?", old).Scan(&id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = db.Exec("INSERT INTO users (name, email, password) VALUES ('u', 'u@example.com', 'p')")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = db.Exec("INSERT INTO user_liked_tracks (user_id, track_id) VALUES (1, ?)", id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			err = os.Rename(filepath.Join(root, "Album"), filepath.Join(root, "Album (2001)"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			renamed := filepath.Join(root, "Album (2001)", "01 Track.flac")
 			if watched {
 				s.scanChanges(root, scanner.Changes{Paths: []string{"Album", "Album (2001)/01 Track.flac"}})
@@ -52,9 +45,7 @@ func TestMusicRenameKeepsTheTrackAndItsLike(t *testing.T) {
 
 			var movedID int64
 			err = db.QueryRow("SELECT id FROM tracks WHERE file_path = ?", renamed).Scan(&movedID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if movedID != id || scannertest.CountRows(t, db, "SELECT count(*) FROM tracks") != 1 {
 				t.Fatalf("moved row id %d, want %d, with no second track", movedID, id)
 			}
@@ -87,24 +78,16 @@ func TestMusicMoveReprocessesATrackRewrittenWithItsTimestampKept(t *testing.T) {
 			s.scan(root)
 			calls := probe.Calls()
 			info, err := os.Stat(old)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if rewritten {
 				err = os.WriteFile(old, []byte("tags-v2"), 0o644)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				err = os.Chtimes(old, info.ModTime(), info.ModTime())
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			renamed := filepath.Join(root, "Album", "01 Intro.flac")
 			err = os.Rename(old, renamed)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s.scan(root)
 			if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks") != 1 {
 				t.Fatal("the rename left a second track")
@@ -131,9 +114,7 @@ func TestMusicMoveIntoALibraryRootNamedLikeADiscFolder(t *testing.T) {
 
 	moved := filepath.Join(root, "01.flac")
 	err := os.Rename(old, moved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	if probe.Calls() != calls {
 		t.Fatalf("probed %d more times, want the moved file kept as it was", probe.Calls()-calls)
@@ -167,9 +148,7 @@ func TestMusicMoveIntoADiscFolder(t *testing.T) {
 			s.scan(root)
 			db := s.tx.DB
 			_, err := db.Exec("UPDATE tracks SET spotify_id = 'sp1'")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			calls := probe.Calls()
 
 			moved := filepath.Join(root, "Artist", "Album", "CD 2", "01 Song.flac")
@@ -177,20 +156,14 @@ func TestMusicMoveIntoADiscFolder(t *testing.T) {
 			if err == nil {
 				err = os.Rename(old, moved)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s.scan(root)
 
 			var disc int64
 			var spotifyID sql.NullString
 			err = db.QueryRow("SELECT disc, spotify_id FROM tracks WHERE file_path = ?", moved).Scan(&disc, &spotifyID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if disc != tt.wantDisc {
-				t.Fatalf("disc = %d, want %d", disc, tt.wantDisc)
-			}
+			must.NoErr(t, err)
+			must.Eq(t, "disc", disc, tt.wantDisc)
 			resolved := probe.Calls() > calls
 			if resolved != (tt.disc == "") {
 				t.Fatalf("resolved again: %v, want %v", resolved, tt.disc == "")
@@ -228,21 +201,13 @@ func TestMusicMoveResolvesAnUntaggedFileFromItsNewPath(t *testing.T) {
 			db := s.tx.DB
 			var id int64
 			err := db.QueryRow("SELECT id FROM tracks WHERE file_path = ?", old).Scan(&id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = db.Exec("INSERT INTO users (name, email, password) VALUES ('u', 'u@example.com', 'p')")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = db.Exec("INSERT INTO playlists (user_id, name) VALUES (1, 'Mix')")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = db.Exec("INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (1, ?, 0)", id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			moved, wantIndex := filepath.Join(root, "Artist", "Album B", "02 Song.flac"), int64(2)
 			paths := []string{"Artist/Album A/01 Song.flac", "Artist/Album B/02 Song.flac"}
@@ -256,9 +221,7 @@ func TestMusicMoveResolvesAnUntaggedFileFromItsNewPath(t *testing.T) {
 					err = os.Rename(old, moved)
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tt.watched {
 				s.scanChanges(root, scanner.Changes{Paths: paths})
 			} else {
@@ -268,9 +231,7 @@ func TestMusicMoveResolvesAnUntaggedFileFromItsNewPath(t *testing.T) {
 			var movedID, index int64
 			var album string
 			err = db.QueryRow("SELECT t.id, t.track_index, a.title FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.file_path = ?", moved).Scan(&movedID, &index, &album)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if movedID != id || album != "Album B" || index != wantIndex {
 				t.Fatalf("moved track = id %d album %q track %d, want id %d in Album B as track %d", movedID, album, index, id, wantIndex)
 			}

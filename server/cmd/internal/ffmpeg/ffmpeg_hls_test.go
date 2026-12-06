@@ -15,6 +15,7 @@ import (
 
 	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestBuildHLSArgs_ReadratePacing(t *testing.T) {
@@ -1148,9 +1149,7 @@ func TestHLSSegmentsAreIndependent(t *testing.T) {
 			params.CopyVideo = tt.copyVideo
 			params.Capabilities = tt.caps
 			got := HLSSegmentsAreIndependent(params)
-			if got != tt.want {
-				t.Fatalf("HLSSegmentsAreIndependent() = %t, want %t", got, tt.want)
-			}
+			must.Eq(t, "HLSSegmentsAreIndependent()", got, tt.want)
 		})
 	}
 }
@@ -1160,9 +1159,7 @@ func TestRunHLSRejectsInvalidOutputPaths(t *testing.T) {
 	f := &ffmpeg{bin: script}
 	filePath := filepath.Join(t.TempDir(), "output-file")
 	err := os.WriteFile(filePath, []byte("not a directory"), 0644)
-	if err != nil {
-		t.Fatalf("write output file: %v", err)
-	}
+	must.NoErr(t, err, "write output file")
 
 	tests := []struct {
 		name    string
@@ -1292,9 +1289,7 @@ func TestRunHLSAllowsNilCallback(t *testing.T) {
 	f := &ffmpeg{bin: script}
 
 	cmd, err := f.RunHLS(context.Background(), basicHLSParams(t.TempDir()), nil)
-	if err != nil {
-		t.Fatalf("RunHLS: %v", err)
-	}
+	must.NoErr(t, err, "RunHLS")
 	waitForCommandExit(t, cmd)
 }
 
@@ -1314,9 +1309,7 @@ exit 3
 	if result.exitErr == nil {
 		t.Fatal("expected nonzero exit")
 	}
-	if len(result.stderrTail) != hlsStderrTailLines {
-		t.Fatalf("stderr tail length = %d, want %d", len(result.stderrTail), hlsStderrTailLines)
-	}
+	must.Eq(t, "stderr tail length", len(result.stderrTail), hlsStderrTailLines)
 	for i, line := range result.stderrTail {
 		want := fmt.Sprintf("line-%02d", i+6)
 		if line != want {
@@ -1339,9 +1332,7 @@ func TestRunHLSCapturesLongStderrLine(t *testing.T) {
 	if len(result.stderrTail) != 1 {
 		t.Fatalf("captured stderr line count = %d, want 1", len(result.stderrTail))
 	}
-	if len(result.stderrTail[0]) != len(longLine) {
-		t.Fatalf("captured stderr line length = %d, want %d", len(result.stderrTail[0]), len(longLine))
-	}
+	must.Eq(t, "captured stderr line length", len(result.stderrTail[0]), len(longLine))
 }
 
 func TestRunHLSReportsStderrScannerErrors(t *testing.T) {
@@ -1400,19 +1391,13 @@ exit 0
 
 func TestRunHLSUsesAbsoluteOutputDirectoryAndInternalCapabilities(t *testing.T) {
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	must.NoErr(t, err, "getwd")
 	parent := t.TempDir()
 	outDir := filepath.Join(parent, "output with spaces")
 	err = os.Mkdir(outDir, 0755)
-	if err != nil {
-		t.Fatalf("mkdir output: %v", err)
-	}
+	must.NoErr(t, err, "mkdir output")
 	relativeOutDir, err := filepath.Rel(cwd, outDir)
-	if err != nil {
-		t.Fatalf("relative output path: %v", err)
-	}
+	must.NoErr(t, err, "relative output path")
 
 	// The fake writes both files relative to its working directory, which is
 	// how the test confirms RunHLS resolved and entered the absolute out dir.
@@ -1432,9 +1417,7 @@ func TestRunHLSUsesAbsoluteOutputDirectoryAndInternalCapabilities(t *testing.T) 
 	}
 
 	pwdData, err := os.ReadFile(filepath.Join(outDir, "pwd.txt"))
-	if err != nil {
-		t.Fatalf("read pwd: %v", err)
-	}
+	must.NoErr(t, err, "read pwd")
 	if strings.TrimSpace(string(pwdData)) != outDir {
 		t.Fatalf("command directory = %q, want %q", strings.TrimSpace(string(pwdData)), outDir)
 	}

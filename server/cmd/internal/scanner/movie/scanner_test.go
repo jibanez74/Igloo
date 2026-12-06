@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"path/filepath"
@@ -184,9 +185,7 @@ func tmdbMovieFromJSON(t *testing.T, payload string) tmdb.TmdbMovie {
 
 	var movie tmdb.TmdbMovie
 	err := json.Unmarshal([]byte(payload), &movie)
-	if err != nil {
-		t.Fatalf("unmarshal tmdb fixture: %v", err)
-	}
+	must.NoErr(t, err, "unmarshal tmdb fixture")
 	return movie
 }
 
@@ -273,9 +272,7 @@ func (s *Scanner) lastLoggedFailure() error {
 func nextMovieScan(t *testing.T, s *Scanner) *movieScanContext {
 	t.Helper()
 	index, _, err := s.loadMovieScanIndex(context.Background(), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return newMovieScanContext(index)
 }
 

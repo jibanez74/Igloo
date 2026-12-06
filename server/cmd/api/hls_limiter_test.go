@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestConfiguredHLSMaxCPUTranscodes(t *testing.T) {
@@ -31,9 +32,7 @@ func TestConfiguredHLSMaxCPUTranscodes(t *testing.T) {
 			t.Setenv("HLS_MAX_CPU_TRANSCODES", tt.raw)
 
 			got := configuredHLSMaxCPUTranscodes()
-			if got != tt.want {
-				t.Fatalf("configuredHLSMaxCPUTranscodes() = %d, want %d", got, tt.want)
-			}
+			must.Eq(t, "configuredHLSMaxCPUTranscodes()", got, tt.want)
 		})
 	}
 }
@@ -57,9 +56,7 @@ func TestConfiguredHLSMaxHWTranscodes(t *testing.T) {
 			t.Setenv("HLS_MAX_HW_TRANSCODES", tt.raw)
 
 			got := configuredHLSMaxHWTranscodes()
-			if got != tt.want {
-				t.Fatalf("configuredHLSMaxHWTranscodes() = %d, want %d", got, tt.want)
-			}
+			must.Eq(t, "configuredHLSMaxHWTranscodes()", got, tt.want)
 		})
 	}
 }
@@ -109,9 +106,7 @@ func TestConfiguredHLSMaxPersonalSessionsPerUser(t *testing.T) {
 			t.Setenv("HLS_MAX_SESSIONS_PER_USER", tt.raw)
 
 			got := configuredHLSMaxPersonalSessionsPerUser()
-			if got != tt.want {
-				t.Fatalf("configuredHLSMaxPersonalSessionsPerUser() = %d, want %d", got, tt.want)
-			}
+			must.Eq(t, "configuredHLSMaxPersonalSessionsPerUser()", got, tt.want)
 		})
 	}
 }
@@ -121,13 +116,9 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 2)
 
 		first, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("first tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "first tryAcquire")
 		_, err = limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("second tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "second tryAcquire")
 
 		_, err = limiter.tryAcquire()
 		var capacityErr *hlsTranscodeCapacityError
@@ -140,9 +131,7 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 
 		first()
 		_, err = limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire after release: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire after release")
 	})
 
 	// A release func can be called from both a defer and an explicit teardown
@@ -152,16 +141,12 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
 		release, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 		release()
 		release()
 
 		_, err = limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire after double release: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire after double release")
 
 		_, err = limiter.tryAcquire()
 		_, atCapacity := errors.AsType[*hlsTranscodeCapacityError](err)
@@ -176,9 +161,7 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolHardware, 1)
 
 		release, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 		defer release()
 
 		_, err = limiter.tryAcquire()
@@ -200,9 +183,7 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 0)
 
 		release, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 		defer release()
 
 		_, err = limiter.tryAcquire()
@@ -224,9 +205,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
 		held, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 
 		var (
 			wg      sync.WaitGroup
@@ -240,9 +219,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		held()
 		wg.Wait()
 
-		if waitErr != nil {
-			t.Fatalf("acquire after release: %v", waitErr)
-		}
+		must.NoErr(t, waitErr, "acquire after release")
 		if release == nil {
 			t.Fatal("acquire returned a nil release func")
 		}
@@ -251,9 +228,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		// pool exactly once.
 		release()
 		final, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire after the waiter released: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire after the waiter released")
 		final()
 	})
 
@@ -263,9 +238,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
 		held, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 
 		const waiters = 5
 		admitted := make(chan struct{}, waiters)
@@ -294,9 +267,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
 		held, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 
 		ctx, cancel := context.WithCancel(context.Background())
 		var (
@@ -317,9 +288,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		// The abandoned send must not have credited the pool.
 		held()
 		release, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire after the cancelled wait: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire after the cancelled wait")
 		defer release()
 		active, capacity := limiter.occupancy()
 		if active != 1 || capacity != 1 {
@@ -354,9 +323,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
 		release, err := limiter.tryAcquire()
-		if err != nil {
-			t.Fatalf("tryAcquire: %v", err)
-		}
+		must.NoErr(t, err, "tryAcquire")
 		defer release()
 
 		started := time.Now()
@@ -377,14 +344,10 @@ func TestAcquireHLSTranscodeSlot_InstallsMissingLimiters(t *testing.T) {
 	app.HLSHWTranscodeLimiter = nil
 
 	releaseCPU, err := app.acquireHLSTranscodeSlot(context.Background(), hlsTranscodePoolCPU, 0)
-	if err != nil {
-		t.Fatalf("acquireHLSTranscodeSlot(cpu): %v", err)
-	}
+	must.NoErr(t, err, "acquireHLSTranscodeSlot(cpu)")
 	defer releaseCPU()
 	releaseHW, err := app.acquireHLSTranscodeSlot(context.Background(), hlsTranscodePoolHardware, 0)
-	if err != nil {
-		t.Fatalf("acquireHLSTranscodeSlot(hardware): %v", err)
-	}
+	must.NoErr(t, err, "acquireHLSTranscodeSlot(hardware)")
 	defer releaseHW()
 
 	if app.HLSCPUTranscodeLimiter == nil || app.HLSHWTranscodeLimiter == nil {

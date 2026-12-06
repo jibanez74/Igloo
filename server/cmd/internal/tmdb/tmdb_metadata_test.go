@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -107,18 +108,14 @@ func TestGetTmdbMovieByID_Retries(t *testing.T) {
 
 			movie := &TmdbMovie{TmdbID: 603}
 			err := client.GetTmdbMovieByID(context.Background(), movie)
-			if attempts.Load() != tc.wantAttempts {
-				t.Fatalf("attempts = %d, want %d", attempts.Load(), tc.wantAttempts)
-			}
+			must.Eq(t, "attempts", attempts.Load(), tc.wantAttempts)
 			if tc.wantErr != "" {
 				if err == nil || err.Error() != tc.wantErr {
 					t.Fatalf("error = %v, want %q", err, tc.wantErr)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("GetTmdbMovieByID returned error: %v", err)
-			}
+			must.NoErr(t, err, "GetTmdbMovieByID returned error")
 			if movie.Title != "The Matrix" {
 				t.Fatalf("title = %q, want The Matrix after retry", movie.Title)
 			}
@@ -189,14 +186,10 @@ func TestGetTmdbMovieByID_UsesCacheAndClearCache(t *testing.T) {
 
 	first := &TmdbMovie{TmdbID: 603}
 	err := client.GetTmdbMovieByID(context.Background(), first)
-	if err != nil {
-		t.Fatalf("first GetTmdbMovieByID: %v", err)
-	}
+	must.NoErr(t, err, "first GetTmdbMovieByID")
 	second := &TmdbMovie{TmdbID: 603}
 	err = client.GetTmdbMovieByID(context.Background(), second)
-	if err != nil {
-		t.Fatalf("cached GetTmdbMovieByID: %v", err)
-	}
+	must.NoErr(t, err, "cached GetTmdbMovieByID")
 	if attempts.Load() != 1 {
 		t.Fatalf("expected cached call to avoid HTTP, got %d attempts", attempts.Load())
 	}
@@ -207,9 +200,7 @@ func TestGetTmdbMovieByID_UsesCacheAndClearCache(t *testing.T) {
 	client.ClearCache()
 	third := &TmdbMovie{TmdbID: 603}
 	err = client.GetTmdbMovieByID(context.Background(), third)
-	if err != nil {
-		t.Fatalf("post-clear GetTmdbMovieByID: %v", err)
-	}
+	must.NoErr(t, err, "post-clear GetTmdbMovieByID")
 	if attempts.Load() != 2 {
 		t.Fatalf("expected cache clear to force HTTP, got %d attempts", attempts.Load())
 	}
@@ -235,18 +226,14 @@ func TestGetTmdbMovieByID_CachedCopiesAreIsolated(t *testing.T) {
 	// caller's test the copy that is served.
 	first := &TmdbMovie{TmdbID: 603}
 	err := client.GetTmdbMovieByID(context.Background(), first)
-	if err != nil {
-		t.Fatalf("first GetTmdbMovieByID: %v", err)
-	}
+	must.NoErr(t, err, "first GetTmdbMovieByID")
 	first.Title = "mutated by caller"
 	first.Genres[0].Name = "mutated by caller"
 	first.Credits.Cast[0].Name = "mutated by caller"
 
 	second := &TmdbMovie{TmdbID: 603}
 	err = client.GetTmdbMovieByID(context.Background(), second)
-	if err != nil {
-		t.Fatalf("cached GetTmdbMovieByID: %v", err)
-	}
+	must.NoErr(t, err, "cached GetTmdbMovieByID")
 	if second.Title != "The Matrix" {
 		t.Fatalf("cached title = %q, want The Matrix after caller mutation", second.Title)
 	}
@@ -255,9 +242,7 @@ func TestGetTmdbMovieByID_CachedCopiesAreIsolated(t *testing.T) {
 
 	third := &TmdbMovie{TmdbID: 603}
 	err = client.GetTmdbMovieByID(context.Background(), third)
-	if err != nil {
-		t.Fatalf("third GetTmdbMovieByID: %v", err)
-	}
+	must.NoErr(t, err, "third GetTmdbMovieByID")
 	if third.Genres[0].Name != "Action" {
 		t.Fatalf("cached genre = %q, want Action: a caller's edit reached the cache", third.Genres[0].Name)
 	}
@@ -307,9 +292,7 @@ func TestSearchMoviesByTitleAndYear_RetriesWithoutYearWhenEmpty(t *testing.T) {
 	}))
 
 	results, err := client.SearchMoviesByTitleAndYear(context.Background(), "The Matrix", yearWithNoReleases)
-	if err != nil {
-		t.Fatalf("SearchMoviesByTitleAndYear returned error: %v", err)
-	}
+	must.NoErr(t, err, "SearchMoviesByTitleAndYear returned error")
 	if len(results) != 1 || results[0].TmdbID != 603 {
 		t.Fatalf("results = %+v, want The Matrix fallback result", results)
 	}
@@ -374,9 +357,7 @@ func TestGetMoviesInTheaters(t *testing.T) {
 	}))
 
 	movies, err := client.GetMoviesInTheaters(context.Background())
-	if err != nil {
-		t.Fatalf("GetMoviesInTheaters returned error: %v", err)
-	}
+	must.NoErr(t, err, "GetMoviesInTheaters returned error")
 	if len(movies) != 2 || movies[0].TmdbID != 1 || movies[1].TmdbID != 2 {
 		t.Fatalf("movies = %+v, want two now-playing movies", movies)
 	}
@@ -449,9 +430,7 @@ func TestGetMoviesInTheaters_ServesCachedCopies(t *testing.T) {
 
 	client.ClearCache()
 	_, err = client.GetMoviesInTheaters(context.Background())
-	if err != nil {
-		t.Fatalf("call after ClearCache: %v", err)
-	}
+	must.NoErr(t, err, "call after ClearCache")
 	if len(capture.all()) != 2 {
 		t.Fatalf("request count after ClearCache = %d, want 2", len(capture.all()))
 	}
@@ -467,9 +446,7 @@ func TestTmdbMovieCertificationPrefersUSAndFallsBack(t *testing.T) {
 			]
 		}
 	}`), &movie)
-	if err != nil {
-		t.Fatalf("unmarshal certification fixture: %v", err)
-	}
+	must.NoErr(t, err, "unmarshal certification fixture")
 	got := movie.Certification()
 	if got != "R" {
 		t.Fatalf("Certification() = %q, want R", got)
@@ -482,9 +459,7 @@ func TestTmdbMovieCertificationPrefersUSAndFallsBack(t *testing.T) {
 			]
 		}
 	}`), &movie)
-	if err != nil {
-		t.Fatalf("unmarshal fallback certification fixture: %v", err)
-	}
+	must.NoErr(t, err, "unmarshal fallback certification fixture")
 	got = movie.Certification()
 	if got != "15" {
 		t.Fatalf("fallback Certification() = %q, want 15", got)
@@ -503,15 +478,11 @@ func TestRetryDelayHonorsRetryAfterAndCaps(t *testing.T) {
 
 	headers.Set("Retry-After", "60")
 	got = client.retryDelay(headers, 0)
-	if got != tmdbHTTPRetryMaxDelay {
-		t.Fatalf("capped Retry-After delay = %s, want %s", got, tmdbHTTPRetryMaxDelay)
-	}
+	must.Eq(t, "capped Retry-After delay", got, tmdbHTTPRetryMaxDelay)
 
 	headers.Set("Retry-After", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat))
 	got = client.retryDelay(headers, 0)
-	if got != tmdbHTTPRetryMaxDelay {
-		t.Fatalf("capped Retry-After date delay = %s, want %s", got, tmdbHTTPRetryMaxDelay)
-	}
+	must.Eq(t, "capped Retry-After date delay", got, tmdbHTTPRetryMaxDelay)
 
 	headers.Set("Retry-After", time.Now().Add(-time.Minute).UTC().Format(http.TimeFormat))
 	got = client.retryDelay(headers, 0)
@@ -525,15 +496,11 @@ func TestRetryDelayHonorsRetryAfterAndCaps(t *testing.T) {
 		t.Fatalf("exponential delay = %s, want 400ms", got)
 	}
 	got = client.retryDelay(headers, 5)
-	if got != tmdbHTTPRetryMaxDelay {
-		t.Fatalf("capped exponential delay = %s, want %s", got, tmdbHTTPRetryMaxDelay)
-	}
+	must.Eq(t, "capped exponential delay", got, tmdbHTTPRetryMaxDelay)
 
 	zero := &tmdbClient{}
 	got = zero.retryDelay(nil, 0)
-	if got != tmdbHTTPRetryBaseDelay {
-		t.Fatalf("zero-value base delay = %s, want %s", got, tmdbHTTPRetryBaseDelay)
-	}
+	must.Eq(t, "zero-value base delay", got, tmdbHTTPRetryBaseDelay)
 }
 
 func TestProviderStatusClassificationThroughHTTP(t *testing.T) {

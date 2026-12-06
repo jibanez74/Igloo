@@ -4,6 +4,7 @@ package itunes
 
 import (
 	"context"
+	"igloo/cmd/internal/must"
 	"testing"
 )
 
@@ -13,9 +14,7 @@ import (
 func TestIntegrationLookupAlbumsResolvesListedAndDelistedIDs(t *testing.T) {
 	const cryPretty, lostHighway = 1432044881, 927220868
 	albums, err := New().LookupAlbums(context.Background(), []int64{cryPretty, lostHighway})
-	if err != nil {
-		t.Fatalf("LookupAlbums: %v", err)
-	}
+	must.NoErr(t, err, "LookupAlbums")
 	album, listed := albums[cryPretty]
 	if !listed {
 		t.Fatalf("Cry Pretty (%d) is not listed: %+v", cryPretty, albums)
@@ -41,9 +40,7 @@ func TestIntegrationLookupAlbumsResolvesListedAndDelistedIDs(t *testing.T) {
 func TestIntegrationLookupAlbumsReturnsMoreThanFiftySongs(t *testing.T) {
 	const columbiaYears = 404463399
 	albums, err := New().LookupAlbums(context.Background(), []int64{columbiaYears})
-	if err != nil {
-		t.Fatalf("LookupAlbums: %v", err)
-	}
+	must.NoErr(t, err, "LookupAlbums")
 	album := albums[columbiaYears]
 	if len(album.Tracks) != albumTrackLimit {
 		t.Fatalf("The Columbia Years lists %d of %d songs, want the %d-song cap", len(album.Tracks), album.TrackCount, albumTrackLimit)

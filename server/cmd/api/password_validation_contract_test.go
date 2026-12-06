@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestPasswordLimitsConformToOpenAPI(t *testing.T) {
@@ -84,9 +85,7 @@ func TestPasswordLimitsConformToOpenAPI(t *testing.T) {
 					if invalid {
 						var envelope helpers.JSONResponse
 						decodeErr := json.Unmarshal(response.Body.Bytes(), &envelope)
-						if decodeErr != nil {
-							t.Fatal(decodeErr)
-						}
+						must.NoErr(t, decodeErr)
 						if !envelope.Error || envelope.Message != label+tc.errorSuffix {
 							t.Fatalf("unexpected error envelope: %s", response.Body.String())
 						}
@@ -96,18 +95,14 @@ func TestPasswordLimitsConformToOpenAPI(t *testing.T) {
 								t.Fatalf("rejected creation inserted a user: %v", err)
 							}
 						} else {
-							if err != nil {
-								t.Fatal(err)
-							}
+							must.NoErr(t, err)
 							if stored.Password != user.Password {
 								t.Fatal("rejected password update changed the stored hash")
 							}
 						}
 						return
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					match, err := helpers.PasswordMatches(tc.password, stored.Password)
 					if err != nil || !match {
 						t.Fatalf("stored password is not usable: match=%v err=%v", match, err)
@@ -141,9 +136,7 @@ func TestPasswordLimitsConformToOpenAPI(t *testing.T) {
 					}
 					assertOpenAPIExchange(t, "updateUserPassword", changeRequest, changeResponse)
 					after, err := app.Queries.GetUserByEmail(context.Background(), email)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if after.Password != stored.Password {
 						t.Fatal("incorrect current password changed the stored hash")
 					}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"sort"
 	"strings"
@@ -53,9 +54,7 @@ func TestOpenAPIDocumentsRegisteredAPIRoutes(t *testing.T) {
 
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("walk router: %v", err)
-	}
+	must.NoErr(t, err, "walk router")
 
 	if len(missing) > 0 {
 		sort.Strings(missing)

@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -73,9 +74,7 @@ func TestMusicScanStatusReportsLocalOutcomes(t *testing.T) {
 
 	scannertest.WriteFile(t, filepath.Join(dir, "a.m4a"), "a.m4a changed")
 	err := os.Remove(filepath.Join(dir, "b.mp3"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	probe.Hook = nil
 	s.scan(dir)
 	third := s.Status()
@@ -177,9 +176,7 @@ func TestMusicRevisionCountsCommittedPairingRetries(t *testing.T) {
 				CREATE TRIGGER reject_pairing BEFORE INSERT ON music_provider_matches
 				WHEN NEW.entity_type = 'track' AND NEW.entity_id = (SELECT max(id) FROM tracks)
 				BEGIN SELECT RAISE(ABORT, 'pairing failure'); END;`)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s.scan(dir)
 			rolledBack := s.Status()
 			if rolledBack.State != scanner.StateFailed || rolledBack.CatalogRevision != initial.CatalogRevision || rolledBack.Enriched != 0 {
@@ -190,19 +187,13 @@ func TestMusicRevisionCountsCommittedPairingRetries(t *testing.T) {
 				t.Fatalf("rollback left %d linked tracks", linked)
 			}
 			_, err = s.tx.DB.Exec("DROP TRIGGER reject_pairing")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			baseline, _, err := s.loadMusicScanIndex(context.Background(), nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if fingerprintOnly {
 				for _, path := range paths {
 					err = os.Chmod(path, 0600)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 			}
 			s.scan(dir)
@@ -211,9 +202,7 @@ func TestMusicRevisionCountsCommittedPairingRetries(t *testing.T) {
 				t.Fatalf("committed pairing-only retry: %+v", retried)
 			}
 			current, _, err := s.loadMusicScanIndex(context.Background(), nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for i, path := range paths {
 				fingerprintChanged := current[path] != baseline[path]
 				if fingerprintChanged != fingerprintOnly {

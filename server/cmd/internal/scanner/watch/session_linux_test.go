@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -186,9 +187,7 @@ func TestWatcherAppliesCreatesWritesRenamesAndRemovals(t *testing.T) {
 	outside := t.TempDir()
 	scannertest.WriteFile(t, filepath.Join(outside, "Moved (2019)", "moved.mkv"), "moved")
 	err := os.Rename(filepath.Join(outside, "Moved (2019)"), fixture.path("Moved (2019)"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"Moved (2019)/moved.mkv"}) {
 		t.Fatalf("move in: %q", got)
@@ -196,9 +195,7 @@ func TestWatcherAppliesCreatesWritesRenamesAndRemovals(t *testing.T) {
 
 	// A rename dispatches both names in one run.
 	err = os.Rename(fixture.path("New (2020)", "new.mkv"), fixture.path("New (2020)", "renamed.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"New (2020)/new.mkv", "New (2020)/renamed.mkv"}) {
 		t.Fatalf("rename: %q", got)
@@ -206,9 +203,7 @@ func TestWatcherAppliesCreatesWritesRenamesAndRemovals(t *testing.T) {
 
 	// Removing a directory removes everything beneath it, and its watches.
 	err = os.RemoveAll(fixture.path("Old (2001)"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Contains(got, "Old (2001)") {
 		t.Fatalf("removal: %q", got)
@@ -216,18 +211,12 @@ func TestWatcherAppliesCreatesWritesRenamesAndRemovals(t *testing.T) {
 
 	// Writing into a watched file is applied once the writer closes it.
 	handle, err := os.OpenFile(fixture.path("Moved (2019)", "moved.mkv"), os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = handle.WriteString(" more")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fixture.scanner.quiet(t, 400*time.Millisecond)
 	err = handle.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"Moved (2019)/moved.mkv"}) {
 		t.Fatalf("rewrite: %q", got)
@@ -242,22 +231,14 @@ func TestWatcherWaitsForAWriterThatChangedTheFileAttributes(t *testing.T) {
 		t.Fatal("expected the catch-up first")
 	}
 	handle, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = handle.WriteString(" more")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Chmod(path, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fixture.scanner.quiet(t, sessionTestTiming.writeIdle/2)
 	err = handle.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"Movie (2001)/movie.mkv"}) {
 		t.Fatalf("after the close: %q", got)
@@ -315,9 +296,7 @@ func TestWatcherPausesALibraryWhoseRootDisappears(t *testing.T) {
 	fixture.scanner.next(t)
 
 	err := os.RemoveAll(fixture.root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Nothing is dispatched for a library that is gone, not even removals.
 	fixture.scanner.quiet(t, 500*time.Millisecond)
 
@@ -348,26 +327,20 @@ func TestWatcherPollsWithoutEvents(t *testing.T) {
 		t.Fatalf("polled create: %q", got)
 	}
 	err := os.Remove(fixture.path("Old (2001)", "old.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"Old (2001)/old.mkv"}) {
 		t.Fatalf("polled removal: %q", got)
 	}
 	err = os.Rename(fixture.path("New (2020)", "new.mkv"), fixture.path("New (2020)", "renamed.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"New (2020)/new.mkv", "New (2020)/renamed.mkv"}) {
 		t.Fatalf("polled rename split across runs: %q", got)
 	}
 	temp := scannertest.WriteFile(t, fixture.path("New (2020)", "download.part"), "replacement")
 	err = os.Rename(temp, fixture.path("New (2020)", "renamed.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = sortedPaths(fixture.scanner.nextChanges(t))
 	if !slices.Equal(got, []string{"New (2020)/renamed.mkv"}) {
 		t.Fatalf("polled atomic replacement: %q", got)
@@ -514,15 +487,11 @@ func TestWatcherFollowsDirectoriesMovedWhileEventsWereLost(t *testing.T) {
 	// watch descriptor; another moves out of the library.
 	lossy.losing.Store(true)
 	err := os.Rename(fixture.path("Old (2001)"), fixture.path("Renamed (2001)"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lossy.lose(t, opMovedTo)
 	outside := t.TempDir()
 	err = os.Rename(fixture.path("Gone (2002)"), filepath.Join(outside, "Gone (2002)"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lossy.lose(t, opMovedFrom)
 	lossy.losing.Store(false)
 	lossy.out <- rawEvent{wd: -1, op: opOverflow}
@@ -730,9 +699,7 @@ func TestWatcherSettlesPolledDeferralsAgain(t *testing.T) {
 	// poller must see it hold still through its own quiet period before
 	// the batch's shorter one may dispatch it.
 	err := os.WriteFile(path, []byte("new, resumed"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	changes.OnDeferred("New (2020)/new.mkv", time.Time{})
 	fixture.scanner.quiet(t, sessionTestPolling.quiet*3/4)
 	again := fixture.scanner.nextChanges(t)
@@ -745,13 +712,9 @@ func TestProbeRootResolvesARelativeRoot(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	err := os.Mkdir(filepath.Join(dir, "lib"), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := filepath.EvalSymlinks(filepath.Join(dir, "lib"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	probe := probeRoot(resolveRoot, "lib")
 	if probe.err != nil || probe.resolved != want {
 		t.Fatalf("probeRoot(lib) = %+v, want %s", probe, want)
@@ -876,9 +839,7 @@ func lockedDirectory(t *testing.T, path string) {
 		t.Skip("root reads every directory")
 	}
 	err := os.Mkdir(path, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
 }
 
@@ -1027,9 +988,7 @@ func (h *hookedNotifier) wasRemoved(wd int32) bool {
 func resolvedTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return dir
 }
 
@@ -1149,9 +1108,7 @@ func TestWatcherReleasesTheWatchesOfAStaleSetup(t *testing.T) {
 func TestWatcherWatchesADirectoryCreatedDuringTheSetupWalk(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
 	root, err := filepath.EvalSymlinks(fixture.root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
 	gate := make(chan struct{})
@@ -1192,9 +1149,7 @@ func TestWatcherWatchesADirectoryCreatedDuringTheSetupWalk(t *testing.T) {
 func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
 	root, err := filepath.EvalSymlinks(fixture.root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
 	gate := make(chan struct{})
@@ -1231,9 +1186,7 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
 	root, err := filepath.EvalSymlinks(fixture.root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	episode := filepath.Join(root, "Show (2020)", "ep.mkv")
 	scannertest.WriteFile(t, episode, "ep")
 	gate := make(chan struct{})
@@ -1253,9 +1206,7 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 
 	gated.Store(true)
 	err = os.Remove(episode)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lossy.out <- rawEvent{wd: -1, op: opOverflow}
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup after the lost events")
 	fixture.scanner.quiet(t, 300*time.Millisecond)
@@ -1272,9 +1223,7 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
 	root, err := filepath.EvalSymlinks(fixture.root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
 	gate := make(chan struct{})
@@ -1298,17 +1247,13 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 	files := make([]*os.File, 2)
 	for i := range files {
 		files[i], err = os.Create(filepath.Join(root, fmt.Sprintf("copy%d.mkv", i)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer files[i].Close()
 	}
 	for range earlyEventCap {
 		for _, file := range files {
 			_, err = file.Write([]byte("x"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 	}
 	// Let the events reach the session before the setup lands.

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	tmdbapi "igloo/cmd/internal/tmdb"
 
 	"github.com/gorilla/websocket"
@@ -283,17 +284,13 @@ func TestListenForShutdown_CleansUpCachesWebSocketsLoggerAndHLSSessions(t *testi
 	}
 
 	loggerData, err := os.ReadFile(loggerMarker)
-	if err != nil {
-		t.Fatalf("read logger marker: %v", err)
-	}
+	must.NoErr(t, err, "read logger marker")
 	if strings.TrimSpace(string(loggerData)) != "closed" {
 		t.Fatalf("expected logger marker to be %q, got %q", "closed", strings.TrimSpace(string(loggerData)))
 	}
 
 	socketData, err := os.ReadFile(socketMarker)
-	if err != nil {
-		t.Fatalf("read socket marker: %v", err)
-	}
+	must.NoErr(t, err, "read socket marker")
 
 	socketResult := strings.TrimSpace(string(socketData))
 	if socketResult == "" {
@@ -304,9 +301,7 @@ func TestListenForShutdown_CleansUpCachesWebSocketsLoggerAndHLSSessions(t *testi
 	}
 
 	hlsData, err := os.ReadFile(hlsMarker)
-	if err != nil {
-		t.Fatalf("read HLS marker: %v", err)
-	}
+	must.NoErr(t, err, "read HLS marker")
 
 	hlsResult := strings.TrimSpace(string(hlsData))
 	if !strings.Contains(hlsResult, "temp_dir_removed=true") {
@@ -317,9 +312,7 @@ func TestListenForShutdown_CleansUpCachesWebSocketsLoggerAndHLSSessions(t *testi
 	}
 
 	cacheData, err := os.ReadFile(cacheMarker)
-	if err != nil {
-		t.Fatalf("read cache marker: %v", err)
-	}
+	must.NoErr(t, err, "read cache marker")
 
 	cacheResult := strings.TrimSpace(string(cacheData))
 	for _, expected := range []string{
@@ -358,9 +351,7 @@ func runListenForShutdownHelper(t *testing.T) {
 	app.Tmdb = tmdbClient
 
 	session, err := attachShutdownTestHLSSession(t, app)
-	if err != nil {
-		t.Fatalf("attach shutdown HLS session: %v", err)
-	}
+	must.NoErr(t, err, "attach shutdown HLS session")
 	app.LoggerCloser = func() error {
 		loggerErr := os.WriteFile(loggerMarker, []byte("closed\n"), 0o644)
 		hlsErr := writeShutdownHLSMarker(hlsMarker, session)
@@ -378,32 +369,24 @@ func runListenForShutdownHelper(t *testing.T) {
 	}
 
 	err = attachShutdownTestWatchRoomClient(app, socketMarker)
-	if err != nil {
-		t.Fatalf("attach shutdown websocket client: %v", err)
-	}
+	must.NoErr(t, err, "attach shutdown websocket client")
 
 	// The signal must not land before the process has subscribed to it, or
 	// the default action ends the helper. serveUntilShutdown subscribes before
 	// ListenAndServe binds, so a listener that accepts connections is the
 	// readiness signal.
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
-	}
+	must.NoErr(t, err, "reserve port")
 	serverAddr := probe.Addr().String()
 	err = probe.Close()
-	if err != nil {
-		t.Fatalf("release reserved port: %v", err)
-	}
+	must.NoErr(t, err, "release reserved port")
 	app.Server = &http.Server{
 		Addr:    serverAddr,
 		Handler: http.NewServeMux(),
 	}
 
 	process, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("find process: %v", err)
-	}
+	must.NoErr(t, err, "find process")
 
 	go func() {
 		waitForListener(serverAddr, 5*time.Second)
@@ -421,9 +404,7 @@ func runListenForShutdownHelper(t *testing.T) {
 
 	select {
 	case err = <-served:
-		if err != nil {
-			t.Fatalf("serveUntilShutdown: %v", err)
-		}
+		must.NoErr(t, err, "serveUntilShutdown")
 	case <-time.After(10 * time.Second):
 		t.Fatal("serveUntilShutdown did not return after SIGTERM")
 	}
@@ -432,9 +413,7 @@ func runListenForShutdownHelper(t *testing.T) {
 	// used to return as soon as the listener closed, and the parent then read
 	// markers a still-running goroutine never got to write.
 	_, statErr := os.Stat(loggerMarker)
-	if statErr != nil {
-		t.Fatalf("serveUntilShutdown returned before cleanup finished: %v", statErr)
-	}
+	must.NoErr(t, statErr, "serveUntilShutdown returned before cleanup finished")
 }
 
 // waitForListener returns once addr accepts a TCP connection, or after timeout.
@@ -668,14 +647,10 @@ func runListenForShutdownLongPollHelper(t *testing.T) {
 	app.HLSSessionCache.Set("long-poll", session, hlsPersonalSessionTTL)
 
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
-	}
+	must.NoErr(t, err, "reserve port")
 	serverAddr := probe.Addr().String()
 	err = probe.Close()
-	if err != nil {
-		t.Fatalf("release reserved port: %v", err)
-	}
+	must.NoErr(t, err, "release reserved port")
 	inFlight := make(chan struct{})
 	app.Server = &http.Server{
 		Addr: serverAddr,
@@ -708,14 +683,10 @@ func runListenForShutdownLongPollHelper(t *testing.T) {
 	}
 
 	process, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("find process: %v", err)
-	}
+	must.NoErr(t, err, "find process")
 	startedShutdown := time.Now()
 	err = process.Signal(syscall.SIGTERM)
-	if err != nil {
-		t.Fatalf("signal shutdown: %v", err)
-	}
+	must.NoErr(t, err, "signal shutdown")
 
 	select {
 	case code := <-status:
@@ -727,9 +698,7 @@ func runListenForShutdownLongPollHelper(t *testing.T) {
 	}
 	select {
 	case err = <-served:
-		if err != nil {
-			t.Fatalf("serveUntilShutdown: %v", err)
-		}
+		must.NoErr(t, err, "serveUntilShutdown")
 	case <-time.After(shutdownGracePeriod):
 		t.Fatal("shutdown waited out the grace period on an HLS long-poll")
 	}

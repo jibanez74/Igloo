@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -390,9 +391,7 @@ func TestSubtitleWebVTT_BitmapContract(t *testing.T) {
 				} else {
 					fixture := seedPlaybackEpisode(t, app)
 					_, err := app.DB.Exec(`UPDATE show_subtitles SET codec = ? WHERE file_id = ?`, codec, fixture.FileID)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					path = fmt.Sprintf("/api/shows/episodes/%d/subtitles/0/web.vtt", fixture.Episode1)
 					operation = "episodeSubtitleWebVTT"
 				}

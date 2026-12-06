@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/tmdb"
 )
 
@@ -32,9 +33,7 @@ func seedPersonCredits(t *testing.T, app *Application) {
  INSERT INTO show_episode_guest_cast VALUES (1,1,'Guest',0,'guest',1);
  INSERT INTO show_episode_crew VALUES (1,1,'Directing','Director','episode-crew',1);
  `)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestPersonProfile(t *testing.T) {
@@ -59,9 +58,7 @@ func TestPersonProfile(t *testing.T) {
 				Data personData `json:"data"`
 			}
 			err := json.Unmarshal(response.Body.Bytes(), &body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			data := body.Data
 			if data.EnrichmentStatus != state || data.Person.ProfilePath != "/stored.jpg" {
 				t.Fatalf("profile %+v", data)
@@ -134,9 +131,7 @@ func TestPersonProviderOnlyAndLargeFilmography(t *testing.T) {
 		Data personData `json:"data"`
 	}
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(body.Data.Filmography) != 1101 {
 		t.Fatalf("filmography length %d", len(body.Data.Filmography))
 	}
@@ -158,9 +153,7 @@ func TestPersonStoredIdentityWithoutCredits(t *testing.T) {
 	app := setupTestApp(t)
 	user := createTestUser(t, app, "Person User", "person@example.com", false)
 	_, err := app.DB.Exec(`INSERT INTO artist(tmdb_id,name) VALUES (7,'Stored Person')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "getPerson", httptest.NewRequest(http.MethodGet, "/api/people/7", nil), http.StatusOK)
 }
 
@@ -168,9 +161,7 @@ func TestPersonDatabaseFailure(t *testing.T) {
 	app := setupTestApp(t)
 	user := createTestUser(t, app, "Person User", "person@example.com", false)
 	_, err := app.DB.Exec("DROP TABLE artist")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "getPerson", httptest.NewRequest(http.MethodGet, "/api/people/7", nil), http.StatusInternalServerError)
 }
 
@@ -212,9 +203,7 @@ func TestPersonDownloadedArtwork(t *testing.T) {
  UPDATE movies SET poster_path = ? WHERE id = 1;
  INSERT INTO cast(movie_id,artist_id,character,cast_order) VALUES (1,1,'Hero',0);
  `, profileCopy, posterCopy)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			app.Tmdb = &stubTmdbClient{person: tt.provider}
 
 			response := serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "getPerson", httptest.NewRequest(http.MethodGet, "/api/people/7", nil), http.StatusOK)
@@ -222,9 +211,7 @@ func TestPersonDownloadedArtwork(t *testing.T) {
 				Data personData `json:"data"`
 			}
 			err = json.Unmarshal(response.Body.Bytes(), &body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			data := body.Data
 			if data.Person.ProfilePath != tt.wantProfile {

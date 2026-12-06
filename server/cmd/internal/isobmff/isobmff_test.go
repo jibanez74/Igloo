@@ -11,6 +11,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/isobmff"
+	"igloo/cmd/internal/must"
 )
 
 func TestReadMoovFindsMoovAtEitherEnd(t *testing.T) {
@@ -24,9 +25,7 @@ func TestReadMoovFindsMoovAtEitherEnd(t *testing.T) {
 	for name, file := range layouts {
 		t.Run(name, func(t *testing.T) {
 			payload, err := isobmff.ReadMoov(context.Background(), bytes.NewReader(file), int64(len(file)))
-			if err != nil {
-				t.Fatalf("ReadMoov returned error: %v", err)
-			}
+			must.NoErr(t, err, "ReadMoov returned error")
 			if !bytes.Equal(payload, moov[8:]) {
 				t.Fatalf("payload = %x, want %x", payload, moov[8:])
 			}
@@ -76,9 +75,7 @@ func TestFindChildWalksOnlyDirectChildren(t *testing.T) {
 func TestReadBoxSupportsStandardExtendedAndParentSizedBoxes(t *testing.T) {
 	standardData := fmp4testutil.Box("free", []byte{1, 2, 3})
 	standard, err := isobmff.Reader{}.ReadBox(standardData, 0, len(standardData))
-	if err != nil {
-		t.Fatalf("standard ReadBox: %v", err)
-	}
+	must.NoErr(t, err, "standard ReadBox")
 	if standard.Type != "free" || standard.PayloadStart != 8 || standard.End != len(standardData) {
 		t.Fatalf("standard box = %#v", standard)
 	}
@@ -89,9 +86,7 @@ func TestReadBoxSupportsStandardExtendedAndParentSizedBoxes(t *testing.T) {
 	binary.BigEndian.PutUint64(extendedData[8:16], uint64(len(extendedData)))
 	copy(extendedData[16:], []byte{4, 5, 6})
 	extended, err := isobmff.Reader{}.ReadBox(extendedData, 0, len(extendedData))
-	if err != nil {
-		t.Fatalf("extended ReadBox: %v", err)
-	}
+	must.NoErr(t, err, "extended ReadBox")
 	if extended.PayloadStart != 16 || extended.End != len(extendedData) {
 		t.Fatalf("extended box = %#v", extended)
 	}
@@ -99,9 +94,7 @@ func TestReadBoxSupportsStandardExtendedAndParentSizedBoxes(t *testing.T) {
 	parentData := fmp4testutil.Box("mdat", []byte{7, 8})
 	binary.BigEndian.PutUint32(parentData[0:4], 0)
 	parentSized, err := isobmff.Reader{}.ReadBox(parentData, 0, len(parentData))
-	if err != nil {
-		t.Fatalf("parent-sized ReadBox: %v", err)
-	}
+	must.NoErr(t, err, "parent-sized ReadBox")
 	if parentSized.End != len(parentData) {
 		t.Fatalf("parent-sized box = %#v", parentSized)
 	}
@@ -112,9 +105,7 @@ func TestReadBoxSupportsStandardExtendedAndParentSizedBoxes(t *testing.T) {
 	binary.BigEndian.PutUint32(extendedParentData[9:13], 1)
 	copy(extendedParentData[13:17], []byte("skip"))
 	boxes, err := isobmff.Reader{ZeroLargeSizeToEnd: true}.ChildBoxes(extendedParentData, 0, len(extendedParentData))
-	if err != nil {
-		t.Fatalf("extended parent-sized ChildBoxes: %v", err)
-	}
+	must.NoErr(t, err, "extended parent-sized ChildBoxes")
 	if len(boxes) != 2 || boxes[1].Type != "skip" || boxes[1].PayloadStart != 25 || boxes[1].End != len(extendedParentData) {
 		t.Fatalf("extended parent-sized boxes = %#v", boxes)
 	}

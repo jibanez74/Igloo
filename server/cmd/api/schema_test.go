@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"strings"
 	"testing"
 )
@@ -124,9 +125,7 @@ func TestInitTables_Indexes(t *testing.T) {
 		"SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
 		"idx_movie_watch_progress_user_updated_at",
 	).Scan(&watchProgressIndexSQL)
-	if err != nil {
-		t.Fatalf("Failed to read movie watch progress index definition: %v", err)
-	}
+	must.NoErr(t, err, "Failed to read movie watch progress index definition")
 
 	if !strings.Contains(watchProgressIndexSQL, "WHERE watched = false") {
 		t.Fatalf("Expected movie watch progress index to exclude watched movies, got %q", watchProgressIndexSQL)
@@ -139,9 +138,7 @@ func TestInitTables_Indexes(t *testing.T) {
 		"SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
 		"music_credit_metadata_votes",
 	).Scan(&creditVotesIndexSQL)
-	if err != nil {
-		t.Fatalf("Failed to read music credit votes index definition: %v", err)
-	}
+	must.NoErr(t, err, "Failed to read music credit votes index definition")
 
 	if !strings.Contains(creditVotesIndexSQL, "(musician_id, track_id, sort_name)") {
 		t.Fatalf("Expected music credit votes index on (musician_id, track_id, sort_name), got %q", creditVotesIndexSQL)
@@ -173,9 +170,7 @@ func TestSchema_ForeignKeysAreIndexed(t *testing.T) {
 	db := newTestDBApp(t).DB
 
 	tables, err := schemaTableNames(db)
-	if err != nil {
-		t.Fatalf("Failed to list tables: %v", err)
-	}
+	must.NoErr(t, err, "Failed to list tables")
 
 	for _, table := range tables {
 		foreignKeys, err := tableForeignKeys(db, table)
@@ -506,9 +501,7 @@ func TestInitTables_Idempotent(t *testing.T) {
 		INSERT INTO music_credit_metadata (track_id, musician_id, sort_name) VALUES (1, 1, 'aurora');
 		INSERT INTO music_provider_matches (provider, entity_type, entity_id, status) VALUES ('spotify', 'album', 1, 'unmatched');
 	`)
-	if err != nil {
-		t.Fatalf("populate catalog: %v", err)
-	}
+	must.NoErr(t, err, "populate catalog")
 
 	checks := []struct {
 		name  string
@@ -544,9 +537,7 @@ func TestInitTables_Idempotent(t *testing.T) {
 			t.Run(check.name, func(t *testing.T) {
 				var got string
 				err := db.QueryRow(check.query).Scan(&got)
-				if err != nil {
-					t.Fatalf("read populated state: %v", err)
-				}
+				must.NoErr(t, err, "read populated state")
 				if got != check.want {
 					t.Errorf("got %q, want %q", got, check.want)
 				}
@@ -557,9 +548,7 @@ func TestInitTables_Idempotent(t *testing.T) {
 	t.Run("before reinitialization", assertPopulatedState)
 
 	err = app.InitTables()
-	if err != nil {
-		t.Fatalf("Second InitTables call failed (not idempotent): %v", err)
-	}
+	must.NoErr(t, err, "Second InitTables call failed (not idempotent)")
 
 	t.Run("after reinitialization", assertPopulatedState)
 }
@@ -586,9 +575,7 @@ func TestSchema_SearchTriggersFireOnlyOnChange(t *testing.T) {
 			1, 1, 180, 1, '2', 'stereo', 1000, '', 1, 1
 		);
 	`)
-	if err != nil {
-		t.Fatalf("populate catalog: %v", err)
-	}
+	must.NoErr(t, err, "populate catalog")
 
 	// Every FTS write lands in the index's _data shadow table, so its block
 	// ids and sizes show a re-index that left the searchable terms the same.
@@ -606,32 +593,24 @@ func TestSchema_SearchTriggersFireOnlyOnChange(t *testing.T) {
 		t.Helper()
 		var got string
 		err := db.QueryRow(state).Scan(&got)
-		if err != nil {
-			t.Fatalf("read search state: %v", err)
-		}
+		must.NoErr(t, err, "read search state")
 		return got
 	}
 	generations := func(t *testing.T) map[string]int64 {
 		t.Helper()
 		rows, err := db.Query(`SELECT vocab_table, generation FROM search_vocab_generations`)
-		if err != nil {
-			t.Fatalf("read generations: %v", err)
-		}
+		must.NoErr(t, err, "read generations")
 		defer rows.Close()
 		got := make(map[string]int64)
 		for rows.Next() {
 			var table string
 			var generation int64
 			err = rows.Scan(&table, &generation)
-			if err != nil {
-				t.Fatalf("scan generation: %v", err)
-			}
+			must.NoErr(t, err, "scan generation")
 			got[table] = generation
 		}
 		err = rows.Err()
-		if err != nil {
-			t.Fatalf("read generations: %v", err)
-		}
+		must.NoErr(t, err, "read generations")
 		return got
 	}
 
@@ -684,9 +663,7 @@ func TestSchema_SearchTriggersFireOnlyOnChange(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			before := readState(t)
 			_, err := db.Exec(tt.unchanged)
-			if err != nil {
-				t.Fatalf("unchanged write: %v", err)
-			}
+			must.NoErr(t, err, "unchanged write")
 			after := readState(t)
 			if after != before {
 				t.Errorf("an unchanged write touched the search index:\nbefore %s\nafter  %s", before, after)
@@ -697,9 +674,7 @@ func TestSchema_SearchTriggersFireOnlyOnChange(t *testing.T) {
 				want[table]++
 			}
 			_, err = db.Exec(tt.changed)
-			if err != nil {
-				t.Fatalf("changed write: %v", err)
-			}
+			must.NoErr(t, err, "changed write")
 			got := generations(t)
 			for table, generation := range want {
 				if got[table] != generation {
@@ -711,9 +686,7 @@ func TestSchema_SearchTriggersFireOnlyOnChange(t *testing.T) {
 			}
 			var found bool
 			err = db.QueryRow(tt.search).Scan(&found)
-			if err != nil {
-				t.Fatalf("search the new term: %v", err)
-			}
+			must.NoErr(t, err, "search the new term")
 			if !found {
 				t.Error("the new term is not searchable")
 			}
@@ -728,17 +701,13 @@ func TestInitTables_WatchRoomTrackConstraints(t *testing.T) {
 		INSERT INTO users (name, email, password)
 		VALUES ('Owner', 'owner@example.com', 'hashed')
 	`)
-	if err != nil {
-		t.Fatalf("insert user: %v", err)
-	}
+	must.NoErr(t, err, "insert user")
 
 	_, err = db.Exec(`
 		INSERT INTO movies (title, file_path, file_name, size, container, mime_type, adult)
 		VALUES ('Movie', '/tmp/movie.mkv', 'movie.mkv', 1, 'mkv', 'video/x-matroska', 0)
 	`)
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 
 	// The valid row proves the fixture reaches the constraint at all, so the
 	// rejections below cannot pass on a renamed column or a missing parent.
@@ -746,9 +715,7 @@ func TestInitTables_WatchRoomTrackConstraints(t *testing.T) {
 		INSERT INTO watch_rooms (owner_user_id, movie_id, playback_mode, audio_track, subtitle_track)
 		VALUES (1, 1, 'direct', 0, 0)
 	`)
-	if err != nil {
-		t.Fatalf("insert valid watch room: %v", err)
-	}
+	must.NoErr(t, err, "insert valid watch room")
 
 	for column, insert := range map[string]string{
 		"audio_track": `
@@ -772,9 +739,7 @@ func TestInitTables_SettingsSingleton(t *testing.T) {
 		INSERT INTO settings (tmdb_key, static_dir)
 		VALUES ('first-key', 'first-static')
 	`)
-	if err != nil {
-		t.Fatalf("insert first settings row: %v", err)
-	}
+	must.NoErr(t, err, "insert first settings row")
 
 	_, err = db.Exec(`
 		INSERT INTO settings (tmdb_key, static_dir)
@@ -786,9 +751,7 @@ func TestInitTables_SettingsSingleton(t *testing.T) {
 
 	var count int
 	err = db.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&count)
-	if err != nil {
-		t.Fatalf("count settings: %v", err)
-	}
+	must.NoErr(t, err, "count settings")
 	if count != 1 {
 		t.Fatalf("expected one settings row, got %d", count)
 	}
@@ -805,16 +768,12 @@ func TestInitTables_UsersSchema(t *testing.T) {
 		VALUES ('Test User', 'test@example.com', 'hashedpassword')
 	`)
 
-	if err != nil {
-		t.Fatalf("Failed to insert user: %v", err)
-	}
+	must.NoErr(t, err, "Failed to insert user")
 
 	var isAdmin bool
 
 	err = db.QueryRow("SELECT is_admin FROM users WHERE email = ?", "test@example.com").Scan(&isAdmin)
-	if err != nil {
-		t.Fatalf("Failed to query user: %v", err)
-	}
+	must.NoErr(t, err, "Failed to query user")
 
 	if isAdmin {
 		t.Error("Expected is_admin to be false by default")
@@ -849,9 +808,7 @@ func TestSchema_ParentDeletesCascade(t *testing.T) {
 				TrailersCount:   3,
 				TrailersSource:  "library",
 			})
-			if err != nil {
-				t.Fatalf("seed user preferences: %v", err)
-			}
+			must.NoErr(t, err, "seed user preferences")
 
 			err = parent.delete(ctx, app, userID, movieID)
 			if err != nil {
@@ -925,23 +882,17 @@ func TestSchema_ArtworkSourceDecidesTheReturnedImage(t *testing.T) {
 			}
 
 			_, err := db.Exec(tt.insert, "/first.jpg")
-			if err != nil {
-				t.Fatalf("insert: %v", err)
-			}
+			must.NoErr(t, err, "insert")
 			got := returned()
 			if got != (sql.NullString{String: "/first.jpg", Valid: true}) {
 				t.Fatalf("after insert %s = %+v, want the source", tt.column, got)
 			}
 
 			_, err = db.Exec(fmt.Sprintf(`UPDATE %s SET %s = ? WHERE id = 1`, tt.table, tt.column), downloaded)
-			if err != nil {
-				t.Fatalf("store downloaded copy: %v", err)
-			}
+			must.NoErr(t, err, "store downloaded copy")
 			if tt.hasUpdatedAt {
 				_, err = db.Exec(fmt.Sprintf(`UPDATE %s SET updated_at = ? WHERE id = 1`, tt.table), stamp)
-				if err != nil {
-					t.Fatalf("pin updated_at: %v", err)
-				}
+				must.NoErr(t, err, "pin updated_at")
 			}
 
 			steps := []struct {
@@ -967,9 +918,7 @@ func TestSchema_ArtworkSourceDecidesTheReturnedImage(t *testing.T) {
 				}
 				var updatedAt string
 				err = db.QueryRow(fmt.Sprintf(`SELECT updated_at FROM %s WHERE id = 1`, tt.table)).Scan(&updatedAt)
-				if err != nil {
-					t.Fatalf("read updated_at: %v", err)
-				}
+				must.NoErr(t, err, "read updated_at")
 				if updatedAt != stamp {
 					t.Errorf("%s: updated_at = %q, want it left at %q", step.name, updatedAt, stamp)
 				}
@@ -989,9 +938,7 @@ func TestSchema_AlbumLocalCoverWinsOverItsSource(t *testing.T) {
 		t.Helper()
 		var value sql.NullString
 		err := db.QueryRow(`SELECT cover FROM albums WHERE id = 1`).Scan(&value)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return value
 	}
 	exec := func(query string, args ...any) {
@@ -1035,15 +982,11 @@ func TestSchema_ArtworkWithoutSourceIsKept(t *testing.T) {
 
 	_, err := db.Exec(`INSERT INTO movies (id, title, file_path, file_name, size, container, mime_type, adult, poster_path)
 		VALUES (1, 'Moonrise', '/movies/moonrise.mkv', 'moonrise.mkv', 1, 'mkv', 'video/x-matroska', false, '/given.jpg')`)
-	if err != nil {
-		t.Fatalf("insert: %v", err)
-	}
+	must.NoErr(t, err, "insert")
 
 	var poster string
 	err = db.QueryRow(`SELECT poster_path FROM movies WHERE id = 1`).Scan(&poster)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if poster != "/given.jpg" {
 		t.Fatalf("poster_path = %q, want the value it was inserted with", poster)
 	}
@@ -1057,13 +1000,9 @@ func TestUpsertArtist_KeepsADownloadedProfileWhileItsSourceHolds(t *testing.T) {
 	const downloaded = "/api/static/people/1/ada_profile.jpg?v=1a2b3c4d"
 
 	id, err := app.Queries.UpsertArtist(ctx, database.UpsertArtistParams{Name: "Ada", TmdbID: 1, ProfileSource: sql.NullString{String: "/ada.jpg", Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.DB.Exec(`UPDATE artist SET profile = ? WHERE id = ?`, downloaded, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	upserts := []struct {
 		name    string
@@ -1081,9 +1020,7 @@ func TestUpsertArtist_KeepsADownloadedProfileWhileItsSourceHolds(t *testing.T) {
 		}
 		var profile string
 		err = app.DB.QueryRow(`SELECT profile FROM artist WHERE id = ?`, id).Scan(&profile)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if profile != upsert.want {
 			t.Errorf("%s: profile = %q, want %q", upsert.name, profile, upsert.want)
 		}

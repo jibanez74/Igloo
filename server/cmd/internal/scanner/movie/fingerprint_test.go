@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 
@@ -45,18 +46,12 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	}
 	var id int64
 	err := s.tx.DB.QueryRow("SELECT id FROM movies WHERE file_path = ?", path).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Persist an old timestamp to make accidental catalog writes observable.
 	_, err = s.tx.DB.Exec("UPDATE movies SET updated_at = '2000-01-01 00:00:00' WHERE id = ?", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before, err := s.Queries.GetMovieByID(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reloaded, _, err := s.loadMovieScanIndex(ctx, nil, nil)
 	if err != nil || !reflect.DeepEqual(reloaded, scan.movieIndex) {
 		t.Fatalf("reload: %+v %v", reloaded, err)
@@ -67,13 +62,9 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 		t.Fatalf("unchanged reload: %d/%d/%d probes=%d", scanned, skipped, failures, stub.Calls())
 	}
 	_, err = s.tx.DB.Exec("INSERT INTO remux_safety_verdicts(movie_id,stream_index,fingerprint,safe) VALUES (?,0,'old',1)", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Chmod(path, 0640)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanned, skipped, failures, _ = s.processMoviesBatch(ctx, scan, []scanner.ScanFile{file})
 	if scanned != 1 || skipped != 0 || failures != 0 || stub.Calls() != 2 || invalidations != 2 {
 		t.Fatalf("identical bytes: %d/%d/%d probes=%d invalidations=%d", scanned, skipped, failures, stub.Calls(), invalidations)
@@ -89,14 +80,10 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 		t.Fatal("changed filesystem metadata retained playback work")
 	}
 	err = os.WriteFile(path, []byte("edited"[:5]), 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stamp := time.Unix(0, baseline.MtimeNS)
 	err = os.Chtimes(path, stamp, stamp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanned, _, failures, _ = s.processMoviesBatch(ctx, scan, []scanner.ScanFile{file})
 	if scanned != 1 || failures != 0 || stub.Calls() != 3 || invalidations != 3 {
 		t.Fatalf("same size edit: %d/%d probes=%d invalidations=%d", scanned, failures, stub.Calls(), invalidations)
@@ -112,22 +99,16 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	// A missing fingerprint always establishes a new full baseline, even when
 	// the catalog already contains the same path and size.
 	_, err = s.tx.DB.Exec("DELETE FROM movie_file_fingerprints WHERE movie_id = ?", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reloaded, _, err = s.loadMovieScanIndex(ctx, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scan = newMovieScanContext(reloaded)
 	scanned, _, failures, _ = s.processMoviesBatch(ctx, scan, []scanner.ScanFile{file})
 	if scanned != 1 || failures != 0 || stub.Calls() != 4 {
 		t.Fatalf("missing baseline: %d/%d probes=%d", scanned, failures, stub.Calls())
 	}
 	_, err = s.tx.DB.Exec("DELETE FROM movies WHERE id = ?", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM movie_file_fingerprints") != 0 {
 		t.Fatal("fingerprint foreign key did not cascade")
 	}
@@ -158,17 +139,13 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 			}
 			baseline := scan.movieIndex[path]
 			_, err = s.tx.DB.Exec("UPDATE movies SET title='retained',updated_at='2000-01-01 00:00:00'")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if identical {
 				err = os.Chmod(path, 0640)
 			} else {
 				err = os.WriteFile(path, []byte("other"), 0600)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			if !identical {
 				probeFailure := errors.New("probe failed")
@@ -185,9 +162,7 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 				s.Ffprobe = stub
 			}
 			_, err = s.tx.DB.Exec("CREATE TRIGGER fail_fingerprint BEFORE UPDATE ON movie_file_fingerprints BEGIN SELECT RAISE(ABORT,'fingerprint failure'); END")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = s.processFile(ctx, scan, file)
 			if err == nil {
 				t.Fatal("expected persistence failure")
@@ -202,13 +177,9 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 				t.Fatalf("catalog changed on rollback: %s %s %v", name, updated, err)
 			}
 			_, err = s.tx.DB.Exec("DROP TRIGGER fail_fingerprint")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = s.processFile(ctx, scan, file)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if scan.movieIndex[path] == baseline {
 				t.Fatal("retry did not advance baseline")
 			}
@@ -232,9 +203,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			scan := newMovieScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "mkv"}
 			_, err := s.processFile(ctx, scan, file)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			baseline := scan.movieIndex[path]
 			invalidations := 0
 			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
@@ -242,9 +211,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			mutate := func() {
 				scannertest.WriteFile(t, path+".new", "replacement")
 				err = os.Rename(path+".new", path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if stage == "resolution" {
 				s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
@@ -259,20 +226,14 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 				}}
 			} else {
 				conn, err := s.tx.DB.Conn(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				err = conn.Raw(func(raw any) error {
 					return raw.(*sqlite3.SQLiteConn).RegisterFunc("mutate_file", func() int { mutate(); return 0 }, false)
 				})
 				conn.Close()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, err = s.tx.DB.Exec("CREATE TRIGGER mutate_before_commit AFTER UPDATE ON movie_file_fingerprints BEGIN SELECT mutate_file(); END")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			scanned, skipped, failures, deferred := s.processMoviesBatch(ctx, scan, []scanner.ScanFile{file})
 			if scanned != 0 || skipped != 0 || failures != 0 || deferred != 1 || invalidations != 0 {

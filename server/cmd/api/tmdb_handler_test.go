@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/tmdb"
 )
 
@@ -131,13 +132,9 @@ func TestSearchTmdbMovies_HTTPMarksExistingLibraryMatches(t *testing.T) {
 		Adult:     false,
 		TmdbID:    helpers.NullInt64(603),
 	})
-	if err != nil {
-		t.Fatalf("insert existing movie: %v", err)
-	}
+	must.NoErr(t, err, "insert existing movie")
 	existingMovie, err := app.Queries.GetMovieByID(ctx, existingMovieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A second file of the same film: the result links the first one, as the
 	// person page does.
 	_, err = app.Queries.UpsertMovie(ctx, database.UpsertMovieParams{
@@ -150,9 +147,7 @@ func TestSearchTmdbMovies_HTTPMarksExistingLibraryMatches(t *testing.T) {
 		Adult:     false,
 		TmdbID:    helpers.NullInt64(603),
 	})
-	if err != nil {
-		t.Fatalf("insert second file of the movie: %v", err)
-	}
+	must.NoErr(t, err, "insert second file of the movie")
 
 	stub := &stubTmdbClient{
 		searchResults: []tmdb.TmdbMovie{
@@ -505,9 +500,7 @@ func TestProxyTmdbImage_HTTPReturnsErrorForUpstreamFailures(t *testing.T) {
 		}
 
 		body, err := io.ReadAll(w.Result().Body)
-		if err != nil {
-			t.Fatalf("read body: %v", err)
-		}
+		must.NoErr(t, err, "read body")
 		var resp helpers.JSONResponse
 		if err := json.Unmarshal(body, &resp); err != nil {
 			t.Fatalf("decode fetch error response: %v\nbody=%s", err, string(body))

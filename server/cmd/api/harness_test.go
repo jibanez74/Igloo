@@ -16,6 +16,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	applogger "igloo/cmd/internal/logger"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/movie"
 	"igloo/cmd/internal/scanner/music"
@@ -33,9 +34,7 @@ func setupTestLogger(t *testing.T, app *Application) {
 		Debug:  true,
 		Stdout: true,
 	})
-	if err != nil {
-		t.Fatalf("Failed to create test logger: %v", err)
-	}
+	must.NoErr(t, err, "Failed to create test logger")
 
 	app.Logger = logger
 }
@@ -44,13 +43,9 @@ func changeWorkingDirectory(t *testing.T, dir string) {
 	t.Helper()
 
 	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("get working directory: %v", err)
-	}
+	must.NoErr(t, err, "get working directory")
 	err = os.Chdir(dir)
-	if err != nil {
-		t.Fatalf("change working directory: %v", err)
-	}
+	must.NoErr(t, err, "change working directory")
 	t.Cleanup(func() {
 		restoreErr := os.Chdir(oldWD)
 		if restoreErr != nil {
@@ -66,9 +61,7 @@ func newTestDBApp(t *testing.T) *Application {
 	t.Helper()
 
 	db, err := sql.Open("sqlite3", ":memory:?_foreign_keys=on")
-	if err != nil {
-		t.Fatalf("Failed to open in-memory database: %v", err)
-	}
+	must.NoErr(t, err, "Failed to open in-memory database")
 
 	// Every additional pooled connection to ":memory:" gets its own empty database,
 	// so a test that runs two queries concurrently could hit one with no schema.
@@ -105,20 +98,14 @@ func copyTestSchema(t *testing.T, app *Application) {
 	testSchemaTemplateOnce.Do(func() {
 		testSchemaTemplate, testSchemaTemplateErr = newTestSchemaTemplate(app.Logger)
 	})
-	if testSchemaTemplateErr != nil {
-		t.Fatalf("InitTables failed: %v", testSchemaTemplateErr)
-	}
+	must.NoErr(t, testSchemaTemplateErr, "InitTables failed")
 
 	ctx := context.Background()
 	destination, err := app.DB.Conn(ctx)
-	if err != nil {
-		t.Fatalf("reserve test database connection: %v", err)
-	}
+	must.NoErr(t, err, "reserve test database connection")
 	defer destination.Close()
 	source, err := testSchemaTemplate.Conn(ctx)
-	if err != nil {
-		t.Fatalf("reserve schema template connection: %v", err)
-	}
+	must.NoErr(t, err, "reserve schema template connection")
 	defer source.Close()
 
 	err = destination.Raw(func(destinationConn any) error {
@@ -135,9 +122,7 @@ func copyTestSchema(t *testing.T, app *Application) {
 			return backup.Finish()
 		})
 	})
-	if err != nil {
-		t.Fatalf("copy schema template: %v", err)
-	}
+	must.NoErr(t, err, "copy schema template")
 }
 
 func newTestSchemaTemplate(logger applogger.LoggerInterface) (*sql.DB, error) {
@@ -199,21 +184,15 @@ func bootTestApp(t *testing.T, db *sql.DB, config RuntimeConfig) *Application {
 
 	var err error
 	app.Queries, err = database.Prepare(t.Context(), db)
-	if err != nil {
-		t.Fatalf("Failed to prepare queries: %v", err)
-	}
+	must.NoErr(t, err, "Failed to prepare queries")
 	app.SearchStatements, err = prepareSearchStatements(t.Context(), db)
-	if err != nil {
-		t.Fatalf("Failed to prepare search queries: %v", err)
-	}
+	must.NoErr(t, err, "Failed to prepare search queries")
 
 	// Production boots through InitSettings before anything serves, so app
 	// settings are never nil. Tests share that invariant rather than exercising
 	// a state the running server cannot reach.
 	err = app.InitSettings(t.Context())
-	if err != nil {
-		t.Fatalf("InitSettings failed: %v", err)
-	}
+	must.NoErr(t, err, "InitSettings failed")
 
 	initTestRuntime(app)
 	app.ScanContext, app.ScanCancel = context.WithCancel(context.Background())
@@ -301,9 +280,7 @@ func createTestUser(t *testing.T, app *Application, name, email string, isAdmin 
 		hash, testUserPasswordHashErr = bcrypt.GenerateFromPassword([]byte(testUserPassword), bcrypt.MinCost)
 		testUserPasswordHash = string(hash)
 	})
-	if testUserPasswordHashErr != nil {
-		t.Fatalf("hash test password: %v", testUserPasswordHashErr)
-	}
+	must.NoErr(t, testUserPasswordHashErr, "hash test password")
 
 	user, err := app.Queries.CreateUser(context.Background(), database.CreateUserParams{
 		Name:     name,
@@ -317,9 +294,7 @@ func createTestUser(t *testing.T, app *Application, name, email string, isAdmin 
 	}
 
 	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return stored
 }
 
@@ -327,9 +302,7 @@ func newAuthSessionCookie(t *testing.T, app *Application, userID int64) *http.Co
 	t.Helper()
 
 	ctx, err := app.SessionManager.Load(context.Background(), "")
-	if err != nil {
-		t.Fatalf("load test session: %v", err)
-	}
+	must.NoErr(t, err, "load test session")
 
 	app.SessionManager.Put(ctx, cookieUserID, userID)
 	// Record the version a login would, so IsAuth accepts the session while
@@ -339,9 +312,7 @@ func newAuthSessionCookie(t *testing.T, app *Application, userID int64) *http.Co
 		app.SessionManager.Put(ctx, cookieSessionVersion, version)
 	}
 	token, _, err := app.SessionManager.Commit(ctx)
-	if err != nil {
-		t.Fatalf("commit test session: %v", err)
-	}
+	must.NoErr(t, err, "commit test session")
 
 	return &http.Cookie{
 		Name:  app.SessionManager.Cookie.Name,
@@ -435,9 +406,7 @@ func clearSettingsRow(t *testing.T, app *Application) {
 	t.Helper()
 
 	_, err := app.DB.Exec("DELETE FROM settings")
-	if err != nil {
-		t.Fatalf("clear settings row: %v", err)
-	}
+	must.NoErr(t, err, "clear settings row")
 }
 
 // createTestMovie stores a bare MKV movie row: no streams, no duration, no
@@ -541,9 +510,7 @@ func createTestUserAndMovie(t *testing.T, app *Application) (userID, movieID int
 		Container: "mp4",
 		MimeType:  helpers.VideoMimeTypes["mp4"],
 	})
-	if err != nil {
-		t.Fatalf("failed to create test movie: %v", err)
-	}
+	must.NoErr(t, err, "failed to create test movie")
 
 	return user.ID, movieID
 }
@@ -615,9 +582,7 @@ func createTestDevice(t *testing.T, app *Application, userID int64, name, platfo
 		Platform:  platform,
 		TokenHash: tokenHash,
 	})
-	if err != nil {
-		t.Fatalf("create device: %v", err)
-	}
+	must.NoErr(t, err, "create device")
 
 	return token
 }
@@ -650,16 +615,12 @@ func createMoviePlaylist(t *testing.T, app *Application, userID, movieID int64) 
 		Name:     "Contract Playlist",
 		IsPublic: false,
 	})
-	if err != nil {
-		t.Fatalf("create movie playlist: %v", err)
-	}
+	must.NoErr(t, err, "create movie playlist")
 	_, err = app.DB.Exec(
 		"INSERT INTO playlist_movies (playlist_id, movie_id, position, added_by) VALUES (?, ?, 1, ?)",
 		playlist.ID, movieID, userID,
 	)
-	if err != nil {
-		t.Fatalf("add movie to playlist: %v", err)
-	}
+	must.NoErr(t, err, "add movie to playlist")
 	return playlist.ID
 }
 
@@ -670,9 +631,7 @@ func seedWatchProgress(t *testing.T, app *Application, userID, movieID int64) {
 		"INSERT INTO movie_watch_progress (user_id, movie_id, progress_sec, duration_sec) VALUES (?, ?, ?, ?)",
 		userID, movieID, 600, 5400,
 	)
-	if err != nil {
-		t.Fatalf("seed watch progress: %v", err)
-	}
+	must.NoErr(t, err, "seed watch progress")
 }
 
 // seedContractShow builds a show through the scanner's own upserts, so the
@@ -693,9 +652,7 @@ func seedContractShow(t *testing.T, app *Application) int64 {
 		PremiereYear:  sql.NullInt64{Int64: 2024, Valid: true},
 		Name:          "Contract Detail Show",
 	})
-	if err != nil {
-		t.Fatalf("upsert show: %v", err)
-	}
+	must.NoErr(t, err, "upsert show")
 
 	err = q.UpdateShowMetadata(ctx, database.UpdateShowMetadataParams{
 		Name:               "Contract Detail Show",
@@ -718,9 +675,7 @@ func seedContractShow(t *testing.T, app *Application) int64 {
 		TmdbEpisodeCount:   sql.NullInt64{Int64: 10, Valid: true},
 		ID:                 show.ID,
 	})
-	if err != nil {
-		t.Fatalf("update show metadata: %v", err)
-	}
+	must.NoErr(t, err, "update show metadata")
 
 	// Specials are created first so ordering cannot pass by insertion accident.
 	seasons := []struct {
@@ -796,18 +751,14 @@ func seedContractShow(t *testing.T, app *Application) int64 {
 		TmdbID:        4242,
 		ProfileSource: sql.NullString{String: "/ada.jpg", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("upsert lead artist: %v", err)
-	}
+	must.NoErr(t, err, "upsert lead artist")
 
 	// No profile: exercises the nullable artist_profile branch.
 	guestArtist, err := q.UpsertArtist(ctx, database.UpsertArtistParams{
 		Name:   "Bo Contract",
 		TmdbID: 4243,
 	})
-	if err != nil {
-		t.Fatalf("upsert guest artist: %v", err)
-	}
+	must.NoErr(t, err, "upsert guest artist")
 
 	// Two credits for one artist: TMDB aggregate credits do this, and it is why
 	// credit_id rather than artist_id is the row identity.
@@ -835,18 +786,12 @@ func seedContractShow(t *testing.T, app *Application) int64 {
 	}
 
 	err = q.CreateShowCreator(ctx, database.CreateShowCreatorParams{ShowID: show.ID, ArtistID: leadArtist})
-	if err != nil {
-		t.Fatalf("create creator: %v", err)
-	}
+	must.NoErr(t, err, "create creator")
 
 	genreID, err := q.GetOrCreateGenre(ctx, database.GetOrCreateGenreParams{Tag: "Drama", GenreType: "show"})
-	if err != nil {
-		t.Fatalf("create genre: %v", err)
-	}
+	must.NoErr(t, err, "create genre")
 	err = q.CreateShowGenre(ctx, database.CreateShowGenreParams{ShowID: show.ID, GenreID: genreID})
-	if err != nil {
-		t.Fatalf("link genre: %v", err)
-	}
+	must.NoErr(t, err, "link genre")
 
 	networkID, err := q.UpsertNetwork(ctx, database.UpsertNetworkParams{
 		TmdbID:     77,
@@ -854,28 +799,20 @@ func seedContractShow(t *testing.T, app *Application) int64 {
 		LogoSource: sql.NullString{String: "/network.png", Valid: true},
 		Country:    sql.NullString{String: "US", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("upsert network: %v", err)
-	}
+	must.NoErr(t, err, "upsert network")
 	err = q.CreateShowNetwork(ctx, database.CreateShowNetworkParams{ShowID: show.ID, NetworkID: networkID})
-	if err != nil {
-		t.Fatalf("link network: %v", err)
-	}
+	must.NoErr(t, err, "link network")
 
 	companyID, err := q.UpsertProductionCompany(ctx, database.UpsertProductionCompanyParams{
 		Name:   "Contract Pictures",
 		TmdbID: 88,
 	})
-	if err != nil {
-		t.Fatalf("upsert production company: %v", err)
-	}
+	must.NoErr(t, err, "upsert production company")
 	err = q.CreateShowProductionCompany(ctx, database.CreateShowProductionCompanyParams{
 		ShowID:              show.ID,
 		ProductionCompanyID: companyID,
 	})
-	if err != nil {
-		t.Fatalf("link production company: %v", err)
-	}
+	must.NoErr(t, err, "link production company")
 
 	videoID, err := q.UpsertExtraVideo(ctx, database.UpsertExtraVideoParams{
 		Title:      "Contract Trailer",
@@ -884,13 +821,9 @@ func seedContractShow(t *testing.T, app *Application) int64 {
 		Type:       "trailer",
 		Site:       "youtube",
 	})
-	if err != nil {
-		t.Fatalf("upsert extra video: %v", err)
-	}
+	must.NoErr(t, err, "upsert extra video")
 	err = q.CreateShowExtraVideo(ctx, database.CreateShowExtraVideoParams{ShowID: show.ID, ExtraVideoID: videoID})
-	if err != nil {
-		t.Fatalf("link extra video: %v", err)
-	}
+	must.NoErr(t, err, "link extra video")
 
 	return show.ID
 }

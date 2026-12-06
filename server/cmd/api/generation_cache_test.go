@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"igloo/cmd/internal/must"
 	"testing"
 	"time"
 )
@@ -16,9 +17,7 @@ func TestGenerationCachePublishesAFillFromTheCurrentGeneration(t *testing.T) {
 	resolved, err := c.resolve("movie:1", func() (string, error) {
 		return "path", nil
 	})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 	if resolved != "path" {
 		t.Errorf("resolve = %q, want %q", resolved, "path")
 	}
@@ -43,9 +42,7 @@ func TestGenerationCacheDropsAFillSupersededByInvalidate(t *testing.T) {
 		c.invalidate("movie:1")
 		return "stale", nil
 	})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 
 	// The caller still gets what its query read; only publication is refused.
 	if resolved != "stale" {
@@ -67,9 +64,7 @@ func TestGenerationCacheDropsAFillSupersededByInvalidateAll(t *testing.T) {
 		c.invalidateAll()
 		return "stale", nil
 	})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 
 	if _, hit := c.get("track:2"); hit {
 		t.Error("a fill superseded by invalidateAll was published")

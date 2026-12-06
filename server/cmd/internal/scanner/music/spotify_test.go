@@ -16,6 +16,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	spotifyapi "igloo/cmd/internal/spotify"
@@ -475,9 +476,7 @@ func TestSpotifyStageDropsAMatchWhenItsPairedFilesLeave(t *testing.T) {
 			if how == "deleted" {
 				for _, path := range paired {
 					err := os.Remove(path)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 				f.scan(t)
 			} else {
@@ -524,18 +523,12 @@ func TestReopenSpotifyPairingKeepsFailedRetries(t *testing.T) {
 	_, err := f.s.tx.DB.Exec(`UPDATE tracks SET spotify_id=NULL WHERE file_path=?;
 		UPDATE music_provider_matches SET status='failed', retry_after=4102444800
 		WHERE provider='spotify' AND entity_type='track' AND entity_id=(SELECT id FROM tracks WHERE file_path=?)`, paths[0], paths[3])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var albumID int64
 	err = f.s.tx.DB.QueryRow(`SELECT id FROM albums WHERE title='Test Album'`).Scan(&albumID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.Queries.ReopenMusicAlbumSpotifyPairing(context.Background(), albumID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if link := trackLinkFor(t, f.s, paths[2]); link.status.Valid {
 		t.Fatalf("unmatched track kept its outcome: %+v", link)
 	}
@@ -610,9 +603,7 @@ func TestSpotifyStagePairsFilesAddedToAMatchedAlbum(t *testing.T) {
 	}
 	f.spotify.err = nil
 	_, err := f.s.tx.DB.Exec(`UPDATE music_provider_matches SET retry_after = NULL WHERE entity_type = 'track'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// The album has since left Spotify: the fetch is a 404, which settles the
 	// new files instead of leaving them to be fetched every pass, and keeps
@@ -649,18 +640,14 @@ func TestSpotifyStageLeavesAlbumsMatchedElsewhere(t *testing.T) {
 	setMusicBrainz := func(status string) {
 		t.Helper()
 		_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album' AND provider = 'musicbrainz'`)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		candidate := sql.NullString{}
 		if status == "stale" {
 			status, candidate = musicStatusUnmatched, sql.NullString{String: "an-earlier-release", Valid: true}
 		}
 		if status != "" {
 			_, err = f.s.tx.DB.Exec(`INSERT INTO music_provider_matches (entity_type, entity_id, provider, status, candidate) VALUES ('album', ?, 'musicbrainz', ?, ?)`, id, status, candidate)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 	}
 	for _, step := range []struct {
@@ -681,20 +668,14 @@ func TestSpotifyStageLeavesAlbumsMatchedElsewhere(t *testing.T) {
 	} {
 		t.Run(step.name, func(t *testing.T) {
 			_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type IN ('album', 'track') AND provider = 'spotify'`)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = f.s.tx.DB.Exec(`UPDATE albums SET spotify_id = NULL, apple_id = CASE WHEN ? THEN 11 END WHERE id = ?`, step.apple, id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			setMusicBrainz(step.mbStatus)
 			f.settings.Enabled = step.musicBrainzOn
 			f.spotify.reset()
 			err = f.s.spotifyAlbumStage(context.Background(), []int64{id})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if searched := len(f.spotify.albumRequests()) > 0; searched != step.searched {
 				t.Fatalf("searched = %v (%q), want %v", searched, f.spotify.albumRequests(), step.searched)
 			}
@@ -736,13 +717,9 @@ func TestSpotifyStageNeverMergesAlbums(t *testing.T) {
 		t.Fatalf("requests while the id is held = %q, want none", got)
 	}
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET spotify_id = NULL WHERE id = ?`, first.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = f.s.tx.DB.Exec(`UPDATE music_provider_matches SET status = 'unmatched', reason = 'tracks_disagree' WHERE entity_type = 'album' AND entity_id = ? AND provider = 'spotify'`, first.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.scan(t)
 	if got := spotifyAlbumFor(t, f.s, tags.Album).spotifyID.String; got != "album" {
 		t.Fatalf("second album after the release = %q, want the released id", got)
@@ -867,17 +844,11 @@ func TestSpotifyArtistStageGivesAPhotoTheKeylessProvidersLack(t *testing.T) {
 
 	var id int64
 	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.Queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/artist.jpg"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.Queries.ApplyMusicianArt(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := spotifyArtistFor(t, f.s, "Test Artist").thumbSource.String; got != "https://theaudiodb.com/artist.jpg" {
 		t.Fatalf("photo = %q, want TheAudioDB's to win", got)
 	}
@@ -913,27 +884,17 @@ func TestSpotifyArtistStageSkipsPhotosAndNeverMerges(t *testing.T) {
 
 	// TheAudioDB's photo keeps an artist from Spotify.
 	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'musician'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = f.s.tx.DB.Exec(`UPDATE musicians SET spotify_id = NULL`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var id int64
 	err = f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Pictured'`).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.Queries.SaveMusicianAudioDB(context.Background(), saveAudioDBThumb(id, "https://theaudiodb.com/pictured.jpg"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.spotify.reset()
 	err = f.s.spotifyArtistStage(context.Background(), []int64{id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := f.spotify.requests(); len(got) != 0 {
 		t.Fatalf("requests = %q, want an artist with a photo left alone", got)
 	}
@@ -952,13 +913,9 @@ func TestSpotifyCoverGivesWayToTheCoverArtArchive(t *testing.T) {
 	}
 	ctx := context.Background()
 	err := f.s.Queries.SaveMusicAlbumCoverArt(ctx, saveCAACover(album.id, "https://coverartarchive.org/front"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = applyAlbumValues(ctx, f.s.Queries, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := spotifyAlbumFor(t, f.s, "Test Album").cover.String; got != "https://coverartarchive.org/front" {
 		t.Fatalf("cover = %q, want the archive's", got)
 	}
@@ -983,9 +940,7 @@ func TestSpotifyStageLeavesAnAppleMatchedAlbumsTracksAlone(t *testing.T) {
 	f.song(t, "a/01.m4a", "Opening Song", "1")
 	f.scan(t)
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET apple_id = 11 WHERE spotify_id = 'album'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second := f.song(t, "a/02.m4a", "Second Song", "2")
 	f.spotify.reset()
 	f.scan(t)
@@ -1007,24 +962,16 @@ func TestSpotifyPairingsKeepApplesExplicitFlag(t *testing.T) {
 		INSERT INTO tracks(id, title, sort_title, file_path, file_name, container, mime_type, codec, size, track_index, duration, disc, channels, channel_layout, bit_rate, profile, album_id, apple_id, spotify_id, explicit)
 		VALUES (1, 'One', 'One', '/m/1.m4a', '1.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', 1, 101, 'sp1', true),
 		       (2, 'Two', 'Two', '/m/2.m4a', '2.m4a', 'm4a', 'audio/mp4', 'aac', 1, 2, 1, 1, '2', 'stereo', 1, 'LC', 1, NULL, 'sp2', true);`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.Queries.LinkMusicTrackSpotify(ctx, database.LinkMusicTrackSpotifyParams{SpotifyID: sql.NullString{String: "sp1b", Valid: true}, Explicit: false, ID: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.Queries.ClearMusicAlbumTrackLinks(ctx, sql.NullInt64{Int64: 1, Valid: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for id, want := range map[int64]bool{1: true, 2: false} {
 		var spotifyID sql.NullString
 		var explicit bool
 		err = s.tx.DB.QueryRow(`SELECT spotify_id, explicit FROM tracks WHERE id = ?`, id).Scan(&spotifyID, &explicit)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if spotifyID.Valid || explicit != want {
 			t.Fatalf("track %d = %v explicit %v, want no Spotify id and explicit %v", id, spotifyID, explicit, want)
 		}
@@ -1042,15 +989,11 @@ func TestAppleMergeDropsTheRedundantAlbumsSpotifyPairings(t *testing.T) {
 		VALUES (1, 'One', 'One', '/m/1.m4a', '1.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', 1, 't-owner', true),
 		       (2, 'Two', 'Two', '/m/2.m4a', '2.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', 2, 't-other', true);
 		INSERT INTO music_provider_matches(entity_type, entity_id, provider, status) VALUES ('track', 1, 'spotify', 'matched'), ('track', 2, 'spotify', 'matched');`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.tx.Run(ctx, func(q *database.Queries) error {
 		return s.mergeMusicAlbum(ctx, q, newMusicScanContext(nil), 2, 1)
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var moved sql.NullString
 	err = s.tx.DB.QueryRow(`SELECT spotify_id FROM tracks WHERE id = 2 AND album_id = 1`).Scan(&moved)
 	if err != nil || moved.Valid {
@@ -1181,13 +1124,9 @@ func TestSpotifyStageSkipsAnAlbumWithNoTracks(t *testing.T) {
 	f := newSpotifyFixture(t)
 	f.spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
 	_, err := f.s.tx.DB.Exec(`INSERT INTO albums (id, title, sort_title, musician) VALUES (7, 'Test Album', 'Test Album', 'Test Artist')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.spotifyAlbumStage(context.Background(), []int64{7})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := f.spotify.albumRequests(); len(got) != 0 {
 		t.Fatalf("requests = %q, want none for an empty album", got)
 	}
@@ -1325,9 +1264,7 @@ func TestSpotifyStageSavesNothingFoundUnderOldSettings(t *testing.T) {
 	id := spotifyAlbumFor(t, f.s, "Test Album").id
 
 	err := f.s.spotifyAlbumStage(context.Background(), []int64{id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if got := spotifyAlbumFor(t, f.s, "Test Album"); got.spotifyID.Valid || got.status.Valid {
 		t.Fatalf("album = %+v, want nothing saved", got)
@@ -1371,9 +1308,7 @@ func testSpotifyStageTakesTheIDAnEmptyHolderKept(t *testing.T, fixed bool) {
 		INSERT INTO albums (id, title, sort_title, musician, spotify_id, match_locked) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album', ` + lock + `);
 		INSERT INTO music_album_metadata (album_id, spotify_cover) VALUES (90, 'https://i.scdn.co/image/album');
 		INSERT INTO musicians (id, name, sort_name, spotify_id, match_locked) VALUES (90, 'Old Artist', 'Old Artist', 'artist', ` + lock + `);`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.song(t, "a/01.m4a", "Opening Song", "1")
 
 	f.scan(t)
@@ -1459,9 +1394,7 @@ func TestSpotifyLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {
 	f.scan(t)
 
 	row, err := f.s.Queries.GetMusicAlbumSpotifyLookup(context.Background(), spotifyAlbumFor(t, f.s, "Greatest Hits").id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if row.TrackCount != 7 || row.KnownTracks != 18 {
 		t.Fatalf("files = %d, known tracks = %d, want 7 files and disc 1's 13 with disc 2's 5", row.TrackCount, row.KnownTracks)
 	}
@@ -1477,9 +1410,7 @@ func TestSpotifyArtistStageSavesNothingForAnUncreditedArtist(t *testing.T) {
 	f.settings.SpotifyClientID = "client-id"
 	var id int64
 	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.spotify.onRequest = func() {
 		_, err := f.s.tx.DB.Exec(`DELETE FROM tracks WHERE id IN (SELECT track_id FROM track_musicians WHERE musician_id = ?)`, id)
 		if err != nil {
@@ -1488,9 +1419,7 @@ func TestSpotifyArtistStageSavesNothingForAnUncreditedArtist(t *testing.T) {
 	}
 
 	err = f.s.spotifyArtistStage(context.Background(), []int64{id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if got := spotifyArtistFor(t, f.s, "Test Artist"); got.spotifyID.Valid || got.status.Valid {
 		t.Fatalf("artist = %+v, want nothing saved", got)
@@ -1507,9 +1436,7 @@ func TestSpotifyStageReleasesAnEmptyHolderOnlyForAKeptMatch(t *testing.T) {
 		spotifyTrack("x3", "Tus Ojos", 1, 3, 250000, true),
 	))
 	_, err := f.s.tx.DB.Exec(`INSERT INTO albums (id, title, sort_title, musician, spotify_id) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i, title := range []string{"Forget You", "Nothin' On You", "California Gurls"} {
 		f.song(t, fmt.Sprintf("a/%02d.m4a", i+1), title, fmt.Sprint(i+1))
 	}
@@ -1573,9 +1500,7 @@ func TestSpotifyStageCountsAnAlbumGoneDuringItsLookupAsSkipped(t *testing.T) {
 	}
 
 	err := f.s.spotifyAlbumStage(context.Background(), []int64{id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	status := f.s.Status().Lookups
 	if status.Processed != 1 || status.Matched+status.Unmatched+status.Failed != 0 {
@@ -1611,16 +1536,12 @@ func TestTrackCountRanksAppleThenMusicBrainzThenSpotify(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx := context.Background()
 	_, err := s.tx.DB.Exec(`INSERT INTO albums (id, title, sort_title) VALUES (1, 'A', 'A')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	total := func() int64 {
 		t.Helper()
 		var n sql.NullInt64
 		err := s.tx.DB.QueryRow(`SELECT total_tracks FROM albums WHERE id = 1`).Scan(&n)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return n.Int64
 	}
 	err = s.Queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: 1, TotalTracks: sql.NullInt64{Int64: 8, Valid: true}})

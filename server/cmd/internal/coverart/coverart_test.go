@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 )
 
@@ -26,16 +27,12 @@ func TestGroupFrontPicksTheFrontThumbnailOverHTTPS(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		body, err := os.ReadFile("testdata/release-group.json")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, _ = w.Write(body)
 	})
 
 	cover, err := client.GroupFront(context.Background(), "9796da06-2d59-3176-8598-2105f31ee54a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := "https://coverartarchive.org/release/62a80ba6-d417-3df4-9535-f8a26a3ee5eb/32049953673-500.jpg"
 	if cover != want {
 		t.Fatalf("cover = %q, want %q", cover, want)

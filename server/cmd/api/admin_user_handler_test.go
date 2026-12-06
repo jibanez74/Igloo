@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -36,9 +37,7 @@ func TestAdminUserListCreateAndPasswordReset_ConformToOpenAPI(t *testing.T) {
 	assertOpenAPIExchange(t, "adminCreateUser", createReq, createResponse)
 
 	created, err := app.Queries.GetUserByEmail(context.Background(), "new-user@example.com")
-	if err != nil {
-		t.Fatalf("get created user: %v", err)
-	}
+	must.NoErr(t, err, "get created user")
 	passwordBody := `{"password":"replacement password"}`
 	passwordReq := newOpenAPIJSONRequest(http.MethodPut, "/api/admin/users/"+strconv.FormatInt(created.ID, 10)+"/password", passwordBody)
 	passwordResponse := httptest.NewRecorder()
@@ -77,9 +76,7 @@ func TestAdminUpdateUser_RejectsDemotingLastAdmin(t *testing.T) {
 	}
 
 	user, err := app.Queries.GetUser(context.Background(), target.ID)
-	if err != nil {
-		t.Fatalf("GetUser after rejected demotion: %v", err)
-	}
+	must.NoErr(t, err, "GetUser after rejected demotion")
 	if !user.IsAdmin {
 		t.Fatal("expected target user to remain an admin")
 	}
@@ -104,17 +101,13 @@ func TestAdminUpdateUser_DemotesAdminWhenAnotherAdminExists(t *testing.T) {
 	assertOpenAPIExchange(t, "adminUpdateUser", req, w)
 
 	user, err := app.Queries.GetUser(context.Background(), target.ID)
-	if err != nil {
-		t.Fatalf("GetUser after demotion: %v", err)
-	}
+	must.NoErr(t, err, "GetUser after demotion")
 	if user.IsAdmin {
 		t.Fatal("expected target user to be demoted")
 	}
 
 	count, err := app.Queries.CountAdmins(context.Background())
-	if err != nil {
-		t.Fatalf("CountAdmins after demotion: %v", err)
-	}
+	must.NoErr(t, err, "CountAdmins after demotion")
 	if count != 1 {
 		t.Fatalf("expected 1 remaining admin, got %d", count)
 	}
@@ -135,9 +128,7 @@ func TestAdminDeleteUser_RejectsDeletingLastAdmin(t *testing.T) {
 	}
 
 	_, err := app.Queries.GetUser(context.Background(), target.ID)
-	if err != nil {
-		t.Fatalf("GetUser after rejected delete: %v", err)
-	}
+	must.NoErr(t, err, "GetUser after rejected delete")
 }
 
 func TestAdminDeleteUser_DeletesAdminWhenAnotherAdminExists(t *testing.T) {
@@ -162,9 +153,7 @@ func TestAdminDeleteUser_DeletesAdminWhenAnotherAdminExists(t *testing.T) {
 	}
 
 	count, err := app.Queries.CountAdmins(context.Background())
-	if err != nil {
-		t.Fatalf("CountAdmins after delete: %v", err)
-	}
+	must.NoErr(t, err, "CountAdmins after delete")
 	if count != 1 {
 		t.Fatalf("expected 1 remaining admin, got %d", count)
 	}
@@ -269,9 +258,7 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	goneRouter := authenticatedRouter(t, app, gone.ID)
 
 	err := app.Queries.DeleteUser(context.Background(), gone.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
 	w := httptest.NewRecorder()
 	goneRouter.ServeHTTP(w, req)
@@ -282,9 +269,7 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	// The session read is served from the session cache, so only the admin
 	// check reaches the closed database.
 	err = app.DB.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req = httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
 	w = httptest.NewRecorder()
 	adminRouter.ServeHTTP(w, req)

@@ -17,6 +17,7 @@ import (
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 const (
@@ -417,14 +418,10 @@ func insertTestHLSMovieFixtureAt(
 		0,
 		7200.0,
 	)
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 
 	movieID, err := result.LastInsertId()
-	if err != nil {
-		t.Fatalf("movie last insert id: %v", err)
-	}
+	must.NoErr(t, err, "movie last insert id")
 
 	// 5 Mbps at 1080p. The bitrate is load-bearing for the remux-fallback
 	// tests: BestFitHLSFallbackProfile picks the highest 1080p profile that
@@ -442,9 +439,7 @@ func insertTestHLSMovieFixtureAt(
 		height,
 		23.976,
 	)
-	if err != nil {
-		t.Fatalf("insert video stream: %v", err)
-	}
+	must.NoErr(t, err, "insert video stream")
 
 	// codec_profile LC keeps the fixture on the audio-copy path: the copy gate
 	// requires a confirmed AAC-LC profile.
@@ -459,9 +454,7 @@ func insertTestHLSMovieFixtureAt(
 		192000,
 		2,
 	)
-	if err != nil {
-		t.Fatalf("insert audio stream: %v", err)
-	}
+	must.NoErr(t, err, "insert audio stream")
 
 	return movieID
 }
@@ -502,7 +495,5 @@ func setTestHLSAudioStream(
 		SET codec = ?, codec_profile = ?, channels = ?, channel_layout = ?
 		WHERE movie_id = ?
 	`, codec, codecProfile, channels, channelLayout, movieID)
-	if err != nil {
-		t.Fatalf("update audio stream: %v", err)
-	}
+	must.NoErr(t, err, "update audio stream")
 }

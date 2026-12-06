@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"strings"
 	"testing"
@@ -20,9 +21,7 @@ func TestSpotifyRequestsUseDeadlineWhenCallerHasNone(t *testing.T) {
 	}))
 
 	_, err := sc.SearchArtistByName(context.Background(), "John Mayer")
-	if err != nil {
-		t.Fatalf("SearchArtistByName failed: %v", err)
-	}
+	must.NoErr(t, err, "SearchArtistByName failed")
 }
 
 func TestSpotifyRequestsPreserveCallerDeadline(t *testing.T) {
@@ -37,9 +36,7 @@ func TestSpotifyRequestsPreserveCallerDeadline(t *testing.T) {
 	defer cancel()
 
 	_, err := sc.SearchArtistByName(ctx, "John Mayer")
-	if err != nil {
-		t.Fatalf("SearchArtistByName failed: %v", err)
-	}
+	must.NoErr(t, err, "SearchArtistByName failed")
 	if !requestDeadline.Equal(callerDeadline) {
 		t.Fatalf("request deadline = %s, want caller deadline %s", requestDeadline, callerDeadline)
 	}
@@ -75,9 +72,7 @@ func TestNew(t *testing.T) {
 		}
 		for range 2 {
 			albums, err := client.SearchAlbums(context.Background(), "Blue Record")
-			if err != nil {
-				t.Fatalf("SearchAlbums failed: %v", err)
-			}
+			must.NoErr(t, err, "SearchAlbums failed")
 			if len(albums) != 1 {
 				t.Fatalf("albums length = %d, want 1", len(albums))
 			}
@@ -119,9 +114,7 @@ func TestNew(t *testing.T) {
 
 		client := newClient(httpClient, "client-id", "client-secret")
 		_, err := client.SearchAlbums(context.Background(), "Blue Record")
-		if err != nil {
-			t.Fatalf("SearchAlbums failed: %v", err)
-		}
+		must.NoErr(t, err, "SearchAlbums failed")
 		if client.tokens.accessToken != "granted-token" {
 			t.Fatalf("accessToken = %q, want granted-token", client.tokens.accessToken)
 		}
@@ -187,13 +180,9 @@ func TestSpotifyRequestShape(t *testing.T) {
 	}))
 
 	_, err := sc.SearchAlbumsByArtist(context.Background(), "Abbey Road", "")
-	if err != nil {
-		t.Fatalf("SearchAlbumsByArtist failed: %v", err)
-	}
+	must.NoErr(t, err, "SearchAlbumsByArtist failed")
 	_, err = sc.GetAlbum(context.Background(), "abc123")
-	if err != nil {
-		t.Fatalf("GetAlbum failed: %v", err)
-	}
+	must.NoErr(t, err, "GetAlbum failed")
 
 	want := []string{
 		`GET https://api.spotify.com/v1/search?limit=10&q=album%3A%22Abbey+Road%22&type=album Bearer test-token`,

@@ -2,6 +2,7 @@ package spotify
 
 import (
 	"context"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"testing"
 	"time"
@@ -25,9 +26,7 @@ func TestTokenRefresh(t *testing.T) {
 
 		for range 2 {
 			_, err := sc.SearchAlbums(context.Background(), "Blue Record")
-			if err != nil {
-				t.Fatalf("SearchAlbums failed: %v", err)
-			}
+			must.NoErr(t, err, "SearchAlbums failed")
 		}
 
 		if tokenExchangeCount != 1 {

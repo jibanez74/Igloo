@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -44,9 +45,7 @@ func TestAuthenticateDevice_IssuesToken(t *testing.T) {
 
 	var resp quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode device login response: %v", err)
-	}
+	must.NoErr(t, err, "decode device login response")
 	if !strings.HasPrefix(resp.Data.Token, deviceTokenPrefix) {
 		t.Fatalf("token = %q, want %q prefix", resp.Data.Token, deviceTokenPrefix)
 	}
@@ -105,9 +104,7 @@ func TestGetDevices_SessionListsOwnDevices(t *testing.T) {
 
 	var resp deviceListResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode devices response: %v", err)
-	}
+	must.NoErr(t, err, "decode devices response")
 
 	if len(resp.Data.Devices) != 1 {
 		t.Fatalf("devices = %d, want 1 (only own devices)", len(resp.Data.Devices))
@@ -125,9 +122,7 @@ func TestDeviceRoutes_RejectDeviceTokenAuth(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "Living Room TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	tests := []struct {
 		name   string
@@ -159,14 +154,10 @@ func TestDeviceRoutes_RejectDeviceTokenAuth(t *testing.T) {
 
 	// The rejected requests must have had no side effects.
 	unchanged, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device after rejected requests: %v", err)
-	}
+	must.NoErr(t, err, "lookup device after rejected requests")
 	var unchangedName string
 	err = app.DB.QueryRow("SELECT name FROM devices WHERE id = ?", unchanged.ID).Scan(&unchangedName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unchangedName != "Living Room TV" {
 		t.Fatalf("name = %q, want unchanged %q", unchangedName, "Living Room TV")
 	}
@@ -188,9 +179,7 @@ func TestRevokeDevice_InvalidatesToken(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "Old Tablet", "android")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	// Authenticate once first so the token is resolved and cached; revocation
 	// has to invalidate that entry, not just the row.
@@ -265,9 +254,7 @@ func TestRevokeDevice_CannotRevokeOtherUsersDevice(t *testing.T) {
 	token := createTestDevice(t, app, owner.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/devices/%d", device.ID), nil)
 	req.AddCookie(newAuthSessionCookie(t, app, attacker.ID))
@@ -288,9 +275,7 @@ func TestRenameDevice_CannotRenameOtherUsersDevice(t *testing.T) {
 	token := createTestDevice(t, app, owner.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	body := `{"name":"Hacked"}`
 	req := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/devices/%d", device.ID), strings.NewReader(body))
@@ -303,14 +288,10 @@ func TestRenameDevice_CannotRenameOtherUsersDevice(t *testing.T) {
 	}
 
 	unchanged, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device after rename attempt: %v", err)
-	}
+	must.NoErr(t, err, "lookup device after rename attempt")
 	var unchangedName string
 	err = app.DB.QueryRow("SELECT name FROM devices WHERE id = ?", unchanged.ID).Scan(&unchangedName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unchangedName != "TV" {
 		t.Fatalf("name = %q, want unchanged %q", unchangedName, "TV")
 	}

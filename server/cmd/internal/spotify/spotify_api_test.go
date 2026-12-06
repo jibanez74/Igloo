@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"strings"
 	"testing"
@@ -145,9 +146,7 @@ func TestGetJSONRateLimitRetry(t *testing.T) {
 			if time.Since(start) > 500*time.Millisecond {
 				t.Fatalf("getJSON waited %s, want no real wait", time.Since(start))
 			}
-			if calls != tt.wantCalls {
-				t.Fatalf("requests = %d, want %d", calls, tt.wantCalls)
-			}
+			must.Eq(t, "requests", calls, tt.wantCalls)
 			if !tt.wantErr {
 				if err != nil || result.ID != "ok" {
 					t.Fatalf("getJSON = %v, id %q; want the retried response", err, result.ID)

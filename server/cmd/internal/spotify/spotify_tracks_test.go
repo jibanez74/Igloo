@@ -2,6 +2,7 @@ package spotify
 
 import (
 	"context"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"strings"
 	"testing"
@@ -58,9 +59,7 @@ func TestSearchTracks(t *testing.T) {
 		}))
 
 		tracks, err := sc.SearchTracks(context.Background(), "  Attention  ")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if capturedQuery != "Attention" {
 			t.Fatalf("query = %q, want trimmed track title", capturedQuery)
 		}
@@ -78,9 +77,7 @@ func TestSearchTracks(t *testing.T) {
 		}))
 
 		tracks, err := sc.SearchTracks(context.Background(), "Unknown Track")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if len(tracks) != 0 {
 			t.Fatalf("tracks length = %d, want 0", len(tracks))
 		}

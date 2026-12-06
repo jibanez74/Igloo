@@ -3,6 +3,7 @@ package fakebin
 import (
 	"bytes"
 	"errors"
+	"igloo/cmd/internal/must"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +14,7 @@ import (
 func TestWriteSpecRunsAndLogs(t *testing.T) {
 	logDir := filepath.Join(t.TempDir(), "it's logs")
 	err := os.Mkdir(logDir, 0o755)
-	if err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	must.NoErr(t, err, "mkdir")
 	argsLog := filepath.Join(logDir, "args.log")
 	callLog := filepath.Join(logDir, "calls.log")
 	bin := WriteSpec(t, "fake tool", Spec{

@@ -13,6 +13,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/fanarttv"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/theaudiodb"
 )
@@ -142,9 +143,7 @@ func newProviderFixture(t *testing.T) *providerFixture {
 func (f *providerFixture) forgetOutcomes(t *testing.T, provider string) {
 	t.Helper()
 	err := f.s.Queries.DeleteMusicProviderOutcomes(context.Background(), provider)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func (f *mbFixture) setSettings(change func(*LookupSettings)) {
@@ -235,14 +234,10 @@ func TestCoverArtStageLeavesOtherCoversAlone(t *testing.T) {
 	// release group changes.
 	apple := "https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg"
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET cover_source = ?, musicbrainz_release_group_id = ? WHERE id = ?`, apple, testOtherGroup, provider.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.art.reset()
 	err = f.s.coverArtStage(context.Background(), []int64{provider.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if calls := f.art.requests(); len(calls) != 0 {
 		t.Fatalf("requests = %v", calls)
 	}
@@ -252,13 +247,9 @@ func TestCoverArtStageLeavesOtherCoversAlone(t *testing.T) {
 
 	// Its own cover lost, the album gets its group's again.
 	_, err = f.s.tx.DB.Exec(`UPDATE albums SET cover_source = NULL WHERE id = ?`, provider.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.coverArtStage(context.Background(), []int64{provider.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := f.coverArtAlbum(t, "Provider"); got.cover.String != caaFront || got.caaCandidate.String != testOtherGroup {
 		t.Fatalf("cover = %v candidate %v", got.cover, got.caaCandidate)
 	}
@@ -283,9 +274,7 @@ func TestCoverArtStageAsksFanartTVForWhatTheArchiveLacks(t *testing.T) {
 
 	// The archive's cover, once it has one, wins.
 	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE provider = 'coverartarchive'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.art.caa = map[string]string{testGroup: caaFront}
 	f.art.reset()
 	f.scan(t)
@@ -312,13 +301,9 @@ func TestCoverArtStageForgetsTheCoversOfAnOldGroup(t *testing.T) {
 
 	f.setSettings(func(s *LookupSettings) { s.FanartKey = "" })
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, testOtherGroup, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.coverArtStage(context.Background(), []int64{album.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if album = f.coverArtAlbum(t, "Album"); album.cover.Valid || album.fanartCover.Valid {
 		t.Fatalf("cover = %v fanart %v, want the old group's gone", album.cover, album.fanartCover)
 	}
@@ -348,25 +333,17 @@ func testCoverArtStageDropsTheCoversOfALostGroup(t *testing.T, forgotten bool) {
 	}
 	if forgotten {
 		err := f.s.Queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	const spotifyCover = "https://i.scdn.co/image/album"
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = NULL WHERE id = ?`, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = f.s.tx.DB.Exec(`UPDATE music_album_metadata SET spotify_cover = ? WHERE album_id = ?`, spotifyCover, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.art.reset()
 	err = f.s.coverArtStage(context.Background(), []int64{album.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	album = f.coverArtAlbum(t, "Album")
 	if album.caaCover.Valid || album.cover.String != spotifyCover || album.art.String != spotifyCover {
 		t.Fatalf("archive %v cover %v art %v, want the lost group's cover gone for Spotify's", album.caaCover, album.cover, album.art)
@@ -375,22 +352,16 @@ func testCoverArtStageDropsTheCoversOfALostGroup(t *testing.T, forgotten bool) {
 		t.Fatalf("requests = %v, want none for an album with no group", requests)
 	}
 	row, err := f.s.Queries.GetMusicAlbumCoverArtLookup(context.Background(), album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if needsCoverArt(row, false, time.Now()) {
 		t.Fatal("the album is still read by every pass")
 	}
 
 	// The group back, its cover comes back too.
 	_, err = f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, testGroup, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.coverArtStage(context.Background(), []int64{album.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if album = f.coverArtAlbum(t, "Album"); album.caaCover.String != caaFront || album.cover.String != caaFront {
 		t.Fatalf("archive %v cover %v, want the regained group's cover back", album.caaCover, album.cover)
 	}
@@ -418,9 +389,7 @@ func TestCoverArtStageKeepsGoingWhenFanartTVFails(t *testing.T) {
 
 	f.art.fanartErr = providerhttp.ErrUnavailable
 	_, err := f.s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE provider IN ('coverartarchive', 'fanarttv')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.scan(t)
 	for _, title := range titles {
 		album := f.coverArtAlbum(t, title)
@@ -445,13 +414,9 @@ func TestCoverArtStageTakesBackACoverTheGroupLost(t *testing.T) {
 	f.art.caa = nil
 	album := f.coverArtAlbum(t, "Album")
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, testOtherGroup, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.coverArtStage(context.Background(), []int64{album.id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	album = f.coverArtAlbum(t, "Album")
 	if album.cover.Valid || album.art.Valid || album.caaStatus.String != musicStatusUnmatched {
 		t.Fatalf("cover = %v art %v outcome %v", album.cover, album.art, album.caaStatus)
@@ -473,13 +438,9 @@ func TestCoverArtStageKeepsCoversWhenALookupAfterARefreshFails(t *testing.T) {
 		refresh := func() {
 			t.Helper()
 			err := f.s.Queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = f.s.coverArtStage(context.Background(), []int64{album.id})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		f.art.err = errors.New("HTTP 500")
 		refresh()
@@ -513,9 +474,7 @@ func TestCoverArtStageKeepsCoversWhenALookupAfterARefreshFails(t *testing.T) {
 		f.forgetOutcomes(t, musicProviderFanart)
 		f.art.fanartErr = errors.New("connection reset")
 		err := f.s.coverArtStage(context.Background(), []int64{album.id})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		album = f.coverArtAlbum(t, "Album")
 		if album.cover.String != fanartCover || album.fanartCover.String != fanartCover {
 			t.Fatalf("cover = %v fanart %v, want the cover kept", album.cover, album.fanartCover)

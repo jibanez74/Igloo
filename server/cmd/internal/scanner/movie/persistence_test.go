@@ -12,6 +12,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
@@ -41,9 +42,7 @@ func TestPersistResolvedMovieInvalidatesAfterCommit(t *testing.T) {
 	scannertest.WriteFile(t, resolved.params.FilePath, "m")
 	var err error
 	resolved.inspection, err = scanner.InspectFileMetadata(context.Background(), resolved.params.FilePath, nil, testScanner.scanner.Now, scanner.FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resolved.inspection.Close()
 	err = testScanner.scanner.persistLocalMovie(context.Background(), newMovieScanContext(nil), resolved)
 	if err == nil {
@@ -58,9 +57,7 @@ func TestPersistResolvedMovieInvalidatesAfterCommit(t *testing.T) {
 
 	resolved.streams = movieScannerMetadataFixture("120").Streams
 	err = testScanner.scanner.persistLocalMovie(context.Background(), newMovieScanContext(nil), resolved)
-	if err != nil {
-		t.Fatalf("persist resolved movie: %v", err)
-	}
+	must.NoErr(t, err, "persist resolved movie")
 	if invalidatedID == 0 || !callbackObservedCommittedRow {
 		t.Fatal("invalidation did not observe the committed movie")
 	}
@@ -77,42 +74,30 @@ func TestLocalCommitReconcilesRetryState(t *testing.T) {
 			path := scannertest.WriteFile(t, filepath.Join(root, "movie.mkv"), "original")
 			s.scan(root)
 			_, err := s.tx.DB.Exec("UPDATE movie_tmdb_retries SET attempts = 3, last_attempt_at = ?", s.Now().Unix())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if mutation == "identify-same" {
 				_, err = s.tx.DB.Exec("UPDATE movies SET tmdb_id = 99")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			scan := nextMovieScan(t, s)
 			baseline := scan.movieIndex[path]
 			seedMoviePlaybackWork(t, s, baseline.ID)
 			scannertest.WriteFile(t, path, "rewritten")
 			inspection, err := scanner.InspectFileMetadata(ctx, path, &baseline.FileFingerprint, s.Now, scanner.FileQuietPeriod)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer inspection.Close()
 			resolved, err := s.resolveLocalMovie(ctx, scanner.ScanFile{Path: path, Ext: "mkv", Size: inspection.Fingerprint.Size}, baseline)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resolved.inspection = inspection
 			if mutation == "identify" || mutation == "identify-same" {
 				err = s.tx.Run(ctx, func(qtx *database.Queries) error {
 					return ApplyTmdbMetadata(ctx, qtx, baseline.ID, &tmdb.TmdbMovie{TmdbID: 99, Title: "Identified"})
 				}, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if mutation == "rollback" {
 				_, err = s.tx.DB.Exec("CREATE TRIGGER fail_local BEFORE INSERT ON movie_file_fingerprints BEGIN SELECT RAISE(ABORT, 'technical failure'); END")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			invalidations := 0
 			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
@@ -160,9 +145,7 @@ func TestMovieScannerUpsertPreservesDescriptiveMetadata(t *testing.T) {
 			Valid:   true,
 		},
 	})
-	if err != nil {
-		t.Fatalf("initial upsert: %v", err)
-	}
+	must.NoErr(t, err, "initial upsert")
 
 	updatedID, err := testScanner.queries.UpsertMovie(ctx, database.UpsertMovieParams{
 		Title:     "Moneyball Remastered",
@@ -174,13 +157,9 @@ func TestMovieScannerUpsertPreservesDescriptiveMetadata(t *testing.T) {
 		Adult:     false,
 		Overview:  helpers.NullString("Scanner overview"),
 	})
-	if err != nil {
-		t.Fatalf("scanner upsert: %v", err)
-	}
+	must.NoErr(t, err, "scanner upsert")
 	updated, err := testScanner.queries.GetMovieByID(ctx, updatedID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if updated.Title != "Moneyball" {
 		t.Fatalf("expected technical upsert to preserve title, got %q", updated.Title)
@@ -308,9 +287,7 @@ func TestProcessMoviesBatchWithTmdbPersistsMetadataRelationshipsAndStreams(t *te
 		&movie.RunTime,
 		&movie.Duration,
 	)
-	if err != nil {
-		t.Fatalf("get movie by path: %v", err)
-	}
+	must.NoErr(t, err, "get movie by path")
 	if movie.Title != "The Matrix" {
 		t.Fatalf("movie title = %q, want The Matrix", movie.Title)
 	}
@@ -340,74 +317,56 @@ func TestProcessMoviesBatchWithTmdbPersistsMetadataRelationshipsAndStreams(t *te
 	}
 
 	genres, err := testScanner.queries.GetGenresByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get genres: %v", err)
-	}
+	must.NoErr(t, err, "get genres")
 	got := movieGenreTags(genres)
 	if got != "Action,Science Fiction" {
 		t.Fatalf("genres = %q, want Action,Science Fiction", got)
 	}
 
 	cast, err := testScanner.queries.GetCastByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get cast: %v", err)
-	}
+	must.NoErr(t, err, "get cast")
 	if len(cast) != 1 || cast[0].ArtistName != "Keanu Reeves" || cast[0].Character != "Neo" {
 		t.Fatalf("cast = %+v, want Keanu Reeves as Neo", cast)
 	}
 
 	crew, err := testScanner.queries.GetCrewByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get crew: %v", err)
-	}
+	must.NoErr(t, err, "get crew")
 	if len(crew) != 1 || crew[0].ArtistName != "Lana Wachowski" || crew[0].Job != "Director" {
 		t.Fatalf("crew = %+v, want Lana Wachowski Director", crew)
 	}
 
 	companies, err := testScanner.queries.GetProductionCompaniesByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get production companies: %v", err)
-	}
+	must.NoErr(t, err, "get production companies")
 	if len(companies) != 1 || companies[0].Name != "Warner Bros." {
 		t.Fatalf("production companies = %+v, want Warner Bros.", companies)
 	}
 
 	extras, err := testScanner.queries.GetMovieExtraVideos(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get extra videos: %v", err)
-	}
+	must.NoErr(t, err, "get extra videos")
 	if len(extras) != 1 || extras[0].Title != "Official Trailer" || extras[0].Type != "trailer" || extras[0].Site != "youtube" {
 		t.Fatalf("extra videos = %+v, want mapped YouTube trailer", extras)
 	}
 
 	videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get video streams: %v", err)
-	}
+	must.NoErr(t, err, "get video streams")
 	if len(videoStreams) != 1 || videoStreams[0].StreamIndex != 0 || videoStreams[0].Codec != "h264" {
 		t.Fatalf("video streams = %+v, want one h264 non-cover stream", videoStreams)
 	}
 
 	audioStreams, err := testScanner.queries.GetAudioStreamsByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get audio streams: %v", err)
-	}
+	must.NoErr(t, err, "get audio streams")
 	if len(audioStreams) != 1 || audioStreams[0].StreamIndex != 2 || audioStreams[0].Channels != 6 {
 		t.Fatalf("audio streams = %+v, want one 5.1 audio stream", audioStreams)
 	}
 
 	subtitles, err := testScanner.queries.GetSubtitlesByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get subtitles: %v", err)
-	}
+	must.NoErr(t, err, "get subtitles")
 	if len(subtitles) != 1 || subtitles[0].StreamIndex != 3 || subtitles[0].Codec != "subrip" {
 		t.Fatalf("subtitles = %+v, want one subrip subtitle", subtitles)
 	}
 
 	chapters, err := testScanner.queries.GetChaptersByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get chapters: %v", err)
-	}
+	must.NoErr(t, err, "get chapters")
 	if len(chapters) != 2 || chapters[0].Title != "Opening" || chapters[1].StartTime != 120 {
 		t.Fatalf("chapters = %+v, want two normalized chapters", chapters)
 	}
@@ -519,9 +478,7 @@ func TestProcessMoviesBatchRescanRefreshesTechnicalRowsAndKeepsConfirmedMatch(t 
 		&movie.RunTime,
 		&movie.Duration,
 	)
-	if err != nil {
-		t.Fatalf("get movie by path: %v", err)
-	}
+	must.NoErr(t, err, "get movie by path")
 	// A confirmed TMDB match is not re-searched by a technical change: the file
 	// moved, not the identity, and re-running enrichment would overwrite every
 	// descriptive field including anything set through the Edit dialog.
@@ -532,50 +489,38 @@ func TestProcessMoviesBatchRescanRefreshesTechnicalRowsAndKeepsConfirmedMatch(t 
 		t.Fatalf("detail calls = %v, want the rescan to skip TMDB", tmdbStub.detailCalls)
 	}
 	pending, err := testScanner.queries.HasMovieTmdbRetry(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("has retry: %v", err)
-	}
+	must.NoErr(t, err, "has retry")
 	if pending {
 		t.Fatal("rescan re-queued enrichment for a movie that already has a match")
 	}
 
 	genres, err := testScanner.queries.GetGenresByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get genres: %v", err)
-	}
+	must.NoErr(t, err, "get genres")
 	got := movieGenreTags(genres)
 	if got != "Action" {
 		t.Fatalf("genres after rescan = %q, want the matched Action", got)
 	}
 
 	cast, err := testScanner.queries.GetCastByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get cast: %v", err)
-	}
+	must.NoErr(t, err, "get cast")
 	if len(cast) != 1 || cast[0].ArtistName != "First Actor" {
 		t.Fatalf("cast after rescan = %+v, want the matched first actor", cast)
 	}
 
 	videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get video streams: %v", err)
-	}
+	must.NoErr(t, err, "get video streams")
 	if len(videoStreams) != 1 || videoStreams[0].StreamIndex != 4 || videoStreams[0].Codec != "hevc" {
 		t.Fatalf("video streams after rescan = %+v, want one new hevc stream", videoStreams)
 	}
 
 	audioStreams, err := testScanner.queries.GetAudioStreamsByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get audio streams: %v", err)
-	}
+	must.NoErr(t, err, "get audio streams")
 	if len(audioStreams) != 1 || audioStreams[0].StreamIndex != 5 {
 		t.Fatalf("audio streams after rescan = %+v, want one new audio stream", audioStreams)
 	}
 
 	chapters, err := testScanner.queries.GetChaptersByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get chapters: %v", err)
-	}
+	must.NoErr(t, err, "get chapters")
 	if len(chapters) != 1 || chapters[0].Title != "Only New Chapter" || chapters[0].StartTime != 30 {
 		t.Fatalf("chapters after rescan = %+v, want one new chapter", chapters)
 	}
@@ -583,47 +528,35 @@ func TestProcessMoviesBatchRescanRefreshesTechnicalRowsAndKeepsConfirmedMatch(t 
 	// Refreshing TMDB-owned relationships is the Identify path's job, and that
 	// is the only path that still replaces them.
 	err = ApplyTmdbMetadata(ctx, testScanner.queries, movie.ID, &secondDetails)
-	if err != nil {
-		t.Fatalf("apply tmdb metadata: %v", err)
-	}
+	must.NoErr(t, err, "apply tmdb metadata")
 
 	genres, err = testScanner.queries.GetGenresByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get genres: %v", err)
-	}
+	must.NoErr(t, err, "get genres")
 	got = movieGenreTags(genres)
 	if got != "Drama" {
 		t.Fatalf("genres after identify = %q, want Drama", got)
 	}
 
 	cast, err = testScanner.queries.GetCastByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get cast: %v", err)
-	}
+	must.NoErr(t, err, "get cast")
 	if len(cast) != 1 || cast[0].ArtistName != "Second Actor" || cast[0].Character != "New Role" {
 		t.Fatalf("cast after identify = %+v, want only second actor", cast)
 	}
 
 	crew, err := testScanner.queries.GetCrewByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get crew: %v", err)
-	}
+	must.NoErr(t, err, "get crew")
 	if len(crew) != 1 || crew[0].ArtistName != "Second Director" {
 		t.Fatalf("crew after identify = %+v, want only second director", crew)
 	}
 
 	companies, err := testScanner.queries.GetProductionCompaniesByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get production companies: %v", err)
-	}
+	must.NoErr(t, err, "get production companies")
 	if len(companies) != 1 || companies[0].Name != "New Studio" {
 		t.Fatalf("production companies after identify = %+v, want New Studio", companies)
 	}
 
 	extras, err := testScanner.queries.GetMovieExtraVideos(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get extra videos: %v", err)
-	}
+	must.NoErr(t, err, "get extra videos")
 	if len(extras) != 1 || extras[0].Title != "New Trailer" || extras[0].Type != "special_feature" || extras[0].Site != "vimeo" {
 		t.Fatalf("extra videos after identify = %+v, want mapped new featurette", extras)
 	}
@@ -642,50 +575,36 @@ func TestMovieScannerEntityUpsertRefreshesMutableMetadata(t *testing.T) {
 		MimeType:  helpers.VideoMimeTypes["mkv"],
 		Adult:     false,
 	})
-	if err != nil {
-		t.Fatalf("upsert movie: %v", err)
-	}
+	must.NoErr(t, err, "upsert movie")
 	movie, err := testScanner.queries.GetMovieByID(ctx, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	firstCompanies := []tmdb.ProductionCompany{
 		{ID: 100, LogoPath: "/old-logo.png", Name: "Old Studio", OriginCountry: "US"},
 	}
 	err = processProductionCompanies(ctx, testScanner.queries, movie.ID, firstCompanies)
-	if err != nil {
-		t.Fatalf("process first production companies: %v", err)
-	}
+	must.NoErr(t, err, "process first production companies")
 
 	firstVideos := []tmdb.TmdbVideoResult{
 		{ID: "video-1", Key: "old-key", Name: "Old Trailer", Site: "YouTube", Type: "Trailer", Official: false},
 	}
 	err = processExtraVideos(ctx, testScanner.queries, movie.ID, firstVideos)
-	if err != nil {
-		t.Fatalf("process first extra videos: %v", err)
-	}
+	must.NoErr(t, err, "process first extra videos")
 
 	secondCompanies := []tmdb.ProductionCompany{
 		{ID: 100, LogoPath: "/new-logo.png", Name: "New Studio", OriginCountry: "GB"},
 	}
 	err = processProductionCompanies(ctx, testScanner.queries, movie.ID, secondCompanies)
-	if err != nil {
-		t.Fatalf("process second production companies: %v", err)
-	}
+	must.NoErr(t, err, "process second production companies")
 
 	secondVideos := []tmdb.TmdbVideoResult{
 		{ID: "video-1", Key: "new-key", Name: "New Featurette", Site: "Vimeo", Type: "Featurette", Official: true},
 	}
 	err = processExtraVideos(ctx, testScanner.queries, movie.ID, secondVideos)
-	if err != nil {
-		t.Fatalf("process second extra videos: %v", err)
-	}
+	must.NoErr(t, err, "process second extra videos")
 
 	companies, err := testScanner.queries.GetProductionCompaniesByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get production companies: %v", err)
-	}
+	must.NoErr(t, err, "get production companies")
 	if len(companies) != 1 {
 		t.Fatalf("production companies count = %d, want 1", len(companies))
 	}
@@ -695,9 +614,7 @@ func TestMovieScannerEntityUpsertRefreshesMutableMetadata(t *testing.T) {
 	}
 
 	extras, err := testScanner.queries.GetMovieExtraVideos(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get extra videos: %v", err)
-	}
+	must.NoErr(t, err, "get extra videos")
 	if len(extras) != 1 {
 		t.Fatalf("extra videos count = %d, want 1", len(extras))
 	}
@@ -726,9 +643,7 @@ func TestGetOrCreateArtist(t *testing.T) {
 		profilePath := "/test/profile.jpg"
 
 		artist, err := getOrCreateArtistID(ctx, testScanner.queries, nil, tmdbID, name, profilePath)
-		if err != nil {
-			t.Fatalf("getOrCreateArtist failed: %v", err)
-		}
+		must.NoErr(t, err, "getOrCreateArtist failed")
 
 		if artist == 0 {
 			t.Fatal("Expected nonzero artist ID")
@@ -737,9 +652,7 @@ func TestGetOrCreateArtist(t *testing.T) {
 		var storedName string
 		var storedTmdbID int64
 		err = testScanner.db.QueryRow("SELECT name, tmdb_id FROM artist WHERE id = ?", artist).Scan(&storedName, &storedTmdbID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if storedName != name || storedTmdbID != int64(tmdbID) {
 			t.Fatalf("stored artist = %q/%d, want %q/%d", storedName, storedTmdbID, name, tmdbID)
 		}
@@ -749,17 +662,13 @@ func TestGetOrCreateArtist(t *testing.T) {
 		tmdbID := 22222
 
 		firstArtist, err := getOrCreateArtistID(ctx, testScanner.queries, nil, tmdbID, "Old Artist", "")
-		if err != nil {
-			t.Fatalf("first getOrCreateArtist failed: %v", err)
-		}
+		must.NoErr(t, err, "first getOrCreateArtist failed")
 		if firstArtist == 0 {
 			t.Fatal("first getOrCreateArtist returned nil artist")
 		}
 
 		secondArtist, err := getOrCreateArtistID(ctx, testScanner.queries, nil, tmdbID, "New Artist", "/new/profile.jpg")
-		if err != nil {
-			t.Fatalf("second getOrCreateArtist failed: %v", err)
-		}
+		must.NoErr(t, err, "second getOrCreateArtist failed")
 		if secondArtist == 0 {
 			t.Fatal("second getOrCreateArtist returned nil artist")
 		}
@@ -770,9 +679,7 @@ func TestGetOrCreateArtist(t *testing.T) {
 		var name string
 		var profile sql.NullString
 		err = testScanner.db.QueryRow("SELECT name, profile FROM artist WHERE tmdb_id = ?", tmdbID).Scan(&name, &profile)
-		if err != nil {
-			t.Fatalf("query artist: %v", err)
-		}
+		must.NoErr(t, err, "query artist")
 		if name != "New Artist" || !profile.Valid || profile.String != "/new/profile.jpg" {
 			t.Fatalf("stored artist name/profile = %q/%+v, want refreshed metadata", name, profile)
 		}
@@ -784,15 +691,11 @@ func TestGetOrCreateArtist(t *testing.T) {
 		profilePath := ""
 
 		artist, err := getOrCreateArtistID(ctx, testScanner.queries, nil, tmdbID, name, profilePath)
-		if err != nil {
-			t.Fatalf("getOrCreateArtist failed: %v", err)
-		}
+		must.NoErr(t, err, "getOrCreateArtist failed")
 
 		var profile sql.NullString
 		err = testScanner.db.QueryRow("SELECT profile FROM artist WHERE id = ?", artist).Scan(&profile)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if profile.Valid {
 			t.Error("Expected profile to be invalid for empty path")
 		}
@@ -857,9 +760,7 @@ func TestProcessMoviesBatchSharedActorIsCachedPerScan(t *testing.T) {
 	// cache is what proves the second movie did not upsert the actor again.
 	var artistID int64
 	err := testScanner.db.QueryRowContext(ctx, "SELECT id FROM artist WHERE tmdb_id = 6384").Scan(&artistID)
-	if err != nil {
-		t.Fatalf("read shared artist: %v", err)
-	}
+	must.NoErr(t, err, "read shared artist")
 	cachedID, cached := scan.artistIDs.Get(6384)
 	if !cached || cachedID != artistID {
 		t.Fatalf("shared actor cache = (%d, %v), want the committed id %d", cachedID, cached, artistID)
@@ -867,9 +768,7 @@ func TestProcessMoviesBatchSharedActorIsCachedPerScan(t *testing.T) {
 
 	var name string
 	err = testScanner.db.QueryRowContext(ctx, "SELECT name FROM artist WHERE tmdb_id = 6384").Scan(&name)
-	if err != nil {
-		t.Fatalf("read shared artist: %v", err)
-	}
+	must.NoErr(t, err, "read shared artist")
 	if name != "Keanu Reeves" {
 		t.Fatalf("shared artist name = %q, want Keanu Reeves", name)
 	}

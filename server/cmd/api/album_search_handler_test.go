@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	spotifyapi "igloo/cmd/internal/spotify"
 
@@ -125,9 +126,7 @@ func libraryAlbum(t *testing.T, app *Application, title, albumArtist string, spo
 	}
 	if groupID != "" {
 		_, err = app.DB.ExecContext(ctx, `UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, groupID, album.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	return album.ID
 }
@@ -164,9 +163,7 @@ func searchAlbums(t *testing.T, router http.Handler, body string, wantStatus int
 	assertOpenAPIExchange(t, "searchAlbumsToRequest", req, w)
 	var resp albumSearchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 	return resp
 }
 
@@ -194,9 +191,7 @@ func TestGetAlbumSearchStatus_HTTP(t *testing.T) {
 			} `json:"data"`
 		}
 		err := json.NewDecoder(w.Body).Decode(&resp)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resp.Data.Available
 	}
 
@@ -454,9 +449,7 @@ func TestSearchAlbumsToRequest_LibraryLookupFailure(t *testing.T) {
 		{id: "blue-group", title: "Blue Record", primary: "Album", credit: []string{"The Band"}, score: 100},
 	}}})
 	err := app.DB.Close()
-	if err != nil {
-		t.Fatalf("close database: %v", err)
-	}
+	must.NoErr(t, err, "close database")
 	router := chi.NewRouter()
 	router.Post("/api/music/album-search", app.SearchAlbumsToRequest)
 

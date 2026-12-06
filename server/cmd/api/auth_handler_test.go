@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -101,9 +102,7 @@ func TestLogout_DeviceTokenRevokesDevice(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("get device by token hash: %v", err)
-	}
+	must.NoErr(t, err, "get device by token hash")
 	lastSeenKey := strconv.FormatInt(device.ID, 10)
 	app.DeviceLastSeen.SetDefault(lastSeenKey, struct{}{})
 

@@ -11,6 +11,7 @@ import (
 
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -70,9 +71,7 @@ func TestResolveTrackFileMapsAudioMetadata(t *testing.T) {
 		Ext:  "flac",
 		Size: 42,
 	}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve track file: %v", err)
-	}
+	must.NoErr(t, err, "resolve track file")
 
 	params := resolved.params
 	if params.Title != "Mapped Title" || params.SortTitle != "Mapped Sort Title" {
@@ -145,9 +144,7 @@ func TestResolveTrackFileFallsBackToFilenameAndNumericDefaults(t *testing.T) {
 		Ext:  "mp3",
 		Size: 7,
 	}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve track file: %v", err)
-	}
+	must.NoErr(t, err, "resolve track file")
 
 	params := resolved.params
 	if params.Title != "No Tags" || params.SortTitle != "No Tags" {
@@ -187,9 +184,7 @@ func TestResolveTrackFileIgnoresNegativeNumbersAndYearZero(t *testing.T) {
 	})
 
 	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "mp3", Size: 7}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve track file: %v", err)
-	}
+	must.NoErr(t, err, "resolve track file")
 	params := resolved.params
 	if params.TrackIndex != 3 || params.Disc != 2 {
 		t.Fatalf("track %d disc %d, want 3 from the name and 2 from the folder", params.TrackIndex, params.Disc)
@@ -232,22 +227,16 @@ func TestAudioWithArtworkSelectsFirstAudioStream(t *testing.T) {
 	metadata.Streams = []ffprobe.Stream{{CodecType: "video", CodecName: "mjpeg"}, {CodecType: "audio", CodecName: "aac", Channels: 2}, {CodecType: "audio", CodecName: "mp3", Channels: 1}}
 	s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: musicDir + "/art.m4a", Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resolved.params.Codec != "aac" || resolved.params.Channels != "2" {
 		t.Fatalf("audio selection: %+v", resolved.params)
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
 	resolved.inspection, err = scanner.InspectFile(context.Background(), resolved.params.FilePath, nil, s.Now, scanner.FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resolved.inspection.Close()
 	_, err = s.persistResolvedTrack(context.Background(), newMusicScanContext(nil), resolved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestTrackLanguageImportAndChange(t *testing.T) {
@@ -282,9 +271,7 @@ func TestTrackLanguageImportAndChange(t *testing.T) {
 				id = currentID
 				// Ensure changed-file processing replaces an existing explicit language.
 				_, err = s.tx.DB.Exec("UPDATE tracks SET language='fra' WHERE id=?", id)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 		})
 	}
@@ -309,9 +296,7 @@ func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 	})
 
 	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "opus", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve track file: %v", err)
-	}
+	must.NoErr(t, err, "resolve track file")
 
 	params := resolved.params
 	if params.Title != "Hit" || params.TrackIndex != 2 || params.Disc != 1 {
@@ -341,9 +326,7 @@ func TestResolveTrackFileTakesCreditsFromAMultiValueArtistsTag(t *testing.T) {
 	})
 
 	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "flac", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve track file: %v", err)
-	}
+	must.NoErr(t, err, "resolve track file")
 
 	names := make([]string, 0, len(resolved.musicians))
 	for _, musician := range resolved.musicians {
@@ -374,9 +357,7 @@ func TestResolveTrackFileReadsStreamTagsOnlyForOggFamilyFiles(t *testing.T) {
 	})
 
 	resolved, err := app.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: trackPath, Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve track file: %v", err)
-	}
+	must.NoErr(t, err, "resolve track file")
 	if resolved.params.Title == "Stereo" {
 		t.Fatalf("title = %q, want the file name, not the stream's own name", resolved.params.Title)
 	}

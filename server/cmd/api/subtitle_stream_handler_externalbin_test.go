@@ -19,6 +19,7 @@ import (
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/mediabin"
+	"igloo/cmd/internal/must"
 )
 
 // TestSubtitleStream_RealFFmpegEndToEnd drives the routes over HTTP with the
@@ -28,26 +29,16 @@ import (
 func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
 	realFFmpeg, err := ffmpeg.New()
-	if err != nil {
-		t.Fatalf("ffmpeg.New: %v", err)
-	}
+	must.NoErr(t, err, "ffmpeg.New")
 	ffmpegPath, err := mediabin.ResolveExternal("ffmpeg", "IGLOO_FFMPEG_PATH")
-	if err != nil {
-		t.Fatalf("resolve FFmpeg: %v", err)
-	}
+	must.NoErr(t, err, "resolve FFmpeg")
 	ffprobePath, err := mediabin.ResolveExternal("ffprobe", "IGLOO_FFPROBE_PATH")
-	if err != nil {
-		t.Fatalf("resolve ffprobe: %v", err)
-	}
+	must.NoErr(t, err, "resolve ffprobe")
 	fixtures, err := subtitletestutil.BuildFixtures(ffmpegPath, t.TempDir())
-	if err != nil {
-		t.Fatalf("build fixtures: %v", err)
-	}
+	must.NoErr(t, err, "build fixtures")
 
 	realFfprobe, err := ffprobe.New()
-	if err != nil {
-		t.Fatalf("ffprobe.New: %v", err)
-	}
+	must.NoErr(t, err, "ffprobe.New")
 
 	app := setupTestApp(t)
 	app.FFmpeg = realFFmpeg
@@ -80,21 +71,15 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "stream.mkv")
 		writeErr := os.WriteFile(path, stream, 0o644)
-		if writeErr != nil {
-			t.Fatal(writeErr)
-		}
+		must.NoErr(t, writeErr)
 		times, probeErr := subtitletestutil.PacketTimes(ffprobePath, path, 0)
-		if probeErr != nil {
-			t.Fatal(probeErr)
-		}
+		must.NoErr(t, probeErr)
 		return times
 	}
 	requirePrimedAfterTracks := func(t *testing.T, stream []byte) {
 		t.Helper()
 		header, primeErr := helpers.ReadMatroskaHeader(bufio.NewReader(bytes.NewReader(stream)))
-		if primeErr != nil {
-			t.Fatalf("served stream does not parse: %v", primeErr)
-		}
+		must.NoErr(t, primeErr, "served stream does not parse")
 		// ReadMatroskaHeader stops at Tracks and appends the primer, so a
 		// stream primed by the server starts with exactly what it returns.
 		if !bytes.HasPrefix(stream, header) {

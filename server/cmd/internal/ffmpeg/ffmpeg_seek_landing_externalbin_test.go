@@ -15,15 +15,14 @@ import (
 
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestExternalSeekLandingRelativeToContainerStart(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	prober, err := ffprobe.New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	for _, startPTS := range []int{0, 5} {
 		t.Run("start PTS "+strconv.Itoa(startPTS), func(t *testing.T) {
@@ -38,9 +37,7 @@ func TestExternalSeekLandingRelativeToContainerStart(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 			defer cancel()
 			metadata, err := prober.GetMetadata(ctx, source)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			containerStart, err := strconv.ParseFloat(metadata.Format.StartTime, 64)
 			if err != nil || math.Abs(containerStart-float64(startPTS)) > 0.001 {
 				t.Fatalf("container start = %q (%v), want %d", metadata.Format.StartTime, err, startPTS)
@@ -123,9 +120,7 @@ func videoKeyframeSeconds(t *testing.T, binary string, source string) []float64 
 	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, binary, "-v", "error", "-i", source, "-map", "0:v", "-c", "copy", "-f", "framecrc", "-").Output()
-	if err != nil {
-		t.Fatalf("framecrc: %v", err)
-	}
+	must.NoErr(t, err, "framecrc")
 	timeBase := 0.0
 	var keyframes []float64
 	for line := range strings.Lines(string(out)) {
@@ -186,16 +181,12 @@ var firstExtinfPattern = regexp.MustCompile(`(?m)^#EXTINF:([0-9.]+),`)
 func firstHLSSegmentDuration(t *testing.T, outDir string) float64 {
 	t.Helper()
 	playlist, err := os.ReadFile(filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	match := firstExtinfPattern.FindSubmatch(playlist)
 	if match == nil {
 		t.Fatalf("playlist has no segments:\n%s", playlist)
 	}
 	duration, err := strconv.ParseFloat(string(match[1]), 64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return duration
 }

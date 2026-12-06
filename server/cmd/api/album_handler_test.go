@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestAlbumHandlers_RejectBadIDsUnknownRowsAndNonAdmins(t *testing.T) {
@@ -56,9 +57,7 @@ func TestAlbumHandlers_RejectBadIDsUnknownRowsAndNonAdmins(t *testing.T) {
 
 	// None of the rejections touched the existing album.
 	_, err := app.Queries.GetAlbumByID(t.Context(), albumID)
-	if err != nil {
-		t.Fatalf("kept album lookup: %v", err)
-	}
+	must.NoErr(t, err, "kept album lookup")
 }
 
 // setProviderAlbumType stores a provider's album type the way a match does:
@@ -67,13 +66,9 @@ func setProviderAlbumType(t *testing.T, app *Application, albumID int64, albumTy
 	t.Helper()
 	ctx := context.Background()
 	err := app.Queries.SaveMusicAlbumApple(ctx, database.SaveMusicAlbumAppleParams{AlbumID: albumID, AppleAlbumType: sql.NullString{String: albumType, Valid: true}})
-	if err != nil {
-		t.Fatalf("save provider album type: %v", err)
-	}
+	must.NoErr(t, err, "save provider album type")
 	err = app.Queries.ReconcileMusicAlbumType(ctx, albumID)
-	if err != nil {
-		t.Fatalf("reconcile album type: %v", err)
-	}
+	must.NoErr(t, err, "reconcile album type")
 }
 
 // spotify_url is derived from the stored id, and album_type is the album's
@@ -91,24 +86,18 @@ func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 		Musician:  sql.NullString{String: "Matched Artist", Valid: true},
 		SpotifyID: sql.NullString{String: "6dVIqQ8qmQ5GBnJ9shOYGE", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("create matched album: %v", err)
-	}
+	must.NoErr(t, err, "create matched album")
 	setProviderAlbumType(t, app, matched.ID, "single")
 	appleID := createTestAlbum(t, app, "Cry Pretty", "Carrie Underwood")
 	err = app.Queries.SetMusicAlbumAppleID(ctx, database.SetMusicAlbumAppleIDParams{ID: appleID, AppleID: sql.NullInt64{Int64: 1432044881, Valid: true}})
-	if err != nil {
-		t.Fatalf("set apple id: %v", err)
-	}
+	must.NoErr(t, err, "set apple id")
 	setProviderAlbumType(t, app, appleID, "album")
 	unmatchedID := createTestAlbum(t, app, "Local Album", "Local Artist")
 	// The release id comes from the tags or the MusicBrainz lookup; either
 	// way the link is to the official site.
 	releaseID := createTestAlbum(t, app, "21", "Adele")
 	_, err = app.DB.ExecContext(ctx, `UPDATE albums SET musicbrainz_release_id = '4bbe0f83-844a-4c02-9d7e-91d006f2c24f' WHERE id = ?`, releaseID)
-	if err != nil {
-		t.Fatalf("set release id: %v", err)
-	}
+	must.NoErr(t, err, "set release id")
 
 	tests := []struct {
 		name               string
@@ -138,9 +127,7 @@ func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 				} `json:"data"`
 			}
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
+			must.NoErr(t, err, "decode response")
 			for field, want := range map[string]any{"spotify_url": tt.wantSpotifyURL, "apple_url": tt.wantAppleURL, "musicbrainz_url": tt.wantMusicBrainzURL} {
 				got, present := resp.Data.Album[field]
 				if !present || got != want {

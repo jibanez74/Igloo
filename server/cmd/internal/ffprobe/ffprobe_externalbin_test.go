@@ -6,13 +6,12 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 )
 
 func TestNewUsesTheConfiguredBinary(t *testing.T) {
 	err := Cleanup()
-	if err != nil {
-		t.Fatalf("initial Cleanup: %v", err)
-	}
+	must.NoErr(t, err, "initial Cleanup")
 	t.Cleanup(func() {
 		err := Cleanup()
 		if err != nil {
@@ -23,9 +22,7 @@ func TestNewUsesTheConfiguredBinary(t *testing.T) {
 	t.Setenv("IGLOO_FFPROBE_PATH", script)
 
 	first, err := New()
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	must.NoErr(t, err, "New")
 	if first.(*ffprobe).bin != script {
 		t.Fatalf("New binary = %q, want %q", first.(*ffprobe).bin, script)
 	}

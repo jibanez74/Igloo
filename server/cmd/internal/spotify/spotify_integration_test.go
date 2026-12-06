@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // newIntegrationClient builds a client from SPOTIFY_CLIENT_ID and
@@ -46,9 +47,7 @@ func TestSpotifyIntegration(t *testing.T) {
 
 	t.Run("matches an artist by name", func(t *testing.T) {
 		artist, err := client.SearchArtistByName(ctx, "Radiohead")
-		if err != nil {
-			t.Fatalf("SearchArtistByName: %v", err)
-		}
+		must.NoErr(t, err, "SearchArtistByName")
 		if artist.ID == "" || artist.Name != "Radiohead" || len(artist.Images) == 0 || artist.Images[0].URL == "" {
 			t.Fatalf("artist = %+v, want Radiohead with an id and an image", artist)
 		}
@@ -56,16 +55,12 @@ func TestSpotifyIntegration(t *testing.T) {
 
 	t.Run("finds an album by title and artist and loads every track", func(t *testing.T) {
 		found, err := client.SearchAlbumsByArtist(ctx, "OK Computer", "Radiohead")
-		if err != nil {
-			t.Fatalf("SearchAlbumsByArtist: %v", err)
-		}
+		must.NoErr(t, err, "SearchAlbumsByArtist")
 		if len(found) == 0 {
 			t.Fatal("SearchAlbumsByArtist found no album")
 		}
 		album, err := client.GetAlbum(ctx, found[0].ID)
-		if err != nil {
-			t.Fatalf("GetAlbum: %v", err)
-		}
+		must.NoErr(t, err, "GetAlbum")
 		if album.ID == "" || !strings.HasPrefix(album.Name, "OK Computer") || album.TotalTracks == 0 || len(album.Images) == 0 || album.AlbumType != "album" {
 			t.Fatalf("album = %+v, want the OK Computer album with tracks and a cover", album)
 		}
@@ -88,9 +83,7 @@ func TestSpotifyIntegration(t *testing.T) {
 	t.Run("pages a long album's track list", func(t *testing.T) {
 		// The Beatles ("the White Album", super deluxe edition) lists 107 tracks.
 		album, err := client.GetAlbum(ctx, "1WMVvswNzB9i2UMh9svso5")
-		if err != nil {
-			t.Fatalf("GetAlbum: %v", err)
-		}
+		must.NoErr(t, err, "GetAlbum")
 		if album.TotalTracks <= spotifyAlbumTracksPageLimit || len(album.Tracks) != int(album.TotalTracks) {
 			t.Fatalf("tracks = %d of %d, want every page of a >%d-track album", len(album.Tracks), album.TotalTracks, spotifyAlbumTracksPageLimit)
 		}
@@ -105,9 +98,7 @@ func TestSpotifyIntegration(t *testing.T) {
 
 	t.Run("searches albums", func(t *testing.T) {
 		albums, err := client.SearchAlbums(ctx, "Abbey Road")
-		if err != nil {
-			t.Fatalf("SearchAlbums: %v", err)
-		}
+		must.NoErr(t, err, "SearchAlbums")
 		if len(albums) == 0 {
 			t.Fatal("SearchAlbums returned no albums")
 		}
@@ -120,9 +111,7 @@ func TestSpotifyIntegration(t *testing.T) {
 
 	t.Run("searches tracks", func(t *testing.T) {
 		tracks, err := client.SearchTracks(ctx, "Paranoid Android")
-		if err != nil {
-			t.Fatalf("SearchTracks: %v", err)
-		}
+		must.NoErr(t, err, "SearchTracks")
 		if len(tracks) == 0 {
 			t.Fatal("SearchTracks returned no tracks")
 		}

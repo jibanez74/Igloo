@@ -8,6 +8,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -42,9 +43,7 @@ func TestMusicNormalizedIdentityAndMutableMetadata(t *testing.T) {
 			var sortName, sortTitle, date string
 			var year int
 			err := s.tx.DB.QueryRow("SELECT m.sort_name,a.sort_title,a.release_date,a.year FROM musicians m CROSS JOIN albums a").Scan(&sortName, &sortTitle, &date, &year)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if sortName != "Z" || sortTitle != "Z" || date != "2020-01-01" || year != 2020 {
 				t.Fatalf("majority=%s/%s/%s/%d", sortName, sortTitle, date, year)
 			}
@@ -53,9 +52,7 @@ func TestMusicNormalizedIdentityAndMutableMetadata(t *testing.T) {
 			tags[2].Date = ""
 			scanTaggedTrack(t, s, newMusicScanContext(nil), fixtureDir+"/2.m4a", 2, tags[2])
 			err = s.tx.DB.QueryRow("SELECT m.sort_name,a.sort_title,a.release_date FROM musicians m CROSS JOIN albums a").Scan(&sortName, &sortTitle, &date)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if sortName != "A" || sortTitle != "A" || date != "2019-01-01" {
 				t.Fatalf("ties=%s/%s/%s", sortName, sortTitle, date)
 			}
@@ -74,9 +71,7 @@ func TestMusicNormalizedIdentityAndMutableMetadata(t *testing.T) {
 			// TMDB names are the identity there.
 			for _, tag := range []string{"Movie", "movie"} {
 				_, err = s.Queries.GetOrCreateGenre(context.Background(), database.GetOrCreateGenreParams{Tag: tag, GenreType: "movie"})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			movieGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM genres WHERE genre_type='movie'")
 			if movieGenres != 2 {
@@ -94,9 +89,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	scanTaggedTrack(t, s, scan, fixtureDir+"/one", 1, tags)
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 1, tags)
 	err := s.Queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "2000-01-01", Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	localMusicianGenres := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
 	if localMusicianGenres != 1 {
 		t.Fatalf("musician genres = %d, want the track's one", localMusicianGenres)
@@ -134,9 +127,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 		t.Fatal("local genre not restored within scan")
 	}
 	_, err = s.Queries.DeleteAlbum(context.Background(), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	localGenresAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_genres")
 	albumLinksAfterDelete := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM musician_albums")
 	if albumLinksAfterDelete != 0 || localGenresAfterDelete != 0 {
@@ -193,19 +184,13 @@ func TestMusicUnchangedDerivedMetadataDoesNotWrite(t *testing.T) {
  CREATE TRIGGER count_album_date AFTER UPDATE OF release_date ON albums BEGIN INSERT INTO derived_writes VALUES('album date'); END;
  CREATE TRIGGER count_album_year AFTER UPDATE OF year ON albums BEGIN INSERT INTO derived_writes VALUES('album year'); END;
  `)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanTaggedTrack(t, s, scan, fixtureDir+"/one", 2, tags)
 	// A provider date the track's own date wins over changes nothing either.
 	err = s.Queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "1999-01-01", Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = reconcileAlbum(context.Background(), s.Queries, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM derived_writes")
 	if count != 0 {

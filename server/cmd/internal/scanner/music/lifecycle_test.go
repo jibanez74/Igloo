@@ -16,6 +16,7 @@ import (
 
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 
@@ -137,9 +138,7 @@ func TestRunMusicScanWalksAudioFilesAndSkipsUnchangedFiles(t *testing.T) {
 	var title string
 	var size int64
 	err := app.tx.DB.QueryRow("SELECT title, size FROM tracks WHERE file_path = ?", mp3Path).Scan(&title, &size)
-	if err != nil {
-		t.Fatalf("get updated track: %v", err)
-	}
+	must.NoErr(t, err, "get updated track")
 	if title != "Track Two Updated" || size != newSize {
 		t.Fatalf("updated track title/size = %q/%d, want %q/%d", title, size, "Track Two Updated", newSize)
 	}
@@ -227,9 +226,7 @@ func TestStartReleasesGuardAfterFailures(t *testing.T) {
 			switch phase {
 			case "index":
 				_, err := s.tx.DB.Exec("DROP TABLE tracks")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case "walk":
 				directory = filepath.Join(directory, "absent")
 			case "probe":
@@ -272,9 +269,7 @@ func TestShutdownDuringIndexLoading(t *testing.T) {
 	directory := t.TempDir()
 	s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
 	conn, err := s.tx.DB.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	result := s.Start()
 	if result.Status != scanner.StartStarted {
@@ -404,20 +399,14 @@ func TestShutdownDuringTrackTransaction(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	conn, err := db.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = conn.Raw(func(raw any) error {
 		return raw.(*sqlite3.SQLiteConn).RegisterFunc("interrupt_music", func() int { cancel(); return 0 }, false)
 	})
 	conn.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec("CREATE TRIGGER interrupt_track AFTER INSERT ON tracks BEGIN SELECT interrupt_music(); END")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	invalidations := 0
 	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	s.InvalidateCommittedTrack = func(int64) { invalidations++ }
@@ -500,9 +489,7 @@ func TestMusicChangesRunKeepsLookupsToTheTouchedAlbum(t *testing.T) {
 	}
 	var albumA int64
 	err := s.tx.DB.QueryRow(`SELECT id FROM albums WHERE title = 'Album A'`).Scan(&albumA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := requests()
 	if len(got) != 1 || got[0].full || len(got[0].albums) != 1 || !got[0].albums[albumA] {
 		t.Fatalf("a run of changes asked for %+v; only the touched album %d may be looked up", got, albumA)
@@ -518,9 +505,7 @@ func TestMusicChangesRunRemovesOnlyTheReportedTracks(t *testing.T) {
 	s.scan(root)
 	for _, path := range []string{a1, b1} {
 		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Album A"}})
 	if s.Status().Deleted != 1 || scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks") != 1 {
@@ -545,9 +530,7 @@ func TestMusicChangesRunRemovesOnlyTheReportedTracks(t *testing.T) {
 func TestMusicCatchUpKeepsTheTracksOfADiskThatIsNotMounted(t *testing.T) {
 	s := setupMusicScanner(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	disk := filepath.Join(root, "disk2")
 	scannertest.WriteFile(t, filepath.Join(root, "disk1", "Album A", "01.flac"), "a1")
 	scannertest.WriteFile(t, filepath.Join(disk, "Album B", "01.flac"), "b1")
@@ -555,9 +538,7 @@ func TestMusicCatchUpKeepsTheTracksOfADiskThatIsNotMounted(t *testing.T) {
 	s.mountPoints = func() ([]string, error) { return []string{disk}, nil }
 	s.scan(root)
 	err = os.RemoveAll(filepath.Join(disk, "Album B"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.mountPoints = func() ([]string, error) { return nil, nil }
 
 	s.scanChanges(root, scanner.Changes{CatchUp: true})
@@ -575,9 +556,7 @@ func TestMusicChangesRunHandsBackDeferredTracks(t *testing.T) {
 	root := t.TempDir()
 	path := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.flac"), "fresh")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	s.Now = func() time.Time { return info.ModTime().Add(time.Second) }
 	var deferred []string
@@ -613,9 +592,7 @@ func TestMusicChangesRunFollowsAlbumMergesIntoTheOwner(t *testing.T) {
 		t.Helper()
 		var id int64
 		err := s.tx.DB.QueryRow("SELECT album_id FROM tracks WHERE file_path = ?", path).Scan(&id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return id
 	}
 	owner := albumOf(original)
@@ -645,9 +622,7 @@ func TestMusicChangesRunThatOnlyRemovesTracksCompletes(t *testing.T) {
 	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	s.scan(root)
 	err := os.Remove(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Album/01.flac"}})
 	status := s.Status()
 	if status.State != scanner.StateCompleted || status.Deleted != 1 {

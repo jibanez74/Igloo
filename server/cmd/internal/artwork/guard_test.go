@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -17,13 +18,9 @@ func TestSetArtworkAcceptsOnlyTheFolderTheRowNamesNow(t *testing.T) {
 	ctx := context.Background()
 	group, artist, source := "9796da06-2d59-3176-8598-2105f31ee54a", "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493", "https://img.example/a.jpg"
 	_, err := db.Exec(`INSERT INTO albums (id, title, sort_title, spotify_id, musicbrainz_release_group_id, cover_source) VALUES (1, 'A', 'a', 'spotifyAlbum1', ?, ?)`, group, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec(`INSERT INTO musicians (id, name, sort_name, spotify_id, musicbrainz_id, thumb_source, fanart_source) VALUES (1, 'M', 'm', 'spotifyArtist1', ?, ?, ?)`, artist, source, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	value := sql.NullString{String: "/api/static/x.jpg?v=1", Valid: true}
 	src := sql.NullString{String: source, Valid: true}
 
@@ -65,13 +62,9 @@ func TestSetArtworkSkipsAnEmptyProviderID(t *testing.T) {
 	ctx := context.Background()
 	artist, source := "cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493", "https://img.example/a.jpg"
 	_, err := db.Exec(`INSERT INTO albums (id, title, sort_title, spotify_id, apple_id, cover_source) VALUES (1, 'A', 'a', '', 1440833098, ?)`, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec(`INSERT INTO musicians (id, name, sort_name, spotify_id, musicbrainz_id, thumb_source, fanart_source) VALUES (1, 'M', 'm', '', ?, ?, ?)`, artist, source, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	value := sql.NullString{String: "/api/static/x.jpg?v=1", Valid: true}
 	src := sql.NullString{String: source, Valid: true}
 
@@ -114,9 +107,7 @@ func TestKeyTriggersRevertOnlyWhenTheFolderChanges(t *testing.T) {
 	read := func() (cover, thumb, fanart string) {
 		t.Helper()
 		err := db.QueryRow(`SELECT (SELECT cover FROM albums WHERE id = 1), thumb, fanart FROM musicians WHERE id = 1`).Scan(&cover, &thumb, &fanart)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return cover, thumb, fanart
 	}
 	if cover, thumb, fanart := read(); cover != copied || thumb != copied || fanart != copied {

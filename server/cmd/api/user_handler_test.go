@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -82,9 +83,7 @@ func TestUserProfileMutations_RejectInvalidInput(t *testing.T) {
 			}
 			var resp helpers.JSONResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
+			must.NoErr(t, err, "decode response")
 			if !resp.Error || resp.Message != tt.wantMessage {
 				t.Fatalf("response = %+v, want error %q", resp, tt.wantMessage)
 			}
@@ -92,9 +91,7 @@ func TestUserProfileMutations_RejectInvalidInput(t *testing.T) {
 	}
 
 	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Name != "Original" || stored.Email != "original@example.com" || stored.Password != user.Password {
 		t.Fatalf("rejected requests changed the user: %+v", stored)
 	}
@@ -106,17 +103,11 @@ func avatarUploadRequest(t *testing.T, field, filename string, content []byte) *
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile(field, filename)
-	if err != nil {
-		t.Fatalf("create form file: %v", err)
-	}
+	must.NoErr(t, err, "create form file")
 	_, err = part.Write(content)
-	if err != nil {
-		t.Fatalf("write form file: %v", err)
-	}
+	must.NoErr(t, err, "write form file")
 	err = writer.Close()
-	if err != nil {
-		t.Fatalf("close multipart writer: %v", err)
-	}
+	must.NoErr(t, err, "close multipart writer")
 	// Built through newOpenAPIRequest so the contract check can replay it.
 	return newOpenAPIRequest(http.MethodPost, "/api/user/avatar/upload", writer.FormDataContentType(), body.Bytes())
 }
@@ -143,9 +134,7 @@ func TestUploadUserAvatar_RejectsMissingAndNonImageFiles(t *testing.T) {
 			}
 			var resp helpers.JSONResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
+			must.NoErr(t, err, "decode response")
 			if !resp.Error || resp.Message != tt.wantMessage {
 				t.Fatalf("response = %+v, want %q", resp, tt.wantMessage)
 			}
@@ -153,9 +142,7 @@ func TestUploadUserAvatar_RejectsMissingAndNonImageFiles(t *testing.T) {
 	}
 
 	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Avatar.Valid {
 		t.Fatalf("rejected upload stored an avatar: %q", stored.Avatar.String)
 	}
@@ -178,9 +165,7 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 			t.Fatalf("upload %s status = %d: %s", filename, w.Code, w.Body.String())
 		}
 		stored, err := app.Queries.GetUser(context.Background(), user.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !stored.Avatar.Valid || !strings.HasPrefix(stored.Avatar.String, "/api/static/avatars/") {
 			t.Fatalf("stored avatar = %+v, want an uploaded avatar URL", stored.Avatar)
 		}
@@ -226,9 +211,7 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 		t.Fatalf("avatar %s survived switching to an external URL", again)
 	}
 	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Avatar.String != "https://example.com/avatar.png" {
 		t.Fatalf("stored avatar = %+v, want the external URL", stored.Avatar)
 	}
@@ -240,9 +223,7 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 		t.Fatalf("clear avatar status = %d: %s", w.Code, w.Body.String())
 	}
 	stored, err = app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Avatar.Valid {
 		t.Fatalf("cleared avatar = %+v, want NULL", stored.Avatar)
 	}
@@ -259,9 +240,7 @@ func uploadAvatarAs(t *testing.T, app *Application, userID int64) string {
 	}
 
 	stored, err := app.Queries.GetUser(context.Background(), userID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(app.CurrentSettings().StaticDir, "avatars", uploadedAvatarFileName(stored.Avatar.String))
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("uploaded avatar %s is missing: %v", path, err)
@@ -276,14 +255,10 @@ func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
 	current := uploadAvatarAs(t, app, user.ID)
 	before, err := os.ReadFile(current)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	_, err = app.DB.Exec(`CREATE TRIGGER fail_avatar BEFORE UPDATE OF avatar ON users BEGIN SELECT RAISE(ABORT, 'avatar update failed'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w := httptest.NewRecorder()
 	authenticatedRouter(t, app, user.ID).ServeHTTP(w, avatarUploadRequest(t, "avatar", "replacement.png", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR-replacement")))
 	if w.Code != http.StatusInternalServerError {
@@ -295,9 +270,7 @@ func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T)
 		t.Fatalf("current avatar changed or vanished after a failed upload (%v)", err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(current))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 1 || entries[0].Name() != filepath.Base(current) {
 		t.Fatalf("avatars dir = %v, want only %s", entries, filepath.Base(current))
 	}
@@ -324,13 +297,9 @@ func TestUploadUserAvatar_ConcurrentReplacementsLeaveOneFile(t *testing.T) {
 	wait.Wait()
 
 	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	entries, err := os.ReadDir(filepath.Join(app.CurrentSettings().StaticDir, "avatars"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 1 || entries[0].Name() != uploadedAvatarFileName(stored.Avatar.String) {
 		names := make([]string, 0, len(entries))
 		for _, entry := range entries {
@@ -381,9 +350,7 @@ func TestUpdateUserAvatar_RejectsValuesThatAreNotExternalURLs(t *testing.T) {
 	}
 
 	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if uploadedAvatarFileName(stored.Avatar.String) != filepath.Base(uploaded) {
 		t.Fatalf("stored avatar = %+v, want the upload kept after rejected updates", stored.Avatar)
 	}
@@ -412,9 +379,7 @@ func TestAvatarDeletion_OnlyRemovesTheOwnersUpload(t *testing.T) {
 			Avatar: sql.NullString{String: avatar, Valid: true},
 			ID:     owner.ID,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	assertKept := func(t *testing.T, when string) {
 		t.Helper()
@@ -484,9 +449,7 @@ func TestDeleteUserAccount_RefusesAdminsAndEndsTheSession(t *testing.T) {
 		t.Fatalf("admin delete status = %d, want 403: %s", w.Code, w.Body.String())
 	}
 	_, err := app.Queries.GetUser(context.Background(), admin.ID)
-	if err != nil {
-		t.Fatalf("admin row after refused delete: %v", err)
-	}
+	must.NoErr(t, err, "admin row after refused delete")
 
 	memberHandler := authenticatedRouter(t, app, member.ID)
 	w = httptest.NewRecorder()

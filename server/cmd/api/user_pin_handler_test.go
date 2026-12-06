@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 func TestValidatePin(t *testing.T) {
@@ -45,9 +46,7 @@ func TestValidatePin(t *testing.T) {
 func storedPin(t *testing.T, app *Application, userID int64) sql.NullString {
 	t.Helper()
 	user, err := app.Queries.GetUser(context.Background(), userID)
-	if err != nil {
-		t.Fatalf("GetUser: %v", err)
-	}
+	must.NoErr(t, err, "GetUser")
 	return user.Pin
 }
 
@@ -275,9 +274,7 @@ func TestGetUserPin_RejectsDeviceToken(t *testing.T) {
 		Pin: sql.NullString{String: "1234", Valid: true},
 		ID:  user.ID,
 	})
-	if err != nil {
-		t.Fatalf("seed pin: %v", err)
-	}
+	must.NoErr(t, err, "seed pin")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/user/pin", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -341,9 +338,7 @@ func TestVerifyUserPin_ViaDeviceToken(t *testing.T) {
 		Pin: sql.NullString{String: "1234", Valid: true},
 		ID:  user.ID,
 	})
-	if err != nil {
-		t.Fatalf("seed pin: %v", err)
-	}
+	must.NoErr(t, err, "seed pin")
 
 	req := httptest.NewRequest(http.MethodPost, "/api/user/pin/verify", strings.NewReader(`{"pin":"1234"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -422,9 +417,7 @@ func TestGetCurrentAuthUser_IncludesHasPin(t *testing.T) {
 		Pin: sql.NullString{String: "1234", Valid: true},
 		ID:  user.ID,
 	})
-	if err != nil {
-		t.Fatalf("seed pin: %v", err)
-	}
+	must.NoErr(t, err, "seed pin")
 
 	hasPin, body = fetchHasPin()
 	if !hasPin {

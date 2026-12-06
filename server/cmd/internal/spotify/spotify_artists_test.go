@@ -2,6 +2,7 @@ package spotify
 
 import (
 	"context"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"strings"
 	"testing"
@@ -41,9 +42,7 @@ func TestSearchArtistByName(t *testing.T) {
 			writeJSON(w, artistSearchJSON("abc123", "Charlie Puth"))
 		}))
 		artist, err := sc.SearchArtistByName(context.Background(), "Charlie Puth")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if string(artist.ID) != "abc123" {
 			t.Errorf("expected ID 'abc123', got '%s'", artist.ID)
 		}
@@ -59,9 +58,7 @@ func TestSearchArtistByName(t *testing.T) {
 			writeJSON(w, artistSearchJSON("hallOatesID", "Hall & Oates"))
 		}))
 		artist, err := sc.SearchArtistByName(context.Background(), "Hall & Oates")
-		if err != nil {
-			t.Fatalf("unexpected error for real band name with ampersand: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error for real band name with ampersand")
 		if artist.Name != "Hall & Oates" {
 			t.Errorf("expected 'Hall & Oates', got '%s'", artist.Name)
 		}
@@ -95,9 +92,7 @@ func TestSearchArtistsListsTheArtistsInSpotifysOrder(t *testing.T) {
 	}))
 
 	artists, err := sc.SearchArtists(context.Background(), "Pink")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if query != "Pink artist" {
 		t.Fatalf("query = %q", query)
 	}
@@ -136,9 +131,7 @@ func TestGetArtistLoadsTheArtistByID(t *testing.T) {
 	}))
 
 	artist, err := sc.GetArtist(context.Background(), "a/b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasSuffix(path, "/artists/a%2Fb") {
 		t.Fatalf("path = %s", path)
 	}

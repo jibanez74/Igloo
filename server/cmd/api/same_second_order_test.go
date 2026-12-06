@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 // Timestamps in the schema have one-second resolution, so rows written in the
@@ -27,9 +28,7 @@ func execOrFatal(t *testing.T, app *Application, query string, args ...any) int6
 		t.Fatalf("%s: %v", query, err)
 	}
 	id, err := result.LastInsertId()
-	if err != nil {
-		t.Fatalf("last insert id: %v", err)
-	}
+	must.NoErr(t, err, "last insert id")
 	return id
 }
 
@@ -59,9 +58,7 @@ func TestLikedTracks_MostRecentlyLikedFirstWithinOneSecond(t *testing.T) {
 	rows, err := app.Queries.GetLikedTracksForUser(t.Context(), database.GetLikedTracksForUserParams{
 		UserID: user.ID, Limit: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range rows {
 		got = append(got, row.ID)
@@ -86,9 +83,7 @@ func TestRecentlyPlayed_NewestFirstWithinOneSecond(t *testing.T) {
 	rows, err := app.Queries.GetUserRecentlyPlayed(t.Context(), database.GetUserRecentlyPlayedParams{
 		UserID: user.ID, Limit: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range rows {
 		got = append(got, row.ID)
@@ -105,9 +100,7 @@ func TestLatestAlbums_NewestFirstWithinOneSecond(t *testing.T) {
 	execOrFatal(t, app, "UPDATE albums SET created_at = ?", sameSecond)
 
 	rows, err := app.Queries.GetLatestAlbums(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range rows {
 		got = append(got, row.ID)
@@ -136,9 +129,7 @@ func TestWatchRooms_NewestFirstAndMembersInJoinOrderWithinOneSecond(t *testing.T
 	}
 
 	listed, err := app.Queries.GetWatchRoomsForUser(t.Context(), invitee.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range listed {
 		got = append(got, row.ID)
@@ -146,9 +137,7 @@ func TestWatchRooms_NewestFirstAndMembersInJoinOrderWithinOneSecond(t *testing.T
 	assertOrder(t, "watch rooms", got, []int64{rooms[2], rooms[1], rooms[0]})
 
 	members, err := app.Queries.GetWatchRoomMembers(t.Context(), rooms[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range members {
 		got = append(got, row.ID)
@@ -156,9 +145,7 @@ func TestWatchRooms_NewestFirstAndMembersInJoinOrderWithinOneSecond(t *testing.T
 	assertOrder(t, "room members", got, []int64{owner.ID, invitee.ID})
 
 	batched, err := app.Queries.GetWatchRoomMembersByRoomIDs(t.Context(), rooms)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range batched {
 		if row.RoomID == rooms[1] {
@@ -186,9 +173,7 @@ func TestPlaylists_StableWithinOneSecond(t *testing.T) {
 	execOrFatal(t, app, "UPDATE playlists SET created_at = ?, updated_at = ?", sameSecond, sameSecond)
 
 	tracks, err := app.Queries.GetPlaylistsWithCollaboratorAccess(t.Context(), owner.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range tracks {
 		got = append(got, row.ID)
@@ -196,9 +181,7 @@ func TestPlaylists_StableWithinOneSecond(t *testing.T) {
 	assertOrder(t, "music playlists", got, trackPlaylists)
 
 	movies, err := app.Queries.GetMoviePlaylistsWithCollaboratorAccess(t.Context(), owner.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range movies {
 		got = append(got, row.ID)
@@ -213,9 +196,7 @@ func TestPlaylists_StableWithinOneSecond(t *testing.T) {
 			playlistID, userID, sameSecond)
 	}
 	collaborators, err := app.Queries.GetPlaylistCollaborators(t.Context(), playlistID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range collaborators {
 		got = append(got, row.UserID)
@@ -235,15 +216,11 @@ func TestTopListeningStats_TiesInIDOrder(t *testing.T) {
 		genreID, err := app.Queries.GetOrCreateGenre(t.Context(), database.GetOrCreateGenreParams{
 			Tag: "genre " + name, GenreType: "music",
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = app.Queries.CreateTrackGenre(t.Context(), database.CreateTrackGenreParams{
 			TrackID: trackID, GenreID: genreID,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		tracks = append(tracks, trackID)
 		musicians = append(musicians, musicianID)
 		albums = append(albums, albumID)
@@ -261,9 +238,7 @@ func TestTopListeningStats_TiesInIDOrder(t *testing.T) {
 	topTracks, err := app.Queries.GetUserTopTracks(t.Context(), database.GetUserTopTracksParams{
 		UserID: user.ID, Limit: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range topTracks {
 		got = append(got, row.ID)
@@ -274,9 +249,7 @@ func TestTopListeningStats_TiesInIDOrder(t *testing.T) {
 	page, err := app.Queries.GetUserTopTracks(t.Context(), database.GetUserTopTracksParams{
 		UserID: user.ID, Limit: 2, Offset: 2,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range page {
 		got = append(got, row.ID)
@@ -286,9 +259,7 @@ func TestTopListeningStats_TiesInIDOrder(t *testing.T) {
 	topMusicians, err := app.Queries.GetUserTopMusicians(t.Context(), database.GetUserTopMusiciansParams{
 		UserID: user.ID, Limit: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range topMusicians {
 		got = append(got, row.ID)
@@ -298,9 +269,7 @@ func TestTopListeningStats_TiesInIDOrder(t *testing.T) {
 	topAlbums, err := app.Queries.GetUserTopAlbums(t.Context(), database.GetUserTopAlbumsParams{
 		UserID: user.ID, Limit: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range topAlbums {
 		got = append(got, row.ID)
@@ -310,9 +279,7 @@ func TestTopListeningStats_TiesInIDOrder(t *testing.T) {
 	topGenres, err := app.Queries.GetUserTopGenres(t.Context(), database.GetUserTopGenresParams{
 		UserID: user.ID, Limit: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range topGenres {
 		got = append(got, row.ID)
@@ -331,9 +298,7 @@ func TestAlbumAndMusicianPages_TiesInIDOrder(t *testing.T) {
 	execOrFatal(t, app, "UPDATE tracks SET disc = 1, track_index = 0 WHERE album_id = ?", albumID)
 
 	rows, err := app.Queries.GetTracksByAlbumID(t.Context(), sql.NullInt64{Int64: albumID, Valid: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range rows {
 		got = append(got, row.ID)
@@ -354,9 +319,7 @@ func TestAlbumAndMusicianPages_TiesInIDOrder(t *testing.T) {
 			musicianID, id)
 	}
 	musicianAlbums, err := app.Queries.GetAlbumsByMusicianID(t.Context(), musicianID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range musicianAlbums {
 		got = append(got, row.ID)
@@ -386,9 +349,7 @@ func TestContinueWatchingHalves_KeepLowestIDsWithinOneSecond(t *testing.T) {
 	movieRows, err := app.Queries.GetContinueWatchingMovies(t.Context(), database.GetContinueWatchingMoviesParams{
 		UserID: user.ID, Limit: continueWatchingLimit,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range movieRows {
 		got = append(got, row.ID)
@@ -423,9 +384,7 @@ func TestContinueWatchingHalves_KeepLowestIDsWithinOneSecond(t *testing.T) {
 	episodeRows, err := app.Queries.GetContinueWatchingEpisodes(t.Context(), database.GetContinueWatchingEpisodesParams{
 		UserID: user.ID, Limit: continueWatchingLimit,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got = nil
 	for _, row := range episodeRows {
 		got = append(got, row.ID)
@@ -469,9 +428,7 @@ func TestContinueWatchingEpisodes_OneShowTieKeepsLowestEpisodeID(t *testing.T) {
 	rows, err := app.Queries.GetContinueWatchingEpisodes(t.Context(), database.GetContinueWatchingEpisodesParams{
 		UserID: user.ID, Limit: continueWatchingLimit,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []int64
 	for _, row := range rows {
 		got = append(got, row.ID)

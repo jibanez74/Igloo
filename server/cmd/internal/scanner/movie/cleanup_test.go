@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,22 +27,16 @@ func TestMissingMovieCleanupLifecycle(t *testing.T) {
 			root := t.TempDir()
 			directory := filepath.Join(root, "library")
 			err := os.Mkdir(directory, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(directory, "media.mkv")
 			if scenario == "removed subdirectory" {
 				err = os.Mkdir(filepath.Join(directory, "album"), 0700)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				path = filepath.Join(directory, "album", "media.mkv")
 			}
 			if scenario == "outside directory" {
 				err = os.Mkdir(directory+"-other", 0700)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				path = filepath.Join(directory+"-other", "media.mkv")
 			}
 			scannertest.WriteFile(t, path, "media")
@@ -53,9 +48,7 @@ func TestMissingMovieCleanupLifecycle(t *testing.T) {
 				t.Fatalf("import=%d errors=%d", imported, failures)
 			}
 			err = os.Remove(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch scenario {
 			case "removed subdirectory":
 				err = os.Remove(filepath.Dir(path))
@@ -66,9 +59,7 @@ func TestMissingMovieCleanupLifecycle(t *testing.T) {
 			case "unavailable root":
 				err = os.Remove(directory)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			invalidations := 0
 			s.InvalidateCommittedMovie = func(id int64) {
 				invalidations++
@@ -100,9 +91,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 			defer cancel()
 			root := filepath.Join(t.TempDir(), "library")
 			err := os.Mkdir(root, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(root, "media.mkv")
 			scannertest.WriteFile(t, path, "media")
 			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
@@ -112,22 +101,14 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 				t.Fatalf("import=%d errors=%d", imported, failures)
 			}
 			_, files, err := s.loadMovieScanIndex(ctx, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = s.tx.DB.Exec(`INSERT INTO users(id,name,email,password) VALUES(1,'Viewer','viewer@test','unused');
  INSERT INTO watch_rooms(id,owner_user_id,movie_id,playback_mode) VALUES(11,1,?,'direct'),(12,1,?,'direct');`, files[0].ID, files[0].ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			reconciliation, err := scanner.NewReconciliation(context.Background(), root, files)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.Remove(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch scenario {
 			case "query failure":
 				_, err = s.tx.DB.Exec("ALTER TABLE watch_rooms RENAME TO unavailable_watch_rooms")
@@ -150,9 +131,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 				}
 			case "reappeared", "root replaced":
 				conn, connErr := s.tx.DB.Conn(ctx)
-				if connErr != nil {
-					t.Fatal(connErr)
-				}
+				must.NoErr(t, connErr)
 				err = conn.Raw(func(raw any) error {
 					return raw.(*sqlite3.SQLiteConn).RegisterFunc("change_cleanup_file", func() int {
 						var changeErr error
@@ -175,9 +154,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 					_, err = s.tx.DB.Exec("CREATE TRIGGER change_cleanup AFTER DELETE ON movies BEGIN SELECT change_cleanup_file(); END")
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			roomInvalidations := 0
 			s.InvalidateDeletedWatchRooms = func(ids []int64) {
 				roomInvalidations++
@@ -245,9 +222,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			defer cancel()
 			root := filepath.Join(t.TempDir(), "library")
 			err := os.Mkdir(root, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			seenPath := filepath.Join(root, "a-seen.mkv")
 			triggerPath := filepath.Join(root, "b-trigger.mkv")
 			missingPath := filepath.Join(root, "c-missing.mkv")
@@ -262,9 +237,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 				}
 			}
 			err = os.Remove(missingPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			scannertest.WriteFile(t, triggerPath, "changed trigger")
 			if scenario == "failed" {
 				scannertest.WriteFile(t, seenPath, "changed seen")
@@ -272,9 +245,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			if scenario == "deferred" {
 				future := time.Now().Add(24 * time.Hour)
 				err = os.Chtimes(seenPath, future, future)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			s.ScanContext = ctx
 			s.Ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
@@ -332,9 +303,7 @@ func TestMovieCleanupCapturesConfiguredDirectory(t *testing.T) {
 			t.Fatal("import failed")
 		}
 		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	calls := 0
 	s.CurrentMoviesDirectory = func() sql.NullString {
@@ -379,13 +348,9 @@ func TestMovieCleanupCascadesDependentRows(t *testing.T) {
  INSERT INTO genres(tag,genre_type) VALUES('Drama','movie');
  INSERT INTO movie_genres(movie_id,genre_id) SELECT m.id,g.id FROM movies m CROSS JOIN genres g;
  `)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Remove(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	for _, table := range []string{"movies", "movie_file_fingerprints", "video_streams", "audio_streams", "subtitles", "chapters", "movie_genres", "movie_watch_progress", "user_liked_movies", "playlist_movies", "watch_rooms", "remux_safety_verdicts"} {
 		count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+table)

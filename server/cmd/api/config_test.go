@@ -1,6 +1,7 @@
 package main
 
 import (
+	"igloo/cmd/internal/must"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,9 +47,7 @@ func TestNewRuntimeConfig_DefaultPaths(t *testing.T) {
 	clearRuntimeConfigEnv(t)
 
 	cfg, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig failed")
 
 	if cfg.DBPath != defaultDBPath {
 		t.Fatalf("expected derived DB path, got %q", cfg.DBPath)
@@ -78,9 +77,7 @@ func TestNewRuntimeConfig_ExplicitPathsOverrideDefaults(t *testing.T) {
 	t.Setenv("TRANSCODE_DIR", transcodeDir)
 
 	cfg, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig failed")
 
 	if cfg.DBPath != dbPath {
 		t.Fatalf("expected DB path override %q, got %q", dbPath, cfg.DBPath)
@@ -102,9 +99,7 @@ func TestNewRuntimeConfig_PortHonoredWithoutDebug(t *testing.T) {
 	t.Setenv("PORT", "4242")
 
 	cfg, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig failed")
 
 	if cfg.Port != 4242 {
 		t.Fatalf("expected PORT to be honored without DEBUG, got %d", cfg.Port)
@@ -136,9 +131,7 @@ func TestLoadRuntimeEnvFile_LoadsWorkingDirectoryEnvFile(t *testing.T) {
 	os.Unsetenv(key)
 
 	loaded, err := LoadRuntimeEnvFile()
-	if err != nil {
-		t.Fatalf("LoadRuntimeEnvFile failed: %v", err)
-	}
+	must.NoErr(t, err, "LoadRuntimeEnvFile failed")
 
 	if !loaded {
 		t.Fatal("expected .env to be loaded")
@@ -152,9 +145,7 @@ func TestLoadRuntimeEnvFile_MissingEnvFileIsIgnored(t *testing.T) {
 	changeWorkingDirectory(t, t.TempDir())
 
 	loaded, err := LoadRuntimeEnvFile()
-	if err != nil {
-		t.Fatalf("LoadRuntimeEnvFile failed: %v", err)
-	}
+	must.NoErr(t, err, "LoadRuntimeEnvFile failed")
 	if loaded {
 		t.Fatal("expected missing .env to be ignored")
 	}
@@ -169,9 +160,7 @@ func TestNewRuntimeConfig_BooleansAndDefaultAdmin(t *testing.T) {
 	t.Setenv("DEFAULT_ADMIN_PASSWORD", " top secret ")
 
 	config, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig")
 	if !config.Debug || !config.SessionCookieSecure {
 		t.Fatalf("Debug = %t, SessionCookieSecure = %t, want both true", config.Debug, config.SessionCookieSecure)
 	}
@@ -188,9 +177,7 @@ func TestNewRuntimeConfig_BooleansAndDefaultAdmin(t *testing.T) {
 	t.Setenv("DEFAULT_ADMIN_NAME", "")
 	t.Setenv("DEFAULT_ADMIN_EMAIL", "")
 	config, err = NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig")
 	if config.LogToStdout {
 		t.Fatal("LogToStdout = true, want the explicit false to win over DEBUG")
 	}
@@ -258,9 +245,7 @@ func TestNewRuntimeConfig_TrustedProxies(t *testing.T) {
 	t.Setenv("TRUSTED_PROXIES", "127.0.0.1, 10.0.0.0/8")
 
 	config, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig")
 	if len(config.TrustedProxies) != 2 {
 		t.Fatalf("TrustedProxies = %v, want 2 prefixes", config.TrustedProxies)
 	}
