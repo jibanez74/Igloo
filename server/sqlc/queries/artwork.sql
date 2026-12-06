@@ -1,14 +1,7 @@
--- Library artwork, kept by the artwork syncer. Each image column is the value
--- the API returns and its _source column the provider reference; the triggers
--- at the end of schema.sql keep the two in step for every other writer. The
--- syncer's writes leave updated_at alone, like the triggers.
---
--- A full pass lists every table with List*Artwork. A pass of changes lists the
--- images that still return their source with ListPending*Artwork, through the
--- partial indexes they name, then every row of the folders those belong in
--- with List*ArtworkInFolders. Each repeats its table's List*Artwork columns,
--- so one mapper reads all three; keys arrive as a JSON array of strings, which
--- integer columns compare as numbers.
+-- Written by the artwork syncer; triggers in schema.sql keep each image column
+-- and its _source in step for other writers. Syncer writes leave updated_at
+-- alone. List*Artwork, ListPending*Artwork and List*ArtworkInFolders repeat the
+-- same columns so one mapper reads all; keys arrive as a JSON array of strings.
 
 -- name: GetArtworkStaticDir :one
 SELECT static_dir FROM artwork_state WHERE id = 1;
@@ -45,10 +38,10 @@ WHERE tmdb_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
 ORDER BY id;
 
 -- name: SetMoviePosterArtwork :execrows
--- Applies only while the source the value was made from is still the row's,
--- so a source a scanner wrote meanwhile wins, and a copy only while the row's
--- provider ID still names the folder key it is in: a new ID returned the
--- source, and a copy in the old folder would be taken for an orphan.
+-- Applies only while the row's source is still the one the value was made from,
+-- and the copy only while the row's provider ID still names its folder key: a
+-- new ID returned the source and the old-folder copy would be taken for an
+-- orphan.
 UPDATE movies SET poster_path = sqlc.narg(value) WHERE id = sqlc.arg(id) AND poster_path_source IS sqlc.narg(source)
   AND (sqlc.narg(value) IS sqlc.narg(source) OR CAST(tmdb_id AS TEXT) IS CAST(sqlc.arg(key) AS TEXT));
 
@@ -129,7 +122,6 @@ UPDATE shows SET poster_path = poster_path_source WHERE poster_path LIKE '/api/s
 UPDATE shows SET backdrop_path = backdrop_path_source WHERE backdrop_path LIKE '/api/static/%';
 
 -- name: ListShowSeasonArtwork :many
--- Season and episode copies live in their show's folder, named by its TMDB id.
 SELECT se.id, sh.tmdb_id AS show_tmdb_id, se.season_number, se.poster_path, se.poster_path_source
 FROM show_seasons se
 JOIN shows sh ON sh.id = se.show_id
@@ -227,9 +219,6 @@ UPDATE networks SET logo = sqlc.narg(value) WHERE id = sqlc.arg(id) AND logo_sou
 UPDATE networks SET logo = logo_source WHERE logo LIKE '/api/static/%';
 
 -- name: ListAlbumArtwork :many
--- The ID of the provider that matched an album names its folder: Spotify's,
--- else Apple's, else its MusicBrainz release group. An album with art of its
--- own shows that, so the syncer leaves it out.
 SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums
 WHERE id > sqlc.arg(after_id) AND (cover IS NOT NULL OR cover_source IS NOT NULL) AND cover_local IS NULL
@@ -244,8 +233,6 @@ ORDER BY id
 LIMIT sqlc.arg(page_size);
 
 -- name: ListAlbumArtworkInFolders :many
--- Any of the IDs may name a folder, so all are matched; the syncer keeps the
--- albums whose own folder it asked for.
 SELECT id, spotify_id, apple_id, musicbrainz_release_group_id, title, cover, cover_source
 FROM albums
 WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
@@ -255,9 +242,8 @@ WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
 ORDER BY id;
 
 -- name: SetAlbumCoverArtwork :execrows
--- A copy is published only while key is still the folder the row names, by
--- the precedence albumImages reads (an empty ID names no folder, as in
--- providerKey): a match found meanwhile moves it.
+-- A copy is published only while key is still the folder the row names (an
+-- empty ID names no folder, as in providerKey).
 UPDATE albums SET cover = sqlc.narg(value) WHERE id = sqlc.arg(id) AND cover_source IS sqlc.narg(source) AND cover_local IS NULL
   AND (sqlc.narg(value) IS sqlc.narg(source)
     OR COALESCE(NULLIF(spotify_id, ''), CAST(apple_id AS TEXT), NULLIF(musicbrainz_release_group_id, '')) IS CAST(sqlc.arg(key) AS TEXT));
@@ -266,7 +252,6 @@ UPDATE albums SET cover = sqlc.narg(value) WHERE id = sqlc.arg(id) AND cover_sou
 UPDATE albums SET cover = cover_source WHERE cover LIKE '/api/static/%' AND cover_local IS NULL;
 
 -- name: ListMusicianArtwork :many
--- A musician's folder is its Spotify ID, else its MusicBrainz artist.
 SELECT id, spotify_id, musicbrainz_id, name, thumb, thumb_source, fanart, fanart_source
 FROM musicians
 WHERE id > sqlc.arg(after_id) AND (thumb IS NOT NULL OR thumb_source IS NOT NULL OR fanart IS NOT NULL OR fanart_source IS NOT NULL)
@@ -291,7 +276,6 @@ WHERE (spotify_id IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)))
 ORDER BY id;
 
 -- name: SetMusicianThumbArtwork :execrows
--- As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 UPDATE musicians SET thumb = sqlc.narg(value) WHERE id = sqlc.arg(id) AND thumb_source IS sqlc.narg(source)
   AND (sqlc.narg(value) IS sqlc.narg(source) OR COALESCE(NULLIF(spotify_id, ''), NULLIF(musicbrainz_id, '')) IS CAST(sqlc.arg(key) AS TEXT));
 

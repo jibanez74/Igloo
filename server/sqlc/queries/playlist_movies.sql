@@ -1,6 +1,6 @@
 -- name: AddMovieToPlaylist :execrows
--- Zero rows affected means the movie was already in the playlist; the unique
--- constraint replaces a separate membership pre-check.
+-- Zero rows affected means already in the playlist; the unique constraint
+-- replaces a membership pre-check.
 INSERT INTO playlist_movies (
   playlist_id,
   movie_id,
@@ -32,7 +32,6 @@ FROM playlist_movies
 WHERE playlist_id = ?;
 
 -- name: GetPlaylistMoviesPaginatedAsc :many
--- Title order matches GET /api/movies/library sort=asc.
 SELECT
   m.id,
   m.title,

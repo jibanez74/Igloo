@@ -1,5 +1,4 @@
 -- name: LikeMovie :exec
--- Idempotent: duplicate (user_id, movie_id) is a no-op (no error).
 INSERT INTO user_liked_movies (
   user_id,
   movie_id
@@ -29,7 +28,7 @@ FROM user_liked_movies
 WHERE user_id = ?;
 
 -- name: GetLikedMoviesForUserAsc :many
--- id tie-breaker so LIMIT/OFFSET is stable when titles match.
+-- id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 SELECT
   m.id,
   m.title,
@@ -47,7 +46,7 @@ LIMIT ?
 OFFSET ?;
 
 -- name: GetLikedMoviesForUserDesc :many
--- id tie-breaker so LIMIT/OFFSET is stable when titles match.
+-- id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 SELECT
   m.id,
   m.title,

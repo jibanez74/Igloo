@@ -11,7 +11,6 @@ SET
 RETURNING id;
 
 -- name: GetGenresByMusicianID :many
--- Returns all genres associated with a musician
 SELECT DISTINCT
   g.tag
 FROM genres AS g
@@ -21,7 +20,6 @@ WHERE mg.musician_id = ?
 ORDER BY g.tag ASC;
 
 -- name: GetAlbumGenres :many
--- Returns all genres associated with an album
 SELECT DISTINCT
   g.tag
 FROM genres AS g

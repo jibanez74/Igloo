@@ -94,8 +94,6 @@ SET
   updated_at = CURRENT_TIMESTAMP;
 
 -- name: ShowEpisodeExists :one
--- Existence probe for the watch-progress handlers, which only need to 404 on
--- an unknown episode.
 SELECT
   EXISTS (
     SELECT 1
@@ -104,16 +102,11 @@ SELECT
   );
 
 -- name: GetContinueWatchingEpisodes :many
--- The episode half of the home "Continue Watching" row. Mirrors
--- GetContinueWatchingMovies, including the 30-second floor that must match the
--- web client's WATCH_PROGRESS_MIN_SECONDS, with two differences. An episode the
--- scanner knows but has no file for cannot be resumed, so the same EXISTS guard
--- GetShowNextEpisode uses skips it. And a show contributes one card rather than
--- one per episode: its most recently watched in-progress episode. updated_at
--- has one-second resolution, so the window breaks a tie on the episode id, as
--- the outer order and the movie half do; a GROUP BY with a bare MAX() took
--- whichever tied row the plan reached first. The limit comes from the caller,
--- as GetContinueWatchingMovies' does.
+-- Mirrors GetContinueWatchingMovies, including the 30-second floor matching the
+-- web client's WATCH_PROGRESS_MIN_SECONDS. An episode with no file cannot be
+-- resumed (same EXISTS guard as GetShowNextEpisode), and a show yields one
+-- card: its latest in-progress episode. The window breaks updated_at ties on
+-- episode id; a bare MAX() took whichever tied row the plan reached first.
 WITH ranked AS (
   SELECT
     wp.updated_at,
@@ -166,7 +159,7 @@ SELECT
   duration_sec
 FROM ranked
 WHERE show_rank = 1
--- The episode id orders saves in the same second as the handler's merge does,
--- so the limit keeps the rows the merged row would.
+-- Episode id orders same-second saves as the handler's merge does, so the limit
+-- keeps the rows the merged row would.
 ORDER BY updated_at DESC, id ASC
 LIMIT ?;

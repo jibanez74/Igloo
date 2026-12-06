@@ -78,13 +78,9 @@ WHERE movie_watch_progress.save_session_id <> excluded.save_session_id
    OR movie_watch_progress.save_sequence < excluded.save_sequence;
 
 -- name: GetContinueWatchingMovies :many
--- The 30-second floor must match the web client's
--- WATCH_PROGRESS_MIN_SECONDS resume-eligibility floor. The caller passes the
--- limit so the movie half, the episode half and the merged row all cap at the
--- handler's continueWatchingLimit.
---
--- backdrop_path and overview are for the home billboard, which features the
--- first item of the merged row.
+-- The 30-second floor must match the web client's WATCH_PROGRESS_MIN_SECONDS.
+-- The caller passes the limit so the movie half, the episode half and the
+-- merged row all cap at continueWatchingLimit.
 SELECT
   m.id,
   m.title,
@@ -102,10 +98,9 @@ WHERE mwp.user_id = ?
   AND mwp.progress_sec >= 30
   AND mwp.duration_sec > 0
   AND mwp.progress_sec < mwp.duration_sec
--- updated_at has one-second resolution; the movie id orders saves in the same
--- second as the handler's merge does, so the limit keeps the rows the merged
--- row would. idx_movie_watch_progress_user_updated_at ends in movie_id so its
--- forward scan serves both terms.
+-- updated_at has one-second resolution; movie id orders same-second saves as
+-- the handler's merge does, and idx_movie_watch_progress_user_updated_at ends
+-- in movie_id so one forward scan serves both terms.
 ORDER BY mwp.updated_at DESC, mwp.movie_id ASC
 LIMIT ?;
 

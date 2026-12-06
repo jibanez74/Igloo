@@ -1,9 +1,7 @@
--- Startup reapplies this schema; object creation and seed inserts must remain idempotent.
+-- Startup reapplies this schema; object creation and seed inserts must remain
+-- idempotent.
 
--- Accounts, settings, and authentication
 
--- Device playback preferences (profile, bandwidth, languages) stay in the
--- browser; account-scoped preferences live in user_preferences below.
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -12,8 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
   is_admin BOOLEAN NOT NULL DEFAULT false,
   avatar TEXT,
   pin TEXT CHECK (pin GLOB '[0-9][0-9][0-9][0-9]'),
-  -- Copied into each cookie session at login; a password change bumps it, so
-  -- every session from before the change stops matching.
+  -- Bumped on password change; sessions copy it at login, so older sessions
+  -- stop matching.
   session_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -21,8 +19,6 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS idx_user_name ON users (name);
 
--- Account-scoped playback preferences (trailer pre-roll). A missing row means
--- the defaults; only these values are stored, never trailers.
 CREATE TABLE IF NOT EXISTS user_preferences (
   user_id INTEGER PRIMARY KEY NOT NULL REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE,
   trailers_enabled BOOLEAN NOT NULL DEFAULT false,
@@ -36,15 +32,9 @@ CREATE TABLE IF NOT EXISTS settings (
   tmdb_key TEXT,
   spotify_client_id TEXT,
   spotify_client_secret TEXT,
-  -- Apple lookups need no credentials; this turns them off. Read at each music
-  -- scan start.
   enable_apple_lookups BOOLEAN NOT NULL DEFAULT true,
-  -- MusicBrainz lookups need no credentials either; the music background
-  -- worker reads both at each pass. The URL may name a mirror.
   enable_musicbrainz BOOLEAN NOT NULL DEFAULT true,
   musicbrainz_url TEXT NOT NULL DEFAULT 'https://musicbrainz.org',
-  -- TheAudioDB's personal key; NULL reads it with the public key. The
-  -- fanart.tv key; NULL leaves fanart.tv out. Read at each pass too.
   theaudiodb_key TEXT,
   fanarttv_key TEXT,
   hardware_acceleration_device TEXT CHECK (
@@ -71,7 +61,6 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions (expiry);
 
--- Long-lived bearer tokens are stored as hashes.
 CREATE TABLE IF NOT EXISTS devices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -88,7 +77,6 @@ CREATE INDEX IF NOT EXISTS idx_devices_user_id ON devices (user_id);
 
 CREATE INDEX IF NOT EXISTS idx_devices_last_used_at ON devices (last_used_at);
 
--- Shared catalog metadata
 
 CREATE TABLE IF NOT EXISTS production_companies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -120,7 +108,6 @@ CREATE TABLE IF NOT EXISTS extra_videos (
   site TEXT NOT NULL CHECK (site IN ('youtube', 'vimeo', 'other'))
 );
 
--- Music catalog and scanner metadata
 
 CREATE TABLE IF NOT EXISTS musicians (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,22 +115,19 @@ CREATE TABLE IF NOT EXISTS musicians (
   sort_name TEXT NOT NULL,
   summary TEXT,
   spotify_id TEXT UNIQUE,
-  -- The MusicBrainz artist most of the artist's credits carry in their tags.
-  -- Not unique: tags decide what an artist is, so two artists may share one.
+  -- Not unique: two artists may share one.
   musicbrainz_id TEXT,
   thumb TEXT,
   thumb_source TEXT,
-  -- A wide background image of the artist, from TheAudioDB or fanart.tv.
   fanart TEXT,
   fanart_source TEXT,
-  -- The provider an admin fixed the artist's match on (Fix match); NULL while
-  -- the background lookups choose it. See albums.match_locked.
   match_locked TEXT CHECK (match_locked IN ('musicbrainz', 'spotify')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Keep this expression aligned with GetMusiciansAlphabetical in queries/musicians.sql.
+-- Keep this expression aligned with GetMusiciansAlphabetical in
+-- queries/musicians.sql.
 CREATE INDEX IF NOT EXISTS idx_musicians_alpha ON musicians (
   CASE
     WHEN UPPER(SUBSTR(sort_name, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(sort_name, 1, 1))
@@ -157,11 +141,7 @@ CREATE TABLE IF NOT EXISTS albums (
   title TEXT NOT NULL,
   sort_title TEXT NOT NULL,
   spotify_id TEXT UNIQUE,
-  -- Apple's match; an album the background lookups matched on Spotify before
-  -- keeps that id too.
   apple_id INTEGER UNIQUE,
-  -- The MusicBrainz release and release group most of the album's tracks carry
-  -- in their tags. Not unique, like musicians.musicbrainz_id.
   musicbrainz_release_id TEXT,
   musicbrainz_release_group_id TEXT,
   album_type TEXT CHECK (album_type IN ('album', 'single', 'compilation')),
@@ -171,15 +151,8 @@ CREATE TABLE IF NOT EXISTS albums (
   total_tracks INTEGER,
   cover TEXT,
   cover_source TEXT,
-  -- The URL of the copy of the album's own art, a folder image or a picture
-  -- embedded in a track, under <static_dir>/local/albums/<id>/. It wins over
-  -- cover_source, and the artwork syncer never touches it.
+  -- Wins over cover_source; the artwork syncer never touches it.
   cover_local TEXT,
-  -- The provider an admin fixed the album's match on (Fix match); NULL while
-  -- the background lookups choose it. The locked match's values come before
-  -- the tags' and every other lookup provider's (the album's own art and
-  -- Apple Music's cover still win over its cover), and the lookups never
-  -- search for the album: a refresh fetches the match again by its id.
   match_locked TEXT CHECK (match_locked IN ('musicbrainz', 'spotify')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -189,7 +162,8 @@ CREATE TABLE IF NOT EXISTS albums (
 -- target in queries/albums.sql aligned with this expression.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_albums_title_musician ON albums (title, COALESCE(musician, ''));
 
--- Keep this expression aligned with GetAlbumsAlphabetical in queries/albums.sql.
+-- Keep this expression aligned with GetAlbumsAlphabetical in
+-- queries/albums.sql.
 CREATE INDEX IF NOT EXISTS idx_albums_alpha ON albums (
   CASE
     WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
@@ -198,8 +172,7 @@ CREATE INDEX IF NOT EXISTS idx_albums_alpha ON albums (
   UPPER(title)
 );
 
--- Ascending on purpose: GetLatestAlbums reads it backwards, which yields
--- created_at DESC, id DESC - exactly its ORDER BY.
+-- Ascending on purpose: read backwards it yields created_at DESC, id DESC.
 CREATE INDEX IF NOT EXISTS idx_albums_created_at ON albums (created_at);
 
 CREATE TABLE IF NOT EXISTS tracks (
@@ -226,9 +199,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   composer TEXT,
   copyright TEXT,
   language TEXT,
-  -- spotify_id and apple_id are not unique: two files of one recording are
-  -- both that track. explicit is the flag of whichever provider paired the
-  -- track; false also covers unknown.
+  -- Not unique: two files of one recording are both that track.
   spotify_id TEXT,
   apple_id INTEGER,
   explicit BOOLEAN NOT NULL DEFAULT false,
@@ -244,7 +215,8 @@ CREATE INDEX IF NOT EXISTS idx_track_album ON tracks (album_id, disc, track_inde
 
 CREATE INDEX IF NOT EXISTS idx_track_musician ON tracks (musician_id);
 
--- Keep this expression aligned with GetTracksAlphabetical in queries/tracks.sql.
+-- Keep this expression aligned with GetTracksAlphabetical in
+-- queries/tracks.sql.
 CREATE INDEX IF NOT EXISTS idx_track_alpha ON tracks (
   CASE
     WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
@@ -253,7 +225,7 @@ CREATE INDEX IF NOT EXISTS idx_track_alpha ON tracks (
   UPPER(title)
 );
 
--- Supports reconciliation of album dates from current track contributions.
+-- Reconciles album dates from current track contributions.
 CREATE INDEX IF NOT EXISTS music_track_dates ON tracks (album_id, release_date);
 
 CREATE TABLE IF NOT EXISTS track_musicians (
@@ -267,8 +239,7 @@ CREATE TABLE IF NOT EXISTS track_musicians (
 -- Finds an artist's tracks, in track_id order, without a scan of the table.
 CREATE INDEX IF NOT EXISTS idx_track_musicians_musician_track ON track_musicians (musician_id, track_id);
 
--- An artist's and an album's genres are their tracks' (the triggers below
--- keep them in step); no provider supplies genres.
+-- Triggers below keep artist and album genres in step with their tracks'.
 CREATE TABLE IF NOT EXISTS musician_genres (
   musician_id INTEGER NOT NULL,
   genre_id INTEGER NOT NULL,
@@ -303,9 +274,8 @@ CREATE TABLE IF NOT EXISTS album_genres (
   FOREIGN KEY (genre_id) REFERENCES genres (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- Scanner aliases use Go's Unicode trim/lower normalization; display spelling
--- and explicit sort tags do not define identity. Album and genre aliases use
--- the same normalization.
+-- Alias identity uses Go's Unicode trim/lower normalization, not display
+-- spelling or sort tags.
 CREATE TABLE IF NOT EXISTS music_artist_identity (
   identity_key TEXT PRIMARY KEY,
   musician_id INTEGER NOT NULL REFERENCES musicians (id) ON DELETE CASCADE
@@ -327,19 +297,9 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
   genre_id INTEGER NOT NULL REFERENCES genres (id) ON DELETE CASCADE
 );
 
--- Original tags support enrichment and the votes over an album's or artist's
--- tracks without probing files again. The Apple ids are the catalog ids an iTunes
--- Store purchase carries; NULL when the file has none. The MusicBrainz ids are
--- the ones the file's tags carry (the album artists' joined with ';' in credit
--- order), NULL when absent or not UUIDs; the album's ids are their majority.
--- The track artists' ids pair with their credits in music_credit_ids.
--- mb_recording_id, isrc and label are kept for recording-level lookups no
--- provider makes yet (docs/known-issues.md). track_total is 0 when untagged.
--- picture_stream is the index of the picture the file embeds, its front cover
--- when it marks one; NULL without one.
--- path_dependent marks a file whose name or folders can give it its title,
--- album, artist or track number, or gave it its disc number: a move resolves
--- it again (see ForgetTrackFingerprintHash).
+-- path_dependent: the name or folders gave the file its title, album, artist or
+-- track number, or its disc number; a move resolves it again
+-- (ForgetTrackFingerprintHash).
 CREATE TABLE IF NOT EXISTS music_track_metadata (
   track_id INTEGER PRIMARY KEY REFERENCES tracks (id) ON DELETE CASCADE,
   album_sort TEXT NOT NULL,
@@ -367,13 +327,13 @@ CREATE TABLE IF NOT EXISTS music_credit_metadata (
 );
 
 -- track_id before sort_name: the artist-sort vote groups an artist's credits by
--- track, and this order hands them over already grouped instead of sorting them.
+-- track, and this order hands them over already grouped instead of sorting
+-- them.
 CREATE INDEX IF NOT EXISTS music_credit_metadata_votes ON music_credit_metadata (musician_id, track_id, sort_name);
 
--- The MusicBrainz artist id a track's tags give each credit, paired by
--- position only when the tag holds one id per credit. Each row is a track's
--- one vote for musicians.musicbrainz_id: when two credits of a track resolve
--- to one artist, the first id stays.
+-- One vote per track for musicians.musicbrainz_id, paired by position only when
+-- the tag holds one id per credit; the first id stays when two credits resolve
+-- to one artist.
 CREATE TABLE IF NOT EXISTS music_credit_ids (
   track_id INTEGER NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
   musician_id INTEGER NOT NULL REFERENCES musicians (id) ON DELETE CASCADE,
@@ -385,81 +345,49 @@ CREATE TABLE IF NOT EXISTS music_credit_ids (
 -- The id vote reads one artist's rows.
 CREATE INDEX IF NOT EXISTS music_credit_ids_votes ON music_credit_ids (musician_id, musicbrainz_id);
 
--- Provider values are fallbacks for what the album's tracks leave out, the
--- keyless ones first: the MusicBrainz date, then the Spotify one, when no
--- valid local track date remains; the release and release group MusicBrainz
--- matched when no track carries one; and the type and track count Apple, then
--- MusicBrainz, then Spotify give. Spotify, the optional backup, is asked only
--- about albums neither Apple nor MusicBrainz matched.
--- local_cover_fingerprint hashes the static directory albums.cover_local's
--- copy is in and every source up to the one it was copied from (path, size,
--- modification time and, for a folder image, its permissions), so an unchanged choice is not copied again.
+-- local_cover_fingerprint hashes the cover_local copy's static directory and
+-- every source up to the one copied from, so an unchanged choice is not copied
+-- again.
 CREATE TABLE IF NOT EXISTS music_album_metadata (
   album_id INTEGER PRIMARY KEY REFERENCES albums (id) ON DELETE CASCADE,
-  -- The album type and track count Apple gives; albums.album_type takes the
-  -- type unless most of the album's tracks carry the compilation flag.
   apple_album_type TEXT CHECK (apple_album_type IN ('album', 'single', 'compilation')),
   apple_total_tracks INTEGER,
   local_cover_fingerprint TEXT,
   musicbrainz_release_id TEXT,
   musicbrainz_release_group_id TEXT,
   musicbrainz_date TEXT,
-  -- Apple's type wins over this one.
   musicbrainz_album_type TEXT CHECK (musicbrainz_album_type IN ('album', 'single', 'compilation')),
   musicbrainz_total_tracks INTEGER,
-  -- What the album's Spotify match gives; Apple's and MusicBrainz's win.
   spotify_date TEXT,
   spotify_album_type TEXT CHECK (spotify_album_type IN ('album', 'single', 'compilation')),
   spotify_total_tracks INTEGER,
-  -- The covers the Cover Art Archive and fanart.tv have for the album's
-  -- release group, and the one its Spotify match has, and the one of them the
-  -- lookup stages last gave albums.cover_source: an album with no other cover
-  -- takes the first found, in that order, and a cover Apple set since stays.
   caa_cover TEXT,
   fanarttv_cover TEXT,
   spotify_cover TEXT,
   art_cover TEXT,
-  -- The release group caa_cover and fanarttv_cover were found for. It
-  -- outlives the outcomes a refresh or a key change forgets, so a lookup
-  -- that then fails keeps covers still the album's group's.
+  -- Outlives the outcomes a refresh or key change forgets, so a failed lookup
+  -- keeps covers still the album's group's.
   art_group TEXT
 );
 
--- What the background worker found for an artist beyond its tags.
 CREATE TABLE IF NOT EXISTS music_musician_metadata (
   musician_id INTEGER PRIMARY KEY REFERENCES musicians (id) ON DELETE CASCADE,
-  -- The MusicBrainz artist a matched release credits under the artist's
-  -- name, or the one artist a search by name found; the id most of the
-  -- artist's tagged credits carry wins over it.
   musicbrainz_id TEXT,
-  -- The photos and backgrounds TheAudioDB and fanart.tv have for the artist,
-  -- and the photo of its Spotify match; musicians.thumb_source and
-  -- fanart_source take the first found, in that order.
   audiodb_thumb TEXT,
   audiodb_fanart TEXT,
   fanarttv_thumb TEXT,
   fanarttv_fanart TEXT,
   spotify_thumb TEXT,
-  -- The MusicBrainz artist id the TheAudioDB and fanart.tv values, and the
-  -- biography, were found for. It outlives the outcomes a refresh or a key
-  -- change forgets, so a lookup that then fails keeps what is still the
-  -- artist's, and an artist that lost its id loses them.
+  -- Outlives the outcomes a refresh or key change forgets; an artist that lost
+  -- its id loses these values.
   art_id TEXT
 );
 
--- Cached provider outcomes survive rescans, one per entity and provider, so
--- each provider's lookups keep their own status, reason and backoff. Apple,
--- which a scan looks albums up on, is the one provider that decides what an
--- album is: two local albums of one Apple collection merge. The providers the
--- background worker asks, MusicBrainz, the art services and Spotify, never
--- merge anything: a Spotify id another album or artist holds is recorded as
--- unmatched, reason claimed.
--- Entity type determines the owner; maintenance triggers remove entries when that owner is
--- deleted. A miss keeps the best
--- candidate's name and score so it can be explained. attempts counts the runs
--- (scans or worker passes) in a row whose lookup failed, failed_at is the
--- start (unix milliseconds) of the latest of them, so one run counts once, and
--- from the second, retry_after (unix seconds) holds the entity back until then.
+-- One row per entity and provider, surviving rescans. Only Apple merges albums;
+-- other providers record a claimed Spotify id as unmatched, reason claimed.
+-- attempts counts consecutive failed runs, failed_at is the run start (unix ms)
+-- so a run counts once, and from the second retry_after (unix s) holds the
+-- entity back.
 CREATE TABLE IF NOT EXISTS music_provider_matches (
   entity_type TEXT NOT NULL CHECK (entity_type IN ('album', 'musician', 'track')),
   entity_id INTEGER NOT NULL,
@@ -474,8 +402,7 @@ CREATE TABLE IF NOT EXISTS music_provider_matches (
   PRIMARY KEY (entity_type, entity_id, provider)
 );
 
--- Successful scanner baselines; size remains on the catalog row. Filesystem
--- identifiers are unsigned decimal text and SHA-256 is a 32-byte blob.
+-- Filesystem identifiers are unsigned decimal text; SHA-256 is a 32-byte blob.
 CREATE TABLE IF NOT EXISTS track_file_fingerprints (
   track_id INTEGER PRIMARY KEY NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
   mtime_ns INTEGER NOT NULL,
@@ -485,7 +412,6 @@ CREATE TABLE IF NOT EXISTS track_file_fingerprints (
   sha256 BLOB NOT NULL CHECK (typeof(sha256) = 'blob' AND length(sha256) = 32)
 );
 
--- Movies and playback metadata
 
 CREATE TABLE IF NOT EXISTS movies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -523,11 +449,11 @@ CREATE INDEX IF NOT EXISTS idx_movies_tmdb_id ON movies (tmdb_id);
 -- Keep this expression and tie-breaker aligned with GetMoviesLibraryAsc/Desc.
 CREATE INDEX IF NOT EXISTS idx_movies_title ON movies (LOWER(title), id);
 
--- Ascending, like idx_shows_created_at: read backwards it yields created_at
--- DESC with rowid DESC, the latest row's whole ORDER BY.
+-- Ascending on purpose: read backwards it yields created_at DESC, rowid DESC.
 CREATE INDEX IF NOT EXISTS idx_movies_created_at ON movies (created_at);
 
--- Stream indices are absolute ffprobe indices, including gaps from excluded streams.
+-- Stream indices are absolute ffprobe indices, including gaps from excluded
+-- streams.
 CREATE TABLE IF NOT EXISTS video_streams (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   movie_id INTEGER NOT NULL,
@@ -549,12 +475,13 @@ CREATE TABLE IF NOT EXISTS video_streams (
   color_space TEXT,
   color_primaries TEXT,
   color_transfer TEXT,
-  -- ffprobe tt/bb/tb/bt values indicate interlacing; NULL is treated as progressive.
+  -- ffprobe tt/bb/tb/bt values indicate interlacing; NULL is treated as
+  -- progressive.
   field_order TEXT,
   -- No display matrix is NULL; an explicit zero-degree matrix is 0.
   rotation INTEGER,
-  -- The Dolby Vision configuration record, NULL without one. Compatibility
-  -- id 0 (profile 5) has no HDR10 or SDR base layer to play without it.
+  -- Compatibility id 0 (profile 5) has no HDR10 or SDR base layer to play
+  -- without it.
   dv_profile INTEGER,
   dv_bl_signal_compatibility_id INTEGER,
   language TEXT,
@@ -663,7 +590,6 @@ CREATE TABLE IF NOT EXISTS movie_genres (
 -- movie_id makes the genre listings and counts covering reads of this index.
 CREATE INDEX IF NOT EXISTS idx_movie_genres_genre ON movie_genres (genre_id, movie_id);
 
--- An extra video may be shared by catalog rows representing the same film.
 CREATE TABLE IF NOT EXISTS movie_extra_videos (
   movie_id INTEGER NOT NULL,
   extra_video_id INTEGER NOT NULL,
@@ -672,8 +598,7 @@ CREATE TABLE IF NOT EXISTS movie_extra_videos (
   FOREIGN KEY (extra_video_id) REFERENCES extra_videos (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- Successful scanner baselines; size remains on the catalog row. Filesystem
--- identifiers are unsigned decimal text and SHA-256 is a 32-byte blob.
+-- Filesystem identifiers are unsigned decimal text; SHA-256 is a 32-byte blob.
 CREATE TABLE IF NOT EXISTS movie_file_fingerprints (
   movie_id INTEGER PRIMARY KEY NOT NULL REFERENCES movies (id) ON DELETE CASCADE,
   mtime_ns INTEGER NOT NULL,
@@ -682,18 +607,18 @@ CREATE TABLE IF NOT EXISTS movie_file_fingerprints (
   inode TEXT NOT NULL
 );
 
--- Pending descriptive enrichment does not invalidate usable technical media data.
--- attempts counts definitive TMDB misses; last_attempt_at (unix seconds) drives
--- the scanner's no-match backoff. A technical rescan resets both.
+-- Pending descriptive enrichment does not invalidate usable technical media
+-- data. attempts counts definitive TMDB misses; last_attempt_at (unix seconds)
+-- drives the scanner's no-match backoff. A technical rescan resets both.
 CREATE TABLE IF NOT EXISTS movie_tmdb_retries (
   movie_id INTEGER PRIMARY KEY NOT NULL REFERENCES movies (id) ON DELETE CASCADE,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_attempt_at INTEGER
 );
 
--- User activity
 
--- save_session_id and save_sequence order progress writes within a playback session.
+-- save_session_id and save_sequence order progress writes within a playback
+-- session.
 CREATE TABLE IF NOT EXISTS movie_watch_progress (
   user_id INTEGER NOT NULL,
   movie_id INTEGER NOT NULL,
@@ -724,8 +649,7 @@ CREATE TABLE IF NOT EXISTS user_liked_tracks (
 
 CREATE INDEX IF NOT EXISTS idx_user_liked_tracks_track ON user_liked_tracks (track_id);
 
--- Ascending on purpose: the liked list orders created_at DESC, rowid DESC,
--- and a backward scan of (user_id, created_at, rowid) yields exactly that.
+-- Ascending on purpose: a backward scan yields created_at DESC, rowid DESC.
 CREATE INDEX IF NOT EXISTS idx_user_liked_tracks_user_created ON user_liked_tracks (user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS user_liked_movies (
@@ -751,8 +675,7 @@ CREATE TABLE IF NOT EXISTS user_play_history (
 
 CREATE INDEX IF NOT EXISTS idx_user_play_history_track ON user_play_history (track_id);
 
--- Ascending on purpose: recently played orders played_at DESC, id DESC, and a
--- backward scan of (user_id, played_at, rowid) yields exactly that.
+-- Ascending on purpose: a backward scan yields played_at DESC, rowid DESC.
 CREATE INDEX IF NOT EXISTS idx_user_play_history_played_at ON user_play_history (user_id, played_at);
 
 CREATE TABLE IF NOT EXISTS user_track_stats (
@@ -770,7 +693,6 @@ CREATE INDEX IF NOT EXISTS idx_user_track_stats_play_count ON user_track_stats (
 
 CREATE INDEX IF NOT EXISTS idx_user_track_stats_track ON user_track_stats (track_id);
 
--- Playlists
 
 CREATE TABLE IF NOT EXISTS playlists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -844,7 +766,6 @@ CREATE TABLE IF NOT EXISTS playlist_collaborators (
 
 CREATE INDEX IF NOT EXISTS idx_playlist_collaborators_user ON playlist_collaborators (user_id);
 
--- Watch rooms
 
 CREATE TABLE IF NOT EXISTS watch_rooms (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -855,8 +776,8 @@ CREATE TABLE IF NOT EXISTS watch_rooms (
   ),
   audio_track INTEGER NOT NULL DEFAULT 0 CHECK (audio_track >= 0),
   subtitle_track INTEGER CHECK (subtitle_track >= 0),
-  -- Pin selected ordinals to stream identity so rescans detect reordered tracks.
-  -- NULL means no stream identity was pinned.
+  -- Pin selected ordinals to stream identity so rescans detect reordered
+  -- tracks. NULL means no stream identity was pinned.
   audio_stream_index INTEGER,
   audio_language TEXT,
   subtitle_stream_index INTEGER,
@@ -882,9 +803,9 @@ CREATE TABLE IF NOT EXISTS watch_room_members (
 
 CREATE INDEX IF NOT EXISTS idx_watch_room_members_user ON watch_room_members (user_id);
 
--- Notifications
 
--- Request-queue visibility is admin-only and enforced by handlers, not per-user targeting.
+-- Request-queue visibility is admin-only and enforced by handlers, not per-user
+-- targeting.
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_by_user_id INTEGER NOT NULL,
@@ -896,8 +817,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 CREATE INDEX IF NOT EXISTS idx_notifications_created_by_user ON notifications (created_by_user_id);
 
--- Ascending on purpose: the queue lists created_at DESC, id DESC, and a
--- backward scan of (created_at, rowid) yields exactly that order.
+-- Ascending on purpose: a backward scan yields created_at DESC, rowid DESC.
 CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications (created_at);
 
 CREATE TABLE IF NOT EXISTS notification_reads (
@@ -910,7 +830,6 @@ CREATE TABLE IF NOT EXISTS notification_reads (
 
 CREATE INDEX IF NOT EXISTS idx_notification_reads_user ON notification_reads (user_id);
 
--- Search infrastructure
 
 -- Generations invalidate the bounded in-memory typo indexes. Seed inserts must
 -- preserve existing generations when startup reapplies this schema.
@@ -961,7 +880,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_search_fts USING fts5 (
   tokenize = 'unicode61 remove_diacritics 2'
 );
 
--- Read-only term vocabularies support typo correction.
 CREATE VIRTUAL TABLE IF NOT EXISTS movies_fts_vocab USING fts5vocab (movies_fts, 'row');
 
 CREATE VIRTUAL TABLE IF NOT EXISTS albums_fts_vocab USING fts5vocab (albums_fts, 'row');
@@ -970,9 +888,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS musicians_fts_vocab USING fts5vocab (musician
 
 CREATE VIRTUAL TABLE IF NOT EXISTS tracks_search_fts_vocab USING fts5vocab (tracks_search_fts, 'row');
 
--- Maintenance triggers
 
--- Match-cache cleanup
 
 CREATE TRIGGER IF NOT EXISTS music_provider_matches_album_ad
 AFTER DELETE ON albums
@@ -992,7 +908,6 @@ BEGIN
   DELETE FROM music_provider_matches WHERE entity_type = 'track' AND entity_id = old.id;
 END;
 
--- Search indexing
 -- UPDATE triggers name only indexed inputs and fire only when one of them
 -- changed: an upsert or a move names the column whatever it writes. Album and
 -- musician changes also refresh denormalized track terms.
@@ -1143,7 +1058,6 @@ BEGIN
   WHERE t.musician_id = new.id;
 END;
 
--- Search vocabulary invalidation
 -- FTS and generation changes commit atomically. Only vocabularies affected
 -- by searchable field changes are invalidated.
 
@@ -1247,9 +1161,9 @@ BEGIN
   WHERE vocab_table = 'tracks_search_fts_vocab';
 END;
 
--- Music relationship reconciliation
 -- Local relationships reflect current track contributions, including cascades.
--- Explicit UPSERT clauses remain idempotent under an outer track UPSERT conflict policy.
+-- Explicit UPSERT clauses remain idempotent under an outer track UPSERT
+-- conflict policy.
 
 CREATE TRIGGER IF NOT EXISTS music_track_musicians_insert_relationships
 AFTER INSERT ON track_musicians
@@ -1333,8 +1247,8 @@ BEGIN
   );
 END;
 
--- Album deletion cascades away track contributions. Select surviving sort
--- votes first so only artists credited on the deleted album are updated.
+-- Select surviving sort votes first so only artists credited on the deleted
+-- album are updated.
 CREATE TRIGGER IF NOT EXISTS music_album_delete_artist_sorts
 BEFORE DELETE ON albums
 BEGIN
@@ -1357,9 +1271,8 @@ BEGIN
   ), name);
 END;
 
--- Album deletion cascades away the MusicBrainz id votes of its tracks' credits
--- too: the artists credited on it vote again without them, as
--- ReconcileMusicArtistMusicBrainzID does, a fixed MusicBrainz match first.
+-- Album deletion also drops its credits' MusicBrainz id votes; recompute like
+-- ReconcileMusicArtistMusicBrainzID.
 CREATE TRIGGER IF NOT EXISTS music_album_delete_artist_ids
 BEFORE DELETE ON albums
 BEGIN
@@ -1380,7 +1293,6 @@ BEGIN
   );
 END;
 
--- TV catalog: directories own shows; physical files own technical metadata.
 CREATE TABLE IF NOT EXISTS shows (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  directory_path TEXT NOT NULL UNIQUE,
@@ -1415,15 +1327,11 @@ CREATE TABLE IF NOT EXISTS shows (
 );
 -- Keep this expression and tie-breaker aligned with GetShowsLibraryAsc/Desc.
 CREATE INDEX IF NOT EXISTS idx_shows_name ON shows (LOWER(name), id);
--- Ascending on purpose: GetLatestShows reads it backwards, which yields
--- created_at DESC, id DESC - exactly its ORDER BY.
+-- Ascending on purpose: read backwards it yields created_at DESC, id DESC.
 CREATE INDEX IF NOT EXISTS idx_shows_created_at ON shows (created_at);
 
--- Show search infrastructure
--- This mirrors the movies index in the Search infrastructure section above but
--- lives here because CREATE TRIGGER ... ON shows resolves the table at creation
--- time, and the schema is applied top to bottom. Its vocabulary generation row
--- is seeded with the others up there.
+-- Mirrors the movies index above; lives here because CREATE TRIGGER ... ON
+-- shows needs the table to exist, and the schema applies top to bottom.
 
 CREATE VIRTUAL TABLE IF NOT EXISTS shows_fts USING fts5 (
   name,
@@ -1585,10 +1493,7 @@ CREATE TABLE
     color_primaries TEXT,
     color_transfer TEXT,
     field_order TEXT,
-    -- Display-matrix rotation in degrees; NULL when the stream has no
-    -- display matrix (an explicit 0-degree matrix persists as 0).
     rotation INTEGER,
-    -- Dolby Vision configuration record, as in video_streams.
     dv_profile INTEGER,
     dv_bl_signal_compatibility_id INTEGER,
     language TEXT,
@@ -1641,9 +1546,8 @@ CREATE TABLE
     FOREIGN KEY (file_id) REFERENCES show_files (id) ON DELETE CASCADE ON UPDATE CASCADE
   );
 CREATE INDEX IF NOT EXISTS idx_show_chapters_file ON show_chapters(file_id, start_time);
--- Per-file playback cache for TV. One show_files row can back several
--- episodes, so it keys on the physical file, exactly as its movie twin keys on
--- the movie row. Same fingerprint rules as remux_safety_verdicts above.
+-- Keyed on the physical file: one show_files row can back several episodes.
+-- Fingerprint rules as remux_safety_verdicts.
 CREATE TABLE IF NOT EXISTS show_remux_safety_verdicts (
   file_id INTEGER NOT NULL,
   stream_index INTEGER NOT NULL,
@@ -1653,8 +1557,7 @@ CREATE TABLE IF NOT EXISTS show_remux_safety_verdicts (
   PRIMARY KEY (file_id, stream_index),
   FOREIGN KEY (file_id) REFERENCES show_files (id) ON DELETE CASCADE ON UPDATE CASCADE
 );
--- Watch progress is per logical episode, not per file: two episodes in one
--- combined file keep separate positions. Same write-ordering columns as
+-- Per logical episode, not per file. Write-ordering columns as
 -- movie_watch_progress.
 CREATE TABLE IF NOT EXISTS show_episode_watch_progress (
   user_id INTEGER NOT NULL,
@@ -1770,7 +1673,6 @@ CREATE TABLE IF NOT EXISTS show_episode_guest_cast (
  PRIMARY KEY (episode_id, artist_id, character, credit_id)
 );
 
--- Reverse person credits, including appearances below the aggregate show level.
 CREATE INDEX IF NOT EXISTS idx_cast_artist ON cast (artist_id, movie_id);
 CREATE INDEX IF NOT EXISTS idx_crew_artist ON crew (artist_id, movie_id);
 CREATE INDEX IF NOT EXISTS idx_show_cast_artist ON show_cast (artist_id, show_id);
@@ -1782,27 +1684,22 @@ CREATE INDEX IF NOT EXISTS idx_show_episode_crew_artist ON show_episode_crew (ar
 CREATE INDEX IF NOT EXISTS idx_show_episode_guest_cast_artist ON show_episode_guest_cast (artist_id, episode_id);
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb_id ON shows (tmdb_id);
 
--- The mount points found beneath each library root, relative to it ("." is
--- the root itself), by path: device numbers follow probe order and change
--- across boots. A walk the server starts on its own keeps the missing files
--- beneath a recorded mount point that is not mounted, which leaves an empty,
--- readable directory rather than deleted files.
+-- Mount points under each library root ("." is the root), by path: device
+-- numbers change across boots. An unmounted recorded mount point leaves an
+-- empty directory, so a server-started walk must not treat its files as
+-- deleted.
 CREATE TABLE IF NOT EXISTS library_mount_points (
  root TEXT NOT NULL,
  mount_point TEXT NOT NULL,
  PRIMARY KEY (root, mount_point)
 ) WITHOUT ROWID;
 
--- Library artwork. Each image column holds the value the API returns, and its
--- _source column the provider reference (a TMDB path, or a Spotify, Apple,
--- Cover Art Archive, TheAudioDB or fanart.tv
--- URL) that the scanners and the movie editor write. A new source becomes the
--- returned value; writing the same source again keeps a downloaded copy that
--- replaced it, an /api/static/... URL. The triggers leave updated_at alone,
--- since movie playback fingerprints include it.
--- The static directory the artwork copies the image columns point at were made
--- in, one row at most. Files a pass finds in any other directory may have been
--- made from sources that changed since, so it starts that directory afresh.
+-- Each image column holds the API value; _source holds the provider reference
+-- scanners and the movie editor write. A new source becomes the value; the same
+-- source again keeps a downloaded copy. Triggers leave updated_at alone because
+-- movie playback fingerprints include it. One row: the static directory the
+-- copies were made in. Files in any other directory may come from changed
+-- sources, so the pass starts it afresh.
 CREATE TABLE IF NOT EXISTS artwork_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   static_dir TEXT NOT NULL
@@ -1906,7 +1803,6 @@ BEGIN
   UPDATE networks SET logo = new.logo_source WHERE id = new.id;
 END;
 
--- An album's own art wins over its provider's.
 CREATE TRIGGER IF NOT EXISTS albums_artwork_ai
 AFTER INSERT ON albums
 WHEN COALESCE(new.cover_local, new.cover_source) IS NOT NULL
@@ -1942,10 +1838,9 @@ BEGIN
   UPDATE musicians SET fanart = new.fanart_source WHERE id = new.id;
 END;
 
--- A copy lives in the folder of its row's provider ID, so a new ID returns
--- the source again, as a new source does: the artwork pass after a run of
--- changes lists only the rows whose ID names a folder it touches, and would
--- take a copy the row still pointed at in its old folder for an orphan.
+-- A copy lives in its row's provider-ID folder, so a new ID returns the source:
+-- the post-changes pass lists only rows whose ID names a touched folder and
+-- would take a copy in the old folder for an orphan.
 CREATE TRIGGER IF NOT EXISTS movies_artwork_key_au
 AFTER UPDATE OF tmdb_id ON movies
 WHEN new.tmdb_id IS NOT old.tmdb_id
@@ -1961,7 +1856,6 @@ BEGIN
   UPDATE artist SET profile = profile_source WHERE id = new.id AND profile LIKE '/api/static/%';
 END;
 
--- Seasons and episodes share their show's folder.
 CREATE TRIGGER IF NOT EXISTS shows_artwork_key_au
 AFTER UPDATE OF tmdb_id ON shows
 WHEN new.tmdb_id IS NOT old.tmdb_id
@@ -1980,11 +1874,9 @@ BEGIN
   UPDATE networks SET logo = logo_source WHERE id = new.id AND logo LIKE '/api/static/%';
 END;
 
--- An album's folder is its Spotify ID, else its Apple ID, else its
--- MusicBrainz release group, an empty ID naming none (providerKey in
--- internal/artwork, and SetAlbumCoverArtwork). Only a change of that folder
--- sends a copy back to its source: a release group found for an album Spotify
--- names keeps its copy. Its own art lives in a folder of its own and stays.
+-- Album folder: Spotify ID, else Apple ID, else MusicBrainz release group
+-- (providerKey in internal/artwork, SetAlbumCoverArtwork). Only a folder change
+-- sends a copy back to its source; own art lives in its own folder and stays.
 CREATE TRIGGER IF NOT EXISTS albums_artwork_key_au
 AFTER UPDATE OF spotify_id, apple_id, musicbrainz_release_group_id ON albums
 WHEN COALESCE(NULLIF(new.spotify_id, ''), CAST(new.apple_id AS TEXT), NULLIF(new.musicbrainz_release_group_id, ''))
@@ -1993,8 +1885,6 @@ BEGIN
   UPDATE albums SET cover = cover_source WHERE id = new.id AND cover_local IS NULL AND cover LIKE '/api/static/%';
 END;
 
--- A musician's folder is its Spotify ID, else its MusicBrainz artist, as
--- albums_artwork_key_au reads it.
 CREATE TRIGGER IF NOT EXISTS musicians_artwork_key_au
 AFTER UPDATE OF spotify_id, musicbrainz_id ON musicians
 WHEN COALESCE(NULLIF(new.spotify_id, ''), NULLIF(new.musicbrainz_id, ''))
@@ -2004,13 +1894,10 @@ BEGIN
   UPDATE musicians SET fanart = fanart_source WHERE id = new.id AND fanart LIKE '/api/static/%';
 END;
 
--- The image columns that still return their source: new rows and sources, and
--- images that failed or stay remote. With downloads on they are few, so the
--- artwork pass after a run of watcher-detected changes finds them without
--- reading the tables. The ListPending*Artwork queries name these indexes and
--- repeat their WHERE clauses term for term: SQLite uses a partial index only
--- for a query that contains its terms, and refuses to prepare one that names
--- it otherwise.
+-- Image columns still returning their source, so the post-changes artwork pass
+-- finds them without reading the tables. ListPending*Artwork repeat these WHERE
+-- clauses term for term: SQLite uses a partial index only for a query
+-- containing its terms, and refuses to prepare one that names it otherwise.
 CREATE INDEX IF NOT EXISTS idx_movies_artwork_pending ON movies (id)
 WHERE (poster_path_source IS NOT NULL AND poster_path IS poster_path_source)
    OR (backdrop_path_source IS NOT NULL AND backdrop_path IS backdrop_path_source);

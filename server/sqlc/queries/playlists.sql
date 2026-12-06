@@ -12,11 +12,8 @@ VALUES
 RETURNING *;
 
 -- name: GetPlaylistWithAccess :one
--- One seek for every playlist authorization decision: the playlist row by
--- primary key plus this user's collaborator row (if any) by the
--- (playlist_id, user_id) unique index. collaborator_can_edit is NULL when the
--- user is not a collaborator; the handler derives owner/edit/view from that
--- and p.user_id/p.is_public.
+-- One seek per authorization decision; collaborator_can_edit is NULL when the
+-- user is not a collaborator.
 SELECT
   p.*,
   pc.can_edit AS collaborator_can_edit
@@ -27,28 +24,14 @@ LEFT JOIN playlist_collaborators AS pc
 WHERE p.id = sqlc.arg(playlist_id);
 
 -- name: GetPlaylistsWithCollaboratorAccess :many
--- Playlists the user owns or collaborates on, newest-updated first. The two
--- access paths are separate indexed lookups (idx_playlist_user_content, then
--- idx_playlist_collaborators_user) glued with UNION ALL -- an OR would force a
--- scan of every user's playlists -- and they are disjoint because the
--- collaborator branch excludes playlists the user owns.
---
--- Track count and total duration are correlated subqueries, deliberately. The
--- grouped-pass form that lived here had no correlation to the requesting user,
--- so SQLite materialized it by scanning the whole tracks table and aggregating
--- every playlist in the database to annotate this user's handful of rows. Per
--- row these are index probes on idx_playlist_tracks_position (and the
--- (playlist_id, track_id) primary key), which is bounded by the page the
--- handler actually returns.
---
--- owner_name and owner_avatar name the playlist's owner, which a collaborator's
--- card shows; the handler folds them into an owner object.
---
--- artwork is a JSON array of the album covers of the playlist's first 24
--- tracks, in playlist order, for the card's collage. The handler keeps the
--- first four distinct ones. The 24 are taken before the covers are looked at,
--- so a long playlist without covers is still a short walk of
--- idx_playlist_tracks_position.
+-- Owned and collaborated playlists are separate indexed lookups glued with
+-- UNION ALL (an OR would scan every user's playlists); disjoint because the
+-- collaborator branch excludes owned ones. Track count and duration are
+-- correlated subqueries on purpose: the grouped form had no user correlation,
+-- so SQLite scanned the whole tracks table to annotate a handful of rows.
+-- artwork: covers of the first 24 tracks in playlist order, taken before covers
+-- are looked at so a long playlist without covers is a short
+-- idx_playlist_tracks_position walk; the handler keeps four distinct.
 SELECT
   accessible.*,
   (
@@ -113,7 +96,6 @@ FROM (
 ) AS accessible
 INNER JOIN users AS owner
   ON owner.id = accessible.user_id
--- updated_at has one-second resolution; the id keeps same-second ties stable.
 ORDER BY accessible.updated_at DESC, accessible.id DESC;
 
 -- name: UpdatePlaylist :one
@@ -166,9 +148,8 @@ WHERE id = ?
 RETURNING *;
 
 -- name: GetMoviePlaylistsWithCollaboratorAccess :many
--- The movie twin of GetPlaylistsWithCollaboratorAccess; see the notes there.
--- artwork holds the posters of the first 24 movies in the order they were
--- added; the handler keeps the first four distinct ones.
+-- The movie twin of GetPlaylistsWithCollaboratorAccess; artwork holds posters
+-- of the first 24 movies in added order.
 SELECT
   accessible.*,
   (
@@ -224,5 +205,4 @@ FROM (
 ) AS accessible
 INNER JOIN users AS owner
   ON owner.id = accessible.user_id
--- updated_at has one-second resolution; the id keeps same-second ties stable.
 ORDER BY accessible.updated_at DESC, accessible.id DESC;

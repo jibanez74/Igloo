@@ -16,8 +16,6 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: MovieExists :one
--- Existence probe for handlers that only need to 404 on an unknown movie;
--- avoids shipping the full 27-column row.
 SELECT
   EXISTS (
     SELECT 1
@@ -26,10 +24,8 @@ SELECT
   );
 
 -- name: GetMoviesByTmdbIDs :many
--- Resolves a batch of TMDB ids to library movies for the TMDB search mapper and
--- the person page, which mark each title "already in library". One indexed
--- pass over idx_movies_tmdb_id instead of a point query per title. tmdb_id is
--- not unique (two files of one film), so the lowest id is the one linked.
+-- tmdb_id is not unique (two files of one film); the lowest id is the one
+-- linked.
 SELECT
   tmdb_id,
   CAST(MIN(id) AS INTEGER) AS id
@@ -44,9 +40,8 @@ LEFT JOIN movie_file_fingerprints f ON f.movie_id = c.id
 LEFT JOIN movie_tmdb_retries r ON r.movie_id = c.id;
 
 -- name: GetMovieScanIndexUnder :many
--- GetMovieScanIndex for one path a run of watcher-detected changes covers:
--- the file at path, or every file beneath it. lower and upper bound the
--- children, path + '/' and path + '0' ('/' + 1), so the UNIQUE index seeks.
+-- lower and upper bound the children (path + '/' and path + '0') so the UNIQUE
+-- index seeks.
 SELECT c.id, c.file_path, c.tmdb_id, r.movie_id IS NOT NULL AS pending_retry, r.attempts AS retry_attempts, r.last_attempt_at, c.size, f.mtime_ns, f.ctime_ns, f.device, f.inode
 FROM movies c
 LEFT JOIN movie_file_fingerprints f ON f.movie_id = c.id
@@ -54,18 +49,13 @@ LEFT JOIN movie_tmdb_retries r ON r.movie_id = c.id
 WHERE c.file_path = sqlc.arg(path) OR (c.file_path >= sqlc.arg(lower) AND c.file_path < sqlc.arg(upper));
 
 -- name: CountMoviesPendingEnrichment :one
--- The pending_enrichment a scan reports when it reads only part of the index:
--- a movie with no TMDB match or a queued retry.
 SELECT COUNT(*) FROM movies c
 WHERE c.tmdb_id IS NULL OR EXISTS (SELECT 1 FROM movie_tmdb_retries r WHERE r.movie_id = c.id);
 
 -- name: GetLatestMovies :many
--- The home rail renders title, poster and year; backdrop_path and overview
--- are for the billboard, which features the newest movie when nothing is in
--- progress. Certification is deliberately absent so the row matches the
--- documented LatestMovie exactly.
--- CURRENT_TIMESTAMP only has second resolution, so id breaks the ties a bulk
--- scan creates, as GetLatestShows does.
+-- Certification is deliberately absent so the row matches the documented
+-- LatestMovie. CURRENT_TIMESTAMP has second resolution, so id breaks bulk-scan
+-- ties.
 SELECT
   id,
   title,
@@ -78,7 +68,6 @@ ORDER BY created_at DESC, id DESC
 LIMIT 12;
 
 -- name: UpsertMovie :one
--- Existing movies retain descriptions; confirmed TMDB details are applied separately.
 INSERT INTO movies (
   title,
   file_path,
@@ -168,7 +157,6 @@ VALUES
 ON CONFLICT (movie_id, artist_id, job, department) DO NOTHING;
 
 -- name: CreateMovieProductionCompany :exec
--- Link movie to production company via junction table
 INSERT INTO movie_production_companies (
   movie_id,
   production_company_id
@@ -178,12 +166,10 @@ VALUES
 ON CONFLICT (movie_id, production_company_id) DO NOTHING;
 
 -- name: DeleteMovieProductionCompanies :exec
--- Remove all production company links for a movie
 DELETE FROM movie_production_companies
 WHERE movie_id = ?;
 
 -- name: DeleteMovieVideoStreams :exec
--- Delete all video streams for a movie
 DELETE FROM video_streams
 WHERE movie_id = ?;
 
@@ -219,7 +205,6 @@ VALUES
   (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: DeleteMovieAudioStreams :exec
--- Delete all audio streams for a movie
 DELETE FROM audio_streams
 WHERE movie_id = ?;
 
@@ -241,7 +226,6 @@ VALUES
   (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: DeleteMovieSubtitles :exec
--- Delete all subtitles for a movie
 DELETE FROM subtitles
 WHERE movie_id = ?;
 
@@ -259,7 +243,6 @@ VALUES
   (?, ?, ?, ?, ?, ?, ?);
 
 -- name: DeleteMovieChapters :exec
--- Delete all chapters for a movie
 DELETE FROM chapters
 WHERE movie_id = ?;
 
@@ -273,7 +256,6 @@ VALUES
   (?, ?, ?);
 
 -- name: CreateMovieGenre :exec
--- Link movie to genre via junction table
 INSERT INTO movie_genres (
   movie_id,
   genre_id
@@ -283,13 +265,12 @@ VALUES
 ON CONFLICT (movie_id, genre_id) DO NOTHING;
 
 -- name: DeleteMovieGenres :exec
--- Remove all genre links for a movie
 DELETE FROM movie_genres
 WHERE movie_id = ?;
 
 -- name: UpsertExtraVideo :one
--- Insert or update an extra video by external_id (e.g. TMDB video id). Use for trailers/special features.
--- Call with a non-null external_id so conflicts are detected; then link via CreateMovieExtraVideo.
+-- Call with a non-null external_id so conflicts are detected; then link via
+-- CreateMovieExtraVideo.
 INSERT INTO extra_videos (
   title,
   external_id,
@@ -308,7 +289,6 @@ SET
 RETURNING id;
 
 -- name: CreateMovieExtraVideo :exec
--- Link a movie to an extra video (trailer/special feature). Idempotent.
 INSERT INTO movie_extra_videos (
   movie_id,
   extra_video_id
@@ -318,12 +298,10 @@ VALUES
 ON CONFLICT (movie_id, extra_video_id) DO NOTHING;
 
 -- name: DeleteMovieExtraVideos :exec
--- Remove all extra-video links for a movie (e.g. before re-scanning).
 DELETE FROM movie_extra_videos
 WHERE movie_id = ?;
 
 -- name: GetCastByMovieID :many
--- Cast for a movie with artist name and profile (for details view).
 SELECT
   c.id,
   c.character,
@@ -338,7 +316,6 @@ WHERE c.movie_id = ?
 ORDER BY c.cast_order;
 
 -- name: GetCrewByMovieID :many
--- Crew for a movie with artist name (for details view).
 SELECT
   c.id,
   c.job,
@@ -354,7 +331,6 @@ ORDER BY
   c.job;
 
 -- name: GetGenresByMovieID :many
--- Genres linked to a movie (for details view).
 SELECT
   g.id,
   g.tag
@@ -365,7 +341,6 @@ WHERE mg.movie_id = ?
 ORDER BY g.tag;
 
 -- name: GetProductionCompaniesByMovieID :many
--- Production companies linked to a movie (for details view).
 SELECT
   pc.id,
   pc.name
@@ -376,11 +351,9 @@ WHERE mpc.movie_id = ?
 ORDER BY pc.name;
 
 -- name: GetRandomLibraryTrailers :many
--- One random YouTube trailer per movie, bounded by row_limit, for the pre-roll
--- library pool. The bare ev.key under GROUP BY picks any of the movie's trailers.
--- The pick runs on the link table alone, so movies is read only for the chosen
--- rows; the movie_id foreign key means the join drops none of them. The outer
--- ORDER BY keeps the random order, which preroll.Select consumes as given.
+-- The pick runs on the link table alone so movies is read only for chosen rows;
+-- the bare ev.key under GROUP BY picks any trailer. The outer ORDER BY keeps
+-- the random order preroll.Select consumes.
 SELECT m.id AS movie_id, m.title, m.tmdb_id, pick.youtube_key
 FROM (
   SELECT mev.movie_id, ev.key AS youtube_key, RANDOM() AS shuffle
@@ -397,7 +370,6 @@ INNER JOIN movies AS m ON m.id = pick.movie_id
 ORDER BY pick.shuffle;
 
 -- name: GetMovieExtraVideos :many
--- List all extra videos (trailers, special features) linked to a movie.
 SELECT
   ev.id,
   ev.title,
@@ -413,8 +385,8 @@ ORDER BY
   ev.title;
 
 -- name: UpdateMovie :execrows
--- Dedicated UPDATE for movie metadata (used by Edit feature).
--- Does NOT touch file-level fields (file_path, file_name, size, container, mime_type).
+-- Does NOT touch file-level fields (file_path, file_name, size, container,
+-- mime_type).
 UPDATE movies
 SET
   title = ?,
@@ -438,22 +410,18 @@ SET
 WHERE id = ?;
 
 -- name: DeleteMovieCast :exec
--- Remove all cast entries for a movie (used before re-identifying with TMDB).
 DELETE FROM cast
 WHERE movie_id = ?;
 
 -- name: DeleteMovieCrew :exec
--- Remove all crew entries for a movie (used before re-identifying with TMDB).
 DELETE FROM crew
 WHERE movie_id = ?;
 
 -- name: DeleteMovie :exec
--- Delete a movie by ID. Related data is cascade-deleted via ON DELETE CASCADE.
 DELETE FROM movies
 WHERE id = ?;
 
 -- name: GetVideoStreamsByMovieID :many
--- Video streams for a movie (for technical details display).
 SELECT
   *
 FROM video_streams
@@ -461,7 +429,6 @@ WHERE movie_id = ?
 ORDER BY stream_index;
 
 -- name: GetAudioStreamsByMovieID :many
--- Audio streams for a movie (for technical details and playback settings).
 SELECT
   *
 FROM audio_streams
@@ -469,7 +436,6 @@ WHERE movie_id = ?
 ORDER BY stream_index;
 
 -- name: GetSubtitlesByMovieID :many
--- Subtitle tracks for a movie (for technical details display).
 SELECT
   *
 FROM subtitles
@@ -477,7 +443,6 @@ WHERE movie_id = ?
 ORDER BY stream_index;
 
 -- name: GetChaptersByMovieID :many
--- Chapters for a movie (for technical details display).
 SELECT
   *
 FROM chapters
@@ -490,7 +455,7 @@ SELECT
 FROM movies;
 
 -- name: GetMoviesLibraryAsc :many
--- Paginated library A-Z (id tie-breaker so LIMIT/OFFSET is stable when titles match).
+-- id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 SELECT
   id,
   title,
@@ -505,7 +470,7 @@ LIMIT ?
 OFFSET ?;
 
 -- name: GetMoviesLibraryDesc :many
--- Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when titles match).
+-- id tie-breaker keeps LIMIT/OFFSET stable when titles match.
 SELECT
   id,
   title,
@@ -520,13 +485,10 @@ LIMIT ?
 OFFSET ?;
 
 -- name: GetMovieGenresWithCounts :many
--- Movie genres with counts per tag (genre_type movie only).
---
--- backdrop_candidates is a JSON array of up to eight backdrops, newest movie
--- first, for the genre tile. The handler picks one per genre: a single pick
--- here would repeat, because the newest movie is the newest in each of its
--- genres. Walking idx_movie_genres_genre backwards reads the newest first
--- without a sort.
+-- backdrop_candidates holds up to eight backdrops, newest movie first; the
+-- handler picks one per genre because a single pick here would repeat (the
+-- newest movie is newest in each of its genres). Walking idx_movie_genres_genre
+-- backwards reads them without a sort.
 SELECT
   g.id AS genre_id,
   g.tag AS genre_tag,
@@ -599,8 +561,8 @@ DELETE FROM movies WHERE id = ? AND file_path = ?;
 -- name: GetMovieByPath :one
 SELECT id, file_path, tmdb_id FROM movies WHERE file_path = ?;
 
--- A reprobe keeps an existing miss backoff: the search is derived from the
--- file name, which a technical change to the same path leaves alone.
+-- A reprobe keeps an existing miss backoff: the search derives from the file
+-- name, which a technical change to the same path leaves alone.
 -- name: MarkMovieTmdbRetry :exec
 INSERT INTO movie_tmdb_retries (movie_id) VALUES (?)
 ON CONFLICT (movie_id) DO NOTHING;
@@ -648,10 +610,10 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: MoveMovieFile :execrows
--- A file renamed or moved within the library keeps its row, and everything
--- that refers to it. A renamed unmatched movie's title and year follow the
--- new file name, as an import's do; a move that keeps the name keeps them,
--- edits included. SET reads the row as it was, so file_name is the old name.
+-- A renamed or moved file keeps its row and references. A renamed unmatched
+-- movie's title and year follow the new file name; a move that keeps the name
+-- keeps them, edits included. SET reads the old row, so file_name is the old
+-- name.
 UPDATE movies SET
   file_path = sqlc.arg(new_path),
   file_name = sqlc.arg(file_name),

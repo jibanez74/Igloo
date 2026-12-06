@@ -6,12 +6,9 @@ SET status = excluded.status, reason = excluded.reason, candidate = excluded.can
   attempts = excluded.attempts, failed_at = excluded.failed_at, retry_after = excluded.retry_after;
 
 -- name: GetMusicProviderMatchFailure :one
--- The failure bookkeeping of the provider's failed outcome for the entity; no
--- row otherwise.
 SELECT attempts, failed_at, retry_after
 FROM music_provider_matches
 WHERE entity_type = ? AND entity_id = ? AND provider = ? AND status = 'failed';
 
 -- name: DeleteMusicProviderMatches :exec
--- Every provider's outcome for the entity.
 DELETE FROM music_provider_matches WHERE entity_type = ? AND entity_id = ?;
