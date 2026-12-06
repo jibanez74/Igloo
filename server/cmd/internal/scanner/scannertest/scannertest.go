@@ -18,13 +18,11 @@ import (
 	"igloo/cmd/internal/ffprobe"
 )
 
-// LogEntry is one captured log call.
 type LogEntry struct {
 	Msg  string
 	Args []any
 }
 
-// Logger records log calls by level for assertions.
 type Logger struct {
 	mu           sync.Mutex
 	DebugEntries []LogEntry
@@ -44,24 +42,18 @@ func (l *Logger) Info(msg string, args ...any)  { l.log(&l.InfoEntries, msg, arg
 func (l *Logger) Warn(msg string, args ...any)  { l.log(&l.WarnEntries, msg, args) }
 func (l *Logger) Error(msg string, args ...any) { l.log(&l.ErrorEntries, msg, args) }
 
-// WarnMentions reports whether a warning with the given message carries
-// needle in any of its structured values. Errors and Stringers are matched
-// on their text, so "error", err arguments can be searched too.
 func (l *Logger) WarnMentions(msg, needle string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return mentions(l.WarnEntries, msg, needle)
 }
 
-// DebugMentions is WarnMentions for debug entries, which is where the
-// scanners report deferrals that are not failures.
 func (l *Logger) DebugMentions(msg, needle string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return mentions(l.DebugEntries, msg, needle)
 }
 
-// ErrorCount reports how many errors were logged with the given message.
 func (l *Logger) ErrorCount(msg string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -100,14 +92,11 @@ func argText(arg any) string {
 	return ""
 }
 
-// SettledNow is a clock two minutes ahead, past scanner.FileQuietPeriod, so
-// files a test has just written are old enough to scan instead of deferred.
+// SettledNow is two minutes ahead, past scanner.FileQuietPeriod.
 func SettledNow() time.Time {
 	return time.Now().Add(2 * time.Minute)
 }
 
-// WriteFile writes contents to path, creating parent directories, and fails
-// the test on error. It returns path so fixtures can be declared inline.
 func WriteFile(t testing.TB, path, contents string) string {
 	t.Helper()
 	err := os.MkdirAll(filepath.Dir(path), 0o755)
@@ -121,8 +110,6 @@ func WriteFile(t testing.TB, path, contents string) string {
 	return path
 }
 
-// WaitForGroup waits for wait to drain or fails the test after timeout, so a
-// scan that never stops reports what it was instead of hanging the package.
 func WaitForGroup(t testing.TB, wait *sync.WaitGroup, timeout time.Duration, what string) {
 	t.Helper()
 	done := make(chan struct{})
@@ -133,7 +120,6 @@ func WaitForGroup(t testing.TB, wait *sync.WaitGroup, timeout time.Duration, wha
 	WaitForSignal(t, done, timeout, what)
 }
 
-// WaitForSignal receives from signal or fails the test after timeout.
 func WaitForSignal(t testing.TB, signal <-chan struct{}, timeout time.Duration, what string) {
 	t.Helper()
 	select {
@@ -143,9 +129,6 @@ func WaitForSignal(t testing.TB, signal <-chan struct{}, timeout time.Duration, 
 	}
 }
 
-// InotifyInstances counts this process's open inotify instances; the library
-// watcher holds exactly one while it runs. It skips the test where the
-// process's descriptors cannot be listed.
 func InotifyInstances(t testing.TB) int {
 	t.Helper()
 	entries, err := os.ReadDir("/proc/self/fd")
@@ -162,7 +145,6 @@ func InotifyInstances(t testing.TB) int {
 	return count
 }
 
-// CountRows runs a single-column count query and fails the test on error.
 func CountRows(t testing.TB, db *sql.DB, query string, args ...any) int {
 	t.Helper()
 	var count int
@@ -173,7 +155,6 @@ func CountRows(t testing.TB, db *sql.DB, query string, args ...any) int {
 	return count
 }
 
-// Probe answers every metadata request through Callback.
 type Probe struct {
 	Callback func(context.Context, string) (*ffprobe.FfprobeResult, error)
 }
@@ -186,10 +167,8 @@ func (p *Probe) GetAudioMetadata(ctx context.Context, path string) (*ffprobe.Ffp
 	return p.Callback(ctx, path)
 }
 
-// CountingProbe counts metadata requests so rescans can assert that unchanged
-// files are not re-probed. Hook answers a request when set; otherwise a copy
-// of Default is returned. Scanners probe on worker goroutines, so the counter
-// is locked.
+// CountingProbe: Hook answers when set, else a copy of Default. Scanners probe
+// on worker goroutines, so the counter is locked.
 type CountingProbe struct {
 	mu      sync.Mutex
 	calls   int
@@ -222,11 +201,8 @@ func (p *CountingProbe) Calls() int {
 	return p.calls
 }
 
-// GateProbe holds every metadata request until Release, so a test can act
-// while a scan is known to be inside probing. Each request reports its path
-// on Entered, dropping the report once the buffer is full so repeated
-// requests never block, then waits for Release or its context. A released
-// request answers with a copy of Result.
+// GateProbe holds requests until Release. Entered reports are dropped once
+// its buffer is full so repeated requests never block.
 type GateProbe struct {
 	Result  *ffprobe.FfprobeResult
 	Entered chan string
@@ -261,8 +237,6 @@ func (p *GateProbe) GetAudioMetadata(ctx context.Context, path string) (*ffprobe
 	return p.GetMetadata(ctx, path)
 }
 
-// WaitEntered returns the path of the first request still unread on Entered,
-// or fails the test after timeout.
 func (p *GateProbe) WaitEntered(t testing.TB, timeout time.Duration, what string) string {
 	t.Helper()
 	select {

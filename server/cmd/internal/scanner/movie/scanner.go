@@ -13,16 +13,9 @@ import (
 	"igloo/cmd/internal/tmdb"
 )
 
-// Dependencies are the application services used by Scanner. Callbacks keep
-// the scanner independent from the HTTP application package.
-//
-// DB, Queries, Logger and Ffprobe are required. Tmdb is optional -- without it
-// movies are indexed from their filenames alone. The remaining fields are
-// defaulted by New, so a caller that does not care about scan cancellation,
-// shutdown tracking, cross-scanner write serialization, or cache invalidation
-// may leave them zero.
+// DB, Queries, Logger and Ffprobe are required. Tmdb is optional: without it
+// movies are indexed from filenames alone. New defaults the rest.
 type Dependencies struct {
-	// Now controls quiet-period eligibility and defaults to time.Now.
 	Now                         func() time.Time
 	DB                          *sql.DB
 	Queries                     *database.Queries
@@ -40,7 +33,6 @@ type Dependencies struct {
 	ScanFinished func(scoped bool)
 }
 
-// Scanner scans and persists the configured movie library.
 type Scanner struct {
 	Dependencies
 	waitForRetry func(context.Context, time.Duration) error
@@ -53,8 +45,6 @@ type Scanner struct {
 	revision     scanner.Revision
 }
 
-// New constructs a scanner, defaulting the optional dependencies so the rest
-// of the package can use them unconditionally.
 func New(deps Dependencies) *Scanner {
 	if deps.Now == nil {
 		deps.Now = time.Now

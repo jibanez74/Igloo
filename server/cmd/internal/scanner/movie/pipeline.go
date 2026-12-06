@@ -11,19 +11,16 @@ import (
 )
 
 const (
-	// scanWorkers bounds concurrent ffprobe runs and TMDB lookups. Raising it
-	// needs a TMDB rate limiter first.
+	// Raising scanWorkers needs a TMDB rate limiter first.
 	scanWorkers         = 2
 	slowOperation       = 5 * time.Second
 	deferredRetryWindow = 120 * time.Second
 	maxDeferredRetries  = 2
 )
 
-// Issue texts specific to the movie scanner. The shared ones live in
-// scanner/status.go; these say something only this scanner can say.
 const (
-	// Movie retries a deferred file within the run, so it does not promise the
-	// next scan the way scanner.ReasonFileDeferredNextScan does.
+	// Movie retries a deferred file within the run, unlike
+	// scanner.ReasonFileDeferredNextScan.
 	reasonDeferredInRun = "The file is still changing or has not been quiet for 60 seconds. It remains deferred until a later attempt."
 	reasonFailed        = "Unable to inspect, probe, or save this movie. Any previous record was preserved."
 	reasonEnrichment    = "Descriptions could not be updated. Local movie data remains available; enrichment will retry later."
@@ -62,8 +59,7 @@ type probeResult struct {
 	err        error
 }
 
-// logSlow reports operations that took at least slowOperation. Defer it with
-// time.Now() so the start is captured when the call is deferred.
+// Defer logSlow with time.Now() so the start is captured at the defer.
 func (s *Scanner) logSlow(message string, started time.Time, args ...any) {
 	elapsed := time.Since(started)
 	if elapsed >= slowOperation {
@@ -78,8 +74,8 @@ func (s *Scanner) closeInspection(inspection *scanner.FileInspection, path strin
 	}
 }
 
-// prepareFile runs on a worker: it inspects and probes without touching the
-// database, so a worker never waits behind the coordinator's transaction.
+// prepareFile never touches the database, so a worker never waits behind the
+// coordinator's transaction.
 func (s *Scanner) prepareFile(ctx context.Context, job probeJob) probeResult {
 	defer s.logSlow("slow movie inspection/probe", time.Now(), "path", job.file.Path)
 	result := probeResult{job: job}
@@ -103,8 +99,6 @@ func (s *Scanner) prepareFile(ctx context.Context, job probeJob) probeResult {
 	return result
 }
 
-// runMovieScan expects beginReport to have published the run it continues.
-// changes is nil for a library scan.
 func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	report := newScanReport(s.Status())
 	ctx := s.ScanContext
@@ -116,11 +110,9 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		stopProgressLog()
 		contextErr := ctx.Err()
 		if contextErr != nil {
-			// Warn, not Info: an interrupted run leaves the tail of the job
-			// list undispatched, so whole movies can be missing from the
-			// catalog with no other sign. Warn also rides the logger's severe-
-			// record flush, which is what gets this line onto disk when the
-			// cancellation came from shutdown.
+			// Warn, not Info: an interrupted run leaves jobs undispatched, so whole
+			// movies can be missing with no other sign, and Warn is flushed to
+			// disk on shutdown.
 			s.Logger.Warn("movie scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
 		}
 		report.Finish(&report.status.Progress, contextErr != nil)
@@ -129,8 +121,6 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		now := *report.status.FinishedAt
 		s.Logger.Info("movie scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "enriched", report.status.Enriched, "pending", report.status.PendingEnrichment)
 	}()
-	// fail marks a fatal error; a cancellation is reported once by the deferred
-	// finish instead.
 	fail := func(err error, reason string) {
 		contextErr := ctx.Err()
 		if contextErr != nil {
@@ -141,8 +131,6 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		report.Issue("", report.status.Phase, reason)
 	}
 	s.Logger.Info("movie scan phase", "run", report.status.RunID, "phase", scanner.PhaseDiscovery, "directory", directory)
-	// A run of changes reads only the catalog rows beneath its paths, and the
-	// pending count it publishes from the database instead of the index.
 	paths := changes.Resolve(directory)
 	s.outstanding.Carry(&report.Report, changes, paths)
 	index, catalog, err := s.loadMovieScanIndex(ctx, changes, paths)
@@ -233,8 +221,6 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	s.enrichMovies(ctx, scan, report, files)
 }
 
-// processLocal probes the files at indexes on the worker pool and persists
-// each result on this goroutine. Dispatch stops once dispatchBefore passes.
 func (s *Scanner) processLocal(ctx context.Context, scan *movieScanContext, report *scanReport, files []localFile, indexes []int, dispatchBefore time.Time) {
 	jobs := make([]probeJob, 0, len(indexes))
 	for _, index := range indexes {

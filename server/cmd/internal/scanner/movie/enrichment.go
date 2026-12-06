@@ -25,8 +25,8 @@ type enrichmentResult struct {
 	providerErr error
 }
 
-// prepareEnrichment runs on a worker and never touches the database; the
-// persisting transaction re-checks the catalog identity it was given.
+// prepareEnrichment never touches the database; the persisting transaction
+// re-checks the catalog identity it was given.
 func (s *Scanner) prepareEnrichment(ctx context.Context, job enrichmentJob) enrichmentResult {
 	defer s.logSlow("slow movie enrichment", time.Now(), "path", job.file.Path)
 	result := enrichmentResult{job: job}
@@ -40,9 +40,8 @@ func (s *Scanner) prepareEnrichment(ctx context.Context, job enrichmentJob) enri
 		return result
 	}
 	searchTitle, year := tmdbSearchTitle(job.file.Path)
-	// A file with no title at all (an extension-only name) has nothing to
-	// search for; it is recorded as a miss instead of querying TMDB for an
-	// empty title. Release-noise-only names still search their raw title.
+	// An extension-only name has nothing to search for: record a miss rather
+	// than query TMDB with an empty title.
 	var details *tmdb.TmdbMovie
 	var err error
 	searchable := searchTitle != "" || job.baseline.TmdbID.Valid
@@ -56,8 +55,6 @@ func (s *Scanner) prepareEnrichment(ctx context.Context, job enrichmentJob) enri
 	return result
 }
 
-// tmdbSearchTitle derives the TMDB query for a file: the normalised parsed
-// title, or the raw parsed title when normalisation strips it to nothing.
 func tmdbSearchTitle(path string) (string, int) {
 	titleYear := movieTitleYear(path)
 	searchTitle := tmdbmatch.NormalizeTitleForSearch(titleYear.Title)
@@ -79,8 +76,8 @@ func (s *Scanner) enrichMovies(ctx context.Context, scan *movieScanContext, repo
 			candidates = append(candidates, enrichmentJob{file: file.file, baseline: entry, changes: scan.changes})
 		}
 	}
-	// Publish the total only once there is a provider to work through it;
-	// otherwise the run ends showing a progress bar stuck at 0/N.
+	// Publish the total only once a provider exists, or the run shows a
+	// progress bar stuck at 0/N.
 	if s.Tmdb == nil {
 		return
 	}
@@ -116,10 +113,8 @@ func (s *Scanner) enrichMovies(ctx context.Context, scan *movieScanContext, repo
 		})
 }
 
-// recordEnrichment classifies one finished enrichment, mirroring recordLocal.
-// A deferral means the file changed or is still inside the quiet period: the
-// movie stays pending and retries on a later scan, so it is not a failure and
-// raises no issue for the user.
+// A deferral (file changed or still in its quiet period) leaves the movie
+// pending for a later scan: not a failure, no issue raised.
 func (s *Scanner) recordEnrichment(report *scanReport, result enrichmentResult, outcome enrichmentOutcome) {
 	var deferred *scanner.FileDeferral
 	isDeferred := errors.As(result.err, &deferred)

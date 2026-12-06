@@ -8,16 +8,12 @@ import (
 	"syscall"
 )
 
-// watchMask watches a directory for its entries' changes and for its own
-// removal or unmount. IN_DONT_FOLLOW keeps directory symlinks unwatched, as
-// the scanner walk does, and IN_EXCL_UNLINK drops events from files already
-// unlinked while still open.
+// IN_DONT_FOLLOW keeps directory symlinks unwatched, as the scanner walk does;
+// IN_EXCL_UNLINK drops events from files already unlinked but still open.
 const watchMask = syscall.IN_CREATE | syscall.IN_DELETE | syscall.IN_MOVED_FROM | syscall.IN_MOVED_TO |
 	syscall.IN_MODIFY | syscall.IN_CLOSE_WRITE | syscall.IN_ATTRIB | syscall.IN_DELETE_SELF | syscall.IN_MOVE_SELF |
 	syscall.IN_ONLYDIR | syscall.IN_DONT_FOLLOW | syscall.IN_EXCL_UNLINK
 
-// readBuffer holds many events per read; one event is at most the header plus
-// NAME_MAX+1 name bytes.
 const readBuffer = 256 * (syscall.SizeofInotifyEvent + syscall.NAME_MAX + 1)
 
 type inotify struct {
@@ -29,9 +25,8 @@ type inotify struct {
 	readErr  error
 }
 
-// newNotifier opens one inotify instance. The descriptor is nonblocking, so
-// os.NewFile parks reads on the runtime poller and Close unblocks them; the
-// reader goroutine joins wait.
+// The descriptor is nonblocking so os.NewFile parks reads on the runtime
+// poller and Close unblocks them.
 func newNotifier(wait *sync.WaitGroup) (notifier, error) {
 	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
 	if err != nil {
@@ -65,8 +60,8 @@ func (n *inotify) remove(wd int32) error {
 }
 
 // control runs call on the descriptor while holding it open. A setup walk
-// outlives its session, so once the instance is closed it must fail rather
-// than reach whatever instance reused the descriptor's number.
+// outlives its session, so after close it must fail rather than reach another
+// instance that reused the descriptor number.
 func (n *inotify) control(name string, call func(fd int) error) error {
 	var callErr error
 	err := n.conn.Control(func(fd uintptr) { callErr = call(int(fd)) })
@@ -83,7 +78,6 @@ func (n *inotify) events() <-chan rawEvent {
 	return n.out
 }
 
-// err is valid once events is closed.
 func (n *inotify) err() error {
 	return n.readErr
 }
@@ -119,8 +113,7 @@ func (n *inotify) read() {
 	}
 }
 
-// decode splits one read into events. The kernel never splits an event across
-// reads.
+// The kernel never splits an event across reads.
 func decode(buffer []byte) []rawEvent {
 	var events []rawEvent
 	for offset := 0; offset+syscall.SizeofInotifyEvent <= len(buffer); {
@@ -168,8 +161,7 @@ func translate(mask uint32) op {
 	return result
 }
 
-// watchLimitReached reports the inotify limits: max_user_watches answers
-// ENOSPC, max_user_instances EMFILE.
+// max_user_watches answers ENOSPC, max_user_instances EMFILE.
 func watchLimitReached(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EMFILE)
 }

@@ -12,13 +12,10 @@ func (s *Scanner) Start() scanner.StartResult {
 	return s.launcher.Start(s.CurrentMoviesDirectory, nil, s.beginReport, s.runMovieScan)
 }
 
-// StartChanges applies what the library watcher saw change.
 func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
 	return s.launcher.Start(s.CurrentMoviesDirectory, &changes, s.beginReport, s.runMovieScan)
 }
 
-// loadMovieScanIndex reads the catalog rows the run covers: all of them, or
-// for a run of changes only those at or beneath paths.
 func (s *Scanner) loadMovieScanIndex(ctx context.Context, changes *scanner.Changes, paths []string) (map[string]movieScanEntry, []scanner.CatalogFile, error) {
 	var rows []database.GetMovieScanIndexRow
 	var err error

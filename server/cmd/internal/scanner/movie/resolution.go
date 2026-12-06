@@ -31,39 +31,27 @@ type movieScanEntry struct {
 	HasFingerprint bool
 }
 
-// pendingEnrichment reports whether the movie still lacks a confirmed TMDB
-// match or was re-queued by a technical change.
 func (e movieScanEntry) pendingEnrichment() bool {
 	return e.PendingRetry || !e.TmdbID.Valid
 }
 
-// enrichmentEligible applies the shared miss backoff to a pending movie.
 func (e movieScanEntry) enrichmentEligible(now time.Time) bool {
 	return e.pendingEnrichment() && scanner.MissBackoffElapsed(e.RetryAttempts, e.LastAttemptAt, now)
 }
 
 type movieScanContext struct {
-	// changes is nil for a library scan.
-	changes *scanner.Changes
-	// enriched and pending are derived from movieIndex and published by the
-	// scan report; they change only through setEntry and deleteEntry.
+	changes  *scanner.Changes
 	enriched int
 	pending  int
-	// movieIndex holds catalog identities, retry state, and successful fingerprints
-	// by cleaned file path. It is only written after a
-	// successful commit, never inside a transaction, so it is shared (not copied)
-	// across per-movie transactions.
+	// movieIndex is written only after a successful commit, never inside a
+	// transaction, so it is shared (not copied) across per-movie transactions.
 	movieIndex map[string]movieScanEntry
-	// genreIDs memoizes genre tag -> id within a scan. It is written inside the
-	// per-movie transaction (getOrCreateMovieGenreID), so the clone overlay
-	// isolates it until commit to avoid caching ids from a rolled-back
-	// transaction.
+	// genreIDs is written inside the per-movie transaction, so the clone overlay
+	// isolates it until commit to avoid caching ids from a rolled-back one.
 	genreIDs scanner.ScanCache[string, int64]
-	// artistIDs memoizes TMDB person id -> artist.id within a scan, so a person
-	// appearing in many movies (or in several crew roles of one movie) is
-	// upserted once per scan instead of once per credit. Same overlay rollback
-	// isolation as genreIDs. Artist rows are never deleted, so cached ids stay
-	// valid for the whole scan.
+	// artistIDs: a person credited in many movies is upserted once per scan.
+	// Same overlay isolation as genreIDs; artist rows are never deleted, so
+	// cached ids stay valid.
 	artistIDs scanner.ScanCache[int64, int64]
 }
 
@@ -72,8 +60,8 @@ func newMovieScanContext(movieIndex map[string]movieScanEntry) *movieScanContext
 		movieIndex = make(map[string]movieScanEntry)
 	}
 
-	// Take ownership of movieIndex: loadMovieScanIndex already cleaned its keys
-	// and the caller discards its reference, so no defensive copy is needed.
+	// Takes ownership of movieIndex: its keys are already cleaned and the
+	// caller drops its reference.
 	scan := &movieScanContext{
 		movieIndex: movieIndex,
 		genreIDs:   scanner.NewScanCache[string, int64](),
@@ -116,13 +104,6 @@ func (scan *movieScanContext) mergeFrom(other *movieScanContext) {
 	scan.artistIDs.MergeFrom(other.artistIDs)
 }
 
-// ---------------------------------------------------------------------------
-// Filename interpretation, local probing, and TMDB matching
-// ---------------------------------------------------------------------------
-
-// localMovie is a probed file waiting to be committed. baseline is the catalog
-// identity the scan index held when the probe started; persistence rejects
-// the result if the row moved on since.
 type localMovie struct {
 	baseline   movieScanEntry
 	inspection *scanner.FileInspection
@@ -131,8 +112,6 @@ type localMovie struct {
 	chapters   []ffprobe.Chapter
 }
 
-// enrichedMovie is a completed TMDB lookup for a committed movie. A nil
-// tmdbMovie is a definitive no-match.
 type enrichedMovie struct {
 	baseline   movieScanEntry
 	inspection *scanner.FileInspection
@@ -146,7 +125,6 @@ func (s *Scanner) resolveLocalMovie(ctx context.Context, file scanner.ScanFile, 
 		return nil, fmt.Errorf("ffprobe failed (required): %w", err)
 	}
 
-	// The walk only yields ValidVideoExtensions, each of which has a MIME type.
 	durationSec, _ := helpers.ParseDurationSeconds(info.Format.Duration)
 	params := database.UpsertMovieParams{
 		Title:     titleYear.Title,
@@ -182,7 +160,6 @@ func movieTitleYear(path string) helpers.TitleYear {
 	return titleYear
 }
 
-// TMDB failures leave enrichment eligible for a later scan.
 func (s *Scanner) lookupTmdbMovie(ctx context.Context, path, searchTitle string, year int, identity sql.NullInt64) (*tmdb.TmdbMovie, error) {
 	if s.Tmdb == nil {
 		return nil, nil

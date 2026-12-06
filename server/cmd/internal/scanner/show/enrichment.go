@@ -17,10 +17,8 @@ import (
 
 var errStaleMetadata = errors.New("catalog ownership or TMDB identity changed during enrichment")
 
-// attemptEnrichment records one entity's enrichment outcome. Entities are
-// shows, seasons, and episodes, so these counts are deliberately unrelated to
-// the local file counts. A failure leaves the entity's retry marker in place
-// and its previous metadata untouched.
+// Entity counts (shows, seasons, episodes) are unrelated to local file counts.
+// A failure leaves the retry marker and previous metadata in place.
 func (s *Scanner) attemptEnrichment(report *scanReport, name string, err error) error {
 	report.status.EnrichmentProcessed++
 	if err != nil {
@@ -33,9 +31,6 @@ func (s *Scanner) attemptEnrichment(report *scanReport, name string, err error) 
 	return err
 }
 
-// pendingShow is one show with enrichment work this run may do: a lookup when
-// it has no identity or a retry marker, plus the pending seasons and episodes
-// among those the local phase touched.
 type pendingShow struct {
 	show           database.Show
 	lookup         bool
@@ -45,9 +40,7 @@ type pendingShow struct {
 	entities       int
 }
 
-// collectPendingShows resolves the run's enrichment work before any request
-// is made, so the total is published up front. Shows whose miss backoff has
-// not elapsed are skipped silently.
+// Resolving the work before any request lets the total be published up front.
 func (s *Scanner) collectPendingShows(ctx context.Context, scan *showScanContext, now time.Time) ([]pendingShow, int, error) {
 	result := make([]pendingShow, 0)
 	total := 0
@@ -64,7 +57,7 @@ func (s *Scanner) collectPendingShows(ctx context.Context, scan *showScanContext
 			show := row.Show
 			after = show.ID
 			// Checked before any per-show read: an unmatched show stays pending
-			// for good, and every scan passes over it.
+			// for good and every scan passes over it.
 			lookup := row.PendingRetry || !show.TmdbID.Valid
 			backedOff := lookup && !scanner.MissBackoffElapsed(row.RetryAttempts.Int64, row.LastAttemptAt, now)
 			if backedOff {
@@ -146,9 +139,8 @@ func (s *Scanner) enrich(ctx context.Context, report *scanReport) error {
 	return ctx.Err()
 }
 
-// enrichShow resolves the show first; its seasons and episodes are attempted
-// only once it has an identity. A show that cannot be resolved this run drops
-// its descendants from the total rather than counting them as failures.
+// A show that cannot be resolved this run drops its descendants from the
+// total instead of counting them as failures.
 func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, item pendingShow) error {
 	show := item.show
 	if item.lookup {
@@ -245,7 +237,6 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 		}
 	}
 	if err != nil {
-		// One failed response fails every entity that depended on it.
 		report.status.EnrichmentProcessed += entities
 		report.status.EnrichmentFailed += entities
 		report.Issue(seasonName(show, season), scanner.PhaseEnrichment, reasonEnrichment)
@@ -264,8 +255,6 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 	for _, ep := range pendingEpisodes {
 		metadata, found := byNumber[int(ep.EpisodeNumber)]
 		if !found {
-			// TMDB does not list this episode yet; it stays pending without an
-			// outcome this run.
 			report.status.EnrichmentTotal--
 			s.Logger.Warn("TMDB episode missing", "show_id", show.ID, "season", season.SeasonNumber, "episode", ep.EpisodeNumber)
 			continue
@@ -291,8 +280,8 @@ func (s *Scanner) enrichEpisode(ctx context.Context, show database.Show, season 
 	return s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error { return applyEpisode(ctx, q, ep.ID, remote) })
 }
 
-// Network requests finish before acquiring the shared writer mutex. Recheck
-// every owning identity before replacing descriptive fields or clearing retries.
+// Network requests finish before taking the writer mutex, so recheck every
+// owning identity before replacing fields or clearing retries.
 func (s *Scanner) commitMetadata(ctx context.Context, show database.Show, season *database.ShowSeason, episode *database.ShowEpisode, apply func(*database.Queries) error) error {
 	return s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetShow(ctx, show.ID)
@@ -324,9 +313,7 @@ func (s *Scanner) commitMetadata(ctx context.Context, show database.Show, season
 	}, nil)
 }
 
-// lookupShow resolves a show's TMDB identity within one lookup budget. It
-// returns (nil, nil) for a definitive no-match and the provider error when a
-// search or the details fetch failed.
+// lookupShow returns (nil, nil) for a definitive no-match.
 func (s *Scanner) lookupShow(ctx context.Context, breaker *scanner.ProviderBreaker, show database.Show) (*tmdb.TVShow, error) {
 	lookupCtx, cancel := context.WithTimeout(ctx, scanner.TmdbLookupTimeout)
 	defer cancel()
@@ -347,7 +334,6 @@ func (s *Scanner) lookupShow(ctx context.Context, breaker *scanner.ProviderBreak
 			}
 			noMatch := errors.Is(err, tmdb.ErrNoShowsFound)
 			if noMatch {
-				// A definitive answer from the provider is a healthy response.
 				breaker.Observe(nil)
 				continue
 			}
@@ -391,8 +377,7 @@ func (s *Scanner) lookupShow(ctx context.Context, breaker *scanner.ProviderBreak
 	return result, nil
 }
 
-// seasonName and episodeName label enrichment issues with catalog coordinates
-// rather than a file path: one entity can span several files.
+// Issues use catalog coordinates, not a path: one entity can span files.
 func seasonName(show database.Show, season database.ShowSeason) string {
 	return fmt.Sprintf("%s S%02d", show.LocalName, season.SeasonNumber)
 }

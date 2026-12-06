@@ -9,13 +9,10 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// trackTags are the tags a track keeps for its album's and artists' votes and
-// for later provider lookups; see music_track_metadata.
 type trackTags struct {
-	// artists holds the ARTISTS values when the tag has two or more. ffprobe
-	// keeps only the first value of an ID3 or MP4 multi-value tag, so a lone
-	// value says nothing about the credits and is ignored as a credit; it is
-	// kept as soleArtist, the artist the first id of such a list belongs to.
+	// Two or more ARTISTS values are credits. ffprobe keeps only the first value
+	// of an ID3 or MP4 multi-value tag, so a lone value says nothing about the
+	// credits; it is kept as soleArtist, whose id is the list's first.
 	artists                                []string
 	soleArtist                             string
 	recordingID, releaseID, releaseGroupID string
@@ -24,14 +21,11 @@ type trackTags struct {
 	artistIDs, albumArtistIDs []string
 	isrc, label               string
 	compilation               bool
-	// trackTotal is 0 when untagged.
-	trackTotal int64
+	trackTotal                int64
 }
 
 var musicBrainzIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// multiValueSeparator is how ffprobe joins the values of a Vorbis comment
-// that appears more than once.
 const multiValueSeparator = ";"
 
 func readTrackTags(tags ffprobe.FormatTags) trackTags {
@@ -58,8 +52,6 @@ func readTrackTags(tags ffprobe.FormatTags) trackTags {
 	return read
 }
 
-// artistsList reads an ARTISTS tag's names: two or more are the track's
-// credits, and a single one is only its lead artist.
 func artistsList(names []string) ([]string, string) {
 	switch len(names) {
 	case 0:
@@ -71,13 +63,11 @@ func artistsList(names []string) ([]string, string) {
 	}
 }
 
-// pairableArtistIDs returns the tags' artist ids when they line up with the
-// track's credits by position, one each, and nil otherwise. A single ARTISTS
-// value naming an artist other than the first credit says the ids follow
-// another order, in any container. And ffprobe cuts an ID3 or MP4 list to its
-// first id (a Vorbis comment list stays whole), so in those containers one id
-// beside one credit that reads as several names ("A & B") may be only the
-// first artist's. container is the track's.
+// Returns the tags' artist ids when they line up with the credits by position.
+// A single ARTISTS value naming an artist other than the first credit says the
+// ids follow another order. ffprobe cuts an ID3 or MP4 list to its first id (a
+// Vorbis list stays whole), so there one id beside one credit that reads as
+// several names ("A & B") may be only the first artist's.
 func pairableArtistIDs(tags trackTags, container, artistTag string, credits []resolvedMusician) []string {
 	aligned := len(tags.artistIDs) == len(credits) && len(credits) > 0
 	if !aligned {
@@ -89,8 +79,6 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 	if len(tags.artists) == 0 && featuredCreditsMoved(artistTag) {
 		return nil
 	}
-	// The first id is the lead's, so a lead the ARTISTS tag names must be the
-	// first credit.
 	name := credits[0].name
 	other := tags.soleArtist != "" && !soleArtistLeads(tags.soleArtist, container, credits)
 	if other {
@@ -108,11 +96,9 @@ func pairableArtistIDs(tags trackTags, container, artistTag string, credits []re
 	return tags.artistIDs
 }
 
-// soleArtistLeads reports a single ARTISTS value that names the first
-// credit, or, outside Vorbis comments, every credit in order joined with
-// '/', as ID3v2.3 taggers (Picard) join a list. ARTISTS is never split on
-// '/' itself: names like AC/DC hold one, so the value is compared with the
-// credits joined rather than split.
+// A single ARTISTS value naming the first credit, or, outside Vorbis comments,
+// every credit joined with '/' as ID3v2.3 taggers (Picard) do. Never split on
+// '/' itself: names like AC/DC hold one.
 func soleArtistLeads(sole, container string, credits []resolvedMusician) bool {
 	if scanner.NormalizedScanCacheKey(sole) == scanner.NormalizedScanCacheKey(credits[0].name) {
 		return true
@@ -127,8 +113,6 @@ func soleArtistLeads(sole, container string, credits []resolvedMusician) bool {
 	return slashListKey(sole) == slashListKey(strings.Join(names, "/"))
 }
 
-// slashListKey normalizes each '/'-separated part of value, so "A / B" and
-// "a/b" compare equal.
 func slashListKey(value string) string {
 	parts := strings.Split(value, "/")
 	for i, part := range parts {
@@ -137,8 +121,6 @@ func slashListKey(value string) string {
 	return strings.Join(parts, "/")
 }
 
-// musicBrainzID returns the first of a tag's values when it is a MusicBrainz
-// id, lowercased, and "" otherwise.
 func musicBrainzID(value string) string {
 	ids := musicBrainzIDs(value)
 	if len(ids) == 0 {
@@ -169,8 +151,6 @@ func musicBrainzIDs(value string) []string {
 	return ids
 }
 
-// splitMultiValue returns a ';'-joined tag's nonblank values, and whether a
-// value between separators was blank.
 func splitMultiValue(value string) ([]string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -189,8 +169,6 @@ func splitMultiValue(value string) ([]string, bool) {
 	return values, gap
 }
 
-// vorbisList splits a tag ffprobe joined from the repeats of a Vorbis
-// comment into its nonblank values, and reports a blank one among them.
 // listed is false for a tag without the separator and for any other
 // container's, where a ';' is part of the one value ffprobe shows.
 func vorbisList(container, value string) (values []string, gap, listed bool) {
@@ -201,7 +179,6 @@ func vorbisList(container, value string) (values []string, gap, listed bool) {
 	return values, gap, true
 }
 
-// joinNames writes the artists of a list as one credit: "A & B", "A, B & C".
 func joinNames(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
@@ -227,8 +204,6 @@ func tagIsTrue(value string) bool {
 	}
 }
 
-// tagTotal reads a separate TRACKTOTAL or DISCTOTAL value; a malformed or
-// negative one reads as 0, which means untagged.
 func tagTotal(value string) int64 {
 	total, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil {
@@ -240,7 +215,6 @@ func tagTotal(value string) int64 {
 	return total
 }
 
-// joinTagList stores a list as its NULL-able ';'-joined column value.
 func joinTagList(values []string) string {
 	return strings.Join(values, multiValueSeparator)
 }

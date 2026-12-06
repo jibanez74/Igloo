@@ -17,37 +17,25 @@ import (
 	"igloo/cmd/internal/theaudiodb"
 )
 
-// The artist stages of the background worker find each artist's MusicBrainz
-// id, then its photo, background and biography. An artist's id is the one
-// most of its tagged credits carry, else the one a matched release credits
-// under its name (saved by the MusicBrainz album stage), else the one artist
-// of its name a search finds, or the one it rates far above its namesakes,
-// else the one artist a search finds known by the name. TheAudioDB then
-// gives the photo, background and English biography, and fanart.tv, with a
-// key, the photo or background TheAudioDB lacks; the Spotify stage gives the
-// photo neither has (spotify.go).
+// Artist stages of the background worker: MusicBrainz id first (tagged credits,
+// a matched release's credits, then a name search), then photo, background and
+// biography from TheAudioDB, fanart.tv filling the gaps, Spotify last
+// (spotify.go).
 
 const (
-	// StageArtists and StageArtistArt mirror the lookups stage enum in
-	// docs/openapi.json.
 	StageArtists   LookupStage = "artists"
 	StageArtistArt LookupStage = "artist-art"
 
-	musicProviderAudioDB = "theaudiodb"
-	// The reasons of an artist search's outcome: why no artist was taken.
+	musicProviderAudioDB  = "theaudiodb"
 	artistReasonNoMatch   = "no_match"
 	artistReasonAmbiguous = "ambiguous"
-	// artistReasonUnknown is the reason of an id TheAudioDB does not know.
-	artistReasonUnknown = "not_listed"
+	artistReasonUnknown   = "not_listed"
 )
 
-// AudioDBService is the part of the TheAudioDB client the worker uses.
 type AudioDBService interface {
 	Artist(ctx context.Context, mbid string) (theaudiodb.Artist, error)
 }
 
-// lookupMusicians lists the artists a pass reads: every artist in a full
-// pass, else those credited on its albums.
 func (s *Scanner) lookupMusicians(ctx context.Context, full bool, albumIDs []int64) ([]int64, error) {
 	if full {
 		return s.Queries.ListMusicianIDs(ctx)
@@ -62,8 +50,6 @@ func (s *Scanner) lookupMusicians(ctx context.Context, full bool, albumIDs []int
 	return s.Queries.ListMusicAlbumsMusicianIDs(ctx, string(ids))
 }
 
-// musicianAlbums lists the albums whose retry pass looks the artists up
-// again, in one query however many there are.
 func (s *Scanner) musicianAlbums(ctx context.Context, rows []database.GetMusicianLookupRow) ([]int64, error) {
 	encoded, err := json.Marshal(rowIDs(rows, musicianRowID))
 	if err != nil {
@@ -74,12 +60,10 @@ func (s *Scanner) musicianAlbums(ctx context.Context, rows []database.GetMusicia
 
 func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
 
-// saveCreditArtistIDs gives the artists of the album whose names a matched
-// release credits that credit's MusicBrainz id, unless their tags name one or
-// an admin fixed their match. A credit names an artist as the release writes
-// it, else as the artist is called now: a release from before the rename
-// still credits Lady A as Lady Antebellum. The names the release writes go
-// first, so an artist it credits outright never takes a renamed one's id.
+// A credit names an artist as the release writes it, else as it is called now
+// (a pre-rename release credits Lady A as Lady Antebellum). The names the
+// release writes go first, so an artist credited outright never takes a
+// renamed one's id.
 func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64, credits []musicbrainz.Credit) error {
 	musicians, err := q.ListMusicAlbumMusicians(ctx, albumID)
 	if err != nil {
@@ -117,8 +101,6 @@ func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64
 	return nil
 }
 
-// artistsStage searches MusicBrainz for the artists in ids that have no id,
-// and whose match no admin fixed.
 func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 	settings := s.LookupSettings()
 	if !settings.Enabled || s.MusicBrainz == nil {
@@ -149,9 +131,8 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 	})
 }
 
-// searchArtist searches for the artists called name, then, when none is,
-// for those known by it as another name: the first search reads the names
-// only, so the one it happens to find known by the name may not be the only.
+// The first search reads names only, so the artist known by the name may not be
+// the only one.
 func searchArtist(ctx context.Context, service MusicBrainzService, name string) ([]musicbrainz.Artist, error) {
 	found, err := service.SearchArtists(ctx, name)
 	if err != nil {
@@ -165,22 +146,20 @@ func searchArtist(ctx context.Context, service MusicBrainzService, name string) 
 	return service.SearchArtistsByAlias(ctx, name)
 }
 
-// An artist search takes the top of several artists of the artist's name only
-// when the search rates it sure and every other one far below it. Probed on
-// 2026-12-04: Eminem the US rapper 100, the Turkish singer 67; Michael Jackson
-// 100, the next of his name 64; Sublime the ska band 100, three others 74.
+// Take the top of several same-named artists only when the search rates it sure
+// and every other far below. Probed: Eminem the US rapper 100, the Turkish
+// singer 67; Michael Jackson 100, the next 64; Sublime the ska band 100,
+// others 74.
 const (
 	artistSureScore        = 100
 	artistNamesakeMaxScore = 75
 )
 
-// pickArtist is the one artist of found whose name, or one of whose other
-// names, is the artist's. Of several such artists it takes the one the search
-// rates sure when every other one rates at most artistNamesakeMaxScore;
-// otherwise they leave the artist without an id, as a wrong one would give it
-// another artist's photo and biography. Beside a sure artist called the name
-// itself, one only known by it is no namesake: a search for "Tom Petty" also
-// finds Tom Petty and the Heartbreakers, which his name is another name of.
+// Of several artists of that name, take the one rated sure when every other
+// rates at most artistNamesakeMaxScore; otherwise leave the artist without an
+// id, as a wrong one would give it another artist's photo and biography. Beside
+// a sure artist called the name itself, one only known by it is no namesake
+// ("Tom Petty" also finds Tom Petty and the Heartbreakers).
 func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, string) {
 	key := musicmatch.Key(name)
 	var named, known []musicbrainz.Artist
@@ -218,9 +197,6 @@ func pickArtist(name string, found []musicbrainz.Artist) (musicbrainz.Artist, st
 	return top, ""
 }
 
-// saveArtistSearch stores the artist a search found and the outcome. It
-// writes nothing for an artist deleted since it was read, or whose match an
-// admin fixed meanwhile.
 func (s *Scanner) saveArtistSearch(ctx context.Context, runID int64, row database.GetMusicianLookupRow, found []musicbrainz.Artist, lookupErr error) (string, bool, error) {
 	match := &resolvedMatch{status: musicStatusFailed, candidate: sql.NullString{String: row.Name, Valid: true}}
 	var artist musicbrainz.Artist
@@ -271,21 +247,16 @@ func (s *Scanner) saveArtistSearch(ctx context.Context, runID int64, row databas
 	return match.status, changed, err
 }
 
-// artistArt is what one artist's lookup asked and found; a provider it did
-// not ask is nil.
 type artistArt struct {
-	audioDB *theaudiodb.Artist
-	// audioDBFailed and fanartFailed mark the provider whose lookup failed.
+	audioDB                     *theaudiodb.Artist
 	audioDBFailed, fanartFailed bool
 	fanartLooked                bool
-	// fanartRefused marks a fanart.tv refusal, which waits for the retry pass.
-	fanartRefused             bool
-	fanartThumb, fanartFanart string
+	fanartRefused               bool
+	fanartThumb, fanartFanart   string
 }
 
-// keptAfterFailure reports a lookup that failed and found no art of its
-// own: art the artist holds is art an earlier lookup found, so the lookup is
-// not a match.
+// Art the artist holds came from an earlier lookup, so a failed lookup that
+// found none of its own is not a match.
 func (a artistArt) keptAfterFailure() bool {
 	audioDB := a.audioDB != nil && (a.audioDB.Thumb != "" || a.audioDB.Fanart != "")
 	fanart := a.fanartLooked && !a.fanartFailed && a.fanartThumb+a.fanartFanart != ""
@@ -293,8 +264,6 @@ func (a artistArt) keptAfterFailure() bool {
 	return failed && !audioDB && !fanart
 }
 
-// artistArtStage looks up the photos, backgrounds and biographies of the
-// artists in ids that have a MusicBrainz id.
 func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
 	settings := s.LookupSettings()
 	if !settings.Enabled || s.AudioDB == nil {
@@ -308,8 +277,8 @@ func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
 	now := s.Now()
 	rows, err := readDue(ctx, ids, s.Queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		id := row.MusicbrainzID.String
-		// An artist that lost its id, still holding what was found for it,
-		// is one too: none of it is its, and the stage drops it without asking.
+		// An artist that lost its id keeps what was found for it, none of it its own;
+		// drop it without asking.
 		if id == "" {
 			return holdsArtistArt(row), nil
 		}
@@ -335,14 +304,10 @@ func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
 	})
 }
 
-// holdsArtistArt reports an artist holding what TheAudioDB or fanart.tv gave.
 func holdsArtistArt(row database.GetMusicianLookupRow) bool {
 	return row.ArtID.Valid || firstValid(row.AudiodbThumb, row.AudiodbFanart, row.FanarttvThumb, row.FanarttvFanart).Valid
 }
 
-// lookUpArtistArt asks TheAudioDB when its outcome is due, then fanart.tv
-// when TheAudioDB lacks the photo or the background. An artist with no id
-// asks nothing.
 func lookUpArtistArt(ctx context.Context, audioDB AudioDBService, fanart FanartService, row database.GetMusicianLookupRow, now time.Time) (artistArt, error) {
 	id := row.MusicbrainzID.String
 	var found artistArt
@@ -384,10 +349,8 @@ func lookUpArtistArt(ctx context.Context, audioDB AudioDBService, fanart FanartS
 	return found, nil
 }
 
-// saveArtistArt stores what the lookups found and their outcomes, and gives
-// the artist its photo, background and biography. It writes nothing for an
-// artist deleted since it was read, or whose MusicBrainz id changed meanwhile,
-// as a fixed match changes it.
+// Writes nothing for an artist deleted since it was read, or whose MusicBrainz
+// id changed meanwhile (a fixed match changes it).
 func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.GetMusicianLookupRow, found artistArt) (string, bool, error) {
 	id := row.MusicbrainzID.String
 	status, changed := musicStatusUnmatched, false
@@ -404,11 +367,9 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 			status = lookupSkipped
 			return nil
 		}
-		// What TheAudioDB and fanart.tv gave for another id than the
-		// artist's, or for one it lost, is not its, unless they just answered
-		// for its id. art_id, not the outcomes a refresh or a key change may
-		// have forgotten, says which id that was, so a lookup that fails
-		// keeps what is still the artist's.
+		// Art found for another or lost id is not the artist's unless the lookups just
+		// answered for its id. art_id, not the outcomes a refresh may have forgotten,
+		// says which id it was.
 		fanartAnswered := found.fanartLooked && !found.fanartFailed
 		if id == "" || current.ArtID.String != id {
 			if found.audioDB == nil {
@@ -428,8 +389,8 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 				}
 			}
 		}
-		// Outcomes kept for a lost or replaced id would settle it, should it
-		// come back, with its art gone; this pass saves the outcomes it got.
+		// Outcomes kept for a lost id would settle it, with its art gone, should it
+		// come back.
 		if id == "" || (current.ArtID.Valid && current.ArtID.String != id) {
 			err = q.DeleteMusicianArtOutcomes(ctx, row.ID)
 			if err != nil {

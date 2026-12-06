@@ -5,13 +5,10 @@ import (
 	"sync"
 )
 
-// RunWorkers processes jobs on a fixed pool while the calling goroutine stays
-// the sole owner of scan state: onDispatch and onResult run on the caller, so
-// they may touch report and index maps without locking.
-//
-// shouldContinue is a stop gate, not a pause: once it returns false (or ctx is
-// canceled) no further job is dispatched and the rest are dropped, though
-// results already in flight are still delivered.
+// onDispatch and onResult run on the calling goroutine, which solely owns scan
+// state, so they may touch report and index maps without locking.
+// shouldContinue is a stop gate, not a pause: once false (or ctx canceled)
+// nothing more is dispatched, though in-flight results are still delivered.
 func RunWorkers[J, R any](
 	ctx context.Context,
 	workers int,

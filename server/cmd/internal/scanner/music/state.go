@@ -10,13 +10,7 @@ import (
 // Database caches use transaction overlays; lookup outcomes live for the scan
 // and do not depend on transaction success.
 type musicScanContext struct {
-	// changes is nil for a library scan. A run of changes records the tracks
-	// it settled in touched, the albums its deleted or moved tracks left in
-	// lostAlbums, the folders they left in lostFolders and the folders of the
-	// cover images among its paths in coverFolders, and its Apple pass keeps
-	// to scope.
-	changes *scanner.Changes
-	// root is the library the run reads, cleaned; the root is no disc folder.
+	changes      *scanner.Changes
 	root         string
 	touched      []string
 	lostAlbums   []int64
@@ -30,18 +24,11 @@ type musicScanContext struct {
 	invalidatedTracks map[int64]bool
 	// startedAt is when the scan began. It names the scan in a failed
 	// outcome's failed_at, so the scan counts each entity's failure once.
-	startedAt        time.Time
-	enrichmentCounts map[string]int
-	// enrichmentOutcome holds the albums already tallied into
-	// enrichmentCounts, so an album contributes one outcome.
+	startedAt         time.Time
+	enrichmentCounts  map[string]int
 	enrichmentOutcome map[string]bool
 	genreIDs          scanner.ScanCache[string, int64]
-	// tracksLinked counts the tracks paired with an Apple Music track; a clone
-	// counts its own transaction and mergeFrom adds it.
-	tracksLinked int
-	// appleEnabled is whether this scan looks albums up on Apple; its breaker
-	// stops the lookups for the rest of the scan once Apple is failing, and
-	// appleStopReported keeps the scan-wide issue to one.
+	tracksLinked      int
 	appleEnabled      bool
 	appleBreaker      *scanner.ProviderBreaker
 	appleStopReported bool
@@ -65,19 +52,12 @@ func newMusicScanContext(trackIndex map[string]scanner.FileFingerprint) *musicSc
 	}
 }
 
-// leave records, for a run of changes' enrichment scope, an album whose art
-// may now be wrong: one a track left, deleted or moved to another album, or
-// one a merge gave the tracks of another.
 func (scan *musicScanContext) leave(album int64) {
 	if scan.changes.Scoped() {
 		scan.lostAlbums = append(scan.lostAlbums, album)
 	}
 }
 
-// leaveFolder records the folder a deleted or moved track at path left, and
-// the album folder above it when it is a disc folder, for a run of changes'
-// enrichment scope: an album still beside them may now be the one their
-// cover images belong to.
 func (scan *musicScanContext) leaveFolder(path string) {
 	if !scan.changes.Scoped() {
 		return
@@ -89,7 +69,6 @@ func (scan *musicScanContext) leaveFolder(path string) {
 	}
 }
 
-// touch records a settled track for a run of changes' enrichment scope.
 func (scan *musicScanContext) touch(path string) {
 	if scan.changes.Scoped() {
 		scan.touched = append(scan.touched, path)
@@ -119,7 +98,6 @@ func (scan *musicScanContext) mergeFrom(other *musicScanContext) {
 	}
 }
 
-// countEnrichment tallies one provider outcome per unique album per scan.
 func (scan *musicScanContext) countEnrichment(key, status string) {
 	if scan.enrichmentOutcome[key] {
 		return

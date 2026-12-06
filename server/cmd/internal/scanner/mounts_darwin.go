@@ -2,12 +2,9 @@ package scanner
 
 import "syscall"
 
-// mntNoWait is MNT_NOWAIT from <sys/mount.h>, which the syscall package does
-// not export on darwin.
 const mntNoWait = 2
 
-// Mounts reads the mount table through getfsstat without waiting on a
-// filesystem, so a share whose server is down cannot stall it.
+// getfsstat with MNT_NOWAIT, so a share whose server is down cannot stall.
 func Mounts() ([]Mount, error) {
 	count, err := syscall.Getfsstat(nil, mntNoWait)
 	if err != nil {

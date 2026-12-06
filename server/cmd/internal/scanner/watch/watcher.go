@@ -19,20 +19,17 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// Library is one library root the watcher follows and the scanner it feeds.
 type Library struct {
-	Name       string
-	Directory  func() sql.NullString
-	Extensions map[string]bool
-	// AllowDirectory limits the watched directories to those the scanner
-	// walks; nil allows every directory.
+	Name           string
+	Directory      func() sql.NullString
+	Extensions     map[string]bool
 	AllowDirectory func(root, path string) bool
 	StartChanges   func(scanner.Changes) scanner.StartResult
 }
 
 type Dependencies struct {
-	// Context ends every session; it is the scan context, so shutdown and a
-	// failed startup stop the watcher with the scans.
+	// Context is the scan context: shutdown and a failed startup stop the
+	// watcher with the scans.
 	Context   context.Context
 	Wait      *sync.WaitGroup
 	Logger    logger.LoggerInterface
@@ -40,14 +37,12 @@ type Dependencies struct {
 	Now       func() time.Time
 }
 
-// Watcher starts and stops the watcher session as the setting changes.
 type Watcher struct {
 	deps    Dependencies
 	timing  timing
 	polling pollTiming
-	// open opens the kernel instance, resolve resolves a library root, the
-	// one filesystem call that can hang on a share, and mountPoints reads the
-	// mount table; tests substitute scripted ones.
+	// resolve is the one filesystem call that can hang on a share; tests
+	// substitute scripted ones.
 	open        func(*sync.WaitGroup) (notifier, error)
 	resolve     func(root string) (string, error)
 	mountPoints func() ([]string, error)
@@ -56,7 +51,6 @@ type Watcher struct {
 	session *session
 }
 
-// New builds a stopped watcher; it starts nothing.
 func New(deps Dependencies) *Watcher {
 	if deps.Context == nil {
 		deps.Context = context.Background()
@@ -70,11 +64,9 @@ func New(deps Dependencies) *Watcher {
 	return &Watcher{deps: deps, timing: defaultTiming, polling: defaultPollTiming, open: newNotifier, resolve: resolveRoot, mountPoints: scanner.MountPoints}
 }
 
-// Sync brings the watcher in line with the setting. Turning it on arms every
-// library and walks each once to catch up; turning it off returns only after
-// the session released its watches. While on, Sync re-reads the library
-// roots, re-arming any that changed or stayed offline. Once the scan context
-// has ended, as at shutdown, it only stops.
+// Sync turning on arms every library and walks each once to catch up; turning
+// off returns only after watches are released. While on it re-arms libraries
+// that changed or stayed offline. After the scan context ends it only stops.
 func (w *Watcher) Sync(enabled bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -92,7 +84,6 @@ func (w *Watcher) Sync(enabled bool) {
 	w.session = startSession(w.deps, w.timing, w.polling, w.open, w.resolve, w.mountPoints)
 }
 
-// active reports a session that has not ended; the caller holds w.mu.
 func (w *Watcher) active() bool {
 	return w.session != nil && w.session.ctx.Err() == nil
 }

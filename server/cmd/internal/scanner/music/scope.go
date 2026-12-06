@@ -7,20 +7,15 @@ import (
 	"igloo/cmd/internal/database"
 )
 
-// musicScope holds the albums of the tracks a run of watcher-detected changes
-// touched, and of the tracks in the folders whose cover image changed, or in
-// their disc folders. A
-// library scan has none: its Apple pass pages through every candidate, while
-// a run of changes reads the candidates among these ids in one query, so its
-// only page is the whole set. The background worker's pass after the run
+// The albums a run of watcher-detected changes touched, plus those of tracks
+// in folders whose cover image changed. A library scan has none: its Apple
+// pass pages through every candidate, while a run of changes reads the
+// candidates among these ids in one query. The worker's pass after the run
 // reads the same albums.
 type musicScope struct {
 	albums []int64
 }
 
-// touchedScope reads the albums the run's tracks belong to now, after any
-// merge this run made, the albums its deleted or moved tracks left, and the
-// albums beside the cover images it names or the folders those tracks left.
 func (s *Scanner) touchedScope(ctx context.Context, scan *musicScanContext) (*musicScope, error) {
 	scope := &musicScope{albums: slices.Clone(scan.lostAlbums)}
 	for _, path := range scan.touched {
@@ -64,9 +59,6 @@ func (s *Scanner) refreshScope(ctx context.Context, scan *musicScanContext) erro
 	return nil
 }
 
-// scopedPage returns one page of an enrichment pass's candidates: the page
-// after `after` from all for a library scan, or for a run of changes the
-// candidates among its scope from in, which is its only page.
 func scopedPage[Row, In any](scope *musicScope, after int64, all func() ([]Row, error), in func(*musicScope) ([]In, error), convert func(In) Row) ([]Row, error) {
 	if scope == nil {
 		return all()
@@ -85,8 +77,6 @@ func scopedPage[Row, In any](scope *musicScope, after int64, all func() ([]Row, 
 	return page, nil
 }
 
-// scopedCount counts an enrichment pass's candidates: countAll for a library
-// scan, or the size of the only page for a run of changes.
 func scopedCount[Row any](scope *musicScope, countAll func() (int64, error), firstPage func() ([]Row, error)) (int64, error) {
 	if scope == nil {
 		return countAll()

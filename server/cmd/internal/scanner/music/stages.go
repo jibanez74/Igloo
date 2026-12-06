@@ -10,43 +10,25 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// The provider lookup stages share one loop: each asks a provider about one
-// entity at a time, then saves what it found.
-
-// lookupStage is one stage's run over items, entities of type T whose lookup
-// finds an R.
 type lookupStage[T, R any] struct {
-	name LookupStage
-	// label names the stage in logs.
+	name     LookupStage
 	label    string
 	settings LookupSettings
 	items    []T
 	id       func(T) int64
-	// albums lists the albums whose retry pass looks the items up again. It
-	// runs once for all the items a stage leaves, so a pause waits for one
-	// query, not one per item.
-	albums func(ctx context.Context, items []T) ([]int64, error)
-	// look asks the providers; an error it returns is a provider's.
-	look func(ctx context.Context, item T) (R, error)
-	// save stores what look found, or that it failed with lookupErr, and
-	// reports the outcome's status, lookupSkipped for an item gone since it
-	// was read, and whether the catalog changed.
-	save func(ctx context.Context, item T, found R, lookupErr error) (status string, changed bool, err error)
-	// art marks a stage that changes images, which the artwork syncer then
-	// downloads as the stage goes.
-	art bool
-	// classify sorts the errors look returns for the stage's breaker; nil is
-	// lookupFailure.
+	// Runs once for all the items a stage leaves, so a pause waits for one query.
+	albums   func(ctx context.Context, items []T) ([]int64, error)
+	look     func(ctx context.Context, item T) (R, error)
+	save     func(ctx context.Context, item T, found R, lookupErr error) (status string, changed bool, err error)
+	art      bool
 	classify func(error) (fatal, transient bool)
 }
 
-// runLookupStage looks up every item in turn. An item the provider keeps
-// refusing is skipped, as the MusicBrainz stage skips an album, and waits
-// for the retry pass with the items an outage stopped the stage before.
-// A settings save that changes the lookups asks for a pass of its own, so
-// it stops the stage with nothing left over.
+// An item the provider keeps refusing is skipped and waits for the retry pass
+// with the items an outage stopped the stage before. A settings save that
+// changes the lookups asks for a pass of its own, so it stops the stage with
+// nothing left over.
 func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage[T, R]) error {
-	// A stage with nothing to look up leaves the latest stage's line as it is.
 	if len(stage.items) == 0 {
 		return nil
 	}
@@ -159,8 +141,6 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	return nil
 }
 
-// lookupSkipped is the status save reports for an item it saved nothing for,
-// as one deleted since the stage read it: it counts as processed only.
 const lookupSkipped = "skipped"
 
 // lookupFailure classifies a lookup error for scanner.ProviderBreaker:
@@ -173,9 +153,6 @@ func lookupFailure(err error) (fatal, transient bool) {
 	return false, err != nil
 }
 
-// outcomeDue reports an entity to look up again: one with no outcome, one
-// whose outcome was for another basis than its current one, or a failed one
-// whose wait has passed.
 func outcomeDue(status, candidate sql.NullString, retryAfter sql.NullInt64, basis string, now time.Time) bool {
 	switch {
 	case !status.Valid, candidate.String != basis:
@@ -186,15 +163,11 @@ func outcomeDue(status, candidate sql.NullString, retryAfter sql.NullInt64, basi
 	return false
 }
 
-// lookedUp is what one provider answered about one entity: the URL it gave,
-// "" for none, or that it failed.
 type lookedUp struct {
 	url    string
 	failed bool
 }
 
-// outcome is the provider outcome lookedUp makes, for an entity looked up
-// by basis.
 func (l lookedUp) outcome(basis, noneReason string) *resolvedMatch {
 	match := &resolvedMatch{status: musicStatusMatched, candidate: sql.NullString{String: basis, Valid: true}}
 	switch {
@@ -206,8 +179,6 @@ func (l lookedUp) outcome(basis, noneReason string) *resolvedMatch {
 	return match
 }
 
-// readDue reads the entities in ids with get, skips those gone since they
-// were listed, and keeps those needs reports due.
 func readDue[T any](ctx context.Context, ids []int64, get func(context.Context, int64) (T, error), needs func(T) (bool, error)) ([]T, error) {
 	var rows []T
 	for _, id := range ids {
@@ -229,7 +200,6 @@ func readDue[T any](ctx context.Context, ids []int64, get func(context.Context, 
 	return rows, nil
 }
 
-// rowIDs lists the ids of rows.
 func rowIDs[T any](rows []T, id func(T) int64) []int64 {
 	ids := make([]int64, len(rows))
 	for i, row := range rows {

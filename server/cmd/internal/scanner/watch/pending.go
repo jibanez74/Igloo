@@ -10,36 +10,26 @@ import (
 type changeKind uint8
 
 const (
-	// changeWritten is content still being written: IN_MODIFY.
 	changeWritten changeKind = iota
-	// changeSettled is a file created, closed after writing or moved in.
 	changeSettled
-	// changeRemoved is a file or directory deleted or moved out.
 	changeRemoved
-	// changeAttributes is a file given new permissions or timestamps: IN_ATTRIB.
-	// It says nothing about its writer, so a file still being written stays so.
+	// changeAttributes says nothing about the writer, so a file still being
+	// written stays so.
 	changeAttributes
 )
 
-// timing holds the coalescer's delays; tests shorten them.
 type timing struct {
-	// settle is how long a library must be event-quiet before its changes
-	// dispatch, so an album extraction or a season copy becomes one run.
+	// settle: event-quiet time before dispatch, so an album extraction or
+	// season copy becomes one run.
 	settle time.Duration
-	// maxBatch caps that wait from the first change after a dispatch, so a
-	// long copy session cannot starve the files already finished.
+	// maxBatch caps that wait so a long copy cannot starve finished files.
 	maxBatch time.Duration
-	// writeIdle releases a file still marked as being written once nothing
-	// has touched it for this long: its writer stalled or died.
+	// writeIdle releases a file marked as being written once untouched this long
+	// (its writer stalled or died).
 	writeIdle time.Duration
-	// quiet is how long after its last change a file may dispatch.
-	quiet time.Duration
-	// retry is how long a batch waits when its scanner is busy: running a
-	// library scan, a catch-up or another run of changes.
-	retry time.Duration
-	// probe is how long the session waits on a library root that does not
-	// answer before pausing the library.
-	probe time.Duration
+	quiet     time.Duration
+	retry     time.Duration
+	probe     time.Duration
 }
 
 var defaultTiming = timing{
@@ -56,31 +46,19 @@ type pendingPath struct {
 	lastEvent time.Time
 	writing   bool
 	removal   bool
-	// verified marks a file the poller already watched through the quiet
-	// period, so it dispatches without another stat.
-	verified bool
-	// notBefore holds a file back after a deferral or a busy scanner.
+	verified  bool
 	notBefore time.Time
 }
 
-// inspectFunc stats a pending file: when it last changed and whether it
-// still exists.
 type inspectFunc func(rel string) (changedAt time.Time, exists bool)
 
-// pending coalesces one library's changes, keyed by path relative to the
-// library root, into batches. It is owned by the session goroutine.
 type pending struct {
-	timing timing
-	paths  map[string]*pendingPath
-	// dirty is set by an event since the last take; the batch then waits
-	// for the library to be quiet, from last, capped from window.
-	dirty  bool
-	window time.Time
-	last   time.Time
-	// wakeAt is when a held path can next become ready.
-	wakeAt time.Time
-	// heldSince is when take first held back ready paths for others that
-	// were about to settle; the hold ends maxBatch later at the latest.
+	timing    timing
+	paths     map[string]*pendingPath
+	dirty     bool
+	window    time.Time
+	last      time.Time
+	wakeAt    time.Time
 	heldSince time.Time
 }
 
@@ -109,9 +87,6 @@ func (p *pending) note(rel string, kind changeKind, now time.Time, verified bool
 	p.last = now
 }
 
-// hold puts a path back with a time it may not dispatch before: a file the
-// scanner deferred, or a batch its busy scanner refused. A path that has seen
-// a newer event keeps that event's state.
 func (p *pending) hold(rel string, entry pendingPath, at time.Time) {
 	current, ok := p.paths[rel]
 	if ok {
@@ -125,8 +100,6 @@ func (p *pending) hold(rel string, entry pendingPath, at time.Time) {
 	p.wake(at)
 }
 
-// deferred re-arms a file the scanner deferred; a zero eligibleAt waits the
-// quiet period and lets the stat decide.
 func (p *pending) deferred(rel string, eligibleAt, now time.Time) {
 	if eligibleAt.IsZero() {
 		eligibleAt = now.Add(p.timing.quiet)
@@ -146,7 +119,6 @@ func (p *pending) batchAt() time.Time {
 	return minTime(quiet, capped)
 }
 
-// due is when take should next run; zero when nothing is pending.
 func (p *pending) due() time.Time {
 	if p.empty() {
 		return time.Time{}
@@ -162,14 +134,10 @@ type batchItem struct {
 	entry pendingPath
 }
 
-// take removes and returns the paths ready to dispatch, sorted. A file is
-// ready once it is not being written and has been unchanged for the quiet
-// period; a removal waits while another path in the library is still
-// settling, within maxBatch, so both names of a rename land in one run. Ready
-// paths wait for those removals, which may be the other name of one of them,
-// and for files that only need to finish their quiet period, so files copied
-// a moment apart, an album's tracks, dispatch as one run; the hold lasts
-// maxBatch at most, so a steady trickle of new files cannot starve them.
+// take: a removal waits while another path in the library is settling, within
+// maxBatch, so both names of a rename land in one run; ready paths likewise
+// wait for those removals and for files nearly quiet (an album's tracks), so
+// they dispatch together. maxBatch bounds the hold against a steady trickle.
 func (p *pending) take(now time.Time, inspect inspectFunc) []batchItem {
 	if p.empty() {
 		return nil
@@ -181,7 +149,6 @@ func (p *pending) take(now time.Time, inspect inspectFunc) []batchItem {
 	var ready []batchItem
 	var removals []string
 	settling := false
-	// holdUntil is when the last path the ready ones wait for is released.
 	holdUntil := time.Time{}
 	for rel, entry := range p.paths {
 		if entry.removal {
@@ -226,7 +193,6 @@ func (p *pending) take(now time.Time, inspect inspectFunc) []batchItem {
 		}
 		released := p.heldSince.Add(p.timing.maxBatch)
 		if now.Before(released) {
-			// Wake once the last of them is quiet rather than at each one.
 			p.wakeAt = minTime(holdUntil, released)
 			return nil
 		}

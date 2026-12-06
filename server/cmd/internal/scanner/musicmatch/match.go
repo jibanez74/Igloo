@@ -14,51 +14,35 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// VariousArtistsID is the MusicBrainz artist compilations credit.
 const VariousArtistsID = "89ad4ac3-39f7-470e-963a-56509c546377"
 
-// Album is the library's album as a lookup sees it.
 type Album struct {
-	Title  string
-	Artist string
-	// ArtistIDs are the album artist's MusicBrainz ids its tags carry.
+	Title     string
+	Artist    string
 	ArtistIDs []string
-	// Tracks is the album's track count, 0 when unknown. TracksAtLeast marks
-	// a count of the files present, which the album may have more than;
-	// scoring does not read it.
+	// Tracks: TracksAtLeast marks a count of files present, which may be fewer
+	// than the album has; scoring does not read it.
 	Tracks        int
 	TracksAtLeast bool
 	Year          int
 }
 
-// Candidate is one of a catalog's albums.
 type Candidate struct {
-	ID     string
-	Title  string
-	Artist string
-	// ArtistName is the credit written with each artist's own name, which a
-	// catalog may tell from the credited one; blank when it gives none.
-	ArtistName string
-	ArtistIDs  []string
-	Tracks     int
-	Year       int
-	Official   bool
-	// Type is the primary type, lower case: album, single, ep, broadcast or
-	// other; SecondaryTypes are the lower-case secondary ones, such as live,
-	// soundtrack, compilation or remix.
+	ID             string
+	Title          string
+	Artist         string
+	ArtistName     string
+	ArtistIDs      []string
+	Tracks         int
+	Year           int
+	Official       bool
 	Type           string
 	SecondaryTypes []string
-	// Relevance is the catalog's own search score, used to break ties.
-	Relevance int
-	// Group is the catalog's grouping of the album's editions, such as a
-	// MusicBrainz release group; scoring does not read it.
-	Group string
+	Relevance      int
+	Group          string
 }
 
-// Title is an album title cut into the name an edition shares and what the
-// rest of it says.
 type Title struct {
-	// Core is the name every edition of the album shares, as written.
 	Core       string
 	Single     bool
 	Live       bool
@@ -66,15 +50,10 @@ type Title struct {
 }
 
 var (
-	// singleSuffix is the store's " - Single" and " - EP".
-	singleSuffix = regexp.MustCompile(`(?i)\s+-\s+(single|ep)$`)
-	// bonusSuffix is a store's note of what a bundle adds: "[+ Digital
-	// Booklet]", `+ "A Look Behind the Scenes"`.
-	bonusSuffix = regexp.MustCompile(`\s*(\[\+[^\]]*\]|\s\+\s+["“].*)$`)
-	// trailingBracket is the last bracketed part of a title.
+	singleSuffix    = regexp.MustCompile(`(?i)\s+-\s+(single|ep)$`)
+	bonusSuffix     = regexp.MustCompile(`\s*(\[\+[^\]]*\]|\s\+\s+["“].*)$`)
 	trailingBracket = regexp.MustCompile(`\s*(\(([^()]*)\)|\[([^\[\]]*)\])\s*$`)
-	// versionName is a bracket that names a version of its own, as
-	// "(Taylor's Version)" does: a different album, never stripped.
+	// versionName ("(Taylor's Version)") is a different album, never stripped.
 	versionName = regexp.MustCompile(`(?i)^\S+['’]s\s+version$`)
 	featured    = regexp.MustCompile(`(?i)^(feat\.?|ft\.?|featuring|with)\s`)
 	edition     = regexp.MustCompile(`(?i)\b(deluxe|edition|edición|edição|version|versión|remaster(ed)?|expanded|bonus|anniversary|aniversario|special|collector'?s?|reissue)\b`)
@@ -83,11 +62,6 @@ var (
 	fromNote    = regexp.MustCompile(`(?i)^from\s`)
 )
 
-// ParseTitle splits title into its core and the notes the core leaves out:
-// the single or EP suffix, bundle extras, and trailing brackets that credit a
-// featured artist, name an edition, or mark a live or soundtrack recording.
-// A bracket naming a version of its own, such as "(Taylor's Version)", stays
-// in the core.
 func ParseTitle(title string) Title {
 	parsed := Title{}
 	core := bonusSuffix.ReplaceAllString(strings.TrimSpace(title), "")
@@ -100,7 +74,6 @@ func ParseTitle(title string) Title {
 		if match == nil || match[0] == 0 {
 			break
 		}
-		// The parenthesized inner text, else the square-bracketed one.
 		innerStart, innerEnd := match[4], match[5]
 		if innerStart < 0 {
 			innerStart, innerEnd = match[6], match[7]
@@ -122,7 +95,6 @@ func ParseTitle(title string) Title {
 			break
 		}
 		core = strings.TrimSpace(core[:match[0]])
-		// A store's single suffix may come before the brackets it adds.
 		if singleSuffix.MatchString(core) {
 			parsed.Single = true
 			core = singleSuffix.ReplaceAllString(core, "")
@@ -132,15 +104,11 @@ func ParseTitle(title string) Title {
 	return parsed
 }
 
-// artistSeparators part a title from the artist's name a store writes into
-// it.
 var artistSeparators = []string{": ", " - ", " – ", " — "}
 
-// WithoutArtist returns title without the album artist's name a store writes
-// before or after its core, as "MTV Unplugged: Katy Perry (Live)" and "André
-// Rieu: At the Movies" carry it, keeping the notes after the core; a catalog
-// that credits the artist titles the album "MTV Unplugged". ok is false for a
-// title that does not carry the name, or holds nothing else.
+// WithoutArtist strips the album artist's name a store writes before or after
+// the core ("MTV Unplugged: Katy Perry (Live)"), keeping the notes after it.
+// ok is false when the title lacks the name or holds nothing else.
 func WithoutArtist(title, artist string) (string, bool) {
 	name := Key(artist)
 	if name == "" {
@@ -168,8 +136,6 @@ func WithoutArtist(title, artist string) (string, bool) {
 	return "", false
 }
 
-// Key is text reduced for comparison: no case, marks, punctuation or spaces,
-// and "&" and "+" read as "and".
 func Key(text string) string {
 	var key strings.Builder
 	for _, r := range norm.NFKD.String(text) {
@@ -184,16 +150,11 @@ func Key(text string) string {
 	return key.String()
 }
 
-// IsVariousArtists reports an album artist that stands for a compilation:
-// none, or "Various Artists".
 func IsVariousArtists(artist string) bool {
 	key := Key(artist)
 	return key == "" || key == "variousartists"
 }
 
-// Score rates how well the candidate agrees with the album. A candidate whose
-// title core or artist disagrees is no match; any other scores higher the
-// more its artist ids, track count, year, status and type agree.
 func Score(album Album, candidate Candidate) (int, bool) {
 	local, remote := ParseTitle(album.Title), ParseTitle(candidate.Title)
 	if !titlesAgree(album.Title, local, candidate.Title, remote) {
@@ -206,10 +167,8 @@ func Score(album Album, candidate Candidate) (int, bool) {
 	return rate(album, local, candidate, idsAgree), true
 }
 
-// titlesAgree compares the titles' cores, or the titles whole: a catalog may
-// write as a subtitle the note another brackets, "Baby Driver: Music From the
-// Motion Picture" for "Baby Driver (Music from the Motion Picture)", and only
-// the bracket is cut from a core.
+// titlesAgree compares cores or whole titles: a catalog may write as a
+// subtitle what another brackets, and only the bracket is cut from a core.
 func titlesAgree(title string, local Title, candidateTitle string, remote Title) bool {
 	core := Key(local.Core)
 	if core != "" && core == Key(remote.Core) {
@@ -264,9 +223,8 @@ func rate(album Album, local Title, candidate Candidate, idsAgree bool) int {
 	return score
 }
 
-// agreement rewards a note the album and the candidate share and penalizes
-// one only the candidate carries; a note only the album carries counts for
-// nothing, as catalogs often leave it out.
+// agreement rewards a shared note, penalizes one only the candidate carries,
+// and ignores one only the album carries (catalogs often omit it).
 func agreement(local, remote bool) int {
 	switch {
 	case local && remote:
@@ -277,15 +235,12 @@ func agreement(local, remote bool) int {
 	return 0
 }
 
-// Best is the highest-scoring candidate that agrees with the album, with
-// ties to the catalog's relevance, then to the earlier year, then to the id.
 func Best(album Album, candidates []Candidate) (Candidate, int, bool) {
 	return best(album, candidates, Score)
 }
 
-// Closest is the best of candidates already known to be the album, such as
-// the releases of the release group its tags name: their titles and artists
-// are not checked, only how well the rest agrees.
+// Closest assumes candidates are already known to be the album, so titles and
+// artists are not checked.
 func Closest(album Album, candidates []Candidate) (Candidate, int, bool) {
 	local := ParseTitle(album.Title)
 	return best(album, candidates, func(album Album, candidate Candidate) (int, bool) {
@@ -323,12 +278,9 @@ func breaksTie(a, b Candidate) bool {
 	return cmp.Less(a.ID, b.ID)
 }
 
-// artistsAgree compares names: a compilation's credit must be Various
-// Artists, and any other credit must contain the album artist or be
-// contained in it, so "Blake Shelton" agrees with "Blake Shelton feat. Trace
-// Adkins" and "Elton John & Tim Rice" with "Elton John". The credit agrees as
-// the release writes it or by the artists' own names, so "Lady A" agrees with
-// a release that still credits Lady Antebellum.
+// artistsAgree: a compilation's credit must be Various Artists; any other
+// credit must contain the album artist or be contained in it, as released or
+// by the artists' own names ("Lady A" vs "Lady Antebellum").
 func artistsAgree(artist string, candidate Candidate) bool {
 	remote := Key(candidate.Artist)
 	if IsVariousArtists(artist) {
@@ -342,8 +294,6 @@ func artistsAgree(artist string, candidate Candidate) bool {
 	return namesAgree(local, Key(candidate.ArtistName))
 }
 
-// namesAgree compares two name keys: equal, or one of at least three
-// characters inside the other.
 func namesAgree(local, remote string) bool {
 	if local == remote {
 		return true

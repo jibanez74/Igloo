@@ -4,9 +4,8 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// Status is the current or latest run. The counters mirror docs/openapi.json.
-// Local counts are physical files; the enrichment counts are entities (shows,
-// seasons, and episodes), which is why they do not add up to the file totals.
+// Local counts are physical files; enrichment counts are entities (shows,
+// seasons, episodes), so they do not add up to the file totals.
 type Status struct {
 	scanner.Progress
 	scanner.Counts
@@ -14,8 +13,6 @@ type Status struct {
 	PendingEnrichment int `json:"pending_enrichment"`
 }
 
-// showScanEntry is one catalog file as the scan index saw it: identity,
-// season ownership, the fingerprint baseline, and the episodes it links.
 type showScanEntry struct {
 	scanner.FileFingerprint
 	ID             int64
@@ -25,12 +22,7 @@ type showScanEntry struct {
 	Episodes       []int64
 }
 
-// showScanContext is the catalog state one run owns: the index keyed by
-// cleaned path, written only after commit on the scan goroutine, and the
-// seasons and episodes this run touched locally, which is what makes their
-// metadata eligible for enrichment.
 type showScanContext struct {
-	// changes is nil for a library scan.
 	changes  *scanner.Changes
 	index    map[string]showScanEntry
 	seasons  map[int64]bool
@@ -48,9 +40,8 @@ func (scan *showScanContext) touch(seasonID int64, episodes []int64) {
 	}
 }
 
-// scanReport is owned by the scan goroutine. Episode totals are not kept here:
-// they derive from the scan context, and syncCounts copies them before every
-// publish.
+// scanReport is owned by the scan goroutine; syncCounts copies the episode
+// totals from the scan context before every publish.
 type scanReport struct {
 	scanner.Report
 	status Status

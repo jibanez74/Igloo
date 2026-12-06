@@ -9,8 +9,6 @@ import (
 	"igloo/sqlc"
 )
 
-// OpenDB opens a SQLite database at dsn with the production schema and the
-// single-connection pool the scanners assume, and closes both on cleanup.
 func OpenDB(t testing.TB, dsn string) (*sql.DB, *database.Queries) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", dsn)
@@ -19,9 +17,8 @@ func OpenDB(t testing.TB, dsn string) (*sql.DB, *database.Queries) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	// One transaction: on a file database in the default rollback-journal mode,
-	// each schema statement would otherwise commit, and fsync, on its own,
-	// which took seconds per database.
+	// One transaction: on a rollback-journal file database each schema
+	// statement would otherwise commit and fsync on its own (seconds per DB).
 	tx, err := db.Begin()
 	if err != nil {
 		db.Close()

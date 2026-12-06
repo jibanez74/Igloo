@@ -58,7 +58,6 @@ func parseFile(root, path string) (localEpisodeFile, error) {
 	matches := episodeToken.FindAllStringSubmatchIndex(base, -1)
 	episodeMatches := matches[:0]
 	for _, m := range matches {
-		// Standalone 3–4-digit dimension pairs are resolution metadata.
 		isResolution := m[8] >= 0 && m[9]-m[8] >= 3 && m[11]-m[10] >= 3
 		validPrefix := m[0] == 0 || !isASCIIAlphaNumeric(base[m[0]-1])
 		validSuffix := m[1] == len(base) || !isASCIIAlphaNumeric(base[m[1]])
@@ -72,7 +71,6 @@ func parseFile(root, path string) (localEpisodeFile, error) {
 		return result, fmt.Errorf("missing or conflicting episode numbering")
 	}
 	m := matches[0]
-	// Reject partial token matches such as S01E01-E, S01E01-03 or S01E01E99999.
 	invalidPrefix := m[0] > 0 && isASCIIAlphaNumeric(base[m[0]-1])
 	if invalidPrefix {
 		return result, fmt.Errorf("invalid episode token boundary")
@@ -136,8 +134,6 @@ func parseFile(root, path string) (localEpisodeFile, error) {
 	return result, nil
 }
 
-// parseSeasonDirectory accepts Specials (season 0), "Season N", "Season N -
-// Title", and "SN".
 func parseSeasonDirectory(name string) (int, bool) {
 	if strings.EqualFold(name, "Specials") {
 		return 0, true
@@ -178,8 +174,6 @@ func parseShowTitle(folder string) (string, int, string) {
 	return name, 0, ""
 }
 
-// AllowDirectory reports whether the scan descends into path: a show folder
-// directly under root, or a season folder inside one, neither hidden.
 func AllowDirectory(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	if err != nil {

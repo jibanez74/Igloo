@@ -20,30 +20,26 @@ func identityOf(info os.FileInfo) identity {
 	return identity{device: fingerprint.Device, inode: fingerprint.Inode}
 }
 
-// layout is what a library looked like when the watcher armed it: the root,
-// whether it is a mount point itself, and the mount points beneath it. A
-// dropped mount leaves an empty, readable directory behind, and the scanner
-// would read every file under it as deleted, so the watcher dispatches
-// nothing for a library while part of its layout is missing.
+// layout is what a library looked like when armed. A dropped mount leaves an
+// empty readable directory that the scanner would read as every file deleted,
+// so nothing is dispatched while part of the layout is missing.
 type layout struct {
 	root      string
 	rootID    identity
 	rootMount bool
 	mounts    map[string]bool
-	// table holds the mount points beneath the root, relative to it, that
-	// mountPoints listed when the layout was recorded or that its walk passed;
-	// tableRead is unset when the mount table could not be read then.
+	// table is the mount points beneath the root, relative to it; tableRead is
+	// unset when the mount table could not be read.
 	table       []string
 	tableRead   bool
 	mountPoints func() ([]string, error)
 }
 
 // check reports whether the layout is present, and whether the root changed
-// identity since it was recorded, which calls for arming the library again: a
-// filesystem mounted over it, a remount, or a recreated directory. A mount
-// point counts as mounted while its device differs from its parent's; a
-// remount may bring a new device number, so the old one is not compared. A
-// layout that was never recorded only needs the root to exist.
+// identity (a filesystem mounted over it, a remount, a recreated directory),
+// which calls for re-arming. A mount point is mounted while its device differs
+// from its parent's; a remount may bring a new device number, so the old one
+// is not compared.
 func (l layout) check() (present, changed bool) {
 	info, err := os.Stat(l.root)
 	if err != nil || !info.IsDir() {
@@ -65,13 +61,11 @@ func (l layout) check() (present, changed bool) {
 	return true, identityOf(info) != l.rootID
 }
 
-// mountAppeared reports a filesystem mounted since the layout was recorded on
-// a directory the library's walk reached, or on one beneath such a directory,
-// such as a disk that came up late after a power cut: mounting over a watched
-// directory sends no event, and its watch no longer sees the directories the
-// disk brings. Mounts the walk never reaches, such as the snapshots ZFS
-// mounts beneath its hidden .zfs directory, are ignored. It reads the mount
-// table, so it never touches a share whose server is down.
+// mountAppeared reports a filesystem mounted since recording on a directory
+// the walk reached (such as a disk that came up late after a power cut):
+// mounting over a watched directory sends no event, and its watch no longer
+// sees the new files. Mounts the walk never reaches (ZFS .zfs snapshots) are
+// ignored. It reads the mount table, never a share.
 func (l layout) mountAppeared(walked func(directory string) bool) bool {
 	if l.mountPoints == nil || !l.tableRead {
 		return false
@@ -91,8 +85,8 @@ func (l layout) mountAppeared(walked func(directory string) bool) bool {
 	return false
 }
 
-// noteWalkedMounts adds the mount points the walk passed to the table, such
-// as automounts the walk itself set off after the table was read.
+// noteWalkedMounts adds mounts the walk passed, such as automounts it set off
+// after the table was read.
 func (l *layout) noteWalkedMounts() {
 	for mount := range l.mounts {
 		point, err := filepath.Rel(l.root, mount)
@@ -103,8 +97,6 @@ func (l *layout) noteWalkedMounts() {
 	}
 }
 
-// mounted reports whether path, whose stat is info, sits on another device
-// than its parent.
 func mounted(path string, info os.FileInfo) bool {
 	parent, err := os.Stat(filepath.Dir(path))
 	if err != nil {
@@ -113,8 +105,6 @@ func mounted(path string, info os.FileInfo) bool {
 	return identityOf(parent).device != identityOf(info).device
 }
 
-// recordRoot fills the root half of a layout from the directory as it is now,
-// with the mount points beneath it that mountPoints lists.
 func recordRoot(root string, mountPoints func() ([]string, error)) (layout, error) {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -129,14 +119,11 @@ func recordRoot(root string, mountPoints func() ([]string, error)) (layout, erro
 	return recorded, nil
 }
 
-// unavailable reports errors that mean a share or disk went away rather than
-// one entry being unreadable.
 func unavailable(err error) bool {
 	return errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ESTALE) || errors.Is(err, syscall.ENOTCONN) ||
 		errors.Is(err, syscall.EHOSTDOWN) || errors.Is(err, syscall.ETIMEDOUT) || errors.Is(err, syscall.ENODEV)
 }
 
-// relative returns path relative to root when it lies beneath it.
 func relative(root, path string) (string, bool) {
 	if path == root || !scanner.PathWithin(root, path) {
 		return "", false
