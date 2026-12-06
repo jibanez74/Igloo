@@ -111,9 +111,7 @@ func TestPersonErrors(t *testing.T) {
 	app := setupTestApp(t)
 	response := httptest.NewRecorder()
 	authenticatedRouter(t, app, 0).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/people/7", nil))
-	if response.Code != 401 {
-		t.Fatalf("unauthenticated: %d", response.Code)
-	}
+	must.Status(t, response, 401)
 }
 
 func TestPersonProviderOnlyAndLargeFilmography(t *testing.T) {

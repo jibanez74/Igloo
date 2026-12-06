@@ -93,9 +93,7 @@ func TestSearchTmdbMovies_HTTPSearchRanksResults(t *testing.T) {
 	}`)
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "searchTmdbMovies", req, w)
 
 	var resp struct {
@@ -167,9 +165,7 @@ func TestSearchTmdbMovies_HTTPMarksExistingLibraryMatches(t *testing.T) {
 	}`)
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "searchTmdbMovies", req, w)
 
 	var resp struct {
@@ -224,9 +220,7 @@ func TestSearchTmdbMovies_HTTPByID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/tmdb/movies/search", strings.NewReader(`{"tmdb_id":603}`))
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var resp struct {
 		Error bool `json:"error"`
@@ -266,9 +260,7 @@ func TestTmdbHandlers_HTTPUnavailable(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
-			if response.Code != http.StatusServiceUnavailable {
-				t.Fatalf("status = %d, want 503: %s", response.Code, response.Body.String())
-			}
+			must.Status(t, response, http.StatusServiceUnavailable)
 			assertOpenAPIExchange(t, tc.operation, request, response)
 		})
 	}
@@ -289,9 +281,7 @@ func TestGetMovieByTmdbID_HTTP(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/tmdb/movies/603", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getMovieByTmdbID", req, w)
 
 	var rawResp struct {
@@ -324,16 +314,12 @@ func TestGetMovieByTmdbID_HTTP(t *testing.T) {
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/tmdb/movies/not-an-id", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid id status = %d, want 400", w.Code)
-	}
+	must.Status(t, w, http.StatusBadRequest)
 
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/tmdb/movies/604", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("unknown id status = %d, want 404; body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 	assertOpenAPIExchange(t, "getMovieByTmdbID", req, w)
 }
 
@@ -346,9 +332,7 @@ func TestGetTmdbStatus_HTTP(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/tmdb/status", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getTmdbStatus", req, w)
 
 	var unavailableResp struct {
@@ -368,9 +352,7 @@ func TestGetTmdbStatus_HTTP(t *testing.T) {
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/tmdb/status", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var availableResp struct {
 		Error bool `json:"error"`
@@ -414,9 +396,7 @@ func TestProxyTmdbImage_HTTPSuccessStreamsImage(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/tmdb/images/w500/poster.jpg", nil)
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if got := w.Header().Get("Content-Type"); got != "image/jpeg" {
 		t.Fatalf("content type = %q, want image/jpeg", got)
 	}
@@ -476,9 +456,7 @@ func TestProxyTmdbImage_HTTPReturnsErrorForUpstreamFailures(t *testing.T) {
 		router := authenticatedRouter(t, app, actor.ID)
 		router.ServeHTTP(w, req)
 
-		if w.Code != http.StatusBadGateway {
-			t.Fatalf("status = %d, want 502, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusBadGateway)
 		if got := w.Header().Get("Content-Type"); got != "application/json" {
 			t.Fatalf("content type = %q, want application/json", got)
 		}
@@ -495,9 +473,7 @@ func TestProxyTmdbImage_HTTPReturnsErrorForUpstreamFailures(t *testing.T) {
 		router := authenticatedRouter(t, app, actor.ID)
 		router.ServeHTTP(w, req)
 
-		if w.Code != http.StatusBadGateway {
-			t.Fatalf("status = %d, want 502, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusBadGateway)
 
 		body, err := io.ReadAll(w.Result().Body)
 		must.NoErr(t, err, "read body")
@@ -537,9 +513,7 @@ func TestGetMoviesInTheaters_HTTPLimitsResults(t *testing.T) {
 	actor := createTestUser(t, app, "Actor", "actor@example.com", false)
 	authenticatedRouter(t, app, actor.ID).ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getMoviesInTheaters", req, w)
 
 	var resp struct {
@@ -582,9 +556,7 @@ func TestGetMoviesInTheaters_HTTPError(t *testing.T) {
 	actor := createTestUser(t, app, "Actor", "actor@example.com", false)
 	authenticatedRouter(t, app, actor.ID).ServeHTTP(w, req)
 
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", w.Code)
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 }
 
 // Ranking is asserted through the route in TestSearchTmdbMovies_HTTPSearchRanksResults;

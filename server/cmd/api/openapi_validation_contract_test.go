@@ -124,9 +124,7 @@ func TestEmptyPlaylistArraysRejectedByHandlerAndOpenAPI(t *testing.T) {
 			request := newOpenAPIJSONRequest(tc.method, tc.path, fmt.Sprintf(`{"%s":[]}`, tc.field))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
-			if response.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d: %s", response.Code, response.Body.String())
-			}
+			must.Status(t, response, http.StatusBadRequest)
 			assertOpenAPIResponse(t, tc.operation, request, response)
 		})
 	}

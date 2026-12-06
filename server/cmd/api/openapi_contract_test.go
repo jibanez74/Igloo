@@ -476,9 +476,7 @@ func TestHealthCheckDatabaseFailureConformsToOpenAPI(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
 	response := httptest.NewRecorder()
 	app.HealthCheck(response, request)
-	if response.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", response.Code)
-	}
+	must.Status(t, response, http.StatusInternalServerError)
 	assertOpenAPIExchange(t, "healthCheck", request, response)
 	var envelope helpers.JSONResponse
 	err = json.Unmarshal(response.Body.Bytes(), &envelope)
@@ -549,9 +547,7 @@ func TestStopPersonalHLSSession_AuthenticationDatabaseFailure(t *testing.T) {
 
 			app.Router.ServeHTTP(response, request)
 
-			if response.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want 500: %s", response.Code, response.Body.String())
-			}
+			must.Status(t, response, http.StatusInternalServerError)
 			if response.Header().Get("Cache-Control") != "" {
 				t.Fatalf("middleware failure unexpectedly has handler cache policy: %v", response.Header())
 			}
@@ -575,9 +571,7 @@ func TestLoginSessionCommitFailureConformsToOpenAPI(t *testing.T) {
 	request := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", fmt.Sprintf(`{"email":"contract@example.com","password":%q}`, testUserPassword))
 	response := httptest.NewRecorder()
 	app.Router.ServeHTTP(response, request)
-	if response.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500: %s", response.Code, response.Body.String())
-	}
+	must.Status(t, response, http.StatusInternalServerError)
 	assertOpenAPIExchange(t, "authenticateUser", request, response)
 	var envelope helpers.JSONResponse
 	err = json.Unmarshal(response.Body.Bytes(), &envelope)

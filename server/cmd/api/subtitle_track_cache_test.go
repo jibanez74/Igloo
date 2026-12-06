@@ -575,9 +575,7 @@ func TestUpdateGeneralSettings_MovingTheTranscodeDirectoryRemovesTheOldTrackCach
 	// The watcher stays off: once on, it runs in app.Wait until the test ends.
 	staticDir := filepath.Join(t.TempDir(), "static")
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBodyWithWatcher(staticDir, false))
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	if app.hlsTranscodeRoot() == oldRoot {
 		t.Fatal("the save did not move the transcode directory")

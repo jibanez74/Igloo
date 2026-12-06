@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -45,9 +46,7 @@ func TestServerErrorLogLevel(t *testing.T) {
 				}
 			}
 
-			if rec.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want 500", rec.Code)
-			}
+			must.Status(t, rec, http.StatusInternalServerError)
 			var body struct {
 				Error   bool   `json:"error"`
 				Message string `json:"message"`

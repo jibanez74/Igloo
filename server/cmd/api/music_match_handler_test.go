@@ -169,9 +169,7 @@ func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/albums/details/%d", id), nil)
 		router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("details status = %d, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		assertOpenAPIExchange(t, "getAlbumDetails", req, w)
 		var resp struct {
 			Data struct {
@@ -238,9 +236,7 @@ func TestSearchAlbumMatches_HTTP(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPost, path, `{"title":"Blue Record","artist":"The Band"}`)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "searchAlbumMatches", req, w)
 	var resp albumMatchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)

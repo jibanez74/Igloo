@@ -181,9 +181,7 @@ func TestGetAlbumSearchStatus_HTTP(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/music/album-search/status", nil)
 		router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		assertOpenAPIExchange(t, "getAlbumSearchStatus", req, w)
 		var resp struct {
 			Data struct {
@@ -456,9 +454,7 @@ func TestSearchAlbumsToRequest_LibraryLookupFailure(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/music/album-search", strings.NewReader(`{"title":"Blue Record"}`))
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 }
 
 func TestAlbumIdentityCandidatesSpellTheCreditAsTagsDo(t *testing.T) {

@@ -108,9 +108,7 @@ func TestGetLatestMovies_CarriesBackdropAndOverview(t *testing.T) {
 	must.NoErr(t, err)
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/latest", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var resp struct {
 		Data struct {
 			Movies []struct {
@@ -154,9 +152,7 @@ func TestGetLatestMovies_BreaksSameSecondTiesByNewestID(t *testing.T) {
 	must.NoErr(t, err)
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/latest", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var resp struct {
 		Data struct {
 			Movies []struct {
@@ -369,9 +365,7 @@ func TestToggleLikeMovie_HTTPPersistsLikeAndUnlike(t *testing.T) {
 	statusReq := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/like-status", movieID), nil)
 	statusResponse := httptest.NewRecorder()
 	handler.ServeHTTP(statusResponse, statusReq)
-	if statusResponse.Code != http.StatusOK {
-		t.Fatalf("like status=%d, body=%s", statusResponse.Code, statusResponse.Body.String())
-	}
+	must.Status(t, statusResponse, http.StatusOK)
 	assertOpenAPIExchange(t, "getMovieLikeStatus", statusReq, statusResponse)
 	persistedLike, err := app.Queries.IsMovieLiked(context.Background(), database.IsMovieLikedParams{
 		UserID:  userID,

@@ -401,9 +401,7 @@ func TestListeningStatisticsPaginationConformsToOpenAPI(t *testing.T) {
 				request := httptest.NewRequest(http.MethodGet, "/api/music/user-stats/"+endpoint.path+"?"+query, nil)
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
-				if response.Code != http.StatusOK {
-					t.Fatalf("status = %d: %s", response.Code, response.Body.String())
-				}
+				must.Status(t, response, http.StatusOK)
 				var body struct {
 					Data struct {
 						Limit  int64  `json:"limit"`

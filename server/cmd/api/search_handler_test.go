@@ -239,9 +239,7 @@ func TestSearchAllRouteReturnsSameResultsForSlashVariants(t *testing.T) {
 	for _, path := range []string{"/api/search?q=casino", "/api/search/?q=casino"} {
 		t.Run(path, func(t *testing.T) {
 			w := serveAs(t, app, userID, http.MethodGet, path, "")
-			if w.Code != http.StatusOK {
-				t.Fatalf("expected 200, got %d with body %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 
 			var resp searchAllHTTPResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
@@ -278,9 +276,7 @@ func TestSearchMoviesRouteCorrectsTypos(t *testing.T) {
 	app.InitRouter()
 
 	w := serveAs(t, app, userID, http.MethodGet, "/api/search/movies?q=License+to+Kill", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d with body %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var resp searchMoviesHTTPResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
@@ -308,9 +304,7 @@ func TestSearchMoviesRouteNormalizesPagination(t *testing.T) {
 	app.InitRouter()
 
 	w := serveAs(t, app, userID, http.MethodGet, "/api/search/movies?q=Pageable&page=999&per_page=2", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d with body %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var resp searchMoviesHTTPResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
@@ -332,9 +326,7 @@ func TestSearchMoviesRouteNormalizesPagination(t *testing.T) {
 	}
 
 	w = serveAs(t, app, userID, http.MethodGet, "/api/search/movies?q=Pageable&page=1&per_page=999", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d with body %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	resp = searchMoviesHTTPResponse{}
 	err = json.Unmarshal(w.Body.Bytes(), &resp)
@@ -406,9 +398,7 @@ func TestSearchRoutes_ConformToOpenAPI(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, test.path, nil)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, req)
-			if response.Code != http.StatusOK {
-				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-			}
+			must.Status(t, response, http.StatusOK)
 			if test.operationID == "searchAll" {
 				assertSearchAllSectionsNotEmpty(t, response.Body.Bytes())
 			}

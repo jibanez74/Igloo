@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 const trailerPreferencesPath = "/api/user/preferences/trailers"
@@ -58,9 +59,7 @@ func TestTrailerPreferences_UpdateRoundTrip(t *testing.T) {
 	}
 
 	read := serveAs(t, app, user.ID, http.MethodGet, trailerPreferencesPath, "")
-	if read.Code != http.StatusOK {
-		t.Fatalf("read status = %d: %s", read.Code, read.Body.String())
-	}
+	must.Status(t, read, http.StatusOK)
 	stored := decodeTrailerPreferences(t, read.Body.String())
 	if stored != saved {
 		t.Fatalf("stored = %+v, want %+v", stored, saved)
@@ -68,9 +67,7 @@ func TestTrailerPreferences_UpdateRoundTrip(t *testing.T) {
 
 	// A second save replaces the row rather than failing on the primary key.
 	again := serveAs(t, app, user.ID, http.MethodPut, trailerPreferencesPath, `{"enabled":false,"count":1,"source":"library"}`)
-	if again.Code != http.StatusOK {
-		t.Fatalf("second save status = %d: %s", again.Code, again.Body.String())
-	}
+	must.Status(t, again, http.StatusOK)
 	updated := decodeTrailerPreferences(t, again.Body.String())
 	if updated.Enabled || updated.Count != 1 || updated.Source != "library" {
 		t.Fatalf("updated = %+v", updated)
@@ -98,9 +95,7 @@ func TestTrailerPreferences_RejectsInvalidInput(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := serveAs(t, app, user.ID, http.MethodPut, trailerPreferencesPath, tc.body)
-			if resp.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400: %s", resp.Code, resp.Body.String())
-			}
+			must.Status(t, resp, http.StatusBadRequest)
 			var envelope helpers.JSONResponse
 			err := json.Unmarshal(resp.Body.Bytes(), &envelope)
 			if err != nil || !envelope.Error || envelope.Message == "" {
@@ -138,17 +133,13 @@ func TestTrailerPreferences_AcceptsDeviceTokens(t *testing.T) {
 	put.Header.Set("Authorization", "Bearer "+token)
 	putResp := httptest.NewRecorder()
 	app.Router.ServeHTTP(putResp, put)
-	if putResp.Code != http.StatusOK {
-		t.Fatalf("device PUT status = %d: %s", putResp.Code, putResp.Body.String())
-	}
+	must.Status(t, putResp, http.StatusOK)
 
 	get := httptest.NewRequest(http.MethodGet, trailerPreferencesPath, nil)
 	get.Header.Set("Authorization", "Bearer "+token)
 	getResp := httptest.NewRecorder()
 	app.Router.ServeHTTP(getResp, get)
-	if getResp.Code != http.StatusOK {
-		t.Fatalf("device GET status = %d: %s", getResp.Code, getResp.Body.String())
-	}
+	must.Status(t, getResp, http.StatusOK)
 	prefs := decodeTrailerPreferences(t, getResp.Body.String())
 	if !prefs.Enabled || prefs.Count != 3 || prefs.Source != "library" {
 		t.Fatalf("device-token prefs = %+v", prefs)

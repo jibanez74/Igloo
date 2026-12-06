@@ -41,9 +41,7 @@ func TestGetCurrentAuthUser_HTTPReturnsUnauthorizedWhenUnauthenticated(t *testin
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 
 	resp := decodeAuthUserResponse(t, w)
 	if !resp.Error || resp.Message != notAuthorizedMessage {
@@ -61,9 +59,7 @@ func TestGetCurrentAuthUser_HTTPReturnsCurrentUser(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getCurrentAuthUser", req, w)
 
 	resp := decodeAuthUserResponse(t, w)
@@ -84,9 +80,7 @@ func TestGetCurrentAuthUser_HTTPReturnsUnauthorizedForStaleSession(t *testing.T)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 
 	resp := decodeAuthUserResponse(t, w)
 	if !resp.Error || resp.Message != notAuthorizedMessage {
@@ -111,9 +105,7 @@ func TestLogout_DeviceTokenRevokesDevice(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("logout status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "destroySession", req, w)
 
 	if _, found := app.DeviceLastSeen.Get(lastSeenKey); found {
@@ -126,9 +118,7 @@ func TestLogout_DeviceTokenRevokesDevice(t *testing.T) {
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("post-logout status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 func TestLogout_SessionCookieDoesNotRevokeDevices(t *testing.T) {
@@ -143,9 +133,7 @@ func TestLogout_SessionCookieDoesNotRevokeDevices(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("logout status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	// A browser logout must not revoke the user's paired devices.
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
@@ -153,7 +141,5 @@ func TestLogout_SessionCookieDoesNotRevokeDevices(t *testing.T) {
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("device token status after cookie logout = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }

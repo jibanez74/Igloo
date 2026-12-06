@@ -51,9 +51,7 @@ func TestUpdateGeneralSettings_UpdatesDatabaseAndApplicationSettings(t *testing.
 	staticDir := filepath.Join(t.TempDir(), "static")
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	settings, err := app.Queries.GetSettings(context.Background())
 	must.NoErr(t, err, "GetSettings after update")
@@ -220,9 +218,7 @@ func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) 
 	app.MusicScanner = &musicLookupRequests{musicStartFunc: func() scanner.StartResult { return scanner.StartResult{} }}
 	staticDir := filepath.Join(t.TempDir(), "static")
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
-	if w.Code != http.StatusOK {
-		t.Fatalf("seed: status %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	_, err := app.DB.Exec(`INSERT INTO musicians (id, name, sort_name) VALUES (1, 'Band', 'Band')`)
 	must.NoErr(t, err)
 	for _, provider := range []string{"theaudiodb", "fanarttv", "musicbrainz"} {
@@ -359,9 +355,7 @@ func TestUpdateGeneralSettings_ClearsOptionalStringSettings(t *testing.T) {
 
 	staticDir := filepath.Join(t.TempDir(), "static")
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected setup update 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	clearBody := fmt.Sprintf(`{
 		"tmdb_key": "",
@@ -378,9 +372,7 @@ func TestUpdateGeneralSettings_ClearsOptionalStringSettings(t *testing.T) {
 		"transcode_dir": %q
 	}`, staticDir, filepath.Join(filepath.Dir(staticDir), "transcode"))
 	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", clearBody)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected clear update 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	settings, err := app.Queries.GetSettings(context.Background())
 	must.NoErr(t, err, "GetSettings after clear")
@@ -395,9 +387,7 @@ func TestUpdateGeneralSettings_RejectsEmptyRequiredDirectories(t *testing.T) {
 
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(""))
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 }
 
 func TestUpdateLibrarySettings_UpdatesMediaDirectories(t *testing.T) {
@@ -423,9 +413,7 @@ func TestUpdateLibrarySettings_UpdatesMediaDirectories(t *testing.T) {
 	}`, moviesDir, showsDir, musicDir)
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	// The artwork syncer keeps clear of the library roots, so new roots
 	// start a pass.
 	if artwork.count.Load() != 1 {
@@ -456,9 +444,7 @@ func TestUpdateLibrarySettings_ClearsMediaDirectories(t *testing.T) {
 		"music_dir": ""
 	}`)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	settings, err := app.Queries.GetSettings(context.Background())
 	must.NoErr(t, err, "GetSettings after update")
@@ -475,14 +461,10 @@ func TestUpdateLibrarySettings_RejectsANullBody(t *testing.T) {
 	moviesDir := t.TempDir()
 	body := fmt.Sprintf(`{"movies_dir": %q, "shows_dir": null, "music_dir": null}`, moviesDir)
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
-	if w.Code != http.StatusOK {
-		t.Fatalf("seed: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", "null")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 
 	settings, err := app.Queries.GetSettings(context.Background())
 	must.NoErr(t, err, "GetSettings after rejected update")
@@ -502,9 +484,7 @@ func TestUpdateLibrarySettings_RejectsMissingMediaDirectory(t *testing.T) {
 	}`, filepath.Join(t.TempDir(), "missing"))
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 }
 
 // Startup rejects a library directory it cannot open, so saving one must too;
@@ -523,9 +503,7 @@ func TestUpdateLibrarySettings_RejectsUnreadableMediaDirectory(t *testing.T) {
 
 	body := fmt.Sprintf(`{"movies_dir": %q, "shows_dir": null, "music_dir": null}`, dir)
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 }
 
 func TestUpdateGeneralSettings_RejectsNonAdminUser(t *testing.T) {
@@ -542,9 +520,7 @@ func TestUpdateGeneralSettings_RejectsNonAdminUser(t *testing.T) {
 
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 }
 
 // The combined report is admin-only and needs a session cookie: an admin's
@@ -645,9 +621,7 @@ func TestUpdateGeneralSettings_RejectsMissingRequiredFields(t *testing.T) {
 
 	staticDir := filepath.Join(t.TempDir(), "static")
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBody(staticDir))
-	if w.Code != http.StatusOK {
-		t.Fatalf("seed update status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	seeded, err := app.Queries.GetSettings(context.Background())
 	must.NoErr(t, err)
 
@@ -672,9 +646,7 @@ func TestUpdateGeneralSettings_RejectsMissingRequiredFields(t *testing.T) {
 				w := httptest.NewRecorder()
 				handler.ServeHTTP(w, req)
 				assertOpenAPIResponse(t, "updateGeneralSettings", req, w)
-				if w.Code != http.StatusBadRequest {
-					t.Fatalf("status = %d, want 400: %s", w.Code, w.Body.String())
-				}
+				must.Status(t, w, http.StatusBadRequest)
 				if !strings.Contains(w.Body.String(), field+" is required") {
 					t.Fatalf("body = %s, want it to name %s", w.Body.String(), field)
 				}

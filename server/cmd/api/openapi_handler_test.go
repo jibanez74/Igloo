@@ -43,9 +43,7 @@ func TestServeOpenAPIDocument(t *testing.T) {
 				}
 				w := httptest.NewRecorder()
 				app.Router.ServeHTTP(w, req)
-				if w.Code != http.StatusOK {
-					t.Fatalf("status = %d: %s", w.Code, w.Body)
-				}
+				must.Status(t, w, http.StatusOK)
 				assertOpenAPIExchange(t, "getOpenAPIDocument", req, w)
 				for header, value := range map[string]string{
 					"Content-Type": "application/json", "Cache-Control": "no-cache",

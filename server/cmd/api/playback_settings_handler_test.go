@@ -53,9 +53,7 @@ func TestGetPlaybackSettings_ReturnsProfileCatalog(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getPlaybackSettings", req, w)
 
 	settings := decodePlaybackResponse(t, w.Body.Bytes())
@@ -95,16 +93,12 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("get playback: expected 200, got %d: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		return decodePlaybackResponse(t, w.Body.Bytes())
 	}
 
 	w := serveRequest(t, handler, http.MethodPut, "/api/settings/playback", `{"server_upload_mbps": 50, "hardware_acceleration_device": "nvidia"}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("put playback: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	settings := performGet(t)
 	if settings.ServerUploadMbps == nil || *settings.ServerUploadMbps != 50 {
@@ -121,9 +115,7 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 	}
 
 	w2 := serveRequest(t, handler, http.MethodPut, "/api/settings/playback", `{"server_upload_mbps": null}`)
-	if w2.Code != http.StatusOK {
-		t.Fatalf("put playback: expected 200, got %d: %s", w2.Code, w2.Body.String())
-	}
+	must.Status(t, w2, http.StatusOK)
 
 	settings2 := performGet(t)
 	if settings2.ServerUploadMbps != nil {
@@ -146,9 +138,7 @@ func TestUpdatePlaybackSettings_ReturnsFullSettingsEnvelope(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "updatePlaybackSettings", req, w)
 
 	settings := decodePlaybackResponse(t, w.Body.Bytes())
@@ -369,9 +359,7 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
 
-			if w.Code != http.StatusOK {
-				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 			assertOpenAPIExchange(t, "getPlaybackSettings", req, w)
 
 			settings := decodePlaybackResponse(t, w.Body.Bytes())

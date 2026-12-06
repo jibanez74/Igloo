@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -37,9 +38,7 @@ func TestProxyYouTubeThumbnail_HTTPSuccessStreamsImage(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/youtube/thumbnails/dQw4w9WgXcQ", nil)
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if got := w.Header().Get("Content-Type"); got != "image/jpeg" {
 		t.Fatalf("content type = %q, want image/jpeg", got)
 	}
@@ -62,9 +61,7 @@ func TestProxyYouTubeThumbnail_HTTPRejectsInvalidKey(t *testing.T) {
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/youtube/thumbnails/bad$key", nil))
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 	var resp helpers.JSONResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode invalid response: %v", err)
@@ -91,9 +88,7 @@ func TestProxyYouTubeThumbnail_HTTPReturnsErrorForUpstreamFailures(t *testing.T)
 		router := authenticatedRouter(t, app, viewer.ID)
 		router.ServeHTTP(w, req)
 
-		if w.Code != http.StatusBadGateway {
-			t.Fatalf("status = %d, want 502, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusBadGateway)
 	})
 
 	t.Run("fetch error", func(t *testing.T) {
@@ -107,9 +102,7 @@ func TestProxyYouTubeThumbnail_HTTPReturnsErrorForUpstreamFailures(t *testing.T)
 		router := authenticatedRouter(t, app, viewer.ID)
 		router.ServeHTTP(w, req)
 
-		if w.Code != http.StatusBadGateway {
-			t.Fatalf("status = %d, want 502, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusBadGateway)
 
 		var resp helpers.JSONResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {

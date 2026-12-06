@@ -104,17 +104,13 @@ func TestServeFrontend_ETagRevalidation(t *testing.T) {
 	}
 
 	revalidated := serveFrontend(app, http.MethodGet, "/", map[string]string{"If-None-Match": etag})
-	if revalidated.Code != http.StatusNotModified {
-		t.Fatalf("status with matching ETag = %d, want 304", revalidated.Code)
-	}
+	must.Status(t, revalidated, http.StatusNotModified)
 	if revalidated.Body.Len() != 0 {
 		t.Fatalf("304 carried a body: %q", revalidated.Body.String())
 	}
 
 	changed := serveFrontend(app, http.MethodGet, "/", map[string]string{"If-None-Match": `"stale"`})
-	if changed.Code != http.StatusOK {
-		t.Fatalf("status with stale ETag = %d, want 200", changed.Code)
-	}
+	must.Status(t, changed, http.StatusOK)
 }
 
 func TestServeFrontend_RejectionsAndMissingAssets(t *testing.T) {
@@ -150,9 +146,7 @@ func TestServeFrontend_RedirectsToViteDevServer(t *testing.T) {
 	app := newFrontendTestApp(t, testFrontendFS())
 
 	recorder := serveFrontend(app, http.MethodGet, "/movies/42?tab=cast", nil)
-	if recorder.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("status = %d, want 307: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusTemporaryRedirect)
 	if got := recorder.Header().Get("Location"); got != "http://localhost:3000/movies/42?tab=cast" {
 		t.Fatalf("Location = %q, want the Vite URL with the path and query preserved", got)
 	}
@@ -168,9 +162,7 @@ func TestServeFrontend_HeadThroughRouter(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodHead, "/movies/42", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if recorder.Body.Len() != 0 {
 		t.Fatalf("HEAD carried a body: %q", recorder.Body.String())
 	}
@@ -203,9 +195,7 @@ func TestServeFrontend_SkipsTheSessionThroughRouter(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/auth/user", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("API status = %d, want 200 for the session's user: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if !strings.Contains(strings.Join(recorder.Header().Values("Vary"), ","), "Cookie") {
 		t.Fatalf("API Vary = %q, want the session middleware's Cookie", recorder.Header().Values("Vary"))
 	}

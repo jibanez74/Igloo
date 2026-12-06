@@ -129,9 +129,7 @@ func TestUploadUserAvatar_RejectsMissingAndNonImageFiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, tt.request)
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusBadRequest)
 			var resp helpers.JSONResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
 			must.NoErr(t, err, "decode response")
@@ -204,9 +202,7 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 	req := newOpenAPIJSONRequest(http.MethodPut, "/api/user/avatar", `{"avatar":"https://example.com/avatar.png"}`)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("set avatar URL status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if fileExists(again) {
 		t.Fatalf("avatar %s survived switching to an external URL", again)
 	}
@@ -219,9 +215,7 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 	cleared := newOpenAPIJSONRequest(http.MethodPut, "/api/user/avatar", `{"avatar":""}`)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, cleared)
-	if w.Code != http.StatusOK {
-		t.Fatalf("clear avatar status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	stored, err = app.Queries.GetUser(context.Background(), user.ID)
 	must.NoErr(t, err)
 	if stored.Avatar.Valid {
@@ -261,9 +255,7 @@ func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T)
 	must.NoErr(t, err)
 	w := httptest.NewRecorder()
 	authenticatedRouter(t, app, user.ID).ServeHTTP(w, avatarUploadRequest(t, "avatar", "replacement.png", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR-replacement")))
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 
 	after, err := os.ReadFile(current)
 	if err != nil || string(after) != string(before) {
@@ -445,18 +437,14 @@ func TestDeleteUserAccount_RefusesAdminsAndEndsTheSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	authenticatedRouter(t, app, admin.ID).ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/user", nil))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("admin delete status = %d, want 403: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 	_, err := app.Queries.GetUser(context.Background(), admin.ID)
 	must.NoErr(t, err, "admin row after refused delete")
 
 	memberHandler := authenticatedRouter(t, app, member.ID)
 	w = httptest.NewRecorder()
 	memberHandler.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/user", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("member delete status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	_, err = app.Queries.GetUser(context.Background(), member.ID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("member row after delete: %v, want sql.ErrNoRows", err)
@@ -465,7 +453,5 @@ func TestDeleteUserAccount_RefusesAdminsAndEndsTheSession(t *testing.T) {
 	// The same cookie is now anonymous: the session was destroyed with the account.
 	w = httptest.NewRecorder()
 	memberHandler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/devices/", nil))
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status after account deletion = %d, want 401: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }

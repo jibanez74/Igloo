@@ -3,6 +3,7 @@ package must
 import (
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -57,5 +58,20 @@ func TestEq(t *testing.T) {
 	Eq(r, "count", 2, 3)
 	if !r.failed || r.message != "count = 2, want 3" {
 		t.Fatalf("Eq reported failed=%v %q", r.failed, r.message)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rec.WriteHeader(404)
+	rec.WriteString("missing")
+	r := &recorder{}
+	Status(r, rec, 404)
+	if r.failed {
+		t.Fatalf("Status failed on a match: %q", r.message)
+	}
+	Status(r, rec, 200)
+	if !r.failed || r.message != "status = 404, want 200: missing" {
+		t.Fatalf("Status reported failed=%v %q", r.failed, r.message)
 	}
 }

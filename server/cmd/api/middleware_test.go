@@ -33,9 +33,7 @@ func TestIsAuth_RejectsRequestsWithoutASession(t *testing.T) {
 		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, nil))
-			if w.Code != http.StatusUnauthorized {
-				t.Fatalf("status = %d, want 401: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusUnauthorized)
 		})
 	}
 }
@@ -51,9 +49,7 @@ func TestRouter_RecoversFromHandlerPanics(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/panic", nil))
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", w.Code)
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 }
 
 // /auth/user carries DeviceTokenAuth alone and answers 401 itself; the
@@ -69,9 +65,7 @@ func TestDeviceTokenAuth_RejectsUnknownToken(t *testing.T) {
 			w := httptest.NewRecorder()
 			app.Router.ServeHTTP(w, req)
 
-			if w.Code != http.StatusUnauthorized {
-				t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusUnauthorized)
 		})
 	}
 }
@@ -87,9 +81,7 @@ func TestDeviceTokenAuth_IgnoresNonDeviceBearerTokens(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 func TestDeviceTokenAuth_StaleTokenAllowsQuickConnectRecovery(t *testing.T) {
@@ -104,9 +96,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsQuickConnectRecovery(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("initiate status = %d, want 201, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	// Redeem with an unknown code reaches its normal validation (404), not a
 	// 401 from the stale bearer token.
@@ -115,9 +105,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsQuickConnectRecovery(t *testing.T) {
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("redeem status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestDeviceTokenAuth_StaleTokenAllowsPublicRoutes(t *testing.T) {
@@ -133,9 +121,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsPublicRoutes(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("health status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	body := fmt.Sprintf(`{"email":"login@example.com","password":%q}`, testUserPassword)
 	req = newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", body)
@@ -143,9 +129,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsPublicRoutes(t *testing.T) {
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("login status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "authenticateUser", req, w)
 }
 
@@ -158,9 +142,7 @@ func TestDeviceTokenAuth_WebSocketRouteRejectsUnknownToken(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 // Admin routes take a session cookie only. Any device token gets 401 there,
@@ -211,9 +193,7 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 				w := httptest.NewRecorder()
 				app.Router.ServeHTTP(w, req)
 
-				if w.Code != http.StatusUnauthorized {
-					t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-				}
+				must.Status(t, w, http.StatusUnauthorized)
 			})
 		}
 	}
@@ -228,17 +208,13 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 	cookieOnly.AddCookie(adminCookie)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, cookieOnly)
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin cookie: status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	deviceRoute := httptest.NewRequest(http.MethodGet, "/api/continue-watching", nil)
 	deviceRoute.Header.Set("Authorization", "Bearer "+adminToken)
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, deviceRoute)
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin device on a viewer route: status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestDeviceTokenAuth_ThrottlesLastUsedWrites(t *testing.T) {
@@ -263,9 +239,7 @@ func TestDeviceTokenAuth_ThrottlesLastUsedWrites(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		app.Router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("bearer request status = %d, want 200, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 	}
 
 	makeRequest()

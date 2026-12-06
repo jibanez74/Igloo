@@ -187,9 +187,7 @@ func TestGetMusicianDetails_DerivesCatalogURLs(t *testing.T) {
 
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/musicians/%d", musician.ID), nil))
-			if w.Code != http.StatusOK {
-				t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 			var resp struct {
 				Data struct {
 					Musician map[string]any `json:"musician"`

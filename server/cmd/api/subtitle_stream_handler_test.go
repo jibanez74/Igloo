@@ -178,9 +178,7 @@ func TestSubtitleStream_ServesThePrimedTrackFromTheMediaFile(t *testing.T) {
 
 	recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", "?start=600.5"))
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if recorder.Header().Get("Content-Type") != "video/x-matroska" || recorder.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("headers = %v", recorder.Header())
 	}
@@ -271,9 +269,7 @@ func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 
 	anonymous := httptest.NewRecorder()
 	app.Router.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, movieSubtitleStreamPath(subrip, "0", ""), nil))
-	if anonymous.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status = %d, want 401", anonymous.Code)
-	}
+	must.Status(t, anonymous, http.StatusUnauthorized)
 }
 
 func TestEpisodeSubtitleStream_StreamsTheEpisodesFile(t *testing.T) {
@@ -323,9 +319,7 @@ func TestSubtitleStream_RefusesWhenEverySlotIsTaken(t *testing.T) {
 		<-app.SubtitleStreamSlots
 	}()
 	admitted := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
-	if admitted.Code != http.StatusOK {
-		t.Fatalf("after a slot freed = %d: %s", admitted.Code, admitted.Body.String())
-	}
+	must.Status(t, admitted, http.StatusOK)
 }
 
 func TestSubtitleStream_RefusesOnceShutdownHasBegun(t *testing.T) {
@@ -366,9 +360,7 @@ func TestSubtitleStream_ReportsAStreamThatCannotBePrimed(t *testing.T) {
 
 			recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
 
-			if recorder.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want 500: %s", recorder.Code, recorder.Body.String())
-			}
+			must.Status(t, recorder, http.StatusInternalServerError)
 			if !strings.Contains(recorder.Body.String(), "failed to stream subtitle track") {
 				t.Fatalf("body = %q, want the generic JSON error", recorder.Body.String())
 			}

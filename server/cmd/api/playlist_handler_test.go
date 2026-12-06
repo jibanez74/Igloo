@@ -405,9 +405,7 @@ func TestPlaylistListsExposeOwnerAndEditorAccess(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := serveAs(t, app, tt.userID, http.MethodGet, tt.path, "")
-			if w.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 
 			var response listEnvelope
 			err := json.Unmarshal(w.Body.Bytes(), &response)
@@ -431,30 +429,18 @@ func TestPlaylistEditorsCanMutateContentButViewersCannot(t *testing.T) {
 	moviePath := "/api/movies/playlists/" + strconv.FormatInt(fixtures.moviePlaylist.ID, 10) + "/movies"
 
 	w := serveAs(t, app, fixtures.viewer.ID, http.MethodPost, trackPath, `{"track_ids":[`+strconv.FormatInt(fixtures.trackID, 10)+`]}`)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("viewer add track status = %d, want 403: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 	w = serveAs(t, app, fixtures.editor.ID, http.MethodPost, trackPath, `{"track_ids":[`+strconv.FormatInt(fixtures.trackID, 10)+`]}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("editor add track status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	w = serveAs(t, app, fixtures.editor.ID, http.MethodDelete, trackPath+"/"+strconv.FormatInt(fixtures.trackID, 10), "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("editor remove track status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	w = serveAs(t, app, fixtures.viewer.ID, http.MethodPost, moviePath, `{"movie_ids":[`+strconv.FormatInt(fixtures.movieID, 10)+`]}`)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("viewer add movie status = %d, want 403: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 	w = serveAs(t, app, fixtures.editor.ID, http.MethodPost, moviePath, `{"movie_ids":[`+strconv.FormatInt(fixtures.movieID, 10)+`]}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("editor add movie status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	w = serveAs(t, app, fixtures.editor.ID, http.MethodDelete, moviePath+"/"+strconv.FormatInt(fixtures.movieID, 10), "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("editor remove movie status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestMoviePlaylistCollaboratorManagement(t *testing.T) {
@@ -473,17 +459,13 @@ func TestMoviePlaylistCollaboratorManagement(t *testing.T) {
 		collaboratorsPath,
 		`{"user_id":`+outsiderID+`,"can_edit":true}`,
 	)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("owner add collaborator status = %d, want 201: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	duplicate := newOpenAPIJSONRequest(http.MethodPost, collaboratorsPath, `{"user_id":`+outsiderID+`,"can_edit":false}`)
 	serveOpenAPIExchange(t, authenticatedRouter(t, app, fixtures.owner.ID), "addMoviePlaylistCollaborator", duplicate, http.StatusConflict)
 
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodGet, collaboratorsPath, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("owner list collaborators status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var listResponse struct {
 		Data struct {
@@ -515,9 +497,7 @@ func TestMoviePlaylistCollaboratorManagement(t *testing.T) {
 		moviesPath,
 		`{"movie_ids":[`+strconv.FormatInt(fixtures.movieID, 10)+`]}`,
 	)
-	if w.Code != http.StatusOK {
-		t.Fatalf("editor add movie status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		path := collaboratorsPath
@@ -562,14 +542,10 @@ func TestMoviePlaylistCollaboratorManagement(t *testing.T) {
 		collaboratorsPath+"/"+outsiderID,
 		"",
 	)
-	if w.Code != http.StatusOK {
-		t.Fatalf("owner remove collaborator status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	w = serveAs(t, app, fixtures.outsider.ID, http.MethodGet, moviesPath, "")
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("removed collaborator movie access status = %d, want 403: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 }
 
 func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
@@ -691,9 +667,7 @@ func playlistTrackIDs(t *testing.T, app *Application, userID, playlistID int64) 
 	t.Helper()
 
 	w := serveAs(t, app, userID, http.MethodGet, "/api/music/playlists/"+strconv.FormatInt(playlistID, 10)+"/tracks", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("list tracks status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var body struct {
 		Data struct {
 			Tracks []struct {
@@ -721,22 +695,16 @@ func TestReorderPlaylistTracks_AppliesTheRequestedOrderForEditors(t *testing.T) 
 
 	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/tracks",
 		fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, fixtures.trackID, second, third))
-	if w.Code != http.StatusOK {
-		t.Fatalf("add tracks status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID); !slices.Equal(got, []int64{fixtures.trackID, second, third}) {
 		t.Fatalf("initial order = %v, want insertion order", got)
 	}
 
 	reordered := fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, third, fixtures.trackID, second)
 	w = serveAs(t, app, fixtures.viewer.ID, http.MethodPut, playlistPath+"/tracks/reorder", reordered)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("viewer reorder status = %d, want 403: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 	w = serveAs(t, app, fixtures.editor.ID, http.MethodPut, playlistPath+"/tracks/reorder", reordered)
-	if w.Code != http.StatusOK {
-		t.Fatalf("editor reorder status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID); !slices.Equal(got, []int64{third, fixtures.trackID, second}) {
 		t.Fatalf("order after reorder = %v, want %v", got, []int64{third, fixtures.trackID, second})
 	}
@@ -758,13 +726,9 @@ func TestDeletePlaylists_OnlyTheOwnerMay(t *testing.T) {
 				}
 			}
 			w := serveAs(t, app, fixtures.owner.ID, http.MethodDelete, path, "")
-			if w.Code != http.StatusOK {
-				t.Fatalf("owner delete status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 			w = serveAs(t, app, fixtures.owner.ID, http.MethodGet, path, "")
-			if w.Code != http.StatusNotFound {
-				t.Fatalf("status after delete = %d, want 404: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusNotFound)
 		})
 	}
 }
@@ -776,9 +740,7 @@ func TestMoviePlaylistUpdateAndRemove_ErrorPaths(t *testing.T) {
 	movieID := strconv.FormatInt(fixtures.movieID, 10)
 
 	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/movies", `{"movie_ids":[`+movieID+`]}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("add movie status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	tests := []struct {
 		name        string
@@ -818,9 +780,7 @@ func TestMoviePlaylistUpdateAndRemove_ErrorPaths(t *testing.T) {
 
 	// The owner can pin the playlist to a movie that exists.
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath, `{"name":"Renamed","movie_id":`+movieID+`}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("owner update status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var updatedName string
 	var updatedMovieID sql.NullInt64
 	err := app.DB.QueryRowContext(context.Background(), "SELECT name, movie_id FROM playlists WHERE id = ?", fixtures.moviePlaylist.ID).Scan(&updatedName, &updatedMovieID)
@@ -843,15 +803,11 @@ func TestReorderPlaylistTracks_PartialListKeepsTiesInAddedOrder(t *testing.T) {
 
 	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/tracks",
 		fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, fixtures.trackID, second, third))
-	if w.Code != http.StatusOK {
-		t.Fatalf("add tracks status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	// third moves to position 0, which the first track still holds.
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath+"/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d]}`, third))
-	if w.Code != http.StatusOK {
-		t.Fatalf("reorder status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	want := []int64{fixtures.trackID, third, second}
 	if got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID); !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
@@ -894,31 +850,21 @@ func TestPlaylistWritesRollBackOnDatabaseFailure(t *testing.T) {
 	moviePath := "/api/movies/playlists/" + strconv.FormatInt(fixtures.moviePlaylist.ID, 10)
 
 	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, trackPath+"/tracks", fmt.Sprintf(`{"track_ids":[%d,%d]}`, fixtures.trackID, second))
-	if w.Code != http.StatusOK {
-		t.Fatalf("add tracks status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPost, moviePath+"/movies", fmt.Sprintf(`{"movie_ids":[%d]}`, fixtures.movieID))
-	if w.Code != http.StatusOK {
-		t.Fatalf("add movie status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	_, err := app.DB.Exec(`CREATE TRIGGER fail_position BEFORE UPDATE OF position ON playlist_tracks BEGIN SELECT RAISE(ABORT, 'position update failed'); END`)
 	must.NoErr(t, err)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, trackPath+"/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d,%d]}`, second, fixtures.trackID))
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("reorder status = %d, want 500: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 
 	_, err = app.DB.Exec(`CREATE TRIGGER fail_timestamp BEFORE UPDATE OF updated_at ON playlists BEGIN SELECT RAISE(ABORT, 'timestamp update failed'); END`)
 	must.NoErr(t, err)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodDelete, trackPath+"/tracks/"+strconv.FormatInt(second, 10), "")
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("remove track status = %d, want 500: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodDelete, moviePath+"/movies/"+strconv.FormatInt(fixtures.movieID, 10), "")
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("remove movie status = %d, want 500: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 
 	if got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID); !slices.Equal(got, []int64{fixtures.trackID, second}) {
 		t.Fatalf("tracks = %v, want the original order with both tracks", got)

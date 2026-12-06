@@ -117,9 +117,7 @@ func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/albums/details/%d", tt.albumID), nil)
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
-			if w.Code != http.StatusOK {
-				t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 			assertOpenAPIExchange(t, "getAlbumDetails", req, w)
 			var resp struct {
 				Data struct {

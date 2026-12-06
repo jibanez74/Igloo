@@ -128,9 +128,7 @@ func TestDeleteMovieEvictsStreamFileCache(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "deleteMovie", req, w)
 
 	_, cached := app.StreamFileCache.get(movieStreamFileKey(movie.ID))
@@ -172,9 +170,7 @@ func TestDeleteAlbumEvictsTrackStreamFileCache(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "deleteAlbum", req, w)
 
 	_, err = app.trackStreamFile(context.Background(), track.ID)

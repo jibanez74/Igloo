@@ -157,9 +157,7 @@ func TestGetMovieGenresList_GivesEachGenreItsOwnBackdrop(t *testing.T) {
 	createMovieGenre(t, app, bare, "Western")
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/genres", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	tiles := genreTilesByTag(t, w.Body.Bytes())
 	if want := (sql.NullString{String: "/newest.jpg", Valid: true}); tiles["Action"] != want {
@@ -190,9 +188,7 @@ func TestGetShowGenresList_CarriesABackdrop(t *testing.T) {
 	must.NoErr(t, err)
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/shows/genres", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	tiles := genreTilesByTag(t, w.Body.Bytes())
 	if want := (sql.NullString{String: "/lit.jpg", Valid: true}); tiles["Drama"] != want {
@@ -280,9 +276,7 @@ func TestGetPlaylists_CarriesDistinctCoversInPlaylistOrder(t *testing.T) {
 	}
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/music/playlists", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	artwork := playlistArtworkByID(t, w.Body.Bytes())
 	want := []string{
@@ -401,9 +395,7 @@ func TestGetMoviePlaylists_CarriesTheFirstFourPostersInAddedOrder(t *testing.T) 
 	}
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/playlists", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	artwork := playlistArtworkByID(t, w.Body.Bytes())
 	want := []string{"/Zulu.jpg", "/X-Ray.jpg", "/Whiskey.jpg", "/Victor.jpg"}

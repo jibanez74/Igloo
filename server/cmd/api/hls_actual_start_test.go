@@ -205,9 +205,7 @@ func TestHLSManifest_ActualStartUsesPlaybackTimeline(t *testing.T) {
 	), nil)
 	authenticatedRouter(t, app, 42).ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	got := recorder.Header().Get(hlsActualStartHeader)
 	if got != "10.000" {
 		t.Fatalf("actual start header = %q, want 10.000", got)
@@ -251,9 +249,7 @@ func TestHLSManifest_FirstResponseWaitsForTheActualStart(t *testing.T) {
 	releaseMeasurement()
 	<-done
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if got := recorder.Header().Get(hlsActualStartHeader); got != "1780.195" {
 		t.Fatalf("actual start header = %q, want 1780.195", got)
 	}
@@ -279,9 +275,7 @@ func TestHLSManifest_ActualStartWaitIsBounded(t *testing.T) {
 
 	first := httptest.NewRecorder()
 	handler.ServeHTTP(first, copyVideoManifestRequest(movieID))
-	if first.Code != http.StatusOK {
-		t.Fatalf("first manifest status = %d: %s", first.Code, first.Body.String())
-	}
+	must.Status(t, first, http.StatusOK)
 	if got := first.Header().Get(hlsActualStartHeader); got != "" {
 		t.Fatalf("actual start header = %q before the measurement finished, want none", got)
 	}

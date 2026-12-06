@@ -1445,9 +1445,7 @@ func TestWatchRoomWebSocket_ClosedWhenCredentialRevoked(t *testing.T) {
 			readUntilEventType(t, deviceConn, "room_snapshot")
 
 			w := tc.revoke(t, app, ownerID, cookie, devices[0].ID)
-			if w.Code != http.StatusOK {
-				t.Fatalf("revoke status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 
 			closed, kept := cookieConn, deviceConn
 			if tc.closes == "device" {
@@ -1488,9 +1486,7 @@ func TestWatchRoomWebSocket_PasswordChangeClosesOtherSessions(t *testing.T) {
 
 	body := fmt.Sprintf(`{"current_password":%q,"new_password":"a new correct horse"}`, testUserPassword)
 	w := serveWithCookie(t, app, newAuthSessionCookie(t, app, ownerID), http.MethodPut, "/api/user/password", body)
-	if w.Code != http.StatusOK {
-		t.Fatalf("password change status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	expectSocketToClose(t, otherConn)
 	expectSocketToClose(t, deviceConn)

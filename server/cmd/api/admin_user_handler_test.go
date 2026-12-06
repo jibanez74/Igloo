@@ -22,18 +22,14 @@ func TestAdminUserListCreateAndPasswordReset_ConformToOpenAPI(t *testing.T) {
 	listReq := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
 	listResponse := httptest.NewRecorder()
 	handler.ServeHTTP(listResponse, listReq)
-	if listResponse.Code != http.StatusOK {
-		t.Fatalf("list status = %d, body = %s", listResponse.Code, listResponse.Body.String())
-	}
+	must.Status(t, listResponse, http.StatusOK)
 	assertOpenAPIExchange(t, "adminGetUsers", listReq, listResponse)
 
 	createBody := `{"name":"New User","email":"new-user@example.com","password":"new password","is_admin":false}`
 	createReq := newOpenAPIJSONRequest(http.MethodPost, "/api/admin/users", createBody)
 	createResponse := httptest.NewRecorder()
 	handler.ServeHTTP(createResponse, createReq)
-	if createResponse.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, body = %s", createResponse.Code, createResponse.Body.String())
-	}
+	must.Status(t, createResponse, http.StatusCreated)
 	assertOpenAPIExchange(t, "adminCreateUser", createReq, createResponse)
 
 	created, err := app.Queries.GetUserByEmail(context.Background(), "new-user@example.com")
@@ -42,9 +38,7 @@ func TestAdminUserListCreateAndPasswordReset_ConformToOpenAPI(t *testing.T) {
 	passwordReq := newOpenAPIJSONRequest(http.MethodPut, "/api/admin/users/"+strconv.FormatInt(created.ID, 10)+"/password", passwordBody)
 	passwordResponse := httptest.NewRecorder()
 	handler.ServeHTTP(passwordResponse, passwordReq)
-	if passwordResponse.Code != http.StatusOK {
-		t.Fatalf("password reset status = %d, body = %s", passwordResponse.Code, passwordResponse.Body.String())
-	}
+	must.Status(t, passwordResponse, http.StatusOK)
 	assertOpenAPIExchange(t, "adminResetUserPassword", passwordReq, passwordResponse)
 
 	missingReq := newOpenAPIJSONRequest(http.MethodPut, "/api/admin/users/999999/password", passwordBody)
@@ -53,9 +47,7 @@ func TestAdminUserListCreateAndPasswordReset_ConformToOpenAPI(t *testing.T) {
 	zeroReq := newOpenAPIJSONRequest(http.MethodPut, "/api/admin/users/0/password", passwordBody)
 	zeroResponse := httptest.NewRecorder()
 	handler.ServeHTTP(zeroResponse, zeroReq)
-	if zeroResponse.Code != http.StatusBadRequest {
-		t.Fatalf("zero id status = %d, body = %s", zeroResponse.Code, zeroResponse.Body.String())
-	}
+	must.Status(t, zeroResponse, http.StatusBadRequest)
 	assertOpenAPIResponse(t, "adminResetUserPassword", zeroReq, zeroResponse)
 }
 
@@ -71,9 +63,7 @@ func TestAdminUpdateUser_RejectsDemotingLastAdmin(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 
 	user, err := app.Queries.GetUser(context.Background(), target.ID)
 	must.NoErr(t, err, "GetUser after rejected demotion")
@@ -95,9 +85,7 @@ func TestAdminUpdateUser_DemotesAdminWhenAnotherAdminExists(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "adminUpdateUser", req, w)
 
 	user, err := app.Queries.GetUser(context.Background(), target.ID)
@@ -123,9 +111,7 @@ func TestAdminDeleteUser_RejectsDeletingLastAdmin(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 
 	_, err := app.Queries.GetUser(context.Background(), target.ID)
 	must.NoErr(t, err, "GetUser after rejected delete")
@@ -142,9 +128,7 @@ func TestAdminDeleteUser_DeletesAdminWhenAnotherAdminExists(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "adminDeleteUser", req, w)
 
 	_, err := app.Queries.GetUser(context.Background(), target.ID)
@@ -181,9 +165,7 @@ func TestAdminDeleteUser_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(target.ID, 10), nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	if !targetSession.stopped() {
 		t.Fatal("the deleted user's HLS session was left running")
@@ -262,9 +244,7 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
 	w := httptest.NewRecorder()
 	goneRouter.ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("deleted user status = %d, want 401: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 
 	// The session read is served from the session cache, so only the admin
 	// check reaches the closed database.
@@ -274,7 +254,5 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	w = httptest.NewRecorder()
 	adminRouter.ServeHTTP(w, req)
 	assertOpenAPIExchange(t, "adminGetUsers", req, w)
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("database failure status = %d, want 500: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 }

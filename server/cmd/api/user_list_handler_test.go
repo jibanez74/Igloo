@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestGetUsers_HTTP_ExcludesCurrentUser(t *testing.T) {
@@ -21,9 +22,7 @@ func TestGetUsers_HTTP_ExcludesCurrentUser(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getUsers", req, w)
 
 	var resp helpers.JSONResponse
@@ -61,9 +60,7 @@ func TestGetUsers_HTTP_SearchTreatsLikeMetacharactersLiterally(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for percent search, got %d", w.Code)
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -85,9 +82,7 @@ func TestGetUsers_HTTP_SearchTreatsLikeMetacharactersLiterally(t *testing.T) {
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for underscore search, got %d", w.Code)
-	}
+	must.Status(t, w, http.StatusOK)
 
 	resp = helpers.JSONResponse{}
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {

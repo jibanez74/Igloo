@@ -131,9 +131,7 @@ func TestPasswordLimitsConformToOpenAPI(t *testing.T) {
 					changeRequest.AddCookie(newAuthSessionCookie(t, app, stored.ID))
 					changeResponse := httptest.NewRecorder()
 					app.Router.ServeHTTP(changeResponse, changeRequest)
-					if changeResponse.Code != http.StatusUnauthorized {
-						t.Fatalf("suffixed current password status = %d: %s", changeResponse.Code, changeResponse.Body.String())
-					}
+					must.Status(t, changeResponse, http.StatusUnauthorized)
 					assertOpenAPIExchange(t, "updateUserPassword", changeRequest, changeResponse)
 					after, err := app.Queries.GetUserByEmail(context.Background(), email)
 					must.NoErr(t, err)

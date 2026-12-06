@@ -157,9 +157,7 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	must.Status(t, response, http.StatusOK)
 
 	var body struct {
 		Data struct {
@@ -460,9 +458,7 @@ func TestGetShowEpisodeTechnicalDetails_ConformsToOpenAPI(t *testing.T) {
 		request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/technical-details", episodeID), nil)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		if response.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-		}
+		must.Status(t, response, http.StatusOK)
 
 		var body techBody
 		err := json.Unmarshal(response.Body.Bytes(), &body)
@@ -514,9 +510,7 @@ func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
 	listRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/1/episodes", fixture.ShowID), nil)
 	listResponse := httptest.NewRecorder()
 	handler.ServeHTTP(listResponse, listRequest)
-	if listResponse.Code != http.StatusOK {
-		t.Fatalf("season list status = %d, body = %s", listResponse.Code, listResponse.Body.String())
-	}
+	must.Status(t, listResponse, http.StatusOK)
 	var list struct {
 		Data struct {
 			Episodes []struct {
@@ -595,9 +589,7 @@ func TestEpisodeWatchProgress_CompletionMarksWatchedAndCascades(t *testing.T) {
 	missing := newOpenAPIJSONRequest(http.MethodPut, "/api/shows/episodes/999999/watch-progress", `{"progress_sec":10,"duration_sec":7200,"save_session_id":"11111111-1111-4111-8111-111111111111","save_sequence":1}`)
 	missingResponse := httptest.NewRecorder()
 	handler.ServeHTTP(missingResponse, missing)
-	if missingResponse.Code != http.StatusNotFound {
-		t.Fatalf("unknown episode write = %d %s, want 404", missingResponse.Code, missingResponse.Body.String())
-	}
+	must.Status(t, missingResponse, http.StatusNotFound)
 
 	// Deleting the episode's file prunes the episode and its progress row.
 	_, err := app.Queries.DeleteMissingShowFile(context.Background(), database.DeleteMissingShowFileParams{ID: fixture.FileID, FilePath: fixture.FilePath})
@@ -629,9 +621,7 @@ func TestStopEpisodeHLSSession_ConformsToOpenAPI(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/shows/episodes/%d/hls/session/stop?playback_session=%s", fixture.Episode1, testPlaybackSessionID), nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	must.Status(t, response, http.StatusOK)
 	assertOpenAPIExchange(t, "stopEpisodeHlsSession", request, response)
 
 	if _, ok := app.HLSSessionCache.Get(key); ok {
@@ -769,20 +759,14 @@ func TestEpisodeSubtitleWebVTT_ExtractsSharesTheFileCacheAndRejectsBitmaps(t *te
 	}
 
 	shifted := serveEpisodeSubtitleWebVTT(t, app, viewer.ID, fixture.Episode1, "0", "?start=-1")
-	if shifted.Code != http.StatusBadRequest {
-		t.Fatalf("negative start = %d, want 400", shifted.Code)
-	}
+	must.Status(t, shifted, http.StatusBadRequest)
 	outOfRange := serveEpisodeSubtitleWebVTT(t, app, viewer.ID, fixture.Episode1, "3", "")
-	if outOfRange.Code != http.StatusBadRequest {
-		t.Fatalf("track out of range = %d, want 400", outOfRange.Code)
-	}
+	must.Status(t, outOfRange, http.StatusBadRequest)
 
 	_, err := app.DB.Exec(`UPDATE show_subtitles SET codec = 'hdmv_pgs_subtitle' WHERE file_id = ?`, fixture.FileID)
 	must.NoErr(t, err)
 	bitmap := serveEpisodeSubtitleWebVTT(t, app, viewer.ID, fixture.Episode1, "0", "")
-	if bitmap.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("bitmap = %d, want 415", bitmap.Code)
-	}
+	must.Status(t, bitmap, http.StatusUnsupportedMediaType)
 }
 
 func TestEpisodeHLSManifest_ValidatesParamsAgainstTheEpisodeRoute(t *testing.T) {

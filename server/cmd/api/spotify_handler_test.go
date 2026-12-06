@@ -87,9 +87,7 @@ func TestGetSpotifyStatus_HTTP(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/spotify/status", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getSpotifyStatus", req, w)
 
 	var unavailableResp struct {
@@ -108,9 +106,7 @@ func TestGetSpotifyStatus_HTTP(t *testing.T) {
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/spotify/status", nil)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var availableResp struct {
 		Error bool `json:"error"`
@@ -135,9 +131,7 @@ func TestSearchSpotifyTracks_HTTPConformsToOpenAPI(t *testing.T) {
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/spotify/tracks/search", `{"title":"Blue Train"}`)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, req)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	must.Status(t, response, http.StatusOK)
 	assertOpenAPIExchange(t, "searchSpotifyTracks", req, response)
 }
 

@@ -29,9 +29,7 @@ func TestToggleLikeTrack_HTTPPersistsLikeAndUnlike(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/music/tracks/%d/like", trackID), nil)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		assertOpenAPIExchange(t, "toggleLikeTrack", req, w)
 		var resp struct {
 			Data struct {
@@ -104,9 +102,7 @@ func TestGetTracksAlphabetical_HasMore(t *testing.T) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
 		assertOpenAPIExchange(t, "getTracksAlphabetical", req, w)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		var page tracksPage
 		err := json.Unmarshal(w.Body.Bytes(), &page)
 		must.NoErr(t, err)

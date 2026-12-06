@@ -37,9 +37,7 @@ func TestDeviceTokenAuth_RejectsAndDeletesStaleDevice(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("stale device status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 
 	// The stale device row is revoked on the spot, not just rejected.
 	_, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
@@ -65,9 +63,7 @@ func TestDeviceTokenAuth_DeviceInsideCutoffAuthenticates(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("almost-stale device status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestSweepStaleDevices_RemovesOnlyStaleRows(t *testing.T) {

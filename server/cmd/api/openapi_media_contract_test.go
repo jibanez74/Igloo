@@ -118,9 +118,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	for _, endpoint := range endpoints {
 		t.Run(endpoint.operation+"/"+strings.TrimPrefix(endpoint.path, "/api/"), func(t *testing.T) {
 			request, full := exchange(t, http.MethodGet, endpoint.path, nil)
-			if full.Code != http.StatusOK {
-				t.Fatalf("status = %d: %s", full.Code, full.Body.String())
-			}
+			must.Status(t, full, http.StatusOK)
 			if full.Header().Get("Content-Type") != endpoint.contentType || !bytes.Equal(full.Body.Bytes(), payload) {
 				t.Fatalf("unexpected file response: %v %q", full.Header(), full.Body.String())
 			}

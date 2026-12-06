@@ -55,9 +55,7 @@ func TestWatchRoom_InvitedUsersAddedAsMembers(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	rooms, err := app.Queries.GetWatchRoomsForUser(ctx, ownerID)
 	must.NoErr(t, err, "GetWatchRoomsForUser failed")
@@ -161,9 +159,7 @@ func TestCreateWatchRoom_HTTP_Success(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 	assertOpenAPIExchange(t, "createWatchRoom", req, w)
 
 	var resp helpers.JSONResponse
@@ -464,9 +460,7 @@ func TestGetWatchRooms_HTTP_ProductionRouterResponseShape(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.InitRouter()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "getWatchRooms", req, w)
 
 	var resp helpers.JSONResponse
@@ -540,9 +534,7 @@ func TestGetWatchRoom_HTTP_DetailIncludesPlaybackAndNullableFields(t *testing.T)
 	addMembersToRoom(t, app, room.ID, ownerID)
 
 	w := serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d", room.ID), "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -591,9 +583,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpStoresRoomSession(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -620,9 +610,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("expected 500 from HLS warm-up failure, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 
 	rooms, err := app.Queries.GetWatchRoomsForUser(context.Background(), ownerID)
 	must.NoErr(t, err, "get rooms after rollback")
@@ -798,16 +786,12 @@ func TestDeleteWatchRoom_HTTP_InvalidatesCachedAuthorization(t *testing.T) {
 	warmRequest := httptest.NewRequest(http.MethodGet, detailPath, nil)
 	warmResponse := httptest.NewRecorder()
 	handler.ServeHTTP(warmResponse, warmRequest)
-	if warmResponse.Code != http.StatusOK {
-		t.Fatalf("warm detail request returned %d: %s", warmResponse.Code, warmResponse.Body.String())
-	}
+	must.Status(t, warmResponse, http.StatusOK)
 
 	deleteRequest := httptest.NewRequest(http.MethodDelete, detailPath, nil)
 	deleteResponse := httptest.NewRecorder()
 	handler.ServeHTTP(deleteResponse, deleteRequest)
-	if deleteResponse.Code != http.StatusOK {
-		t.Fatalf("delete returned %d: %s", deleteResponse.Code, deleteResponse.Body.String())
-	}
+	must.Status(t, deleteResponse, http.StatusOK)
 
 	for _, path := range []string{detailPath, streamPath} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -835,9 +819,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	if _, ok := app.HLSSessionCache.Get(RoomHLSSessionKey(room.ID)); ok {
 		t.Fatal("expected room HLS session cache entry to be removed after delete")
@@ -902,9 +884,7 @@ func TestStreamWatchRoomMovie_HTTP_DirectStreamUsesRealMembershipAndMode(t *test
 
 	path := fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID)
 	w := serveAs(t, app, ownerID, http.MethodGet, path, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for direct stream, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if got := w.Body.String(); got != body {
 		t.Fatalf("stream body = %q, want %q", got, body)
 	}
@@ -916,9 +896,7 @@ func TestStreamWatchRoomMovie_HTTP_DirectStreamUsesRealMembershipAndMode(t *test
 	}
 
 	w = serveAs(t, app, ownerID, http.MethodHead, path, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for direct stream HEAD, got %d", w.Code)
-	}
+	must.Status(t, w, http.StatusOK)
 	if got := w.Header().Get("Content-Length"); got != fmt.Sprintf("%d", len(body)) {
 		t.Fatalf("HEAD Content-Length = %q, want %d", got, len(body))
 	}
@@ -927,16 +905,12 @@ func TestStreamWatchRoomMovie_HTTP_DirectStreamUsesRealMembershipAndMode(t *test
 	}
 
 	w = serveAs(t, app, outsider.ID, http.MethodGet, path, "")
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for non-member stream, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 
 	hlsRoom := createTestRoomWithMode(t, app, ownerID, movieID, helpers.HLS_PROFILE_720P_3MBPS)
 	addMembersToRoom(t, app, hlsRoom.ID, ownerID)
 	w = serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/stream", hlsRoom.ID), "")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when streaming an HLS room directly, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 }
 
 func TestStreamWatchRoomMovie_HTTP_DeletedMovieReturns404(t *testing.T) {
@@ -959,9 +933,7 @@ func TestStreamWatchRoomMovie_HTTP_DeletedMovieReturns404(t *testing.T) {
 	must.NoErr(t, err, "re-enable foreign keys")
 
 	w := serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID), "")
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for a room whose movie is gone, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestWatchRoomHLS_HTTP_RequiresMembershipModeAndManifestBeforeSegments(t *testing.T) {
@@ -973,27 +945,19 @@ func TestWatchRoomHLS_HTTP_RequiresMembershipModeAndManifestBeforeSegments(t *te
 	directRoom := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, directRoom.ID, ownerID)
 	w := serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", directRoom.ID), "")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for HLS manifest on direct room, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 
 	hlsRoom := createTestRoomWithMode(t, app, ownerID, movieID, helpers.HLS_PROFILE_720P_3MBPS)
 	addMembersToRoom(t, app, hlsRoom.ID, ownerID)
 
 	w = serveAs(t, app, outsider.ID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s", hlsRoom.ID), "")
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for non-member HLS segment, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusForbidden)
 
 	w = serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/hls/bad_name.m4s", hlsRoom.ID), "")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid segment request to be rejected, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusBadRequest)
 
 	w = serveAs(t, app, ownerID, http.MethodGet, fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s", hlsRoom.ID), "")
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 before manifest/session creation, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 // insertWatchRoomAudioStreams gives a movie `count` audio streams whose absolute
@@ -1091,9 +1055,7 @@ func TestCreateWatchRoom_HTTP_NonFirstAudioTrackAcceptedForHLS(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -1169,25 +1131,17 @@ func TestCreateWatchRoom_HTTP_SubtitleTrackOutOfRangeRejected(t *testing.T) {
 	}
 
 	negative := postRoom(fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":-1,"invited_user_ids":[]}`, movieID), false)
-	if negative.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for a negative subtitle_track, got %d: %s", negative.Code, negative.Body.String())
-	}
+	must.Status(t, negative, http.StatusBadRequest)
 
 	noSubtitles := postRoom(fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":0,"invited_user_ids":[]}`, movieID), true)
-	if noSubtitles.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for a movie without subtitles, got %d: %s", noSubtitles.Code, noSubtitles.Body.String())
-	}
+	must.Status(t, noSubtitles, http.StatusBadRequest)
 
 	insertTestSubtitle(t, app, movieID, 2, "subrip", "eng")
 	outOfRange := postRoom(fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":3,"invited_user_ids":[]}`, movieID), true)
-	if outOfRange.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for out-of-range subtitle_track, got %d: %s", outOfRange.Code, outOfRange.Body.String())
-	}
+	must.Status(t, outOfRange, http.StatusBadRequest)
 
 	valid := postRoom(fmt.Sprintf(`{"movie_id":%d,"mode":"direct","audio_track":0,"subtitle_track":0,"invited_user_ids":[]}`, movieID), true)
-	if valid.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for in-range subtitle_track, got %d: %s", valid.Code, valid.Body.String())
-	}
+	must.Status(t, valid, http.StatusCreated)
 }
 
 func TestCreateWatchRoom_PersistsStreamPins(t *testing.T) {
@@ -1211,9 +1165,7 @@ func TestCreateWatchRoom_PersistsStreamPins(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
@@ -1357,9 +1309,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 	var resp helpers.JSONResponse
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -1370,18 +1320,14 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	healthyRequest := httptest.NewRequest(http.MethodGet, manifestPath, nil)
 	healthy := httptest.NewRecorder()
 	handler.ServeHTTP(healthy, healthyRequest)
-	if healthy.Code != http.StatusOK {
-		t.Fatalf("expected 200 before drift, got %d: %s", healthy.Code, healthy.Body.String())
-	}
+	must.Status(t, healthy, http.StatusOK)
 	assertOpenAPIExchange(t, "watchRoomHLSManifest", healthyRequest, healthy)
 
 	assetPath := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s?audio_track=0", roomID)
 	assetRequest := httptest.NewRequest(http.MethodGet, assetPath, nil)
 	asset := httptest.NewRecorder()
 	handler.ServeHTTP(asset, assetRequest)
-	if asset.Code != http.StatusOK {
-		t.Fatalf("expected room HLS asset 200, got %d: %s", asset.Code, asset.Body.String())
-	}
+	must.Status(t, asset, http.StatusOK)
 	assertOpenAPIExchange(t, "watchRoomHLSSegment", assetRequest, asset)
 
 	// Simulate a rescan of a replaced file whose track layout differs: the
@@ -1396,9 +1342,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	drifted := httptest.NewRecorder()
 	handler.ServeHTTP(drifted, driftedRequest)
 	assertOpenAPIExchange(t, "watchRoomHLSManifest", driftedRequest, drifted)
-	if drifted.Code != http.StatusConflict {
-		t.Fatalf("expected 409 after drift, got %d: %s", drifted.Code, drifted.Body.String())
-	}
+	must.Status(t, drifted, http.StatusConflict)
 	if !strings.Contains(drifted.Body.String(), "delete the room and create it again") {
 		t.Fatalf("expected actionable drift message, got %s", drifted.Body.String())
 	}
@@ -1431,9 +1375,7 @@ func TestWatchRoomMediaSubtitleDriftConformsToOpenAPI(t *testing.T) {
 				request := httptest.NewRequest(http.MethodGet, path, nil)
 				response := httptest.NewRecorder()
 				authenticatedRouter(t, app, ownerID).ServeHTTP(response, request)
-				if response.Code != http.StatusConflict {
-					t.Fatalf("status = %d: %s", response.Code, response.Body.String())
-				}
+				must.Status(t, response, http.StatusConflict)
 				assertOpenAPIExchange(t, operation, request, response)
 			})
 		}
@@ -1650,9 +1592,7 @@ func TestWriteUpdatedWatchRoom_RoomDeletedAfterCommitAnswers404(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/", nil)
 	app.writeUpdatedWatchRoom(w, req, room.ID, ownerID)
-	if w.Code != http.StatusOK {
-		t.Fatalf("live room status = %d, want 200: %s", w.Code, w.Body)
-	}
+	must.Status(t, w, http.StatusOK)
 
 	err := app.deleteWatchRoom(context.Background(), room.ID)
 	must.NoErr(t, err)

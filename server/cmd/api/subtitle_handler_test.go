@@ -65,9 +65,7 @@ func TestSubtitleWebVTT_ShiftsCuesBySessionStart(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=600")
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if !strings.Contains(recorder.Body.String(), "00:00:05.000 --> 00:00:07.000") {
 		t.Fatalf("cues were not rebased onto the session: %s", recorder.Body.String())
 	}
@@ -157,9 +155,7 @@ func TestSubtitleWebVTT_RejectsNegativeStart(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=-5")
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for a negative start, got %d", recorder.Code)
-	}
+	must.Status(t, recorder, http.StatusBadRequest)
 }
 
 func TestSubtitleWebVTT_ExtractsOnceAndServesFromCache(t *testing.T) {
@@ -173,9 +169,7 @@ func TestSubtitleWebVTT_ExtractsOnceAndServesFromCache(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if got := recorder.Header().Get("Content-Type"); got != subtitleWebVTTContentType {
 		t.Fatalf("Content-Type = %q, want %q", got, subtitleWebVTTContentType)
 	}
@@ -209,9 +203,7 @@ func TestSubtitleWebVTT_RejectsBitmapSubtitle(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 
-	if recorder.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("expected 415, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusUnsupportedMediaType)
 
 	var envelope struct {
 		Error   bool   `json:"error"`
@@ -238,9 +230,7 @@ func TestSubtitleWebVTT_TrackIndexOutOfRange(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "5", "")
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusBadRequest)
 }
 
 // blockingSubtitleFFmpeg holds every extraction until release closes, and
@@ -361,9 +351,7 @@ func TestSubtitleWebVTT_CacheHitRestartsTheTTL(t *testing.T) {
 	app.SubtitleVTTCache.Set(key, []byte("WEBVTT\n"), time.Minute)
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 
 	_, expiration, found := app.SubtitleVTTCache.GetWithExpiration(key)
 	if !found || time.Until(expiration) < subtitleCacheTTL-time.Minute {
@@ -398,9 +386,7 @@ func TestSubtitleWebVTT_BitmapContract(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				response := httptest.NewRecorder()
 				authenticatedRouter(t, app, viewer.ID).ServeHTTP(response, req)
-				if response.Code != http.StatusUnsupportedMediaType {
-					t.Fatalf("status = %d, want 415", response.Code)
-				}
+				must.Status(t, response, http.StatusUnsupportedMediaType)
 				assertOpenAPIExchange(t, operation, req, response)
 				if fake.SubtitleCallCount() != 0 {
 					t.Fatal("bitmap reached extraction")
@@ -545,9 +531,7 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("request did not finish")
 	}
-	if response.Code != 200 {
-		t.Fatalf("request = %d %s", response.Code, response.Body)
-	}
+	must.Status(t, response, 200)
 	_, found := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", id, 2))
 	if found {
 		t.Fatal("metadata read across invalidation was published")
@@ -603,9 +587,7 @@ func TestSubtitleWebVTT_ExtractionTimeoutAndShutdown(t *testing.T) {
 				t.Fatal("extraction did not stop")
 			}
 			app.Wait.Wait()
-			if response.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d: %s", response.Code, response.Body)
-			}
+			must.Status(t, response, http.StatusInternalServerError)
 			assertOpenAPIExchange(t, "subtitleWebVTT", request, response)
 			_, found := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", id, 2))
 			if found {
