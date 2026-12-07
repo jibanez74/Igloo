@@ -2,10 +2,8 @@ import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
 
 /**
- * `reloadKey` is a client-side remount trigger, not a server parameter: the
- * room manifest handler ignores unknown query values. Bumping it changes the
- * `src` identity so the player rebuilds its hls.js instance after a lost
- * session, mirroring the `reload` parameter personal playback uses.
+ * `reloadKey` only changes the `src` identity, so the player rebuilds hls.js
+ * after a lost session; the server ignores it.
  */
 export function watchRoomStreamUrl(
   roomId: number,
@@ -21,8 +19,7 @@ export function watchRoomStreamUrl(
   return `/api/watch-rooms/${roomId}/hls/playlist.m3u8${query}`;
 }
 
-// The page's own origin, as every API call uses: in development Vite proxies
-// /api, the socket included, to the Go server.
+// In development Vite proxies /api, the socket included.
 export function watchRoomWebSocketUrl(roomId: number) {
   const baseUrl = new URL(window.location.origin);
   baseUrl.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -31,10 +28,8 @@ export function watchRoomWebSocketUrl(roomId: number) {
 }
 
 /**
- * Whether the room's stream answers 409: the tracks the room pinned no longer
- * match its file after a rescan. Asked only after the player failed, because
- * the player cannot see the status. A direct room takes HEAD; an HLS room's
- * manifest only answers GET, which also refreshes its session.
+ * 409: the room's pinned tracks no longer match its file. Asked only after the
+ * player failed; an HLS manifest answers only GET.
  */
 export async function watchRoomStreamConflicted(
   streamUrl: string,

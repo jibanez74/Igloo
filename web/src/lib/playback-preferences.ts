@@ -1,13 +1,5 @@
-// Per-device playback preferences, persisted to localStorage.
-//
-// These are deliberately NOT stored on the server: one account streams from
-// devices with different screens, decoders and network links, so a preferred
-// profile or download speed that is right on a TV is wrong on a phone. The key
-// is scoped per user as well as per device, because a browser profile can be
-// shared by several people and the language preferences are personal.
-//
-// Follows the module shape of src/lib/theme.ts: a module-level cached snapshot
-// plus a listener set, consumed through useSyncExternalStore.
+// Per device, not on the server: a profile right on a TV is wrong on a phone.
+// Scoped per user too, since a browser profile can be shared.
 
 import {
   DOWNLOAD_SPEED_MAX_MBPS,
@@ -78,9 +70,7 @@ function sanitizeSubtitleLanguage(value: unknown): string | null {
     : null;
 }
 
-// localStorage is user-writable and the server no longer validates these
-// values, so every field is coerced on the way in. Unknown keys are dropped by
-// construction.
+// localStorage is user-writable and the server no longer validates these.
 function sanitize(raw: unknown): DevicePlaybackPreferences {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return DEFAULT_DEVICE_PLAYBACK_PREFERENCES;
@@ -110,18 +100,15 @@ function read(userId: number): DevicePlaybackPreferences {
   }
 }
 
-// useSyncExternalStore compares snapshots by reference, so a given user's
-// snapshot object must stay identical until something writes. Re-parsing on
-// every read would loop forever.
+// useSyncExternalStore compares by reference: re-parsing on every read would
+// loop forever.
 const snapshots = new Map<number, DevicePlaybackPreferences>();
 const listeners = new Set<() => void>();
 
-// Users whose last write never reached localStorage (private mode, quota).
-// Their current values exist only in `snapshots`, so a later patch must merge
-// against the snapshot rather than re-reading storage that never took them.
+// Writes that never reached localStorage (private mode, quota): later patches
+// merge against the snapshot.
 const unpersisted = new Set<number>();
 
-/** Returns this user's stored preferences on this device, sanitized. */
 export function getDevicePlaybackPreferences(
   userId: number,
 ): DevicePlaybackPreferences {
@@ -148,11 +135,9 @@ function userIdFromStorageKey(key: string): number | null {
   return Number(suffix);
 }
 
-// Another tab wrote to localStorage. Drop the affected snapshot rather than
-// adopting event.newValue, so the next read re-parses and re-sanitizes through
-// read() and there is only ever one parse path.
+// Drop the snapshot rather than adopt newValue, so there is one parse path.
 function handleStorageEvent(event: StorageEvent): void {
-  // A null key means the other tab called localStorage.clear().
+  // localStorage.clear() in another tab.
   if (event.key === null) {
     snapshots.clear();
     unpersisted.clear();
@@ -169,20 +154,15 @@ function handleStorageEvent(event: StorageEvent): void {
 }
 
 /**
- * Merges a patch into this user's preferences and persists them.
- *
- * Returns whether the write reached localStorage. A false result still applies
- * the value for this session, but the caller must not confirm it as a durable
- * save -- see docs/design-system.md §3.7.
+ * False when the write missed localStorage: the value applies for this
+ * session only, and the caller must not confirm it as saved (§3.7).
  */
 export function setDevicePlaybackPreferences(
   userId: number,
   patch: Partial<DevicePlaybackPreferences>,
 ): boolean {
-  // Merge against storage, not the cached snapshot: another tab may have
-  // written since this tab last read, and its `storage` event is delivered
-  // asynchronously. Merging stale would write the whole object back and
-  // silently clear the field the other tab changed.
+  // Merge against storage, not the snapshot: another tab's `storage` event may
+  // not have arrived yet, and a stale merge would clear its change.
   const base = unpersisted.has(userId)
     ? getDevicePlaybackPreferences(userId)
     : read(userId);
@@ -212,12 +192,8 @@ export function setDevicePlaybackPreferences(
 }
 
 /**
- * Subscribes to preference changes; returns an unsubscribe function.
- *
- * The `storage` listener is attached with the first subscriber and dropped with
- * the last, so tabs stay in sync only while something is rendering. Dropping it
- * also drops the cached snapshots, because nothing would invalidate them until
- * the next subscriber arrives.
+ * The `storage` listener lives with the subscribers; dropping it drops the
+ * snapshots too, since nothing would invalidate them.
  */
 export function subscribeDevicePlaybackPreferences(
   listener: () => void,
@@ -231,11 +207,8 @@ export function subscribeDevicePlaybackPreferences(
     listeners.delete(listener);
     if (listeners.size === 0 && typeof window !== "undefined") {
       window.removeEventListener("storage", handleStorageEvent);
-      // A cached snapshot can now only go stale -- another tab's write is no
-      // longer observed -- and non-subscribing readers such as the movie play
-      // loader would serve it. Drop them so the next read re-parses. Users
-      // whose last write never reached storage are kept: re-reading would
-      // return values that storage never took.
+      // Non-subscribing readers (the play loader) would serve stale snapshots.
+      // Unpersisted users are kept: storage never took their values.
       for (const cachedUserId of snapshots.keys()) {
         if (!unpersisted.has(cachedUserId)) {
           snapshots.delete(cachedUserId);
@@ -245,7 +218,6 @@ export function subscribeDevicePlaybackPreferences(
   };
 }
 
-/** Drops cached snapshots so the next read re-parses storage. Test-only. */
 export function resetDevicePlaybackPreferencesCache(): void {
   snapshots.clear();
   unpersisted.clear();

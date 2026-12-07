@@ -64,10 +64,6 @@ import type {
   UpdateTrailerPreferencesRequest,
 } from "@/types/playback";
 
-// ============================================================================
-// Request handling (shared)
-// ============================================================================
-
 const ERROR_NOTFOUND: ApiFailureType = {
   error: true,
   message: "404 - The resource you requested was not found.",
@@ -80,9 +76,7 @@ const NETWORK_ERROR: ApiFailureType = {
   status: 500,
 };
 
-// Synthesized when a request outlives its deadline: no answer, or a body that
-// stopped arriving. A 5xx, so the infinite lists retry it like any other
-// transient failure.
+// A 5xx, so the infinite lists retry it like any transient failure.
 const REQUEST_TIMEOUT: ApiFailureType = {
   error: true,
   message: "504 - The server took too long to respond.",
@@ -93,38 +87,21 @@ type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 type ApiRequestOptions = {
   method?: HttpMethod;
-  /** Sent as JSON, or as multipart form data when it is a FormData. */
   body?: unknown;
-  /**
-   * Aborting resolves the network-failure envelope; it never throws. Each
-   * query factory passes its query's signal, so a request nobody observes any
-   * more is aborted.
-   */
+  /** Aborting resolves the network-failure envelope; it never throws. */
   signal?: AbortSignal;
-  /**
-   * How long the whole request, body included, may take before it resolves
-   * the REQUEST_TIMEOUT envelope. Every request is bounded, so a server or
-   * proxy that never answers cannot leave a save pending for good.
-   */
   timeoutMs?: number;
   /**
-   * The caller answers a 401 itself: the credentials the request carried
-   * were wrong (login, the current password or PIN), or, for logout, the
-   * session had already ended. Any other 401 means the server ended the
-   * session, which onSessionExpired reports.
+   * The caller answers a 401 itself (wrong credentials, logout). Any other 401
+   * means the server ended the session.
    */
   handlesUnauthorized?: boolean;
-  /** The failure message when the response is not an API envelope. */
   failedMessage?: string;
 };
 
 const sessionExpiredListeners = new Set<() => void>();
 
-/**
- * Calls `listener` whenever the server answers a request with a 401 the
- * caller does not handle itself: the session has expired, was revoked, or
- * its user is gone. Returns the unsubscribe function.
- */
+/** Fires on a 401 the caller does not handle itself; returns unsubscribe. */
 export function onSessionExpired(listener: () => void) {
   sessionExpiredListeners.add(listener);
   return () => {
@@ -132,9 +109,7 @@ export function onSessionExpired(listener: () => void) {
   };
 }
 
-// `session` is the session the request was sent in. A 401 that answers a
-// request from a session that has since ended (or is ending) speaks for that
-// one: the next reader signed in meanwhile, and must not be signed out by it.
+// A 401 for a session that has since ended must not sign out the next one.
 function notifySessionExpired(session: SessionStamp) {
   if (sessionEndedSince(session)) return;
   for (const listener of sessionExpiredListeners) {
@@ -158,10 +133,6 @@ export function withQuery(path: string, params: Record<string, string | number |
   return `${path}?${query}`;
 }
 
-/**
- * One page of a paged list: `page`/`per_page`, plus `sort` where the list
- * takes one and any other `params` it filters by.
- */
 export function getPage<T extends Record<string, unknown>>(
   path: string,
   page: number,
@@ -187,7 +158,6 @@ export function getPage<T extends Record<string, unknown>>(
   );
 }
 
-/** One slice of a list paged by `limit`/`offset` (the infinite track lists). */
 export function getOffsetPage<T extends Record<string, unknown>>(
   path: string,
   limit: number,
@@ -209,18 +179,16 @@ export async function apiRequest<T extends Record<string, unknown>>(
     handlesUnauthorized = false,
     failedMessage = "The request could not be completed.",
   } = options;
-  // The browser writes a FormData's multipart Content-Type, boundary
-  // included, itself.
+  // The browser writes the multipart Content-Type, boundary included.
   const formData = body instanceof FormData;
 
-  // One controller carries both the caller's abort and the deadline, joined
-  // by hand: AbortSignal.any would raise the browser floor.
+  // Joined by hand: AbortSignal.any would raise the browser floor.
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort(signal?.reason);
   if (signal?.aborted) abortFromCaller();
   else signal?.addEventListener("abort", abortFromCaller, { once: true });
-  // A flag, not the abort reason: a caller's own AbortSignal.timeout aborts
-  // with a TimeoutError too, and that is the caller giving up.
+  // A flag, not the abort reason: a caller's own AbortSignal.timeout also
+  // aborts with a TimeoutError.
   let timedOut = false;
   const deadline = setTimeout(() => {
     timedOut = true;
@@ -243,14 +211,12 @@ export async function apiRequest<T extends Record<string, unknown>>(
         console.warn(`apiRequest timed out: ${endpoint}`);
         return REQUEST_TIMEOUT;
       }
-      // The caller gave up: nothing to report.
       if (!signal?.aborted) warnUnlessAborted(endpoint, err);
       return NETWORK_ERROR;
     }
 
-    // Before the body is read, so a 401 a proxy answered without JSON still
-    // counts, and outside the inner try, so a listener's own failure is not
-    // reported as a network error.
+    // Before the body read, so a proxy's non-JSON 401 counts; outside the inner
+    // try, so a listener's own failure is not reported as a network error.
     if (res.status === 401 && !handlesUnauthorized) {
       notifySessionExpired(session);
     }
@@ -276,11 +242,7 @@ export async function apiRequest<T extends Record<string, unknown>>(
   }
 }
 
-/**
- * A 429's Retry-After in whole seconds, as `{ retryAfterSec }`, or nothing.
- * Only the delta-seconds form counts: the server sends no HTTP date, and a
- * value that is neither leaves the wait unknown rather than guessed.
- */
+/** Only the delta-seconds form: the server sends no HTTP date. */
 function retryAfter(res: Response): { retryAfterSec?: number } {
   if (res.status !== 429) return {};
   const value = res.headers.get("Retry-After")?.trim() ?? "";
@@ -294,23 +256,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Reads a response body as the shared JSON envelope, trusting neither the
- * status nor the body alone:
- * - success needs a 2xx status and `error: false` (`data` is optional: many
- *   routes answer with a message only);
- * - `error: true` with a string message is the server's failure, kept as is;
- * - anything else (a proxy's HTML page, a JSON body without the envelope, a
- *   non-2xx claiming success) becomes a failure carrying the real status, or
- *   NETWORK_ERROR for a 2xx whose body is unreadable or not an envelope.
- * Every failure is stamped with the HTTP status, so a surface can word it by
- * what happened (401 on login, 403 on a room) and fall back on the message.
+ * Success needs a 2xx and `error: false`. Anything else is a failure stamped
+ * with the HTTP status (NETWORK_ERROR for an unreadable 2xx body).
  */
 async function readEnvelope<T extends Record<string, unknown>>(
   res: Response,
   endpoint: string,
   failedMessage: string,
-  // Aborted: apiRequest's deadline or caller ended the read, and apiRequest
-  // reports that itself.
+  // Aborted reads are reported by apiRequest itself.
   signal: AbortSignal,
 ): Promise<ApiResponseType<T>> {
   let body: unknown;
@@ -320,7 +273,6 @@ async function readEnvelope<T extends Record<string, unknown>>(
     if (!signal.aborted) warnUnlessAborted(endpoint, err);
   }
 
-  // A rate limit says how long it lasts; whoever words the failure says it.
   const stamp = { status: res.status, ...retryAfter(res) };
   const failed: ApiFailureType = {
     error: true,
@@ -345,10 +297,6 @@ async function readEnvelope<T extends Record<string, unknown>>(
   return body as ApiSuccessType<T>;
 }
 
-// ============================================================================
-// Auth
-// ============================================================================
-
 export const login = (email: string, password: string) =>
   apiRequest("/api/auth/login", {
     method: "POST",
@@ -361,10 +309,6 @@ export const logout = () =>
     method: "DELETE",
     handlesUnauthorized: true,
   });
-
-// ============================================================================
-// Devices (Quick Connect)
-// ============================================================================
 
 export const lookupQuickConnect = (code: string) =>
   apiRequest<QuickConnectLookupType>("/api/quick-connect/lookup", {
@@ -388,10 +332,6 @@ export const revokeDevice = (id: number) =>
   apiRequest(`/api/devices/${id}`, {
     method: "DELETE",
   });
-
-// ============================================================================
-// User settings
-// ============================================================================
 
 export const updateUserName = (name: string) =>
   apiRequest<{ user: AuthUser }>("/api/user/name", {
@@ -439,7 +379,6 @@ export const uploadUserAvatar = (file: File) => {
     method: "POST",
     body: formData,
     failedMessage: "The avatar could not be uploaded.",
-    // Up to the server's 20 MB limit, possibly over a slow uplink.
     timeoutMs: AVATAR_UPLOAD_TIMEOUT_MS,
   });
 };
@@ -448,10 +387,6 @@ export const deleteUserAccount = () =>
   apiRequest("/api/user", {
     method: "DELETE",
   });
-
-// ============================================================================
-// Notifications
-// ============================================================================
 
 export const createNotification = (body: CreateNotificationRequest): Promise<CreateNotificationResponseType | ApiFailureType> =>
   apiRequest("/api/notifications", {
@@ -468,24 +403,18 @@ export const markAllNotificationsRead = () =>
 export const deleteNotification = (id: number) =>
   apiRequest(`/api/notifications/${id}`, { method: "DELETE" });
 
-// ============================================================================
-// External metadata (TMDB / MusicBrainz / Spotify)
-// ============================================================================
-
 export const searchTmdbMovies = (body: TmdbSearchMoviesRequest) =>
   apiRequest<{ results: TmdbSearchResultType[] }>("/api/tmdb/movies/search", {
     method: "POST",
     body,
   });
 
-// MusicBrainz first, then Spotify when MusicBrainz finds none.
 export const searchMusicAlbums = (body: AlbumSearchRequest) =>
   apiRequest<AlbumSearchResponseType>("/api/music/album-search", {
     method: "POST",
     body,
   });
 
-// Fix match (admin): both providers answer a search, side by side.
 export const searchAlbumMatches = (id: number, body: AlbumSearchRequest) =>
   apiRequest<AlbumSearchResponseType>(`/api/music/albums/${id}/match/search`, {
     method: "POST",
@@ -545,10 +474,6 @@ export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>
     },
   );
 
-// ============================================================================
-// Movies library (metadata editing, likes, watch progress)
-// ============================================================================
-
 export const identifyMovie = (movieId: number, tmdbId: number) =>
   apiRequest<Record<string, never>>(`/api/movies/${movieId}/identify`, {
     method: "PUT",
@@ -575,9 +500,6 @@ export const toggleLikeMovie = (movieId: number) =>
     `/api/movies/${movieId}/like`,
     { method: "POST" },
   );
-
-// Watch progress is one contract for movies and TV episodes; only the route
-// prefix differs (see mediaApiBasePath).
 
 export const updateMediaWatchProgress = (
   media: PlaybackMediaRef,
@@ -619,10 +541,6 @@ export const setMediaWatched = (media: PlaybackMediaRef, watched: boolean) =>
 export const setMovieWatched = (movieId: number, watched: boolean) =>
   setMediaWatched(movieMediaRef(movieId), watched);
 
-// ============================================================================
-// Music (albums, tracks, likes, play events)
-// ============================================================================
-
 export const deleteAlbum = (id: number) =>
   apiRequest<Record<string, never>>(`/api/music/albums/${id}`, {
     method: "DELETE",
@@ -635,9 +553,7 @@ export const getTracksPaginated = (
 ) =>
   getOffsetPage<TracksListResponseType>("/api/music/tracks", limit, offset, signal);
 
-// excludeTrackIds tells the server what the caller already holds so the random
-// sample is drawn around it. Sent comma-separated rather than as repeated
-// params - the server accepts either and one entry keeps the URL short.
+// Comma-separated: one entry keeps the URL short.
 export const getShuffleTracks = (
   limit: number,
   excludeTrackIds: number[] = [],
@@ -670,10 +586,6 @@ export const recordPlayEvent = (
       completed,
     },
   });
-
-// ============================================================================
-// Playlists (music + movie)
-// ============================================================================
 
 export const createPlaylist = (data: CreatePlaylistRequest) =>
   apiRequest<PlaylistMutationResponseType>("/api/music/playlists", {
@@ -760,10 +672,6 @@ export const removeMovieFromMoviePlaylist = (
     { method: "DELETE" },
   );
 
-// ============================================================================
-// Settings
-// ============================================================================
-
 export const updateGeneralSettings = (data: UpdateGeneralSettingsRequest) =>
   apiRequest<UpdateGeneralSettingsResponseType>("/api/settings/general", {
     method: "PUT",
@@ -781,10 +689,6 @@ export const updatePlaybackSettings = (data: UpdatePlaybackSettingsRequest) =>
     method: "PUT",
     body: data,
   });
-
-// ============================================================================
-// Trailer preferences and library scans
-// ============================================================================
 
 export const updateTrailerPreferences = (data: UpdateTrailerPreferencesRequest) =>
   apiRequest<TrailerPreferencesData>("/api/user/preferences/trailers", {
@@ -806,10 +710,6 @@ export const triggerShowScan = () =>
   apiRequest<{ message: string }>("/api/settings/scan/shows", {
     method: "POST",
   });
-
-// ============================================================================
-// Admin user management
-// ============================================================================
 
 export const adminCreateUser = (data: {
   name: string;
@@ -841,10 +741,6 @@ export const adminResetUserPassword = (id: number, password: string) =>
     method: "PUT",
     body: { password },
   });
-
-// ============================================================================
-// Watch rooms
-// ============================================================================
 
 export const createWatchRoom = (
   body: CreateWatchRoomRequestType,

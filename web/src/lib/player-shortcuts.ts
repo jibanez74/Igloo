@@ -1,4 +1,3 @@
-// The keys a native slider moves by; a focused slider keeps them.
 const SLIDER_KEYS: ReadonlySet<string> = new Set([
   "ArrowLeft",
   "ArrowRight",
@@ -26,14 +25,8 @@ const ACTIVATABLE_SELECTOR = [
 ].join(", ");
 
 /**
- * Whether a keydown belongs to the focused control rather than to a video
- * surface's playback shortcuts (Space/K, J/L, M, F, …):
- * - anything that takes typing owns every key;
- * - a slider (seek, volume) owns only the keys it moves by, so Space still
- *   plays and pauses after a drag left focus on it;
- * - a button, link or other activatable control owns Space and Enter;
- * - a key with Ctrl, Cmd or Alt is the browser's or the OS's, and a key a
- *   widget already handled (a menu, a dialog) is spent.
+ * Typing controls own every key; a slider only the keys it moves by, so Space
+ * still plays after a drag; buttons own Space and Enter.
  */
 export function shouldIgnorePlayerShortcut(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {

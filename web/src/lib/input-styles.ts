@@ -1,6 +1,5 @@
-// In dark mode the base `ui/input.tsx` `dark:bg-input/30` wins over
-// `bg-slate-50/92`, so the field renders as dark glass — the foreground
-// colors need matching `dark:` variants or typed text is near-invisible.
+// Dark mode's `dark:bg-input/30` wins, so the colors need `dark:` variants or
+// typed text is near-invisible.
 export const lightInputClassName =
   "border-white/25 bg-slate-50/92 text-slate-950 shadow-sm backdrop-blur-sm placeholder:text-slate-500 " +
   "dark:text-slate-50 dark:placeholder:text-slate-400 " +

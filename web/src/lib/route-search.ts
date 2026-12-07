@@ -11,8 +11,7 @@ export const loginSearchSchema = z.object({
   ),
 });
 
-// Each field falls back to undefined, so a hand-edited link opens the dialog
-// in its "No Trailer Available" state instead of failing the route.
+// A hand-edited link opens the "No Trailer Available" state, not an error.
 export const trailerSearchSchema = z.object({
   mediaType: z.catch(z.optional(z.enum(["movie", "tv"])), undefined),
   tmdbId: z.catch(
@@ -75,8 +74,6 @@ export const moviesSearchSchema = z.object({
 
 export type MoviesSearchParams = z.infer<typeof moviesSearchSchema>;
 
-// The TV show library mirrors the movie one minus playlists: two tabs, a page
-// per tab, one shared sort, and the selected genre.
 export const moviePlaylistSearchSchema = z.object({
   page: z._default(
     z.catch(z.number().check(z.int(), z.positive()), 1),
@@ -104,10 +101,7 @@ export const showsSearchSchema = z.object({
 
 export type ShowsSearchParams = z.infer<typeof showsSearchSchema>;
 
-// The selected season on a show details page is URL state, never component
-// state. Wrapped in z.catch so a malformed season in the URL degrades to the
-// default season instead of failing the route. Specials are season zero, so the
-// bound is >= 0 rather than positive.
+// Specials are season zero, so the bound is >= 0.
 export const showDetailsSearchSchema = z.object({
   season: z.catch(
     z.optional(z.coerce.number().check(z.int(), z.minimum(0))),
@@ -154,9 +148,8 @@ type SearchNavigate<To, S> = (options: {
 }) => Promise<void>;
 
 /**
- * Merges a patch into a library page's search params, in place of the
- * current history entry. A function patch reads the latest params, as a
- * toggle must. Takes the route's own navigate: `searchPatcher(Route.useNavigate(), "/movies")`.
+ * Replaces the history entry. A function patch reads the latest params, as
+ * a toggle must. Usage: `searchPatcher(Route.useNavigate(), "/movies")`.
  */
 export function searchPatcher<To extends keyof LibrarySearch>(
   navigate: SearchNavigate<NoInfer<To>, LibrarySearch[NoInfer<To>]>,
@@ -193,10 +186,6 @@ export const playSearchSchema = z.object({
     z.catch(z.coerce.number().check(z.minimum(0)), 0),
     0,
   ),
-  /**
-   * Set by the up-next hand-off between episodes: the player starts as soon
-   * as the stream can play, without a click.
-   */
   autoplay: z.catch(z.optional(z.boolean()), undefined),
 });
 

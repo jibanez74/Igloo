@@ -1,33 +1,23 @@
 import { unwrapInt, unwrapNormalizedString } from "@/lib/nullable";
 import type { PlaybackVideoStreamType } from "@/types/playback";
 
-/**
- * What this browser can do with a copied HEVC stream: decode HEVC Main 10
- * from fragmented MP4, and show HDR. A remux copies HDR10 or HLG untouched,
- * so an HDR source is only declared to a display that reports HDR; otherwise
- * the server transcodes it to tone-mapped H.264, as before.
- */
+/** A remux copies HDR untouched, so HDR is declared only to an HDR display. */
 export type HevcCopyCapability = {
   decodesHevc: boolean;
   hdrDisplay: boolean;
 };
 
-/** The capability of a client that never declares HEVC (watch rooms, no DOM). */
 export const NO_HEVC_COPY: HevcCopyCapability = {
   decodesHevc: false,
   hdrDisplay: false,
 };
 
-/**
- * HEVC Main 10, level 5.1 (the 4K Blu-ray ceiling) in an `hvc1` sample entry,
- * which is how the server writes a copied stream (`-tag:v hvc1`).
- */
+/** How the server writes a copied stream (`-tag:v hvc1`), at level 5.1. */
 export const HEVC_COPY_PROBE_TYPE = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
 
 const HDR_DISPLAY_QUERY = "(dynamic-range: high)";
 
 type HevcCopyEnvironment = {
-  /** True when HLS goes to the browser's own engine (see prefersNativeHLS). */
   nativeHls: boolean;
   canPlayType: (type: string) => string;
   mediaSource: Pick<typeof MediaSource, "isTypeSupported"> | undefined;
@@ -35,10 +25,8 @@ type HevcCopyEnvironment = {
 };
 
 /**
- * Asks the engine that will play the stream. hls.js feeds Media Source
- * Extensions, so MSE answers for it; a native HLS engine answers through
- * `canPlayType`, where only "probably" counts: a false "no" costs a transcode,
- * which is what happens today, while a false "yes" costs a broken start.
+ * hls.js feeds MSE, so MSE answers for it. Natively only "probably" counts:
+ * a false "no" costs a transcode, a false "yes" a broken start.
  */
 export function detectHevcCopyCapability({
   nativeHls,
@@ -56,7 +44,6 @@ export function detectHevcCopyCapability({
   };
 }
 
-/** Video fields the HEVC copy rules read, beyond the H.264 ones. */
 export type HevcCopyVideoInfo = Pick<
   PlaybackVideoStreamType,
   "codec" | "codec_profile" | "bit_depth" | "pixel_format" | "field_order"
@@ -71,7 +58,6 @@ export type HevcCopyVideoInfo = Pick<
 const HEVC_CODECS = ["hevc", "h265", "h.265"];
 const REMUX_HEVC_PROFILES = ["main", "main 10"];
 const REMUX_HEVC_PIXEL_FORMATS = ["yuv420p", "yuv420p10le"];
-/** ffprobe field_order values that mark a stream interlaced. */
 export const INTERLACED_FIELD_ORDERS = ["tt", "bb", "tb", "bt"];
 /** HDR10 (1, and 6 on Blu-ray profile 7), SDR (2) and HLG (4). */
 const REMUX_DOLBY_VISION_BASE_LAYERS = [1, 2, 4, 6];
@@ -82,10 +68,8 @@ export function isHevcCodec(codec: string): boolean {
 }
 
 /**
- * The server's HEVC remux gate, which it applies to a request carrying
- * `video_codecs=hevc`. Mirrors isHEVCRemuxCandidate in
- * server/cmd/api/hls_session.go; keep the two in sync, or the client offers
- * a remux the server turns into a transcode. Absent fields do not reject.
+ * Mirrors isHEVCRemuxCandidate in server/cmd/api/hls_session.go; keep them in
+ * sync. Absent fields do not reject.
  */
 export function isRemuxSafeHevc(video: HevcCopyVideoInfo): boolean {
   if (!isHevcCodec(video.codec)) return false;
@@ -115,16 +99,9 @@ export function isRemuxSafeHevc(video: HevcCopyVideoInfo): boolean {
 /** Dolby Vision base layers that are PQ (1, 6) or HLG (4) by definition. */
 const HDR_DOLBY_VISION_BASE_LAYERS = [1, 4, 6];
 
-/**
- * Transfers that say nothing, like an absent one: ffprobe's names
- * (`unknown`, `reserved`), plus `unspecified`.
- */
 const UNKNOWN_TRANSFERS = ["unknown", "unspecified", "reserved"];
 
-/**
- * PQ (HDR10, Dolby Vision base layers) or HLG: by the stored transfer, or,
- * when ffprobe stored none, by a Dolby Vision base layer that is HDR.
- */
+/** Without a stored transfer, an HDR Dolby Vision base layer counts. */
 export function isHdrTransfer(video: HevcCopyVideoInfo): boolean {
   const transfer = unwrapNormalizedString(video.color_transfer);
   if (transfer !== undefined && !UNKNOWN_TRANSFERS.includes(transfer)) {
@@ -134,11 +111,6 @@ export function isHdrTransfer(video: HevcCopyVideoInfo): boolean {
   return baseLayer !== null && HDR_DOLBY_VISION_BASE_LAYERS.includes(baseLayer);
 }
 
-/**
- * Whether a remux of this source should declare `video_codecs=hevc`: the
- * server would copy it, this browser decodes it, and an HDR source has an
- * HDR display to go to.
- */
 export function remuxCopiesHevc(
   video: HevcCopyVideoInfo,
   capability: HevcCopyCapability,

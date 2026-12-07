@@ -1,7 +1,6 @@
 import type { KeyboardEvent } from "react";
 
 type RadioListKeyOptions<T> = {
-  /** The id of the radio input that renders `item`, to move focus to it. */
   inputId: (item: T) => string;
   onSelect: (item: T) => void;
 };
@@ -15,11 +14,6 @@ function isSpaceKey(event: KeyboardEvent) {
   );
 }
 
-/**
- * Keyboard handling for a result list of radio inputs whose selection the
- * component owns: Space selects the focused item, and the arrow keys move focus
- * and selection to the next or previous item, wrapping at either end.
- */
 export function handleRadioListKey<T>(
   event: KeyboardEvent<HTMLInputElement>,
   items: readonly T[],

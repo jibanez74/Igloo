@@ -25,14 +25,12 @@ import type {
 } from "@/types/playback";
 
 type PlaybackStatusArgs = {
-  /** The noun the loading and not-found copy names: "movie" or "episode". */
   mediaNoun: string;
   notFound: boolean;
   detailsPending: boolean;
   hasDetails: boolean;
   requestedMode: StreamModeId;
   techPending: boolean;
-  /** Why the technical details failed to load; null while they load or once they have. */
   techError: string | null;
   playbackPreferencesReady: boolean;
   modeUnavailable: boolean;
@@ -50,7 +48,6 @@ type SubtitleTrackInfoOptions = {
   resolvedSubtitleTrack: number | null;
   techLoaded: boolean;
   subtitleStreams: PlaybackSubtitleType[];
-  /** Session start the cues must be rebased onto; 0 for direct play. */
   actualHlsStartSec?: number;
 };
 
@@ -69,10 +66,7 @@ function validMediaId(media: PlaybackMediaRef): boolean {
   return Number.isFinite(media.id) && media.id > 0;
 }
 
-/**
- * Cancels a response body whose headers were all the caller needed, so the
- * connection is freed instead of holding an unread playlist.
- */
+/** Frees the connection instead of holding an unread playlist. */
 export async function releaseResponseBody(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
@@ -120,21 +114,12 @@ function errorNamed(error: unknown, name: string): boolean {
   );
 }
 
-/**
- * Whether a rejected `play()` was cut short rather than refused. A new load
- * (the player replacing the element's source) or a `pause()` rejects a
- * pending play with AbortError, which says nothing about the stream itself.
- */
+/** A new load or `pause()` rejects a pending play with AbortError. */
 export function isInterruptedPlayError(error: unknown): boolean {
   return errorNamed(error, "AbortError");
 }
 
-/**
- * Whether a rejected `play()` reports a source the element could not load.
- * The element's own `error` event reports that failure (every MediaError code
- * reaches the player's onError), or the direct-play fallback consumed it and
- * is already switching streams, so the rejection needs no report of its own.
- */
+/** The element's `error` event or the direct-play fallback handles it. */
 export function isSourceFailurePlayError(error: unknown): boolean {
   return errorNamed(error, "NotSupportedError");
 }
@@ -147,15 +132,11 @@ export function derivePlaybackStatus(args: PlaybackStatusArgs): PlaybackStatus {
   if (!args.playbackPreferencesReady) {
     return { kind: "loading", message: "Preparing playback..." };
   }
-  // Direct waits for technical details like every other mode: mounting the
-  // player earlier fires a /stream request before eligibility is known
-  // (audit D16, §3.5). The route loader prefetches these, so a warm cache
-  // never sees this state.
+  // Mounting earlier would fire a /stream request before eligibility is known.
   if (args.techPending) {
     return { kind: "loading", message: "Preparing playback..." };
   }
-  // Without technical details no mode is known to be playable, so a failure
-  // to load them stops here rather than starting the requested stream blind.
+  // Never start the requested stream blind.
   if (args.techError) return { kind: "error", message: args.techError };
   if (args.modeUnavailable) {
     return {
@@ -167,11 +148,7 @@ export function derivePlaybackStatus(args: PlaybackStatusArgs): PlaybackStatus {
   return { kind: "ready" };
 }
 
-/**
- * A version 4 UUID. `randomUUID` exists only in a secure context, and Igloo is
- * often opened over plain HTTP on a LAN address, so the id is built from
- * `getRandomValues` (available everywhere) when it is missing.
- */
+/** `randomUUID` needs a secure context; Igloo is often plain HTTP on a LAN. */
 export function createPlaybackSessionId(): string {
   if (globalThis.crypto.randomUUID) {
     return globalThis.crypto.randomUUID();
@@ -195,7 +172,6 @@ export function buildStreamUrl(
   videoCodecs?: "hevc",
 ): string {
   const base = mediaApiBasePath(media);
-  // Direct play serves the raw container, so there is no track to select;
   // resolvePlaybackSettings guarantees audioTrack is the first stream here.
   if (mode === "direct") return `${base}/stream`;
 
@@ -285,10 +261,8 @@ export function buildSubtitleTrackInfo({
   }
 
   const sub = subtitleStreams[resolvedSubtitleTrack];
-  // Cues carry absolute source timestamps, but a rebased HLS session's media
-  // timeline starts at zero, so the server must shift them by the session
-  // start or every subtitle is out by that offset (audit H4). Direct play and
-  // sessions starting at zero need no shift.
+  // A rebased session's timeline starts at zero, but cues carry absolute
+  // timestamps, so the server shifts them by the session start.
   const query =
     actualHlsStartSec > 0 ? `?start=${actualHlsStartSec}` : "";
 
@@ -343,18 +317,14 @@ export function shouldRebaseHlsSession({
 let hlsSeekInputOrder = 0;
 
 /**
- * Orders the viewer's seeks across the two ways they arrive: the page's own
- * controls, which hold a rebase for the settle window, and seeks the element
- * makes itself (a picture-in-picture or native scrubber), which the player
- * reports once they settle. The two windows overlap, so whichever input is
- * newer decides where playback goes, not whichever timer fires first.
+ * Page seeks and element seeks (PiP, native scrubber) settle on overlapping
+ * windows, so the newer input wins, not the first timer to fire.
  */
 export function nextHlsSeekInputOrder(): number {
   hlsSeekInputOrder += 1;
   return hlsSeekInputOrder;
 }
 
-/** What set off a direct-play fallback check: a MediaError code, or the stall guard. */
 export type DirectPlayFallbackTrigger = number | "stall";
 
 type DirectPlayFallbackArgs = {
@@ -367,13 +337,8 @@ type DirectPlayFallbackArgs = {
 };
 
 /**
- * Whether a failed direct play should fall back to remux (audit §9.3).
- * Deliberately narrow: only MEDIA_ERR_DECODE / MEDIA_ERR_SRC_NOT_SUPPORTED
- * (the codes that unambiguously mean "this browser cannot play these bytes")
- * or the silent stall guard; never from HLS, never on network/abort errors,
- * at most once per stream window, and only after the app has affirmatively
- * decided the file is direct-playable — otherwise D16's pre-eligibility
- * request would masquerade as a real incompatibility.
+ * Deliberately narrow: only DECODE/SRC_NOT_SUPPORTED or the stall guard, never
+ * from HLS, once per stream window, and only once eligibility is decided.
  */
 export function shouldDirectPlayFallback(args: DirectPlayFallbackArgs): boolean {
   if (args.isHlsPlayback || args.resolvedMode !== "direct") return false;
@@ -386,7 +351,7 @@ export function shouldDirectPlayFallback(args: DirectPlayFallbackArgs): boolean 
   );
 }
 
-// shouldPersistWatchProgress intentionally uses OR so near-complete short videos are saved when completion >= WATCH_PROGRESS_COMPLETION_THRESHOLD or clampedProgress >= WATCH_PROGRESS_MIN_SECONDS; hasEligibleResumeProgress uses AND to only surface resume for unfinished, sufficiently-long content.
+// OR, so near-complete short videos are saved; resume eligibility uses AND.
 export function shouldPersistWatchProgress(
   progressSec: number,
   durationSec: number,
@@ -402,9 +367,8 @@ export function shouldPersistWatchProgress(
 }
 
 /**
- * Saves one position. A failed ordinary save throws; a keepalive save never
- * throws and resolves false when its request failed, so the caller can retry
- * that position later. A position too short to keep resolves true.
+ * A failed ordinary save throws; a keepalive save resolves false instead, so
+ * the caller can retry that position.
  */
 export async function persistWatchProgress(
   media: PlaybackMediaRef,
@@ -437,13 +401,11 @@ export async function persistWatchProgress(
       });
       return response.ok;
     } catch {
-      // Best-effort pagehide save; ignore network failures.
       return false;
     }
   }
 
-  // Bounded: saves are chained, so one that never settled would hold back
-  // every later save (a timeout fails it like any other error).
+  // Saves are chained, so one that never settled would hold back the rest.
   const res = await updateMediaWatchProgress(
     media,
     clampedProgress,

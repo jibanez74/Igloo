@@ -1,13 +1,8 @@
-/** Why the router is running a loader: see TanStack Router's `cause`. */
 type LoaderCause = "enter" | "stay" | "preload";
 
 /**
- * Awaits a loader's queries when the route is entered or preloaded, so a page
- * arrives complete. When the route stays matched and only its loader deps
- * changed (a tab, page, sort or season switch), it starts them without
- * waiting: the URL change commits at once and the page's own skeleton covers
- * the load, instead of the old view lingering until the router's pending view
- * replaces the page (design-system §3.4).
+ * Awaits on enter or preload. When only the deps changed, it does not wait:
+ * the URL commits at once and the page's skeleton covers the load (§3.4).
  */
 export async function loadOnEntry(
   cause: LoaderCause,
@@ -23,8 +18,6 @@ export async function loadOnEntry(
   }
 }
 
-// Nothing waits for an in-page load, so its failure is left to the page's own
-// query, which renders the error state.
 async function settle(load: Promise<unknown>) {
   try {
     await load;
