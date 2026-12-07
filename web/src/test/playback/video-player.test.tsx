@@ -707,8 +707,10 @@ describe("VideoPlayer hls.js error routing", () => {
 
   it("starts loading once per manifest, and again for a manifest fetched anew", async () => {
     const hls = await renderHlsPlayer({ startSec: 10 });
-    loadManifest(hls);
+    // One batch: the gate must hold without a render in between.
     act(() => {
+      hls.trigger("hlsManifestLoaded", {});
+      hls.trigger("hlsManifestParsed", {});
       hls.trigger("hlsManifestParsed", {});
     });
     expect(hls.startLoadCalls).toBe(1);
@@ -912,6 +914,9 @@ describe("VideoPlayer hls.js error routing", () => {
     }
   });
 
+  // A fragment 503 means the encoder has not reached that segment yet. hls.js
+  // has spent its own retries by the time the error is fatal, so the player
+  // grants a bounded number of fresh attempts.
   const notReadyRetries = Array<object>(HLS_SEGMENT_NOT_READY_MAX_RETRIES).fill(
     NOT_READY,
   );

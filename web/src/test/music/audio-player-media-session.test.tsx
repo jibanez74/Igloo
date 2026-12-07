@@ -104,6 +104,10 @@ function renderAudioPlayer({
   siblings?: ReactNode;
 } = {}) {
   const audioRef = createRef<HTMLAudioElement>();
+  // Created once, so a rerender keeps the same callbacks.
+  const onPlayStateChange = vi.fn();
+  const onMinimize = vi.fn();
+  const onExpand = vi.fn();
   const element = (playing: TrackType | null) => (
     <>
       {siblings}
@@ -116,10 +120,10 @@ function renderAudioPlayer({
         onTrackChange={onTrackChange}
         audioRef={audioRef}
         isPlaying={false}
-        onPlayStateChange={vi.fn()}
+        onPlayStateChange={onPlayStateChange}
         isExpanded={isExpanded}
-        onMinimize={vi.fn()}
-        onExpand={vi.fn()}
+        onMinimize={onMinimize}
+        onExpand={onExpand}
         onClose={onClose}
       />
     </>
@@ -589,15 +593,22 @@ describe("AudioPlayer Media Session", () => {
     });
 
     it.each([
-      ["leaves Space to activate focused controls outside the player", "Outside button", " "],
+      [
+        "leaves Space to activate focused controls outside the player",
+        { siblings: outsideButton },
+        "Outside button",
+        " ",
+      ],
       // Space is claimed by playback inside the chrome, so Enter must still
       // activate the focused control (design-system §3.5).
-      ["leaves Enter to activate controls inside the player chrome", "Stop playback and close player", "Enter"],
-    ])("%s", (_name, buttonName, key) => {
-      const { audio } = renderAudioPlayer({
-        onClose: vi.fn(),
-        siblings: outsideButton,
-      });
+      [
+        "leaves Enter to activate controls inside the player chrome",
+        { onClose: vi.fn() },
+        "Stop playback and close player",
+        "Enter",
+      ],
+    ])("%s", (_name, options, buttonName, key) => {
+      const { audio } = renderAudioPlayer(options);
       observeAudioCurrentTime(audio, 42);
       const button = screen.getByRole("button", { name: buttonName });
       button.focus();

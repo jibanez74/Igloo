@@ -1835,8 +1835,6 @@ describe("WatchRoomPageContent", () => {
       expect(within(player).getByRole("status")).toHaveTextContent(warning);
     });
 
-    // Reports `message` as a player error, with the stream's HEAD answering
-    // `status`.
     // Opens the room with the stream check answering `status`; the test
     // reports the player's error itself, right before its assertions.
     async function openWithStreamStatus(status: number) {
