@@ -49,7 +49,8 @@ function endedFor(wrapped: SessionContext<unknown> | undefined) {
  * await. A callback that awaits and then toasts, writes or navigates takes
  * `sessionStamp()` at its start and checks `sessionEndedSince` after the
  * await, as must code after `mutateAsync`, which resolves anyway. Per-call
- * `mutate(vars, { onSuccess })` needs no fence: sign-out unmounts the caller.
+ * `mutate(vars, { onSuccess })` needs no fence: TanStack skips them once the
+ * caller unmounts, and sign-out unmounts the shell.
  */
 export function useSessionMutation<
   TData = unknown,

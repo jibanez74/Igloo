@@ -304,7 +304,7 @@ export const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 
 /**
  * Container failures such as MKV in Chromium stall at 0 without a MediaError;
- * then playback falls back to remux.
+ * then playback falls back to remux. Generous for a slow first byte.
  */
 export const DIRECT_PLAY_STALL_TIMEOUT_MS = 10_000;
 

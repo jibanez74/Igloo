@@ -307,7 +307,10 @@ function copiesH264(video: DirectPlayVideoInfo): boolean {
   return isVideoDirectPlayable(video.codec) && isBrowserSafeH264(video);
 }
 
-/** Transcodes encode H.264: they never carry it and keep their session key. */
+/**
+ * `video_codecs=hevc` only for a remux this browser can take as a copy;
+ * transcodes never carry it, so they keep their session key.
+ */
 export function hlsVideoCodecsFor(
   mode: StreamModeId,
   video: DirectPlayVideoInfo | undefined,

@@ -23,8 +23,8 @@ export const Route = createFileRoute(
 )({
   staticData: { immersive: true },
   validateSearch: playSearchSchema,
-  // Keyed on these, every HLS rebase and the flag's removal reran the loader
-  // and the head.
+  // Start and autoplay only build the no-mode redirect: keyed on them always,
+  // every HLS rebase and the flag's removal reran the loader and the head.
   loaderDeps: ({ search }) =>
     search.mode === undefined
       ? { mode: search.mode, start: search.start, autoplay: search.autoplay }

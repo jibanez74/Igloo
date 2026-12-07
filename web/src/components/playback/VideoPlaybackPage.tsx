@@ -608,6 +608,7 @@ export default function VideoPlaybackPage({
       return;
     }
 
+    // Back in range: drop a far target the same drag passed through.
     cancelRebase();
     video.currentTime = toMediaPlaybackTime(t, playbackTiming);
     setPlayhead(t);

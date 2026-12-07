@@ -824,7 +824,8 @@ function TextInput({
   );
 }
 
-// The server also refuses an empty "?" or "#": its path would land after them.
+// URL leaves search and hash empty for a bare "?" or "#", hence the regex; the
+// server refuses those too, as its path would land after them.
 function isHttpAddress(value: string) {
   if (!URL.canParse(value) || /[?#]/.test(value)) return false;
   const url = new URL(value);

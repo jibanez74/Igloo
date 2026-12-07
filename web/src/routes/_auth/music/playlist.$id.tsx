@@ -275,7 +275,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   //   and changes nothing ends the loop. Wait out others' fetches first, or
   //   asking for a page cancels them.
   // - Its own disabled observer keeps the query alive after unmount: with none
-  //   the page in flight is cancelled and a false failure toasts.
+  //   the page in flight is cancelled and a false failure toasts. Disabled so
+  //   subscribing never refetches; fetchNextPage ignores enabled.
   const loadRemainingTracks = async (isWanted: () => boolean) => {
     const drain = new InfiniteQueryObserver(queryClient, {
       ...playlistTracksInfiniteQueryOpts(playlistId),

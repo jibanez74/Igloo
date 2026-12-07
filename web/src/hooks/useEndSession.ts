@@ -43,6 +43,7 @@ export function useEndSession() {
       to: "/login",
       search: returnTo === undefined ? {} : { redirect: returnTo },
       replace: true,
+      // The player's exit blocker has nothing to save once the session is gone.
       ignoreBlocker: true,
       state: (previous) => ({ ...previous, loggedOut: true }),
     });

@@ -6,7 +6,10 @@ import { nextHlsSeekInputOrder } from "@/lib/video-playback";
 type SettledHlsRebaseOptions = {
   resetKey: string;
   onRebase: (targetTimeSec: number) => void;
-  /** The element's own report then decides where playback goes. */
+  /**
+   * True when the element is settling a viewer seek newer than this request:
+   * the request yields and the element's own report decides.
+   */
   newerElementSeekPending?: (requestOrder: number) => boolean;
 };
 

@@ -18,7 +18,8 @@ const PLAY_MOVIE_FALLBACK_HEAD = routeHead("Playing Movie");
 export const Route = createFileRoute("/_auth/movies/$id/play")({
   staticData: { immersive: true },
   validateSearch: playSearchSchema,
-  // Keyed on the start, every HLS rebase reran the loader and the head.
+  // The start only builds the no-mode redirect: keyed on it always, every HLS
+  // rebase reran the loader and the head.
   loaderDeps: ({ search }) =>
     search.mode === undefined
       ? { mode: search.mode, start: search.start }
