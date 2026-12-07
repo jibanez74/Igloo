@@ -1,10 +1,8 @@
 import { useContext } from "react";
 import { AudioPlayerNowPlayingContext } from "@/context/audio-player-contexts";
 
-// Whether the docked mini bar is on screen, so app chrome can leave room for
-// it. Reads the now-playing context (not the queue) so growing an endless
-// queue never re-renders the app shell. Tolerates a missing provider: some
-// route tests render chrome without the player.
+// Reads now-playing, not the queue, so endless-queue growth never re-renders
+// the shell. Tolerates a missing provider (route tests).
 export function useIsMiniPlayerVisible() {
   const nowPlaying = useContext(AudioPlayerNowPlayingContext);
 

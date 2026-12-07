@@ -44,11 +44,8 @@ import { showInfo } from "@/lib/toast-helpers";
 const MINIMUM_PLAY_SECONDS = 30;
 const COMPLETION_THRESHOLD = 0.8;
 const PLAY_CHECK_INTERVAL_MS = 5000;
-// Both endless modes (shuffle, play all) top up at the same runway: start
-// fetching once this few tracks remain ahead of the current one.
 const ENDLESS_QUEUE_LOAD_AHEAD_TRACKS = 10;
-// Endless queues (shuffle, play all) are trimmed when a new batch is appended;
-// this many played tracks stay reachable via previous-track navigation.
+// Played tracks kept for previous-track navigation when a batch is appended.
 const MAX_TRACKS_BEHIND = 50;
 
 function createInitialQueueState(): AudioPlayerQueueState {
@@ -90,26 +87,17 @@ export function AudioPlayerProvider({
   const playAllOffsetRef = useRef(0);
   const playAllTotalRef = useRef(0);
 
-  // The live queue's identity, mirrored out of state so code running after an
-  // await can test it synchronously. setQueueState is the source of truth for
-  // rendering; this ref is the source of truth for "is the queue I fetched for
-  // still the one playing?", which a state snapshot cannot answer.
+  // Mirrors the queue's identity so code after an await can ask "is the queue I
+  // fetched for still playing?", which a state snapshot cannot answer.
   const liveQueueIdRef = useRef(0);
 
-  // The queue a shuffle refill has already been told the library is exhausted
-  // for. Without it the refill re-fires on every track advance, re-asking a
-  // server that has nothing left and re-toasting the same message each time.
-  // Cleared implicitly: startQueue mints a new id, which can never match.
+  // Without this latch the refill re-asks an exhausted library and re-toasts on
+  // every advance. startQueue mints a new id, which clears it.
   const exhaustedQueueIdRef = useRef<number | null>(null);
 
-  // The latest request to change what plays: every queue start, Stop, and each
-  // beginStart claim — Shuffle all / Play all and an album card's play button
-  // the moment they are pressed. Those await their tracks before a queue
-  // exists, so they cannot be fenced by liveQueueIdRef: bumping that early
-  // would orphan the queue still playing if the request then failed. A start
-  // whose intent is no longer the latest when its answer lands (the reader
-  // pressed Stop, signed out, or started something else) drops it without a
-  // queue, a toast or an error.
+  // Shuffle all / Play all await their tracks before a queue exists, so they
+  // cannot use liveQueueIdRef (bumping it early orphans the playing queue on
+  // failure). A start that is no longer the latest drops its answer silently.
   const startIntentRef = useRef(0);
 
   const populateTrackMetadata = (tracks: PlayableTrackData[]) => {
@@ -131,14 +119,9 @@ export function AudioPlayerProvider({
     }
   };
 
-  // Append a fetched batch to an endless queue, trimming played tracks beyond
-  // MAX_TRACKS_BEHIND so multi-hour shuffle or play-all sessions stay bounded.
-  // The updater stays pure: their metadata is pruned by the effect below.
-  //
-  // queueId is the queue the batch was fetched for. A batch that lands after
-  // the user started something else is dropped here rather than in an effect
-  // cleanup: this is the only place that can see which queue is actually live,
-  // so a batch cancelled merely by a track advance still gets kept.
+  // The updater stays pure; the effect below prunes metadata. A stale batch is
+  // dropped here, not in an effect cleanup: only here is the live queue known,
+  // so a batch "cancelled" by a mere track advance is kept.
   const appendToQueue = (appended: TrackType[], queueId: number) => {
     setQueueState(prev => {
       if (prev.queueId !== queueId) {
@@ -159,11 +142,8 @@ export function AudioPlayerProvider({
     });
   };
 
-  // Drop metadata for tracks that have left the queue, keyed on the committed
-  // queue rather than done inside the updater above: React may run an updater
-  // for a render it discards, and these deletions are permanent, which would
-  // strand a still-queued track without its cover or artist (see setTrack's
-  // has() lookups). Reconciling against the commit is idempotent instead.
+  // Keyed on the committed queue, not done in the updater: React may run an
+  // updater for a discarded render, and these deletions are permanent.
   useEffect(() => {
     const liveIds = new Set(queueState.tracks.map(track => track.id));
     if (queueState.currentTrack) {
@@ -187,11 +167,8 @@ export function AudioPlayerProvider({
     }
   }, [queueState.tracks, queueState.currentTrack]);
 
-  // Resolve one track's display metadata: the per-track values when the queue
-  // carries them (mixed lists - playlists, shuffle, play all, search results),
-  // otherwise the queue-wide fallback, which is what album and musician queues
-  // rely on. A track can legitimately map to null (no cover, no musician), so
-  // "unmapped" and "mapped to null" are distinguished via has().
+  // A track can map to null (no cover), so "unmapped" and "mapped to null" are
+  // told apart via has(). Album queues rely on the queue-wide fallback.
   const resolveTrackDisplay = (
     trackId: number,
     fallback: { cover: string | null; title: string; musician: string | null },
@@ -213,12 +190,8 @@ export function AudioPlayerProvider({
     };
   };
 
-  // A settings save that stops serving the downloaded artwork copies, or a
-  // music lookup pass that replaced covers and deleted their old files, leaves
-  // the queue holding their URLs, outside the query cache. Each such cover is
-  // replaced by its album's current one, the playing track's first and one
-  // album at a time, so playback goes on and later tracks show a cover that
-  // exists. A queue started meanwhile was built from fresh data.
+  // Artwork changes leave the queue holding dead URLs outside the query cache;
+  // each cover is replaced by its album's current one, playing track first.
   const refreshQueueArtwork = useEffectEvent(async () => {
     const covers = trackCoversRef.current;
     const queued = queueState.currentTrack
@@ -277,27 +250,18 @@ export function AudioPlayerProvider({
     ? queueState.tracks.findIndex(track => track.id === queueState.currentTrack?.id)
     : -1;
 
-  // Runway left ahead of the current track; negative when the current track is
-  // not in the queue (which the refill hook treats as "do nothing").
+  // Negative when the current track is not in the queue: no refill.
   const tracksAhead = currentTrackIndex >= 0
     ? queueState.tracks.length - currentTrackIndex
     : -1;
 
-  // Tell the server which tracks the queue already holds so it samples around
-  // them. It used to re-sample the whole library blind, which on a library
-  // smaller than the queue returned nothing but duplicates and burned a full
-  // table scan per retry.
-  // fetchedForQueueId is the queue the refill runs for. Everything after the
-  // await (the exhaustion latch, its toast, the metadata maps) belongs to that
-  // queue, and a replacement started meanwhile must not inherit any of it; a
-  // refill whose queue was replaced before it even started has nothing to do.
+  // Everything after the await belongs to fetchedForQueueId's queue; a
+  // replacement started meanwhile must not inherit any of it.
   const fetchShuffleBatch = async (fetchedForQueueId: number) => {
     if (liveQueueIdRef.current !== fetchedForQueueId) {
       return [];
     }
-    // The library had nothing left for this queue last time we asked, and the
-    // exclusions only grow. Checked here rather than in the `enabled` flag so
-    // the ref is not read during render.
+    // Checked here, not in `enabled`, so the ref is not read during render.
     if (exhaustedQueueIdRef.current === fetchedForQueueId) {
       return [];
     }
@@ -306,17 +270,14 @@ export function AudioPlayerProvider({
 
     const response = await getShuffleTracks(
       SHUFFLE_TRACKS_LIMIT,
-      // The most recent ids matter most if the queue ever outgrows the cap.
       knownIds.slice(-SHUFFLE_EXCLUDE_LIMIT),
     );
     if (response.error || liveQueueIdRef.current !== fetchedForQueueId) {
       return [];
     }
 
-    // An empty batch now means the exclusions covered everything left, so say
-    // so instead of letting the queue quietly run dry. Latch it against this
-    // queue: tracksAhead keeps shrinking as the tail plays out, and without
-    // the latch every advance would re-ask and re-toast.
+    // Exclusions cover everything left. Latched to this queue, or every advance
+    // would re-ask and re-toast.
     if (response.data.tracks.length === 0) {
       exhaustedQueueIdRef.current = fetchedForQueueId;
       showInfo(
@@ -326,8 +287,8 @@ export function AudioPlayerProvider({
       return [];
     }
 
-    // Defensive: the server honours only the first SHUFFLE_EXCLUDE_LIMIT ids,
-    // and a repeated id would break the player's findIndex navigation.
+    // The server honours only the first SHUFFLE_EXCLUDE_LIMIT ids, and a
+    // repeated id breaks findIndex navigation.
     const excluded = new Set(knownIds);
     const rawTracks = response.data.tracks.filter(
       track => !excluded.has(track.id),
@@ -343,17 +304,13 @@ export function AudioPlayerProvider({
       return [];
     }
 
-    // Play-all walks the library in order, so it stops once the last page has
-    // been fetched. Checked here rather than in the `enabled` flag so the refs
-    // are not read during render.
+    // Checked here, not in `enabled`, so the refs are not read during render.
     if (playAllOffsetRef.current >= playAllTotalRef.current) {
       return [];
     }
 
-    // The offset this page starts at is read before the await and must not be
-    // re-read afterwards: restarting play-all resets it, and a `+=` landing
-    // after that reset would push the cursor past a page the new queue has not
-    // fetched, silently skipping it for the rest of the session.
+    // Read before the await, never after: a restart resets it, and a later `+=`
+    // would skip a page the new queue never fetched.
     const offset = playAllOffsetRef.current;
 
     const response = await getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, offset);
@@ -365,9 +322,7 @@ export function AudioPlayerProvider({
       return [];
     }
 
-    // An empty page below the reported total means the library shrank under
-    // us. Treat the cursor as the real end rather than re-requesting the same
-    // hole on every track advance.
+    // The library shrank under us: treat the cursor as the end.
     if (response.data.tracks.length === 0) {
       playAllTotalRef.current = offset;
       return [];
@@ -452,10 +407,8 @@ export function AudioPlayerProvider({
     return () => clearInterval(interval);
   }, [isPlaying, queueState.currentTrack?.id]);
 
-  // Every playback entry point resets the metadata maps, seeds the queue, and
-  // expands the player. Mixed-list flows also pass rawTracks so setTrack can
-  // resolve per-track metadata on navigation; album flows leave the maps empty
-  // so the queue-wide albumInfo carries over.
+  // Mixed-list flows pass rawTracks for per-track metadata; album flows leave
+  // the maps empty so the queue-wide albumInfo carries over.
   const startQueue = ({
     currentTrack,
     tracks,
@@ -475,20 +428,15 @@ export function AudioPlayerProvider({
     if (rawTracks) {
       populateTrackMetadata(rawTracks);
     }
-    // Restarting a queue whose first track is already the current one leaves
-    // the stream URL unchanged, so AudioPlayer's load effect does not re-fire
-    // — rewind here or "Play all" would silently resume mid-track.
+    // The same stream URL does not re-fire AudioPlayer's load effect, so rewind
+    // here or "Play all" would resume mid-track.
     const isSameTrack = currentTrack.id === queueState.currentTrack?.id;
 
-    // Resolve the opening track the same way navigation does, or a mixed queue
-    // would show the queue-wide albumInfo for track 1 and each track's own
-    // details only from track 2 onward.
+    // Or a mixed queue would show the queue-wide albumInfo for track 1.
     const display = resolveTrackDisplay(currentTrack.id, albumInfo);
 
-    // A fresh identity so any batch still in flight for the previous queue is
-    // dropped by appendToQueue instead of landing here. Minted from the ref
-    // rather than inside the updater so callers (and code resuming after an
-    // await) can name this queue without waiting for a commit.
+    // appendToQueue drops a batch still in flight for the previous queue.
+    // Minted from the ref so callers can name this queue before a commit.
     const queueId = ++liveQueueIdRef.current;
     startIntentRef.current += 1;
 
@@ -513,11 +461,8 @@ export function AudioPlayerProvider({
     return queueId;
   };
 
-  // The mixed-list entry points (a library list, shuffle, play-all) seed the
-  // queue's albumInfo from the opening track's own album rather than a
-  // "Shuffle All"-style placeholder: setTrack resolves each track's details
-  // from rawTracks only from the next track onward, so a literal here would
-  // show a bogus album for exactly one track.
+  // Seeded from the opening track's own album: rawTracks resolve details only
+  // from the next track on, so a placeholder would show for one track.
   const startQueueFromRaw = (
     rawTracks: PlayableTrackData[],
     startIndex: number,
@@ -539,10 +484,8 @@ export function AudioPlayerProvider({
   };
 
   const playTrack: AudioPlayerActions["playTrack"] = (track, playlist, albumInfo) => {
-    // Track rows are labeled "Pause X"/"Play X" for the current track, so a
-    // repeat click toggles playback instead of rebuilding the queue and
-    // re-opening the fullscreen player — even when clicked from a different
-    // list than the one the queue came from.
+    // The row reads "Pause X" for the current track, so a repeat click toggles
+    // instead of rebuilding the queue, from any list.
     if (track.id === queueState.currentTrack?.id) {
       togglePlay();
       return;
@@ -555,7 +498,6 @@ export function AudioPlayerProvider({
     rawTracks,
     startTrackId,
   ) => {
-    // Same toggle-instead-of-rebuild contract as playTrack above.
     if (startTrackId === queueState.currentTrack?.id) {
       togglePlay();
       return;
@@ -593,8 +535,7 @@ export function AudioPlayerProvider({
   ) => {
     if (tracks.length === 0) return null;
 
-    // rawTracks only seeds the id-keyed metadata maps, so it stays in its
-    // original order while the queue itself is shuffled.
+    // rawTracks only seeds the id-keyed maps, so it keeps its order.
     const shuffled = shuffleArray(tracks);
 
     return startQueue({
@@ -605,11 +546,8 @@ export function AudioPlayerProvider({
     });
   };
 
-  // Add tracks to a queue that is already playing, for a caller that could not
-  // supply them all up front — a playlist whose remaining pages are still
-  // downloading while the first one plays. The queueId is the one playQueue or
-  // shuffleQueue handed back, so a load that finishes after the user started
-  // something else is dropped rather than spliced into the wrong queue.
+  // For a playlist whose later pages arrive while it plays. A load that lands
+  // after the user started something else is dropped.
   const extendQueue: AudioPlayerActions["extendQueue"] = (
     rawTracks,
     queueId,
@@ -637,14 +575,8 @@ export function AudioPlayerProvider({
         return { ...prev, tracks: [...prev.tracks, ...appended] };
       }
 
-      // A shuffled tail appended after a shuffled head is not a shuffle of the
-      // whole playlist, and the button promised one. Re-shuffle everything the
-      // user has not reached yet; played tracks stay put so previous-track
-      // navigation still works.
-      //
-      // shuffleArray makes this updater impure. That is safe here in a way a
-      // deletion would not be: re-running it yields a different order, not a
-      // wrong one, and only the committed run is kept.
+      // The button promised a shuffle of the whole playlist, so the unplayed
+      // rest is re-shuffled. Impure but safe: a rerun yields another order.
       return {
         ...prev,
         tracks: [
@@ -661,8 +593,7 @@ export function AudioPlayerProvider({
   const isQueueLive: AudioPlayerActions["isQueueLive"] = queueId =>
     liveQueueIdRef.current === queueId;
 
-  // See startIntentRef: the claim is taken now, before the caller's await, so
-  // anything that changes what plays in the meantime outranks it.
+  // Claimed before the caller's await, so anything meanwhile outranks it.
   const beginStart: AudioPlayerActions["beginStart"] = () => {
     const intent = ++startIntentRef.current;
     return () => startIntentRef.current === intent;
@@ -672,12 +603,12 @@ export function AudioPlayerProvider({
     async () => {
       const isCurrent = beginStart();
       const response = await getShuffleTracks(SHUFFLE_TRACKS_LIMIT);
-      // Checked before the error too, so a stale failure does not toast.
+      // Before the error too, so a stale failure does not toast.
       if (!isCurrent()) {
         return;
       }
-      // apiRequest resolves an error envelope rather than rejecting, so throw
-      // here or the caller's catch (and its toast) never runs.
+      // apiRequest resolves an error envelope: throw, or the caller's catch
+      // never runs.
       if (response.error) {
         throw new Error(response.message || "Failed to fetch shuffle tracks");
       }
@@ -686,8 +617,7 @@ export function AudioPlayerProvider({
         return;
       }
 
-      // fetchShuffleBatch drops already-queued ids from every later batch;
-      // this covers repeats within the first one.
+      // Later batches exclude queued ids; this covers repeats within the first.
       startQueueFromRaw(dedupeById(response.data.tracks), 0, "shuffle");
     };
 
@@ -695,11 +625,9 @@ export function AudioPlayerProvider({
     async () => {
       const isCurrent = beginStart();
       const response = await getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, 0);
-      // Same stale-intent check as startShufflePlayback above.
       if (!isCurrent()) {
         return;
       }
-      // Same error-envelope caveat as startShufflePlayback above.
       if (response.error) {
         throw new Error(response.message || "Failed to fetch tracks");
       }
@@ -711,7 +639,7 @@ export function AudioPlayerProvider({
       const rawTracks = response.data.tracks;
       startQueueFromRaw(rawTracks, 0, "playAll");
 
-      // After startQueue: clearMetadataRefs inside it zeroes these counters.
+      // After startQueue, which zeroes these counters.
       playAllOffsetRef.current = rawTracks.length;
       playAllTotalRef.current = response.data.total;
     };
@@ -720,8 +648,6 @@ export function AudioPlayerProvider({
     setQueueState(prev => ({
       ...prev,
       currentTrack: track,
-      // Album and musician queues leave the maps empty, so the values already
-      // on the queue are the fallback.
       ...resolveTrackDisplay(track.id, {
         cover: prev.albumCover,
         title: prev.albumTitle,
@@ -732,10 +658,9 @@ export function AudioPlayerProvider({
 
   const stop: AudioPlayerActions["stop"] = () => {
     clearMetadataRefs();
-    // Keep advancing the identity so a batch still in flight is not appended
-    // into the cleared queue.
+    // So a batch still in flight is not appended into the cleared queue.
     const queueId = ++liveQueueIdRef.current;
-    // And drop a Shuffle all / Play all still waiting for its first page.
+    // Drops a Shuffle all / Play all still waiting for its first page.
     startIntentRef.current += 1;
     setQueueState({
       ...createInitialQueueState(),

@@ -14,17 +14,9 @@ type WatchProgressSaverOptions = {
   playing: boolean;
   currentTimeRef: RefObject<number>;
   durationRef: RefObject<number>;
-  /**
-   * Duration from the media's technical details, used when the video element
-   * has not reported a duration yet (HLS streams report the session-local
-   * duration late). Without it, exit saves before metadata loads are dropped.
-   */
+  /** HLS reports its duration late; without this, early exit saves drop. */
   fallbackDurationSec?: number;
-  /**
-   * False while nothing the viewer did should count as watching the media:
-   * the trailer pre-roll runs before the movie, so no save of any kind (the
-   * interval, pause/end, tab-hidden keepalive, or the exit flush) may run.
-   */
+  /** False during the pre-roll: no save of any kind may run. */
   enabled?: boolean;
 };
 
@@ -36,19 +28,13 @@ export function useWatchProgressSaver({
   fallbackDurationSec,
   enabled = true,
 }: WatchProgressSaverOptions) {
-  // Null until the first save; the chain starts from a resolved promise then.
   const pendingSaveRef = useRef<Promise<void> | null>(null);
   const fallbackDurationRef = useRef(fallbackDurationSec ?? 0);
   const saveSessionIdRef = useRef<string | null>(null);
   const saveSequenceRef = useRef(0);
-  // Every page load is a new save session, and the server takes any write
-  // from another session, so a page reporting a position it already reported
-  // (a paused tab closed after the viewer went on watching on the TV) would
-  // roll the newer progress back. Only a position that moved since the last
-  // save is reported; before any save, only once the media has played.
-  // `seq` names the save that made the report, so a failure clears only its
-  // own report; `settled` is set once an ordinary save succeeds, or when a
-  // keepalive is dispatched (nothing later can confirm it).
+  // The server takes writes from any session, so re-reporting an old position
+  // (a paused tab closed after watching on the TV) would roll progress back.
+  // Only a moved position is reported; `seq` lets a failure clear only its own.
   const lastReportRef = useRef<{
     sec: number;
     seq: number;
@@ -80,16 +66,13 @@ export function useWatchProgressSaver({
     return Math.abs(progressSec - report.sec) >= 1;
   };
 
-  // A failed save leaves its position unreported, so the next chance retries,
-  // unless a later save has reported a position since.
   const forgetFailedReport = (saveSequence: number) => {
     if (lastReportRef.current?.seq === saveSequence) {
       lastReportRef.current = null;
     }
   };
 
-  // A save that would not be sent (no duration yet, or a position below the
-  // floor) reports nothing, so the same position is saved once it can be.
+  // Reports nothing when not sent, so the position is saved once it can be.
   const queueProgressSave = (progressSec: number, durationSec: number) => {
     if (!shouldPersistWatchProgress(progressSec, durationSec)) {
       return Promise.resolve();
@@ -128,9 +111,8 @@ export function useWatchProgressSaver({
     return save;
   };
 
-  // A position already reported may still be on its way: the exit refreshes
-  // the watch queries once this resolves, so wait for the pending save, and
-  // retry the position if that save failed.
+  // The exit refreshes the watch queries once this resolves, so wait for the
+  // pending save and retry if it failed.
   const saveIfNewProgress = async () => {
     const progressSec = currentTimeRef.current;
     if (!hasNewProgress(progressSec)) {
@@ -158,10 +140,8 @@ export function useWatchProgressSaver({
     };
   }, [playing, enabled]);
 
-  // On a real page close, visibilitychange (hidden) usually fires and then
-  // pagehide follows; the second finds its position already reported, while
-  // browsers/platforms that only deliver one of the two are still covered.
-  // An ordinary save still in flight does not count: unload can cancel it.
+  // visibilitychange and pagehide usually both fire; some platforms deliver
+  // only one. An ordinary save in flight does not count: unload can cancel it.
   const flushKeepalive = useEffectEvent(async () => {
     const progressSec = currentTimeRef.current;
     const report = lastReportRef.current;
@@ -220,7 +200,7 @@ export function useWatchProgressSaver({
     }
   };
 
-  // Always sent: completion must not depend on an earlier save succeeding.
+  // Completion must not depend on an earlier save succeeding.
   const handleEndedSave = async () => {
     if (!enabled) return;
     const durationSec = effectiveDurationSec();

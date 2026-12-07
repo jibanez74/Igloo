@@ -14,18 +14,13 @@ type DirectPlayFallbackOptions = {
   resolvedMode: StreamModeId;
   techLoaded: boolean;
   directAvailable: boolean;
-  /** True while the player (and therefore the video element) is rendered. */
   playerMounted: boolean;
   onFallback: () => void;
 };
 
 /**
- * One-shot fallback from a failed direct play to remux (audit D-FB/D-FB2).
- * `handleNativeError` consumes the two decode-incompatibility MediaError
- * codes; a bounded stall guard covers the container failures that never raise
- * a MediaError at all (silent 0ms stall — audit §5.6). The attempt budget
- * resets per stream window, so a user who manually re-selects direct after a
- * fallback gets exactly one more attempt.
+ * One attempt per stream window: a re-selected direct after a fallback gets
+ * exactly one more. The stall guard covers failures without a MediaError.
  */
 export function useDirectPlayFallback({
   streamWindowKey,
@@ -72,16 +67,12 @@ export function useDirectPlayFallback({
     techLoaded &&
     directAvailable;
 
-  // The guard disarms on loadedmetadata rather than on playback progress:
-  // a player left paused produces no timeupdate and must not trip it, while
-  // the silent-stall container failures never reach metadata at all. Failures
-  // after metadata (e.g. a truncated file) surface as MEDIA_ERR_DECODE and
-  // take the error path instead.
+  // Disarmed on loadedmetadata, not progress: a paused player makes none,
+  // and the silent-stall failures never reach metadata.
   useEffect(() => {
     if (!stallGuardArmed) return;
     const video = videoRef.current;
     if (!video) return;
-    // Metadata already decoded: this window has proven the bytes play.
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) return;
 
     const timer = window.setTimeout(() => {
@@ -96,7 +87,5 @@ export function useDirectPlayFallback({
     };
   }, [stallGuardArmed, streamWindowKey, videoRef]);
 
-  // handleNativeError returns true when a fallback navigation consumed the
-  // error.
   return { handleNativeError: attemptFallback };
 }

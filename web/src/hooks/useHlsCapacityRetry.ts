@@ -9,16 +9,8 @@ type HlsCapacityRetryOptions = {
 };
 
 /**
- * Retries HLS manifest loads that fail with 503 (server at transcode
- * capacity), honoring the server's Retry-After delay. Attempts are budgeted
- * per stream window so a persistently saturated server surfaces a playback
- * error instead of retrying forever.
- *
- * `waitingForCapacity` stays true across the retry request, not just during
- * the Retry-After delay: the server parks a queued manifest request for up to
- * 15s before answering, and clearing the flag when the retry fires would hide
- * the explanation behind a bare spinner for most of the wait. It is the
- * consumer's job to call `notifyManifestLoaded` once a manifest arrives.
+ * `waitingForCapacity` stays true across the retry request: the server parks
+ * a queued manifest up to 15 s. The consumer calls `notifyManifestLoaded`.
  */
 export function useHlsCapacityRetry({
   streamWindowKey,
@@ -66,9 +58,7 @@ export function useHlsCapacityRetry({
     }, retryAfterSec * 1000);
   };
 
-  // A manifest arrived, so the stream is no longer queued behind capacity.
-  // The attempt budget deliberately survives: it is scoped to the stream
-  // window, and a session that got in can still be refused on a later reload.
+  // The budget survives: it is scoped to the stream window.
   const notifyManifestLoaded = () => {
     setWaitingForCapacity(false);
   };

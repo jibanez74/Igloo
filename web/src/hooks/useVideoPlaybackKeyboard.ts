@@ -4,11 +4,6 @@ import { shouldIgnorePlayerShortcut } from "@/lib/player-shortcuts";
 
 type VideoPlaybackKeyboardOptions = {
   containerRef: RefObject<HTMLElement | null>;
-  /**
-   * The element whose readiness gates the shortcuts and whose volume they
-   * change. A surface without one (the YouTube trailer) passes
-   * `playerReady` and the volume callbacks instead.
-   */
   videoRef?: RefObject<HTMLVideoElement | null>;
   playerReady?: boolean;
   enabled?: boolean;
@@ -39,7 +34,6 @@ const SEEK_KEYS: ReadonlySet<string> = new Set([
   "0",
 ]);
 
-// The element's own volume, for a surface that passes no volume callbacks.
 function nudgeVolume(video: HTMLVideoElement, delta: number) {
   video.volume = Math.min(1, Math.max(0, video.volume + delta));
   video.muted = false;
@@ -50,11 +44,8 @@ function toggleMuted(video: HTMLVideoElement) {
 }
 
 /**
- * Which shortcuts the element can take. A seek needs a timeline, so it waits
- * for metadata; everything else only needs an element that has not failed.
- * Play, pause, mute and fullscreen therefore keep working through a
- * mid-playback stall, a rebase or a recovery reload, exactly as the on-screen
- * buttons do.
+ * Only a seek waits for metadata, so play, mute and fullscreen work through a
+ * stall, rebase or reload, as the on-screen buttons do.
  */
 function acceptsShortcut(video: HTMLVideoElement | null, key: string) {
   if (!video || video.error) return false;

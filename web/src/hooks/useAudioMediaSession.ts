@@ -12,7 +12,6 @@ import {
   subscribeMediaSessionOwner,
 } from "@/lib/media-session";
 
-// There is one music player, so one owner token for it.
 const MUSIC_SESSION = Symbol("music");
 
 function trackMetadata(
@@ -44,9 +43,8 @@ function positionStateSupported() {
 type AudioMediaSessionOptions = {
   audioRef: RefObject<HTMLAudioElement | null>;
 
-  // Everything below is a primitive: queue rebuilds allocate fresh track
-  // objects for the same track, and object-identity deps would tear down and
-  // re-register the OS handlers for no behavioral reason.
+  // Primitives only: queue rebuilds allocate fresh track objects, which would
+  // re-register the OS handlers for nothing.
   currentTrackId: number | null;
   trackTitle: string | null;
   albumTitle: string;
@@ -60,9 +58,6 @@ type AudioMediaSessionOptions = {
   onSeekBy: (offsetSeconds: number) => void;
 };
 
-// Publishes the current track to the OS/lock-screen media controls and wires
-// their buttons back into the player. Returns a position-sync callback the
-// player calls from its timeupdate/durationchange handlers.
 export function useAudioMediaSession({
   audioRef,
   currentTrackId,
@@ -130,16 +125,12 @@ export function useAudioMediaSession({
         seekto: handleSeekTo,
       },
     );
-    // A paused track fires no timeupdate, so publish its timeline now rather
-    // than leave the OS without one (or a video's) until it plays.
+    // A paused track fires no timeupdate, so publish its timeline now.
     if (audioRef.current) syncMediaSessionPosition(audioRef.current);
   });
 
-  // Who holds the OS controls. A video page pauses music and claims them;
-  // music leaves them alone until that video lets go (the owner turns null)
-  // and then claims them back with its own metadata and full action set,
-  // whether the track is paused or still playing: nothing about the track
-  // itself changes at that moment for an effect to react to.
+  // A video page claims the controls; music reclaims them when the owner turns
+  // null, paused or playing, since nothing about the track changes then.
   const sessionOwner = useSyncExternalStore(
     subscribeMediaSessionOwner,
     getMediaSessionOwner,
@@ -151,8 +142,7 @@ export function useAudioMediaSession({
   useEffect(() => {
     if (!mediaSessionSupported()) return;
 
-    // Clear stale lock-screen/OS media info once playback stops; otherwise
-    // the last track keeps showing after the player is closed.
+    // Otherwise the last track keeps showing after the player closes.
     if (currentTrackId === null) {
       releaseMediaSession(MUSIC_SESSION);
       return;
@@ -167,10 +157,8 @@ export function useAudioMediaSession({
     heldByMusicOrFree,
   ]);
 
-  // The reader pressing play is the one way music takes the controls from a
-  // video that still holds them. Keyed on the transition rather than on
-  // "music is playing": a video page claims them while music's own pause is
-  // still on its way, and must not lose them back in that moment.
+  // Keyed on the play transition: a video claims the controls while music's own
+  // pause is still on its way, and must not lose them back then.
   useEffect(() => {
     if (!mediaSessionSupported()) return;
     if (isPlaying && currentTrackId !== null) claimSession();
@@ -185,9 +173,6 @@ export function useAudioMediaSession({
   useEffect(() => () => releaseMediaSession(MUSIC_SESSION), []);
 }
 
-// Report playback position to the OS media controls. Pure DOM work with no
-// reactive dependencies, so it lives outside the hook — the player calls it
-// from its timeupdate/durationchange handlers.
 export function syncMediaSessionPosition(audio: HTMLAudioElement) {
   if (!positionStateSupported() || !ownsMediaSession(MUSIC_SESSION)) {
     return;
@@ -206,8 +191,7 @@ export function syncMediaSessionPosition(audio: HTMLAudioElement) {
       ? audio.playbackRate
       : 1;
 
-  // Optional chaining inside a try block prevents the React Compiler from
-  // compiling this function, so check for the method up front.
+  // Optional chaining inside a try stops the React Compiler compiling this.
   if (typeof navigator.mediaSession.setPositionState !== "function") {
     return;
   }

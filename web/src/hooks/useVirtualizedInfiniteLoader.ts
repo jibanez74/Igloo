@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import type { Virtualizer } from "@tanstack/react-virtual";
 
-/** An infinite query's fetchNextPage, as the list components pass it down. */
 export type FetchNextPage = (options?: {
   throwOnError?: boolean;
 }) => Promise<unknown>;
@@ -39,8 +38,8 @@ export function useVirtualizedInfiniteLoader({
     isFetchingNextRef.current = true;
     let fetchFailed = false;
 
-    // throwOnError: TanStack otherwise swallows a failed page, and the guard
-    // below would then never let a later scroll ask for it again.
+    // TanStack otherwise swallows a failed page, and the guard below would
+    // never ask for it again.
     try {
       await fetchNextPage({ throwOnError: true });
     } catch {

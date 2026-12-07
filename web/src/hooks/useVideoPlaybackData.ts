@@ -43,20 +43,11 @@ type UseVideoPlaybackDataArgs = {
   search: PlaySearchParams;
   streamReloadKey: number;
   playbackSessionId: string;
-  /**
-   * Duration known before the technical details resolve (a movie details
-   * row carries one); the file's own duration wins once it is loaded.
-   */
+  /** The file's own duration wins once loaded. */
   fallbackDurationSec?: number;
   onSyncSearch: (target: PlaybackSettings) => void;
 };
 
-/**
- * Everything the player derives from the URL and the media's technical
- * details: the resolved mode and tracks, the stream and subtitle URLs, and
- * the absolute-time bookkeeping a rebased HLS session needs. The caller owns
- * the media's own details query (title, artwork), which differs per kind.
- */
 export function useVideoPlaybackData({
   media,
   search,
@@ -73,10 +64,8 @@ export function useVideoPlaybackData({
   const mode: StreamModeId = search.mode ?? "direct";
   const provisionalMode = resolveModeForAudioTrack(mode, audioTrack);
 
-  // Each input to the stream keeps its last success through a failed
-  // background refetch: losing the technical details mid-film raised the error
-  // screen, and losing the user or the server settings could re-resolve the
-  // mode and restart the stream.
+  // Each input keeps its last success through a failed refetch: losing one
+  // mid-film raised the error screen or restarted the stream.
   const techQuery = useQuery(mediaTechnicalDetailsQueryOpts(media));
   const { isPending: techPending, refetch: refetchTech } = techQuery;
   const techData = useLastSuccess(techQuery.data, mediaKey(media));
@@ -121,11 +110,8 @@ export function useVideoPlaybackData({
         maxTranscodeHeight: serverPlaybackSettings?.max_transcode_height,
       })
     : null;
-  // Device preferences are synchronous, but the server's playback settings
-  // decide which transcode modes this file offers (max_transcode_height) as
-  // well as the download-speed recommendation, so a mode resolved before they
-  // arrive could start a stream their arrival restarts. The route loader
-  // fetches them alongside the technical details playback already waits for.
+  // Server settings decide the offered modes, so a mode resolved before they
+  // arrive could start a stream their arrival restarts.
   const playbackPreferencesReady =
     !authUserPending && !playbackSettingsPending;
   const resolvedPlaybackSettings =
@@ -163,9 +149,7 @@ export function useVideoPlaybackData({
     isHlsPlayback,
     playbackStartSec,
   );
-  // The codec declaration is part of the server's session key, so a stream
-  // that starts or stops declaring HEVC (the file was replaced) is a new
-  // window: nothing measured on the old session carries over.
+  // Part of the server's session key, so a change is a new stream window.
   const hlsVideoCodecs = hlsVideoCodecsFor(resolvedMode, primaryVideo);
   const sessionWindowKey = `${mediaKey(media)}:${resolvedMode}:${streamAudioTrack ?? "none"}:${playbackSessionId}:${Math.floor(requestedHlsStartSec)}${hlsVideoCodecs ? `:${hlsVideoCodecs}` : ""}`;
   const [reportedActualStart, setReportedActualStart] = useState<{
@@ -181,8 +165,6 @@ export function useVideoPlaybackData({
     playbackStartSec,
     actualHlsStartSec,
   );
-  // Where a copied HEVC stream the browser fails to decode goes: the
-  // transcode the viewer's defaults would pick among this file's.
   const transcodeModes =
     availableModes?.filter((m) => m.type === "transcode") ?? [];
   const hevcFallbackMode =

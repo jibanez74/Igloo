@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Tracks a list element's distance from the top of the document so a
- * `useWindowVirtualizer` can map window scroll onto item indices. The Igloo app
- * shell scrolls the window (not an inner container), so window-virtualized lists
- * must offset their scrollMargin by the element's document-relative top.
+ * The app shell scrolls the window, so the list's document top is the margin.
  */
 export function useWindowScrollMargin<T extends HTMLElement = HTMLDivElement>() {
   const listRef = useRef<T>(null);
