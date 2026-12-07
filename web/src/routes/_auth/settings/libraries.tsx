@@ -65,8 +65,6 @@ type ScanLibrary = {
   trigger: () => Promise<ApiResponseType<{ message: string }>>;
 };
 
-// Everything that differs between the two scannable libraries lives here;
-// the handlers and sections below are written once against it.
 const SCAN_LIBRARIES: Record<ImplementedScan, ScanLibrary> = {
   movies: {
     field: "movies_dir",
@@ -117,8 +115,7 @@ const DEFAULT_FEEDBACK: FormFeedback = {
   tone: "neutral",
 };
 
-// Three tiles share one row at every width; the tile itself compacts below
-// `sm` so three fit the ~278 px a 360 px phone leaves inside the card.
+// The tile compacts below `sm` so three fit a 360 px phone.
 const LIBRARY_STATS_GRID_CLASS = "grid grid-cols-3 gap-2 sm:gap-4";
 
 const LIBRARY_SECTIONS: LibrarySectionConfig[] = [
@@ -262,7 +259,6 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
       setForm(formFromSettings(nextSettings));
       setValidationField(null);
       setFeedback({ message: "Library paths saved.", tone: "success" });
-      // The PUT answers with the saved settings: no refetch needed.
       queryClient.setQueryData(settingsQueryOpts().queryKey, {
         error: false,
         message: res.message,
@@ -337,8 +333,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
         return;
       }
 
-      // While the library watcher applies a run of changes, the server queues
-      // the scan behind it, and its message is the only sign of that.
+      // The message is the only sign the scan queued behind a watcher run.
       if (/\bqueued\b/i.test(res.message ?? "")) {
         setFeedback({
           message: `${library.title} library scan queued. It starts once the library watcher has applied its changes.`,
@@ -358,8 +353,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
           `${library.title} library scan has been initiated`,
         );
       }
-      // The scan poll refreshes the library's lists once the status shows
-      // the new run.
+      // The scan poll refreshes the lists once the status shows the new run.
       await queryClient.invalidateQueries({ queryKey: [SCAN_STATUS_KEY] });
       setActiveScan(current => (current === scan ? null : current));
     } catch {
@@ -484,9 +478,7 @@ function LibraryPathSection({
   const descriptionId = `${pathInputId}-description`;
   const pathStatusId = `${pathInputId}-status`;
   const pathInputRef = useRef<HTMLInputElement | null>(null);
-  // Scan disables itself for as long as its scan runs. The section's
-  // heading takes focus meanwhile and gives it back when Scan can be
-  // pressed again.
+  // Scan disables itself while running; the heading holds focus meanwhile.
   const sectionRef = useRef<HTMLElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   useFocusHandoff(sectionRef, headingRef, { returns: true });
@@ -553,9 +545,8 @@ function LibraryPathSection({
             value={pathValue}
             onChange={event => onPathChange(event.target.value)}
             placeholder={config.placeholder}
-            // Busy (read-only) rather than disabled while the form saves:
-            // Enter in this field is what submitted it, and a disabled field
-            // would drop the focus it holds.
+            // Busy, not disabled: Enter here submitted, and disabling drops
+            // focus.
             busy={disabled}
             aria-invalid={invalid || undefined}
             aria-describedby={`${descriptionId} ${pathStatusId} ${formStatusId}`}
@@ -570,8 +561,7 @@ function LibraryPathSection({
             variant="ghost-destructive"
             size="sm"
             onClick={() => {
-              // The button leaves with the path; the field it emptied takes
-              // focus before it goes.
+              // The button leaves with the path; its field takes focus first.
               pathInputRef.current?.focus();
               onClearPath();
             }}
@@ -595,8 +585,8 @@ function LibraryPathSection({
           aria-busy={scanPending}
           className="w-full disabled:opacity-50"
         >
-          {/* The button shows its whole name, so what is seen is what a
-              screen reader and voice control hear (WCAG 2.5.3). */}
+          {/* The whole name shows, so voice control hears what is seen (WCAG
+             2.5.3). */}
           {scanPending ? (
             <>
               <Spinner aria-hidden="true" />

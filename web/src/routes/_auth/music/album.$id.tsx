@@ -78,7 +78,6 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-// Catalog album types worth calling out; a plain album needs no label.
 const ALBUM_TYPE_LABELS = new Map([
   ["single", "Single"],
   ["compilation", "Compilation"],
@@ -128,11 +127,9 @@ export const Route = createFileRoute("/_auth/music/album/$id")({
   component: AlbumDetailsPage,
 });
 
-// One skeleton serves the router's pending view, while the loader waits, and
-// the guard's, so the two cannot drift apart (design-system §3.4).
+// The router's pending view and the guard's, so they cannot drift (§3.4).
 function AlbumDetailsSkeleton() {
-  // It holds a place for the admin "More options" button only when the loaded
-  // page will show one; _auth's beforeLoad has already cached the user.
+  // Holds a place for the admin button; _auth's beforeLoad cached the user.
   const { data } = useQuery(authUserQueryOpts());
   const isAdmin = authUserFrom(data)?.is_admin === true;
 
@@ -143,9 +140,7 @@ function AlbumDetailsPage() {
   const { id } = Route.useParams();
   const albumId = parseRouteId(id);
 
-  // A malformed id never reaches the API: the query options disable
-  // themselves for the zero sentinel, and the page goes straight to
-  // not-found rather than sitting on a skeleton.
+  // A malformed id disables the query (zero sentinel): straight to not-found.
   const { data, isPending, isError, refetch } = useQuery(
     albumDetailsQueryOpts(albumId ?? 0),
   );
@@ -203,15 +198,11 @@ function AlbumDetailsContent({
   const appleUrl = album.apple_url;
   const musicBrainzUrl = album.musicbrainz_url;
 
-  // The album artist links to the musician page when it matches one of the
-  // album's artists (which are musician rows server-side). A non-match (e.g.
-  // "Various Artists") stays plain text.
   const linkedArtist = musicianName
     ? artists.find(a => a.name.toLowerCase() === musicianName.toLowerCase())
     : undefined;
 
-  // Deleting an album also removes its tracks, which the musician pages, the
-  // liked lists and any playlist may show, so every music query goes stale.
+  // Its tracks can show on musician pages, liked lists and playlists.
   const deleteMutation = useSessionMutation({
     mutationFn: () => deleteAlbum(album.id),
     onSuccess: async (result) => {
@@ -225,8 +216,7 @@ function AlbumDetailsContent({
         `"${album.title}" has been removed from your library.`,
       );
       setIsDeleteDialogOpen(false);
-      // Leave the album's page first: invalidating while its details query is
-      // still observed refetches the deleted album into a 404 under the user.
+      // Leave first, or the observed details query refetches into a 404.
       await navigate({ to: "/music", search: { tab: "albums" } });
       queryClient.removeQueries({
         queryKey: albumDetailsQueryOpts(album.id).queryKey,
@@ -239,7 +229,6 @@ function AlbumDetailsContent({
     },
   });
 
-  // Build a map of track_id -> genre tags for easy lookup
   const trackGenreMap = new Map<number, string[]>();
   track_genres.forEach((tg: TrackGenreType) => {
     const existing = trackGenreMap.get(tg.track_id) ?? [];
@@ -247,7 +236,6 @@ function AlbumDetailsContent({
     trackGenreMap.set(tg.track_id, existing);
   });
 
-  // Group tracks by disc
   const tracksByDisc = tracks.reduce<Record<number, TrackType[]>>(
     (acc, track) => {
       const disc = track.disc || 1;
@@ -263,8 +251,6 @@ function AlbumDetailsContent({
     .sort((a, b) => a - b);
   const hasMultipleDiscs = discNumbers.length > 1;
 
-  // Audio quality summary: dominant codec, peak bitrate, and channel layout
-  // when it's uniform across the album.
   const codecCounts = new Map<string, number>();
   tracks.forEach(track => {
     if (track.codec) {
@@ -299,7 +285,6 @@ function AlbumDetailsContent({
         .join(" · ")
     : null;
 
-  // Screen reader announcement summarizing the page
   const pageAnnouncement = `${album.title}${musicianName ? ` by ${musicianName}` : ""}. ${pluralize(tracks.length, "track")}. Total duration: ${formatDuration(total_duration)}.${album_genres.length > 0 ? ` Genres: ${album_genres.join(", ")}.` : ""}`;
   const pageAnnouncementId = `album-${album.id}-summary`;
 
@@ -309,12 +294,10 @@ function AlbumDetailsContent({
     musician: musicianName,
   };
 
-  // playTrack toggles play/pause itself when the clicked track is current
   const handleToggleTrack = (track: TrackType) => {
     audioPlayer.playTrack(track, tracks, albumInfo);
   };
 
-  // Play the album from the beginning, or shuffled
   const startAlbumQueue = (shuffle: boolean) => {
     if (tracks.length === 0) return;
 
@@ -331,7 +314,6 @@ function AlbumDetailsContent({
       aria-describedby={pageAnnouncementId}
       className="w-full min-w-0 pb-6 sm:pb-10"
     >
-      {/* Screen reader announcement */}
       <span id={pageAnnouncementId} className="sr-only">
         {pageAnnouncement}
       </span>

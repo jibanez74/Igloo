@@ -13,9 +13,7 @@ import {
 const WATCH_ROOM_FALLBACK_HEAD = routeHead("Watch Room");
 
 export const Route = createFileRoute("/_auth/watch-rooms/$id")({
-  // The room has the window to itself: no sidebar and no header. It is a
-  // page of cards, though, not one player surface, so RoomFrame below gives
-  // it back the padding the shell would have.
+  // A page of cards, not one player surface: RoomFrame restores the padding.
   staticData: { immersive: true },
   params: {
     parse: params => ({
@@ -82,9 +80,8 @@ function WatchRoomRoute() {
 
   return (
     <RoomFrame>
-      {/* Keyed on the room: its connection, recovery budget and player state
-          belong to one room, and the router reuses the component when only
-          the param changes. */}
+      {/* Keyed: the router reuses the component when only the param changes.
+         Keyed: the router reuses the component when only the param changes. */}
       <WatchRoomPage key={id} roomId={id} />
     </RoomFrame>
   );

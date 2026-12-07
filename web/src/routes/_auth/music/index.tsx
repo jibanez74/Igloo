@@ -109,7 +109,6 @@ export const Route = createFileRoute("/_auth/music/")({
   }),
   loader: async ({ context, cause, deps }) => {
     const { queryClient } = context;
-    // The stats sit above every tab; the rest warms only the tab on show.
     const loads: Promise<unknown>[] = [
       queryClient.query({ ...musicStatsQueryOpts(), staleTime: "static" }),
     ];
@@ -135,9 +134,8 @@ export const Route = createFileRoute("/_auth/music/")({
         );
         break;
       case "tracks":
-        // Its pages throw, and retry a server failure, so the loader starts
-        // the first page without waiting on it: the tab's skeleton and alert
-        // cover the load, and a failure never reaches the route's boundary.
+        // Its pages throw and retry, so the loader does not wait: a failure
+        // never reaches the route's boundary.
         void queryClient.infiniteQuery(tracksInfiniteQueryOpts()).catch(noop);
         warmLikedTrackIds(queryClient);
         break;
@@ -346,10 +344,7 @@ function MoreMenu() {
   );
 }
 
-// Skeleton loader that matches the library track-list layout to prevent CLS.
-// Shared by the Tracks tab and the Liked Tracks view.
-// One placeholder row, the height of a real track row; the Tracks tab stacks
-// eight, the liked view one per row on a full page.
+// The height of a real track row, so nothing shifts (CLS).
 function TrackRowSkeleton() {
   return (
     <div
@@ -395,16 +390,12 @@ function TracksTabContent() {
 
   const pages = data?.pages ?? [];
 
-  // Get total tracks count from first page
   const totalTracks = pages[0]?.total ?? 0;
 
-  // Flatten all pages into a single array
   const allTracks = pages.flatMap(page => page.tracks);
 
-  // Convert to virtual items (tracks + letter headers)
   const virtualItems = flattenToVirtualItems(allTracks);
 
-  // Generate announcement for screen readers
   const getAnnouncement = () => {
     if (isLoading) return undefined;
     if (allTracks.length === 0) return "No tracks found";
@@ -416,8 +407,7 @@ function TracksTabContent() {
     return <TracksListSkeleton />;
   }
 
-  // A later page that fails keeps the pages already shown and offers its own
-  // retry below them; only a list with nothing to show fails as a whole.
+  // A failed later page keeps the pages shown and offers its own retry.
   if (isError && !data) {
     return (
       <LoadErrorAlert
@@ -438,10 +428,8 @@ function TracksTabContent() {
 
   return (
     <div>
-      {/* Announce content changes to screen readers */}
       <LiveAnnouncer message={getAnnouncement()} />
 
-      {/* Header with play/shuffle buttons */}
       <div className="mb-4 flex justify-end">
         <div className="flex flex-wrap justify-end gap-2">
           <PlayAllButton />
@@ -485,9 +473,7 @@ function VirtualizedTracksList({
   fetchNextPage,
   loadMoreError,
 }: VirtualizedTracksListProps) {
-  // Rows are memoized (see TrackListItem), so they receive the loaded track
-  // list through a ref whose identity never changes; clicking play reads the
-  // freshest list from it to queue the whole tab.
+  // Rows are memoized, so they read the list through a stable ref.
   const allTracksRef = useRef<TrackListItemType[]>(allTracks);
   useEffect(() => {
     allTracksRef.current = allTracks;
@@ -545,9 +531,8 @@ function VirtualizedTracksList({
   );
 }
 
-// The library-wide pair stays focusable while its first batch loads: a
-// disabled media control drops out of iOS VoiceOver's focus order (§1.7), so
-// aria-disabled plus a guard stops a second start instead.
+// Not `disabled`: a disabled media control leaves iOS VoiceOver's focus
+// order (§1.7).
 function PlayAllButton() {
   const [isLoading, setIsLoading] = useState(false);
   const audioPlayer = useAudioPlayerActions();
@@ -622,11 +607,8 @@ function ShuffleButton() {
   );
 }
 
-// A visual index mark between the rows: the list role only allows list
-// items as owned children, so the letter is presentational and hidden from
-// assistive tech; the first row of the letter announces the section instead
-// (`sectionCueLabel`), and every row keeps its place through aria-posinset
-// (design-system §3.2).
+// Presentational: the list role allows only list items as children. The
+// first row of the letter announces the section instead (§3.2).
 function LetterHeader({ letter }: { letter: string }) {
   return (
     <div
@@ -671,12 +653,10 @@ const TrackListItem = memo(function TrackListItem({
   );
 });
 
-// The visually hidden cue read before the first track of a letter.
 function sectionCueLabel(letter: string): string {
   return letter === "#" ? "Other titles section" : `${letter} section`;
 }
 
-// Flatten tracks into virtual items with letter headers inserted
 function flattenToVirtualItems(tracks: TrackListItemType[]): VirtualItem[] {
   const items: VirtualItem[] = [];
   let currentLetter: string | null = null;
@@ -685,9 +665,6 @@ function flattenToVirtualItems(tracks: TrackListItemType[]): VirtualItem[] {
     const firstChar = track.title.charAt(0).toUpperCase();
     const letter = /[A-Z]/.test(firstChar) ? firstChar : "#";
 
-    // Insert letter header when we encounter a new letter; the visual header
-    // is hidden from assistive tech, so the first track of the letter carries
-    // the announced section cue instead.
     const startsSection = letter !== currentLetter;
     if (startsSection) {
       items.push({ type: "letter", letter });
@@ -713,16 +690,13 @@ function LikedTracks({ back }: { back: LikedViewBack }) {
   const audioPlayer = useAudioPlayerActions();
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
-  // The same key LibraryAllTab runs below, so TanStack serves both from one
-  // request; the page reads it for the count and the play queue.
+  // The same key LibraryAllTab runs, so both share one request.
   const { data } = useQuery(likedTracksQueryOpts(page));
 
   const tracks = data?.error === false ? data.data.tracks : [];
   const total = data?.error === false ? data.data.total : 0;
 
-  // playTrackFromList, as the library tab does: a click on the current row
-  // toggles play/pause, and the raw rows keep each track's own cover and
-  // artist as the queue advances.
+  // Raw rows keep each track's own cover and artist as the queue advances.
   const handlePlayTrack = (track: TrackListItemType) => {
     audioPlayer.playTrackFromList(tracks, track.id);
   };

@@ -4,8 +4,6 @@ import { routeHead } from "@/lib/route-head";
 
 const NOT_FOUND_HEAD = routeHead("Page not found");
 
-// Catches every path no other authenticated route claims, so an unknown URL
-// renders inside the shell with a way back instead of the router's bare text.
 export const Route = createFileRoute("/_auth/$")({
   head: () => NOT_FOUND_HEAD,
   component: NotFoundPage,

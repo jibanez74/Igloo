@@ -41,8 +41,6 @@ import { loadOnEntry } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
 
-// The tab value doubles as the visible category word, so each one carries both
-// forms - a single result reads "1 show", not "1 shows".
 const SEARCH_TAB_NOUNS: Record<PagedSearchTab, LibraryNoun> = {
   movies: LIBRARY_NOUNS.movie,
   shows: LIBRARY_NOUNS.show,
@@ -102,8 +100,7 @@ export const Route = createFileRoute("/_auth/search/")({
       ...searchCategoryQueryOpts(tab, trimmed, page, SEARCH_PER_PAGE),
       staleTime: "static",
     });
-    // A new query, tab or page from the header and the pager is always in
-    // range, so only an entered URL needs the last-page clamp below.
+    // Only an entered URL can be out of range.
     if (cause === "stay") {
       await loadOnEntry(cause, [results]);
       return;
@@ -267,10 +264,6 @@ function SearchPage() {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// All tab — top N of each entity with "See all" links
-// ---------------------------------------------------------------------------
 
 function AllResultsTab({ q }: { q: string }) {
   const { data, isLoading, isError, refetch } = useQuery(
@@ -449,11 +442,6 @@ function AllSection({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Category tabs — one generic component handling loading / error / empty /
-// pagination; only the grid renderer differs per category
-// ---------------------------------------------------------------------------
-
 type CategoryResultsTabProps<K extends PagedSearchTab> = {
   kind: K;
   q: string;
@@ -543,10 +531,6 @@ function CategoryResultsTab<K extends PagedSearchTab>({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Track list and row that can play through the audio player
-// ---------------------------------------------------------------------------
-
 function TracksResultsList({ tracks }: { tracks: TrackListItemType[] }) {
   return (
     <ul
@@ -586,10 +570,6 @@ function SearchTrackItem({
     />
   );
 }
-
-// ---------------------------------------------------------------------------
-// Empty / error / skeleton helpers
-// ---------------------------------------------------------------------------
 
 function EmptyResults({ q }: { q: string }) {
   return (

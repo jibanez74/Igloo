@@ -51,9 +51,8 @@ export const Route = createFileRoute("/login")({
   head: () => LOGIN_HEAD,
   validateSearch: loginSearchSchema,
   beforeLoad: async ({ context, search, location }) => {
-    // An explicit logout arrives here knowing the session is gone; asking
-    // would write a 401 into the shared auth entry while the previous page
-    // is still on screen (useEndSession).
+    // Asking would write a 401 into the shared auth entry while the previous
+    // page is still on screen.
     if (arrivedLoggedOut(location.state)) return;
 
     const res = await context.queryClient.query(
@@ -79,8 +78,6 @@ function LoginPage() {
   const navigate = Route.useNavigate();
   const { redirect: redirectTo } = Route.useSearch();
   const { queryClient } = Route.useRouteContext();
-  // Pick the backdrop to match the active theme (tracks the `.dark` class the
-  // anti-flash script sets pre-paint, so the first render is already correct).
   const theme = useSyncExternalStore(subscribeTheme, getActiveTheme);
   const loginBg = theme === "light" ? loginBgLight : loginBgDark;
 
@@ -90,9 +87,7 @@ function LoginPage() {
     const email = (formData.get("email") as string).trim();
     const password = formData.get("password") as string;
 
-    // Field errors render inline and move focus (design-system §3.7); only the
-    // server's verdict on the credentials is a toast. The password has no
-    // client-side length rule: an account may predate the current minimum.
+    // No client-side password length: an account may predate the minimum.
     const nextErrors: LoginErrors = {};
     if (!email) {
       nextErrors.email = "Email is required.";
@@ -115,8 +110,7 @@ function LoginPage() {
       const res = await login(email, password);
 
       if (res.error) {
-        // The server answers rejected credentials with its own lowercase
-        // string; the toast owns the wording.
+        // The server's string is lowercase; the toast owns the wording.
         const rejected = res.status === 400 || res.status === 401;
         showError(
           "Login failed",
@@ -171,12 +165,8 @@ function LoginPage() {
         decoding="async"
         fetchPriority="high"
       />
-      {/*
-        Photographic scrim. Dark mode keeps its bottom-weighted darkening scrim;
-        light mode uses a cool "frost" lift so the bright photo stays vivid while
-        still giving the card enough contrast (a flat `bg-background/70` inverted
-        to a milky wash in light mode).
-      */}
+      {/* Light mode lifts with frost: a flat `bg-background/70` read as a milky
+         wash. */}
       <div
         className={cn(
           "absolute inset-0 bg-linear-to-b",
@@ -206,7 +196,6 @@ function LoginPage() {
 
         <CardContent>
           <form onSubmit={loginHandler} noValidate className="space-y-4">
-            {/* Email field */}
             <div className="space-y-1">
               <Label htmlFor="email">Email</Label>
               <div className="relative">
@@ -238,7 +227,6 @@ function LoginPage() {
               )}
             </div>
 
-            {/* Password field */}
             <div className="space-y-1">
               <Label htmlFor="password">Password</Label>
               <div className="relative">
@@ -286,7 +274,6 @@ function LoginPage() {
               )}
             </div>
 
-            {/* Submit button */}
             <div className="pt-2">
               <Button
                 type="submit"

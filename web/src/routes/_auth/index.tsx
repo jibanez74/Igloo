@@ -44,8 +44,7 @@ export const Route = createFileRoute("/_auth/")({
 function HomePage() {
   return (
     <div className="min-w-0">
-      {/* The page's one h1. The billboard below leads with a title's own
-          name, which is not the page's. */}
+      {/* The billboard leads with a title's own name, not the page's. */}
       <h1 className="sr-only">Home</h1>
 
       <HomeBillboard />

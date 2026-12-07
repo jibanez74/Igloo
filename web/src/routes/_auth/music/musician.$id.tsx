@@ -104,11 +104,9 @@ export const Route = createFileRoute("/_auth/music/musician/$id")({
   component: MusicianDetailsPage,
 });
 
-// One skeleton serves the router's pending view, while the loader waits, and
-// the guard's, so the two cannot drift apart (design-system §3.4).
+// The router's pending view and the guard's, so they cannot drift (§3.4).
 function MusicianDetailsSkeleton() {
-  // It holds a place for the admin "More options" button only when the loaded
-  // page will show one; _auth's beforeLoad has already cached the user.
+  // Holds a place for the admin button; _auth's beforeLoad cached the user.
   const { data } = useQuery(authUserQueryOpts());
   const isAdmin = authUserFrom(data)?.is_admin === true;
 
@@ -119,9 +117,7 @@ function MusicianDetailsPage() {
   const { id } = Route.useParams();
   const musicianId = parseRouteId(id);
 
-  // A malformed id never reaches the API: the query options disable
-  // themselves for the zero sentinel, and the page goes straight to
-  // not-found rather than sitting on a skeleton.
+  // A malformed id disables the query (zero sentinel): straight to not-found.
   const { data, isPending, isError, refetch } = useQuery(
     musicianDetailsQueryOpts(musicianId ?? 0),
   );
@@ -154,8 +150,6 @@ function MusicianDetailsContent({
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   const thumbUrl = getMediaImageUrl(unwrapString(musician.thumb)) ?? "";
-  // The band behind the hero prefers the wide background image to the photo,
-  // which the round art beside the name already shows.
   const fanartUrl = getMediaImageUrl(unwrapString(musician.fanart)) ?? "";
   const summary = unwrapString(musician.summary);
   const spotifyUrl = musician.spotify_url;
@@ -171,11 +165,8 @@ function MusicianDetailsContent({
     label: musician.name,
   });
 
-  // A musician's tracks span every album they appear on, so each row carries its
-  // own album title and cover. Keep them as PlayableTrackData and hand them to
-  // the player, or the queue-wide fallback shows the musician's name in the
-  // album slot and their photo as the cover for every track. Only the artist is
-  // genuinely queue-wide here, so that one is filled in from the page.
+  // Each row keeps its own album and cover, or the queue-wide fallback shows
+  // the musician's photo for every track.
   const playableTracks: PlayableTrackData[] = tracks.map((track) => ({
     id: track.id,
     title: track.title,
@@ -206,11 +197,7 @@ function MusicianDetailsContent({
     }
   };
 
-  // playTrackFromList (not playQueue) so a click on the current row toggles
-  // play/pause instead of restarting — the row button is labeled "Pause X"
-  // there. The list is rotated to start at the clicked track, which is what the
-  // page has always done, and passing the raw rows keeps each track's own album
-  // details as the queue advances.
+  // Not playQueue: a click on the current row toggles instead of restarting.
   const handlePlayTrack = (trackId: number) => {
     const trackIndex = playableTracks.findIndex((t) => t.id === trackId);
     if (trackIndex < 0) return;
@@ -224,7 +211,6 @@ function MusicianDetailsContent({
     );
   };
 
-  // Screen reader announcement summarizing the page
   const pageAnnouncement = `${musician.name}. ${pluralize(albums.length, "album")}, ${pluralize(tracks.length, "track")}. Total duration: ${formatDuration(total_duration)}.${genres.length > 0 ? ` Genres: ${genres.join(", ")}.` : ""}`;
   const pageAnnouncementId = `musician-${musician.id}-summary`;
 
@@ -234,7 +220,6 @@ function MusicianDetailsContent({
       aria-labelledby="musician-name"
       aria-describedby={pageAnnouncementId}
     >
-      {/* Screen reader announcement */}
       <span id={pageAnnouncementId} className="sr-only">
         {pageAnnouncement}
       </span>
@@ -265,7 +250,6 @@ function MusicianDetailsContent({
             "delay-75 motion-reduce:delay-0",
           )}
         >
-          {/* Header section */}
           <header className={MUSIC_DETAIL_HERO_ROW_CLASS}>
             <MusicDetailArt
               variant="musician"
@@ -273,9 +257,7 @@ function MusicianDetailsContent({
               name={musician.name}
             />
 
-            {/* Musician info */}
             <div className="flex min-w-0 flex-1 flex-col text-center lg:text-left">
-              {/* Name */}
               <h1
                 id="musician-name"
                 tabIndex={-1}
@@ -302,7 +284,6 @@ function MusicianDetailsContent({
                 <MusicDurationChip ms={total_duration} />
               </MusicStatList>
 
-              {/* Play buttons, and the admin's options */}
               {(tracks.length > 0 || isAdmin) && (
                 <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
                   {tracks.length > 0 && (
@@ -372,7 +353,6 @@ function MusicianDetailsContent({
             "space-y-8 delay-150 motion-reduce:delay-0 sm:space-y-10",
           )}
         >
-          {/* Discography section */}
           {albums.length > 0 && (
             <section aria-labelledby="discography-heading">
               <h2
@@ -402,7 +382,6 @@ function MusicianDetailsContent({
             </section>
           )}
 
-          {/* All Tracks section */}
           {tracks.length > 0 && (
             <section aria-labelledby="tracks-heading">
               <h2
@@ -417,8 +396,6 @@ function MusicianDetailsContent({
                 All Tracks
               </h2>
 
-              {/* Virtual: a long discography would otherwise build every
-                  row up front. */}
               <VirtualTrackList
                 className={DETAIL_TRACK_LIST_CONTAINER_CLASS}
                 label="All tracks"

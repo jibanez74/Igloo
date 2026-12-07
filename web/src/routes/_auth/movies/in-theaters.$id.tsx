@@ -38,9 +38,6 @@ import type {
 } from "@/types/movies";
 
 export const Route = createFileRoute("/_auth/movies/in-theaters/$id")({
-  // Loaded up front so the head has the title. A failure envelope (TMDB not
-  // configured, unknown id) is cached like before and the page's guard
-  // renders it; a malformed id never reaches TMDB.
   loader: async ({ context, params }) => {
     const movieId = parseRouteId(params.id);
     if (movieId == null) return { movie: null };
@@ -78,9 +75,8 @@ function tmdbCrewToLibraryCrew(
   }));
 }
 
-// TMDB's own videos, not library extras: their type and site are TMDB's
-// strings ("Trailer", "YouTube"), which the library contract narrows to its
-// own enums. The extras section reads them case-insensitively either way.
+// TMDB's strings, not the library's enums; extras compare them
+// case-insensitively.
 type TheaterExtraVideo = ComponentProps<typeof ExtraVideosSection>["videos"][number];
 
 function tmdbYouTubeResultsToExtras(
@@ -112,8 +108,7 @@ function tmdbProductionCompaniesToLibrary(
   return companies.map(pc => ({ id: pc.id, name: pc.name }));
 }
 
-// One skeleton serves the router's pending view, while the loader waits, and
-// the guard's, so the two cannot drift apart (design-system §3.4).
+// The router's pending view and the guard's, so they cannot drift (§3.4).
 function MovieDetailsSkeleton() {
   return <DetailSkeleton label="Loading movie details" withActions />;
 }
@@ -128,8 +123,6 @@ function MovieDetailsPage() {
   });
   const movie = data?.data?.movie;
 
-  // A malformed id never reaches TMDB: the query stays disabled and the page
-  // goes straight to not-found rather than sitting on a skeleton.
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
