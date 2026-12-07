@@ -47,7 +47,7 @@ type MockVideoPlayerProps = {
 };
 
 // Records what the room actually hands the player, so the recovery wiring can
-// be asserted rather than assumed (audit H9).
+// be asserted rather than assumed.
 const lastVideoPlayerProps: { current: MockVideoPlayerProps | null } = {
   current: null,
 };
@@ -1075,8 +1075,11 @@ describe("WatchRoomPageContent", () => {
   it("keeps reconnecting when joining the room throws", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     joinWatchRoomMock.mockRejectedValueOnce(new Error("Network offline"));
-
-    renderRoomPage(guestRoom());
+    // A new but equal room on every read: the retry must not hang on identity.
+    useQueryMock.mockImplementation(() =>
+      loaded({ error: false, data: { room: guestRoom() } }),
+    );
+    renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
 
     expect(
       await screen.findByText(/reconnecting: your changes won't reach the room/i),

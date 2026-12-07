@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import VideoPlayer from "@/components/playback/VideoPlayer";
 import {
   HLS_CAPACITY_RETRY_FALLBACK_SEC,
@@ -545,12 +545,6 @@ describe("VideoPlayer buffering indicator", () => {
   });
 });
 
-const MEDIA_ERROR = {
-  type: "mediaError",
-  details: "bufferAppendError",
-  fatal: true,
-};
-const CODEC_ERROR = { ...MEDIA_ERROR, details: "bufferAddCodecError" };
 
 function networkError(
   details: string,
@@ -567,8 +561,17 @@ function networkError(
   };
 }
 
-// A fragment the encoder has not produced yet.
-const NOT_READY = networkError("fragLoadError", true, 503);
+// Error payloads, fresh for each test and shared within it, so a listener
+// that mutated one could not reach another test. NOT_READY is a fragment the
+// encoder has not produced yet.
+let MEDIA_ERROR: ReturnType<typeof networkError>;
+let CODEC_ERROR: ReturnType<typeof networkError>;
+let NOT_READY: ReturnType<typeof networkError>;
+beforeEach(() => {
+  MEDIA_ERROR = { type: "mediaError", details: "bufferAppendError", fatal: true };
+  CODEC_ERROR = { ...MEDIA_ERROR, details: "bufferAddCodecError" };
+  NOT_READY = networkError("fragLoadError", true, 503);
+});
 
 function fail(hls: FakeHlsInstance, ...errors: object[]) {
   act(() => {
@@ -875,10 +878,9 @@ describe("VideoPlayer hls.js error routing", () => {
     },
   );
 
-  // hls.js retried every 5xx four times before the player saw it: on a
-  // segment 503 each retry was another 120 s long-poll (about 40 minutes
-  // behind the player's own three restarts), and on a manifest 503 another
-  // 15 s park that ignored the server's Retry-After.
+  // The player owns these retries: an hls.js retry of a segment 503 is another
+  // 120 s long-poll, and of a manifest 503 a 15 s wait that ignores the
+  // server's Retry-After.
   it("leaves the server's deliberate 500 and 503 answers to the player's own retries", async () => {
     type RetryPolicy = {
       default: {
@@ -926,15 +928,17 @@ describe("VideoPlayer hls.js error routing", () => {
   // A fragment 503 means the encoder has not reached that segment yet. hls.js
   // has spent its own retries by the time the error is fatal, so the player
   // grants a bounded number of fresh attempts.
-  const notReadyRetries = Array<object>(HLS_SEGMENT_NOT_READY_MAX_RETRIES).fill(
-    NOT_READY,
-  );
+  const useUpNotReadyRetries = (hls: FakeHlsInstance) => {
+    for (let attempt = 0; attempt < HLS_SEGMENT_NOT_READY_MAX_RETRIES; attempt++) {
+      fail(hls, NOT_READY);
+    }
+  };
 
   it("retries a not-yet-produced segment before reporting it", async () => {
     const onError = vi.fn();
     const hls = await renderHlsPlayer({ onError });
 
-    for (const error of notReadyRetries) fail(hls, error);
+    useUpNotReadyRetries(hls);
 
     expect(hls.startLoadCalls).toBe(HLS_SEGMENT_NOT_READY_MAX_RETRIES);
     expect(onError).not.toHaveBeenCalled();
@@ -977,7 +981,7 @@ describe("VideoPlayer hls.js error routing", () => {
     const onError = vi.fn();
     const hls = await renderHlsPlayer({ onError });
 
-    for (const error of notReadyRetries) fail(hls, error);
+    useUpNotReadyRetries(hls);
     act(() => {
       hls.trigger("hlsFragBuffered", {});
     });
@@ -1143,8 +1147,8 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     });
   }
 
-  // Without this the player sat blank with no error at all, so a browser
-  // lacking Media Source Extensions looked like a broken app.
+  // A browser without Media Source Extensions must see an error, not a blank
+  // player that looks like a broken app.
   it("reports an error when hls.js is unsupported", async () => {
     fakeHlsSupport.supported = false;
     const onError = vi.fn();

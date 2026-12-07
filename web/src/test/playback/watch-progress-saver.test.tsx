@@ -35,22 +35,24 @@ type SaverProps = Partial<
 >;
 
 // Movie 7, playing, at 300 s of 1000 s unless the options say otherwise.
+// `media` builds the ref on every render, as a page reading it from props
+// would hand over a new object each time.
 function renderSaver({
   time = 300,
   duration = 1000,
-  media = movieMediaRef(7),
+  media = () => movieMediaRef(7),
   ...initialProps
 }: SaverProps & {
   time?: number;
   duration?: number;
-  media?: SaverOptions["media"];
+  media?: () => SaverOptions["media"];
 } = {}) {
   const currentTimeRef = { current: time };
   const durationRef = { current: duration };
   const view = renderHook(
     (props: SaverProps) =>
       useWatchProgressSaver({
-        media,
+        media: media(),
         playing: true,
         currentTimeRef,
         durationRef,
@@ -231,7 +233,7 @@ describe("watch progress saver", () => {
     updateMediaWatchProgress.mockResolvedValueOnce(successfulUpdate);
     const fetchMock = stubKeepalive();
     const { result, currentTimeRef } = renderSaver({
-      media: episodeMediaRef(70103),
+      media: () => episodeMediaRef(70103),
     });
 
     await act(async () => {
