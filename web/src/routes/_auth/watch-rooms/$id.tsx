@@ -80,8 +80,8 @@ function WatchRoomRoute() {
 
   return (
     <RoomFrame>
-      {/* Keyed: the router reuses the component when only the param changes.
-         Keyed: the router reuses the component when only the param changes. */}
+      {/* Keyed: its connection, recovery budget and player state belong to
+         one room, and the router reuses the component across ids. */}
       <WatchRoomPage key={id} roomId={id} />
     </RoomFrame>
   );

@@ -2,8 +2,8 @@ import { useState } from "react";
 
 /**
  * A failed background refetch caches its envelope over good data, which tore
- * down the film being watched. Before any success the failure passes through,
- * so the next episode is never shown as the one that just ended.
+ * down the film being watched. Kept per `key`: before a success for the key
+ * the failure passes through, so the next episode never shows the last one.
  */
 export function useLastSuccess<T extends { error: boolean }>(
   data: T | undefined,

@@ -237,6 +237,7 @@ export async function apiRequest<T extends Record<string, unknown>>(
     }
     return envelope;
   } finally {
+    // Not when fetch resolves: a proxy can send headers and stall the body.
     clearTimeout(deadline);
     signal?.removeEventListener("abort", abortFromCaller);
   }

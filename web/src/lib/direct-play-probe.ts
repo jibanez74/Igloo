@@ -44,7 +44,7 @@ function audioCodecString(audio: ProbeAudioInfo | undefined): string | undefined
 
 /**
  * Never guess a profile: low would widen eligibility, high would refuse valid
- * files. Without one this returns the bare `video/mp4` ("maybe").
+ * files. With no usable profile or level this returns the bare `video/mp4`.
  */
 export function buildDirectPlayTypeString(
   video: ProbeVideoInfo,

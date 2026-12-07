@@ -108,8 +108,8 @@ const HLS_MEDIA_ERROR = "mediaError" as ErrorData["type"];
  */
 const HLS_PLAYLIST_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([503]);
 /**
- * A segment 500 means FFmpeg died: only a rebase helps. A manifest 500 keeps
- * hls.js's retries, since the server replaces a failed session.
+ * A segment 500 means FFmpeg died: only a rebase helps. A manifest or level
+ * 500 keeps hls.js's retries, since the server replaces a failed session.
  */
 const HLS_FRAGMENT_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([
   500, 503,

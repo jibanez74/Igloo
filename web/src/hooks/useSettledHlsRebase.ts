@@ -53,6 +53,8 @@ export function useSettledHlsRebase({
   const isRebasePendingAfter = (order: number) =>
     timerRef.current !== null && orderRef.current > order;
 
+  // A new stream window (quality, audio track, start) must not inherit a
+  // rebase meant for the previous one.
   useEffect(() => {
     return () => {
       clearTimeoutRef(timerRef);

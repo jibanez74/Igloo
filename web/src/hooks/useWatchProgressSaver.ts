@@ -32,9 +32,10 @@ export function useWatchProgressSaver({
   const fallbackDurationRef = useRef(fallbackDurationSec ?? 0);
   const saveSessionIdRef = useRef<string | null>(null);
   const saveSequenceRef = useRef(0);
-  // The server takes writes from any session, so re-reporting an old position
-  // (a paused tab closed after watching on the TV) would roll progress back.
-  // Only a moved position is reported; `seq` lets a failure clear only its own.
+  // Each page load is a new save session and the server takes its writes, so
+  // re-reporting an old position (a paused tab closed after watching on the
+  // TV) would roll progress back. Only a moved position is reported, and the
+  // first only once the media has played; `seq` lets a failure clear its own.
   const lastReportRef = useRef<{
     sec: number;
     seq: number;

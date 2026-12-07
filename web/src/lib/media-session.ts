@@ -1,6 +1,7 @@
 // navigator.mediaSession has one owner, the player that last claimed it. A
-// release clears it only if the releaser still owns it, so a stale cleanup
-// never wipes the player that took over.
+// claim replaces the whole action set, so a video never inherits music's
+// previous/next/stop. A release clears it only if the releaser still owns it,
+// so a stale cleanup never wipes the player that took over.
 
 export const MEDIA_SESSION_ACTIONS = [
   "play",

@@ -116,7 +116,8 @@ export default function PrerollPlayer({
 
   const warmup = useEffectEvent(onWarmup);
   useEffect(() => {
-    // YouTube reports 0 until metadata loads; then there is no warm-up.
+    // YouTube reports 0 until metadata loads; with no known duration the
+    // movie gets no warm-up.
     if (!isLast || !isReady || duration <= 0 || warmupFiredRef.current) return;
     if (duration - currentTime > PREROLL_MOVIE_WARMUP_SEC) return;
     warmupFiredRef.current = true;
