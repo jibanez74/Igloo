@@ -263,16 +263,14 @@ func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
 
-			if tt.wantMessage == "" {
-				if w.Code != tt.wantStatus {
-					t.Errorf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
-				}
-				assertOpenAPIExchange(t, "createWatchRoom", req, w)
-				return
-			}
 			assertOpenAPIExchange(t, "createWatchRoom", req, w)
 			if w.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
+				// A message check means nothing on the wrong status.
+				report := t.Errorf
+				if tt.wantMessage != "" {
+					report = t.Fatalf
+				}
+				report("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
 			}
 			if !strings.Contains(w.Body.String(), tt.wantMessage) {
 				t.Errorf("body = %s, want it to contain %q", w.Body.String(), tt.wantMessage)

@@ -221,7 +221,7 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	err := app.Queries.DeleteUser(context.Background(), gone.ID)
 	must.NoErr(t, err)
 	w := serveRequest(t, goneRouter, http.MethodGet, "/api/admin/users", "")
-	must.Status(t, w, http.StatusUnauthorized)
+	must.Status(t, w, http.StatusUnauthorized, "deleted user")
 
 	// The session read is served from the session cache, so only the admin
 	// check reaches the closed database.
