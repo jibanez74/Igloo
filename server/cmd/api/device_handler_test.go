@@ -152,7 +152,7 @@ func TestDeviceRoutes_RejectDeviceTokenAuth(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusOK)
+	must.Status(t, w, http.StatusOK, "token after rejected revoke (device must not be deleted)")
 }
 
 func TestRevokeDevice_InvalidatesToken(t *testing.T) {

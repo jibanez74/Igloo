@@ -263,6 +263,13 @@ func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
 
+			if tt.wantMessage == "" {
+				if w.Code != tt.wantStatus {
+					t.Errorf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
+				}
+				assertOpenAPIExchange(t, "createWatchRoom", req, w)
+				return
+			}
 			assertOpenAPIExchange(t, "createWatchRoom", req, w)
 			if w.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
@@ -578,15 +585,16 @@ func TestWatchRoomAccess_HTTP(t *testing.T) {
 		target      string
 		userID      int64
 		want        int
+		fatal       bool
 	}{
-		{"GetWatchRoom_UnknownRoomIsForbidden", "getWatchRoom", http.MethodGet, "/api/watch-rooms/99999", ownerID, http.StatusForbidden},
-		{"GetWatchRoom_ForbiddenForNonMember", "getWatchRoom", http.MethodGet, roomPath, outsider.ID, http.StatusForbidden},
-		{"GetWatchRoom_SuccessForMember", "getWatchRoom", http.MethodGet, roomPath, ownerID, http.StatusOK},
-		{"JoinWatchRoom_SuccessForMember", "joinWatchRoom", http.MethodPost, roomPath + "/join", ownerID, http.StatusOK},
-		{"JoinWatchRoom_ForbiddenForNonMember", "joinWatchRoom", http.MethodPost, roomPath + "/join", outsider.ID, http.StatusForbidden},
-		{"JoinWatchRoom_UnknownRoomIsNotFound", "joinWatchRoom", http.MethodPost, "/api/watch-rooms/4242/join", ownerID, http.StatusNotFound},
-		{"DeleteWatchRoom_ForbiddenForInvitedMember", "deleteWatchRoom", http.MethodDelete, roomPath, guest.ID, http.StatusForbidden},
-		{"DeleteWatchRoom_NotFound", "deleteWatchRoom", http.MethodDelete, "/api/watch-rooms/99999", ownerID, http.StatusNotFound},
+		{"GetWatchRoom_UnknownRoomIsForbidden", "getWatchRoom", http.MethodGet, "/api/watch-rooms/99999", ownerID, http.StatusForbidden, false},
+		{"GetWatchRoom_ForbiddenForNonMember", "getWatchRoom", http.MethodGet, roomPath, outsider.ID, http.StatusForbidden, false},
+		{"GetWatchRoom_SuccessForMember", "getWatchRoom", http.MethodGet, roomPath, ownerID, http.StatusOK, false},
+		{"JoinWatchRoom_SuccessForMember", "joinWatchRoom", http.MethodPost, roomPath + "/join", ownerID, http.StatusOK, false},
+		{"JoinWatchRoom_ForbiddenForNonMember", "joinWatchRoom", http.MethodPost, roomPath + "/join", outsider.ID, http.StatusForbidden, false},
+		{"JoinWatchRoom_UnknownRoomIsNotFound", "joinWatchRoom", http.MethodPost, "/api/watch-rooms/4242/join", ownerID, http.StatusNotFound, true},
+		{"DeleteWatchRoom_ForbiddenForInvitedMember", "deleteWatchRoom", http.MethodDelete, roomPath, guest.ID, http.StatusForbidden, false},
+		{"DeleteWatchRoom_NotFound", "deleteWatchRoom", http.MethodDelete, "/api/watch-rooms/99999", ownerID, http.StatusNotFound, false},
 	}
 
 	for _, tt := range tests {
@@ -596,7 +604,11 @@ func TestWatchRoomAccess_HTTP(t *testing.T) {
 			authenticatedRouter(t, app, tt.userID).ServeHTTP(w, req)
 
 			if w.Code != tt.want {
-				t.Fatalf("status = %d, want %d: %s", w.Code, tt.want, w.Body.String())
+				report := t.Errorf
+				if tt.fatal {
+					report = t.Fatalf
+				}
+				report("status = %d, want %d: %s", w.Code, tt.want, w.Body.String())
 			}
 			assertOpenAPIExchange(t, tt.operationID, req, w)
 		})

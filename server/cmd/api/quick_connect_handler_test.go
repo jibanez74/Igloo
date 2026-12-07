@@ -379,7 +379,7 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	}
 
 	second := redeemQuickConnectForTest(t, app, code, secret)
-	must.Status(t, second, http.StatusOK)
+	must.Status(t, second, http.StatusOK, "concurrent redeem")
 	var pending quickConnectRedeemResponse
 	err = json.Unmarshal(second.Body.Bytes(), &pending)
 	must.NoErr(t, err)
@@ -391,7 +391,7 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	must.NoErr(t, err)
 	<-done
 
-	must.Status(t, first, http.StatusOK)
+	must.Status(t, first, http.StatusOK, "first redeem")
 	assertOpenAPIExchange(t, "redeemQuickConnect", firstReq, first)
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(first.Body.Bytes(), &approved)

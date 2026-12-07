@@ -192,7 +192,7 @@ func TestPasswordChangeCurrentPasswordChecksAreLimited(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	assertOpenAPIExchange(t, "updateUserPassword", req, w)
-	must.Status(t, w, http.StatusTooManyRequests)
+	must.Status(t, w, http.StatusTooManyRequests, "attempt past the budget")
 }
 
 // A stolen device token must not be able to delete the account or move it to

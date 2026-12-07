@@ -426,7 +426,8 @@ func BenchmarkRotatingWriterWrite(b *testing.B) {
 	b.SetBytes(int64(len(line)))
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := w.Write(line); err != nil {
+		_, err := w.Write(line)
+		if err != nil {
 			b.Fatal(err)
 		}
 	}

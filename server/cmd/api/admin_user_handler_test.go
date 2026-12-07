@@ -228,5 +228,8 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	err = app.DB.Close()
 	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
-	serveOpenAPIExchange(t, adminRouter, "adminGetUsers", req, http.StatusInternalServerError)
+	w = httptest.NewRecorder()
+	adminRouter.ServeHTTP(w, req)
+	assertOpenAPIExchange(t, "adminGetUsers", req, w)
+	must.Status(t, w, http.StatusInternalServerError, "database failure")
 }
