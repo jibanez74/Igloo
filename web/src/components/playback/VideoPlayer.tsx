@@ -66,8 +66,8 @@ type VideoPlayerProps = {
     beforeRecovery?: PlaybackBeforeRecovery,
   ) => void;
   /**
-   * An hls.js decode failure after its media recovery (the element's own go
-   * to `onNativeError`). True when handled. `beforeRecovery`: the recovery
+   * An hls.js decode failure after its media recovery (the element's own
+   * decode errors go to `onNativeError`). True when handled. `beforeRecovery`: the recovery
    * reloads the element, which pauses it and resets its time.
    */
   onDecodeFailure?: (beforeRecovery?: PlaybackBeforeRecovery) => boolean;
