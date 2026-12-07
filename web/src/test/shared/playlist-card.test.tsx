@@ -3,27 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import PlaylistCard from "@/components/shared/PlaylistCard";
 import type { MoviePlaylistSummaryType } from "@/types/movies";
 import type { PlaylistSummaryType } from "@/types/music";
-import { nullableInt64, nullableString, userSummary } from "@/test/helpers/fixtures";
+import { nullableString, userSummary } from "@/test/helpers/fixtures";
+import { moviePlaylistSummary } from "@/test/helpers/movies";
 import { playlistSummary } from "@/test/helpers/music";
 import { renderWithQueryClient } from "@/test/helpers/render";
 
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
 );
-
-const playlistRow = {
-  user_id: 1,
-  description: nullableString(),
-  cover_image: nullableString(),
-  is_public: false,
-  movie_id: nullableInt64(),
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-  is_owner: true,
-  can_edit: true,
-  artwork: [] as string[],
-  owner: userSummary(),
-};
 
 function musicPlaylist(
   fields: Partial<PlaylistSummaryType> = {},
@@ -40,19 +27,11 @@ function musicPlaylist(
 function moviePlaylist(
   fields: Partial<MoviePlaylistSummaryType> = {},
 ): MoviePlaylistSummaryType {
-  return {
-    ...playlistRow,
-    id: 9,
-    name: "Friday Feature",
-    content_type: "movie",
-    movie_count: 7,
-    ...fields,
-  };
+  return moviePlaylistSummary({ id: 9, name: "Friday Feature", movie_count: 7, ...fields });
 }
 
 describe("PlaylistCard", () => {
-  // The visible line has always chosen the right form; its accessible name
-  // said "1 tracks" until the two were built from one helper.
+  // The visible line and the accessible name agree on the singular.
   it("says one track in both the visible line and the accessible name", () => {
     renderWithQueryClient(<PlaylistCard playlist={musicPlaylist()} />);
 

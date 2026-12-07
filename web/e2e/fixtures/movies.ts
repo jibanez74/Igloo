@@ -7,6 +7,8 @@ import type {
 import type { PlaybackSettingsType } from "../../src/types/settings";
 import type { WatchProgressType, PrerollTrailer } from "../../src/types/playback";
 import { nullableFloat64, nullableInt64, nullableString } from "../e2e-api";
+import { userSummary } from "../../src/test/helpers/fixtures";
+import { moviePlaylistSummary } from "../../src/test/helpers/movies";
 
 /** The movie mock-api-server.ts serves to the mocked player specs. */
 export const MOCK_MOVIE_ID = 101;
@@ -37,25 +39,18 @@ export function moviePlaylist(
   coverImage = "",
   artwork: string[] = [],
 ): MoviePlaylistSummaryType {
-  return {
+  return moviePlaylistSummary({
     id,
-    user_id: isOwner ? 1 : 2,
     name,
+    user_id: isOwner ? 1 : 2,
     description: nullableString(description),
     cover_image: nullableString(coverImage),
-    is_public: false,
-    movie_id: nullableInt64(),
-    content_type: "movie",
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
     movie_count: movieCount,
     is_owner: isOwner,
     can_edit: isOwner,
     artwork,
-    owner: isOwner
-      ? { id: 1, name: "Test User", avatar: null }
-      : { id: 2, name: "Riley Collaborator", avatar: null },
-  };
+    owner: isOwner ? userSummary() : userSummary({ id: 2, name: "Riley Collaborator" }),
+  });
 }
 
 /** A list movie's details, as its card prefetches them. */
