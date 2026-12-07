@@ -321,14 +321,14 @@ describe("useVideoPlaybackData", () => {
   // While direct play is active the audible stream is always ordinal 0, so
   // the badge names its language.
   it.each([
-    ["direct", "Original file — English audio", 0],
-    ["remux", "Original video, adjusted audio", 1],
-  ] as const)("labels %s playback as %s", (mode, label, audioTrack) => {
+    ["direct", "Original file — English audio", 0, 22],
+    ["remux", "Original video, adjusted audio", 1, 23],
+  ] as const)("labels %s playback as %s", (mode, label, audioTrack, movieId) => {
     const queryClient = createTestQueryClient();
-    seedMovie(queryClient, 22, bilingualDetails());
+    seedMovie(queryClient, movieId, bilingualDetails());
     seedSettledPlaybackPreferences(queryClient);
 
-    const { result } = renderPlayback(queryClient, 22, {
+    const { result } = renderPlayback(queryClient, movieId, {
       mode,
       audio_track: audioTrack,
     });
@@ -700,9 +700,16 @@ describe("useVideoPlaybackData", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
-    expect(result.current.playbackPreferencesReady).toBe(false);
-    expect(onSyncSearch).not.toHaveBeenCalled();
-    return { result, onSyncSearch, settings: playbackSettingsRequest };
+    // Checks that nothing has settled, then answers the settings request,
+    // with no turn in between for an early rewrite to slip into.
+    const release = (
+      response: Parameters<typeof playbackSettingsRequest.resolve>[0],
+    ) => {
+      expect(result.current.playbackPreferencesReady).toBe(false);
+      expect(onSyncSearch).not.toHaveBeenCalled();
+      playbackSettingsRequest.resolve(response);
+    };
+    return { result, onSyncSearch, release };
   }
 
   // A stored profile the file can serve still waits, because the server
@@ -710,7 +717,7 @@ describe("useVideoPlaybackData", () => {
   // 2160p until max_transcode_height says the server is capped at 1080p, so
   // a stream started before the settings arrive would be restarted by them.
   it("waits for the server cap before starting a stored profile", async () => {
-    const { result, onSyncSearch, settings } = await renderAwaitingSettings(
+    const { result, onSyncSearch, release } = await renderAwaitingSettings(
       12,
       bilingualDetails({
         mimeType: "video/x-matroska",
@@ -724,7 +731,7 @@ describe("useVideoPlaybackData", () => {
       },
     );
 
-    settings.resolve(
+    release(
       jsonResponse({ error: false, data: { settings: playbackSettings() } }),
     );
 
@@ -748,13 +755,13 @@ describe("useVideoPlaybackData", () => {
   // branch, sized against the catalog once it arrives.
   it("waits for the catalog when the stored profile is unavailable for the file", async () => {
     // 4K is a storable profile, but this 1080p source never offers it.
-    const { result, onSyncSearch, settings } = await renderAwaitingSettings(
+    const { result, onSyncSearch, release } = await renderAwaitingSettings(
       13,
       bilingualDetails(),
       { preferredProfile: "2160p_16mbps", downloadMbps: 4 },
     );
 
-    settings.resolve(
+    release(
       jsonResponse({ error: false, data: { settings: playbackSettings() } }),
     );
 
@@ -775,14 +782,13 @@ describe("useVideoPlaybackData", () => {
     // A download speed with no stored profile is the one case that still
     // needs the server catalog, so playback waits on this request and then
     // falls back when it fails.
-    const { result, onSyncSearch, settings } = await renderAwaitingSettings(
+    const { result, onSyncSearch, release } = await renderAwaitingSettings(
       11,
       bilingualDetails(),
       { downloadMbps: 25 },
     );
     expect(playbackStatus(result.current, "2160p_16mbps")).toEqual(PREPARING);
-
-    settings.resolve(
+    release(
       jsonResponse(
         { error: true, message: "Playback settings unavailable" },
         500,

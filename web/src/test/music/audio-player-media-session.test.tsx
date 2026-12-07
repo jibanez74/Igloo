@@ -598,6 +598,7 @@ describe("AudioPlayer Media Session", () => {
         { siblings: outsideButton },
         "Outside button",
         " ",
+        true,
       ],
       // Space is claimed by playback inside the chrome, so Enter must still
       // activate the focused control (design-system §3.5).
@@ -606,10 +607,13 @@ describe("AudioPlayer Media Session", () => {
         { onClose: vi.fn() },
         "Stop playback and close player",
         "Enter",
+        false,
       ],
-    ])("%s", (_name, options, buttonName, key) => {
+    ])("%s", (_name, options, buttonName, key, stubTime) => {
       const { audio } = renderAudioPlayer(options);
-      observeAudioCurrentTime(audio, 42);
+      if (stubTime) {
+        observeAudioCurrentTime(audio, 42);
+      }
       const button = screen.getByRole("button", { name: buttonName });
       button.focus();
       const playCallsBefore = playMock().mock.calls.length;

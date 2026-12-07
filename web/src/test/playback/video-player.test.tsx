@@ -268,7 +268,12 @@ describe("VideoPlayer subtitle track", () => {
       subtitleTrack: subtitle(2, "English", "en"),
     });
 
-    rerender({ subtitleTrack: subtitle(3, "Spanish", "es") });
+    // A parent re-rendering also hands over a new ref and callback.
+    rerender({
+      subtitleTrack: subtitle(3, "Spanish", "es"),
+      videoRef: createRef<HTMLVideoElement>(),
+      onError: vi.fn(),
+    });
 
     const tracks = video.querySelectorAll("track[data-subtitle]");
     expect(tracks).toHaveLength(1);
@@ -280,7 +285,11 @@ describe("VideoPlayer subtitle track", () => {
       subtitleTrack: subtitle(2, "English", "en"),
     });
 
-    rerender({ subtitleTrack: null });
+    rerender({
+      subtitleTrack: null,
+      videoRef: createRef<HTMLVideoElement>(),
+      onError: vi.fn(),
+    });
 
     expect(video.querySelector("track[data-subtitle]")).toBeNull();
   });
@@ -630,9 +639,9 @@ describe("VideoPlayer hls.js error routing", () => {
   );
 
   // Buffers, plays to 600 s, then fails once: the recovery's reload pauses
-  // the element and resets its time.
-  async function recoverMidFilm(props: Partial<PlayerProps>) {
-    const hls = await renderHlsPlayer(props);
+  // the element and resets its time. Synchronous, so the test's next error
+  // lands straight after it.
+  function recoverMidFilm(hls: FakeHlsInstance) {
     const video = document.querySelector("video") as HTMLVideoElement;
     let paused = false;
     setPaused(video, () => paused);
@@ -644,13 +653,13 @@ describe("VideoPlayer hls.js error routing", () => {
     fail(hls, MEDIA_ERROR);
     paused = true;
     video.currentTime = 0;
-    return { hls, video };
+    return video;
   }
 
   it("hands onDecodeFailure where the viewer was before the recovery", async () => {
     const onDecodeFailure = vi.fn(() => true);
-    const { hls } = await recoverMidFilm({ onDecodeFailure });
-
+    const hls = await renderHlsPlayer({ onDecodeFailure });
+    recoverMidFilm(hls);
     fail(hls, MEDIA_ERROR);
 
     expect(onDecodeFailure).toHaveBeenCalledWith({
@@ -662,8 +671,8 @@ describe("VideoPlayer hls.js error routing", () => {
   it("hands the element's own error after a recovery the same state", async () => {
     stubMediaError();
     const onNativeError = vi.fn();
-    const { video } = await recoverMidFilm({ onNativeError });
-
+    const hls = await renderHlsPlayer({ onNativeError });
+    const video = recoverMidFilm(hls);
     fireMediaError(video, 3);
 
     expect(onNativeError).toHaveBeenCalledWith(3, {

@@ -1417,7 +1417,6 @@ describe("WatchRoomPageContent", () => {
       });
       afterReload();
     }
-    return lastVideoPlayerProps.current?.src;
   }
 
   it("exhausts the capacity budget across successive reload URLs", async () => {
@@ -1426,7 +1425,8 @@ describe("WatchRoomPageContent", () => {
     const socket = await waitForSocket();
 
     const busy = () => lastVideoPlayerProps.current?.onCapacityBusy?.(0);
-    const exhaustedSrc = await useUpRecovery(HLS_CAPACITY_RETRY_MAX_ATTEMPTS, busy);
+    await useUpRecovery(HLS_CAPACITY_RETRY_MAX_ATTEMPTS, busy);
+    const exhaustedSrc = lastVideoPlayerProps.current?.src;
     act(busy);
 
     await waitFor(() => {
@@ -1612,18 +1612,15 @@ describe("WatchRoomPageContent", () => {
     const socket = await waitForSocket();
 
     const lost = () => lastVideoPlayerProps.current?.onSessionLost?.(30);
-    const exhaustedSrc = await useUpRecovery(
-      HLS_SESSION_LOST_MAX_ATTEMPTS,
-      lost,
-      () => {
-        now += HLS_SESSION_LOST_MIN_INTERVAL_MS;
-      },
-    );
+    await useUpRecovery(HLS_SESSION_LOST_MAX_ATTEMPTS, lost, () => {
+      now += HLS_SESSION_LOST_MIN_INTERVAL_MS;
+    });
     const announcements = await screen.findAllByText(
       "Playback interrupted, reloading the stream…",
     );
     expect(announcements.length).toBeGreaterThan(0);
 
+    const exhaustedSrc = lastVideoPlayerProps.current?.src;
     act(lost);
     await waitFor(() => {
       expect(
