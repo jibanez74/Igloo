@@ -43,7 +43,8 @@ function setHandler(
   try {
     navigator.mediaSession.setActionHandler(action, handler);
   } catch {
-    // Older Safari throws on an unsupported action ("stop").
+    // A browser that does not support an action (older Safari and "stop")
+    // throws instead of ignoring it.
   }
 }
 

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 type Options = {
+  /** Only for a target that is not a control: nobody can be using it. */
   returns?: boolean;
 };
 

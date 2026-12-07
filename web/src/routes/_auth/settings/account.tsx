@@ -222,8 +222,8 @@ function AccountSettings() {
     }) => updateUserPassword(currentPassword, newPassword),
     onSuccess: res => {
       if (res.error) {
-        // A 401 is the current password refused; any other failure is the
-        // toast's.
+        // A 401 is the current password refused; the server words a refusal
+        // of the new one as "new password must be…". Others are the toast's.
         const message = apiErrorMessage(res, "Failed to update password.");
         // A reader who moved on while the change ran keeps their place.
         const focus =

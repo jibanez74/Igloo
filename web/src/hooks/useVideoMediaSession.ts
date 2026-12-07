@@ -33,7 +33,10 @@ type VideoMediaSessionOptions = {
 
 const DEFAULT_SEEK_STEP_SEC = 10;
 
-/** The OS extrapolates from the last report, so only drift needs a resend. */
+/**
+ * The OS extrapolates from the last report: resend on drift, or when
+ * duration, rate or play state change.
+ */
 const MEDIA_SESSION_POSITION_MIN_DELTA_SEC = 5;
 
 function videoMetadata(

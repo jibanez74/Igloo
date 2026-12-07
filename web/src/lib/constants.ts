@@ -320,10 +320,16 @@ export const HLS_SESSION_LOST_INCIDENT_WINDOW_MS = 60_000;
 export const HLS_CAPACITY_RETRY_MAX_ATTEMPTS = 6;
 export const HLS_CAPACITY_RETRY_FALLBACK_SEC = 5;
 
-/** A remux that fails the server's safety gate is still served as remux. */
+/**
+ * The profile the server ran: a remux that fails its safety gate is
+ * transcoded but still served under /hls/remux/.
+ */
 export const HLS_EFFECTIVE_PROFILE_HEADER = "X-Igloo-Effective-Profile";
 export const HLS_ACTUAL_START_HEADER = "X-Igloo-Actual-Start";
-/** Set only when FFmpeg ended without the file: end of media, not a loss. */
+/**
+ * Set only when FFmpeg exited cleanly without writing the file: end of media.
+ * An unmarked segment 404 is a lost session.
+ */
 export const HLS_SEGMENT_STATUS_HEADER = "X-Igloo-Segment";
 export const HLS_SEGMENT_STATUS_PAST_END = "past-end";
 

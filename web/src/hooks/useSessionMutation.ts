@@ -35,8 +35,8 @@ export type SessionMutationOptions<
   ) => Promise<TOnMutateResult> | TOnMutateResult;
 };
 
-// No stamp only when the caller's onMutate threw before any await, so the
-// session is still the one it began in.
+// No stamp only when the caller's onMutate threw or rejected: its callbacks
+// run unfenced. Current callers can fail only before awaiting.
 function endedFor(wrapped: SessionContext<unknown> | undefined) {
   return wrapped !== undefined && sessionEndedSince(wrapped.session);
 }
@@ -46,8 +46,9 @@ function endedFor(wrapped: SessionContext<unknown> | undefined) {
  * the next account's cache. These drop once the session ended.
  *
  * An optimistic onMutate must return early when `session.ended()` after its
- * await. A callback that awaits and then writes checks `sessionEndedSince`
- * itself, as must code after `mutateAsync`, which resolves anyway. Per-call
+ * await. A callback that awaits and then toasts, writes or navigates takes
+ * `sessionStamp()` at its start and checks `sessionEndedSince` after the
+ * await, as must code after `mutateAsync`, which resolves anyway. Per-call
  * `mutate(vars, { onSuccess })` needs no fence: sign-out unmounts the caller.
  */
 export function useSessionMutation<

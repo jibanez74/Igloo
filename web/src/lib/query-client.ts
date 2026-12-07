@@ -25,8 +25,9 @@ export function freshFor(ms: number) {
 }
 
 /**
- * Only thrown errors reach retry, and only the infinite lists throw
- * (ApiFailureError): a 5xx or network failure is retried twice, a 4xx never.
+ * Only thrown errors reach retry; most queries cache their failure envelope
+ * instead. A thrown ApiFailureError is retried twice on a 5xx or network
+ * failure, never on a 4xx.
  */
 function retryServerFailures(failureCount: number, error: unknown) {
   return (

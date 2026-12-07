@@ -4,8 +4,8 @@ const SPLASH_ID = "initial-splash";
 
 /**
  * Idempotent, and the removal is never cancelled: a watchdog runs it even if
- * `transitionend` never fires (reduced motion, a background tab). A lingering
- * splash blocks every click.
+ * `transitionend` never fires (reduced motion, a background tab):
+ * AppLoadingScreen waits for the node to go before it announces.
  */
 export function dismissBootSplash() {
   const root = document.documentElement;

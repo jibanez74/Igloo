@@ -45,7 +45,9 @@ export const Route = createFileRoute("/_auth")({
 /**
  * Cached for a minute (STALE_1M) so navigations do not wait on the session;
  * past that the server check fails first and shows AppLoadError before an
- * unloadable chunk. A session that is ending always asks.
+ * unloadable chunk. A session that is ending always asks: if the way to
+ * /login is superseded, the cached user would keep the shell while the
+ * expiry handler ignores 401s.
  */
 async function signedInUser(queryClient: QueryClient) {
   const options = authUserQueryOpts();

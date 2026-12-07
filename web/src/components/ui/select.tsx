@@ -34,7 +34,10 @@ type SelectTriggerProps = Omit<
 > & {
   variant?: keyof typeof SELECT_TRIGGER_VARIANTS
   size?: FieldSize
-  /** Stays focusable so the list can hand focus back (§3.7). */
+  /**
+   * Stays focusable so the list can hand focus back (§3.7). The caller must
+   * ignore a change meanwhile.
+   */
   busy?: boolean
 }
 

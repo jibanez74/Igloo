@@ -28,8 +28,9 @@ export function watchListQueryKeys(media: PlaybackMediaRef) {
     : [[CONTINUE_WATCHING_KEY], [SHOW_SEASON_EPISODES_KEY]];
 }
 
-// An entry's `next_episode` dates when the episode before it changes, which
-// the caller cannot name, so every cached episode is marked stale.
+// An entry carries `next_episode`, so saving an episode stales the entry of
+// the episode before it, which the caller cannot name: every cached episode
+// is marked stale. No refetch: the playing episode keeps the entry it shows.
 export function markNextEpisodesStale(
   queryClient: QueryClient,
   media: PlaybackMediaRef,
