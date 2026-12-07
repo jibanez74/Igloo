@@ -1,8 +1,8 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
-import { ALBUMS_PER_PAGE, DETAIL_PAGE_CONTENT_ENTER_CLASS } from "@/lib/constants";
+import { ALBUMS_PER_PAGE } from "@/lib/constants";
 import { albumDetailsQueryOpts, likedTrackIdsQueryOpts } from "@/lib/query-opts";
 import { routeTree } from "@/routeTree.gen";
 import type { AlbumDetailsResponseType } from "@/types/music";
@@ -12,11 +12,7 @@ import { createTestQueryClient } from "../helpers/render";
 import { albumDetailsResponse, albumTrack } from "../helpers/music";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
-import {
-  getDetailMotionWrappers,
-  getHeroMotionWrapper,
-  getLowerMotionWrapper,
-} from "../helpers/motion";
+import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
@@ -140,31 +136,7 @@ describe("album details route motion", () => {
       await screen.findByRole("heading", { name: /Blue Record/i }),
     ).toBeInTheDocument();
 
-    const wrappers = getDetailMotionWrappers(container);
-    const heroWrapper = getHeroMotionWrapper(container);
-    const lowerWrapper = getLowerMotionWrapper(container);
-    const backdropWrapper = wrappers.find(
-      (element) =>
-        element !== heroWrapper &&
-        element !== lowerWrapper &&
-        element.className === DETAIL_PAGE_CONTENT_ENTER_CLASS,
-    );
-
-    expect(wrappers).toHaveLength(3);
-    expect(backdropWrapper).toBeDefined();
-    expect(heroWrapper?.className).toContain("delay-75 motion-reduce:delay-0");
-    expect(lowerWrapper?.className).toContain(
-      "delay-150 motion-reduce:delay-0",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:animate-none",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:opacity-100",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:translate-y-0",
-    );
+    expectThreeStageStagger(container);
   });
 
   it("replays the detail-page stagger when navigating between album ids on the same route", async () => {
@@ -177,26 +149,11 @@ describe("album details route motion", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Alabaster")).toBeInTheDocument();
 
-    const firstHeroWrapper = getHeroMotionWrapper(container);
-    expect(firstHeroWrapper).toBeDefined();
-
-    await act(async () => {
-      await router.navigate({
-        to: "/music/album/$id",
-        params: { id: "43" },
-      });
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: /Red Record/i }),
-      ).toBeInTheDocument();
-    });
-
-    const secondHeroWrapper = getHeroMotionWrapper(container);
-
-    expect(secondHeroWrapper).toBeDefined();
-    expect(secondHeroWrapper).not.toBe(firstHeroWrapper);
+    await expectStaggerReplay(
+      container,
+      () => router.navigate({ to: "/music/album/$id", params: { id: "43" } }),
+      () => expect(screen.getByRole("heading", { name: /Red Record/i })).toBeInTheDocument(),
+    );
     expect(screen.getByText("Ember")).toBeInTheDocument();
     expect(screen.queryByText("Alabaster")).not.toBeInTheDocument();
   });

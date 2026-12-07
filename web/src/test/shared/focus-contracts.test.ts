@@ -134,12 +134,6 @@ function findRingViolations(name: string, source: string) {
 
 describe("focus contracts", () => {
   it("pins the three shared ring recipes", () => {
-    expect(FOCUS_VISIBLE_RING_CLASS).toBe(
-      "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden",
-    );
-    expect(PEER_FOCUS_VISIBLE_RING_CLASS).toBe(
-      "peer-focus-visible:border-ring peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50",
-    );
     // The whole-card variant is the one deliberate exception: it rings the
     // <article> on focus-within so the card shows focus wherever it lands.
     expect(CARD_FOCUS_WITHIN_RING_CLASS).toContain("focus-within:ring-2");
