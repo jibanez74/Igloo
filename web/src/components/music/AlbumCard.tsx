@@ -24,7 +24,6 @@ import type { SimpleAlbumType } from "@/types/music";
 
 type AlbumCardProps = {
   album: SimpleAlbumType;
-  /** Replaces the musician-name line (e.g. "2024 · 8 tracks" on the musician page). */
   subtitle?: string;
 };
 
@@ -46,9 +45,8 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
     if (isLoading) return;
     setIsLoading(true);
 
-    // Claimed before the fetch: an album that answers after the reader pressed
-    // Stop, signed out or started something else must not take the player
-    // over, nor toast a failure for a request they have moved on from.
+    // Claimed before the fetch: a late answer after Stop, sign-out or another
+    // start must neither take the player nor toast.
     const isCurrent = audioPlayer.beginStart();
 
     try {
@@ -94,7 +92,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
         className={cn("block rounded-xl outline-hidden", FOCUS_VISIBLE_RING_CLASS)}
         aria-label={cardLabel}
       >
-        {/* Album cover: local /api/static/albums/... or external URL; fallback on load error */}
         <div className="relative aspect-square bg-muted">
           {showCover ? (
             <img
@@ -115,7 +112,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
             </div>
           )}
 
-          {/* Play button overlay - appears on hover/focus */}
           <div
             className={cn(
               CARD_OVERLAY_REVEAL_CLASS,
@@ -125,7 +121,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
           />
         </div>
 
-        {/* Album info */}
         <div className="min-h-17 p-3">
           <h3 className="line-clamp-2 text-sm/tight font-semibold text-foreground">
             {title}
@@ -138,7 +133,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
         </div>
       </Link>
 
-      {/* Play button - positioned over the cover image. */}
       {/* eslint-disable-next-line no-restricted-syntax -- an over-media reveal
           on the cover, like the poster card's play link (§1.2, §3.2). */}
       <button
@@ -162,8 +156,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
   );
 }
 
-// Authored beside the card it mirrors (design-system §3.4): the same square
-// cover box and two text bars.
 export function AlbumCardSkeleton() {
   return (
     <div

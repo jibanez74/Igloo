@@ -21,11 +21,9 @@ export type PlayerTransportProps = {
   onTogglePlay: () => void;
   onNext: () => void;
 
-  // The fullscreen dialog focuses this on open (see AudioPlayer).
   playPauseButtonRef?: React.RefObject<HTMLButtonElement | null>;
 };
 
-// Variant-specific sizing; the semantics are identical in both chromes.
 const variantStyles: Record<
   TransportVariant,
   {
@@ -52,9 +50,8 @@ const variantStyles: Record<
   },
 };
 
-// Previous / play-pause / next. Neither skip button is ever `disabled` —
-// that drops it from the VoiceOver focus order — so "no next track" is
-// carried by aria-disabled plus the inert styling (design-system §1.7).
+// Skip buttons are never `disabled` (VoiceOver drops them): aria-disabled plus
+// the inert styling (§1.7).
 export default function PlayerTransportControls({
   variant,
   isPlaying,

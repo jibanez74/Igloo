@@ -30,9 +30,7 @@ function MusicBrainzGlyph({ className }: { className?: string }) {
   );
 }
 
-// The Spotify mark keeps its brand green; the Apple Music and MusicBrainz
-// marks take the text colour, the way Apple's monochrome badges do, so no
-// second brand colour enters the palette.
+// Only Spotify keeps its brand colour, so no second one enters the palette.
 const CATALOGS = {
   spotify: {
     service: "Spotify",
@@ -54,11 +52,6 @@ const CATALOGS = {
   },
 };
 
-/**
- * An "Open on Spotify", "Open in Apple Music" or "Open on MusicBrainz" link
- * for a matched album or musician. Like the people page's external links, its accessible name says
- * what it opens and that it opens in a new tab.
- */
 export default function CatalogLink({
   provider,
   href,

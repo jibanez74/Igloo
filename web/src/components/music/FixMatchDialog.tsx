@@ -27,7 +27,6 @@ import type {
 } from "@/types/music";
 import type { ApiResponseType } from "@/types/api";
 
-/** What a Fix match dialog fixes: an album or an artist of the library. */
 export type FixMatchTarget =
   | { kind: "album"; id: number; title: string; artist: string }
   | { kind: "musician"; id: number; name: string };
@@ -39,7 +38,6 @@ type FixMatchDialogProps = {
   target: FixMatchTarget;
 };
 
-/** A musician result in the shape the picker reads. */
 type MusicianPick = MusicianMatchResultType & {
   title: string;
   artist_names: string[];
@@ -63,11 +61,6 @@ const COPY = {
   },
 } as const;
 
-/**
- * Fix match (admin): search both catalogs for the album or artist, pick the
- * right one, and lock the entity on it. The match applies at once; artwork
- * the worker fetches for it follows a moment later.
- */
 export default function FixMatchDialog({
   open,
   onOpenChange,
@@ -77,9 +70,8 @@ export default function FixMatchDialog({
   const queryClient = useQueryClient();
   const copy = COPY[target.kind];
   const label = target.kind === "album" ? target.title : target.name;
-  // The fix the dialog is waiting on. Closing the dialog, or showing another
-  // entity, lets go of it, so a fix that lands after the dialog was closed
-  // and opened again saves and refreshes but leaves the new opening alone.
+  // Closing or switching entity lets go, so a late fix saves but leaves the new
+  // opening alone.
   const pendingFix = useRef<object | null>(null);
   useEffect(
     () => () => {
@@ -104,8 +96,6 @@ export default function FixMatchDialog({
       return;
     }
 
-    // The fixed values change the details, the library grids and the
-    // artist's pages at once.
     invalidateLibraryQueries(queryClient, "music");
     showUpdated(
       copy.toastTitle,
@@ -185,7 +175,6 @@ export default function FixMatchDialog({
   );
 }
 
-// The picker reads a title, artists and a cover off each result.
 async function searchMusicians(
   id: number,
   name: string,
@@ -206,8 +195,7 @@ async function searchMusicians(
   };
 }
 
-// The server marks the entity's own match, and a Spotify match another entity
-// of the library holds, which it refuses to give this one.
+// The server refuses a Spotify match another library entity holds.
 function matchNote(
   libraryId: number | null | undefined,
   ownId: number,

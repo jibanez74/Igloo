@@ -35,7 +35,6 @@ export default function WatchRooms() {
         ? undefined
         : `${pluralize(rooms.length, "watch room")} available`;
 
-  // Render nothing when there are no rooms and no error — keeps the home page clean
   if (!isPending && !hasError && rooms.length === 0) {
     return null;
   }

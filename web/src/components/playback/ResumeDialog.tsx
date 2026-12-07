@@ -15,11 +15,7 @@ import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 type Props = {
   open: boolean;
   resumeTargetSec: number | null;
-  /**
-   * Where the page was opened, when that is mid-media: the alternative to
-   * resuming is then playing from there (keeping the saved progress) rather
-   * than starting over.
-   */
+  /** Mid-media opens offer playing from there instead of starting over. */
   playFromSec?: number | null;
   pending: boolean;
   onResume: () => void;

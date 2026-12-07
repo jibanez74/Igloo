@@ -97,8 +97,7 @@ export default function PlayerControls({
         </div>
 
         <div className="flex items-center justify-between">
-          {/* One readout per width: below `sm` the bar shows the times and
-              this row would overflow with them, so it hides them here. */}
+          {/* Below `sm` the bar shows the times; here they would overflow. */}
           <div className="hidden min-w-25 items-center gap-2 sm:flex">
             <span className="text-sm text-muted-foreground tabular-nums">
               {formatTimecode(currentTime, {
@@ -147,8 +146,8 @@ export default function PlayerControls({
           </div>
 
           <div className="flex min-w-25 items-center justify-end gap-2">
-            {/* Decorative at phone widths, where it wrapped onto the seek
-                button; Playback Settings still exposes the mode there. */}
+            {/* Hidden on phones, where it wrapped; Playback Settings shows the
+               mode. */}
             <span className="hidden rounded-sm bg-muted/80 px-2 py-1 text-xs text-muted-foreground sm:inline">
               <span className="sr-only">Current playback mode: </span>
               {modeLabel}

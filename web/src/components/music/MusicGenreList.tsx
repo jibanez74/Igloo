@@ -1,6 +1,5 @@
 import { Badge } from "@/components/ui/badge";
 
-/** The genre pills under an album or musician title; nothing when empty. */
 export default function MusicGenreList({ genres }: { genres: string[] }) {
   if (genres.length === 0) return null;
 

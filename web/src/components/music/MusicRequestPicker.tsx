@@ -12,24 +12,17 @@ import { handleRadioListKey } from "@/lib/radio-list";
 import type { ApiResponseType } from "@/types/api";
 
 /**
- * Deliberately not shared with `movies/TmdbMoviePicker`, which looks similar
- * and is not: it takes year and TMDB-id fields, marks results already in the
- * library as unselectable, and rethrows from `onConfirm` where this swallows
- * into a toast. Those are behaviors, not styling.
+ * Deliberately not shared with `TmdbMoviePicker`: it differs in behavior
+ * (year/id fields, unselectable library results, rethrowing onConfirm).
  */
 export type MusicRequestKind = "album" | "track" | "musician";
 
-/** What the picker itself reads off a result; each kind carries more. */
 export type MusicRequestResult = {
   title: string;
   artist_names: string[];
   cover_url: string;
 };
 
-/**
- * A search: the album kind adds the artist when one was typed; the musician
- * kind's title is the artist's name.
- */
 export type MusicRequestSearch = { title: string; artist?: string };
 
 const KIND_COPY = {
@@ -65,29 +58,18 @@ const KIND_COPY = {
 type MusicRequestPickerProps<T extends MusicRequestResult> = {
   kind: MusicRequestKind;
   confirmLabel: string;
-  /** What the failure toast says could not be done when onConfirm throws. */
   confirmAction?: string;
   initialTitle: string;
-  /** The album kind's artist field, prefilled. */
   initialArtist?: string;
   searchFn: (
     body: MusicRequestSearch,
   ) => Promise<ApiResponseType<{ results: T[] }>>;
   onConfirm: (result: T) => Promise<void>;
-  /** The result's id at its provider, unique within one search. */
   getResultId: (result: T) => string;
-  /** The card's last line, naming the provider and the id there. */
   getProviderLine: (result: T) => string;
-  /** Parenthetical after the title: a release year, or a duration. */
   getTitleSuffix: (result: T) => string;
-  /**
-   * The line under the title; the artists by default. An empty string
-   * leaves it out.
-   */
   getSubtitle?: (result: T) => string;
-  /** Muted lines under the artists row, above the provider line. */
   renderDetails?: (result: T) => ReactNode;
-  /** Extra content below the card, e.g. an already-in-library note. */
   renderResultMeta?: (result: T) => ReactNode;
 };
 
@@ -113,8 +95,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  // The visible count is no live region, so a screen reader hears it here;
-  // empty results and failures are toasts, which announce themselves.
+  // The visible count is no live region; failures are self-announcing toasts.
   const [announcement, setAnnouncement] = useState({ text: "", key: 0 });
 
   const copy = KIND_COPY[kind];
@@ -192,9 +173,8 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
     setConfirming(false);
   }
 
-  // min-w-0 here and on the fieldset: a dialog's grid item and a fieldset are
-  // otherwise as wide as the longest result title, truncated or not, which
-  // pushed the dialog past a phone's edge.
+  // min-w-0 here and on the fieldset, or a long title pushes the dialog past a
+  // phone's edge.
   return (
     <div className="min-w-0 space-y-4">
       <LiveAnnouncer
@@ -323,8 +303,7 @@ function ResultCard({
   selected: boolean;
   titleSuffix: string;
 }) {
-  // A MusicBrainz group with no cover in the archive answers its URL with
-  // 404; the card then shows the icon, as for a result with no URL.
+  // A MusicBrainz group without archived cover answers 404.
   const [coverFailed, setCoverFailed] = useState(false);
 
   return (

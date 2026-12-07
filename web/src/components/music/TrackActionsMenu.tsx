@@ -12,13 +12,10 @@ import AddToPlaylistDialog from "@/components/shared/AddToPlaylistDialog";
 import { Button } from "@/components/ui/button";
 
 type TrackActionsMenuProps = {
-  // Required for add to playlist
   trackId: number;
   trackTitle: string;
-  // Navigation
   albumId?: number | null;
   musicianId?: number | null;
-  // Playlist actions
   canRemoveFromPlaylist?: boolean;
   onRemoveFromPlaylist?: () => void;
 };
@@ -55,7 +52,6 @@ export default function TrackActionsMenu({
         <DropdownMenuContent
           align="end"
         >
-          {/* Add to Playlist - always show */}
           <DropdownMenuItem
             onClick={() => setShowAddToPlaylist(true)}
           >

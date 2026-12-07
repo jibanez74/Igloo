@@ -5,7 +5,6 @@ import type { PlaybackStatus } from "@/types/playback";
 
 type PlaybackStatusViewProps = {
   status: Exclude<PlaybackStatus, { kind: "ready" }>;
-  /** What is being played, for the copy: "movie" or "episode". */
   mediaNoun: string;
   onBack: () => void;
   onRetry: () => void;

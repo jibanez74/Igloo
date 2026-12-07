@@ -20,7 +20,6 @@ import WatchRoomInviteePicker from "@/components/watch-room/WatchRoomInviteePick
 type EditWatchRoomMembersDialogProps = {
   roomId: number;
   movieTitle: string;
-  /** The members besides the owner, as the room has them now. */
   inviteeIds: number[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -31,10 +30,6 @@ function sameIds(a: number[], b: number[]) {
   return a.length === b.length && a.every(id => b.includes(id));
 }
 
-/**
- * The owner changes who is invited. Anyone removed loses the room at once,
- * on every device; anyone added finds it in their Watch Rooms.
- */
 export default function EditWatchRoomMembersDialog({
   roomId,
   movieTitle,
@@ -45,7 +40,6 @@ export default function EditWatchRoomMembersDialog({
 }: EditWatchRoomMembersDialogProps) {
   const queryClient = useQueryClient();
   const [selectedUserIds, setSelectedUserIds] = useState<number[]>(inviteeIds);
-  // Each opening starts from the room's current invitees.
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);

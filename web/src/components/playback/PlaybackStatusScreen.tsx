@@ -46,13 +46,9 @@ export default function PlaybackStatusScreen({
       ref={containerRef}
       className="flex min-h-screen flex-col items-center justify-center bg-background px-4"
     >
-      {/* The player subtree (and its live regions) unmounts before this
-          screen mounts, so error variants must self-announce; loading keeps
-          the role="status" spinner convention. The key remounts this element
-          across the loading -> error transition: every variant renders the same
-          component at the same position, so without it React would reuse the
-          node and add role="alert" to text that is already on screen, which
-          screen readers do not announce. */}
+      {/* The player's live regions are gone by now, so errors self-announce.
+         The key remounts across loading -> error: on a reused node
+         role="alert" on text already shown is not announced. */}
       <div
         key={isLoading ? "loading" : "alert"}
         role={isLoading ? undefined : "alert"}
@@ -82,8 +78,6 @@ export default function PlaybackStatusScreen({
         {actions.length > 0 ? (
           <div className="flex items-center justify-center gap-3">
             {actions.map((action) => (
-              // The status screen's pair: a primary call to action with the
-              // glow, and the quiet second action in outline.
               <Button
                 key={action.id}
                 ref={action.buttonRef}

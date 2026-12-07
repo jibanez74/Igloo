@@ -11,22 +11,11 @@ import {
 } from "@/lib/constants";
 
 type MusicDetailSkeletonProps = {
-  /**
-   * Which page it mirrors: the album and musician heroes over a backdrop
-   * band, or the playlist header, which has no band and no overlap.
-   */
   variant: "album" | "musician" | "playlist";
-  /** The album page's admin "More options" button beside Play and Shuffle. */
   withMenu?: boolean;
 };
 
-// Authored beside the layouts it mirrors (design-system §3.4), from the same
-// MUSIC_DETAIL_* rows and art sizes the pages use. The album and musician
-// pages share one geometry: the backdrop band, the overlapping hero with its
-// art box and text rows, then the track rows; only the art shape, the order of
-// the pill rows and the musician's discography grid differ. The playlist page
-// is a plain header - square cover beside the title - above its heading and
-// rows, so it gets its own.
+// Built from the same MUSIC_DETAIL_* rows and art sizes as the pages (§3.4).
 export default function MusicDetailSkeleton({
   variant,
   withMenu = false,
@@ -62,8 +51,6 @@ function HeroSkeleton({
           <div className="min-w-0 flex-1 text-center lg:text-left">
             <Skeleton className="mx-auto h-10 max-w-lg lg:mx-0" />
             <Skeleton className="mx-auto mt-3 h-6 max-w-xs lg:mx-0" />
-            {/* The musician page lists genres above its stats; the album
-                page the other way round. */}
             {isMusician ? (
               <>
                 <GenrePillsSkeleton />
@@ -79,8 +66,6 @@ function HeroSkeleton({
           </div>
         </div>
 
-        {/* The pages' lower stage: the hero row's mb-10 opens it, and its
-            sections are spaced like the real space-y wrapper. */}
         <div className="space-y-8 sm:space-y-10">
           {isMusician && (
             <div>
@@ -112,7 +97,6 @@ function HeroSkeleton({
   );
 }
 
-// MusicStatList's three Badge pills.
 function StatPillsSkeleton() {
   return (
     <div className="mt-4 flex flex-wrap justify-center gap-2 sm:gap-3 lg:justify-start">
@@ -123,7 +107,6 @@ function StatPillsSkeleton() {
   );
 }
 
-// MusicGenreList's pills.
 function GenrePillsSkeleton() {
   return (
     <div className="mt-4 flex flex-wrap justify-center gap-2 lg:justify-start">
@@ -133,8 +116,6 @@ function GenrePillsSkeleton() {
   );
 }
 
-// PlayShuffleButtons' two lg (h-10) buttons, full width on phones, plus the
-// album's icon-only admin menu button when the page shows one.
 function ActionsSkeleton({ withMenu }: { withMenu: boolean }) {
   return (
     <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
@@ -147,8 +128,6 @@ function ActionsSkeleton({ withMenu }: { withMenu: boolean }) {
   );
 }
 
-// The playlist header: cover, name, the two-figure stats row and the Play /
-// Shuffle pair, then the "Tracks" rail heading over the rows.
 function PlaylistSkeleton() {
   return (
     <>

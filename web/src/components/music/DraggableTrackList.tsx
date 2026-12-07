@@ -44,23 +44,20 @@ export default function DraggableTrackList({
   const matchTrackPlayback = useTrackPlaybackMatcher();
   const { showShortcutHints } = useShortcutHints();
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
-  // dnd-kit hands announcements only the active item, so the drag-start
-  // handler records whether the keyboard started the drag.
+  // dnd-kit's announcements see only the active item.
   const keyboardDragRef = useRef(false);
-  // A drag starts over its own slot. Until it first leaves, that self-over is
-  // not news; after that, returning to it is.
+  // A drag starts over its own slot; that self-over is news only once it left.
   const hasLeftOriginRef = useRef(false);
 
-  // Configure sensors with activation constraints
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
-        distance: 8, // 8px movement required before drag starts
+        distance: 8,
       },
     }),
     useSensor(TouchSensor, {
       activationConstraint: {
-        delay: 200, // 200ms hold before drag starts on touch
+        delay: 200,
         tolerance: 5,
       },
     }),
@@ -94,27 +91,21 @@ export default function DraggableTrackList({
     setActiveId(null);
   };
 
-  // Find the active track for the drag overlay
   const activeTrack = activeId
     ? tracks.find((t) => t.id === activeId)
     : null;
 
-  // Create sortable IDs from track IDs
   const sortableIds = tracks.map((t) => t.id);
 
-  // The handle's described-by text. A touch-first device has no space bar,
-  // so it gets the hold-and-drag gesture instead of dnd-kit's key map.
+  // A touch-first device has no space bar: it gets the hold-and-drag gesture.
   const screenReaderInstructions = showShortcutHints
     ? defaultScreenReaderInstructions
     : { draggable: "Touch and hold a track, then drag it to a new position." };
 
-  // Custom announcements for screen readers
   const announcements = {
     onDragStart({ active }: Pick<DragStartEvent, "active">) {
       const track = tracks.find((t) => t.id === active.id);
       const pickedUp = `Picked up ${track?.title || "track"}.`;
-      // Only a keyboard drag is dropped with space; a pointer or touch drag
-      // drops on release.
       return keyboardDragRef.current
         ? `${pickedUp} Press space to drop, or escape to cancel.`
         : pickedUp;
@@ -123,8 +114,8 @@ export default function DraggableTrackList({
       if (!over) return;
       const activeTrack = tracks.find((t) => t.id === active.id);
       if (over.id === active.id) {
-        // Announcing the starting self-over would replace the pick-up message
-        // in the live region before it is read.
+        // Would replace the pick-up message in the live region before it is
+        // read.
         if (!hasLeftOriginRef.current) return;
         return `${activeTrack?.title || "Track"} is back in its original position`;
       }
@@ -140,7 +131,6 @@ export default function DraggableTrackList({
         const oldIndex = tracks.findIndex((t) => t.id === active.id);
         const newIndex = tracks.findIndex((t) => t.id === over.id);
         if (activeTrack && newIndex !== -1) {
-          // A track moved up lands before the one it was dropped on.
           const side = newIndex > oldIndex ? "after" : "before";
           return `${activeTrack.title} was moved ${side} ${tracks[newIndex].title}`;
         }
@@ -188,11 +178,9 @@ export default function DraggableTrackList({
           </div>
         </SortableContext>
 
-        {/* The overlay is position: fixed at viewport coordinates, and its
-            rect is what collision detection measures. The page's enter
-            animation keeps a transform on an ancestor, which would make that
-            ancestor its containing block and shift the overlay (and the drop
-            target) by the ancestor's offset, so it renders under body. */}
+        {/* Under body: the page's enter transform would make an ancestor
+           the fixed overlay's containing block and shift it (and the drop
+           target). */}
         {createPortal(
           <DragOverlay>
             {activeTrack ? (

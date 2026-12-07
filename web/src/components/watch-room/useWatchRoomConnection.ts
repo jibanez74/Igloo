@@ -30,7 +30,6 @@ import type {
 import { clearTimeoutRef } from "@/lib/utils";
 
 const MAX_RECONNECT_DELAY_MS = 16_000;
-// Echoes still waiting past this many are dropped oldest first.
 const MAX_PENDING_ECHOES = 8;
 
 type WatchRoomPlaybackEventType =
@@ -41,14 +40,10 @@ type WatchRoomPlaybackEventType =
 type RoomPlaybackSnapshot = {
   state: WatchRoomPlaybackStateType;
   receivedAt: number;
-  /**
-   * A local Play overtook this paused state before the media loaded: only its
-   * position still applies, since that play is pending and starts the media.
-   */
+  /** A pending local Play overtook it: only its position still applies. */
   overtakenByPlay?: boolean;
 };
 
-/** A command this viewer sent, waiting for the server to send it back. */
 type PendingEcho = {
   type: WatchRoomPlaybackEventType;
   positionSec: number;
@@ -56,22 +51,15 @@ type PendingEcho = {
 };
 
 /**
- * - `connecting`: the first join and socket are on their way.
- * - `live`: the socket is open and the room's state has arrived.
- * - `reconnecting`: the link dropped; this viewer's presses move only their
- *   own player until it is back, and the room's state wins then.
+ * `reconnecting`: presses move only this player; the room's state wins after.
  */
 export type WatchRoomConnectionState = "connecting" | "live" | "reconnecting";
 
-/**
- * Why the room ended for this viewer: the owner closed it, or this viewer is
- * no longer a member (removed, left on another device, or gone while away).
- */
 type WatchRoomEndReason = "deleted" | "revoked";
 
 type UseWatchRoomConnectionOptions = {
   currentRoomId: number | null;
-  /** The signed-in user, so a room the server forgot can be put back. */
+  /** So a room the server forgot can be put back. */
   selfUserId: number | null;
   movieTitle: string;
   streamUrl: string;
@@ -79,15 +67,11 @@ type UseWatchRoomConnectionOptions = {
   onCurrentTimeChange: (time: number) => void;
   onPlayingChange: (playing: boolean) => void;
   onMembersChanged: (members: WatchRoomMemberType[]) => void;
-  /**
-   * The socket is back after a drop: anything the room said while it was
-   * down (a member change) never reached this viewer, so the room is re-read.
-   */
+  /** Member changes while the socket was down never arrived: re-read. */
   onReconnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
 };
 
-/** Where a snapshot puts the room now: a playing room moved on since it came. */
 function projectedPosition({ state, receivedAt }: RoomPlaybackSnapshot) {
   return state.paused
     ? state.position_sec
@@ -135,13 +119,10 @@ export function useWatchRoomConnection({
   const intentionalCloseRef = useRef(false);
   const socketInstanceIdRef = useRef(0);
   const roomEndHandledRef = useRef(false);
-  // Whether a socket has opened for this room yet: the next one is a reconnect.
   const openedOnceRef = useRef(false);
   const pendingPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
   const pendingEchoesRef = useRef<PendingEcho[]>([]);
-  // The room's latest known playback state: what the server last sent, or
-  // what this viewer last pressed. A replaced stream source starts over at its
-  // beginning, paused, so this is applied to it again.
+  // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
 
   const [playbackError, setPlaybackError] = useState<string | null>(null);
@@ -154,8 +135,7 @@ export function useWatchRoomConnection({
   const [reconnectKey, setReconnectKey] = useState(0);
 
   const syncAnnouncement = syncAnnouncementState?.text;
-  // Keys the announcer, so the same words twice (two members pressing Play)
-  // are spoken twice.
+  // So the same words twice (two members pressing Play) are spoken twice.
   const syncAnnouncementKey = syncAnnouncementState?.token;
 
   const announce = (text: string) => {
@@ -177,8 +157,6 @@ export function useWatchRoomConnection({
     pendingSeekRef.current = null;
   };
 
-  // Stops everything a socket keeps going and closes it; the caller has
-  // already marked the close intentional.
   const stopSocket = (socket: WebSocket | null) => {
     clearTimeoutRef(reconnectTimeoutRef);
     clearTimeoutRef(connectTimeoutRef);
@@ -254,9 +232,8 @@ export function useWatchRoomConnection({
         onPlayingChange(true);
         return true;
       } catch (error) {
-        // Not a refusal: a source swap or a pause cut the play short, and the
-        // state stays pending for the next canplay; or the source failed,
-        // which the player's error event reports.
+        // Not a refusal: a swap or pause cut it short (still pending), or the
+        // source failed (the error event reports it).
         const refused =
           !isInterruptedPlayError(error) && !isSourceFailurePlayError(error);
         if (refused) {
@@ -296,7 +273,6 @@ export function useWatchRoomConnection({
     },
   );
 
-  // The echoes that can still come back.
   const liveEchoes = (now: number) =>
     pendingEchoesRef.current.filter(
       echo => now - echo.sentAt < WATCH_ROOM_ECHO_TIMEOUT_MS,
@@ -314,10 +290,6 @@ export function useWatchRoomConnection({
     ].slice(-MAX_PENDING_ECHOES);
   };
 
-  /**
-   * The playback_changed the server sent: this viewer's own command coming
-   * back, or another member's. Returns whether it was an echo.
-   */
   const takeEcho = (playback: WatchRoomPlaybackStateType) => {
     const echoes = liveEchoes(Date.now());
     const head = echoes[0];
@@ -331,23 +303,20 @@ export function useWatchRoomConnection({
 
   const handleSnapshot = useEffectEvent(async (
     playback: WatchRoomPlaybackStateType,
-    /** Undefined when the snapshot did not say who is here. */
     connected: number[] | undefined,
   ) => {
     pendingEchoesRef.current = [];
 
-    // An emptied room forgets where it was and starts again paused at 0: this
-    // viewer's own drop was its last connection, or the server restarted.
-    // Back in it alone, this viewer is the only memory of the room, so it
-    // puts the room back where it was. IglooTV does the same.
+    // An emptied room restarts paused at 0; back alone, this viewer is its only
+    // memory and puts it back. IglooTV does the same.
     const known = roomPlaybackRef.current;
     const video = videoRef.current;
     const ownPosition =
       video && video.readyState >= 1 ? video.currentTime : null;
     const forgotten =
       playback.paused && playback.position_sec === 0 && (ownPosition ?? 0) > 0;
-    // Only a snapshot that names who is here can say this viewer is alone;
-    // without the list, overwriting the room could undo others' playback.
+    // Without the member list, overwriting the room could undo others'
+    // playback.
     const alone =
       connected !== undefined &&
       selfUserId !== null &&
@@ -414,11 +383,8 @@ export function useWatchRoomConnection({
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED && event.playback) {
       const { echo, newerPending } = takeEcho(event.playback);
-      // This viewer's own command, back from the server. With newer ones
-      // still on their way it is out of date and changes nothing. The last
-      // one is the server's word on the room and is followed: usually the
-      // player is already there and the drift threshold makes it a no-op,
-      // but another member's command can have landed in between.
+      // An own echo with newer ones in flight is stale; the last one is
+      // followed, since another member's command may have landed in between.
       if (echo && newerPending) return;
       if (!echo) {
         const announcement = watchRoomAnnouncement(event, movieTitle);
@@ -434,11 +400,9 @@ export function useWatchRoomConnection({
 
   const handleSocketOpen = useEffectEvent(() => {
     clearTimeoutRef(connectTimeoutRef);
-    // The server sends the room's snapshot first thing, right behind this.
     setConnectionState("live");
-    // The backoff resets only once the link has held: a server that accepts
-    // the upgrade and drops it at once used to be retried, with a join, every
-    // second for as long as it did.
+    // Reset only once the link held: an accept-then-drop server was retried,
+    // with a join, every second.
     clearTimeoutRef(stableConnectionTimeoutRef);
     stableConnectionTimeoutRef.current = window.setTimeout(() => {
       stableConnectionTimeoutRef.current = null;
@@ -471,18 +435,16 @@ export function useWatchRoomConnection({
   };
 
   const handleSocketClose = useEffectEvent((closedInstanceId: number) => {
-    // Guard first: a replaced socket's close event can land after the new one
-    // has opened, and clearing the heartbeat here would silence the live
-    // connection until the server dropped it.
+    // A replaced socket's close can land after the new one opened; clearing the
+    // heartbeat then would silence the live connection.
     if (closedInstanceId !== socketInstanceIdRef.current) return;
     clearTimeoutRef(connectTimeoutRef);
     clearHeartbeat();
     clearTimeoutRef(stableConnectionTimeoutRef);
     clearPendingSeek();
-    // Nothing sent on this socket will come back.
     pendingEchoesRef.current = [];
-    // A room this viewer is leaving or closing is not reconnected: its own
-    // request ends it, or markRoomEndHandled(false) brings the socket back.
+    // A room this viewer is leaving is not reconnected unless
+    // markRoomEndHandled(false) says the request failed.
     if (!intentionalCloseRef.current && !roomEndHandledRef.current) {
       scheduleReconnect();
     }
@@ -514,14 +476,12 @@ export function useWatchRoomConnection({
 
       if (!res || res.error) {
         const status = res?.error ? res.status : undefined;
-        // Gone or no longer ours: the room ended for this viewer.
         if (status === 403 || status === 404) {
           endRoom(status === 404 ? "deleted" : "revoked");
           return;
         }
-        // The session ended; apiRequest has already signed the viewer out.
+        // apiRequest has already signed the viewer out.
         if (status === 401) return;
-        // A network failure or a server restart: try again later.
         scheduleReconnect();
         return;
       }
@@ -536,9 +496,7 @@ export function useWatchRoomConnection({
       socket.addEventListener("close", () => handleSocketClose(instanceId));
       // An error is always followed by close, which reconnects.
 
-      // A handshake nobody answers (a proxy that took the connection and
-      // hung) fires neither open nor close, so the page would wait forever.
-      // Closing it fires close, which reconnects.
+      // A hung handshake fires neither open nor close; closing it reconnects.
       const connecting = socket;
       connectTimeoutRef.current = window.setTimeout(() => {
         connectTimeoutRef.current = null;
@@ -575,10 +533,8 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     if (!video) return;
 
-    // A new stream URL for the same room is a recovery or capacity reload,
-    // which rebuilds the player at the start of the stream, paused. Without
-    // the room's state re-applied the viewer sat there, and their next Play
-    // broadcast that position and pulled the whole room back.
+    // A recovery reload rebuilds the player at 0, paused; without re-applying
+    // the room's state the next Play pulled the whole room back.
     if (!pendingPlaybackRef.current && roomPlaybackRef.current) {
       pendingPlaybackRef.current = roomPlaybackRef.current;
     }
@@ -599,7 +555,6 @@ export function useWatchRoomConnection({
     type: WatchRoomPlaybackEventType,
     positionSec: number,
   ) => {
-    // A seek keeps the room playing or paused as it was.
     let paused = roomPlaybackRef.current?.state.paused ?? true;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY) paused = false;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) paused = true;
@@ -613,12 +568,7 @@ export function useWatchRoomConnection({
     };
   };
 
-  /**
-   * Sends a play, pause or seek to the room. A seek waits
-   * WATCH_ROOM_SEEK_COALESCE_MS for the next one, so a scrub or a held key
-   * reaches the room as its final position; a play or pause carries its own
-   * position and replaces a seek still waiting.
-   */
+  /** A seek waits for the next one, so a scrub reaches the room once. */
   const sendPlaybackEvent = (
     type: WatchRoomPlaybackEventType,
     positionSec: number,
@@ -643,17 +593,14 @@ export function useWatchRoomConnection({
     }, WATCH_ROOM_SEEK_COALESCE_MS);
   };
 
-  // Called by a local Play before it plays, so the press starts from the
-  // room's position rather than wherever the element happens to be.
+  // So the press starts from the room's position, not the element's.
   const syncToPendingPlayback = () => {
     const video = videoRef.current;
     const pending = pendingPlaybackRef.current;
     if (!video || !pending) return;
 
     if (video.readyState < 1) {
-      // Nothing has loaded, so the position can only be applied by the flush
-      // once it has. A paused state would then pause this press too, but the
-      // press is newer: only the room's position carries over.
+      // The press is newer than a paused state: only the position carries over.
       if (pending.state.paused) {
         pendingPlaybackRef.current = { ...pending, overtakenByPlay: true };
       }
@@ -672,28 +619,19 @@ export function useWatchRoomConnection({
     pendingPlaybackRef.current = null;
   };
 
-  /** Where the room is now, as far as this viewer knows; null before any state. */
   const roomPosition = () => {
     const snapshot = pendingPlaybackRef.current ?? roomPlaybackRef.current;
     return snapshot ? projectedPosition(snapshot) : null;
   };
 
-  // A pause sent before the source has loaded: the room's state (just
-  // recorded as paused) is what the source takes on once it can, even if the
-  // echo never comes back.
+  // The source takes this state once it loads, even if the echo never returns.
   const holdPausedRoomPlayback = () => {
     pendingPlaybackRef.current = roomPlaybackRef.current;
   };
 
-  /**
-   * This viewer ended the room themselves (closed or left it): the socket's
-   * own room_deleted or room_access_revoked must not end it a second time.
-   * `false` undoes that after the request failed.
-   */
+  /** The socket's own room_deleted must not end it a second time. */
   const markRoomEndHandled = (handled: boolean) => {
     roomEndHandledRef.current = handled;
-    // The request failed and the room goes on: if its socket closed meanwhile,
-    // connect again.
     const socket = socketRef.current;
     const socketGone = !socket || socket.readyState === WebSocket.CLOSED;
     if (!handled && socketGone && !intentionalCloseRef.current) {

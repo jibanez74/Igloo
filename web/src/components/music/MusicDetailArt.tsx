@@ -5,8 +5,7 @@ import { cn } from "@/lib/utils";
 
 type MusicDetailArtVariant = "album" | "musician" | "playlist";
 
-// Shape, size and fallback per page. The skeleton reads the same entries, so
-// its placeholder cannot drift from the art it stands in for (§3.4).
+// The skeleton reads the same entries, so it cannot drift (§3.4).
 const ART_BY_VARIANT = {
   album: {
     figureClassName: "lg:pt-1",
@@ -26,7 +25,6 @@ const ART_BY_VARIANT = {
     emptyLabel: "No image available",
     alt: (name: string) => `Photo of ${name}`,
   },
-  // The gradient and tinted icon match the playlist cards' placeholder.
   playlist: {
     figureClassName: "",
     boxClassName: "w-40 rounded-xl sm:w-48 lg:w-56 xl:w-64",
@@ -42,23 +40,13 @@ const FIGURE_CLASS = "mx-auto shrink-0 lg:mx-0";
 
 type MusicDetailArtProps = {
   variant: MusicDetailArtVariant;
-  /** The cover or photo URL, or "" to show the fallback. */
   src: string;
-  /**
-   * Image URLs drawn as a 2×2 grid in place of `src` when there are exactly
-   * four: a playlist page without its own cover shows its tracks' album
-   * covers (§3.2). Any other length leaves `src` alone.
-   */
+  /** Used only with exactly four URLs (§3.2). */
   collage?: readonly string[];
-  /** The album, musician or playlist name, for the alt text. */
   name: string;
 };
 
-/**
- * The square cover or round photo beside a music detail page's title. It is
- * the page's largest above-the-fold image, so like DetailHero's poster it
- * loads eagerly rather than with the lazy, low-priority card recipe (§3.3).
- */
+/** The page's largest above-the-fold image, so it loads eagerly (§3.3). */
 export default function MusicDetailArt({
   variant,
   src,
@@ -89,7 +77,7 @@ export default function MusicDetailArt({
           >
             {collage.map((url, slot) => (
               <img
-                // Four fixed cells: two tracks' albums can share a cover URL.
+                // Fixed cells: two tracks' albums can share a cover URL.
                 key={slot}
                 src={url}
                 alt=""
@@ -131,7 +119,6 @@ export default function MusicDetailArt({
   );
 }
 
-/** The art's placeholder for MusicDetailSkeleton: the same box, muted. */
 export function MusicDetailArtSkeleton({
   variant,
 }: {

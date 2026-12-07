@@ -26,9 +26,7 @@ type ChapterMenuProps = {
   portalContainer?: HTMLElement | null;
 };
 
-// Runs on every render (~4x/sec while playing); a linear scan over at most a
-// few dozen chapters is cheaper than any caching the React Compiler can't
-// already do, so leave it unmemoized.
+// Unmemoized: a scan of a few dozen chapters is cheaper than caching.
 function getActiveChapterIndex(
   chapters: PlaybackChapterType[],
   currentTimeSec: number,
@@ -73,11 +71,8 @@ export default function ChapterMenu({
           const isActive = index === activeIndex;
           const title = trimmedOrNull(chapter.title);
           const label = chapterLabel(chapter.title, index);
-          // Build one spoken sentence so screen readers announce a logical
-          // phrase ("Chapter 2 of 8, Opening Credits, starts at 1 minute 23
-          // seconds, current chapter") instead of reading the raw timecode. The
-          // named title is only added when the file actually provides one, to
-          // avoid the redundant "Chapter 2 of 8, Chapter 2".
+          // One spoken phrase instead of a raw timecode; the title only when
+          // the file names one, to avoid "Chapter 2 of 8, Chapter 2".
           const ariaLabel = [
             `Chapter ${index + 1} of ${chapters.length}`,
             title,

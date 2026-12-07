@@ -8,15 +8,11 @@ import type { MusicSearchParams } from "@/lib/route-search";
 import { cn } from "@/lib/utils";
 
 type MusicDetailBackNavProps = {
-  /** The music library tab this page came from. */
   tab: MusicSearchParams["tab"];
-  /** Visible link text, e.g. "Back to Albums"; the accessible name adds " library". */
   label: string;
   className?: string;
 };
 
-// The way back from an album, musician or playlist page to its library tab.
-// One landmark so every music detail page ends the same way.
 export default function MusicDetailBackNav({
   tab,
   label,

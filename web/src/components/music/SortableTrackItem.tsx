@@ -2,14 +2,10 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import TrackItem, { type TrackItemProps } from "./TrackItem";
 
-// A dnd-kit adapter over TrackItem: it owns the sortable wiring and forwards
-// everything else, so its props are TrackItem's minus the drag state it
-// supplies itself.
 type SortableTrackItemProps = Omit<
   TrackItemProps,
   "isDraggable" | "isDragging" | "dragHandleProps"
 > & {
-  /** Must be unique within the list. */
   sortableId: number;
 };
 

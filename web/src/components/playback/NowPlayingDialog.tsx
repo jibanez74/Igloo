@@ -32,15 +32,13 @@ type NowPlayingDialogProps = {
   onSeek: (newTime: number) => void;
   audioRef: React.RefObject<HTMLAudioElement | null>;
 
-  // "Track N of M", already adjusted for tracks trimmed off an endless queue.
   trackPosition: number;
   trackTotal: number;
 
   transport: Omit<PlayerTransportProps, "variant">;
 };
 
-// The fullscreen "Now Playing" view. Carries data-audio-player so the global
-// shortcuts treat it as the player's own chrome rather than a foreign dialog.
+// data-audio-player: the global shortcuts treat it as the player's chrome.
 export default function NowPlayingDialog({
   track,
   artist,
@@ -150,9 +148,7 @@ export default function NowPlayingDialog({
               )}
             </div>
 
-            {/* The heart belongs to the title, so it sits on the title line,
-                centred on it behind a mirrored spacer that keeps the title
-                itself centred; the artist runs beneath on its own line. */}
+            {/* A mirrored spacer keeps the title centred beside its heart. */}
             <div className="mb-8 w-full max-w-md text-center">
               <div className="flex items-center justify-center gap-3">
                 <div className="size-10 shrink-0" aria-hidden="true" />

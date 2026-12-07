@@ -10,16 +10,11 @@ import type { UpNextItem } from "@/types/playback";
 type Props = {
   item: UpNextItem;
   countdownSec: number;
-  /** Fires when the countdown reaches zero or the viewer plays now. */
   onPlay: () => void;
   onCancel: () => void;
 };
 
-/**
- * The card shown over a finished video: what plays next, a countdown, and a
- * way out. Mounting starts the countdown; unmounting clears it, so the parent
- * decides when the offer stands by rendering or not rendering the card.
- */
+/** Mounting starts the countdown; the parent decides by rendering it. */
 export default function UpNextOverlay({
   item,
   countdownSec,
@@ -28,8 +23,7 @@ export default function UpNextOverlay({
 }: Props) {
   const [remainingSec, setRemainingSec] = useState(countdownSec);
   const playButtonRef = useRef<HTMLButtonElement | null>(null);
-  // The parent recreates onPlay on every render; without the latch a render
-  // after the countdown hit zero would start the hand-off a second time.
+  // onPlay changes every render; without the latch a hand-off could repeat.
   const countdownFiredRef = useRef(false);
   const playLabel = item.resume ? "Resume now" : "Play now";
   const countdownVerb = item.resume ? "Resuming" : "Playing";
@@ -51,9 +45,7 @@ export default function UpNextOverlay({
     onPlay();
   }, [remainingSec, onPlay]);
 
-  // Playing now spends the same single hand-off the countdown would have, so
-  // it takes the latch with it: the card stays mounted while the next episode
-  // loads, and an expiring countdown must not hand off a second time.
+  // Takes the latch: the card stays mounted while the next episode loads.
   function handlePlayNow() {
     if (countdownFiredRef.current) return;
     countdownFiredRef.current = true;
