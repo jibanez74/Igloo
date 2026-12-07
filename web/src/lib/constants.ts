@@ -270,7 +270,7 @@ export const WATCH_PROGRESS_SAVE_INTERVAL_MS = 15_000;
 export const WATCH_PROGRESS_SAVE_TIMEOUT_MS = 10_000;
 export const PLAYBACK_EXIT_SYNC_TIMEOUT_MS = 2_000;
 /**
- * Above the slowest provider chain: one TMDB call makes three 10 s attempts,
+ * Above the slowest provider chain: one TMDB call makes up to three 10 s tries,
  * a movie search can make two, and Spotify adds a token fetch and waits.
  */
 export const API_REQUEST_TIMEOUT_MS = 90_000;
