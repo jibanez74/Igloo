@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { QueryObserver } from "@tanstack/react-query";
 import {
   CONTINUE_WATCHING_KEY,
@@ -27,10 +27,6 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("playback exit synchronization", () => {
   it("saves progress before refreshing the watch queries", async () => {

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import MusicianBio from "@/components/music/MusicianBio";
 
 const BIO = "First paragraph of a long biography.\n\nSecond paragraph.";
@@ -11,10 +11,6 @@ function stubHeights({ scroll, client }: { scroll: number; client: number }) {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scroll);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(client);
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe("MusicianBio", () => {
   it("clamps a long biography to four lines behind a Show more button", async () => {

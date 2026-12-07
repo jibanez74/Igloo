@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import TrailerPreferencesCard from "@/components/settings/TrailerPreferencesCard";
 import { BUSY_CONTROL_CLASS, LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
@@ -42,10 +42,6 @@ function success(data: TrailerPreferencesData) {
 function toggle() {
   return screen.getByRole("switch", { name: "Play trailers before movies" });
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 beforeEach(() => {
   getTrailerPreferencesMock.mockResolvedValue(success(defaults));

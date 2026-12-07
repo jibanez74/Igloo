@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useHlsSessionKeepalive } from "@/hooks/useHlsSessionKeepalive";
 import { HLS_SESSION_KEEPALIVE_INTERVAL_MS } from "@/lib/constants";
 
@@ -18,10 +18,6 @@ const deferred404Response = () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 describe("useHlsSessionKeepalive", () => {

@@ -1,14 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useHlsCapacityRetry } from "@/hooks/useHlsCapacityRetry";
 import { HLS_CAPACITY_RETRY_MAX_ATTEMPTS } from "@/lib/constants";
 
 beforeEach(() => {
   vi.useFakeTimers();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 type HookProps = Parameters<typeof useHlsCapacityRetry>[0];

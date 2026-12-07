@@ -189,7 +189,7 @@ describe("device playback preferences", () => {
     });
 
     it("returns false but still applies the value when storage throws", () => {
-      const setItem = vi
+      vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(() => {
           throw new Error("quota exceeded");
@@ -199,14 +199,12 @@ describe("device playback preferences", () => {
         false,
       );
       expect(getDevicePlaybackPreferences(USER).downloadMbps).toBe(15);
-
-      setItem.mockRestore();
     });
 
     // Nothing reached storage, so a later patch has to merge against the
     // session snapshot -- re-reading storage would drop the earlier value.
     it("keeps session-only values when a later patch is applied", () => {
-      const setItem = vi
+      vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(() => {
           throw new Error("quota exceeded");
@@ -218,8 +216,6 @@ describe("device playback preferences", () => {
         downloadMbps: 15,
         preferredAudioLanguage: "eng",
       });
-
-      setItem.mockRestore();
     });
   });
 
@@ -346,7 +342,7 @@ describe("device playback preferences", () => {
     // The exception: a value that never reached storage lives only in the
     // snapshot, so re-reading would return what storage never took.
     it("keeps a session-only value across the last unsubscribe", () => {
-      const setItem = vi
+      vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(() => {
           throw new Error("quota exceeded");
@@ -362,8 +358,6 @@ describe("device playback preferences", () => {
         downloadMbps: 15,
         preferredAudioLanguage: "eng",
       });
-
-      setItem.mockRestore();
     });
   });
 });

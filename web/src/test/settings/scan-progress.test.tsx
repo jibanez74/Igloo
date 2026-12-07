@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import ScanProgress from "@/components/settings/ScanProgress";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { ALBUM_DETAILS_KEY, ALBUMS_PAGINATED_KEY, MOVIES_STATS_KEY, MOVIES_LIBRARY_KEY, MUSIC_STATS_KEY, SHOWS_LIBRARY_KEY, SHOWS_STATS_KEY } from "@/lib/constants";
@@ -57,10 +57,6 @@ function AllScansView() {
     </>
   );
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("movie scan progress", () => {
   it("announces phases and partial outcomes and exposes issues to the keyboard", async () => {

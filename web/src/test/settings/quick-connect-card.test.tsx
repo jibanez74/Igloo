@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import QuickConnectApproveCard from "@/components/settings/QuickConnectApproveCard";
 import { DEVICES_KEY } from "@/lib/constants";
 import { forgetEndedSession } from "@/lib/session";
@@ -95,10 +95,6 @@ describe("QuickConnectApproveCard", () => {
       message: "Device approved. It will finish signing in shortly.",
     });
     getDevicesMock.mockResolvedValue(devicesResponse([]));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("labels the code input accessibly", () => {

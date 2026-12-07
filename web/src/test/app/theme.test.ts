@@ -65,7 +65,7 @@ describe("theme preference", () => {
 
   it("retains the applied theme when persistence fails", () => {
     localStorage.setItem(THEME_STORAGE_KEY, "dark");
-    const setItem = vi
+    vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementationOnce(() => {
         throw new DOMException("Storage is unavailable", "QuotaExceededError");
@@ -81,17 +81,11 @@ describe("theme preference", () => {
         .querySelector('meta[name="theme-color"]')
         ?.getAttribute("content"),
     ).toBe(THEME_COLORS.light);
-
-    setItem.mockRestore();
   });
 
   describe("theme switch cross-fade", () => {
     beforeEach(() => {
       vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
     });
 
     const hasSwitchClass = () =>

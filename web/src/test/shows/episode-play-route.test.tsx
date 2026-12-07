@@ -415,7 +415,6 @@ describe("episode play route", () => {
       expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
       expect(controls.className).toContain("opacity-100");
     } finally {
-      vi.useRealTimers();
       delete (document as unknown as Record<string, unknown>).fullscreenElement;
     }
   });

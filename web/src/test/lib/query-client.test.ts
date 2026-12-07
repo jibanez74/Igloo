@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { queryOptions } from "@tanstack/react-query";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { createQueryClient, freshFor, STALE_LIST } from "@/lib/query-client";
@@ -23,10 +23,6 @@ describe("freshFor", () => {
 describe("a query using freshFor", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   const fetchAfter = async (result: typeof SUCCESS | typeof FAILURE, gapMs: number) => {

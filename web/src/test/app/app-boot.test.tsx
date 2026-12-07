@@ -22,7 +22,6 @@ describe("App boot loading", () => {
 
   afterEach(() => {
     vi.clearAllTimers();
-    vi.useRealTimers();
     document.documentElement.removeAttribute("data-app-ready");
     document.documentElement.classList.remove("dark");
     document.body.innerHTML = "";
