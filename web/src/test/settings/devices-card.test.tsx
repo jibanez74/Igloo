@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DevicesCard from "@/components/settings/DevicesCard";
 import type { DeviceType } from "@/types/devices";
-import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
+import { renderWithQueryClient } from "../helpers/render";
 
 const getDevicesMock = vi.fn();
 const renameDeviceMock = vi.fn();
@@ -37,13 +37,46 @@ function device(overrides: Partial<DeviceType> = {}): DeviceType {
   };
 }
 
-function renderCard() {
-  const queryClient = createTestQueryClient();
+function serveDevices(...devices: DeviceType[]) {
+  getDevicesMock.mockResolvedValue({ error: false, data: { devices } });
+}
 
-  renderWithQueryClient(
-    <DevicesCard />,
-    { queryClient },
+function renderCard() {
+  const user = userEvent.setup();
+  renderWithQueryClient(<DevicesCard />);
+  return user;
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function openRevoke(user: User) {
+  await user.click(
+    await screen.findByRole("button", { name: "Revoke Living Room TV" }),
   );
+  return screen.findByRole("alertdialog");
+}
+
+// Opens the inline rename of the first device and clears its name.
+async function openRename(user: User) {
+  await user.click(
+    await screen.findByRole("button", { name: "Rename Living Room TV" }),
+  );
+  const input = screen.getByRole("textbox", {
+    name: "New name for Living Room TV",
+  });
+  await user.clear(input);
+  return input;
+}
+
+// A rename the test answers itself.
+function holdRename() {
+  let finishRename: (value: unknown) => void = () => {};
+  renameDeviceMock.mockReturnValue(
+    new Promise(resolve => {
+      finishRename = resolve;
+    }),
+  );
+  return (value: unknown) => finishRename(value);
 }
 
 describe("DevicesCard", () => {
@@ -55,10 +88,7 @@ describe("DevicesCard", () => {
     // 23:30 UTC on July 5th is already July 6th in Tokyo; read as local
     // time it would stay on the 5th.
     vi.stubEnv("TZ", "Asia/Tokyo");
-    getDevicesMock.mockResolvedValue({
-      error: false,
-      data: { devices: [device({ last_used_at: "2026-07-05 23:30:00" })] },
-    });
+    serveDevices(device({ last_used_at: "2026-07-05 23:30:00" }));
 
     renderCard();
 
@@ -69,7 +99,7 @@ describe("DevicesCard", () => {
   });
 
   it("shows an empty state when no devices are paired", async () => {
-    getDevicesMock.mockResolvedValue({ error: false, data: { devices: [] } });
+    serveDevices();
 
     renderCard();
 
@@ -79,17 +109,12 @@ describe("DevicesCard", () => {
   });
 
   it("lists devices with accessible rename and revoke buttons", async () => {
-    getDevicesMock.mockResolvedValue({
-      error: false,
-      data: { devices: [device(), device({ id: 2, name: "Pixel", platform: "android" })] },
-    });
+    serveDevices(device(), device({ id: 2, name: "Pixel", platform: "android" }));
 
     renderCard();
 
-    const list = await screen.findByRole("list");
-    expect(list).toBeInTheDocument();
+    expect(await screen.findByRole("list")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
-
     expect(
       screen.getByRole("button", { name: "Revoke Living Room TV" }),
     ).toBeInTheDocument();
@@ -99,15 +124,10 @@ describe("DevicesCard", () => {
   });
 
   it("shows the platform with the app version when one is reported", async () => {
-    getDevicesMock.mockResolvedValue({
-      error: false,
-      data: {
-        devices: [
-          device(),
-          device({ id: 2, name: "Pixel", platform: "android", app_version: null }),
-        ],
-      },
-    });
+    serveDevices(
+      device(),
+      device({ id: 2, name: "Pixel", platform: "android", app_version: null }),
+    );
 
     renderCard();
 
@@ -117,21 +137,11 @@ describe("DevicesCard", () => {
   });
 
   it("revokes a device after confirmation", async () => {
-    getDevicesMock.mockResolvedValue({
-      error: false,
-      data: { devices: [device()] },
-    });
+    serveDevices(device());
     revokeDeviceMock.mockResolvedValue({ error: false, message: "Device revoked" });
+    const user = renderCard();
 
-    const user = userEvent.setup();
-    renderCard();
-
-    await user.click(
-      await screen.findByRole("button", { name: "Revoke Living Room TV" }),
-    );
-
-    const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveAccessibleName("Revoke Living Room TV?");
+    expect(await openRevoke(user)).toHaveAccessibleName("Revoke Living Room TV?");
 
     await user.click(screen.getByRole("button", { name: "Revoke" }));
 
@@ -144,23 +154,14 @@ describe("DevicesCard", () => {
   });
 
   it("shows a failure toast and closes the dialog when revoke fails", async () => {
-    getDevicesMock.mockResolvedValue({
-      error: false,
-      data: { devices: [device()] },
-    });
+    serveDevices(device());
     revokeDeviceMock.mockResolvedValue({
       error: true,
       message: "something went wrong",
     });
+    const user = renderCard();
 
-    const user = userEvent.setup();
-    renderCard();
-
-    await user.click(
-      await screen.findByRole("button", { name: "Revoke Living Room TV" }),
-    );
-    await screen.findByRole("alertdialog");
-
+    await openRevoke(user);
     await user.click(screen.getByRole("button", { name: "Revoke" }));
 
     await waitFor(() => {
@@ -178,24 +179,11 @@ describe("DevicesCard", () => {
   });
 
   it("renames a device inline", async () => {
-    getDevicesMock.mockResolvedValue({
-      error: false,
-      data: { devices: [device()] },
-    });
+    serveDevices(device());
     renameDeviceMock.mockResolvedValue({ error: false, message: "Device renamed" });
+    const user = renderCard();
 
-    const user = userEvent.setup();
-    renderCard();
-
-    await user.click(
-      await screen.findByRole("button", { name: "Rename Living Room TV" }),
-    );
-
-    const input = screen.getByRole("textbox", {
-      name: "New name for Living Room TV",
-    });
-    await user.clear(input);
-    await user.type(input, "Bedroom TV");
+    await user.type(await openRename(user), "Bedroom TV");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
@@ -203,45 +191,37 @@ describe("DevicesCard", () => {
     });
   });
 
-  // Closing these used to drop focus on the page body: the Revoke button's
-  // ref was detached before the dialog looked for it, and the inline form
-  // unmounted with nothing to take focus.
+  // Closing these must not drop focus on the page body: the Revoke button's
+  // ref must still be attached when the dialog looks for it, and the inline
+  // form must hand focus on when it unmounts.
   describe("where focus goes afterwards", () => {
+    const renameButton = () =>
+      screen.getByRole("button", { name: "Rename Living Room TV" });
+
     beforeEach(() => {
-      getDevicesMock.mockResolvedValue({
-        error: false,
-        data: { devices: [device(), device({ id: 2, name: "Bedroom TV" })] },
-      });
+      serveDevices(device(), device({ id: 2, name: "Bedroom TV" }));
     });
 
     it("returns to Revoke when the confirmation is cancelled", async () => {
-      const user = userEvent.setup();
-      renderCard();
+      const user = renderCard();
 
-      const revoke = await screen.findByRole("button", {
-        name: "Revoke Living Room TV",
-      });
-      await user.click(revoke);
-      await screen.findByRole("alertdialog");
+      await openRevoke(user);
       await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-      await waitFor(() => expect(revoke).toHaveFocus());
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Revoke Living Room TV" }),
+        ).toHaveFocus(),
+      );
     });
 
     it("moves to the Devices heading once the device is gone", async () => {
       revokeDeviceMock.mockResolvedValue({ error: false, message: "Device revoked" });
-      const user = userEvent.setup();
-      renderCard();
+      const user = renderCard();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Revoke Living Room TV" }),
-      );
-      await screen.findByRole("alertdialog");
+      await openRevoke(user);
       // From here the server no longer lists the device.
-      getDevicesMock.mockResolvedValue({
-        error: false,
-        data: { devices: [device({ id: 2, name: "Bedroom TV" })] },
-      });
+      serveDevices(device({ id: 2, name: "Bedroom TV" }));
       await user.click(screen.getByRole("button", { name: "Revoke" }));
 
       await waitFor(() =>
@@ -254,28 +234,18 @@ describe("DevicesCard", () => {
     });
 
     it("returns to Rename when the inline form is cancelled", async () => {
-      const user = userEvent.setup();
-      renderCard();
+      const user = renderCard();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Rename Living Room TV" }),
-      );
+      await openRename(user);
       await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Rename Living Room TV" }),
-        ).toHaveFocus(),
-      );
+      await waitFor(() => expect(renameButton()).toHaveFocus());
     });
 
     it("cancels the rename on Escape and returns to Rename", async () => {
-      const user = userEvent.setup();
-      renderCard();
+      const user = renderCard();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Rename Living Room TV" }),
-      );
+      await user.click(await screen.findByRole("button", { name: "Rename Living Room TV" }));
       await user.type(
         screen.getByRole("textbox", { name: "New name for Living Room TV" }),
         " 2{Escape}",
@@ -283,34 +253,15 @@ describe("DevicesCard", () => {
 
       expect(screen.queryByRole("textbox")).toBeNull();
       expect(renameDeviceMock).not.toHaveBeenCalled();
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Rename Living Room TV" }),
-        ).toHaveFocus(),
-      );
+      await waitFor(() => expect(renameButton()).toHaveFocus());
     });
 
     it("returns to Rename, under its new name, after a save", async () => {
       renameDeviceMock.mockResolvedValue({ error: false, message: "Device renamed" });
-      const user = userEvent.setup();
-      renderCard();
+      const user = renderCard();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Rename Living Room TV" }),
-      );
-      const input = screen.getByRole("textbox", {
-        name: "New name for Living Room TV",
-      });
-      await user.clear(input);
-      getDevicesMock.mockResolvedValue({
-        error: false,
-        data: {
-          devices: [
-            device({ name: "Den TV" }),
-            device({ id: 2, name: "Bedroom TV" }),
-          ],
-        },
-      });
+      const input = await openRename(user);
+      serveDevices(device({ name: "Den TV" }), device({ id: 2, name: "Bedroom TV" }));
       await user.type(input, "Den TV{Enter}");
 
       await waitFor(() =>
@@ -320,25 +271,12 @@ describe("DevicesCard", () => {
       );
     });
 
-    // The save used to pull focus back to Rename whenever it finished.
+    // The save must not pull focus back to Rename whenever it finishes.
     it("leaves focus where the reader moved it while the rename saved", async () => {
-      let finishRename: (value: unknown) => void = () => {};
-      renameDeviceMock.mockReturnValue(
-        new Promise(resolve => {
-          finishRename = resolve;
-        }),
-      );
-      const user = userEvent.setup();
-      renderCard();
+      const finishRename = holdRename();
+      const user = renderCard();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Rename Living Room TV" }),
-      );
-      const input = screen.getByRole("textbox", {
-        name: "New name for Living Room TV",
-      });
-      await user.clear(input);
-      await user.type(input, "Den TV{Enter}");
+      await user.type(await openRename(user), "Den TV{Enter}");
       const elsewhere = screen.getByRole("button", { name: "Revoke Bedroom TV" });
       elsewhere.focus();
       finishRename({ error: false, message: "Device renamed" });
@@ -348,24 +286,12 @@ describe("DevicesCard", () => {
     });
 
     // Save disables itself while it saves; a real browser then drops focus
-    // on the page body, and a failed save left it there.
+    // on the page body, and a failed save must not leave it there.
     it("moves from Save to the name while it saves, and stays if that fails", async () => {
-      let finishRename: (value: unknown) => void = () => {};
-      renameDeviceMock.mockReturnValue(
-        new Promise(resolve => {
-          finishRename = resolve;
-        }),
-      );
-      const user = userEvent.setup();
-      renderCard();
+      const finishRename = holdRename();
+      const user = renderCard();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Rename Living Room TV" }),
-      );
-      const input = screen.getByRole("textbox", {
-        name: "New name for Living Room TV",
-      });
-      await user.clear(input);
+      const input = await openRename(user);
       await user.type(input, "Den TV");
       screen.getByRole("button", { name: "Save" }).focus();
       await user.keyboard("{Enter}");

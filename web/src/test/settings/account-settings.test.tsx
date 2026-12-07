@@ -191,6 +191,16 @@ function requestsFor(fetchMock: FetchMock, method: string, url: string) {
   );
 }
 
+async function fillPasswordForm(
+  user: ReturnType<typeof userEvent.setup>,
+  current: string,
+  next: string,
+) {
+  await user.type(screen.getByLabelText("Current password"), current);
+  await user.type(screen.getByLabelText("New password"), next);
+  await user.type(screen.getByLabelText("Confirm new password"), next);
+}
+
 describe("Account settings", () => {
   it("keeps the signed-in user when the server refuses a name change", async () => {
     const user = userEvent.setup();
@@ -397,9 +407,7 @@ describe("Account settings", () => {
     const user = userEvent.setup();
     const { router } = await renderAccountRoute(testUser(), { rejectPassword: true });
 
-    await user.type(screen.getByLabelText("Current password"), "WrongPass123");
-    await user.type(screen.getByLabelText("New password"), "NewPass12345");
-    await user.type(screen.getByLabelText("Confirm new password"), "NewPass12345");
+    await fillPasswordForm(user, "WrongPass123", "NewPass12345");
     await user.click(screen.getByRole("button", { name: "Update password" }));
 
     await waitFor(() => {
@@ -413,15 +421,12 @@ describe("Account settings", () => {
     expect(showInfoMock).not.toHaveBeenCalled();
   });
 
-  // Every refusal used to be shown under Current password, whatever it was
-  // about.
+  // A refusal belongs on the field it is about, not always on Current password.
   it("puts a refusal of the new password on the new password field", async () => {
     const user = userEvent.setup();
     await renderAccountRoute(testUser(), { rejectNewPassword: true });
 
-    await user.type(screen.getByLabelText("Current password"), "RightPass123");
-    await user.type(screen.getByLabelText("New password"), "NewPass12345");
-    await user.type(screen.getByLabelText("Confirm new password"), "NewPass12345");
+    await fillPasswordForm(user, "RightPass123", "NewPass12345");
     await user.click(screen.getByRole("button", { name: "Update password" }));
 
     const newPassword = screen.getByLabelText("New password");
@@ -446,9 +451,7 @@ describe("Account settings", () => {
       passwordResponse: passwordRequest.promise,
     });
 
-    await user.type(screen.getByLabelText("Current password"), "WrongPass123");
-    await user.type(screen.getByLabelText("New password"), "NewPass12345");
-    await user.type(screen.getByLabelText("Confirm new password"), "NewPass12345");
+    await fillPasswordForm(user, "WrongPass123", "NewPass12345");
     await user.click(screen.getByRole("button", { name: "Update password" }));
     await screen.findByRole("button", { name: /updating/i });
 
@@ -503,9 +506,7 @@ describe("Account settings", () => {
     const user = userEvent.setup();
     await renderAccountRoute(testUser(), { failPassword: true });
 
-    await user.type(screen.getByLabelText("Current password"), "RightPass123");
-    await user.type(screen.getByLabelText("New password"), "NewPass12345");
-    await user.type(screen.getByLabelText("Confirm new password"), "NewPass12345");
+    await fillPasswordForm(user, "RightPass123", "NewPass12345");
     await user.click(screen.getByRole("button", { name: "Update password" }));
 
     await waitFor(() =>
@@ -597,9 +598,7 @@ describe("Account settings", () => {
     const user = userEvent.setup();
     const { fetchMock } = await renderAccountRoute();
 
-    await user.type(screen.getByLabelText("Current password"), "CurrentPass123");
-    await user.type(screen.getByLabelText("New password"), "short");
-    await user.type(screen.getByLabelText("Confirm new password"), "short");
+    await fillPasswordForm(user, "CurrentPass123", "short");
     await user.click(screen.getByRole("button", { name: "Update password" }));
 
     const alert = screen.getByRole("alert");

@@ -56,6 +56,8 @@ function track(overrides: Partial<TrackType> = {}): TrackType {
   };
 }
 
+const secondTrack = () => track({ id: 43, title: "Basalt" });
+
 function setAudioNumber(
   audio: HTMLAudioElement,
   property: "currentTime" | "duration" | "playbackRate",
@@ -84,6 +86,8 @@ function observeAudioCurrentTime(audio: HTMLAudioElement, initial: number) {
   return set;
 }
 
+const playMock = () => vi.mocked(HTMLMediaElement.prototype.play);
+
 function renderAudioPlayer({
   isExpanded = false,
   onClose,
@@ -100,11 +104,11 @@ function renderAudioPlayer({
   siblings?: ReactNode;
 } = {}) {
   const audioRef = createRef<HTMLAudioElement>();
-  const view = renderWithQueryClient(
+  const element = (playing: TrackType | null) => (
     <>
       {siblings}
       <AudioPlayer
-        track={currentTrack}
+        track={playing}
         tracks={tracks}
         albumCover="/covers/7.jpg"
         albumTitle="Blue Record"
@@ -118,7 +122,9 @@ function renderAudioPlayer({
         onExpand={vi.fn()}
         onClose={onClose}
       />
-    </>);
+    </>
+  );
+  const view = renderWithQueryClient(element(currentTrack));
 
   const audio = view.container.querySelector("audio");
   if (!audio) {
@@ -128,6 +134,8 @@ function renderAudioPlayer({
   return {
     ...view,
     audio,
+    // Re-renders the same player with another track, or none.
+    playTrack: (next: TrackType | null) => view.rerender(element(next)),
   };
 }
 
@@ -193,6 +201,14 @@ function restoreProperty(
   Reflect.deleteProperty(object, property);
 }
 
+function expectChromeButtons(names: string[]) {
+  for (const name of names) {
+    expect(screen.getByRole("button", { name })).toHaveClass(
+      ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
+    );
+  }
+}
+
 describe("AudioPlayer Media Session", () => {
   beforeEach(() => {
     stubMediaElement();
@@ -206,6 +222,8 @@ describe("AudioPlayer Media Session", () => {
   });
 
   afterEach(() => {
+    // Unmount before the media session goes, so the player's cleanup still
+    // finds it.
     cleanup();
     prefersCoarse.value = false;
 
@@ -219,7 +237,6 @@ describe("AudioPlayer Media Session", () => {
       "MediaMetadata",
       originalMediaMetadataDescriptor,
     );
-
   });
 
   it("does not sync position when audio duration is NaN", async () => {
@@ -252,31 +269,17 @@ describe("AudioPlayer Media Session", () => {
     });
 
     setAudioNumber(audio, "duration", 120);
-    setAudioNumber(audio, "currentTime", Number.NaN);
-    setAudioNumber(audio, "playbackRate", Number.NaN);
-
-    act(() => {
-      audio.dispatchEvent(new Event("timeupdate"));
-    });
-
-    expect(mediaSession.setPositionState).toHaveBeenLastCalledWith({
-      duration: 120,
-      playbackRate: 1,
-      position: 0,
-    });
-
-    setAudioNumber(audio, "currentTime", 999);
-    setAudioNumber(audio, "playbackRate", 1.25);
-
-    act(() => {
-      audio.dispatchEvent(new Event("timeupdate"));
-    });
-
-    expect(mediaSession.setPositionState).toHaveBeenLastCalledWith({
-      duration: 120,
-      playbackRate: 1.25,
-      position: 120,
-    });
+    for (const [currentTime, playbackRate, expected] of [
+      [Number.NaN, Number.NaN, { duration: 120, playbackRate: 1, position: 0 }],
+      [999, 1.25, { duration: 120, playbackRate: 1.25, position: 120 }],
+    ] as const) {
+      setAudioNumber(audio, "currentTime", currentTime);
+      setAudioNumber(audio, "playbackRate", playbackRate);
+      act(() => {
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+      expect(mediaSession.setPositionState).toHaveBeenLastCalledWith(expected);
+    }
   });
 
   it("does not throw when MediaMetadata is unavailable", () => {
@@ -291,74 +294,39 @@ describe("AudioPlayer Media Session", () => {
 
   it("clears media session metadata when playback stops", () => {
     const mediaSession = mockMediaSession();
-    const sharedProps = {
-      tracks: [track()],
-      albumCover: "/covers/7.jpg",
-      albumTitle: "Blue Record",
-      musicianName: "The Band",
-      onTrackChange: vi.fn(),
-      audioRef: createRef<HTMLAudioElement>(),
-      isPlaying: false,
-      onPlayStateChange: vi.fn(),
-      isExpanded: false,
-      onMinimize: vi.fn(),
-      onExpand: vi.fn(),
-    };
-
-    const { rerender } = renderWithQueryClient(<AudioPlayer track={track()} {...sharedProps} />);
+    const { playTrack } = renderAudioPlayer();
     expect(mediaSession.metadata).not.toBeNull();
 
-    rerender(<AudioPlayer track={null} {...sharedProps} />);
+    playTrack(null);
     expect(mediaSession.metadata).toBeNull();
   });
 
   it("resets the displayed position when the track changes", () => {
     mockMediaSession();
     const first = track();
-    const second = track({ id: 43, title: "Basalt" });
-    const sharedProps = {
+    const second = secondTrack();
+    const { audio, playTrack } = renderAudioPlayer({
+      currentTrack: first,
       tracks: [first, second],
-      albumCover: "/covers/7.jpg",
-      albumTitle: "Blue Record",
-      musicianName: "The Band",
-      onTrackChange: vi.fn(),
-      audioRef: createRef<HTMLAudioElement>(),
-      isPlaying: false,
-      onPlayStateChange: vi.fn(),
-      isExpanded: false,
-      onMinimize: vi.fn(),
-      onExpand: vi.fn(),
-    };
+    });
+    const seekValues = () =>
+      screen
+        .getAllByRole("slider", { name: "Seek through track" })
+        .map((slider) => (slider as HTMLInputElement).value);
 
-    const { rerender, container } = renderWithQueryClient(
-      <AudioPlayer track={first} {...sharedProps} />);
-
-    const audio = container.querySelector("audio");
-    if (!audio) {
-      throw new Error("Audio element was not rendered");
-    }
     setAudioNumber(audio, "duration", 120);
     setAudioNumber(audio, "currentTime", 60);
     act(() => {
       audio.dispatchEvent(new Event("durationchange"));
       audio.dispatchEvent(new Event("timeupdate"));
     });
-
-    for (const slider of screen.getAllByRole("slider", {
-      name: "Seek through track",
-    })) {
-      expect((slider as HTMLInputElement).value).toBe("60");
-    }
+    expect(new Set(seekValues())).toEqual(new Set(["60"]));
 
     // The new track's media events have not fired yet; the old position and
     // duration must not linger on the progress bar.
-    rerender(<AudioPlayer track={second} {...sharedProps} />);
+    playTrack(second);
 
-    for (const slider of screen.getAllByRole("slider", {
-      name: "Seek through track",
-    })) {
-      expect((slider as HTMLInputElement).value).toBe("0");
-    }
+    expect(new Set(seekValues())).toEqual(new Set(["0"]));
   });
 
   it("keeps minimized audio chrome labelled and reduced-motion safe", () => {
@@ -373,23 +341,17 @@ describe("AudioPlayer Media Session", () => {
       }),
     ).toHaveClass(...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "));
     // A single-track queue has no previous track, so the button restarts.
-    expect(
-      screen.getByRole("button", { name: "Restart track" }),
-    ).toHaveClass(...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "));
+    expectChromeButtons([
+      "Restart track",
+      "Play",
+      "No next track",
+      "Stop playback and close player",
+    ]);
     expect(screen.getByRole("button", { name: "Restart track" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Play" })).toHaveClass(
-      ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
-    );
-    expect(screen.getByRole("button", { name: "No next track" })).toHaveClass(
-      ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
-    );
     expect(screen.getByRole("button", { name: "No next track" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
-    expect(
-      screen.getByRole("button", { name: "Stop playback and close player" }),
-    ).toHaveClass(...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "));
   });
 
   it("keeps expanded audio chrome labelled and reduced-motion safe", () => {
@@ -400,24 +362,14 @@ describe("AudioPlayer Media Session", () => {
         name: "Now playing: Alabaster by The Band",
       }),
     ).toHaveClass(...MOTION_MEDIA_OVERLAY_ENTER_CLASS.split(" "));
-    expect(
-      screen.getByRole("button", { name: "Minimize player (Escape)" }),
-    ).toHaveClass(...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "));
-    expect(
-      screen.getByRole("button", { name: "Stop playback and close player" }),
-    ).toHaveClass(...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "));
-    expect(
-      screen.getByRole("button", { name: "Restart track" }),
-    ).toHaveClass(...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "));
-    expect(screen.getByRole("button", { name: "Play" })).toHaveClass(
-      ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
-    );
-    expect(screen.getByRole("button", { name: "No next track" })).toHaveClass(
-      ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
-    );
-    expect(screen.getByRole("button", { name: "Mute (M)" })).toHaveClass(
-      ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
-    );
+    expectChromeButtons([
+      "Minimize player (Escape)",
+      "Stop playback and close player",
+      "Restart track",
+      "Play",
+      "No next track",
+      "Mute (M)",
+    ]);
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
       "Press Escape to minimize.",
     );
@@ -465,7 +417,7 @@ describe("AudioPlayer Media Session", () => {
     expect(loadingButton).toHaveAttribute("aria-busy", "true");
 
     // The click guard replaces `disabled`: no play/pause while loading.
-    (HTMLMediaElement.prototype.play as ReturnType<typeof vi.fn>).mockClear();
+    playMock().mockClear();
     fireEvent.click(loadingButton);
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
@@ -486,25 +438,11 @@ describe("AudioPlayer Media Session", () => {
 
   it("keeps tab focus inside the expanded player", async () => {
     const user = userEvent.setup();
-    renderWithQueryClient(
-      <>
-        <button type="button">Outside player</button>
-        <AudioPlayer
-          track={track()}
-          tracks={[track()]}
-          albumCover="/covers/7.jpg"
-          albumTitle="Blue Record"
-          musicianName="The Band"
-          onTrackChange={vi.fn()}
-          audioRef={createRef<HTMLAudioElement>()}
-          isPlaying={false}
-          onPlayStateChange={vi.fn()}
-          isExpanded
-          onMinimize={vi.fn()}
-          onExpand={vi.fn()}
-          onClose={vi.fn()}
-        />
-      </>);
+    renderAudioPlayer({
+      isExpanded: true,
+      onClose: vi.fn(),
+      siblings: <button type="button">Outside player</button>,
+    });
 
     const dialog = screen.getByRole("dialog", {
       name: "Now playing: Alabaster by The Band",
@@ -512,8 +450,7 @@ describe("AudioPlayer Media Session", () => {
     const focusableElements = dialog.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled])',
     );
-    const lastElement = focusableElements[focusableElements.length - 1];
-    lastElement.focus();
+    focusableElements[focusableElements.length - 1].focus();
 
     await user.tab();
 
@@ -539,11 +476,18 @@ describe("AudioPlayer Media Session", () => {
   });
 
   describe("previous and next controls", () => {
-    function secondTrack(): TrackType {
-      return track({
-        id: 43,
-        title: "Basalt",
+    // Plays the second of two tracks, `timeSec` in.
+    function renderSecondTrack(timeSec: number) {
+      const first = track();
+      const current = secondTrack();
+      const onTrackChange = vi.fn();
+      const { audio } = renderAudioPlayer({
+        currentTrack: current,
+        tracks: [first, current],
+        onTrackChange,
       });
+      const setCurrentTime = observeAudioCurrentTime(audio, timeSec);
+      return { audio, first, onTrackChange, setCurrentTime };
     }
 
     it("restarts the only track when previous is pressed", () => {
@@ -558,15 +502,7 @@ describe("AudioPlayer Media Session", () => {
     });
 
     it("restarts the current track when previous is pressed past the threshold", () => {
-      const first = track();
-      const current = secondTrack();
-      const onTrackChange = vi.fn();
-      const { audio } = renderAudioPlayer({
-        currentTrack: current,
-        tracks: [first, current],
-        onTrackChange,
-      });
-      const setCurrentTime = observeAudioCurrentTime(audio, 10);
+      const { audio, onTrackChange, setCurrentTime } = renderSecondTrack(10);
 
       // Sync the rendered time so the label reflects the restart behavior.
       act(() => {
@@ -580,15 +516,7 @@ describe("AudioPlayer Media Session", () => {
     });
 
     it("navigates to the previous track near the start of playback", () => {
-      const first = track();
-      const current = secondTrack();
-      const onTrackChange = vi.fn();
-      const { audio } = renderAudioPlayer({
-        currentTrack: current,
-        tracks: [first, current],
-        onTrackChange,
-      });
-      const setCurrentTime = observeAudioCurrentTime(audio, 1);
+      const { first, onTrackChange, setCurrentTime } = renderSecondTrack(1);
 
       fireEvent.click(screen.getByRole("button", { name: "Previous track" }));
 
@@ -598,22 +526,11 @@ describe("AudioPlayer Media Session", () => {
 
     it("applies the same previous behavior to the media session handler", () => {
       const mediaSession = mockMediaSession();
-      const first = track();
-      const current = secondTrack();
-      const onTrackChange = vi.fn();
-      const { audio } = renderAudioPlayer({
-        currentTrack: current,
-        tracks: [first, current],
-        onTrackChange,
-      });
-      observeAudioCurrentTime(audio, 1);
+      const { first, onTrackChange } = renderSecondTrack(1);
 
       const previousHandler = mediaSession.setActionHandler.mock.calls
         .filter(([action, handler]) => action === "previoustrack" && handler)
-        .at(-1)?.[1] as (() => void) | undefined;
-      if (!previousHandler) {
-        throw new Error("previoustrack handler was not registered");
-      }
+        .at(-1)?.[1] as () => void;
 
       act(() => {
         previousHandler();
@@ -649,81 +566,45 @@ describe("AudioPlayer Media Session", () => {
   });
 
   describe("global keyboard shortcut guards", () => {
-    const dialogStub = (
-      <div role="dialog" aria-label="Stub dialog">
-        <button type="button">Dialog button</button>
-      </div>
-    );
+    const outsideButton = <button type="button">Outside button</button>;
+
+    // Focuses the element and presses `key` on it; true when the shortcut
+    // layer left the event unprevented.
+    function pressOn(element: HTMLElement, key: string) {
+      element.focus();
+      return fireEvent.keyDown(element, { key });
+    }
 
     it("toggles playback with Space on controls inside the player chrome", () => {
       const { audio } = renderAudioPlayer();
       observeAudioCurrentTime(audio, 42);
-
-      const prevButton = screen.getByRole("button", { name: "Restart track" });
-      prevButton.focus();
-
-      const playMock = HTMLMediaElement.prototype.play as ReturnType<
-        typeof vi.fn
-      >;
-      const playCallsBefore = playMock.mock.calls.length;
+      const playCallsBefore = playMock().mock.calls.length;
 
       // Video-player parity: Space controls playback anywhere inside the
       // player's own chrome (jsdom audio reports paused, so toggle plays).
-      const defaultNotPrevented = fireEvent.keyDown(prevButton, { key: " " });
+      const prevButton = screen.getByRole("button", { name: "Restart track" });
 
-      expect(defaultNotPrevented).toBe(false);
-      expect(playMock.mock.calls.length).toBe(playCallsBefore + 1);
+      expect(pressOn(prevButton, " ")).toBe(false);
+      expect(playMock().mock.calls.length).toBe(playCallsBefore + 1);
     });
 
-    it("leaves Space to activate focused controls outside the player", () => {
+    it.each([
+      ["leaves Space to activate focused controls outside the player", "Outside button", " "],
+      // Space is claimed by playback inside the chrome, so Enter must still
+      // activate the focused control (design-system §3.5).
+      ["leaves Enter to activate controls inside the player chrome", "Stop playback and close player", "Enter"],
+    ])("%s", (_name, buttonName, key) => {
       const { audio } = renderAudioPlayer({
-        siblings: <button type="button">Outside button</button>,
+        onClose: vi.fn(),
+        siblings: outsideButton,
       });
       observeAudioCurrentTime(audio, 42);
+      const playCallsBefore = playMock().mock.calls.length;
 
-      const outsideButton = screen.getByRole("button", {
-        name: "Outside button",
-      });
-      outsideButton.focus();
+      const button = screen.getByRole("button", { name: buttonName });
 
-      const playMock = HTMLMediaElement.prototype.play as ReturnType<
-        typeof vi.fn
-      >;
-      const playCallsBefore = playMock.mock.calls.length;
-
-      const defaultNotPrevented = fireEvent.keyDown(outsideButton, {
-        key: " ",
-      });
-
-      expect(defaultNotPrevented).toBe(true);
-      expect(playMock.mock.calls.length).toBe(playCallsBefore);
-      expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
-    });
-
-    // Space is claimed by playback inside the chrome, so Enter must still be
-    // available to activate the focused control (design-system §3.5).
-    it("leaves Enter to activate controls inside the player chrome", () => {
-      const onClose = vi.fn();
-      renderAudioPlayer({ onClose });
-
-      const closeButton = screen.getByRole("button", {
-        name: "Stop playback and close player",
-      });
-      closeButton.focus();
-
-      const playMock = HTMLMediaElement.prototype.play as ReturnType<
-        typeof vi.fn
-      >;
-      const playCallsBefore = playMock.mock.calls.length;
-
-      const defaultNotPrevented = fireEvent.keyDown(closeButton, {
-        key: "Enter",
-      });
-
-      // Not consumed by the shortcut layer, so the browser's own button
-      // activation still runs.
-      expect(defaultNotPrevented).toBe(true);
-      expect(playMock.mock.calls.length).toBe(playCallsBefore);
+      expect(pressOn(button, key)).toBe(true);
+      expect(playMock().mock.calls.length).toBe(playCallsBefore);
       expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
     });
 
@@ -742,63 +623,48 @@ describe("AudioPlayer Media Session", () => {
       const { audio } = renderAudioPlayer();
       setAudioNumber(audio, "duration", 120);
       const setCurrentTime = observeAudioCurrentTime(audio, 30);
-      const playMock = HTMLMediaElement.prototype.play as ReturnType<
-        typeof vi.fn
-      >;
 
       // The observed currentTime tracks each write: 30 → 40 → 30 → 0.
-      fireEvent.keyDown(document.body, { key: "l" });
-      expect(setCurrentTime).toHaveBeenLastCalledWith(40);
-
-      fireEvent.keyDown(document.body, { key: "j" });
-      expect(setCurrentTime).toHaveBeenLastCalledWith(30);
-
-      fireEvent.keyDown(document.body, { key: "0" });
-      expect(setCurrentTime).toHaveBeenLastCalledWith(0);
+      for (const [key, time] of [["l", 40], ["j", 30], ["0", 0]] as const) {
+        fireEvent.keyDown(document.body, { key });
+        expect(setCurrentTime).toHaveBeenLastCalledWith(time);
+      }
       expect(setCurrentTime).toHaveBeenCalledTimes(3);
 
-      const playCallsBefore = playMock.mock.calls.length;
+      const playCallsBefore = playMock().mock.calls.length;
       fireEvent.keyDown(document.body, { key: "k" });
-      expect(playMock.mock.calls.length).toBe(playCallsBefore + 1);
+      expect(playMock().mock.calls.length).toBe(playCallsBefore + 1);
     });
 
     it("ignores shortcuts fired from inside a foreign dialog", () => {
       const onTrackChange = vi.fn();
       const { audio } = renderAudioPlayer({
         onTrackChange,
-        siblings: dialogStub,
+        siblings: (
+          <div role="dialog" aria-label="Stub dialog">
+            <button type="button">Dialog button</button>
+          </div>
+        ),
       });
       const setCurrentTime = observeAudioCurrentTime(audio, 42);
+      const dialogButton = screen.getByRole("button", { name: "Dialog button" });
 
-      const dialogButton = screen.getByRole("button", {
-        name: "Dialog button",
-      });
-      dialogButton.focus();
-
-      fireEvent.keyDown(dialogButton, { key: "p" });
-      fireEvent.keyDown(dialogButton, { key: "ArrowRight" });
+      pressOn(dialogButton, "p");
+      pressOn(dialogButton, "ArrowRight");
 
       expect(onTrackChange).not.toHaveBeenCalled();
       expect(setCurrentTime).not.toHaveBeenCalled();
     });
 
     it("keeps arrow seeking off buttons outside the player but on inside it", () => {
-      const { audio } = renderAudioPlayer({
-        siblings: <button type="button">Outside button</button>,
-      });
+      const { audio } = renderAudioPlayer({ siblings: outsideButton });
       setAudioNumber(audio, "duration", 120);
       const setCurrentTime = observeAudioCurrentTime(audio, 30);
 
-      const outsideButton = screen.getByRole("button", {
-        name: "Outside button",
-      });
-      outsideButton.focus();
-      fireEvent.keyDown(outsideButton, { key: "ArrowRight" });
+      pressOn(screen.getByRole("button", { name: "Outside button" }), "ArrowRight");
       expect(setCurrentTime).not.toHaveBeenCalled();
 
-      const prevButton = screen.getByRole("button", { name: "Restart track" });
-      prevButton.focus();
-      fireEvent.keyDown(prevButton, { key: "ArrowRight" });
+      pressOn(screen.getByRole("button", { name: "Restart track" }), "ArrowRight");
       expect(setCurrentTime).toHaveBeenCalledWith(40);
     });
 
@@ -816,59 +682,39 @@ describe("AudioPlayer Media Session", () => {
       const { audio } = renderAudioPlayer();
       const setCurrentTime = observeAudioCurrentTime(audio, 30);
 
-      const defaultNotPrevented = fireEvent.keyDown(document.body, {
-        key: "Home",
-      });
-
-      expect(defaultNotPrevented).toBe(false);
+      expect(fireEvent.keyDown(document.body, { key: "Home" })).toBe(false);
       expect(setCurrentTime).toHaveBeenCalledWith(0);
     });
 
-    it("leaves Home on an external tab control unhandled", () => {
-      const { audio } = renderAudioPlayer({
-        siblings: <button role="tab" type="button">Outside tab</button>,
-      });
+    // jsdom does not perform a range input's native Home action, so the
+    // guard must leave the event unprevented for a browser to do it.
+    it.each([
+      [
+        "leaves Home on an external tab control unhandled",
+        { siblings: <button role="tab" type="button">Outside tab</button> },
+        () => screen.getByRole("tab", { name: "Outside tab" }),
+      ],
+      [
+        "leaves Home on the expanded volume slider to the native control",
+        { isExpanded: true },
+        () => screen.getByRole("slider", { name: "Volume" }),
+      ],
+    ])("%s", (_name, options, target) => {
+      const { audio } = renderAudioPlayer(options);
       const setCurrentTime = observeAudioCurrentTime(audio, 30);
-      const outsideTab = screen.getByRole("tab", { name: "Outside tab" });
 
-      outsideTab.focus();
-      const defaultNotPrevented = fireEvent.keyDown(outsideTab, {
-        key: "Home",
-      });
-
-      expect(defaultNotPrevented).toBe(true);
-      expect(setCurrentTime).not.toHaveBeenCalled();
-    });
-
-    it("leaves Home on the expanded volume slider to the native control", () => {
-      const { audio } = renderAudioPlayer({ isExpanded: true });
-      const setCurrentTime = observeAudioCurrentTime(audio, 30);
-      const volumeSlider = screen.getByRole("slider", { name: "Volume" });
-      volumeSlider.focus();
-
-      // jsdom does not perform the range input's native Home action, so the
-      // global guard must leave the event unprevented for a browser to do it.
-      const defaultNotPrevented = fireEvent.keyDown(volumeSlider, {
-        key: "Home",
-      });
-
-      expect(defaultNotPrevented).toBe(true);
+      expect(pressOn(target(), "Home")).toBe(true);
       expect(setCurrentTime).not.toHaveBeenCalled();
     });
 
     it("prevents Space without toggling playback while audio is loading", () => {
       const { audio } = renderAudioPlayer();
-      const playMock = HTMLMediaElement.prototype.play as ReturnType<
-        typeof vi.fn
-      >;
 
       fireEvent(audio, new Event("loadstart"));
-      playMock.mockClear();
+      playMock().mockClear();
 
-      const defaultNotPrevented = fireEvent.keyDown(document.body, { key: " " });
-
-      expect(defaultNotPrevented).toBe(false);
-      expect(playMock).not.toHaveBeenCalled();
+      expect(fireEvent.keyDown(document.body, { key: " " })).toBe(false);
+      expect(playMock()).not.toHaveBeenCalled();
       expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
     });
 
@@ -884,17 +730,15 @@ describe("AudioPlayer Media Session", () => {
       const [seekSlider] = screen.getAllByRole("slider", {
         name: "Seek through track",
       });
-      seekSlider.focus();
 
       // m must reach the global shortcut even with the slider focused…
-      fireEvent.keyDown(seekSlider, { key: "m" });
+      pressOn(seekSlider, "m");
       expect(audio.muted).toBe(true);
 
       // …while the global arrow handler stays out of the slider's way
       // (the slider's own handler seeks ±5; the global one would add ±10).
       fireEvent.keyDown(seekSlider, { key: "ArrowRight" });
-      expect(setCurrentTime).toHaveBeenCalledTimes(1);
-      expect(setCurrentTime).toHaveBeenCalledWith(35);
+      expect(setCurrentTime).toHaveBeenCalledExactlyOnceWith(35);
     });
 
     it("suppresses shortcuts from text inputs", () => {
@@ -903,9 +747,7 @@ describe("AudioPlayer Media Session", () => {
       });
       setAudioNumber(audio, "duration", 120);
 
-      const textInput = screen.getByRole("textbox", { name: "Search stub" });
-      textInput.focus();
-      fireEvent.keyDown(textInput, { key: "m" });
+      pressOn(screen.getByRole("textbox", { name: "Search stub" }), "m");
 
       expect(audio.muted).toBe(false);
     });
@@ -913,27 +755,14 @@ describe("AudioPlayer Media Session", () => {
 
   describe("live region announcements", () => {
     it("announces track changes while minimized", () => {
-      const audioRef = createRef<HTMLAudioElement>();
       const first = track();
-      const second = track({ id: 43, title: "Basalt" });
-      const sharedProps = {
+      const second = secondTrack();
+      const { container, playTrack } = renderAudioPlayer({
+        currentTrack: first,
         tracks: [first, second],
-        albumCover: "/covers/7.jpg",
-        albumTitle: "Blue Record",
-        musicianName: "The Band",
-        onTrackChange: vi.fn(),
-        audioRef,
-        isPlaying: false,
-        onPlayStateChange: vi.fn(),
-        isExpanded: false,
-        onMinimize: vi.fn(),
-        onExpand: vi.fn(),
-      };
+      });
 
-      const { rerender, container } = renderWithQueryClient(
-        <AudioPlayer track={first} {...sharedProps} />);
-
-      rerender(<AudioPlayer track={second} {...sharedProps} />);
+      playTrack(second);
 
       const liveRegion = container.querySelector('[aria-live="polite"]');
       expect(liveRegion).not.toBeNull();
