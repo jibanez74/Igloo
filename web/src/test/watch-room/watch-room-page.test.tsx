@@ -789,8 +789,11 @@ describe("WatchRoomPageContent", () => {
   it("ignores malformed websocket messages and reconnects after an unintentional close", async () => {
     renderRoomPage(guestRoom());
 
-    await waitForJoin();
-    const firstSocket = await waitForSocket();
+    await waitFor(() => {
+      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+    const firstSocket = FakeWebSocket.instances[0];
     firstSocket.emitRawMessage("{not json");
     firstSocket.emitMessage({
       type: "room_snapshot",
@@ -1838,13 +1841,15 @@ describe("WatchRoomPageContent", () => {
       const fetchMock = vi.fn(async () => new Response(null, { status }));
       vi.stubGlobal("fetch", fetchMock);
       const opened = await openRoom();
-      const { onError } = lastVideoPlayerProps.current as unknown as {
-        onError: (message: string | null) => void;
-      };
-      const reportError = (message: string) =>
+      // Reads the player's current handler, as the page would call it.
+      const reportError = (message: string) => {
+        const { onError } = lastVideoPlayerProps.current as unknown as {
+          onError: (message: string | null) => void;
+        };
         act(() => {
           onError(message);
         });
+      };
       return { ...opened, fetchMock, reportError };
     }
 

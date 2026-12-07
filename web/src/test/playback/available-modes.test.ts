@@ -57,8 +57,8 @@ describe("getAvailableModes container gate", () => {
     expect(ids).toContain("remux");
   });
 
-  // Audit matrix row 7: MKV must never be offered for direct play — Chrome and
-  // Firefox stall silently at 0ms with no MediaError. video/webm and video/ogg
+  // MKV must never be offered for direct play: Chrome and Firefox stall
+  // silently at 0ms with no MediaError. video/webm and video/ogg
   // are unreachable dead values and must stay refused too.
   it.each([
     "video/x-matroska",
@@ -73,23 +73,23 @@ describe("getAvailableModes container gate", () => {
 });
 
 describe("direct-play audio ambiguity gate", () => {
-  // Audit §6.2: refuse on ambiguity, not on absence.
+  // Refuse on ambiguity, not on absence.
   it.each([
     ["single stream", [false], true],
     ["single default-flagged stream", [true], true],
-    // Row 16: no flags at all — browsers follow track order, stream 0 plays.
+    // No flags at all: browsers follow track order, so stream 0 plays.
     ["multiple streams, no defaults", [false, false, false], true],
     ["multiple streams, single default on stream 0", [true, false], true],
-    // Row 16b / 18: the container says a later stream is the one that plays.
+    // The container says a later stream is the one that plays.
     ["single default on a non-zero index", [false, true], false],
-    // Row 16c: more than one default is browser-defined behaviour.
+    // More than one default is browser-defined behaviour.
     ["multiple defaults", [true, true], false],
   ])("%s → eligible=%s", (_name, defaults, wantEligible) => {
     const streams = defaults.map((is_default) => ({ is_default }));
     expect(directPlayAudioSelectionEligible(streams)).toBe(wantEligible);
   });
 
-  // Row 18: AAC commentary first, the flagged main track second — the codec
+  // AAC commentary first, the flagged main track second — the codec
   // gate alone would pass (stream 0 is AAC), the ambiguity gate must refuse.
   it("refuses direct play when the default disposition is not on stream 0", () => {
     const ids = modesFor({
@@ -119,7 +119,7 @@ describe("direct-play audio ambiguity gate", () => {
 });
 
 describe("browser-safe H.264 gate", () => {
-  // Audit matrix row 22: browsers cannot decode 10-bit / 4:2:2 / 4:4:4 H.264;
+  // Browsers cannot decode 10-bit / 4:2:2 / 4:4:4 H.264;
   // these must fall to the HLS path even though the codec name passes.
   it.each([
     ["High 10 profile", { codec_profile: { String: "High 10", Valid: true } }],
@@ -150,17 +150,16 @@ describe("browser-safe H.264 gate", () => {
       const ids = modesFor({ video: h264Video(overrides) });
       expect(ids).not.toContain("direct");
       // Remux copies the stream untouched, so the server refuses these for the
-      // same reason and falls back to a transcode. Offering remux here
-      // advertised a mode that never ran and left the badge reporting a stream
-      // copy while a full transcode was running (audit H3).
+      // same reason and transcodes; offering remux would advertise a mode that
+      // never runs, with the badge reporting a stream copy during a transcode.
       expect(ids).not.toContain("remux");
       // A transcode path must still be offered, or the file becomes unplayable.
       expect(ids.length).toBeGreaterThan(0);
     },
   );
 
-  // "nv12" and "yuv410p" contain "12"/"10", so a substring marker list read
-  // them as high bit depth and refused a file browsers decode fine.
+  // "nv12" and "yuv410p" contain "12"/"10": a substring match on bit-depth
+  // markers would refuse files browsers decode fine.
   it.each(["yuv420p", "yuvj420p", "nv12", "nv21"])(
     "keeps direct play for the 8-bit 4:2:0 pixel format %s",
     pixelFormat => {
@@ -263,7 +262,7 @@ describe("directPlayModeLabel", () => {
     is_default: false,
   });
 
-  // Audit D9: when direct play is active the audible stream is always
+  // When direct play is active the audible stream is always
   // ordinal 0, so the badge can name its language with certainty.
   it("names the first stream's language", () => {
     expect(directPlayModeLabel([audioStream("eng")])).toBe(

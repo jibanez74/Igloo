@@ -453,7 +453,7 @@ describe("VideoPlayer play request across a source swap", () => {
   });
 
   it("plays a replacement native source right after assigning it", async () => {
-    stubNativeFetch(vi.fn().mockResolvedValue(nativeManifestResponse(200).response));
+    stubNativeFetch(vi.fn(async () => nativeManifestResponse(200).response));
     const play = spyOnPlay();
     const nextSrc =
       "/api/movies/1/hls/remux/playlist.m3u8?playback_session=uuid&start=1200";
@@ -1230,7 +1230,12 @@ describe("VideoPlayer HLS capability and effective profile", () => {
 
   // A player whose local start follows the actual start it reports, the
   // way the playback page wires it.
-  function ActualStartHarness(props: Partial<PlayerProps>) {
+  // `freshOnActualStart` hands a new callback on every render, as an inline
+  // arrow on the page would.
+  function ActualStartHarness({
+    freshOnActualStart = false,
+    ...props
+  }: Partial<PlayerProps> & { freshOnActualStart?: boolean }) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [actualStartSec, setActualStartSec] = useState(590);
     return (
@@ -1242,7 +1247,14 @@ describe("VideoPlayer HLS capability and effective profile", () => {
         onError={vi.fn()}
         startSec={600 - actualStartSec}
         requestedStartSec={590}
-        onActualStart={setActualStartSec}
+        onActualStart={
+          freshOnActualStart
+            ? (nextStartSec) =>
+                setActualStartSec((previous) =>
+                  previous === nextStartSec ? previous : nextStartSec,
+                )
+            : setActualStartSec
+        }
         {...props}
       />
     );
@@ -1298,7 +1310,7 @@ describe("VideoPlayer HLS capability and effective profile", () => {
   );
 
   it("rebuilds at most once when an earlier actual start changes the local offset", async () => {
-    render(<ActualStartHarness />);
+    render(<ActualStartHarness freshOnActualStart />);
     await waitFor(() => {
       expect(fakeHlsInstances).toHaveLength(1);
     });

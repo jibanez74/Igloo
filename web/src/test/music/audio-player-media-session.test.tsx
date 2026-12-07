@@ -298,7 +298,7 @@ describe("AudioPlayer Media Session", () => {
 
   it("clears media session metadata when playback stops", () => {
     const mediaSession = mockMediaSession();
-    const { playTrack } = renderAudioPlayer();
+    const { playTrack } = renderAudioPlayer({ tracks: [track()] });
     expect(mediaSession.metadata).not.toBeNull();
 
     playTrack(null);
@@ -445,6 +445,7 @@ describe("AudioPlayer Media Session", () => {
     renderAudioPlayer({
       isExpanded: true,
       onClose: vi.fn(),
+      tracks: [track()],
       siblings: <button type="button">Outside player</button>,
     });
 
