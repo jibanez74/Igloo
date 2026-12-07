@@ -10,17 +10,14 @@ type LibraryCopy<Phase extends string> = {
   lower: string;
   states: Record<ScanState, string>;
   phases: Record<Phase, string>;
-  // Wording of the enrichment line: "<provider>: <processed> of <total> <attempted> · <enriched> <enrichedLabel> · …"
   enrichment: { provider: string; attempted: string; enriched: string };
   removed: string;
   unavailable: string;
   deferred: string;
-  // A run of the changes the library watcher detected, rather than a scan.
   changes: { running: string; completed: string };
 };
 
-// lower is passed rather than derived: "TV shows" keeps its capitals
-// mid-sentence, where toLowerCase would produce "tv shows".
+// "TV shows" keeps its capitals mid-sentence.
 const stateLabels = (noun: string, lower: string, committed: string): Record<ScanState, string> => ({
   idle: `No ${lower} scan has run yet.`,
   running: `${noun} scan running`,
@@ -84,10 +81,7 @@ const SHOW_COPY: LibraryCopy<ShowScanStatus["phase"]> = {
   changes: { running: "Applying detected TV show changes", completed: "Detected TV show changes applied" },
 };
 
-// The music library's background lookups run after each scan, so their line
-// shows whatever the scan's state; it is not announced, since it changes on
-// every poll for minutes at a time.
-// Each stage names its line, what it counts and what its counters mean.
+// Shown whatever the scan's state, and not announced: it changes every poll.
 const LOOKUP_STAGES: Record<
   NonNullable<MusicScanStatus["lookups"]["stage"]>,
   { label: string; noun: string; matched: string; unmatched: string }
@@ -107,14 +101,12 @@ const lookupsLine = (lookups: MusicScanStatus["lookups"]) => {
   return `${stage.label}: ${lookups.processed} of ${lookups.total} ${stage.noun} checked · ${lookups.matched} ${stage.matched} · ${lookups.failed} failed · ${lookups.unmatched} ${stage.unmatched}${paused}`;
 };
 
-// A pass with no album to read, or none yet, has nothing to show.
 const visibleLookups = (props: Props) => {
   const lookups = props.library === "music" ? props.status?.lookups : undefined;
   const hasPass = lookups !== undefined && lookups.total > 0;
   return hasPass ? lookups : undefined;
 };
 
-// A watcher run defers a file still being written and retries it itself.
 const WATCHED_DEFERRED = "Files still being written are retried by the library watcher once they are quiet.";
 
 type Props = { unavailable: boolean } & (
@@ -123,16 +115,13 @@ type Props = { unavailable: boolean } & (
   | { library: "shows"; status?: ShowScanStatus }
 );
 
-// The discriminated props keep each library's status typed against its own
-// phase enum; the copy tables carry everything else that differs.
 const COPY = { movies: MOVIE_COPY, music: MUSIC_COPY, shows: SHOW_COPY };
 
 const copyFor = (props: Props) => COPY[props.library];
 
 const phaseLabel = (props: Props) => {
   const phase = props.status?.phase ?? "idle";
-  // Every library's phase set is a subset of the movie phases, so the copy
-  // table for this library always has an entry for its own status.
+  // Every library's phases are a subset of the movie phases.
   return (copyFor(props).phases as Record<string, string>)[phase];
 };
 
@@ -140,8 +129,7 @@ const enrichmentLine = (props: Props) => {
   if (!props.status) return null;
   const { provider, attempted, enriched } = copyFor(props).enrichment;
   const status = props.status;
-  // Music has no pending count, so that tally is omitted rather than reported
-  // as zero.
+  // Music has no pending count: omitted rather than reported as zero.
   const pending = props.library === "movies" || props.library === "shows"
     ? ` · ${props.status.pending_enrichment} pending`
     : "";

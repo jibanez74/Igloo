@@ -23,17 +23,14 @@ import type { ContinueWatchingItemType } from "@/types/home";
 import type { LatestMovieType } from "@/types/movies";
 
 type Featured = {
-  /** Why this title is here, above its name. */
   eyebrow: string;
   title: string;
-  /** Facts under the title: a year, or the episode. */
   facts: string[];
   overview: string;
   backdropUrl: string;
   posterUrl: string;
   detailsLink: LinkProps;
   playLink: LinkProps;
-  /** Set when the title is in progress: play resumes it. */
   progress?: { progressSec: number; durationSec: number };
 };
 
@@ -101,12 +98,7 @@ function featuredNewMovie(movie: LatestMovieType): Featured {
 }
 
 /**
- * The one title the home page leads with: what the reader was last watching,
- * or, with nothing in progress, the newest movie in the library. It renders
- * nothing when there is neither, and the rows below say why the page is bare.
- *
- * Both queries are awaited by the home route's loader, so this draws
- * populated or not at all, never a placeholder that then collapses.
+ * Both queries are awaited by the loader: never a placeholder that collapses.
  */
 export default function HomeBillboard() {
   const { data: watching } = useQuery(continueWatchingQueryOpts());
@@ -134,8 +126,6 @@ function Billboard({ featured }: { featured: Featured }) {
     playLink,
     progress,
   } = featured;
-  // A title with no backdrop wears its poster, blurred; one with neither, or
-  // whose image fails to load, keeps the plain tile.
   const imageUrl = backdropUrl || posterUrl;
   const { showPoster: showImage, onError } = usePosterFallback(imageUrl);
   const timeLeft = progress
@@ -151,9 +141,8 @@ function Billboard({ featured }: { featured: Featured }) {
         MOTION_SECTION_ENTER_CLASS,
       )}
     >
-      {/* The picture and the scrims that carry the text. The scrims are
-          literal black over a fixed tile, so the white text reads the same in
-          both themes (design-system §1.2). */}
+      {/* Literal black scrims over a fixed tile: the white text reads the
+         same in both themes (§1.2). */}
       <div className="absolute inset-0 -z-10" aria-hidden="true">
         <div className={cn("absolute inset-0", MEDIA_FALLBACK_SURFACE_CLASS)} />
         {showImage && (
@@ -167,8 +156,6 @@ function Billboard({ featured }: { featured: Featured }) {
             )}
           />
         )}
-        {/* A phone has no room beside the picture, so the words sit under
-            it: the card is taller there and its lower half nearly opaque. */}
         <div className="absolute inset-0 bg-linear-to-t from-black from-25% via-black/80 via-55% to-transparent sm:from-black/90 sm:from-0% sm:via-black/50 sm:via-50% sm:to-black/10" />
         <div className="absolute inset-0 hidden bg-linear-to-r from-black/75 via-black/35 to-transparent sm:block" />
       </div>

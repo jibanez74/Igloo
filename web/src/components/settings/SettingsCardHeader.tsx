@@ -11,24 +11,14 @@ type SettingsCardHeaderProps = {
   icon: LucideIcon;
   title: string;
   description?: string;
-  /** Optional id for the heading, e.g. to label an aria-live region. */
   titleId?: string;
-  /**
-   * Makes the heading a target for focus from script: where focus goes when
-   * what held it has left the card (a revoked device's row).
-   */
   titleRef?: Ref<HTMLHeadingElement>;
-  /** `destructive` for the Danger zone: title, icon and description in red. */
   tone?: "default" | "destructive";
-  /** The card's own action (Add user), at the end of the header's row. */
   action?: ReactNode;
 };
 
 /**
- * The shared Settings card header (design-system §3.7): a glacier lucide icon,
- * an `<h2>` heading rendered through `CardTitle asChild` so card-sectioned
- * pages stay navigable by heading, and an optional muted description. With an
- * `action` the two share a row from `sm` and stack on a phone.
+ * An `<h2>` through `CardTitle asChild`, so pages stay navigable by heading.
  */
 export default function SettingsCardHeader({
   icon: Icon,

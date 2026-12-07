@@ -58,10 +58,8 @@ export default function AppLoadingScreen({
 }
 
 /**
- * The signed-in shell's error boundary, in the boot screen's frame: the
- * shell's auth check could not get an answer (offline, the server down, a
- * proxy error), which says nothing about the session, or a page failed to
- * render. Try again re-runs the check and the page's loaders.
+ * A failed auth check (offline, server down, proxy error) says nothing about
+ * the session; Try again re-runs it and the page's loaders.
  */
 export function AppLoadError({ error }: ErrorComponentProps) {
   const router = useRouter();

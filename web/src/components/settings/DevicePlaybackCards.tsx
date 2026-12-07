@@ -29,11 +29,9 @@ import type { PlaybackSettingsType } from "@/types/settings";
 const NO_SELECTION_VALUE = "__none__";
 const DOWNLOAD_SPEED_VALIDATION_MESSAGE =
   `Download speed must be between 0 and ${DOWNLOAD_SPEED_MAX_MBPS} Mbps.`;
-/** Explains that the device card writes to this browser rather than the account. */
 const DEVICE_SCOPE_DESCRIPTION =
   "Saved in this browser only. Your other devices keep their own settings.";
 const DEVICE_SAVED_SUFFIX = "Saved on this device.";
-/** Used instead of DEVICE_SAVED_SUFFIX when localStorage refused the write. */
 const DEVICE_SESSION_ONLY_SUFFIX =
   "Applied for this session only; this browser is not saving settings.";
 const DEVICE_PERSISTENCE_FAILED_MESSAGE =
@@ -43,8 +41,6 @@ const LANGUAGE_OPTIONS = Object.entries(LANGUAGE_NAMES)
   .sort(([, a], [, b]) => a.localeCompare(b))
   .map(([value, label]) => ({ value, label }));
 
-// Subtitles add an explicit "off" on top of the languages; audio cannot be
-// turned off, so it uses the plain list.
 const SUBTITLE_OPTIONS = [
   { value: SUBTITLE_OFF_VALUE, label: "Always off" },
   ...LANGUAGE_OPTIONS,
@@ -66,21 +62,15 @@ type PreferenceOption = {
 };
 
 type PreferenceSelectProps = {
-  /** Kept for native form identification; see the Radix note below. */
   name: string;
   label: string;
   hint: string;
-  /** null renders as the "no selection" option. */
   value: string | null;
   noSelectionLabel: string;
   options: PreferenceOption[];
   onChange: (value: string | null) => void;
 };
 
-/**
- * The select shape all three device preferences share: a leading "no
- * selection" item that maps to null, then the options.
- */
 function PreferenceSelect({
   name,
   label,
@@ -95,13 +85,8 @@ function PreferenceSelect({
 
   return (
     <PlaybackField htmlFor={selectId} label={label} hintId={hintId} hint={hint}>
-      {/*
-        Radix renders a visually-hidden aria-hidden <select name> for each of
-        these for native form integration; they're never submitted (this form is
-        JS-controlled). Chrome's Issues panel flags them "no label" — a
-        false-positive on aria-hidden fields, not fixable without ejecting
-        Radix. Keep the names so the fields stay identified.
-      */}
+      {/* Radix's hidden <select name> is flagged "no label" by Chrome's Issues
+         panel: a false positive. Keep the names. */}
       <Select
         name={name}
         value={value ?? NO_SELECTION_VALUE}
@@ -143,13 +128,7 @@ type DevicePlaybackCardsProps = {
   isAdmin: boolean;
 };
 
-/**
- * The per-device half of Settings -> Playback. These preferences live in
- * localStorage and apply the moment they change, so there is no save bar -- the
- * confirmation is the live announcement instead. localStorage can still refuse
- * the write, in which case the announcement says so and the cards carry a
- * standing notice (docs/design-system.md §3.7).
- */
+/** localStorage applies at once, so the announcement is the confirmation. */
 export default function DevicePlaybackCards({
   settings,
   userId,
@@ -161,8 +140,7 @@ export default function DevicePlaybackCards({
   const deviceStatusId = useId();
 
   const prefs = useDevicePlaybackPreferences(userId);
-  // The input keeps its own text so a half-typed "0." neither reaches storage
-  // nor snaps back under the user; committed values flow from `prefs`.
+  // Own text, so a half-typed "0." neither reaches storage nor snaps back.
   const [downloadText, setDownloadText] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [announcementKey, setAnnouncementKey] = useState(0);
@@ -201,12 +179,10 @@ export default function DevicePlaybackCards({
     write({ downloadMbps: parsed });
   };
 
-  // The write happened on change; blur only confirms it, so the outcome comes
-  // from the standing flag rather than a fresh return value.
+  // The write happened on change; the standing flag says how it went.
   const handleDownloadMbpsCommit = () => {
     if (downloadInvalid) return;
-    // A blur with nothing typed is not a save: `downloadText` stays null until
-    // the user edits, so announcing here would confirm a write that never ran.
+    // Nothing typed: no write ran, so nothing to announce.
     if (downloadText === null) return;
 
     announce(
@@ -215,8 +191,7 @@ export default function DevicePlaybackCards({
         : `Download speed set to ${pendingDownload} Mbps.`,
       !persistenceFailed,
     );
-    // Hand the field back to `prefs` so it shows the committed number rather
-    // than the raw text ("0025"), and follows a write from another tab.
+    // Shows the committed number ("0025" → 25) and follows other tabs.
     setDownloadText(null);
   };
 

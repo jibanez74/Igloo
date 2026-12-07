@@ -27,27 +27,19 @@ import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const CODE_LENGTH = 6;
 
-// The server draws codes from an alphabet without I, L, O, 0 or 1 so they stay
-// unambiguous on a TV screen. Anything else can only ever 404, and each lookup
-// spends one of the account's ten approval attempts per five minutes.
+// The server's alphabet (no I, L, O, 0, 1). Each lookup spends one of ten
+// approval attempts per five minutes.
 const CODE_PATTERN = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
 
-// Accepts the code however it arrives — typed, or pasted with the spacing a
-// device may use to make it legible. The server drops spaces, tabs and dashes;
-// this also drops the non-breaking spaces a rendered code can be copied with,
-// which only ever makes a paste succeed that the server would have accepted
-// anyway. Every other character is kept so a mistyped one reaches validation
-// instead of being silently dropped into a code the user never entered.
+// Drops what the server drops, plus non-breaking spaces from a copied code;
+// anything else is kept so a typo reaches validation.
 function normalizeCode(value: string) {
   return value.replace(/[\s-]/g, "").toUpperCase();
 }
 
-// After approval the device row only appears once the device polls again;
-// stop watching for it after this long and show a softer confirmation.
 const WAIT_FOR_DEVICE_MS = 30_000;
 
-// The API maps a 404 to a generic message; for this form the 404 always means
-// the code itself was wrong or expired, so show something actionable instead.
+// A 404 here always means a wrong or expired code.
 const INVALID_CODE_MESSAGE =
   "That code is invalid or has expired. Check the code on your device or request a new one.";
 
@@ -91,25 +83,17 @@ export default function QuickConnectApproveCard() {
     useState<QuickConnectLookupType | null>(null);
   const [connectedName, setConnectedName] = useState<string | null>(null);
 
-  // The devices the account had before the approval, so the new one stands
-  // out. Null until known: when the approval could not read them first, the
-  // first poll supplies them.
+  // Null until known: the first poll supplies them if the approval could not.
   const [knownDeviceIds, setKnownDeviceIds] = useState<number[] | null>(null);
 
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const prevStepRef = useRef<Step>("enter");
-  // Continue and "Approve device" disable themselves while the server
-  // answers. The code takes focus from Continue, since a refused code is
-  // what has to change; the step's heading takes it from Approve and gives
-  // it back when the approval is refused and can be tried again.
   const enterFormRef = useRef<HTMLFormElement | null>(null);
   const confirmRef = useRef<HTMLDivElement | null>(null);
   useFocusHandoff(enterFormRef, codeInputRef);
   useFocusHandoff(confirmRef, stepHeadingRef, { returns: true });
 
-  // Keep keyboard and screen-reader users oriented as the card swaps its
-  // content between steps.
   useEffect(() => {
     if (prevStepRef.current === step) return;
     prevStepRef.current = step;
@@ -160,9 +144,8 @@ export default function QuickConnectApproveCard() {
         baselineDeviceIds = null;
       }
 
-      // Signed out while the device list loaded: the approval would go out
-      // with the next reader's cookie and pair the device to their account.
-      // Rejecting here leaves the dropped callbacks to useSessionMutation.
+      // The approval would go out with the next reader's cookie and pair the
+      // device to their account.
       if (sessionEndedSince(session)) {
         throw new Error("The session ended before the device was approved.");
       }
@@ -174,8 +157,7 @@ export default function QuickConnectApproveCard() {
     },
     onSuccess: ({ baselineDeviceIds, response: res }) => {
       if (res.error) {
-        // A 404 here means the code expired (or was raced) between the
-        // lookup and the approval, so start over from the code input.
+        // Expired (or raced) between lookup and approval: start over.
         if (res.status === 404) {
           setError(INVALID_CODE_MESSAGE);
           setStep("enter");
@@ -197,8 +179,7 @@ export default function QuickConnectApproveCard() {
     },
   });
 
-  // While waiting, poll the shared devices query; DevicesCard observes the
-  // same key, so its list updates live as soon as the device finishes.
+  // DevicesCard observes the same key, so its list updates live.
   const waiting = step === "waiting";
   const { data: devicesData } = useQuery({
     ...devicesQueryOpts(),
@@ -209,9 +190,6 @@ export default function QuickConnectApproveCard() {
   const polledDevices =
     waiting && devicesData?.error === false ? devicesData.data.devices : null;
 
-  // State adjusted while rendering rather than in an effect: the first good
-  // poll supplies the baseline when the approval could not, and a matching
-  // device absent from it is the one that just signed in.
   if (polledDevices && knownDeviceIds === null) {
     setKnownDeviceIds(polledDevices.map(device => device.id));
   }
@@ -236,9 +214,7 @@ export default function QuickConnectApproveCard() {
     }
   }, [step, connectedName]);
 
-  // Stop waiting after the deadline whatever the polls return, failures
-  // included. The device can still finish later, so the devices list is
-  // marked stale rather than left showing the rows from before the approval.
+  // The device can still finish later, so the list is marked stale.
   useEffect(() => {
     if (!waiting) return;
 
@@ -256,8 +232,6 @@ export default function QuickConnectApproveCard() {
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    // The field that has to change takes focus, also when Continue was
-    // clicked rather than Enter pressed in the field.
     if (code.length !== CODE_LENGTH) {
       setError(`Enter the ${CODE_LENGTH}-character code shown on your device.`);
       codeInputRef.current?.focus();

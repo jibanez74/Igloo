@@ -5,11 +5,7 @@ type BrandMarkProps = {
   className?: string;
 };
 
-/**
- * The Igloo brand glyph (docs/design-system.md §1.1): the same igloo as the
- * app icons, cropped to its own bounds and drawn in `currentColor` with
- * transparent cut-outs so the parent decides the tile. Decorative — the surrounding link or heading names it.
- */
+/** Drawn in `currentColor` with transparent cut-outs; decorative. */
 export default function BrandMark({ className }: BrandMarkProps) {
   return (
     <svg

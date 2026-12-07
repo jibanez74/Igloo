@@ -16,20 +16,10 @@ import { cn } from "@/lib/utils";
 type PlaylistMovieMenuProps = {
   movieTitle: string;
   onRemove: () => void;
-  /** Held while this movie's removal is in flight, so it cannot fire twice. */
   disabled?: boolean;
-  /**
-   * Where focus goes when the menu closes with its trigger disabled or gone
-   * with the card, so a keyboard user is not dropped at the top of the document.
-   */
   fallbackFocusRef?: RefObject<HTMLElement | null>;
 };
 
-/**
- * The menu a movie carries on a playlist page it can be edited from. It
- * rides in PosterCard's actions corner, so its trigger is readable over any
- * poster and never part of the poster link.
- */
 export default function PlaylistMovieMenu({
   movieTitle,
   onRemove,
@@ -59,9 +49,7 @@ export default function PlaylistMovieMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        // Removal disables the trigger while pending and can unmount the
-        // card before the menu closes. Either way, restore to the heading
-        // because the trigger cannot receive focus.
+        // The trigger is disabled or unmounted by the removal: use the heading.
         onCloseAutoFocus={event => {
           event.preventDefault();
           const trigger = triggerRef.current;

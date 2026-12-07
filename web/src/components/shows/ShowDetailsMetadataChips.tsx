@@ -15,12 +15,7 @@ type ShowDetailsMetadataChipsProps = {
   tmdbEpisodeCount: number | null;
 };
 
-/**
- * Follows the established chip recipe (design-system §1.7): the spoken value
- * lives in an `sr-only` span and the formatted value is marked `aria-hidden`,
- * never an `aria-label` on the list item, whose implicit role does not support
- * one. Availability is stated in words, never by color alone.
- */
+/** Never an `aria-label` on the list item: its role does not support one. */
 export default function ShowDetailsMetadataChips({
   tmdbVoteAverage,
   certificationLabel,
@@ -32,8 +27,6 @@ export default function ShowDetailsMetadataChips({
   availableEpisodeCount,
   tmdbEpisodeCount,
 }: ShowDetailsMetadataChipsProps) {
-  // "3 of 5 seasons" only when TMDB knows of more than are here; otherwise the
-  // bare count, so a fully present or unmatched show reads plainly.
   const seasonsPartial = tmdbSeasonCount != null && tmdbSeasonCount > seasonCount;
   const seasonsText = seasonsPartial
     ? `${seasonCount} of ${pluralize(tmdbSeasonCount, "season")}`
@@ -45,9 +38,8 @@ export default function ShowDetailsMetadataChips({
     ? `${availableEpisodeCount} of ${pluralize(tmdbEpisodeCount, "episode")}`
     : pluralize(availableEpisodeCount, "episode");
 
-  // catalogYear, not `new Date`: a stored date-only value parses at UTC
-  // midnight, so a January air date reports the previous year west of UTC,
-  // and an unparseable date must not read "NaN".
+  // Not `new Date`: a date-only value parses at UTC midnight, a year early west
+  // of UTC in January.
   const firstYear = catalogYear(firstAirDate);
   const lastYear = catalogYear(lastAirDate);
   const spansYears = lastYear != null && lastYear !== firstYear;

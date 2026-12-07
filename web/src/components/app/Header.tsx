@@ -13,9 +13,7 @@ export default function Header() {
   const [value, setValue] = useState(search.q ?? "");
   const [prevQ, setPrevQ] = useState(search.q);
 
-  // Sync the input to the URL's q param when it changes (e.g. browser
-  // back/forward) by adjusting state during render — see React's
-  // "You Might Not Need an Effect".
+  // Follows the URL's q (back/forward) by adjusting state during render.
   if (search.q !== prevQ) {
     setPrevQ(search.q);
     setValue(search.q ?? "");
@@ -23,7 +21,7 @@ export default function Header() {
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // Dismiss the mobile on-screen keyboard by removing focus from the input.
+    // Blurring dismisses the mobile keyboard.
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
 
@@ -36,7 +34,6 @@ export default function Header() {
 
   return (
     <>
-      {/* Search */}
       <form
         className="min-w-0 flex-1 sm:max-w-lg"
         role="search"
@@ -64,7 +61,6 @@ export default function Header() {
         </div>
       </form>
 
-      {/* Utility buttons */}
       <nav className="ml-auto flex shrink-0 items-center gap-1">
         <NotificationBell />
         <ThemeToggle />

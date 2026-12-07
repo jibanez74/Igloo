@@ -9,15 +9,9 @@ import { cn } from "@/lib/utils";
 type SettingsErrorCardProps = {
   title: string;
   message: string;
-  /** Extra classes for the outer max-width wrapper. */
   className?: string;
 };
 
-/**
- * The shared "settings unavailable" state (design-system §3.4): a tinted
- * destructive Card with an `<h2>` title and the failure message. Used when a
- * settings query fails to load.
- */
 export default function SettingsErrorCard({
   title,
   message,

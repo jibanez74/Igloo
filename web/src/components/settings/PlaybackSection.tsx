@@ -7,11 +7,6 @@ type PlaybackSectionProps = {
   children: ReactNode;
 };
 
-/**
- * One read-only row inside a playback settings card: a heading, what the
- * value means, then the value. A row with a control is a `PlaybackField`,
- * whose label is its only title.
- */
 export default function PlaybackSection({
   title,
   titleId,

@@ -12,20 +12,11 @@ type SwitchFieldProps = {
   onCheckedChange: (checked: boolean) => void;
   icon: ReactNode;
   disabled?: boolean;
-  /**
-   * A save of this switch is in flight. Unlike `disabled` it keeps the
-   * switch focusable (a disabled control drops keyboard focus), says so with
-   * `aria-disabled`, and ignores a press until the save is back.
-   */
+  /** Unlike `disabled`, keeps focus; ignores a press until the save is back. */
   busy?: boolean;
   ref?: Ref<HTMLButtonElement>;
 };
 
-/**
- * A labelled, described on/off switch row for Settings cards: a real
- * `role="switch"` button so it reads as a toggle, with the description tied
- * in through aria-describedby.
- */
 export default function SwitchField({
   id,
   label,

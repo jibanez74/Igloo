@@ -12,12 +12,7 @@ type ContinueWatchingEpisodeCardProps = {
   episode: ContinueWatchingEpisodeItemType;
 };
 
-/**
- * An in-progress episode in the home "Continue Watching" row. It wears the
- * show's poster so the row keeps one aspect ratio, and names the episode in the
- * subtitle. Play goes straight to the episode; where it starts is the player's
- * resume dialog to offer, exactly as it is for a movie.
- */
+/** Wears the show's poster so the row keeps one aspect ratio. */
 export default function ContinueWatchingEpisodeCard({
   episode,
 }: ContinueWatchingEpisodeCardProps) {

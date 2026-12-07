@@ -31,12 +31,7 @@ type PinErrors = Partial<Record<PinErrorField, string>>;
 
 const PIN_PATTERN = /^\d{4}$/;
 
-/**
- * Account-settings card for the optional 4-digit profile PIN that protects a
- * user's profile on shared TV devices. Supports set, change, remove, and an
- * on-demand reveal of the current PIN (a session-only endpoint the TV's
- * device token can never call).
- */
+/** Reveal uses a session-only endpoint a TV device token can never call. */
 export default function ProfilePinCard() {
   const queryClient = useQueryClient();
   const { data: userData } = useQuery(authUserQueryOpts());
@@ -46,8 +41,6 @@ export default function ProfilePinCard() {
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [errors, setErrors] = useState<PinErrors>({});
-  // "Set PIN" and "Remove PIN" disable themselves while they save, and
-  // Remove is gone once the PIN is; the PIN field takes focus first.
   const formRef = useRef<HTMLFormElement | null>(null);
   const newPinInputRef = useRef<HTMLInputElement | null>(null);
   useFocusHandoff(formRef, newPinInputRef);
@@ -87,10 +80,8 @@ export default function ProfilePinCard() {
     document.getElementById(fieldId)?.focus();
   };
 
-  // Drops the plaintext PIN from the cache without fetching it again, so the
-  // next reveal waits for a fresh copy ("…") instead of showing this one.
-  // resetQueries would refetch at once: the reveal's observer is still
-  // enabled while the click that hides it is handled.
+  // Not resetQueries: the reveal's observer is still enabled during the click
+  // that hides it, so it would refetch the plaintext at once.
   const forgetPin = () => {
     queryClient
       .getQueryCache()
@@ -156,7 +147,7 @@ export default function ProfilePinCard() {
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    // In the order the fields are in, so the first invalid one takes focus.
+    // In field order, so the first invalid one takes focus.
     if (hasPin && !validateCurrentPin()) {
       return;
     }

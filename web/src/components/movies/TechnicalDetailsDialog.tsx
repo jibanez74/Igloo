@@ -49,7 +49,7 @@ function SectionHeading({
   );
 }
 
-/** One label/value row — no landmark role; avoids “region” spam in rotor navigation. */
+/** No landmark role: avoids "region" spam in rotor navigation. */
 function DetailRow({
   label,
   value,
@@ -237,8 +237,8 @@ export default function TechnicalDetailsDialog({
 
   const handleOpenAutoFocus = (e: Event) => {
     e.preventDefault();
-    // Focus the title first so SR starts at the top (Close is last in DOM).
-    // Do not focus body content here: its ref is missing while data is loading.
+    // Title first (Close is last in DOM); the body's ref is missing while
+    // loading.
     queueMicrotask(() => {
       titleRef.current?.focus();
     });
@@ -260,8 +260,7 @@ export default function TechnicalDetailsDialog({
         }
       >
         <DialogHeader className={DIALOG_SCROLL_HEADER_CLASS}>
-          {/* Focus lands here programmatically on open, so no ring: the
-              reader did not navigate to it (design-system §1.7). */}
+          {/* Focused from script on open, so no ring (§1.7). */}
           <DialogTitle
             ref={titleRef}
             id="technical-details-dialog-title"
@@ -277,8 +276,7 @@ export default function TechnicalDetailsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* The body holds no focusable content of its own, so it is the tab
-            stop that lets a keyboard user scroll it (design-system §1.6). */}
+        {/* The tab stop that lets a keyboard user scroll the body (§1.6). */}
         <div
           className={cn(DIALOG_SCROLL_BODY_CLASS, FOCUS_VISIBLE_RING_CLASS)}
           tabIndex={0}

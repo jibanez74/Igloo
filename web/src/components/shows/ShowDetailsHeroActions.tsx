@@ -17,14 +17,9 @@ type ShowDetailsHeroActionsProps = {
 };
 
 /**
- * The hero's one action: start the selected season where the viewer is. It
- * resumes the first partly watched episode, else plays the first unwatched
- * one, else the season's first episode. It reads the same season query the
- * episode list renders from, so it costs no extra request and agrees with the
- * rows below it. While the season loads (a season switch does not wait in the
- * route loader) it holds the button's place, so the hero does not grow when
- * the episodes land; the episode list announces the load. A season with no
- * episodes renders nothing.
+ * Reads the season query the list renders from, so it agrees with the rows.
+ * While the season loads it holds the button's place, so the hero does not
+ * grow.
  */
 export default function ShowDetailsHeroActions({
   showId,

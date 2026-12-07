@@ -37,17 +37,14 @@ export default function ShowSeasonsSection({
         Seasons
       </h2>
 
-      {/* A full Tabs pair: the episode list is the tabpanel every season tab
-          points at, so the tab/panel contract holds for screen readers. */}
+      {/* The episode list is the tabpanel every tab points at. */}
       <Tabs
         value={String(selectedSeason)}
         onValueChange={value => onSelectSeason(Number(value))}
       >
-        {/* The tab strip scrolls on the same rail as cast and extras
-            (design-system §3.2) rather than wrapping: a long-running show can
-            carry twenty seasons, and a wrapped bar would push the list off
-            screen. The TabsList stays the rail's direct child so the Radix
-            tab/panel wiring is untouched. */}
+        {/* Scrolls rather than wraps (twenty seasons would push the list off
+           screen). TabsList stays the rail's direct child for the Radix
+           wiring. */}
         <ScrollRail label="seasons" className="pb-1" edgeInsetClassName="bottom-1">
           <TabsList className="h-auto w-max justify-start" aria-label="Seasons">
             {seasons.map(season => (
@@ -73,7 +70,6 @@ export default function ShowSeasonsSection({
   );
 }
 
-/** Page-skeleton geometry for this section: heading, tab strip, three rows. */
 export function ShowSeasonsSectionPlaceholder() {
   return (
     <div className="mt-8 space-y-4 sm:mt-10" aria-hidden="true">

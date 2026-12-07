@@ -51,14 +51,6 @@ type EpisodeRowProps = {
   episode: ShowEpisodeType;
 };
 
-/**
- * One episode: still, title, metadata, and the two actions the row offers —
- * Play (a link to the episode player) and the watched toggle. Resume state
- * shows as a progress strip over the still plus a "1 hr 35 min left" note
- * (paired with its spoken `sr-only` twin); a watched episode shows a chip
- * instead. Everything is keyed off the season payload, which carries the
- * viewer's own progress per episode.
- */
 function EpisodeRow({ showId, seasonNumber, episode }: EpisodeRowProps) {
   const stillPath = unwrapString(episode.still_path);
   const stillUrl = buildTmdbImageUrl(stillPath, TMDB_STILL_SIZE);
@@ -174,10 +166,7 @@ function EpisodeRow({ showId, seasonNumber, episode }: EpisodeRowProps) {
   );
 }
 
-/**
- * Three placeholder rows on the real row geometry, so arrival shifts nothing.
- * Also used by the page-level skeleton, which supplies its own status label.
- */
+/** On the real row geometry, so arrival shifts nothing. */
 export function EpisodeRowsPlaceholder() {
   return (
     <ul className={LIST_CLASS} aria-hidden="true">
@@ -195,11 +184,7 @@ export function EpisodeRowsPlaceholder() {
   );
 }
 
-/**
- * Owns its own loading, empty, and error states: its query is separate from the
- * page's, so switching seasons must not blank the whole page. Each resolution
- * is announced, since the tab change that triggers it says nothing by itself.
- */
+/** Own query and states, so a season switch does not blank the page. */
 export default function ShowSeasonEpisodeList({
   showId,
   seasonNumber,
@@ -223,8 +208,7 @@ export default function ShowSeasonEpisodeList({
       data,
       "Couldn’t load episodes.",
     );
-    // LoadErrorAlert is a role="alert", so it announces itself; adding the
-    // failure to LiveAnnouncer as well would announce it twice.
+    // A role="alert": adding it to LiveAnnouncer would announce it twice.
     body = (
       <LoadErrorAlert
         message={message}

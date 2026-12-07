@@ -5,15 +5,9 @@ import { cn } from "@/lib/utils";
 
 type SettingsLoadingCardProps = {
   label: string;
-  /** Extra classes for the outer max-width wrapper. */
   className?: string;
 };
 
-/**
- * The shared settings loading state (design-system §3.4): a spinner centered in
- * a settings-surface Card under a single `role="status"` region, so the async
- * load is announced rather than conveyed by animation alone.
- */
 export default function SettingsLoadingCard({
   label,
   className,

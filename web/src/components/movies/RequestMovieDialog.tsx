@@ -62,7 +62,7 @@ export default function RequestMovieDialog({
       title: NOTIFICATION_TITLES.MOVIE_REQUEST,
       message: lines.join("\n"),
     });
-    // Signed out meanwhile: the next reader's page is not ours to toast on.
+    // The next reader's page is not ours to toast on.
     if (sessionEndedSince(session)) return;
 
     if (response.error) {

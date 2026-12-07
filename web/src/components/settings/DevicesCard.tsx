@@ -39,18 +39,14 @@ export default function DevicesCard() {
   const [deviceToRevoke, setDeviceToRevoke] = useState<DeviceType | null>(null);
   const [deviceToRename, setDeviceToRename] = useState<DeviceType | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  // The Revoke button that opened the dialog. Held from the click, not by a
-  // ref on the row: that ref was detached as soon as the dialog's state was
-  // cleared, before the dialog looked for where to return focus.
+  // Held from the click: a row ref was detached before the dialog restored
+  // focus.
   const revokeButtonRef = useRef<HTMLButtonElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
   const renameFormRef = useRef<HTMLFormElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
-  // The rename form's Save disables itself while it saves; the name it is
-  // saving takes focus, and keeps it if the save fails.
   useFocusHandoff(renameFormRef, renameInputRef);
-  // The device whose Rename button takes focus once its form has closed.
   const refocusRenameRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
@@ -63,8 +59,7 @@ export default function DevicesCard() {
   });
 
   const closeRename = () => {
-    // Only while focus is still in the form: a reader who moved on while the
-    // save ran keeps their place.
+    // A reader who moved on while the save ran keeps their place.
     if (
       deviceToRename &&
       renameFormRef.current?.contains(document.activeElement)
@@ -82,8 +77,8 @@ export default function DevicesCard() {
         return;
       }
       showSuccess("Device revoked");
-      // Out of the list now, not at the next refetch: the dialog is about
-      // to close, and focus must not return to a row that is going away.
+      // Now, not at the refetch: focus must not return to a row that is going
+      // away.
       queryClient.setQueryData(devicesQueryOpts().queryKey, current =>
         current?.error === false
           ? {

@@ -59,7 +59,7 @@ type PlaybackSettingsDialogProps = {
   settings: PlaybackSettings;
   onSave: (settings: PlaybackSettings) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
-  /** Increment when opening the dialog so the form remounts with fresh draft state. */
+  /** Increment on open so the form remounts with a fresh draft. */
   formResetKey?: number;
 };
 
@@ -74,7 +74,6 @@ type PlaybackSettingsDialogFormProps = {
   subtitleStreams: SubtitleType[];
   isPending: boolean;
   techLoaded: boolean;
-  /** Why the technical details failed to load; null while they load or once they have. */
   loadError: string | null;
   onRetry: () => void;
   prefersCoarsePointer: boolean;
@@ -126,9 +125,7 @@ function PlaybackSettingsDialogForm({
     onSave({ mode, audioTrack, subtitleTrack });
   };
 
-  // The two selects constrain each other: direct play can only deliver the
-  // container's first audio track, so whichever control the user just touched
-  // wins and the other follows.
+  // Direct play delivers only the first audio track: the touched control wins.
   const handleModeChange = (next: StreamModeId) => {
     setMode(next);
     setAudioTrack(resolveAudioTrackForMode(next, audioTrack));
@@ -368,7 +365,6 @@ function PlaybackSettingsDialogForm({
         </div>
       </div>
 
-      {/* A failed load is not "no modes": it says so, with a way to retry. */}
       {loadError ? (
         <LoadErrorAlert message={loadError} onRetry={onRetry} />
       ) : (
@@ -425,8 +421,7 @@ export default function PlaybackSettingsDialog({
 
   const primaryVideo = getPrimaryVideoStream(videoStreams);
   const mimeType = data?.data?.movie?.mime_type;
-  // Without codec info getAvailableModes offers every mode; hold the list
-  // empty until technical details arrive so impossible modes are never shown.
+  // Without codec info getAvailableModes offers every mode.
   const availableModes = techLoaded
     ? getAvailableModes({
         video: primaryVideo,
