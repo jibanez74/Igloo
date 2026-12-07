@@ -136,7 +136,7 @@ describe("album details route motion", () => {
       await screen.findByRole("heading", { name: /Blue Record/i }),
     ).toBeInTheDocument();
 
-    expectThreeStageStagger(container);
+    expectThreeStageStagger(container, { exactBackdrop: true });
   });
 
   it("replays the detail-page stagger when navigating between album ids on the same route", async () => {

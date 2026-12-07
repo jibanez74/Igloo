@@ -295,6 +295,24 @@ function makeHevcSource(details: MovieTechnicalDetailsResponse) {
   });
 }
 
+test("a remux of an HEVC file the browser decodes declares video_codecs=hevc", async ({
+  page,
+}) => {
+  await stubHevcDecoding(page, true);
+  const technicalDetails = await gateTechnicalDetails(page, makeHevcSource);
+  const mediaRequests = await openMoviePlayer(
+    page,
+    "mode=remux&audio_track=0&subtitle_track=off&start=0",
+  );
+  technicalDetails.release();
+
+  await expect.poll(() => mediaRequests.length).toBe(1);
+  const requestUrl = new URL(mediaRequests[0]);
+  expect(requestUrl.pathname).toBe(`${movieApiPath}/hls/remux/playlist.m3u8`);
+  expect(requestUrl.searchParams.get("video_codecs")).toBe("hevc");
+  await expectURLParams(page, { mode: "remux" });
+});
+
 test("an HEVC file the browser cannot decode plays a transcode with no declaration", async ({
   page,
 }) => {

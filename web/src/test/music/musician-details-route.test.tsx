@@ -552,7 +552,7 @@ describe("musician details route motion", () => {
       await screen.findByRole("heading", { name: "The Band" }),
     ).toBeInTheDocument();
 
-    expectThreeStageStagger(container);
+    expectThreeStageStagger(container, { exactBackdrop: true });
   });
 
   it("replays the detail-page stagger when navigating between musician ids on the same route", async () => {

@@ -49,11 +49,13 @@ function renderCard() {
 
 type User = ReturnType<typeof userEvent.setup>;
 
+// Returns the Revoke button it pressed and the confirmation it opened.
 async function openRevoke(user: User) {
-  await user.click(
-    await screen.findByRole("button", { name: "Revoke Living Room TV" }),
-  );
-  return screen.findByRole("alertdialog");
+  const revoke = await screen.findByRole("button", {
+    name: "Revoke Living Room TV",
+  });
+  await user.click(revoke);
+  return { revoke, dialog: await screen.findByRole("alertdialog") };
 }
 
 // Opens the inline rename of the first device and clears its name.
@@ -141,7 +143,8 @@ describe("DevicesCard", () => {
     revokeDeviceMock.mockResolvedValue({ error: false, message: "Device revoked" });
     const user = renderCard();
 
-    expect(await openRevoke(user)).toHaveAccessibleName("Revoke Living Room TV?");
+    const { dialog } = await openRevoke(user);
+    expect(dialog).toHaveAccessibleName("Revoke Living Room TV?");
 
     await user.click(screen.getByRole("button", { name: "Revoke" }));
 
@@ -205,14 +208,10 @@ describe("DevicesCard", () => {
     it("returns to Revoke when the confirmation is cancelled", async () => {
       const user = renderCard();
 
-      await openRevoke(user);
+      const { revoke } = await openRevoke(user);
       await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Revoke Living Room TV" }),
-        ).toHaveFocus(),
-      );
+      await waitFor(() => expect(revoke).toHaveFocus());
     });
 
     it("moves to the Devices heading once the device is gone", async () => {
@@ -236,7 +235,7 @@ describe("DevicesCard", () => {
     it("returns to Rename when the inline form is cancelled", async () => {
       const user = renderCard();
 
-      await openRename(user);
+      await user.click(await screen.findByRole("button", { name: "Rename Living Room TV" }));
       await user.click(screen.getByRole("button", { name: "Cancel" }));
 
       await waitFor(() => expect(renameButton()).toHaveFocus());

@@ -409,20 +409,25 @@ function stubPlay(play: () => Promise<void>) {
   return video;
 }
 
-async function waitForVideo() {
+// One wait for both, so a second socket that opens before the video mounts
+// still fails it.
+async function waitForSocketAndVideo() {
   await waitFor(() => {
+    expect(FakeWebSocket.instances).toHaveLength(1);
     expect(mockVideoController.element).not.toBeNull();
   });
+  return FakeWebSocket.instances[0];
 }
 
 // Closes the socket with setTimeout stubbed, runs the reconnect it scheduled
-// (the timeout `isReconnect` accepts) and returns that delay.
+// (the timeout `isReconnect` accepts) and returns every matching delay
+// scheduled meanwhile, so a duplicate timer shows.
 function closeAndRunReconnect(
   socket: FakeWebSocket,
   isReconnect: (timeout: number) => boolean,
 ) {
   let reconnect: (() => void) | undefined;
-  let delay: number | undefined;
+  const delays: number[] = [];
   const setTimeoutSpy = vi
     .spyOn(window, "setTimeout")
     .mockImplementation((handler: TimerHandler, timeout?: number) => {
@@ -432,7 +437,7 @@ function closeAndRunReconnect(
         isReconnect(timeout)
       ) {
         reconnect = handler as () => void;
-        delay = timeout;
+        delays.push(timeout);
       }
       return 1 as unknown as ReturnType<typeof window.setTimeout>;
     });
@@ -445,7 +450,7 @@ function closeAndRunReconnect(
   } finally {
     setTimeoutSpy.mockRestore();
   }
-  return delay;
+  return delays;
 }
 
 // Under fake timers: drops the socket and lets the first reconnect (one
@@ -863,10 +868,10 @@ describe("WatchRoomPageContent", () => {
     // a consecutive connection failure and the backoff must keep growing.
     FakeWebSocket.autoOpen = false;
 
-    const scheduledDelays: Array<number | undefined> = [];
+    const scheduledDelays: number[] = [];
     for (let failure = 1; failure <= 7; failure++) {
       scheduledDelays.push(
-        closeAndRunReconnect(
+        ...closeAndRunReconnect(
           FakeWebSocket.instances.at(-1)!,
           (timeout) => timeout >= 1000,
         ),
@@ -939,8 +944,7 @@ describe("WatchRoomPageContent", () => {
 
   it("surfaces an autoplay-permission error when the browser blocks synced play", async () => {
     renderRoomPage(guestRoom());
-    const socket = await waitForSocket();
-    await waitForVideo();
+    const socket = await waitForSocketAndVideo();
     stubPlay(async () => {
       throw new DOMException("play blocked", "NotAllowedError");
     });
@@ -1443,8 +1447,7 @@ describe("WatchRoomPageContent", () => {
   it("does not report a local play that was cut short", async () => {
     const user = userEvent.setup();
     renderRoomPage(guestRoom());
-    const socket = await waitForSocket();
-    await waitForVideo();
+    const socket = await waitForSocketAndVideo();
     stubPlay(async () => {
       throw new DOMException(
         "The play() request was interrupted by a call to pause().",
@@ -1466,8 +1469,7 @@ describe("WatchRoomPageContent", () => {
     const user = userEvent.setup();
     mockVideoController.readyState = 0;
     renderRoomPage(guestRoom());
-    const socket = await waitForSocket();
-    await waitForVideo();
+    const socket = await waitForSocketAndVideo();
     socket.emitMessage(playback("room_snapshot", true, 30));
 
     // A real pending play: it resolves once the media can play, and a pause
@@ -1511,8 +1513,7 @@ describe("WatchRoomPageContent", () => {
 
   it("keeps an interrupted synced play pending without the permission message", async () => {
     renderRoomPage(guestRoom());
-    const socket = await waitForSocket();
-    await waitForVideo();
+    const socket = await waitForSocketAndVideo();
     const video = stubPlay(async () => {
       throw new DOMException("interrupted by a new load", "AbortError");
     });
@@ -1836,22 +1837,26 @@ describe("WatchRoomPageContent", () => {
 
     // Reports `message` as a player error, with the stream's HEAD answering
     // `status`.
-    async function reportPlayerError(status: number, message: string) {
+    // Opens the room with the stream check answering `status`; the test
+    // reports the player's error itself, right before its assertions.
+    async function openWithStreamStatus(status: number) {
       const fetchMock = vi.fn(async () => new Response(null, { status }));
       vi.stubGlobal("fetch", fetchMock);
       const opened = await openRoom();
-      const playerProps = lastVideoPlayerProps.current as unknown as {
+      const { onError } = lastVideoPlayerProps.current as unknown as {
         onError: (message: string | null) => void;
       };
-      act(() => {
-        playerProps.onError(message);
-      });
-      return { ...opened, fetchMock };
+      const reportError = (message: string) =>
+        act(() => {
+          onError(message);
+        });
+      return { ...opened, fetchMock, reportError };
     }
 
     it("keeps a playback error when the socket drops", async () => {
       const decodeError = "The browser could not decode this video stream.";
-      const { socket } = await reportPlayerError(200, decodeError);
+      const { socket, reportError } = await openWithStreamStatus(200);
+      reportError(decodeError);
       expect(screen.getByRole("alert")).toHaveTextContent(decodeError);
 
       await act(async () => {
@@ -1861,10 +1866,8 @@ describe("WatchRoomPageContent", () => {
     });
 
     it("explains a 409 from the room's stream as tracks that no longer match", async () => {
-      const { fetchMock } = await reportPlayerError(
-        409,
-        "This video format or stream is not supported by the browser.",
-      );
+      const { fetchMock, reportError } = await openWithStreamStatus(409);
+      reportError("This video format or stream is not supported by the browser.");
 
       await waitFor(() => {
         expect(screen.getByRole("alert")).toHaveTextContent(
@@ -2159,7 +2162,7 @@ describe("WatchRoomPageContent", () => {
       renderRoomPage(guestRoom());
       await waitForSocket();
 
-      const delays: Array<number | undefined> = [];
+      const delays: number[] = [];
       for (let attempt = 1; attempt <= 3; attempt++) {
         const socket = FakeWebSocket.instances.at(-1)!;
         // Let it open (the microtask), then drop it straight away.
@@ -2167,7 +2170,7 @@ describe("WatchRoomPageContent", () => {
           await Promise.resolve();
         });
         delays.push(
-          closeAndRunReconnect(
+          ...closeAndRunReconnect(
             socket,
             (timeout) => timeout >= 1000 && timeout < 10_000,
           ),

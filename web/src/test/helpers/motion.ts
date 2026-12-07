@@ -38,8 +38,15 @@ export function getLowerMotionWrapper(container: HTMLElement) {
   );
 }
 
-/** An undelayed backdrop, then the hero and the lower section at 75 and 150 ms. */
-export function expectThreeStageStagger(container: HTMLElement) {
+/**
+ * An undelayed backdrop, then the hero and the lower section at 75 and 150
+ * ms. `exactBackdrop`: the backdrop wrapper carries the enter class and
+ * nothing else.
+ */
+export function expectThreeStageStagger(
+  container: HTMLElement,
+  { exactBackdrop = false } = {},
+) {
   const wrappers = getDetailMotionWrappers(container);
   const heroWrapper = getHeroMotionWrapper(container);
   const lowerWrapper = getLowerMotionWrapper(container);
@@ -50,8 +57,10 @@ export function expectThreeStageStagger(container: HTMLElement) {
       element =>
         element !== heroWrapper &&
         element !== lowerWrapper &&
-        element.className.startsWith(DETAIL_PAGE_CONTENT_ENTER_CLASS) &&
-        !element.className.includes("delay-"),
+        (exactBackdrop
+          ? element.className === DETAIL_PAGE_CONTENT_ENTER_CLASS
+          : element.className.startsWith(DETAIL_PAGE_CONTENT_ENTER_CLASS) &&
+            !element.className.includes("delay-")),
     ),
   ).toBeDefined();
   expect(heroWrapper?.className).toContain("delay-75 motion-reduce:delay-0");

@@ -578,13 +578,13 @@ describe("AudioPlayer Media Session", () => {
     it("toggles playback with Space on controls inside the player chrome", () => {
       const { audio } = renderAudioPlayer();
       observeAudioCurrentTime(audio, 42);
+      const prevButton = screen.getByRole("button", { name: "Restart track" });
+      prevButton.focus();
       const playCallsBefore = playMock().mock.calls.length;
 
       // Video-player parity: Space controls playback anywhere inside the
       // player's own chrome (jsdom audio reports paused, so toggle plays).
-      const prevButton = screen.getByRole("button", { name: "Restart track" });
-
-      expect(pressOn(prevButton, " ")).toBe(false);
+      expect(fireEvent.keyDown(prevButton, { key: " " })).toBe(false);
       expect(playMock().mock.calls.length).toBe(playCallsBefore + 1);
     });
 
@@ -599,11 +599,11 @@ describe("AudioPlayer Media Session", () => {
         siblings: outsideButton,
       });
       observeAudioCurrentTime(audio, 42);
+      const button = screen.getByRole("button", { name: buttonName });
+      button.focus();
       const playCallsBefore = playMock().mock.calls.length;
 
-      const button = screen.getByRole("button", { name: buttonName });
-
-      expect(pressOn(button, key)).toBe(true);
+      expect(fireEvent.keyDown(button, { key })).toBe(true);
       expect(playMock().mock.calls.length).toBe(playCallsBefore);
       expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
     });
