@@ -138,6 +138,19 @@ function seedMovie(
 
 type PlaybackDataOptions = Parameters<typeof useVideoPlaybackData>[0];
 
+// Direct play from the start, with `search` applied.
+function fullSearch(search: Partial<PlaySearchParams>): PlaySearchParams {
+  return {
+    mode: "direct",
+    audio_track: 0,
+    subtitle_track: undefined,
+    start: 0,
+    ...search,
+  };
+}
+
+// The search object stays the same across renders until a rerender
+// replaces it, as the route's search does.
 function renderPlayback(
   queryClient: QueryClient,
   movieId: number,
@@ -145,23 +158,17 @@ function renderPlayback(
   options: Partial<PlaybackDataOptions> = {},
 ) {
   return renderHook(
-    (props: { search: Partial<PlaySearchParams> }) =>
+    (props: { search: PlaySearchParams }) =>
       useVideoPlaybackData({
         media: movieMediaRef(movieId),
-        search: {
-          mode: "direct",
-          audio_track: 0,
-          subtitle_track: undefined,
-          start: 0,
-          ...props.search,
-        },
+        search: props.search,
         streamReloadKey: 0,
         playbackSessionId,
         onSyncSearch: vi.fn(),
         ...options,
       }),
     {
-      initialProps: { search },
+      initialProps: { search: fullSearch(search) },
       wrapper: queryClientWrapper(queryClient),
     },
   );
@@ -281,7 +288,7 @@ describe("useVideoPlaybackData", () => {
     });
     expect(result.current.playbackTiming).toBe(timingAfterMeasurement);
 
-    rerender({ search: { ...search, start: 500 } });
+    rerender({ search: fullSearch({ ...search, start: 500 }) });
     expect(result.current.requestedHlsStartSec).toBe(490);
     expect(result.current.actualHlsStartSec).toBe(490);
     expect(result.current.hlsPlaybackOffset).toBe(10);

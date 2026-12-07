@@ -224,7 +224,14 @@ describe("low-resolution transcode fallback", () => {
   });
 
   it("keeps a confirmed video-less movie unavailable", () => {
-    const ids = modesFor({ video: undefined });
+    // No video key at all, as the technical details send it.
+    const ids = modeIds(
+      getAvailableModes({
+        videoStreamsLoaded: true,
+        audioStreams: [aacAudio()],
+        mimeType: "video/mp4",
+      }),
+    );
 
     expect(ids).toEqual([]);
   });
