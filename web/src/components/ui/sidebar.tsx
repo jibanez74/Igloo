@@ -24,9 +24,7 @@ const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 const SIDEBAR_STORAGE_KEY = "igloo-sidebar"
 
-// The desktop column's state outlives the page, so a reader who collapsed it
-// finds it collapsed after a reload. Storage can be unavailable (private
-// mode, a blocked site): the column is then simply expanded each time.
+// Storage may be unavailable (private mode); the column then starts expanded.
 function readStoredOpen() {
   try {
     return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "collapsed"
@@ -180,9 +178,6 @@ function Sidebar({
   )
 }
 
-// One control for both shapes of the navigation: on a phone it opens the
-// sheet (a menu icon, a 40px target); on a desktop it collapses the column to
-// its icons and back, and says which in its name and tooltip.
 function SidebarTrigger({
   className,
   onClick,
@@ -242,9 +237,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-// A div, not shadcn's <main>: the inset holds the app header too, and the
-// header must stay outside the main landmark. AppShell marks up its content
-// area as <main>.
+// A div, not <main>: the header must stay outside the main landmark.
 function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -305,8 +298,6 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-// The small heading over a group of links. It goes when the column is
-// collapsed to icons, where there is no room for it.
 function SidebarGroupLabel({
   className,
   ...props
@@ -362,7 +353,6 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 
 const SIDEBAR_MENU_BUTTON_SIZES = {
   default: "h-8 p-2 group-data-[collapsible=icon]:p-2!",
-  // A row with an avatar and two lines of text: the account block.
   lg: "h-12 p-2 group-data-[collapsible=icon]:p-0!",
 } as const
 
@@ -377,10 +367,7 @@ function SidebarMenuButton({
   asChild?: boolean
   isActive?: boolean
   size?: keyof typeof SIDEBAR_MENU_BUTTON_SIZES
-  /**
-   * The row's name, shown beside it while the column is collapsed to icons.
-   * It repeats the accessible name, so it is not announced again.
-   */
+  /** Repeats the accessible name, so it is not announced again. */
   tooltip?: string
 }) {
   const { isMobile, state } = useSidebar()

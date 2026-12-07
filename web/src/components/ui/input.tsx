@@ -11,13 +11,8 @@ import { cn } from "@/lib/utils"
 
 type InputProps = Omit<React.ComponentProps<"input">, "size"> & {
   variant?: FieldVariant
-  /** The field's height. The native `size` attribute is not exposed. */
   size?: FieldSize
-  /**
-   * The form this field sits in is saving: the field is read-only, not
-   * disabled, so it keeps the focus that submitted the form, and it shows
-   * it is busy (design-system §3.7).
-   */
+  /** Read-only, not disabled, so it keeps the focus that submitted (§3.7). */
   busy?: boolean
 }
 

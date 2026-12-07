@@ -29,23 +29,19 @@ export default function LibraryPagination({
     onPageChange(page);
   };
 
-  // Generate page numbers to display
   const getPageNumbers = () => {
     const pages: (number | "start-ellipsis" | "end-ellipsis")[] = [];
     if (totalPages <= MAX_VISIBLE_PAGES + 2) {
-      // Show all pages if total is small
       for (let i = 1; i <= totalPages; i++) {
         pages.push(i);
       }
     } else {
-      // Always show first page
       pages.push(1);
 
       if (currentPage > 3) {
         pages.push("start-ellipsis");
       }
 
-      // Show pages around current
       const start = Math.max(2, currentPage - 1);
       const end = Math.min(totalPages - 1, currentPage + 1);
 
@@ -57,7 +53,6 @@ export default function LibraryPagination({
         pages.push("end-ellipsis");
       }
 
-      // Always show last page
       pages.push(totalPages);
     }
 

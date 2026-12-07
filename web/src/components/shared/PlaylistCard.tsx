@@ -19,10 +19,7 @@ import type { MoviePlaylistSummaryType } from "@/types/movies";
 import type { PlaylistSummaryType } from "@/types/music";
 
 /**
- * What differs between a music and a movie playlist card, by `content_type`.
- * `artworkUrl` turns one `artwork` entry into an image URL: an album cover is
- * already a URL, a poster is a TMDB path. Posters take the library cards' size,
- * so the collage reuses images the All tab already loaded.
+ * Posters take the library cards' size, so the collage reuses loaded images.
  */
 const PLAYLIST_KINDS = {
   track: {
@@ -42,7 +39,6 @@ type PlaylistCardProps = {
   playlist: PlaylistSummaryType | MoviePlaylistSummaryType;
 };
 
-/** Square-cover card for a music or movie playlist (design-system §3.2). */
 export default function PlaylistCard({ playlist }: PlaylistCardProps) {
   const { id, name, cover_image, is_owner } = playlist;
   const { to, icon: PlaceholderIcon, artworkUrl } = PLAYLIST_KINDS[playlist.content_type];
@@ -54,8 +50,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
   const { showPoster: showArt, onError } = usePosterFallback(artUrls.join(" "));
   const isCollage = artUrls.length === PLAYLIST_COLLAGE_SIZE;
 
-  // The visible line joins with " · ", the accessible name with commas; both
-  // leave out a zero duration rather than read "0s".
+  // Both leave out a zero duration rather than read "0s".
   const details =
     playlist.content_type === "track"
       ? [
@@ -65,8 +60,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
             : []),
         ]
       : [pluralize(playlist.movie_count, "movie")];
-  // A playlist shared with the reader names its owner on a line of its own,
-  // so a long name never pushes the counts out of view.
+  // Its own line, so a long name never pushes the counts out of view.
   const ownerLine = is_owner ? null : `By ${playlist.owner.name}`;
 
   return (
@@ -87,7 +81,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
             >
               {artUrls.map((url, slot) => (
                 <img
-                  // Four fixed cells: two movies can share a poster path.
+                  // Fixed cells: two movies can share a poster path.
                   key={slot}
                   src={url}
                   alt=""
@@ -139,9 +133,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
   );
 }
 
-// Authored beside the card it mirrors (design-system §3.4): the same padded
-// square cover, then bars sized to the name and details lines. A shared
-// playlist's owner line is not drawn: whose it is is unknown while loading.
+// No owner line: whose it is is unknown while loading.
 export function PlaylistCardSkeleton() {
   return (
     <div

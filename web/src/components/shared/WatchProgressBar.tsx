@@ -5,19 +5,12 @@ import { cn } from "@/lib/utils";
 type WatchProgressBarProps = {
   progressSec: number;
   durationSec: number;
-  /** Track colour; defaults suit a muted surface, heroes pass a light one. */
   trackClassName?: string;
   className?: string;
-  /** Fill shape; poster cards sit flush on an edge and drop the rounding. */
   fillClassName?: string;
 };
 
-/**
- * Thin "how far in" strip shared by the movie hero, the episode rows and the
- * poster cards. It is decoration for sighted users; callers pair it with text
- * ("1 hr 35 min left", "25% watched") that carries the same information for
- * everyone else.
- */
+/** Decorative: callers pair it with text carrying the same information. */
 export default function WatchProgressBar({
   progressSec,
   durationSec,

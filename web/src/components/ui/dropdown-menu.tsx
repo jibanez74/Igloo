@@ -76,8 +76,6 @@ function DropdownMenuSeparator({
   )
 }
 
-// A heading inside a menu: who the menu belongs to, or what a group of items
-// is. Not an item, so the arrow keys pass over it.
 function DropdownMenuLabel({
   className,
   ...props

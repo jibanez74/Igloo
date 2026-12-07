@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 import { DETAIL_SECTION_HEADING_CLASS } from "@/lib/constants";
 
-/**
- * Compact fine-print block at the foot of a detail page (Netflix-style
- * "About" footer): a definition list of catalog facts. Pages supply the rows.
- */
 export default function AboutSection({
   title,
   children,

@@ -11,9 +11,7 @@ const SPINNER_SIZES = {
   "2xl": "size-10",
 } as const
 
-// A spinner takes the text colour around it unless given a tone. A tone is
-// important on purpose: inside an outline button, whose icons are forced to
-// the button's colour, it is what keeps the spinner in its own.
+// Important on purpose: an outline button forces its icons to its colour.
 const SPINNER_TONES = {
   current: "",
   primary: "text-primary!",

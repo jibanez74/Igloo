@@ -39,18 +39,12 @@ type AddToPlaylistDialogProps = {
   kind: PlaylistKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The track or movie being added. */
   itemId: number;
   itemTitle: string;
   restoreFocusRef?: RefObject<HTMLElement | null>;
 };
 
-/**
- * The picker a track or a movie joins playlists through: the viewer's
- * editable playlists of that kind, multi-selected, then one request per
- * playlist. The server reports duplicates as skipped rather than failing, so
- * "already in" is only known afterwards.
- */
+/** The server reports duplicates as skipped, so "already in" is known after. */
 export default function AddToPlaylistDialog({
   kind,
   open,
@@ -87,9 +81,8 @@ export default function AddToPlaylistDialog({
     mutationFn: (playlistIds: number[]) =>
       Promise.all(playlistIds.map((id) => addItems(id, [itemId]))),
     onSuccess: (results, playlistIds) => {
-      // The client answers with an envelope rather than throwing, so each
-      // playlist's outcome is judged here. Refresh whatever grew before
-      // reporting: a batch can add to one playlist and be refused by another.
+      // Refresh whatever grew before reporting: a batch can add to one playlist
+      // and be refused by another.
       let totalAdded = 0;
       const grown: number[] = [];
       results.forEach((result, index) => {
@@ -129,7 +122,6 @@ export default function AddToPlaylistDialog({
     onOpenChange(false);
   };
 
-  // Cancel and the overlay's own dismissals hold while a request is in flight.
   const handleClose = () => {
     if (mutation.isPending) {
       return;
@@ -146,8 +138,8 @@ export default function AddToPlaylistDialog({
   };
 
   const togglePlaylist = (id: number, playlistName: string) => {
-    // Computed outside the updater: React may invoke an updater more than once,
-    // and announcing from inside it is a render-phase update.
+    // Outside the updater: React may invoke it twice, and announcing from
+    // inside is a render-phase update.
     const next = new Set(selectedPlaylists);
     const wasSelected = next.delete(id);
     if (!wasSelected) {
@@ -179,7 +171,6 @@ export default function AddToPlaylistDialog({
             : undefined
         }
       >
-        {/* Announce selection changes to screen readers */}
         <LiveAnnouncer message={announcement} />
 
         <DialogHeader>
@@ -189,7 +180,6 @@ export default function AddToPlaylistDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Search input */}
         {editablePlaylists.length > 5 && (
           <Input
             type="text"
@@ -200,7 +190,7 @@ export default function AddToPlaylistDialog({
           />
         )}
 
-        {/* Playlists list. A failed load is not "no playlists". */}
+        {/* A failed load is not "no playlists". */}
         {loadFailed && (
           <LoadErrorAlert
             message="Couldn’t load your playlists."
@@ -208,8 +198,7 @@ export default function AddToPlaylistDialog({
           />
         )}
         {!loadFailed && (
-          // -m-1 p-1: room inside the scroll box for a row's focus ring,
-          // which the overflow would otherwise clip.
+          // -m-1 p-1: room for a row's focus ring inside the scroll box.
           <div className="-m-1 max-h-64 overflow-y-auto p-1">
             {isLoading ? (
               <div className="flex justify-center py-8">

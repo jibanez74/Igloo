@@ -9,12 +9,9 @@ import { nounForCount } from "@/lib/format";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
 import { cn } from "@/lib/utils";
 
-/** One count in the stats line: its icon, visible label and how to read it. */
 export type LibraryStatsFigure<TData> = {
   icon: LucideIcon;
-  /** The visible label beside the count, e.g. "Movies". */
   label: string;
-  /** Lowercase nouns for the region's accessible name. */
   noun: LibraryNoun;
   getValue: (data: TData) => number;
 };
@@ -25,14 +22,11 @@ type LibraryStatsProps<
 > = {
   queryOpts: LibraryQueryOptions<TData, TKey>;
   figures: LibraryStatsFigure<TData>[];
-  /** Layout hooks for the host row, e.g. `min-w-0 flex-1` beside the More menu. */
   className?: string;
 };
 
-// The count line beside a library page's header. The whole figure is one
-// labelled region, so a screen reader hears "Library statistics: 42 movies"
-// (or "…: 3 albums, 40 tracks, 2 musicians") once instead of an icon, a
-// number and a word as separate stops per figure.
+// One labelled region, so a screen reader hears the figure once, not an
+// icon, a number and a word per figure.
 export default function LibraryStats<
   TData extends Record<string, unknown>,
   TKey extends QueryKey,

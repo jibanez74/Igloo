@@ -19,11 +19,9 @@ type ConfirmDialogProps = {
   description?: ReactNode;
   children?: ReactNode;
   confirmLabel: string;
-  /** The confirm button's text while pending; `confirmLabel` + "..." if unset. */
   pendingLabel?: string;
   pending?: boolean;
   restoreFocusRef?: RefObject<HTMLElement | null>;
-  /** Takes focus when the restore target is gone or disabled by then. */
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   onConfirm: () => void;
 };

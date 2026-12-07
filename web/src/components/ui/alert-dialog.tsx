@@ -90,7 +90,6 @@ function AlertDialogTitle({
   tone = "default",
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Title> & {
-  /** `destructive` for a confirmation whose action cannot be undone. */
   tone?: "default" | "destructive"
 }) {
   return (

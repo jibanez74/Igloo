@@ -2,30 +2,9 @@ import { useEffect, useState, useRef } from "react";
 import { LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
 import { clearTimeoutRef } from "@/lib/utils";
 
-/**
- * LiveAnnouncer component for screen reader announcements.
- *
- * Uses ARIA live regions to announce dynamic content changes to assistive technologies.
- * The component uses a "double buffer" technique to ensure announcements are always read,
- * even when consecutive announcements contain the same text.
- *
- * @example
- * // Announce when content finishes loading
- * <LiveAnnouncer message={isLoaded ? "12 albums loaded" : ""} />
- *
- * // Announce action results
- * <LiveAnnouncer message={actionMessage} politeness="assertive" />
- */
 type LiveAnnouncerProps = {
-  /** The message to announce. Empty string or undefined means no announcement. */
   message: string | undefined;
-  /** Optional key to force re-announcement when the visible message text repeats. */
   announcementKey?: string | number;
-  /**
-   * The politeness level of the announcement.
-   * - "polite": Wait for current speech to finish (default, use for most cases)
-   * - "assertive": Interrupt current speech (use for critical updates only)
-   */
   politeness?: "polite" | "assertive";
 };
 
@@ -34,19 +13,18 @@ export default function LiveAnnouncer({
   announcementKey,
   politeness = "polite",
 }: LiveAnnouncerProps) {
-  // Use two alternating slots to ensure consecutive identical messages are announced
+  // Two alternating slots, so a repeated message is still announced.
   const [announcement, setAnnouncement] = useState({ text: "", slot: 0 });
   const timeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
-    // Clear any pending announcement
     clearTimeoutRef(timeoutRef);
 
     if (!message) {
       return;
     }
 
-    // Delay the announcement slightly to ensure DOM is ready
+    // So the live region is in the DOM first.
     timeoutRef.current = window.setTimeout(() => {
       setAnnouncement((prev) => ({
         text: message,
@@ -57,8 +35,6 @@ export default function LiveAnnouncer({
     return () => clearTimeoutRef(timeoutRef);
   }, [message, announcementKey]);
 
-  // Render two live regions, alternating between them
-  // This ensures screen readers always announce even if the text is the same
   return (
     <div className="sr-only" aria-atomic="true">
       <div

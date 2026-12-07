@@ -33,8 +33,6 @@ function DialogOverlay({
   )
 }
 
-// How wide a dialog may grow from the `sm` breakpoint up; below it every
-// dialog spans the viewport less a margin.
 const DIALOG_SIZES = {
   md: "sm:max-w-md",
   lg: "sm:max-w-lg",
@@ -42,9 +40,6 @@ const DIALOG_SIZES = {
   "2xl": "sm:max-w-2xl",
 } as const
 
-// `floating` is for a dialog that opens over media (the player's resume and
-// playback settings dialogs): the deeper shadow of a surface floating on the
-// canvas (docs/design-system.md §1.4).
 const DIALOG_ELEVATIONS = {
   raised: "shadow-lg",
   floating: "shadow-floating",
@@ -139,7 +134,6 @@ function DialogTitle({
   tone = "default",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Title> & {
-  /** `destructive` for a dialog whose action cannot be undone. */
   tone?: "default" | "destructive"
 }) {
   return (

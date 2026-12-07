@@ -19,36 +19,22 @@ import { scrollWindowToTop } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { ApiResponseType, SortOrder } from "@/types/api";
 
-/**
- * The query a library tab owns: the page prepares the queryOptions(), the tab
- * runs it, so the loader and the tab always agree on the key.
- */
 export type LibraryQueryOptions<
   TData extends Record<string, unknown>,
   TKey extends QueryKey = QueryKey,
 > = UseQueryOptions<ApiResponseType<TData>, Error, ApiResponseType<TData>, TKey>;
 
-/**
- * The pagination fields a library tab actually reads. `page` and `per_page`
- * also ride along in every payload, but no tab reads them back — the caller
- * already knows both, so requiring them here bought nothing.
- */
 export type LibraryPageData = {
   total: number;
   total_pages: number;
 };
 
-/** Lowercase nouns for copy and announcements: { singular: "movie", plural: "movies" }. */
 export type LibraryNoun = {
   singular: string;
   plural: string;
 };
 
-/**
- * The sort direction travels with its toggle handler: a list whose API sorts
- * (movies, shows) passes both, a list whose API does not (albums, musicians)
- * passes neither and renders no toggle.
- */
+/** Lists whose API does not sort (albums, musicians) pass neither. */
 type LibrarySortProps =
   | {
       sort: SortOrder;
@@ -68,34 +54,17 @@ type LibraryAllTabProps<
   getItems: (data: TData) => TItem[];
   renderCard: (item: TItem) => ReactNode;
   currentPage: number;
-  /**
-   * Cards per page; sizes the loading skeleton to the grid it replaces. Not
-   * redundant with the payload: it is the only page size available *before* the
-   * query resolves, which is exactly when the skeleton needs it.
-   */
+  /** The only page size known before the query resolves, for the skeleton. */
   perPage: number;
   noun: LibraryNoun;
   emptyIcon: LucideIcon;
-  /**
-   * The empty sentence; defaults to "No {plural} found in your library.",
-   * which a list scoped to something narrower than the library overrides.
-   */
   emptyMessage?: string;
   onPageChange: (page: number) => void;
-  /** The grid the cards sit in; defaults to the 2:3 poster grid. */
   gridClassName?: string;
-  /** One placeholder card, repeated per page; defaults to the poster card's. */
   skeletonCard?: ReactNode;
-  /**
-   * The left side of the toolbar, opposite the page info and sort toggle: the
-   * liked-movies view puts its "Back to playlists" button and count here.
-   */
   toolbarStartSlot?: ReactNode;
 } & LibrarySortProps;
 
-// The "everything" tab of a library page: one paginated poster grid, sortable
-// when the API sorts. Navigation stays with the page (it owns the typed route
-// search), so the tab only reports what the user asked for.
 export default function LibraryAllTab<
   TItem extends { id: number },
   TData extends LibraryPageData & Record<string, unknown>,
@@ -120,22 +89,15 @@ export default function LibraryAllTab<
 
   const items = data?.error === false ? getItems(data.data) : [];
   const totalPages = data?.error === false ? data.data.total_pages : 0;
-  // A failed refetch keeps the last good `data` beside `isError`, so its page
-  // count no longer describes anything on screen once the error replaces the
-  // grid.
+  // A failed refetch keeps stale `data` beside `isError`.
   const hasMultiplePages = !isError && totalPages > 1;
   const hasSort = sort !== undefined;
-  // The toggle orders a list, and a list of one or none has nothing to order;
-  // a failed load (an envelope, or a thrown refetch beside stale data) has no
-  // total to trust. It still renders while loading: a URL-backed sort works
-  // before the page lands, and appearing only afterwards would shift the row.
+  // Renders while loading: appearing only afterwards would shift the row.
   const total = data?.error === false ? data.data.total : 0;
   const sortToggleVisible = isLoading || (!isError && total >= 2);
 
-  // The API does not clamp the page, so an out-of-range page (a hand-edited URL,
-  // or a scan that shrank the library underneath us) answers with no items but a
-  // positive total. The empty state below has no pagination to escape from, so
-  // walk the reader back to the last real page instead of stranding them.
+  // The API does not clamp the page, and the empty state has no pagination, so
+  // an out-of-range page walks back to the last real one.
   useEffect(() => {
     if (totalPages > 0 && currentPage > totalPages) {
       onPageChange(totalPages);
@@ -153,14 +115,9 @@ export default function LibraryAllTab<
     scrollWindowToTop();
   };
 
-  // One toolbar, rendered identically in every state that can fill it. The
-  // skeleton cannot know `totalPages` before the query resolves, so a toolbar
-  // that appeared only once the data landed moved the grid down under it
-  // (design-system §3.4) — which is why the row is reserved while loading
-  // rather than mirrored in the skeleton. A tab with no start slot drops the
-  // row once it knows it has a single page, nothing, or an error, instead of
-  // holding an empty band above the grid; the sort toggle hides in the same
-  // cases, so it never holds the row open by itself.
+  // Reserved while loading (the skeleton cannot know totalPages), else the grid
+  // moves down (§3.4). Without a start slot the row drops once it knows it has
+  // a single page, nothing, or an error.
   const showToolbar =
     (hasSort && sortToggleVisible) ||
     toolbarStartSlot != null ||
@@ -250,9 +207,6 @@ type LibraryAllTabSkeletonProps = {
   skeletonCard?: ReactNode;
 };
 
-// Authored beside the grid it mirrors (design-system §3.4): the same columns
-// and the same card boxes, one per card on a full page. The toolbar above the
-// grid belongs to the tab, which reserves it while loading.
 export function LibraryAllTabSkeleton({
   perPage,
   gridClassName = LIBRARY_POSTER_GRID_CLASS,

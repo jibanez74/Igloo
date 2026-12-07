@@ -8,16 +8,7 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-/**
- * Where a missing resource sends the reader, and what the link says. Prepared
- * rather than passed piecemeal: a `backTo`/`backLabel` pair let a caller link
- * to /music under the words "Back to Movies", and had nowhere to put the
- * search params the playlist pages need — which is why both of those pages
- * used to hand-roll their own not-found block instead.
- *
- * Add an entry when a call site needs one; keeping `to` a literal preserves
- * TanStack Router's typed navigation.
- */
+/** Keep `to` a literal: it preserves TanStack Router's typed navigation. */
 const BACK_DESTINATIONS = {
   home: { to: "/", label: "Back to Home" },
   movies: { to: "/movies", label: "Back to Movies" },
@@ -37,12 +28,7 @@ const BACK_DESTINATIONS = {
 
 export type BackDestination = keyof typeof BACK_DESTINATIONS;
 
-/**
- * A dead-end page: the page's own `h1` names what went wrong ("Movie not
- * found", "No access"), one alert sentence says why, and a link leads back.
- * The heading keeps the page navigable by headings and the alert carries no
- * title of its own, so the failure is not said twice.
- */
+/** The alert carries no title of its own, so the failure is not said twice. */
 export default function MediaNotFound({
   heading,
   message,
@@ -52,7 +38,6 @@ export default function MediaNotFound({
   heading: string;
   message: string;
   back: BackDestination;
-  /** Try again inside the alert, for the one failure a retry can fix. */
   onRetry?: () => void;
 }) {
   const { label, ...linkProps } = BACK_DESTINATIONS[back];

@@ -31,10 +31,6 @@ import { playlistFieldsError } from "@/lib/form-validation";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
-// ============================================================================
-// Types
-// ============================================================================
-
 type CreateModeProps = {
   mode: "create";
   playlist?: never;
@@ -51,10 +47,6 @@ type PlaylistFormDialogProps = {
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
 } & (CreateModeProps | EditModeProps);
-
-// ============================================================================
-// Dialog Configuration
-// ============================================================================
 
 const DIALOG_CONFIG = {
   create: {
@@ -73,14 +65,10 @@ const DIALOG_CONFIG = {
   },
 } as const;
 
-// ============================================================================
-// Main Component
-// ============================================================================
-
 export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
   const { kind, open, onOpenChange, mode, restoreFocusRef } = props;
 
-  // For edit mode, we use a key to force remount when playlist changes
+  // Remounts the form when the edited playlist changes.
   const formKey = mode === "edit" ? props.playlist.id : "create";
 
   return (
@@ -98,10 +86,6 @@ export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
     </Dialog>
   );
 }
-
-// ============================================================================
-// Form Component
-// ============================================================================
 
 type PlaylistFormProps = {
   kind: PlaylistKind;
@@ -123,13 +107,11 @@ function PlaylistForm({
   const queryClient = useQueryClient();
   const router = useRouter();
 
-  // Initialize form state based on mode
   const [name, setName] = useState(playlist?.name ?? "");
   const [description, setDescription] = useState(
     () => unwrapString(playlist?.description) ?? ""
   );
 
-  // Create mutation
   const createMutation = useSessionMutation({
     mutationFn: () =>
       api.create({
@@ -151,12 +133,10 @@ function PlaylistForm({
     },
   });
 
-  // Update mutation
   const updateMutation = useSessionMutation({
     mutationFn: () => {
       if (!playlist) throw new Error("Playlist is required for edit mode");
-      // PUT replaces every field, so the dialog resends the cover it does not
-      // edit; leaving it out would clear it.
+      // PUT replaces every field: leaving the cover out would clear it.
       return api.update(playlist.id, {
         name: name.trim(),
         description: description.trim() || undefined,
@@ -173,9 +153,8 @@ function PlaylistForm({
       showUpdated("Playlist");
       onOpenChange(false);
       if (playlist) {
-        // The playlist page's head takes the name from its loader data: wait
-        // for the details refetch, then reload that route so the tab title
-        // follows a rename.
+        // The page's head reads the name from loader data, so reload that route
+        // after the details refetch for the tab title to follow a rename.
         const session = sessionStamp();
         await queryClient.invalidateQueries({
           queryKey: [api.detailsKey, playlist.id],
@@ -191,7 +170,6 @@ function PlaylistForm({
     },
   });
 
-  // Use the appropriate mutation based on mode
   const mutation = mode === "create" ? createMutation : updateMutation;
 
   const handleClose = () => {

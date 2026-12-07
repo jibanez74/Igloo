@@ -18,11 +18,9 @@ import type { PlaylistKind } from "@/lib/playlist-kinds";
 import type { MoviePlaylistSummaryType } from "@/types/movies";
 import type { PlaylistSummaryType } from "@/types/music";
 
-// Switching views swaps the whole tab body, so the button that was pressed is
-// gone; this says which control takes focus once the other view renders.
+// Switching views removes the pressed button; this names the next focus.
 type FocusIntent = "enter-liked-from-toolbar" | "return-to-playlists";
 
-/** What a liked view gets to lead back to the playlists. */
 export type LikedViewBack = {
   focusIntentRef: RefObject<FocusIntent | null>;
   onExit: () => void;
@@ -35,27 +33,18 @@ type LibraryPlaylistsTabProps<
   kind: PlaylistKind;
   queryOpts: LibraryQueryOptions<TData, TKey>;
   liked: boolean;
-  /** Shows the liked view or the playlists, each from its first page. */
   onLikedChange: (liked: boolean) => Promise<void>;
   likedLabel: string;
   likedAriaLabel?: string;
   createAriaLabel?: string;
   emptyIcon: LucideIcon;
   emptyMessage: string;
-  /** Announces the loaded count once the list lands. */
   announceCount?: boolean;
-  /** Takes focus back from the liked view when the Liked button cannot. */
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>;
-  /** The liked view, shown in place of the playlists. */
   likedView: ComponentType<{ back: LikedViewBack }>;
 };
 
-/**
- * The music and movie Playlists tabs (design-system §3.2): the toolbar (the
- * count on the left, the liked view and "New playlist" on the right, rendered
- * in every state so both stay reachable), the playlist grid, and the liked
- * view in its place when the URL asks for it.
- */
+/** The toolbar renders in every state, so both buttons stay reachable. */
 export default function LibraryPlaylistsTab<
   TData extends { playlists: (PlaylistSummaryType | MoviePlaylistSummaryType)[] },
   TKey extends QueryKey,
@@ -206,17 +195,11 @@ export default function LibraryPlaylistsTab<
 type LikedViewBreadcrumbProps = {
   back: LikedViewBack;
   title: string;
-  /** The count beside the title, once it is known. */
   count?: string;
-  /** Holds focus off Back until it turns true (the movie view waits for its page). */
+  /** Holds focus off Back until true (the movie view waits for its page). */
   ready?: boolean;
 };
 
-/**
- * The start of a liked view's toolbar: "← Playlists", a `/`, the view's
- * heading and its count. Entered from the toolbar's Liked button, Back takes
- * focus.
- */
 export function LikedViewBreadcrumb({
   back: { focusIntentRef, onExit },
   title,

@@ -3,16 +3,11 @@ import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 
 type InfiniteListFooterProps = {
   isFetchingNextPage: boolean;
-  /** Set while the last next-page request failed; the list stays above it. */
   loadMoreError: string | null;
   onRetry: () => void;
 };
 
-/**
- * The tail of an infinite list: a spinner while the next page loads, and a
- * Try again alert when it failed, so a failed page never looks like the end
- * of the list. Scrolling back to the bottom retries too.
- */
+/** A failed page never looks like the end of the list. */
 export default function InfiniteListFooter({
   isFetchingNextPage,
   loadMoreError,

@@ -12,10 +12,6 @@ import {
 import { formatExtraVideoType } from "@/lib/format";
 import { buildYouTubeThumbnailUrl } from "@/lib/youtube-thumb-url";
 import { cn } from "@/lib/utils";
-/**
- * What this section renders, structurally: movie and show payloads both satisfy
- * it, so neither media type's named contract type leaks into shared code.
- */
 type ExtraVideoItem = {
   id: number;
   title: string;
@@ -26,7 +22,6 @@ type ExtraVideoItem = {
 
 type ExtraVideosSectionProps = {
   videos: ExtraVideoItem[];
-  /** Where the trailer player returns to when the viewer backs out. */
   returnTo: string;
 };
 

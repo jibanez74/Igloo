@@ -11,19 +11,13 @@ import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 
-/**
- * One billed role. `key` is explicit rather than derived from a person id
- * because TMDB aggregate credits can give one artist several roles on the same
- * show: movies pass the cast row id, shows pass the credit id, and keying on
- * the artist would duplicate React keys.
- */
+/** One artist can have several roles on a show, so the key is explicit. */
 export type CastSectionItem = {
   key: string;
   personId: number;
   name: string;
   character: string;
   profilePath: string | null;
-  /** Only shows have a per-actor episode tally. */
   episodeCount?: number | null;
 };
 
@@ -56,8 +50,7 @@ export default function CastSection({ cast }: CastSectionProps) {
         </p>
       )}
 
-      {/* Focusable so keyboard users can scroll the horizontal strip; role
-          kept because Tailwind's list-none strips list semantics in Safari. */}
+      {/* list-none strips list semantics in Safari, hence the role. */}
       <ScrollRail label="cast" asChild>
         <ul
           tabIndex={0}
@@ -89,8 +82,7 @@ export default function CastSection({ cast }: CastSectionProps) {
                 }
               >
                 {actor.profilePath ? (
-                  // The link already speaks the name; a named photo would
-                  // read it twice.
+                  // The link already speaks the name.
                   <img
                     src={buildTmdbImageUrl(actor.profilePath, TMDB_PROFILE_SIZE)}
                     alt=""
@@ -113,8 +105,7 @@ export default function CastSection({ cast }: CastSectionProps) {
                   <p className="truncate text-sm font-semibold text-foreground">
                     {actor.name}
                   </p>
-                  {/* The link above already speaks name, role, and tally, so
-                      these lines are decorative to a screen reader. */}
+                  {/* The link above already speaks these. */}
                   <p
                     className="truncate text-xs text-muted-foreground"
                     aria-hidden="true"

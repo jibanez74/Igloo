@@ -4,11 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn, describedBy } from "@/lib/utils";
 
-/**
- * The static help for a field. It sits between the label and the control, so
- * it is read before the control is used, and the control points at it with
- * `aria-describedby` (docs/design-system.md §3.7).
- */
+/** Between label and control, so it is read first (§3.7). */
 function FieldHint({ className, ...props }: React.ComponentProps<"p">) {
   return (
     <p
@@ -19,10 +15,6 @@ function FieldHint({ className, ...props }: React.ComponentProps<"p">) {
   );
 }
 
-/**
- * A field's validation message. It sits below the control and is announced
- * when it appears; the control adds its id to `aria-describedby`.
- */
 function FieldError({ className, ...props }: React.ComponentProps<"p">) {
   return (
     <p
@@ -37,17 +29,12 @@ function FieldError({ className, ...props }: React.ComponentProps<"p">) {
 type TextFieldProps = React.ComponentProps<typeof Input> & {
   id: string;
   label: React.ReactNode;
-  /** `muted` (the default) under a card or dialog title; `default` alone. */
   labelTone?: React.ComponentProps<typeof Label>["tone"];
   hint?: React.ReactNode;
-  /** Marks the input invalid while set. */
   error?: React.ReactNode;
 };
 
-/**
- * A labelled `Input` in the §3.7 order: label, hint, input, error. The input
- * is described by the hint, then the error. Every other prop is the input's.
- */
+/** The §3.7 order: label, hint, input, error. Other props go to the input. */
 function TextField({
   id,
   label,

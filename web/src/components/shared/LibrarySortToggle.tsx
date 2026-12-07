@@ -7,9 +7,7 @@ type LibrarySortToggleProps = {
   onToggle: () => void;
 };
 
-// The one sort control a library page has: a single button that flips between
-// A–Z and Z–A. The accessible name states both the current order and what a
-// click does, so it needs no visible hint.
+// The accessible name states the order and what a click does.
 export default function LibrarySortToggle({
   sort,
   onToggle,

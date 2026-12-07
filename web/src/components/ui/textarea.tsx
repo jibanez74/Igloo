@@ -10,8 +10,6 @@ type TextareaProps = React.ComponentProps<"textarea"> & {
   variant?: FieldVariant
 }
 
-// A multi-line text field in the looks Input takes. It resizes vertically as
-// the browser allows; pass `resize-none` where the layout cannot give.
 function Textarea({ className, variant = "filled", ...props }: TextareaProps) {
   return (
     <textarea

@@ -6,11 +6,6 @@ import { cn } from "@/lib/utils"
 
 const InsideTooltipProvider = createContext(false)
 
-/**
- * Shares the open delay between every tooltip under it: once one has shown,
- * moving to the next control shows its tooltip at once. The app mounts one
- * at its root; a `Tooltip` outside any provider brings its own.
- */
 function TooltipProvider({
   delayDuration = 500,
   ...props
@@ -22,9 +17,8 @@ function TooltipProvider({
   )
 }
 
-// Radix describes the trigger with the tooltip while it is open. For a
-// tooltip that only shows the control's own name, that reads the name twice,
-// so this drops the attribute on its way to the control.
+// Radix describes the trigger with the tooltip; for one that only repeats the
+// name, that reads it twice.
 function Undescribed(props: ComponentProps<typeof Slot.Root>) {
   const rest = { ...props }
   delete rest["aria-describedby"]
@@ -33,36 +27,20 @@ function Undescribed(props: ComponentProps<typeof Slot.Root>) {
 }
 
 type TooltipProps = {
-  /** What the tooltip says. */
   label: ReactNode
-  /** The control it belongs to: one element that can take focus. */
   children: ReactElement
-  /**
-   * Set when the tooltip adds to the control's name instead of repeating it
-   * (the reason a button is disabled, a shortcut). It is then announced as
-   * the control's description.
-   */
+  /** Announced as the description when it adds to the name (a reason). */
   describes?: boolean
   side?: ComponentProps<typeof TooltipPrimitive.Content>["side"]
   align?: ComponentProps<typeof TooltipPrimitive.Content>["align"]
-  /** Where to portal it: the fullscreen element, inside a fullscreen player. */
   container?: ComponentProps<typeof TooltipPrimitive.Portal>["container"]
-  /** Forces it open or closed; for the gallery and tests. */
   open?: boolean
-  /**
-   * Shows nothing while set. The control keeps its place in the tree, so a
-   * tooltip that stops applying (a reason that no longer holds) does not
-   * remount the control and drop its focus.
-   */
+  /** Keeps the control in the tree, so it does not remount and drop focus. */
   disabled?: boolean
   className?: string
 }
 
-/**
- * A short label shown on hover and on keyboard focus, for a control whose
- * meaning is an icon. It never opens on touch, so it must not hold anything
- * a touch user needs: the control keeps its own `aria-label`.
- */
+/** Never opens on touch: the control keeps its own `aria-label`. */
 function Tooltip({
   label,
   children,

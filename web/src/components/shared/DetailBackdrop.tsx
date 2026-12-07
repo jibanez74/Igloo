@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 
 type DetailBackdropProps = {
   backdropUrl: string | null;
-  /** The title's poster, shown blurred over the tile when there is no backdrop. */
   posterUrl?: string | null;
 };
 
@@ -29,13 +28,10 @@ export default function DetailBackdrop({
         />
       ) : (
         <>
-          {/* The fixed navy tile is always the base so the literal scrims
-              never meet a themed surface (design-system §1.2). */}
+          {/* So the literal scrims never meet a themed surface (§1.2). */}
           <div className={cn("absolute inset-0", MEDIA_FALLBACK_SURFACE_CLASS)} />
           {showPoster && (
-            // A title with a poster but no backdrop still gets a media band:
-            // the poster, blurred and scaled past the edges so the blur has
-            // no visible border; the scrims below carry the title as usual.
+            // Scaled past the edges so the blur has no visible border.
             <img
               src={posterUrl ?? undefined}
               alt=""

@@ -2,21 +2,15 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-// Static pill/badge (count pills, rating chips, status tags). Non-interactive
-// by design — never put onClick here; use Button for actionable chips. Plain
-// variant record + cn() per the house cva policy (docs/design-system.md §1.6).
+// Non-interactive by design: use Button for actionable chips.
 const badgeVariants = {
   default: "bg-primary text-primary-foreground",
   outline: "border border-border bg-background/60 text-muted-foreground",
-  // A quiet chip over a dimmed backdrop or hero: literal white on black, which
-  // must not follow the theme (docs/design-system.md §1.2).
+  // Literal white on black, which must not follow the theme (§1.2).
   "over-media": "border border-white/25 bg-black/30 text-white/90",
-  // The same chip in a poster card's corner: raw poster art has no backdrop
-  // dim under it, so the fill is darker, blurred and lifted.
+  // Raw poster art has no backdrop dim, so the fill is darker.
   "over-poster":
     "border border-white/25 bg-black/60 text-white/90 shadow-lg backdrop-blur-sm",
-  // The two chips of a music detail hero: a fact about the album or artist,
-  // and a genre.
   muted: "border border-border/40 bg-muted/90 text-foreground",
   tinted: "border border-primary/30 bg-muted/80 text-primary backdrop-blur-sm",
 }

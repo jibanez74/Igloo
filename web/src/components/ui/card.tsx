@@ -3,10 +3,6 @@ import { Slot } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-// `muted` is the panel the Settings pages are built from: a faint well on
-// the canvas. `raised` is the opaque card that stands off its background.
-// `error` holds a failure in place of a card's content; `danger` frames
-// actions that remove data. They differ only in how strong the border is.
 const CARD_SURFACES = {
   muted: "border-border/50 bg-muted/30",
   raised: "bg-card",
@@ -55,11 +51,9 @@ function CardTitle({
   ...props
 }: React.ComponentProps<"div"> & {
   asChild?: boolean
-  /** `destructive` for the title of a card whose actions remove data. */
   tone?: "default" | "destructive"
 }) {
-  // Pass asChild with a heading child (e.g. <h2>) so card sections are
-  // navigable by heading — see docs/design-system.md §3.7.
+  // asChild with a heading child keeps sections navigable by heading (§3.7).
   const Comp = asChild ? Slot.Root : "div"
   return (
     <Comp

@@ -14,19 +14,11 @@ type SwitchProps = Omit<
 > & {
   checked: boolean
   onCheckedChange: (checked: boolean) => void
-  /**
-   * A save of this switch is in flight: it stays focusable, says so with
-   * `aria-disabled` and shows it (design-system §3.7). The caller ignores
-   * presses meanwhile.
-   */
+  /** Stays focusable, `aria-disabled` (§3.7); the caller ignores presses. */
   busy?: boolean
 }
 
-/**
- * An on/off switch: a real `role="switch"` button, so it reads as a toggle
- * and takes Space and Enter from the browser. It carries no label of its
- * own; name it with `aria-labelledby` or `aria-label`.
- */
+/** Has no label of its own: name it with `aria-labelledby` or `aria-label`. */
 function Switch({
   checked,
   onCheckedChange,
@@ -48,9 +40,7 @@ function Switch({
         "relative h-6 w-11 shrink-0 rounded-full border disabled:cursor-not-allowed disabled:opacity-60",
         FOCUS_VISIBLE_RING_CLASS,
         MOTION_SETTINGS_SURFACE_CLASS,
-        // The off track is a mid grey in both themes so the white thumb
-        // reads against it; bg-accent is near-white in light and hid it
-        // (design-system §3.7).
+        // bg-accent is near-white in light and hid the white thumb (§3.7).
         checked
           ? "border-primary bg-primary"
           : "border-border bg-muted-foreground/25",

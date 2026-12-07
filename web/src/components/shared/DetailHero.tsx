@@ -17,21 +17,15 @@ type DetailHeroProps = {
   backdropUrl: string | null;
   posterUrl: string | null;
   posterAlt: string;
-  /** Lucide icon shown in the poster box when there is no poster. */
   placeholderIcon: ComponentType<LucideProps>;
   titleId: string;
   title: string;
   year: number | null;
-  /** Machine-readable date behind the year, when the catalog has one. */
   dateTime: string | null;
   tagline: string | null;
   genres: { id: number; tag: string }[];
   metadataSlot: ReactNode;
   progressSlot?: ReactNode;
-  /**
-   * Without an actions slot the content takes extra bottom padding so the
-   * last text line stays clear of the hero's fade gradient.
-   */
   actionsSlot?: ReactNode;
 };
 

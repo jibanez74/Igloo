@@ -15,23 +15,19 @@ export type LibraryTab<T extends string> = {
   value: T;
   label: string;
   icon: LucideIcon;
-  /** For a panel that hands focus back to its own tab. */
   ref?: Ref<HTMLButtonElement>;
 };
 
 type LibraryTabsProps<T extends string> = {
   tabs: readonly LibraryTab<T>[];
   value: T;
-  /** Shows the tab, once the open panel has faded out. */
   onChange: (tab: T) => Promise<void>;
-  /** The page's fade, so a switch from outside the tabs (a menu) fades too. */
+  /** So a switch from outside the tabs (a menu) fades too. */
   fade: ReturnType<typeof useContentFadeTransition>;
-  /** The list's columns at each width. */
   listClassName: string;
   children: ReactNode;
 };
 
-/** A library page's URL-driven tabs, the open panel fading between them. */
 export default function LibraryTabs<T extends string>({
   tabs,
   value,

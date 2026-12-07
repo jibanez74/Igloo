@@ -22,7 +22,6 @@ type PlaylistOwnerActionsProps = {
   className?: string;
 };
 
-// Either library's playlists list, as far as removing one row needs to know.
 type PlaylistsListData = ApiResponseType<{ playlists: { id: number }[] }>;
 
 const withoutPlaylist = (list: PlaylistsListData | undefined, id: number) =>
@@ -36,10 +35,8 @@ const withoutPlaylist = (list: PlaylistsListData | undefined, id: number) =>
       }
     : list;
 
-// The owner-only Edit and Delete row of a playlist page, with the dialogs
-// behind them. They are ghost buttons, so a caller that aligns the row with
-// the text above pulls it back by the buttons' padding (-ml-2.5). Edit reuses the create dialog; Delete confirms, then returns
-// to that library's Playlists tab. Callers render it only for the owner.
+// Ghost buttons: a caller aligning the row with text above pulls it back by
+// their padding (-ml-2.5).
 export default function PlaylistOwnerActions({
   kind,
   playlist,
@@ -61,14 +58,13 @@ export default function PlaylistOwnerActions({
         return;
       }
       showDeleted("Playlist");
-      // The Playlists tab renders from the cached list on arrival, so the
-      // deleted card goes before the page does.
+      // The Playlists tab renders from the cached list on arrival.
       queryClient.setQueryData<PlaylistsListData>([api.listKey], list =>
         withoutPlaylist(list, playlist.id),
       );
       void queryClient.invalidateQueries({ queryKey: [api.listKey] });
-      // The playlist's own queries are observed until its page goes; removing
-      // them before would refetch the deleted playlist.
+      // Observed until the page goes; removing them first refetches the deleted
+      // one.
       await navigate(api.index);
       queryClient.removeQueries({ queryKey: [api.detailsKey, playlist.id] });
       queryClient.removeQueries({ queryKey: [api.itemsKey, playlist.id] });

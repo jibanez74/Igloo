@@ -10,9 +10,7 @@ type NativeSelectProps = React.ComponentProps<"select"> & {
   variant?: FieldVariant
 }
 
-// The browser's own <select>, styled as a field. Use it where the platform
-// picker is the better control: on touch devices, where it opens the system
-// wheel or sheet, and for short filter lists. `Select` is the styled listbox.
+// For touch devices (the system picker) and short filter lists.
 function NativeSelect({
   className,
   variant = "filled",
