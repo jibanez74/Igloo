@@ -8,8 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FieldError, FieldHint } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { FieldError, TextField } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import SettingsCardHeader from "@/components/settings/SettingsCardHeader";
@@ -45,7 +44,7 @@ import {
   PASSWORD_HINT,
   passwordRuleError,
 } from "@/lib/form-validation";
-import { cn, codePointLength, describedBy, getInitials } from "@/lib/utils";
+import { cn, codePointLength, getInitials } from "@/lib/utils";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
 import type { AdminUserType } from "@/types/user";
 import { useDialogFocusRestore } from "@/hooks/useDialogFocusRestore";
@@ -472,10 +471,6 @@ function CreateUserDialog({
   const emailId = useId();
   const passwordId = useId();
   const isAdminId = useId();
-  const nameErrorId = `${nameId}-error`;
-  const emailErrorId = `${emailId}-error`;
-  const passwordDescriptionId = `${passwordId}-description`;
-  const passwordErrorId = `${passwordId}-error`;
 
   const handleSubmit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -523,79 +518,58 @@ function CreateUserDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor={nameId} tone="muted">Name</Label>
-            <Input
-              id={nameId}
-              name="name"
-              value={name}
-              onChange={e => {
-                setName(e.target.value);
-                setErrors(current => ({ ...current, name: undefined }));
-                onClearServerError();
-              }}
-              required
-              aria-required="true"
-              aria-invalid={!!errors.name || undefined}
-              aria-describedby={describedBy(errors.name && nameErrorId)}
-              variant="glass"
-            />
-            {errors.name && (
-              <FieldError id={nameErrorId}>{errors.name}</FieldError>
-            )}
-          </div>
+          <TextField
+            id={nameId}
+            label="Name"
+            error={errors.name}
+            name="name"
+            value={name}
+            onChange={e => {
+              setName(e.target.value);
+              setErrors(current => ({ ...current, name: undefined }));
+              onClearServerError();
+            }}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor={emailId} tone="muted">Email</Label>
-            <Input
-              id={emailId}
-              name="email"
-              type="email"
-              value={email}
-              onChange={e => {
-                setEmail(e.target.value);
-                setErrors(current => ({ ...current, email: undefined }));
-                onClearServerError();
-              }}
-              placeholder="user@example.com"
-              maxLength={USER_EMAIL_MAX_LENGTH}
-              required
-              aria-required="true"
-              aria-invalid={!!errors.email || undefined}
-              aria-describedby={describedBy(errors.email && emailErrorId)}
-              variant="glass"
-            />
-            {errors.email && (
-              <FieldError id={emailErrorId}>{errors.email}</FieldError>
-            )}
-          </div>
+          <TextField
+            id={emailId}
+            label="Email"
+            error={errors.email}
+            name="email"
+            type="email"
+            value={email}
+            onChange={e => {
+              setEmail(e.target.value);
+              setErrors(current => ({ ...current, email: undefined }));
+              onClearServerError();
+            }}
+            placeholder="user@example.com"
+            maxLength={USER_EMAIL_MAX_LENGTH}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor={passwordId} tone="muted">Password</Label>
-            <FieldHint id={passwordDescriptionId}>{PASSWORD_HINT}</FieldHint>
-            <Input
-              id={passwordId}
-              name="password"
-              type="password"
-              value={password}
-              onChange={e => {
-                setPassword(e.target.value);
-                setErrors(current => ({ ...current, password: undefined }));
-                onClearServerError();
-              }}
-              required
-              aria-required="true"
-              aria-invalid={!!errors.password || undefined}
-              aria-describedby={describedBy(
-                passwordDescriptionId,
-                errors.password && passwordErrorId,
-              )}
-              variant="glass"
-            />
-            {errors.password && (
-              <FieldError id={passwordErrorId}>{errors.password}</FieldError>
-            )}
-          </div>
+          <TextField
+            id={passwordId}
+            label="Password"
+            hint={PASSWORD_HINT}
+            error={errors.password}
+            name="password"
+            type="password"
+            value={password}
+            onChange={e => {
+              setPassword(e.target.value);
+              setErrors(current => ({ ...current, password: undefined }));
+              onClearServerError();
+            }}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
           <div className="flex items-center gap-3">
             <Checkbox
@@ -659,8 +633,6 @@ function EditUserDialog({
   const nameId = useId();
   const emailId = useId();
   const isAdminId = useId();
-  const nameErrorId = `${nameId}-error`;
-  const emailErrorId = `${emailId}-error`;
 
   const handleSubmit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -696,52 +668,40 @@ function EditUserDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor={nameId} tone="muted">Name</Label>
-            <Input
-              id={nameId}
-              name="name"
-              value={name}
-              onChange={e => {
-                setName(e.target.value);
-                setErrors(current => ({ ...current, name: undefined }));
-                onClearServerError();
-              }}
-              required
-              aria-required="true"
-              aria-invalid={!!errors.name || undefined}
-              aria-describedby={describedBy(errors.name && nameErrorId)}
-              variant="glass"
-            />
-            {errors.name && (
-              <FieldError id={nameErrorId}>{errors.name}</FieldError>
-            )}
-          </div>
+          <TextField
+            id={nameId}
+            label="Name"
+            error={errors.name}
+            name="name"
+            value={name}
+            onChange={e => {
+              setName(e.target.value);
+              setErrors(current => ({ ...current, name: undefined }));
+              onClearServerError();
+            }}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor={emailId} tone="muted">Email</Label>
-            <Input
-              id={emailId}
-              name="email"
-              type="email"
-              value={email}
-              onChange={e => {
-                setEmail(e.target.value);
-                setErrors(current => ({ ...current, email: undefined }));
-                onClearServerError();
-              }}
-              placeholder="user@example.com"
-              maxLength={USER_EMAIL_MAX_LENGTH}
-              required
-              aria-required="true"
-              aria-invalid={!!errors.email || undefined}
-              aria-describedby={describedBy(errors.email && emailErrorId)}
-              variant="glass"
-            />
-            {errors.email && (
-              <FieldError id={emailErrorId}>{errors.email}</FieldError>
-            )}
-          </div>
+          <TextField
+            id={emailId}
+            label="Email"
+            error={errors.email}
+            name="email"
+            type="email"
+            value={email}
+            onChange={e => {
+              setEmail(e.target.value);
+              setErrors(current => ({ ...current, email: undefined }));
+              onClearServerError();
+            }}
+            placeholder="user@example.com"
+            maxLength={USER_EMAIL_MAX_LENGTH}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
           <div className="flex items-center gap-3">
             <Checkbox
@@ -798,7 +758,6 @@ function DeleteUserDialog({
 }: DeleteUserDialogProps) {
   const [confirmText, setConfirmText] = useState("");
   const confirmId = useId();
-  const confirmErrorId = `${confirmId}-error`;
   const invalid = confirmText.length > 0 && confirmText !== "DELETE";
 
   return (
@@ -826,28 +785,22 @@ function DeleteUserDialog({
             onConfirm();
           }}
         >
-          <div className="space-y-2">
-            <Label htmlFor={confirmId} tone="muted">
-              Type <span className="font-mono font-bold">DELETE</span> to confirm
-            </Label>
-            <Input
-              id={confirmId}
-              value={confirmText}
-              onChange={e => {
-                setConfirmText(e.target.value);
-                onClearServerError();
-              }}
-              variant="glass"
-              className="font-mono"
-              aria-invalid={invalid || undefined}
-              aria-describedby={describedBy(invalid && confirmErrorId)}
-            />
-            {invalid && (
-              <FieldError id={confirmErrorId}>
-                Type DELETE exactly, in capital letters.
-              </FieldError>
-            )}
-          </div>
+          <TextField
+            id={confirmId}
+            label={
+              <>
+                Type <span className="font-mono font-bold">DELETE</span> to confirm
+              </>
+            }
+            error={invalid ? "Type DELETE exactly, in capital letters." : undefined}
+            value={confirmText}
+            onChange={e => {
+              setConfirmText(e.target.value);
+              onClearServerError();
+            }}
+            variant="glass"
+            className="font-mono"
+          />
 
         {serverError && <FieldError>{serverError}</FieldError>}
 
@@ -899,9 +852,6 @@ function ResetPasswordDialog({
   const [errors, setErrors] = useState<UserFormErrors>({});
   const passwordId = useId();
   const confirmPasswordId = useId();
-  const passwordDescriptionId = `${passwordId}-description`;
-  const passwordErrorId = `${passwordId}-error`;
-  const confirmPasswordErrorId = `${confirmPasswordId}-error`;
 
   const handleSubmit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -955,64 +905,43 @@ function ResetPasswordDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor={passwordId} tone="muted">New password</Label>
-            <FieldHint id={passwordDescriptionId}>{PASSWORD_HINT}</FieldHint>
-            <Input
-              id={passwordId}
-              name="password"
-              type="password"
-              value={password}
-              onChange={e => {
-                setPassword(e.target.value);
-                setErrors(current => ({ ...current, password: undefined }));
-                onClearServerError();
-              }}
-              required
-              aria-required="true"
-              aria-invalid={!!passwordError || undefined}
-              aria-describedby={describedBy(
-                passwordDescriptionId,
-                passwordError && passwordErrorId,
-              )}
-              variant="glass"
-            />
-            {passwordError && (
-              <FieldError id={passwordErrorId}>{passwordError}</FieldError>
-            )}
-          </div>
+          <TextField
+            id={passwordId}
+            label="New password"
+            hint={PASSWORD_HINT}
+            error={passwordError}
+            name="password"
+            type="password"
+            value={password}
+            onChange={e => {
+              setPassword(e.target.value);
+              setErrors(current => ({ ...current, password: undefined }));
+              onClearServerError();
+            }}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor={confirmPasswordId} tone="muted">
-              Confirm new password
-            </Label>
-            <Input
-              id={confirmPasswordId}
-              name="confirmPassword"
-              type="password"
-              value={confirmPassword}
-              onChange={e => {
-                setConfirmPassword(e.target.value);
-                setErrors(current => ({
-                  ...current,
-                  confirmPassword: undefined,
-                }));
-                onClearServerError();
-              }}
-              required
-              aria-required="true"
-              variant="glass"
-              aria-invalid={!!confirmPasswordError || undefined}
-              aria-describedby={describedBy(
-                confirmPasswordError && confirmPasswordErrorId,
-              )}
-            />
-            {confirmPasswordError && (
-              <FieldError id={confirmPasswordErrorId}>
-                {confirmPasswordError}
-              </FieldError>
-            )}
-          </div>
+          <TextField
+            id={confirmPasswordId}
+            label="Confirm new password"
+            error={confirmPasswordError}
+            name="confirmPassword"
+            type="password"
+            value={confirmPassword}
+            onChange={e => {
+              setConfirmPassword(e.target.value);
+              setErrors(current => ({
+                ...current,
+                confirmPassword: undefined,
+              }));
+              onClearServerError();
+            }}
+            required
+            aria-required="true"
+            variant="glass"
+          />
 
           {serverError && (
             <FieldError>{serverError}</FieldError>

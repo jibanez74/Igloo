@@ -486,6 +486,7 @@ of its own, as tall as its text: the size for the two link variants).
   | `Spinner` | `tone` | `current` (default: the text color around it), `primary`, `success` |
   | `Label` | `tone` | `default`, `muted` (a field label under a section title of its own) |
   | `FieldHint`, `FieldError` | none | a field's help and its error, one size and colour each (§3.7) |
+  | `TextField` | `labelTone` | `muted` (default), `default`: a labelled `Input` with its hint and error (§3.7) |
   | `Card` | `surface` | `muted` (default: the Settings panel), `raised` (the opaque card), `error`, `danger` |
   | `CardTitle` | `tone` | `default`, `destructive` |
   | `Badge` | `variant` | `default`, `outline`, `over-media` (a chip on a dimmed backdrop or hero, §1.2), `over-poster` (the same chip in a poster card's corner: raw art has no dim under it, so a darker, blurred, lifted fill), `muted` and `tinted` (the fact and genre chips of a music hero) |
@@ -2131,6 +2132,10 @@ require the full playback test pass.
   - `FieldHint` and `FieldError` (`ui/field.tsx`) are the only help and error
     text of a field: both `text-sm`, muted and destructive. `FieldError` is a
     `role="alert"`. No hand-set `<p className="text-xs …">` beside a control.
+  - `TextField` (`ui/field.tsx`) is that order for a plain `Input`: `label`,
+    `hint` and `error` props, the input described by the hint then the error.
+    Build the parts by hand only when the control shares a row with a button
+    or an icon.
   - Static help goes between the label and the control, so it is read before
     the control is used and is not covered by a select's list or a phone
     keyboard. What depends on the value goes below: the error, the selected
