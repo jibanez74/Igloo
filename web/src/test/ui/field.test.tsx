@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { FieldError, FieldHint } from "@/components/ui/field";
+import { FieldError, FieldHint, TextField } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -43,5 +43,47 @@ describe("FieldError", () => {
     expect(error).toHaveAttribute("id", "name-error");
     expect(error).toHaveAttribute("data-slot", "field-error");
     expect(error).toHaveClass("text-sm", "text-destructive");
+  });
+});
+
+describe("TextField", () => {
+  it("is described by its hint, then its error, and invalid while the error shows", () => {
+    const { rerender } = render(
+      <TextField id="pw" label="New password" hint="At least 9 characters." />,
+    );
+
+    const input = screen.getByRole("textbox", { name: "New password" });
+    expect(input).toHaveAttribute("aria-describedby", "pw-description");
+    expect(input).not.toHaveAttribute("aria-invalid");
+
+    rerender(
+      <TextField
+        id="pw"
+        label="New password"
+        hint="At least 9 characters."
+        error="Too short."
+      />,
+    );
+    expect(input).toHaveAttribute("aria-describedby", "pw-description pw-error");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+
+    rerender(<TextField id="pw" label="New password" error="Too short." />);
+    expect(input).toHaveAttribute("aria-describedby", "pw-error");
+  });
+
+  it("keeps its wiring over a caller's aria props", () => {
+    render(
+      <TextField
+        id="name"
+        label="Name"
+        hint="Shown to others."
+        aria-describedby="elsewhere"
+      />,
+    );
+
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute(
+      "aria-describedby",
+      "name-description",
+    );
   });
 });

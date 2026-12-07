@@ -2134,8 +2134,9 @@ require the full playback test pass.
     `role="alert"`. No hand-set `<p className="text-xs …">` beside a control.
   - `TextField` (`ui/field.tsx`) is that order for a plain `Input`: `label`,
     `hint` and `error` props, the input described by the hint then the error.
-    Build the parts by hand only when the control shares a row with a button
-    or an icon.
+    Prefer it for a new field; build the parts by hand when the control shares
+    a row with a button or an icon, or is described by more than its hint and
+    error.
   - Static help goes between the label and the control, so it is read before
     the control is used and is not covered by a select's list or a phone
     keyboard. What depends on the value goes below: the error, the selected

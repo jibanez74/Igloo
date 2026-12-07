@@ -66,10 +66,10 @@ function TextField({
       </Label>
       {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       <Input
+        {...props}
         id={id}
         aria-invalid={!!error || undefined}
         aria-describedby={describedBy(hint ? hintId : null, error ? errorId : null)}
-        {...props}
       />
       {error && <FieldError id={errorId}>{error}</FieldError>}
     </div>
