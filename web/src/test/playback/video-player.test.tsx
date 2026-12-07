@@ -397,7 +397,7 @@ describe("VideoPlayer play request across a source swap", () => {
     paused: boolean;
   }) {
     const play = spyOnPlay();
-    const { video, rerender } = renderPlayer({
+    const { videoRef, rerender } = renderPlayer({
       src: hlsSrc,
       isHlsSource: true,
       carriedPlayRef,
@@ -405,7 +405,8 @@ describe("VideoPlayer play request across a source swap", () => {
     });
     await act(async () => {});
     expect(fakeHlsInstances).toHaveLength(1);
-    setPaused(video, paused);
+    // Through the caller's ref, so a ref left unset fails here.
+    setPaused(videoRef.current!, paused);
 
     // The actual-start correction: same URL, new local offset.
     rerender({ startSec: 11.4 });

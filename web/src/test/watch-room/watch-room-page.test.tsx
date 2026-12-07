@@ -343,10 +343,10 @@ const guestRoom = () => buildRoom({ is_owner: false });
 const loaded = (data: unknown) => ({ data, isPending: false, isError: false });
 
 function renderRoomPage(room: WatchRoomDetailType) {
-  // One envelope per room, as React Query hands back the same data object
-  // until a refetch replaces it.
-  const roomEnvelope = loaded({ error: false, data: { room } });
-  useQueryMock.mockImplementation(() => roomEnvelope);
+  // The same data until a refetch replaces it, in a new result object on
+  // every read, as React Query hands them out.
+  const roomEnvelope = { error: false, data: { room } };
+  useQueryMock.mockImplementation(() => loaded(roomEnvelope));
   return renderWithQueryClient(<WatchRoomPageContent roomId={room.id} />);
 }
 

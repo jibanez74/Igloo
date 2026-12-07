@@ -80,36 +80,40 @@ function renderQueue(rawTracks: PlayableTrackData[], startTrackId: number) {
   fireEvent.click(screen.getByRole("button", { name: "start queue" }));
 }
 
-const alabaster = rawTrack({
-  id: 1,
-  title: "Alabaster",
-  albumTitle: "Stone Record",
-  musician: "The Band",
-  cover: "/covers/stone.jpg",
-});
-const basalt = rawTrack({
-  id: 2,
-  title: "Basalt",
-  albumTitle: "Dark Record",
-  musician: "Other Band",
-  cover: null,
-});
-const chalk = rawTrack({
-  id: 3,
-  title: "Chalk",
-  albumTitle: "White Record",
-  musician: "Third Band",
-  cover: "/covers/white.jpg",
-});
-
-const playlistInfo = {
-  cover: "/covers/playlist.jpg",
-  title: "Road Trip",
-  musician: null,
-};
+// Fresh for every test, so no test can change another's inputs.
+let alabaster: PlayableTrackData;
+let basalt: PlayableTrackData;
+let chalk: PlayableTrackData;
+let playlistInfo: { cover: string | null; title: string; musician: string | null };
 
 beforeEach(() => {
   stubMediaElement();
+  alabaster = rawTrack({
+    id: 1,
+    title: "Alabaster",
+    albumTitle: "Stone Record",
+    musician: "The Band",
+    cover: "/covers/stone.jpg",
+  });
+  basalt = rawTrack({
+    id: 2,
+    title: "Basalt",
+    albumTitle: "Dark Record",
+    musician: "Other Band",
+    cover: null,
+  });
+  chalk = rawTrack({
+    id: 3,
+    title: "Chalk",
+    albumTitle: "White Record",
+    musician: "Third Band",
+    cover: "/covers/white.jpg",
+  });
+  playlistInfo = {
+    cover: "/covers/playlist.jpg",
+    title: "Road Trip",
+    musician: null,
+  };
 });
 
 describe("playTrackFromList", () => {
