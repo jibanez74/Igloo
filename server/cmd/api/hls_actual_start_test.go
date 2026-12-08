@@ -281,7 +281,7 @@ func TestHLSManifest_ActualStartWaitIsBounded(t *testing.T) {
 	}
 
 	key := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 1790}, 42)
-	cached, found := app.HLSSessionCache.Get(key)
+	cached, found := app.HLS.sessions.Get(key)
 	if !found {
 		t.Fatalf("session %q was not cached", key)
 	}

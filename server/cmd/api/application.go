@@ -61,55 +61,37 @@ type Application struct {
 	// Long-lived so the pacing its hosts built up outlasts a pass.
 	MusicBrainz *musicbrainz.Client
 	// AudioDB paces each key it is given.
-	CoverArt                *coverart.Client
-	AudioDB                 *theaudiodb.Client
-	Fanart                  *fanarttv.Client
-	PrerollTheaters         *preroll.TheatersPool
-	TmdbImageBaseURL        string
-	TmdbImageHTTPClient     *http.Client
-	YouTubeThumbBaseURL     string
-	YouTubeThumbHTTPClient  *http.Client
-	SessionManager          *scs.SessionManager
-	Wait                    *sync.WaitGroup
-	Router                  *chi.Mux
-	Server                  *http.Server
-	ScannerDBMu             sync.Mutex
-	SearchVocab             searchVocabCache
-	SearchStatements        searchStatements
-	HLSSessionCache         *cache.Cache
-	HLSSessionGroup         singleflight.Group
-	HLSTranscodeLimiterMu   sync.Mutex
-	HLSCPUTranscodeLimiter  *hlsTranscodeLimiter
-	HLSHWTranscodeLimiter   *hlsTranscodeLimiter
-	PersonalHLSMu           sync.Mutex
-	PersonalHLSReservations map[int64]int
-	// In-flight reservations whose start will retire the owner's cached
-	// windows; those windows keep serving but are not counted against the cap,
-	// since the reservation stands in for them.
-	PersonalHLSReplacing map[hlsPlaybackWindow]int
-	// Cancelled when shutdown begins: no HLS session starts or is published
-	// after, and a start parked for a transcode permit gives up.
-	HLSShutdown      context.Context
-	beginHLSShutdown context.CancelFunc
-
-	HLSMaxPersonalSessionsPerUser int
-	SubtitleVTTCache              *cache.Cache
-	SubtitleExtractGroup          singleflight.Group
-	RoomHLSTombstone              *cache.Cache
-	RoomHLSMu                     sync.Mutex
-	WatchRoomHub                  *WatchRoomHub
-	QuickConnect                  *QuickConnectBroker
-	AuthLimiter                   *rateLimiter
-	DeviceLastSeen                *cache.Cache
-	DeviceAuthCache               *cache.Cache
-	SessionVersionCache           *cache.Cache
-	WatchRoomAuthCache            *watchRoomAuthCache
-	StreamFileCache               *generationCache[streamFile]
-	MovieStreamsCache             *generationCache[movieStreams]
-	DeviceExpiryCancel            context.CancelFunc
-	ScanCancel                    context.CancelFunc
-	ScanContext                   context.Context
-	MovieScanner                  interface {
+	CoverArt               *coverart.Client
+	AudioDB                *theaudiodb.Client
+	Fanart                 *fanarttv.Client
+	PrerollTheaters        *preroll.TheatersPool
+	TmdbImageBaseURL       string
+	TmdbImageHTTPClient    *http.Client
+	YouTubeThumbBaseURL    string
+	YouTubeThumbHTTPClient *http.Client
+	SessionManager         *scs.SessionManager
+	Wait                   *sync.WaitGroup
+	Router                 *chi.Mux
+	Server                 *http.Server
+	ScannerDBMu            sync.Mutex
+	SearchVocab            searchVocabCache
+	SearchStatements       searchStatements
+	HLS                    *hlsSessionRegistry
+	SubtitleVTTCache       *cache.Cache
+	SubtitleExtractGroup   singleflight.Group
+	WatchRoomHub           *WatchRoomHub
+	QuickConnect           *QuickConnectBroker
+	AuthLimiter            *rateLimiter
+	DeviceLastSeen         *cache.Cache
+	DeviceAuthCache        *cache.Cache
+	SessionVersionCache    *cache.Cache
+	WatchRoomAuthCache     *watchRoomAuthCache
+	StreamFileCache        *generationCache[streamFile]
+	MovieStreamsCache      *generationCache[movieStreams]
+	DeviceExpiryCancel     context.CancelFunc
+	ScanCancel             context.CancelFunc
+	ScanContext            context.Context
+	MovieScanner           interface {
 		Start() scanner.StartResult
 		StartChanges(scanner.Changes) scanner.StartResult
 		Status() movie.Status
@@ -529,11 +511,7 @@ func (app *Application) invalidateDeletedWatchRooms(roomIDs []int64) {
 	for _, roomID := range roomIDs {
 		app.WatchRoomAuthCache.invalidateRoom(roomID)
 	}
-	app.RoomHLSMu.Lock()
-	for _, roomID := range roomIDs {
-		app.markRoomHLSSessionDeleted(roomID)
-	}
-	app.RoomHLSMu.Unlock()
+	app.HLS.markRoomsDeleted(roomIDs)
 	for _, roomID := range roomIDs {
 		app.WatchRoomHub.deleteRoom(roomID)
 	}
@@ -566,7 +544,7 @@ func (app *Application) endDeletedUserRooms(ctx context.Context, rooms deletedUs
 	ctx = context.WithoutCancel(ctx)
 	app.invalidateDeletedWatchRooms(rooms.owned)
 	for _, roomID := range rooms.owned {
-		app.CleanupRoomHLSSession(roomID)
+		app.HLS.stopRoom(roomID)
 	}
 	for _, roomID := range rooms.joined {
 		app.WatchRoomAuthCache.invalidateRoom(roomID)
@@ -582,7 +560,7 @@ func (app *Application) invalidateCommittedMovie(movieID int64) {
 	app.invalidateSubtitleVTTCache(mediaKindMovie, movieID)
 	app.StreamFileCache.invalidate(movieStreamFileKey(movieID))
 	app.MovieStreamsCache.invalidate(movieStreamsKey(movieID))
-	app.invalidateHLSSessionsForFile(mediaKindMovie, movieID)
+	app.HLS.invalidateFile(mediaKindMovie, movieID)
 }
 
 // The subtitle cache and HLS sessions key on the physical file, so one call
@@ -597,30 +575,18 @@ func (app *Application) invalidateCommittedShowFile(fileID int64, episodeIDs []i
 	for _, episodeID := range episodeIDs {
 		app.StreamFileCache.invalidate(episodeStreamFileKey(episodeID))
 	}
-	app.invalidateHLSSessionsForFile(mediaKindEpisode, fileID)
+	app.HLS.invalidateFile(mediaKindEpisode, fileID)
 }
 
 func (app *Application) initRuntimeCaches() {
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, configuredHLSMaxCPUTranscodes())
-	app.HLSHWTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolHardware, configuredHLSMaxHWTranscodes())
-	app.HLSMaxPersonalSessionsPerUser = configuredHLSMaxPersonalSessionsPerUser()
-	app.PersonalHLSReservations = make(map[int64]int)
-	app.PersonalHLSReplacing = make(map[hlsPlaybackWindow]int)
-	app.HLSShutdown, app.beginHLSShutdown = context.WithCancel(context.Background())
-
-	// Eviction tears a session down off the sweep goroutine, tracked in
-	// app.Wait so shutdown drains FFmpeg kills; CleanupOnce dedupes with
-	// explicit removals. Every Set picks its own TTL.
-	hlsCache := cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep)
-	hlsCache.OnEvicted(func(_ string, val interface{}) {
-		session, ok := val.(*HLSSession)
-		if ok {
-			app.Wait.Go(func() {
-				cleanupHLSSession(session)
-			})
-		}
+	app.HLS = newHLSSessionRegistry(hlsRegistryConfig{
+		Logger:                     app.Logger,
+		Wait:                       app.Wait,
+		TranscodeRoot:              app.hlsTranscodeRoot,
+		MaxCPUTranscodes:           configuredHLSMaxCPUTranscodes(),
+		MaxHWTranscodes:            configuredHLSMaxHWTranscodes(),
+		MaxPersonalSessionsPerUser: configuredHLSMaxPersonalSessionsPerUser(),
 	})
-	app.HLSSessionCache = hlsCache
 
 	app.SubtitleVTTCache = cache.New(subtitleCacheTTL, subtitleCacheCleanup)
 	app.SubtitleStreamSlots = make(chan struct{}, subtitleStreamMaxOpen)
@@ -628,7 +594,6 @@ func (app *Application) initRuntimeCaches() {
 	app.SubtitleTrackSmallExtractSlot = make(chan struct{}, 1)
 	// Captures app.Tmdb, so the TMDB step must run first; nil gives an empty pool.
 	app.PrerollTheaters = preroll.NewTheatersPool(app.Tmdb, app.Logger)
-	app.RoomHLSTombstone = cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep)
 
 	app.QuickConnect = NewQuickConnectBroker()
 	app.AuthLimiter = newRateLimiter()

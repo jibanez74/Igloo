@@ -166,7 +166,7 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 	// The client places its first load from this manifest's actual-start header.
 	session.awaitActualStart(r.Context(), hlsActualStartWait)
 
-	refreshed := app.RefreshHLSSessionTTL(key, session)
+	refreshed := app.HLS.refresh(key, session)
 	if !refreshed {
 		helpers.ErrorJSON(w, errors.New("session not found; request the manifest again"), http.StatusNotFound)
 		return
@@ -227,20 +227,8 @@ func (app *Application) serveHLSSegment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	key := HLSSessionKey(params, userID)
-	raw, ok := app.HLSSessionCache.Get(key)
-	if !ok {
-		helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
-		return
-	}
-	session, ok := raw.(*HLSSession)
-	if !ok || session == nil {
-		app.removePersonalHLSSession(key)
-		helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
-		return
-	}
-	available := canAccessPersonalHLSSession(session, params.Media, userID) && app.RefreshHLSSessionTTL(key, session)
-	if !available {
+	session := app.HLS.personalAsset(HLSSessionKey(params, userID), params.Media, userID)
+	if session == nil {
 		helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
 		return
 	}
@@ -594,7 +582,7 @@ func (app *Application) stopPersonalHLSSession(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	app.cleanupPersonalHLSSessionsForOwner(media, userID, playbackSession, "")
+	app.HLS.stopPlayback(hlsPlaybackWindow{ownerUserID: userID, media: media, playbackSession: playbackSession})
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{})
 }
 

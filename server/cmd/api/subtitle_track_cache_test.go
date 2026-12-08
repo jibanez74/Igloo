@@ -458,7 +458,7 @@ func TestCacheSubtitleTrack_FailedOrCanceledCopyLeavesNothing(t *testing.T) {
 		close(done)
 	}()
 	<-started
-	app.beginHLSShutdown()
+	app.HLS.beginShutdown()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):

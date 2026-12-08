@@ -1,0 +1,830 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	applogger "igloo/cmd/internal/logger"
+
+	"github.com/patrickmn/go-cache"
+	"golang.org/x/sync/singleflight"
+)
+
+// Owns every published HLS session and the rules for publishing, finding and
+// tearing one down. Deciding and starting a session stay outside: the
+// getOrCreate methods take them as functions. Lock order: personalMu before
+// roomMu. Teardown (cleanupHLSSession waits seconds for FFmpeg) always runs
+// after the lock is released.
+type hlsSessionRegistry struct {
+	// Values are always *HLSSession; every Set goes through this file.
+	sessions *cache.Cache
+	flights  singleflight.Group
+
+	personalMu         sync.Mutex
+	reservations       map[int64]int
+	maxPersonalPerUser int
+	// In-flight reservations whose start will retire the owner's cached
+	// windows; those windows keep serving but are not counted against the cap,
+	// since the reservation stands in for them.
+	replacing map[hlsPlaybackWindow]int
+
+	roomMu     sync.Mutex
+	tombstones *cache.Cache
+
+	cpuLimiter *hlsTranscodeLimiter
+	hwLimiter  *hlsTranscodeLimiter
+
+	// Cancelled when shutdown begins: no HLS session starts or is published
+	// after, and a start parked for a transcode permit gives up.
+	shutdownCtx   context.Context
+	beginShutdown context.CancelFunc
+
+	logger        applogger.LoggerInterface
+	wait          *sync.WaitGroup
+	transcodeRoot func() string
+}
+
+type hlsRegistryConfig struct {
+	Logger applogger.LoggerInterface
+	// Tracks background teardowns, so shutdown drains FFmpeg kills.
+	Wait *sync.WaitGroup
+	// Read when retiring sessions, to keep deletion in line on a full disk.
+	TranscodeRoot              func() string
+	MaxCPUTranscodes           int
+	MaxHWTranscodes            int
+	MaxPersonalSessionsPerUser int
+}
+
+func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
+	r := &hlsSessionRegistry{
+		reservations:       make(map[int64]int),
+		replacing:          make(map[hlsPlaybackWindow]int),
+		maxPersonalPerUser: config.MaxPersonalSessionsPerUser,
+		tombstones:         cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep),
+		cpuLimiter:         newHLSTranscodeLimiter(hlsTranscodePoolCPU, config.MaxCPUTranscodes),
+		hwLimiter:          newHLSTranscodeLimiter(hlsTranscodePoolHardware, config.MaxHWTranscodes),
+		logger:             config.Logger,
+		wait:               config.Wait,
+		transcodeRoot:      config.TranscodeRoot,
+	}
+	r.shutdownCtx, r.beginShutdown = context.WithCancel(context.Background())
+
+	// Eviction tears a session down off the sweep goroutine; CleanupOnce
+	// dedupes with explicit removals. Every Set picks its own TTL. The hook
+	// holds the wait group, not the registry, so the cache's janitor cannot
+	// keep the registry alive.
+	wait := config.Wait
+	r.sessions = cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep)
+	r.sessions.OnEvicted(func(_ string, val interface{}) {
+		session, ok := val.(*HLSSession)
+		if ok {
+			wait.Go(func() {
+				cleanupHLSSession(session)
+			})
+		}
+	})
+	return r
+}
+
+// The flight runs on the starting request's context, so when that client goes
+// away every joined request gets context.Canceled. A joined request whose own
+// context is live reruns the creation under it instead of answering nothing.
+func (r *hlsSessionRegistry) flight(ctx context.Context, key string, create func() (*HLSSession, error)) (*HLSSession, error) {
+	run := func() (any, error) { return create() }
+	var value any
+	var err error
+	for attempt := 0; attempt < hlsSessionFlightAttempts; attempt++ {
+		var shared bool
+		value, err, shared = r.flights.Do(key, run)
+		inheritedCancellation := shared && errors.Is(err, context.Canceled) && ctx.Err() == nil
+		if !inheritedCancellation {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	session, _ := value.(*HLSSession)
+	if session == nil {
+		return nil, fmt.Errorf("HLS session flight for %q returned no session", key)
+	}
+	return session, nil
+}
+
+const hlsSessionFlightAttempts = 3
+
+// Starts one planned session, parking up to acquireWait for a transcode permit.
+type hlsSessionStart func(acquireWait time.Duration) (*HLSSession, error)
+
+// plan runs once the owner holds a reservation; the windows it supersedes end
+// only after it succeeds, so a failed replacement never stops them.
+func (r *hlsSessionRegistry) getOrCreatePersonal(
+	ctx context.Context,
+	key string,
+	window hlsPlaybackWindow,
+	plan func() (hlsSessionStart, error),
+) (*HLSSession, error) {
+	return r.flight(ctx, key, func() (*HLSSession, error) {
+		existing, cacheErr := r.cachedPersonal(key, window.media, window.ownerUserID)
+		if cacheErr != nil || existing != nil {
+			return existing, cacheErr
+		}
+
+		reservation, reserveErr := r.reservePersonal(window)
+		if reserveErr != nil {
+			return nil, reserveErr
+		}
+		defer reservation.release()
+
+		start, planErr := plan()
+		if planErr != nil {
+			return nil, planErr
+		}
+
+		// Only now that the replacement has a plan does it end the windows it
+		// supersedes: their FFmpeg is stopped before the new one starts,
+		// handing back the permit and the CPU it needs. A request canceled
+		// meanwhile could not start a replacement, so it leaves them playing.
+		ctxErr := ctx.Err()
+		if ctxErr != nil {
+			return nil, ctxErr
+		}
+		r.retireSuperseded(window, key)
+
+		session, createErr := start(0)
+		if createErr != nil {
+			// On a full transcode pool an abandoned client may hold a permit:
+			// reclaim the owner's LRU idle session in that pool, then start
+			// again with a wait budget (parking covers permits held by
+			// genuinely playing streams). Past the budget: 503 + Retry-After.
+			capErr, atCapacity := errors.AsType[*hlsTranscodeCapacityError](createErr)
+			if atCapacity {
+				reclaimed := r.reclaimIdlePersonal(window.ownerUserID, capErr.Pool)
+				if !reclaimed {
+					r.logger.Info("hls limiter reclaim found no idle session",
+						"media", window.media.String(),
+						"owner_user_id", window.ownerUserID,
+						"pool", capErr.Pool.String(),
+					)
+				}
+				session, createErr = start(hlsTranscodeAcquireWait)
+			}
+		}
+		if createErr != nil {
+			return nil, createErr
+		}
+		session.OwnerUserID = window.ownerUserID
+
+		commitErr := reservation.commit(key, session)
+		if commitErr != nil {
+			return nil, commitErr
+		}
+		return session, nil
+	})
+}
+
+// A failed session is dropped: retries would refresh its TTL and keep getting
+// the same failure while holding a per-user slot. Only manifests come through
+// here, so segments keep serving what was written.
+func (r *hlsSessionRegistry) cachedPersonal(key string, media mediaRef, ownerUserID int64) (*HLSSession, error) {
+	session := r.get(key)
+	if session == nil {
+		return nil, nil
+	}
+	if !canAccessPersonalHLSSession(session, media, ownerUserID) {
+		return nil, errHLSSessionNotFound
+	}
+	if session.failed() {
+		r.evictFailedPersonal(key, session)
+		return nil, nil
+	}
+	refreshed := r.refresh(key, session)
+	if !refreshed {
+		return nil, nil
+	}
+	return session, nil
+}
+
+// For segments: no failure check, so a failed session keeps serving what it
+// wrote.
+func (r *hlsSessionRegistry) personalAsset(key string, media mediaRef, ownerUserID int64) *HLSSession {
+	session := r.get(key)
+	available := canAccessPersonalHLSSession(session, media, ownerUserID) && r.refresh(key, session)
+	if !available {
+		return nil
+	}
+	return session
+}
+
+func (r *hlsSessionRegistry) get(key string) *HLSSession {
+	raw, ok := r.sessions.Get(key)
+	if !ok {
+		return nil
+	}
+	session, _ := raw.(*HLSSession)
+	return session
+}
+
+// For personal sessions; roomAsset refreshes rooms. Only while still the cached
+// one, so a window retired meanwhile is not brought back.
+func (r *hlsSessionRegistry) refresh(key string, session *HLSSession) bool {
+	r.personalMu.Lock()
+	defer r.personalMu.Unlock()
+
+	current := r.get(key)
+	if current == nil || current != session {
+		return false
+	}
+	r.sessions.Set(key, session, hlsPersonalSessionTTL)
+	return true
+}
+
+// Requires the lock that publishes key's kind of session.
+func (r *hlsSessionRegistry) deleteLocked(key string) *HLSSession {
+	session := r.get(key)
+	r.sessions.Delete(key)
+	return session
+}
+
+// Only if still the cached one, so a concurrent replacement is left alone.
+func (r *hlsSessionRegistry) evictFailedPersonal(key string, session *HLSSession) {
+	r.personalMu.Lock()
+	evicted := r.get(key) == session
+	if evicted {
+		r.deleteLocked(key)
+	}
+	r.personalMu.Unlock()
+
+	if !evicted {
+		return
+	}
+	cleanupHLSSession(session)
+	r.logger.Info("failed hls session replaced",
+		"media", session.Media.String(),
+		"owner_user_id", session.OwnerUserID,
+		"session_dir", filepath.Base(session.TempDir),
+	)
+}
+
+// Ends this client's windows of the title (the stop endpoint).
+func (r *hlsSessionRegistry) stopPlayback(window hlsPlaybackWindow) {
+	r.personalMu.Lock()
+	sessions := r.windowSessionsLocked(window, "")
+	r.personalMu.Unlock()
+
+	cleanupHLSSessions(sessions)
+}
+
+func (r *hlsSessionRegistry) retireSuperseded(window hlsPlaybackWindow, keepKey string) {
+	r.personalMu.Lock()
+	removed := r.windowSessionsLocked(window, keepKey)
+	r.personalMu.Unlock()
+
+	r.retireDisplaced(removed)
+}
+
+// Requires personalMu. Removes only this client's windows (same media and
+// playback_session UUID); the owner's other clients (e.g. a TV) are never
+// touched.
+func (r *hlsSessionRegistry) windowSessionsLocked(window hlsPlaybackWindow, keepKey string) []*HLSSession {
+	var removed []*HLSSession
+	for key, item := range r.sessions.Items() {
+		if key == keepKey {
+			continue
+		}
+		session, _ := item.Object.(*HLSSession)
+		if session == nil || !window.names(session) {
+			continue
+		}
+		removed = append(removed, r.deleteLocked(key))
+	}
+	return removed
+}
+
+func cleanupHLSSessions(sessions []*HLSSession) {
+	for _, session := range sessions {
+		cleanupHLSSession(session)
+	}
+}
+
+// FFmpeg stops in line to free the permit and CPU; output deletion runs in the
+// background (gigabytes, up to a second). On a nearly full disk it stays in
+// line so the next free-space check sees the space.
+func (r *hlsSessionRegistry) retireDisplaced(sessions []*HLSSession) {
+	if len(sessions) == 0 {
+		return
+	}
+
+	freeBytes, err := freeDiskBytes(r.transcodeRoot())
+	lowOnSpace := err == nil && freeBytes < hlsMinFreeTranscodeBytes
+	if lowOnSpace {
+		cleanupHLSSessions(sessions)
+		return
+	}
+
+	for _, session := range sessions {
+		if session == nil {
+			continue
+		}
+		stopHLSSession(session)
+		r.wait.Go(func() {
+			cleanupHLSSession(session)
+		})
+	}
+}
+
+// Teardown runs in the background because the scanner calls this holding
+// ScannerDBMu. Addressed by kind and FileID because a combined TV file backs
+// several episode refs. No room tombstone: the room still exists and
+// re-validates its track pins on the next manifest.
+func (r *hlsSessionRegistry) invalidateFile(kind mediaKind, fileID int64) {
+	backedBy := func(session *HLSSession, isRoom bool) bool {
+		return session.IsRoom == isRoom && session.Media.Kind == kind && session.FileID == fileID
+	}
+
+	r.personalMu.Lock()
+	removed := r.deleteMatchingLocked(func(session *HLSSession) bool { return backedBy(session, false) })
+	r.personalMu.Unlock()
+
+	r.roomMu.Lock()
+	removed = append(removed, r.deleteMatchingLocked(func(session *HLSSession) bool { return backedBy(session, true) })...)
+	r.roomMu.Unlock()
+
+	for _, session := range removed {
+		r.wait.Go(func() {
+			cleanupHLSSession(session)
+		})
+	}
+}
+
+// Requires the lock that publishes the matched kind of session.
+func (r *hlsSessionRegistry) deleteMatchingLocked(match func(*HLSSession) bool) []*HLSSession {
+	var removed []*HLSSession
+	for key, item := range r.sessions.Items() {
+		session, _ := item.Object.(*HLSSession)
+		if session == nil || !match(session) {
+			continue
+		}
+		removed = append(removed, r.deleteLocked(key))
+	}
+	return removed
+}
+
+// Nothing of theirs can refresh these, so each would keep encoding and holding
+// its permit until the TTL ran out.
+func (r *hlsSessionRegistry) stopOwner(ownerUserID int64) {
+	r.personalMu.Lock()
+	var removed []*HLSSession
+	for _, entry := range r.ownerSessionsLocked(ownerUserID) {
+		removed = append(removed, r.deleteLocked(entry.key))
+	}
+	r.personalMu.Unlock()
+
+	cleanupHLSSessions(removed)
+}
+
+// Every access resets the full TTL, so ascending Expiration is LRU order.
+// Requires personalMu.
+func (r *hlsSessionRegistry) ownerSessionsLocked(ownerUserID int64) []hlsOwnedSessionEntry {
+	var entries []hlsOwnedSessionEntry
+	for key, item := range r.sessions.Items() {
+		session, _ := item.Object.(*HLSSession)
+		if session == nil || session.IsRoom || session.OwnerUserID != ownerUserID {
+			continue
+		}
+		entries = append(entries, hlsOwnedSessionEntry{key: key, session: session, expiration: item.Expiration})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].expiration != entries[j].expiration {
+			return entries[i].expiration < entries[j].expiration
+		}
+		return entries[i].key < entries[j].key
+	})
+	return entries
+}
+
+type hlsOwnedSessionEntry struct {
+	key        string
+	session    *HLSSession
+	expiration int64
+}
+
+// One client's playback of one title: a seek replaces the window's session.
+type hlsPlaybackWindow struct {
+	ownerUserID     int64
+	media           mediaRef
+	playbackSession string
+}
+
+func (window hlsPlaybackWindow) names(session *HLSSession) bool {
+	return session.PlaybackSession == window.playbackSession &&
+		canAccessPersonalHLSSession(session, window.media, window.ownerUserID)
+}
+
+func canAccessPersonalHLSSession(session *HLSSession, media mediaRef, ownerUserID int64) bool {
+	return session != nil &&
+		!session.IsRoom &&
+		session.Media == media &&
+		session.OwnerUserID == ownerUserID
+}
+
+type hlsPersonalSessionReservation struct {
+	registry *hlsSessionRegistry
+	window   hlsPlaybackWindow
+	once     sync.Once
+}
+
+func (reservation *hlsPersonalSessionReservation) release() {
+	reservation.once.Do(func() {
+		r := reservation.registry
+		r.personalMu.Lock()
+		reservation.endLocked()
+		r.personalMu.Unlock()
+	})
+}
+
+// Requires personalMu.
+func (reservation *hlsPersonalSessionReservation) endLocked() {
+	r := reservation.registry
+	ownerUserID := reservation.window.ownerUserID
+	remaining := r.reservations[ownerUserID] - 1
+	if remaining > 0 {
+		r.reservations[ownerUserID] = remaining
+	} else {
+		delete(r.reservations, ownerUserID)
+	}
+
+	replacing := r.replacing[reservation.window] - 1
+	if replacing > 0 {
+		r.replacing[reservation.window] = replacing
+	} else {
+		delete(r.replacing, reservation.window)
+	}
+}
+
+// Refuses and stops the session once shutdown has begun: the shutdown teardown
+// already emptied the cache, so a published session would outlive the server.
+func (reservation *hlsPersonalSessionReservation) commit(key string, session *HLSSession) error {
+	var commitErr error
+	reservation.once.Do(func() {
+		r := reservation.registry
+		r.personalMu.Lock()
+		var removed []*HLSSession
+		shuttingDown := r.shuttingDown()
+		if shuttingDown {
+			commitErr = errHLSShuttingDown
+		} else {
+			removed = r.windowSessionsLocked(reservation.window, key)
+			r.sessions.Set(key, session, hlsPersonalSessionTTL)
+		}
+
+		reservation.endLocked()
+		r.personalMu.Unlock()
+
+		// The new session was never cached, so nothing else tears it down.
+		if shuttingDown {
+			cleanupHLSSession(session)
+			return
+		}
+		r.retireDisplaced(removed)
+	})
+	return commitErr
+}
+
+// Windows this start supersedes (and those other in-flight starts supersede) do
+// not count against the cap: the start retires them only once its plan
+// succeeds, so a failed replacement never ends them.
+func (r *hlsSessionRegistry) reservePersonal(window hlsPlaybackWindow) (*hlsPersonalSessionReservation, error) {
+	r.personalMu.Lock()
+
+	r.sessions.DeleteExpired()
+	var removed []*HLSSession
+
+	ownerUserID := window.ownerUserID
+	limit := r.maxPersonalPerUser
+	entries := slices.DeleteFunc(
+		r.ownerSessionsLocked(ownerUserID),
+		func(entry hlsOwnedSessionEntry) bool {
+			return r.windowReplacedLocked(window, entry.session)
+		},
+	)
+	reserved := r.reservations[ownerUserID]
+	// Evicting cached sessions only makes room when the in-flight reservations
+	// leave some; otherwise it would kill them all and still refuse.
+	for reserved < limit && len(entries)+reserved >= limit && len(entries) > 0 {
+		victim := entries[0]
+		entries = entries[1:]
+		removed = append(removed, r.deleteLocked(victim.key))
+		r.logger.Info(
+			"hls session evicted by per-user cap",
+			"owner_user_id", ownerUserID,
+			"victim_key", victim.key,
+			"limit", limit,
+		)
+	}
+
+	if len(entries)+reserved >= limit {
+		r.personalMu.Unlock()
+		r.retireDisplaced(removed)
+		return nil, &hlsPersonalSessionCapacityError{MaxActive: limit}
+	}
+
+	r.reservations[ownerUserID] = reserved + 1
+	r.replacing[window]++
+	reservation := &hlsPersonalSessionReservation{registry: r, window: window}
+	r.personalMu.Unlock()
+
+	r.retireDisplaced(removed)
+	return reservation, nil
+}
+
+// Requires personalMu.
+func (r *hlsSessionRegistry) windowReplacedLocked(current hlsPlaybackWindow, session *HLSSession) bool {
+	if current.names(session) {
+		return true
+	}
+	for window := range r.replacing {
+		if window.names(session) {
+			return true
+		}
+	}
+	return false
+}
+
+// Only the requested pool is searched: evicting a hardware encode frees nothing
+// for a CPU waiter. Active clients refresh the TTL on every segment, so a
+// playing device is never reclaimed.
+func (r *hlsSessionRegistry) reclaimIdlePersonal(ownerUserID int64, pool hlsTranscodePool) bool {
+	r.personalMu.Lock()
+
+	maxExpiration := time.Now().Add(hlsPersonalSessionTTL - hlsIdlePermitReclaimThreshold).UnixNano()
+	for _, entry := range r.ownerSessionsLocked(ownerUserID) {
+		if entry.session.TranscodePool != pool {
+			continue
+		}
+		if entry.expiration > maxExpiration {
+			continue
+		}
+
+		exited, _ := entry.session.exitStatus()
+		if exited {
+			continue
+		}
+
+		session := r.deleteLocked(entry.key)
+		r.personalMu.Unlock()
+		cleanupHLSSession(session)
+		r.logger.Info("idle hls session reclaimed for transcode capacity",
+			"owner_user_id", ownerUserID,
+			"pool", pool.String(),
+			"victim_key", entry.key,
+		)
+		return true
+	}
+	r.personalMu.Unlock()
+	return false
+}
+
+var errWatchRoomDeleted = errors.New("watch room was deleted")
+
+// The room: prefix never collides with a personal key.
+func roomHLSSessionKey(roomID int64) string {
+	return fmt.Sprintf("room:%d", roomID)
+}
+
+func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, create func() (*HLSSession, error)) (*HLSSession, error) {
+	session, ok, err := r.liveRoom(roomID)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return session, nil
+	}
+
+	return r.flight(ctx, roomHLSSessionKey(roomID), func() (*HLSSession, error) {
+		existing, found, getErr := r.liveRoom(roomID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if found {
+			return existing, nil
+		}
+		// liveRoom may have waited on a failed session's teardown, and a
+		// deletion meanwhile must not start FFmpeg.
+		r.roomMu.Lock()
+		deleted := r.roomDeletedLocked(roomID)
+		r.roomMu.Unlock()
+		if deleted {
+			return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
+		}
+
+		created, createErr := create()
+		if createErr != nil {
+			return nil, createErr
+		}
+
+		storeErr := r.storeRoom(roomID, created)
+		if storeErr != nil {
+			return nil, storeErr
+		}
+		return created, nil
+	})
+}
+
+// Requires roomMu.
+func (r *hlsSessionRegistry) roomDeletedLocked(roomID int64) bool {
+	_, deleted := r.tombstones.Get(roomHLSSessionKey(roomID))
+	return deleted
+}
+
+// A late fill for a deleted room is refused, even when the room had no cached
+// session.
+func (r *hlsSessionRegistry) markRoomsDeleted(roomIDs []int64) {
+	r.roomMu.Lock()
+	defer r.roomMu.Unlock()
+
+	for _, roomID := range roomIDs {
+		r.tombstones.SetDefault(roomHLSSessionKey(roomID), struct{}{})
+	}
+}
+
+func (r *hlsSessionRegistry) storeRoom(roomID int64, session *HLSSession) error {
+	r.roomMu.Lock()
+	// See hlsPersonalSessionReservation.commit for why shutdown refuses here.
+	shuttingDown := r.shuttingDown()
+	if shuttingDown {
+		r.roomMu.Unlock()
+		cleanupHLSSession(session)
+		return errHLSShuttingDown
+	}
+	deleted := r.roomDeletedLocked(roomID)
+	if !deleted {
+		// Set does not fire OnEvicted, so overwriting an expired but unswept
+		// key would leak its FFmpeg and temp dir. Sweep first, as
+		// reservePersonal does.
+		r.sessions.DeleteExpired()
+		r.sessions.Set(roomHLSSessionKey(roomID), session, hlsRoomSessionTTL)
+	}
+	r.roomMu.Unlock()
+
+	if deleted {
+		cleanupHLSSession(session)
+		return fmt.Errorf("watch room %d: %w during hls session creation", roomID, errWatchRoomDeleted)
+	}
+
+	return nil
+}
+
+// For segments: no failure check, so a failed session keeps serving what it
+// wrote.
+func (r *hlsSessionRegistry) roomAsset(roomID int64) (*HLSSession, bool, error) {
+	r.roomMu.Lock()
+	defer r.roomMu.Unlock()
+
+	if r.roomDeletedLocked(roomID) {
+		return nil, false, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
+	}
+
+	key := roomHLSSessionKey(roomID)
+	session := r.get(key)
+	if session == nil {
+		return nil, false, nil
+	}
+
+	r.sessions.Set(key, session, hlsRoomSessionTTL)
+	return session, true, nil
+}
+
+// A failed room session is dropped so the caller starts a new one; member
+// requests refresh its TTL, so it would never expire.
+func (r *hlsSessionRegistry) liveRoom(roomID int64) (*HLSSession, bool, error) {
+	session, found, err := r.roomAsset(roomID)
+	if err != nil || !found || !session.failed() {
+		return session, found, err
+	}
+
+	key := roomHLSSessionKey(roomID)
+	r.roomMu.Lock()
+	evicted := r.get(key) == session
+	if evicted {
+		r.deleteLocked(key)
+	}
+	r.roomMu.Unlock()
+
+	if evicted {
+		cleanupHLSSession(session)
+		r.logger.Info("failed watch room hls session replaced",
+			"room_id", roomID,
+			"session_dir", filepath.Base(session.TempDir),
+		)
+	}
+	return nil, false, nil
+}
+
+// Tombstones the room, so a start already under way is refused too.
+func (r *hlsSessionRegistry) stopRoom(roomID int64) {
+	key := roomHLSSessionKey(roomID)
+
+	r.roomMu.Lock()
+	r.tombstones.SetDefault(key, struct{}{})
+	session := r.deleteLocked(key)
+	r.roomMu.Unlock()
+
+	cleanupHLSSession(session)
+}
+
+func (r *hlsSessionRegistry) transcodeLimiter(pool hlsTranscodePool) *hlsTranscodeLimiter {
+	if pool == hlsTranscodePoolHardware {
+		return r.hwLimiter
+	}
+	return r.cpuLimiter
+}
+
+func (r *hlsSessionRegistry) acquireTranscodeSlot(ctx context.Context, pool hlsTranscodePool, wait time.Duration) (func(), error) {
+	limiter := r.transcodeLimiter(pool)
+
+	// A start parked for a permit gives up when shutdown begins: the permit
+	// would go to a session about to be stopped, and the park would hold
+	// graceful shutdown for its full length.
+	waitCtx, cancelWait := context.WithCancel(ctx)
+	defer cancelWait()
+	stopOnShutdown := context.AfterFunc(r.shutdownCtx, cancelWait)
+	defer stopOnShutdown()
+
+	release, err := limiter.acquire(waitCtx, wait)
+	if err == nil {
+		return release, nil
+	}
+
+	if ctx.Err() != nil {
+		return nil, err
+	}
+	shuttingDown := r.shuttingDown()
+	if shuttingDown {
+		return nil, errHLSShuttingDown
+	}
+
+	active, capacity := limiter.occupancy()
+	r.logger.Warn("hls transcode limiter rejected",
+		"pool", pool.String(),
+		"active", active,
+		"max", capacity,
+		"waited_ms", wait.Milliseconds(),
+	)
+	return nil, err
+}
+
+func (r *hlsSessionRegistry) shuttingDown() bool {
+	return r.shutdownCtx.Err() != nil
+}
+
+// Done once shutdown begins; other media work stops with HLS.
+func (r *hlsSessionRegistry) shutdownContext() context.Context {
+	return r.shutdownCtx
+}
+
+// Must run before the FFmpeg binary is cleaned up and before the HTTP graceful
+// shutdown: segment and manifest requests long-poll (up to 2 min / 45 s) and
+// only a stopped session answers them. The cache is emptied under both
+// publisher locks, so a creation racing shutdown is either in this snapshot or
+// refused. Returns how many sessions it stopped.
+func (r *hlsSessionRegistry) shutdown() int {
+	r.beginShutdown()
+
+	r.personalMu.Lock()
+	r.roomMu.Lock()
+	// Items skips expired entries and Flush skips OnEvicted, so expired ones are
+	// torn down through the eviction path first.
+	r.sessions.DeleteExpired()
+	var sessions []*HLSSession
+	for _, item := range r.sessions.Items() {
+		session, ok := item.Object.(*HLSSession)
+		if ok {
+			sessions = append(sessions, session)
+		}
+	}
+	r.sessions.Flush()
+	r.roomMu.Unlock()
+	r.personalMu.Unlock()
+
+	var stops sync.WaitGroup
+	for _, session := range sessions {
+		stops.Go(func() {
+			cleanupHLSSession(session)
+		})
+	}
+	stops.Wait()
+	return len(sessions)
+}
+
+// Last, after background work drained: a deletion during shutdown can still
+// tombstone a room.
+func (r *hlsSessionRegistry) forgetDeletedRooms() {
+	r.tombstones.Flush()
+}

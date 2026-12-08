@@ -520,7 +520,7 @@ func (app *Application) DeleteWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	app.CleanupRoomHLSSession(roomID)
+	app.HLS.stopRoom(roomID)
 	app.WatchRoomHub.deleteRoom(roomID)
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"deleted": true}})

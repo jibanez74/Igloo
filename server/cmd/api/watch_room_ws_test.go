@@ -711,7 +711,7 @@ func TestDeletingRoomOwnerEndsTheirRooms(t *testing.T) {
 			if cached {
 				t.Fatal("room authorization survived the owner's deletion")
 			}
-			if !app.isRoomHLSSessionDeleted(room.ID) {
+			if !roomTombstoned(app.HLS, room.ID) {
 				t.Fatal("room HLS session was not marked deleted")
 			}
 		})

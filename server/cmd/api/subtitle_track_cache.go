@@ -113,7 +113,7 @@ func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string) 
 // Must be called from the request goroutine so app.Wait counts the waiter before
 // shutdown waits.
 func (app *Application) scheduleSubtitleTrackCache(streamCtx context.Context, ref subtitleTrackRef) {
-	if app.hlsShuttingDown() {
+	if app.HLS.shuttingDown() {
 		return
 	}
 	app.Wait.Go(func() {
@@ -153,7 +153,7 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 		select {
 		case main <- struct{}{}:
 			return releaseMain, true
-		case <-app.HLSShutdown.Done():
+		case <-app.HLS.shutdownContext().Done():
 			return nil, false
 		}
 	}
@@ -168,7 +168,7 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 		return releaseSmall, true
 	case main <- struct{}{}:
 		return releaseMain, true
-	case <-app.HLSShutdown.Done():
+	case <-app.HLS.shutdownContext().Done():
 		return nil, false
 	}
 }
@@ -210,7 +210,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef) {
 	_ = temp.Close()
 	defer func() { _ = os.Remove(tempPath) }()
 
-	ctx, cancel := context.WithTimeout(app.HLSShutdown, subtitleTrackExtractTimeout)
+	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleTrackExtractTimeout)
 	defer cancel()
 	startedAt := time.Now()
 	err = app.FFmpeg.ExtractSubtitleMatroska(ctx, ffmpeg.SubtitleExtractParams{
@@ -221,7 +221,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef) {
 		MaxBytes:        subtitleTrackCacheMaxBytes,
 	})
 	if err != nil {
-		shuttingDown := app.hlsShuttingDown()
+		shuttingDown := app.HLS.shuttingDown()
 		if !shuttingDown {
 			app.Logger.Warn("subtitle track cache extraction failed", "track", ref.String(), "error", err)
 		}

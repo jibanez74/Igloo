@@ -416,7 +416,7 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 			fake := &generationSubtitleFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, started: make(chan int, 4), release: [2]chan struct{}{make(chan struct{}), make(chan struct{})}}
 			app.FFmpeg = fake
-			defer func() { app.beginHLSShutdown(); app.Wait.Wait() }()
+			defer func() { app.HLS.beginShutdown(); app.Wait.Wait() }()
 			var path string
 			var fileID int64
 			if kind == mediaKindMovie {
@@ -570,7 +570,7 @@ func TestSubtitleWebVTT_ExtractionTimeoutAndShutdown(t *testing.T) {
 				t.Fatal("extraction did not start")
 			}
 			if cause == "shutdown" {
-				app.beginHLSShutdown()
+				app.HLS.beginShutdown()
 			}
 			select {
 			case <-done:

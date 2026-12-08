@@ -9,8 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -217,538 +215,6 @@ func HLSSessionKey(p hlsRequestParams, ownerUserID int64) string {
 	return fmt.Sprintf("user:%d:%s:%s:%s:%s:%s:session:%s:start:%d", ownerUserID, p.Media, p.Profile, audioTrackCacheKey(p.AudioTrack), hlsAudioModeKey(p.AudioProfile), p.VideoCodecs.SessionKey(), p.PlaybackSession, p.StartSec)
 }
 
-// The room: prefix never collides with a personal key.
-func RoomHLSSessionKey(roomID int64) string {
-	return fmt.Sprintf("room:%d", roomID)
-}
-
-func (app *Application) RefreshHLSSessionTTL(key string, session *HLSSession) bool {
-	if session != nil && session.IsRoom {
-		app.HLSSessionCache.Set(key, session, hlsRoomSessionTTL)
-		return true
-	}
-
-	app.PersonalHLSMu.Lock()
-	defer app.PersonalHLSMu.Unlock()
-
-	raw, ok := app.HLSSessionCache.Get(key)
-	if !ok || raw != session {
-		return false
-	}
-	app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
-	return true
-}
-
-// Personal callers clean up the returned session after releasing PersonalHLSMu.
-func (app *Application) deleteHLSSession(key string) *HLSSession {
-	raw, ok := app.HLSSessionCache.Get(key)
-	app.HLSSessionCache.Delete(key)
-	if !ok {
-		return nil
-	}
-	session, ok := raw.(*HLSSession)
-	if !ok {
-		return nil
-	}
-	return session
-}
-
-func (app *Application) removePersonalHLSSession(key string) {
-	app.PersonalHLSMu.Lock()
-	session := app.deleteHLSSession(key)
-	app.PersonalHLSMu.Unlock()
-
-	cleanupHLSSession(session)
-}
-
-// A failed session is dropped: retries would refresh its TTL and keep getting
-// the same failure while holding a per-user slot. Only manifests come through
-// here, so segments keep serving what was written.
-func (app *Application) cachedPersonalHLSSession(key string, media mediaRef, ownerUserID int64) (*HLSSession, error) {
-	raw, ok := app.HLSSessionCache.Get(key)
-	if !ok {
-		return nil, nil
-	}
-
-	session, typeOK := raw.(*HLSSession)
-	if !typeOK || session == nil {
-		app.removePersonalHLSSession(key)
-		return nil, nil
-	}
-	if !canAccessPersonalHLSSession(session, media, ownerUserID) {
-		return nil, errHLSSessionNotFound
-	}
-	if session.failed() {
-		app.evictFailedPersonalHLSSession(key, session)
-		return nil, nil
-	}
-	if !app.RefreshHLSSessionTTL(key, session) {
-		return nil, nil
-	}
-	return session, nil
-}
-
-// Only if still the cached one, so a concurrent replacement is left alone.
-func (app *Application) evictFailedPersonalHLSSession(key string, session *HLSSession) {
-	app.PersonalHLSMu.Lock()
-	raw, ok := app.HLSSessionCache.Get(key)
-	evicted := ok && raw == session
-	if evicted {
-		app.deleteHLSSession(key)
-	}
-	app.PersonalHLSMu.Unlock()
-
-	if !evicted {
-		return
-	}
-	cleanupHLSSession(session)
-	app.Logger.Info("failed hls session replaced",
-		"media", session.Media.String(),
-		"owner_user_id", session.OwnerUserID,
-		"session_dir", filepath.Base(session.TempDir),
-	)
-}
-
-func (app *Application) cleanupPersonalHLSSessionsForOwner(media mediaRef, ownerUserID int64, playbackSession string, keepKey string) int {
-	app.PersonalHLSMu.Lock()
-	sessions := app.cleanupPersonalHLSSessionsForOwnerLocked(media, ownerUserID, playbackSession, keepKey)
-	app.PersonalHLSMu.Unlock()
-
-	cleanupRemovedHLSSessions(sessions)
-	return len(sessions)
-}
-
-func (app *Application) retireSupersededPersonalHLSSessions(media mediaRef, ownerUserID int64, playbackSession string, keepKey string) {
-	app.PersonalHLSMu.Lock()
-	removed := app.cleanupPersonalHLSSessionsForOwnerLocked(media, ownerUserID, playbackSession, keepKey)
-	app.PersonalHLSMu.Unlock()
-
-	app.retireDisplacedHLSSessions(removed)
-}
-
-// Requires PersonalHLSMu. Removes only this client's superseded windows (same
-// media and playback_session UUID); the owner's other clients (e.g. a TV) are
-// never touched.
-func (app *Application) cleanupPersonalHLSSessionsForOwnerLocked(media mediaRef, ownerUserID int64, playbackSession string, keepKey string) []*HLSSession {
-	var removed []*HLSSession
-	for key, item := range app.HLSSessionCache.Items() {
-		if key == keepKey {
-			continue
-		}
-		session, ok := item.Object.(*HLSSession)
-		if !ok || session == nil || !canAccessPersonalHLSSession(session, media, ownerUserID) {
-			continue
-		}
-		if session.PlaybackSession == playbackSession {
-			removed = append(removed, app.deleteHLSSession(key))
-		}
-	}
-	return removed
-}
-
-func cleanupRemovedHLSSessions(sessions []*HLSSession) {
-	for _, session := range sessions {
-		cleanupHLSSession(session)
-	}
-}
-
-// FFmpeg stops in line to free the permit and CPU; output deletion runs in the
-// background (gigabytes, up to a second). On a nearly full disk it stays in
-// line so the next free-space check sees the space.
-func (app *Application) retireDisplacedHLSSessions(sessions []*HLSSession) {
-	if len(sessions) == 0 {
-		return
-	}
-
-	freeBytes, err := freeDiskBytes(app.hlsTranscodeRoot())
-	lowOnSpace := err == nil && freeBytes < hlsMinFreeTranscodeBytes
-	if lowOnSpace {
-		cleanupRemovedHLSSessions(sessions)
-		return
-	}
-
-	for _, session := range sessions {
-		if session == nil {
-			continue
-		}
-		stopHLSSession(session)
-		app.Wait.Go(func() {
-			cleanupHLSSession(session)
-		})
-	}
-}
-
-// Teardown runs in app.Wait-tracked goroutines because the scanner calls this
-// holding ScannerDBMu and cleanupHLSSession can block for seconds. Addressed by
-// kind and FileID because a combined TV file backs several episode refs. No
-// room tombstone: the room still exists and re-validates its track pins on the
-// next manifest.
-func (app *Application) invalidateHLSSessionsForFile(kind mediaKind, fileID int64) {
-	var removed []*HLSSession
-
-	app.PersonalHLSMu.Lock()
-	for key, item := range app.HLSSessionCache.Items() {
-		session, ok := item.Object.(*HLSSession)
-		if !ok || session == nil || session.IsRoom || session.Media.Kind != kind || session.FileID != fileID {
-			continue
-		}
-		deleted := app.deleteHLSSession(key)
-		if deleted != nil {
-			removed = append(removed, deleted)
-		}
-	}
-	app.PersonalHLSMu.Unlock()
-
-	app.RoomHLSMu.Lock()
-	for key, item := range app.HLSSessionCache.Items() {
-		session, ok := item.Object.(*HLSSession)
-		if !ok || session == nil || !session.IsRoom || session.Media.Kind != kind || session.FileID != fileID {
-			continue
-		}
-		deleted := app.deleteHLSSession(key)
-		if deleted != nil {
-			removed = append(removed, deleted)
-		}
-	}
-	app.RoomHLSMu.Unlock()
-
-	for _, session := range removed {
-		app.Wait.Add(1)
-		go func(target *HLSSession) {
-			defer app.Wait.Done()
-			cleanupHLSSession(target)
-		}(session)
-	}
-}
-
-// Nothing of theirs can refresh these, so each would keep encoding and holding
-// its permit until the TTL ran out.
-func (app *Application) stopPersonalHLSSessionsForOwner(ownerUserID int64) {
-	app.PersonalHLSMu.Lock()
-	var removed []*HLSSession
-	for _, entry := range app.personalHLSSessionsForOwnerLocked(ownerUserID) {
-		removed = append(removed, app.deleteHLSSession(entry.key))
-	}
-	app.PersonalHLSMu.Unlock()
-
-	cleanupRemovedHLSSessions(removed)
-}
-
-// Every access resets the full TTL, so ascending Expiration is LRU order.
-// Requires PersonalHLSMu.
-func (app *Application) personalHLSSessionsForOwnerLocked(ownerUserID int64) []hlsOwnedSessionEntry {
-	var entries []hlsOwnedSessionEntry
-	for key, item := range app.HLSSessionCache.Items() {
-		session, ok := item.Object.(*HLSSession)
-		if !ok || session == nil || session.IsRoom || session.OwnerUserID != ownerUserID {
-			continue
-		}
-		entries = append(entries, hlsOwnedSessionEntry{key: key, session: session, expiration: item.Expiration})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].expiration != entries[j].expiration {
-			return entries[i].expiration < entries[j].expiration
-		}
-		return entries[i].key < entries[j].key
-	})
-	return entries
-}
-
-type hlsOwnedSessionEntry struct {
-	key        string
-	session    *HLSSession
-	expiration int64
-}
-
-type hlsPlaybackWindow struct {
-	ownerUserID     int64
-	media           mediaRef
-	playbackSession string
-}
-
-func (window hlsPlaybackWindow) names(session *HLSSession) bool {
-	return session.PlaybackSession == window.playbackSession &&
-		canAccessPersonalHLSSession(session, window.media, window.ownerUserID)
-}
-
-type hlsPersonalSessionReservation struct {
-	app         *Application
-	ownerUserID int64
-	replaces    *hlsPlaybackWindow
-	once        sync.Once
-}
-
-func (reservation *hlsPersonalSessionReservation) release() {
-	reservation.once.Do(func() {
-		app := reservation.app
-		app.PersonalHLSMu.Lock()
-		reservation.endLocked()
-		app.PersonalHLSMu.Unlock()
-	})
-}
-
-// Requires PersonalHLSMu.
-func (reservation *hlsPersonalSessionReservation) endLocked() {
-	app := reservation.app
-	remaining := app.PersonalHLSReservations[reservation.ownerUserID] - 1
-	if remaining > 0 {
-		app.PersonalHLSReservations[reservation.ownerUserID] = remaining
-	} else {
-		delete(app.PersonalHLSReservations, reservation.ownerUserID)
-	}
-
-	if reservation.replaces == nil {
-		return
-	}
-	window := *reservation.replaces
-	replacing := app.PersonalHLSReplacing[window] - 1
-	if replacing > 0 {
-		app.PersonalHLSReplacing[window] = replacing
-	} else {
-		delete(app.PersonalHLSReplacing, window)
-	}
-}
-
-// Refuses and stops the session once shutdown has begun: the shutdown teardown
-// already emptied the cache, so a published session would outlive the server.
-func (reservation *hlsPersonalSessionReservation) commit(
-	media mediaRef,
-	key string,
-	session *HLSSession,
-) error {
-	var commitErr error
-	reservation.once.Do(func() {
-		app := reservation.app
-		app.PersonalHLSMu.Lock()
-		var removed []*HLSSession
-		shuttingDown := app.hlsShuttingDown()
-		if shuttingDown {
-			commitErr = errHLSShuttingDown
-		} else {
-			removed = app.cleanupPersonalHLSSessionsForOwnerLocked(
-				media,
-				reservation.ownerUserID,
-				session.PlaybackSession,
-				key,
-			)
-			app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
-		}
-
-		reservation.endLocked()
-		app.PersonalHLSMu.Unlock()
-
-		// The new session was never cached, so nothing else tears it down.
-		if shuttingDown {
-			cleanupHLSSession(session)
-			return
-		}
-		app.retireDisplacedHLSSessions(removed)
-	})
-	return commitErr
-}
-
-// Windows this start supersedes (and those other in-flight starts supersede) do
-// not count against the cap: the start retires them only once its plan
-// succeeds, so a failed replacement never ends them.
-func (app *Application) reservePersonalHLSSession(
-	media mediaRef,
-	ownerUserID int64,
-	playbackSession string,
-) (*hlsPersonalSessionReservation, error) {
-	app.PersonalHLSMu.Lock()
-
-	app.HLSSessionCache.DeleteExpired()
-	var removed []*HLSSession
-
-	window := hlsPlaybackWindow{ownerUserID: ownerUserID, media: media, playbackSession: playbackSession}
-	limit := app.hlsMaxPersonalSessionsPerUser()
-	entries := slices.DeleteFunc(
-		app.personalHLSSessionsForOwnerLocked(ownerUserID),
-		func(entry hlsOwnedSessionEntry) bool {
-			return app.personalHLSWindowReplacedLocked(window, entry.session)
-		},
-	)
-	reserved := app.PersonalHLSReservations[ownerUserID]
-	// Evicting cached sessions only makes room when the in-flight reservations
-	// leave some; otherwise it would kill them all and still refuse.
-	for reserved < limit && len(entries)+reserved >= limit && len(entries) > 0 {
-		victim := entries[0]
-		entries = entries[1:]
-		removed = append(removed, app.deleteHLSSession(victim.key))
-		app.Logger.Info(
-			"hls session evicted by per-user cap",
-			"owner_user_id", ownerUserID,
-			"victim_key", victim.key,
-			"limit", limit,
-		)
-	}
-
-	if len(entries)+reserved >= limit {
-		app.PersonalHLSMu.Unlock()
-		app.retireDisplacedHLSSessions(removed)
-		return nil, &hlsPersonalSessionCapacityError{MaxActive: limit}
-	}
-
-	app.PersonalHLSReservations[ownerUserID] = reserved + 1
-	app.PersonalHLSReplacing[window]++
-	reservation := &hlsPersonalSessionReservation{
-		app:         app,
-		ownerUserID: ownerUserID,
-		replaces:    &window,
-	}
-	app.PersonalHLSMu.Unlock()
-
-	app.retireDisplacedHLSSessions(removed)
-	return reservation, nil
-}
-
-// Requires PersonalHLSMu.
-func (app *Application) personalHLSWindowReplacedLocked(current hlsPlaybackWindow, session *HLSSession) bool {
-	if current.names(session) {
-		return true
-	}
-	for window := range app.PersonalHLSReplacing {
-		if window.names(session) {
-			return true
-		}
-	}
-	return false
-}
-
-// Only the requested pool is searched: evicting a hardware encode frees nothing
-// for a CPU waiter. Active clients refresh the TTL on every segment, so a
-// playing device is never reclaimed.
-func (app *Application) reclaimIdlePersonalHLSSessionForOwner(ownerUserID int64, pool hlsTranscodePool) bool {
-	app.PersonalHLSMu.Lock()
-
-	maxExpiration := time.Now().Add(hlsPersonalSessionTTL - hlsIdlePermitReclaimThreshold).UnixNano()
-	for _, entry := range app.personalHLSSessionsForOwnerLocked(ownerUserID) {
-		if entry.session.TranscodePool != pool {
-			continue
-		}
-		if entry.expiration > maxExpiration {
-			continue
-		}
-
-		exited, _ := entry.session.exitStatus()
-		if exited {
-			continue
-		}
-
-		session := app.deleteHLSSession(entry.key)
-		app.PersonalHLSMu.Unlock()
-		cleanupHLSSession(session)
-		app.Logger.Info("idle hls session reclaimed for transcode capacity",
-			"owner_user_id", ownerUserID,
-			"pool", pool.String(),
-			"victim_key", entry.key,
-		)
-		return true
-	}
-	app.PersonalHLSMu.Unlock()
-	return false
-}
-
-func (app *Application) hlsMaxPersonalSessionsPerUser() int {
-	if app.HLSMaxPersonalSessionsPerUser > 0 {
-		return app.HLSMaxPersonalSessionsPerUser
-	}
-	return hlsMaxPersonalSessionsPerUserDefault
-}
-
-func canAccessPersonalHLSSession(session *HLSSession, media mediaRef, ownerUserID int64) bool {
-	return session != nil &&
-		!session.IsRoom &&
-		session.Media == media &&
-		session.OwnerUserID == ownerUserID
-}
-
-var errWatchRoomDeleted = errors.New("watch room was deleted")
-
-func (app *Application) markRoomHLSSessionDeleted(roomID int64) {
-	app.RoomHLSTombstone.SetDefault(RoomHLSSessionKey(roomID), struct{}{})
-}
-
-func (app *Application) isRoomHLSSessionDeleted(roomID int64) bool {
-	_, deleted := app.RoomHLSTombstone.Get(RoomHLSSessionKey(roomID))
-	return deleted
-}
-
-func (app *Application) storeRoomHLSSessionIfActive(roomID int64, key string, session *HLSSession) error {
-	app.RoomHLSMu.Lock()
-	// See hlsPersonalSessionReservation.commit for why shutdown refuses here.
-	shuttingDown := app.hlsShuttingDown()
-	if shuttingDown {
-		app.RoomHLSMu.Unlock()
-		cleanupHLSSession(session)
-		return errHLSShuttingDown
-	}
-	deleted := app.isRoomHLSSessionDeleted(roomID)
-	if !deleted {
-		// Set does not fire OnEvicted, so overwriting an expired but unswept
-		// key would leak its FFmpeg and temp dir. Sweep first, as
-		// reservePersonalHLSSession does.
-		app.HLSSessionCache.DeleteExpired()
-		app.HLSSessionCache.Set(key, session, hlsRoomSessionTTL)
-	}
-	app.RoomHLSMu.Unlock()
-
-	if deleted {
-		cleanupHLSSession(session)
-		return fmt.Errorf("watch room %d: %w during hls session creation", roomID, errWatchRoomDeleted)
-	}
-
-	return nil
-}
-
-func (app *Application) getActiveRoomHLSSession(roomID int64, key string) (*HLSSession, bool, error) {
-	app.RoomHLSMu.Lock()
-	defer app.RoomHLSMu.Unlock()
-
-	if app.isRoomHLSSessionDeleted(roomID) {
-		return nil, false, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
-	}
-
-	raw, ok := app.HLSSessionCache.Get(key)
-	if !ok {
-		return nil, false, nil
-	}
-	session, typeOK := raw.(*HLSSession)
-	if !typeOK {
-		return nil, false, fmt.Errorf("cached HLS session %q has unexpected type %T", key, raw)
-	}
-
-	app.RefreshHLSSessionTTL(key, session)
-	return session, true, nil
-}
-
-// A failed room session is dropped so the caller starts a new one; member
-// requests refresh its TTL, so it would never expire. Segments use
-// getActiveRoomHLSSession.
-func (app *Application) liveRoomHLSSession(roomID int64, key string) (*HLSSession, bool, error) {
-	session, found, err := app.getActiveRoomHLSSession(roomID, key)
-	if err != nil || !found || !session.failed() {
-		return session, found, err
-	}
-
-	app.RoomHLSMu.Lock()
-	raw, ok := app.HLSSessionCache.Get(key)
-	evicted := ok && raw == session
-	if evicted {
-		app.deleteHLSSession(key)
-	}
-	app.RoomHLSMu.Unlock()
-
-	if evicted {
-		cleanupHLSSession(session)
-		app.Logger.Info("failed watch room hls session replaced",
-			"room_id", roomID,
-			"session_dir", filepath.Base(session.TempDir),
-		)
-	}
-	return nil, false, nil
-}
-
 func cleanupHLSSession(session *HLSSession) {
 	if session == nil {
 		return
@@ -855,12 +321,8 @@ func (app *Application) checkHLSTranscodeSpace(transcodeRoot string) error {
 	}
 }
 
-func (app *Application) hlsShuttingDown() bool {
-	return app.HLSShutdown != nil && app.HLSShutdown.Err() != nil
-}
-
 func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionStartParams) (*HLSSession, error) {
-	shuttingDown := app.hlsShuttingDown()
+	shuttingDown := app.HLS.shuttingDown()
 	if shuttingDown {
 		return nil, errHLSShuttingDown
 	}
@@ -906,7 +368,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 
 	releaseTranscode := func() {}
 	if pool != hlsTranscodePoolNone {
-		releaseTranscode, err = app.acquireHLSTranscodeSlot(ctx, pool, params.AcquireWait)
+		releaseTranscode, err = app.HLS.acquireTranscodeSlot(ctx, pool, params.AcquireWait)
 		if err != nil {
 			removeErr := os.RemoveAll(tempDir)
 			if removeErr != nil {
@@ -1134,7 +596,7 @@ func (app *Application) lookupPersonalHLSSession(ctx context.Context, params hls
 	// normalized start, which equals the raw start unless clamped to the
 	// duration tail (every keepalive and live-playlist re-fetch). A clamped
 	// start misses and takes the load path.
-	cached, err := app.cachedPersonalHLSSession(requestedKey, params.Media, ownerUserID)
+	cached, err := app.HLS.cachedPersonal(requestedKey, params.Media, ownerUserID)
 	if err != nil || cached != nil {
 		return cached, target, err
 	}
@@ -1150,7 +612,7 @@ func (app *Application) lookupPersonalHLSSession(ctx context.Context, params hls
 	target.effectiveStartSec = effectiveStartSec
 
 	if target.key != requestedKey {
-		cached, err = app.cachedPersonalHLSSession(target.key, params.Media, ownerUserID)
+		cached, err = app.HLS.cachedPersonal(target.key, params.Media, ownerUserID)
 		if err != nil || cached != nil {
 			return cached, target, err
 		}
@@ -1178,106 +640,27 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 	if err != nil || cached != nil {
 		return cached, target.key, err
 	}
-	key := target.key
-	source := target.source
-	effectiveStartSec := target.effectiveStartSec
 
-	session, err := app.doHLSSessionFlight(ctx, key, func() (*HLSSession, error) {
-		existing, cacheErr := app.cachedPersonalHLSSession(key, params.Media, ownerUserID)
-		if cacheErr != nil || existing != nil {
-			return existing, cacheErr
-		}
-
-		reservation, reserveErr := app.reservePersonalHLSSession(
-			params.Media,
-			ownerUserID,
-			params.PlaybackSession,
-		)
-		if reserveErr != nil {
-			return nil, reserveErr
-		}
-		defer reservation.release()
-
-		plan, planErr := app.planHLSSession(ctx, &source, hlsSessionRequest{
+	window := hlsPlaybackWindow{ownerUserID: ownerUserID, media: params.Media, playbackSession: params.PlaybackSession}
+	session, err := app.HLS.getOrCreatePersonal(ctx, target.key, window, func() (hlsSessionStart, error) {
+		plan, planErr := app.planHLSSession(ctx, &target.source, hlsSessionRequest{
 			Profile:         params.Profile,
 			AudioTrack:      params.AudioTrack,
 			AudioProfile:    params.AudioProfile,
 			VideoCodecs:     params.VideoCodecs,
 			PlaybackSession: params.PlaybackSession,
-			StartSec:        effectiveStartSec,
+			StartSec:        target.effectiveStartSec,
 		})
 		if planErr != nil {
 			return nil, planErr
 		}
-
-		// Only now that the replacement has a plan does it end the windows it
-		// supersedes: their FFmpeg is stopped before the new one starts,
-		// handing back the permit and the CPU it needs. A request canceled
-		// meanwhile could not start a replacement, so it leaves them playing.
-		ctxErr := ctx.Err()
-		if ctxErr != nil {
-			return nil, ctxErr
-		}
-		app.retireSupersededPersonalHLSSessions(params.Media, ownerUserID, params.PlaybackSession, key)
-
-		session, createErr := app.runHLSSessionPlan(ctx, plan, 0)
-		if createErr != nil {
-			// On a full transcode pool an abandoned client may hold a permit:
-			// reclaim the owner's LRU idle session in that pool, then rerun the
-			// same plan with a wait budget (parking covers permits held by
-			// genuinely playing streams). Rerunning the plan avoids repaying
-			// the remux preflight. Past the budget: 503 + Retry-After.
-			capErr, atCapacity := errors.AsType[*hlsTranscodeCapacityError](createErr)
-			if atCapacity {
-				if !app.reclaimIdlePersonalHLSSessionForOwner(ownerUserID, capErr.Pool) {
-					app.Logger.Info("hls limiter reclaim found no idle session",
-						"media", params.Media.String(),
-						"owner_user_id", ownerUserID,
-						"pool", capErr.Pool.String(),
-					)
-				}
-				session, createErr = app.runHLSSessionPlan(ctx, plan, hlsTranscodeAcquireWait)
-			}
-		}
-		if createErr != nil {
-			return nil, createErr
-		}
-		session.OwnerUserID = ownerUserID
-
-		commitErr := reservation.commit(params.Media, key, session)
-		if commitErr != nil {
-			return nil, commitErr
-		}
-		return session, nil
+		// Rerunning the plan after a capacity refusal avoids repaying the
+		// remux preflight.
+		return func(acquireWait time.Duration) (*HLSSession, error) {
+			return app.runHLSSessionPlan(ctx, plan, acquireWait)
+		}, nil
 	})
-	return session, key, err
-}
-
-const hlsSessionFlightAttempts = 3
-
-// The flight runs on the starting request's context, so when that client goes
-// away every joined request gets context.Canceled. A joined request whose own
-// context is live reruns the creation under it instead of answering nothing.
-func (app *Application) doHLSSessionFlight(ctx context.Context, key string, create func() (*HLSSession, error)) (*HLSSession, error) {
-	run := func() (any, error) { return create() }
-	var value any
-	var err error
-	for attempt := 0; attempt < hlsSessionFlightAttempts; attempt++ {
-		var shared bool
-		value, err, shared = app.HLSSessionGroup.Do(key, run)
-		inheritedCancellation := shared && errors.Is(err, context.Canceled) && ctx.Err() == nil
-		if !inheritedCancellation {
-			break
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	session, _ := value.(*HLSSession)
-	if session == nil {
-		return nil, fmt.Errorf("HLS session flight for %q returned no session", key)
-	}
-	return session, nil
+	return session, target.key, err
 }
 
 func (app *Application) GetOrCreateRoomHLSSession(
@@ -1289,29 +672,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 	preloaded *database.Movie,
 	preloadedAudio []database.AudioStream,
 ) (*HLSSession, error) {
-	key := RoomHLSSessionKey(roomID)
-
-	session, ok, err := app.liveRoomHLSSession(roomID, key)
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		return session, nil
-	}
-
-	session, err = app.doHLSSessionFlight(ctx, key, func() (*HLSSession, error) {
-		existing, found, getErr := app.liveRoomHLSSession(roomID, key)
-		if getErr != nil {
-			return nil, getErr
-		}
-		if found {
-			return existing, nil
-		}
-
-		if app.isRoomHLSSessionDeleted(roomID) {
-			return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
-		}
-
+	return app.HLS.getOrCreateRoom(ctx, roomID, func() (*HLSSession, error) {
 		var source playbackSource
 		if preloaded != nil {
 			source = playbackSourceFromMovie(*preloaded)
@@ -1330,36 +691,13 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		audioTrackCopy := audioTrack
 		// Watch rooms always use legacy audio mode: room audio output is a
 		// room-level persisted setting concern, not a query-parameter one.
-		session, createErr := app.createHLSSession(ctx, &source, hlsSessionRequest{
+		return app.createHLSSession(ctx, &source, hlsSessionRequest{
 			Profile:        profile,
 			AudioTrack:     &audioTrackCopy,
 			PreloadedAudio: preloadedAudio,
 			IsRoom:         true,
 		}, 0)
-		if createErr != nil {
-			return nil, createErr
-		}
-
-		storeErr := app.storeRoomHLSSessionIfActive(roomID, key, session)
-		if storeErr != nil {
-			return nil, storeErr
-		}
-		return session, nil
 	})
-	return session, err
-}
-
-// Teardown runs after RoomHLSMu is released: cleanupHLSSession waits seconds
-// for FFmpeg and would stall every room request.
-func (app *Application) CleanupRoomHLSSession(roomID int64) {
-	key := RoomHLSSessionKey(roomID)
-
-	app.RoomHLSMu.Lock()
-	app.markRoomHLSSessionDeleted(roomID)
-	session := app.deleteHLSSession(key)
-	app.RoomHLSMu.Unlock()
-
-	cleanupHLSSession(session)
 }
 
 func validateHLSSourceDuration(source playbackSource) error {

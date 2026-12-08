@@ -599,19 +599,19 @@ func TestStopEpisodeHLSSession_ConformsToOpenAPI(t *testing.T) {
 
 	media := episodeRef(fixture.Episode1)
 	key := HLSSessionKey(hlsRequestParams{Media: media, Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, user.ID)
-	app.HLSSessionCache.SetDefault(key, &HLSSession{Media: media, FileID: fixture.FileID, OwnerUserID: user.ID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(key, &HLSSession{Media: media, FileID: fixture.FileID, OwnerUserID: user.ID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 	// A movie session with the same numeric id and playback session is a
 	// different media and must survive the episode stop.
 	movieKey := HLSSessionKey(hlsRequestParams{Media: movieRef(fixture.Episode1), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, user.ID)
-	app.HLSSessionCache.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.Episode1), FileID: fixture.Episode1, OwnerUserID: user.ID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.Episode1), FileID: fixture.Episode1, OwnerUserID: user.ID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 
 	request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/shows/episodes/%d/hls/session/stop?playback_session=%s", fixture.Episode1, testPlaybackSessionID), nil)
 	serveOpenAPIExchange(t, handler, "stopEpisodeHlsSession", request, http.StatusOK)
 
-	if _, ok := app.HLSSessionCache.Get(key); ok {
+	if _, ok := app.HLS.sessions.Get(key); ok {
 		t.Fatal("episode session survived its stop")
 	}
-	if _, ok := app.HLSSessionCache.Get(movieKey); !ok {
+	if _, ok := app.HLS.sessions.Get(movieKey); !ok {
 		t.Fatal("movie session with the same id was stopped by the episode route")
 	}
 }
@@ -681,9 +681,9 @@ func TestInvalidateCommittedShowFile_EvictsOnlyThatFile(t *testing.T) {
 	episodeKey := HLSSessionKey(hlsRequestParams{Media: episodeRef(fixture.Episode1), Profile: helpers.HLS_PROFILE_REMUX, PlaybackSession: testPlaybackSessionID}, 1)
 	otherEpisodeKey := HLSSessionKey(hlsRequestParams{Media: episodeRef(77), Profile: helpers.HLS_PROFILE_REMUX, PlaybackSession: testPlaybackSessionID}, 1)
 	movieKey := HLSSessionKey(hlsRequestParams{Media: movieRef(fixture.FileID), Profile: helpers.HLS_PROFILE_REMUX, PlaybackSession: testPlaybackSessionID}, 1)
-	app.HLSSessionCache.SetDefault(episodeKey, &HLSSession{Media: episodeRef(fixture.Episode1), FileID: fixture.FileID, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(otherEpisodeKey, &HLSSession{Media: episodeRef(77), FileID: fixture.FileID + 1000, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.FileID), FileID: fixture.FileID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(episodeKey, &HLSSession{Media: episodeRef(fixture.Episode1), FileID: fixture.FileID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(otherEpisodeKey, &HLSSession{Media: episodeRef(77), FileID: fixture.FileID + 1000, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.FileID), FileID: fixture.FileID, TempDir: t.TempDir()})
 	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("episode", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
 	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("movie", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
 	_, err := app.episodeStreamFile(context.Background(), fixture.Episode1)
@@ -692,13 +692,13 @@ func TestInvalidateCommittedShowFile_EvictsOnlyThatFile(t *testing.T) {
 	app.invalidateCommittedShowFile(fixture.FileID, []int64{fixture.Episode1, fixture.Episode2})
 	app.Wait.Wait()
 
-	if _, ok := app.HLSSessionCache.Get(episodeKey); ok {
+	if _, ok := app.HLS.sessions.Get(episodeKey); ok {
 		t.Fatal("episode session of the rescanned file survived")
 	}
-	if _, ok := app.HLSSessionCache.Get(otherEpisodeKey); !ok {
+	if _, ok := app.HLS.sessions.Get(otherEpisodeKey); !ok {
 		t.Fatal("episode session of another file was evicted")
 	}
-	if _, ok := app.HLSSessionCache.Get(movieKey); !ok {
+	if _, ok := app.HLS.sessions.Get(movieKey); !ok {
 		t.Fatal("movie session with the same file id was evicted")
 	}
 	if _, ok := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("episode", fixture.FileID, 2)); ok {
@@ -802,7 +802,7 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 		}
 
 		key := HLSSessionKey(hlsRequestParams{Media: episodeRef(episodeID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-		raw, ok := app.HLSSessionCache.Get(key)
+		raw, ok := app.HLS.sessions.Get(key)
 		session, _ := raw.(*HLSSession)
 		if !ok || session == nil {
 			t.Fatalf("episode %d: no session cached under %q", episodeID, key)

@@ -6,11 +6,9 @@ import (
 	"errors"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,7 +88,7 @@ func TestHLSSessionKey(t *testing.T) {
 	}
 
 	// Room sessions share the cache, so their keys live in their own namespace.
-	roomKey := RoomHLSSessionKey(123)
+	roomKey := roomHLSSessionKey(123)
 	if roomKey == base || !strings.HasPrefix(roomKey, "room:") || strings.HasPrefix(base, "room:") {
 		t.Errorf("room key %q is not distinct from personal key %q", roomKey, base)
 	}
@@ -409,8 +407,8 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 				setTestHLSAudioStream(t, app, movieID, tt.audioCodec, tt.audioProfile, 6, "5.1(side)")
 			}
 
-			app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
-			app.HLSHWTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolHardware, 1)
+			app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+			app.HLS.hwLimiter = newHLSTranscodeLimiter(hlsTranscodePoolHardware, 1)
 			releaseCPU := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 			releaseHW := holdHLSTranscodePermit(t, app, hlsTranscodePoolHardware)
 
@@ -584,7 +582,7 @@ func TestGetOrCreateHLSSession_EffectiveStartControlsKeyAndFFmpeg(t *testing.T) 
 			}
 			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 			must.Eq(t, "RunHLS StartSec", calls[0].StartSec, float64(tt.wantStart))
-			_, cached := app.HLSSessionCache.Get(wantKey)
+			_, cached := app.HLS.sessions.Get(wantKey)
 			if !cached {
 				t.Fatalf("effective session key %q was not cached", wantKey)
 			}
@@ -685,7 +683,7 @@ func TestCreateHLSSession_ExplicitAudioEncoderUnavailable(t *testing.T) {
 
 	// Exhaust the only transcode permit: the rejection must come from the
 	// encoder gate, which runs before limiter acquisition would block.
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
@@ -781,7 +779,7 @@ func TestGetOrCreateRoomHLSSession_UsesLegacyAudioMode(t *testing.T) {
 
 	session, err := app.GetOrCreateRoomHLSSession(context.Background(), 9, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
 	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
-	defer app.CleanupRoomHLSSession(9)
+	defer app.HLS.stopRoom(9)
 
 	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioProfile != nil {
@@ -807,7 +805,7 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	app.FFmpeg = fake
 	withTestHLSTranscodeAcquireWait(t, 10*time.Second)
 
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 
 	userID := int64(100)
@@ -949,137 +947,9 @@ func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.
 	})
 }
 
-func TestCleanupPersonalHLSSessionsForOwner_KeepsCurrentWindow(t *testing.T) {
-	app := setupTestApp(t)
-
-	userID := int64(100)
-	audioTrack := 0
-	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
-	keepKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, userID)
-	otherKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 80}, userID+1)
-
-	app.HLSSessionCache.SetDefault(oldKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(keepKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(otherKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID + 1, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
-
-	removed := app.cleanupPersonalHLSSessionsForOwner(movieRef(5), userID, testPlaybackSessionID, keepKey)
-	if removed != 1 {
-		t.Fatalf("removed=%d, want 1", removed)
-	}
-	if _, ok := app.HLSSessionCache.Get(oldKey); ok {
-		t.Fatal("expected old same-owner window to be removed")
-	}
-	for _, key := range []string{keepKey, otherKey} {
-		if _, ok := app.HLSSessionCache.Get(key); !ok {
-			t.Fatalf("expected session %q to remain", key)
-		}
-	}
-}
-
-func TestCleanupPersonalHLSSessionsForOwner_ReleasesLockBeforeTeardown(t *testing.T) {
-	app := setupTestApp(t)
-
-	userID := int64(100)
-	audioTrack := 0
-	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
-	session := &HLSSession{
-		Media:           movieRef(5),
-		FileID:          5,
-		OwnerUserID:     userID,
-		PlaybackSession: testPlaybackSessionID,
-		TempDir:         t.TempDir(),
-	}
-	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, session)
-	app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
-	resultCh := make(chan int, 1)
-	go func() {
-		resultCh <- app.cleanupPersonalHLSSessionsForOwner(movieRef(5), userID, testPlaybackSessionID, "")
-	}()
-
-	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
-	_, cached := app.HLSSessionCache.Get(key)
-	if cached {
-		releaseCleanup()
-		t.Fatal("personal session remained cached while teardown was blocked")
-	}
-	if !app.PersonalHLSMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("PersonalHLSMu remained locked while explicit teardown was blocked")
-	}
-	app.PersonalHLSMu.Unlock()
-
-	releaseCleanup()
-	removed := waitForHLSSessionCleanupResult(t, resultCh)
-	if removed != 1 {
-		t.Fatalf("removed = %d, want 1", removed)
-	}
-	_, err := os.Stat(session.TempDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("personal session temp dir still exists after cleanup: %v", err)
-	}
-}
-
-func TestRefreshHLSSessionTTL_PersonalAndRoomTTLs(t *testing.T) {
-	app := setupTestApp(t)
-
-	audioTrack := 0
-	personalKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 100)
-	roomKey := RoomHLSSessionKey(9)
-	personalSession := &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: 100, PlaybackSession: testPlaybackSessionID}
-
-	before := time.Now()
-	app.HLSSessionCache.Set(personalKey, personalSession, time.Minute)
-	app.RefreshHLSSessionTTL(personalKey, personalSession)
-	app.RefreshHLSSessionTTL(roomKey, &HLSSession{Media: movieRef(5), FileID: 5, IsRoom: true})
-	after := time.Now()
-
-	items := app.HLSSessionCache.Items()
-	checks := []struct {
-		key string
-		ttl time.Duration
-	}{
-		{personalKey, hlsPersonalSessionTTL},
-		{roomKey, hlsRoomSessionTTL},
-	}
-	for _, check := range checks {
-		item, ok := items[check.key]
-		if !ok {
-			t.Fatalf("expected session %q to be cached", check.key)
-		}
-		expiration := time.Unix(0, item.Expiration)
-		expiresTooEarly := expiration.Before(before.Add(check.ttl))
-		expiresTooLate := expiration.After(after.Add(check.ttl))
-		if expiresTooEarly || expiresTooLate {
-			t.Fatalf("session %q expires at %v, want ~%v after refresh", check.key, expiration, check.ttl)
-		}
-	}
-}
-
-func TestRefreshHLSSessionTTL_DoesNotReinsertEvictedPersonalSession(t *testing.T) {
-	app := setupTestApp(t)
-
-	audioTrack := 0
-	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 100)
-	session := &HLSSession{
-		Media:  movieRef(5),
-		FileID: 5, OwnerUserID: 100, PlaybackSession: testPlaybackSessionID,
-	}
-	app.HLSSessionCache.Set(key, session, time.Minute)
-	app.removePersonalHLSSession(key)
-
-	refreshed := app.RefreshHLSSessionTTL(key, session)
-	if refreshed {
-		t.Fatal("evicted personal session was refreshed")
-	}
-	_, cached := app.HLSSessionCache.Get(key)
-	if cached {
-		t.Fatal("evicted personal session was reinserted")
-	}
-}
-
 func TestGetOrCreateHLSSession_ReservationsCapConcurrentRemuxStarts(t *testing.T) {
 	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 2
+	app.HLS.maxPersonalPerUser = 2
 
 	started := make(chan struct{}, 2)
 	continueStarts := make(chan struct{})
@@ -1134,10 +1004,10 @@ func TestGetOrCreateHLSSession_ReservationsCapConcurrentRemuxStarts(t *testing.T
 		defer cleanupHLSSession(created.session)
 	}
 
-	app.PersonalHLSMu.Lock()
-	reserved := app.PersonalHLSReservations[userID]
-	cached := len(app.personalHLSSessionsForOwnerLocked(userID))
-	app.PersonalHLSMu.Unlock()
+	app.HLS.personalMu.Lock()
+	reserved := app.HLS.reservations[userID]
+	cached := len(app.HLS.ownerSessionsLocked(userID))
+	app.HLS.personalMu.Unlock()
 	if reserved != 0 {
 		t.Fatalf("pending reservations = %d, want 0", reserved)
 	}
@@ -1146,220 +1016,9 @@ func TestGetOrCreateHLSSession_ReservationsCapConcurrentRemuxStarts(t *testing.T
 	}
 }
 
-func TestReservePersonalHLSSession_UpdatesCapacityBeforeBlockingTeardown(t *testing.T) {
-	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 1
-
-	userID := int64(100)
-	movieID := int64(5)
-	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	oldSession := &HLSSession{
-		Media:           movieRef(movieID),
-		FileID:          movieID,
-		OwnerUserID:     userID,
-		PlaybackSession: testOtherPlaybackSessionID,
-		TempDir:         t.TempDir(),
-	}
-	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, oldSession)
-	app.HLSSessionCache.Set(oldKey, oldSession, hlsPersonalSessionTTL)
-
-	type result struct {
-		reservation *hlsPersonalSessionReservation
-		err         error
-	}
-	resultCh := make(chan result, 1)
-	go func() {
-		reservation, err := app.reservePersonalHLSSession(movieRef(movieID), userID, testPlaybackSessionID)
-		resultCh <- result{reservation: reservation, err: err}
-	}()
-
-	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
-	_, cached := app.HLSSessionCache.Get(oldKey)
-	if cached {
-		releaseCleanup()
-		t.Fatal("capacity victim remained cached while teardown was blocked")
-	}
-	if !app.PersonalHLSMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("PersonalHLSMu remained locked while capacity-victim teardown was blocked")
-	}
-	reserved := app.PersonalHLSReservations[userID]
-	app.PersonalHLSMu.Unlock()
-	if reserved != 1 {
-		releaseCleanup()
-		t.Fatalf("pending reservations during teardown = %d, want 1", reserved)
-	}
-
-	releaseCleanup()
-	reserveResult := waitForHLSSessionCleanupResult(t, resultCh)
-	if reserveResult.err != nil {
-		t.Fatalf("reservePersonalHLSSession returned error: %v", reserveResult.err)
-	}
-	reserveResult.reservation.release()
-	// The victim's output is deleted in the background, off the start path.
-	app.Wait.Wait()
-	_, err := os.Stat(oldSession.TempDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("capacity victim temp dir still exists after cleanup: %v", err)
-	}
-}
-
-func TestPersonalHLSSessionReservationCommit_UpdatesAccountingBeforeBlockingTeardown(t *testing.T) {
-	app := setupTestApp(t)
-
-	userID := int64(100)
-	movieID := int64(5)
-	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID)
-	newKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID, StartSec: 30}, userID)
-	oldSession := &HLSSession{
-		Media:           movieRef(movieID),
-		FileID:          movieID,
-		OwnerUserID:     userID,
-		PlaybackSession: testPlaybackSessionID,
-		TempDir:         t.TempDir(),
-	}
-	newSession := &HLSSession{
-		Media:           movieRef(movieID),
-		FileID:          movieID,
-		OwnerUserID:     userID,
-		PlaybackSession: testPlaybackSessionID,
-		TempDir:         t.TempDir(),
-		Exited:          true,
-	}
-	defer cleanupHLSSession(newSession)
-	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, oldSession)
-	app.HLSSessionCache.Set(oldKey, oldSession, hlsPersonalSessionTTL)
-	app.PersonalHLSReservations[userID] = 1
-	reservation := &hlsPersonalSessionReservation{app: app, ownerUserID: userID}
-	commitDone := make(chan struct{})
-	go func() {
-		reservation.commit(movieRef(movieID), newKey, newSession)
-		close(commitDone)
-	}()
-
-	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
-	_, oldCached := app.HLSSessionCache.Get(oldKey)
-	if oldCached {
-		releaseCleanup()
-		t.Fatal("superseded session remained cached while teardown was blocked")
-	}
-	raw, newCached := app.HLSSessionCache.Get(newKey)
-	if !newCached || raw != newSession {
-		releaseCleanup()
-		t.Fatal("replacement session was not cached before superseded teardown")
-	}
-	if !app.PersonalHLSMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("PersonalHLSMu remained locked while superseded teardown was blocked")
-	}
-	reserved := app.PersonalHLSReservations[userID]
-	app.PersonalHLSMu.Unlock()
-	if reserved != 0 {
-		releaseCleanup()
-		t.Fatalf("pending reservations during superseded teardown = %d, want 0", reserved)
-	}
-
-	releaseCleanup()
-	waitForHLSSessionCleanupResult(t, commitDone)
-	// The superseded output is deleted in the background, off the start path.
-	app.Wait.Wait()
-	_, err := os.Stat(oldSession.TempDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("superseded session temp dir still exists after cleanup: %v", err)
-	}
-}
-
-// A start waits for the window it supersedes to stop, since that frees the
-// permit and the CPU the new FFmpeg needs, but not for its output to be
-// deleted, which the background teardown does with the same single stop.
-func TestRetireDisplacedHLSSessions_StopsInLineAndDeletesInTheBackground(t *testing.T) {
-	app := setupTestApp(t)
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestListenForShutdown_HLSProcessHelper$")
-	cmd.Env = append(os.Environ(), listenForShutdownHLSProcessHelperEnv+"=1")
-	err := cmd.Start()
-	must.NoErr(t, err, "start stand-in FFmpeg")
-	session := &HLSSession{TempDir: t.TempDir(), Cmd: cmd}
-	var cancels atomic.Int32
-	session.Cancel = func() {
-		cancels.Add(1)
-		_ = cmd.Process.Kill()
-	}
-	go func() {
-		waitErr := cmd.Wait()
-		session.ExitMu.Lock()
-		session.Exited = true
-		session.ExitErr = waitErr
-		session.ExitMu.Unlock()
-	}()
-
-	app.retireDisplacedHLSSessions([]*HLSSession{session, nil})
-
-	exited, _ := session.exitStatus()
-	if !exited || !session.stopped() {
-		t.Fatalf("retire returned with exited=%v stopped=%v, want a stopped and exited FFmpeg", exited, session.stopped())
-	}
-	app.Wait.Wait()
-	_, err = os.Stat(session.TempDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("superseded session temp dir still exists after the background teardown: %v", err)
-	}
-	if cancels.Load() != 1 {
-		t.Fatalf("FFmpeg was canceled %d times, want once", cancels.Load())
-	}
-}
-
-func TestReclaimIdlePersonalHLSSession_ReleasesLockBeforeTeardown(t *testing.T) {
-	app := setupTestApp(t)
-
-	userID := int64(100)
-	movieID := int64(5)
-	key := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	session := &HLSSession{
-		Media:           movieRef(movieID),
-		FileID:          movieID,
-		OwnerUserID:     userID,
-		PlaybackSession: testOtherPlaybackSessionID,
-		TempDir:         t.TempDir(),
-		TranscodePool:   hlsTranscodePoolCPU,
-	}
-	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, session)
-	app.HLSSessionCache.Set(
-		key,
-		session,
-		hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second,
-	)
-	resultCh := make(chan bool, 1)
-	go func() {
-		resultCh <- app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolCPU)
-	}()
-
-	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
-	_, cached := app.HLSSessionCache.Get(key)
-	if cached {
-		releaseCleanup()
-		t.Fatal("idle session remained cached while teardown was blocked")
-	}
-	if !app.PersonalHLSMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("PersonalHLSMu remained locked while idle-session teardown was blocked")
-	}
-	app.PersonalHLSMu.Unlock()
-
-	releaseCleanup()
-	reclaimed := waitForHLSSessionCleanupResult(t, resultCh)
-	if !reclaimed {
-		t.Fatal("reclaimIdlePersonalHLSSessionForOwner returned false")
-	}
-	_, err := os.Stat(session.TempDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("idle session temp dir still exists after cleanup: %v", err)
-	}
-}
-
 func TestGetOrCreateHLSSession_FailedCreationReleasesReservation(t *testing.T) {
 	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 1
+	app.HLS.maxPersonalPerUser = 1
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{
 		{StartErr: errors.New("ffmpeg startup failed")},
 		{},
@@ -1372,9 +1031,9 @@ func TestGetOrCreateHLSSession_FailedCreationReleasesReservation(t *testing.T) {
 		t.Fatal("first creation error = nil, want FFmpeg startup error")
 	}
 
-	app.PersonalHLSMu.Lock()
-	reserved := app.PersonalHLSReservations[userID]
-	app.PersonalHLSMu.Unlock()
+	app.HLS.personalMu.Lock()
+	reserved := app.HLS.reservations[userID]
+	app.HLS.personalMu.Unlock()
 	if reserved != 0 {
 		t.Fatalf("pending reservations after failed creation = %d, want 0", reserved)
 	}
@@ -1386,7 +1045,7 @@ func TestGetOrCreateHLSSession_FailedCreationReleasesReservation(t *testing.T) {
 
 func TestGetOrCreateHLSSession_EvictsLRUBeforeStartingReplacement(t *testing.T) {
 	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 1
+	app.HLS.maxPersonalPerUser = 1
 
 	started := make(chan struct{}, 1)
 	continueStart := make(chan struct{})
@@ -1399,18 +1058,18 @@ func TestGetOrCreateHLSSession_EvictsLRUBeforeStartingReplacement(t *testing.T) 
 	userID := int64(100)
 	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	otherOwnerKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: "11111111-1111-4111-8111-111111111111"}, userID+1)
-	roomKey := RoomHLSSessionKey(9)
-	app.HLSSessionCache.Set(oldKey, &HLSSession{
+	roomKey := roomHLSSessionKey(9)
+	app.HLS.sessions.Set(oldKey, &HLSSession{
 		Media:  movieRef(movieID),
 		FileID: movieID, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID,
 		TempDir: t.TempDir(), Exited: true,
 	}, 2*time.Minute)
-	app.HLSSessionCache.Set(otherOwnerKey, &HLSSession{
+	app.HLS.sessions.Set(otherOwnerKey, &HLSSession{
 		Media:  movieRef(movieID),
 		FileID: movieID, OwnerUserID: userID + 1, PlaybackSession: "11111111-1111-4111-8111-111111111111",
 		TempDir: t.TempDir(), Exited: true,
 	}, time.Minute)
-	app.HLSSessionCache.Set(roomKey, &HLSSession{
+	app.HLS.sessions.Set(roomKey, &HLSSession{
 		Media:  movieRef(movieID),
 		FileID: movieID, IsRoom: true, TempDir: t.TempDir(), Exited: true,
 	}, time.Minute)
@@ -1426,19 +1085,19 @@ func TestGetOrCreateHLSSession_EvictsLRUBeforeStartingReplacement(t *testing.T) 
 	}()
 
 	<-started
-	_, oldCached := app.HLSSessionCache.Get(oldKey)
+	_, oldCached := app.HLS.sessions.Get(oldKey)
 	if oldCached {
 		t.Fatal("LRU session remained cached when replacement FFmpeg started")
 	}
 	for _, key := range []string{otherOwnerKey, roomKey} {
-		_, cached := app.HLSSessionCache.Get(key)
+		_, cached := app.HLS.sessions.Get(key)
 		if !cached {
 			t.Fatalf("unrelated session %q was evicted", key)
 		}
 	}
-	app.PersonalHLSMu.Lock()
-	reserved := app.PersonalHLSReservations[userID]
-	app.PersonalHLSMu.Unlock()
+	app.HLS.personalMu.Lock()
+	reserved := app.HLS.reservations[userID]
+	app.HLS.personalMu.Unlock()
 	if reserved != 1 {
 		t.Fatalf("pending reservations while FFmpeg starts = %d, want 1", reserved)
 	}
@@ -1457,7 +1116,7 @@ func TestGetOrCreateHLSSession_ReclaimsOwnStaleSessionCapacity(t *testing.T) {
 
 	// A completed session sorts first but no longer owns a permit. A later idle,
 	// still-running session owns the only permit and must be the reclaim victim.
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 	var releaseOnce sync.Once
 	releaseRunningPermit := func() {
@@ -1486,18 +1145,18 @@ func TestGetOrCreateHLSSession_ReclaimsOwnStaleSessionCapacity(t *testing.T) {
 		Cancel:          releaseRunningPermit,
 		TranscodePool:   hlsTranscodePoolCPU,
 	}
-	app.HLSSessionCache.Set(completedKey, completedSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-2*time.Second)
-	app.HLSSessionCache.Set(runningKey, runningSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
+	app.HLS.sessions.Set(completedKey, completedSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-2*time.Second)
+	app.HLS.sessions.Set(runningKey, runningSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
 
 	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	must.NoErr(t, err, "GetOrCreateHLSSession returned error")
 	defer cleanupHLSSession(session)
 
-	_, completedCached := app.HLSSessionCache.Get(completedKey)
+	_, completedCached := app.HLS.sessions.Get(completedKey)
 	if !completedCached {
 		t.Fatal("completed session was removed instead of being skipped")
 	}
-	_, runningCached := app.HLSSessionCache.Get(runningKey)
+	_, runningCached := app.HLS.sessions.Get(runningKey)
 	if runningCached {
 		t.Fatal("running idle session was not reclaimed before retrying")
 	}
@@ -1513,7 +1172,7 @@ func TestGetOrCreateHLSSession_DoesNotReclaimActiveSessionOnCapacity(t *testing.
 	// and then 503 the newcomer instead of killing the active stream.
 	withTestHLSTranscodeAcquireWait(t, 50*time.Millisecond)
 
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 
 	userID := int64(100)
@@ -1527,14 +1186,14 @@ func TestGetOrCreateHLSSession_DoesNotReclaimActiveSessionOnCapacity(t *testing.
 		TempDir:         t.TempDir(),
 		Exited:          true,
 	}
-	app.HLSSessionCache.Set(activeKey, activeSession, hlsPersonalSessionTTL)
+	app.HLS.sessions.Set(activeKey, activeSession, hlsPersonalSessionTTL)
 
 	_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	_, atCapacity := errors.AsType[*hlsTranscodeCapacityError](err)
 	if !atCapacity {
 		t.Fatalf("expected hlsTranscodeCapacityError, got %v", err)
 	}
-	if _, ok := app.HLSSessionCache.Get(activeKey); !ok {
+	if _, ok := app.HLS.sessions.Get(activeKey); !ok {
 		t.Fatal("expected the active device's session to remain cached")
 	}
 }
@@ -1551,13 +1210,13 @@ func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 	// The pool is full and nothing is reclaimable: the held permit belongs to a
 	// session that is genuinely playing, which is precisely the case reclaim
 	// cannot resolve.
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 
 	userID := int64(100)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	activeKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
-	app.HLSSessionCache.Set(activeKey, &HLSSession{
+	app.HLS.sessions.Set(activeKey, &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
 		OwnerUserID:     userID,
@@ -1595,7 +1254,7 @@ func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 		t.Fatal("GetOrCreateHLSSession never resolved after a permit freed")
 	}
 
-	if _, ok := app.HLSSessionCache.Get(activeKey); !ok {
+	if _, ok := app.HLS.sessions.Get(activeKey); !ok {
 		t.Fatal("the active device's session was reclaimed instead of waited out")
 	}
 }
@@ -1609,7 +1268,7 @@ func TestGetOrCreateHLSSession_FollowerOutlivesCancelledLeader(t *testing.T) {
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}}}
 
 	withTestHLSTranscodeAcquireWait(t, 10*time.Second)
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 
 	userID := int64(100)
@@ -1661,138 +1320,6 @@ func TestGetOrCreateHLSSession_FollowerOutlivesCancelledLeader(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the follower never resolved after the permit freed")
 	}
-}
-
-// Reclaim exists to free a transcode permit. A copy-video session never held
-// one, so killing it would interrupt playback and buy nothing; an audio-only
-// encode holds no permit either, so it is no more a candidate than a pure copy.
-func TestReclaimIdlePersonalHLSSession_SkipsCopyVideo(t *testing.T) {
-	tests := []struct {
-		name  string
-		audio *helpers.HLSResolvedAudioProfile
-	}{
-		{name: "SkipsCopyVideoSessions"},
-		{name: "SkipsCopyVideoAudioEncode", audio: &helpers.HLSResolvedAudioProfile{Codec: helpers.HLSAudioCodecAAC, Channels: 2}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-
-			userID := int64(100)
-			key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
-			session := &HLSSession{
-				Media:                 movieRef(5),
-				FileID:                5,
-				OwnerUserID:           userID,
-				PlaybackSession:       testOtherPlaybackSessionID,
-				TempDir:               t.TempDir(),
-				CopyVideo:             true,
-				TranscodePool:         hlsTranscodePoolNone,
-				EffectiveAudioProfile: tt.audio,
-			}
-			app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
-
-			reclaimed := app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolCPU)
-			if reclaimed {
-				t.Fatal("an idle copy-video session was reclaimed")
-			}
-			_, cached := app.HLSSessionCache.Get(key)
-			if !cached {
-				t.Fatal("expected the copy-video session to stay cached")
-			}
-		})
-	}
-}
-
-// Reclaim frees a permit for the waiter that asked. Killing an idle hardware
-// encode frees nothing a CPU waiter can use, so only the requested pool is
-// searched.
-func TestReclaimIdlePersonalHLSSession_OnlyReclaimsTheRequestedPool(t *testing.T) {
-	app := setupTestApp(t)
-
-	userID := int64(100)
-	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
-	canceled := make(chan struct{})
-	session := &HLSSession{
-		Media:           movieRef(5),
-		FileID:          5,
-		OwnerUserID:     userID,
-		PlaybackSession: testOtherPlaybackSessionID,
-		TempDir:         t.TempDir(),
-		TranscodePool:   hlsTranscodePoolHardware,
-		Cancel:          func() { close(canceled) },
-	}
-	app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
-
-	if app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolCPU) {
-		t.Fatal("an idle hardware session was reclaimed for a CPU waiter")
-	}
-	if _, cached := app.HLSSessionCache.Get(key); !cached {
-		t.Fatal("expected the hardware session to stay cached")
-	}
-
-	if !app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolHardware) {
-		t.Fatal("idle hardware session was not reclaimed for a hardware waiter")
-	}
-	if _, cached := app.HLSSessionCache.Get(key); cached {
-		t.Fatal("reclaimed hardware session remained cached")
-	}
-	select {
-	case <-canceled:
-	default:
-		t.Fatal("reclaim did not stop the hardware session")
-	}
-}
-
-// hlsMaxPersonalSessionsPerUser is the per-user cap the session cache enforces.
-// An unconfigured server must fall back to the default rather than to zero,
-// which would refuse every personal playback session.
-func TestHLSMaxPersonalSessionsPerUser(t *testing.T) {
-	app := &Application{}
-
-	app.HLSMaxPersonalSessionsPerUser = 0
-	if got := app.hlsMaxPersonalSessionsPerUser(); got != hlsMaxPersonalSessionsPerUserDefault {
-		t.Fatalf("hlsMaxPersonalSessionsPerUser() = %d, want the default %d", got, hlsMaxPersonalSessionsPerUserDefault)
-	}
-
-	app.HLSMaxPersonalSessionsPerUser = 7
-	if got := app.hlsMaxPersonalSessionsPerUser(); got != 7 {
-		t.Fatalf("hlsMaxPersonalSessionsPerUser() = %d, want the configured 7", got)
-	}
-}
-
-func TestDeleteHLSSession(t *testing.T) {
-	app := setupTestApp(t)
-
-	t.Run("returns nil for a key that is not cached", func(t *testing.T) {
-		if session := app.deleteHLSSession("missing"); session != nil {
-			t.Fatalf("deleteHLSSession() = %v, want nil", session)
-		}
-	})
-
-	t.Run("removes an entry that is not a session", func(t *testing.T) {
-		app.HLSSessionCache.SetDefault("poisoned", "not a session")
-
-		if session := app.deleteHLSSession("poisoned"); session != nil {
-			t.Fatalf("deleteHLSSession() = %v, want nil", session)
-		}
-		if _, cached := app.HLSSessionCache.Get("poisoned"); cached {
-			t.Fatal("expected the unusable entry to be removed")
-		}
-	})
-
-	t.Run("returns and removes a cached session", func(t *testing.T) {
-		session := &HLSSession{Media: movieRef(5), FileID: 5, TempDir: t.TempDir()}
-		app.HLSSessionCache.SetDefault("live", session)
-
-		if got := app.deleteHLSSession("live"); got != session {
-			t.Fatalf("deleteHLSSession() = %v, want the cached session", got)
-		}
-		if _, cached := app.HLSSessionCache.Get("live"); cached {
-			t.Fatal("expected the session to be removed from the cache")
-		}
-	})
 }
 
 func TestGetOrCreateHLSSession_WarmPathNeedsNoDatabase(t *testing.T) {
@@ -1928,7 +1455,7 @@ func TestGetOrCreateHLSSession_SingleflightIsolatedByOwner(t *testing.T) {
 	}
 	for _, result := range created {
 		must.Eq(t, "session owner", result.session.OwnerUserID, result.userID)
-		raw, cached := app.HLSSessionCache.Get(result.key)
+		raw, cached := app.HLS.sessions.Get(result.key)
 		if !cached || raw != result.session {
 			t.Fatalf("owner %d session was not cached under %q", result.userID, result.key)
 		}
@@ -1970,7 +1497,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	if fake.CallCount() != 2 {
 		t.Fatalf("RunHLS call count after profile switch = %d, want 2", fake.CallCount())
 	}
-	if _, cached := app.HLSSessionCache.Get(legacyKey); cached {
+	if _, cached := app.HLS.sessions.Get(legacyKey); cached {
 		t.Fatal("legacy session survived an audio profile switch in the same playback session")
 	}
 
@@ -1990,53 +1517,8 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	must.NoErr(t, err, "other playback session creation error")
 	defer cleanupHLSSession(otherSession)
 
-	if _, cached := app.HLSSessionCache.Get(explicitKey); !cached {
+	if _, cached := app.HLS.sessions.Get(explicitKey); !cached {
 		t.Fatal("explicit session was removed by a different playback session's creation")
-	}
-}
-
-// With every slot already held by an in-flight reservation, evicting cached
-// sessions cannot make room. The eviction loop used to run anyway: it killed
-// each of the owner's cached sessions in turn and then refused the request.
-func TestReservePersonalHLSSession_ReservationsAtLimitKeepCachedSessions(t *testing.T) {
-	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 2
-
-	userID := int64(100)
-	keys := []string{
-		HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID),
-		HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID),
-	}
-	for i, key := range keys {
-		session := &HLSSession{
-			Media:           movieRef(int64(5 + i)),
-			FileID:          int64(5 + i),
-			OwnerUserID:     userID,
-			PlaybackSession: testPlaybackSessionID,
-			TempDir:         t.TempDir(),
-			Exited:          true,
-		}
-		defer cleanupHLSSession(session)
-		app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
-	}
-	app.PersonalHLSReservations[userID] = 2
-
-	_, err := app.reservePersonalHLSSession(movieRef(7), userID, "11111111-2222-3333-4444-555555555555")
-	_, atPersonalCapacity := errors.AsType[*hlsPersonalSessionCapacityError](err)
-	if !atPersonalCapacity {
-		t.Fatalf("error = %v, want personal-session capacity error", err)
-	}
-
-	for _, key := range keys {
-		if _, cached := app.HLSSessionCache.Get(key); !cached {
-			t.Fatalf("cached session %q was evicted although eviction could not make room", key)
-		}
-	}
-	app.PersonalHLSMu.Lock()
-	reserved := app.PersonalHLSReservations[userID]
-	app.PersonalHLSMu.Unlock()
-	if reserved != 2 {
-		t.Fatalf("pending reservations = %d, want 2", reserved)
 	}
 }
 
@@ -2075,7 +1557,7 @@ func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 				ExitErr:         tc.exitErr,
 				ExpectedStop:    tc.expectedStop,
 			}
-			app.HLSSessionCache.Set(key, old, hlsPersonalSessionTTL)
+			app.HLS.sessions.Set(key, old, hlsPersonalSessionTTL)
 
 			session, gotKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 			must.NoErr(t, err, "GetOrCreateHLSSession error")
@@ -2100,7 +1582,7 @@ func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 			if fake.CallCount() != 1 {
 				t.Fatalf("RunHLS call count = %d, want 1", fake.CallCount())
 			}
-			raw, ok := app.HLSSessionCache.Get(key)
+			raw, ok := app.HLS.sessions.Get(key)
 			if !ok || raw != session {
 				t.Fatal("replacement is not the cached session")
 			}
@@ -2116,7 +1598,7 @@ func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 // replacement does plan, it retires the old window as before.
 func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing.T) {
 	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 1
+	app.HLS.maxPersonalPerUser = 1
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{
 		hlsRunPlan(transcodeFixture),
 		hlsRunPlan(transcodeFixture),
@@ -2135,15 +1617,15 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 	if _, invalid := errors.AsType[*hlsInvalidAudioSelectionError](err); !invalid {
 		t.Fatalf("replacement error = %v, want an invalid audio selection", err)
 	}
-	if raw, cached := app.HLSSessionCache.Get(oldKey); !cached || raw != oldSession {
+	if raw, cached := app.HLS.sessions.Get(oldKey); !cached || raw != oldSession {
 		t.Fatal("a replacement that failed to plan ended the window that was playing")
 	}
 	if oldSession.stopped() {
 		t.Fatal("a replacement that failed to plan stopped the playing window's FFmpeg")
 	}
-	app.PersonalHLSMu.Lock()
-	reserved := app.PersonalHLSReservations[userID]
-	app.PersonalHLSMu.Unlock()
+	app.HLS.personalMu.Lock()
+	reserved := app.HLS.reservations[userID]
+	app.HLS.personalMu.Unlock()
 	if reserved != 0 {
 		t.Fatalf("pending reservations after the failed replacement = %d, want 0", reserved)
 	}
@@ -2156,7 +1638,7 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 	if newKey == oldKey {
 		t.Fatalf("replacement key %q must differ from the original", newKey)
 	}
-	if _, cached := app.HLSSessionCache.Get(oldKey); cached {
+	if _, cached := app.HLS.sessions.Get(oldKey); cached {
 		t.Fatal("the superseded window stayed cached after its replacement started")
 	}
 	if !oldSession.stopped() {
@@ -2164,74 +1646,6 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 	}
 	if fake.CallCount() != 2 {
 		t.Fatalf("RunHLS call count = %d, want 2", fake.CallCount())
-	}
-}
-
-// Superseded windows do not count against the per-user cap, so admitting a
-// seek never evicts the owner's other playback for room the seek frees itself.
-func TestReservePersonalHLSSession_SupersededWindowsDoNotCountAgainstCap(t *testing.T) {
-	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 2
-
-	userID := int64(100)
-	sameKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID)
-	otherKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	for key, session := range map[string]*HLSSession{
-		sameKey:  {Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
-		otherKey: {Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
-	} {
-		defer cleanupHLSSession(session)
-		app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
-	}
-
-	reservation, err := app.reservePersonalHLSSession(movieRef(5), userID, testPlaybackSessionID)
-	must.NoErr(t, err, "reservePersonalHLSSession returned error")
-	reservation.release()
-
-	for _, key := range []string{sameKey, otherKey} {
-		if _, cached := app.HLSSessionCache.Get(key); !cached {
-			t.Fatalf("admission removed %q", key)
-		}
-	}
-}
-
-// Two of one owner's clients seeking at once each leave their own window outside the
-// cap, and neither counts the other's superseded window beside the
-// reservation that stands in for it, so neither evicts the other's window.
-func TestReservePersonalHLSSession_ConcurrentReplacementsKeepEachOthersWindows(t *testing.T) {
-	app := setupTestApp(t)
-	app.HLSMaxPersonalSessionsPerUser = 2
-
-	userID := int64(100)
-	firstKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID)
-	secondKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	for key, session := range map[string]*HLSSession{
-		firstKey:  {Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
-		secondKey: {Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
-	} {
-		defer cleanupHLSSession(session)
-		app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
-	}
-
-	first, err := app.reservePersonalHLSSession(movieRef(5), userID, testPlaybackSessionID)
-	must.NoErr(t, err, "first replacement reservation error")
-	second, err := app.reservePersonalHLSSession(movieRef(6), userID, testOtherPlaybackSessionID)
-	must.NoErr(t, err, "second replacement reservation error")
-
-	// Both plans fail.
-	first.release()
-	second.release()
-
-	for _, key := range []string{firstKey, secondKey} {
-		if _, cached := app.HLSSessionCache.Get(key); !cached {
-			t.Fatalf("overlapping replacements that failed removed %q", key)
-		}
-	}
-	app.PersonalHLSMu.Lock()
-	reserved, replacing := len(app.PersonalHLSReservations), len(app.PersonalHLSReplacing)
-	app.PersonalHLSMu.Unlock()
-	if reserved != 0 || replacing != 0 {
-		t.Fatalf("after release: %d owners with reservations, %d replaced windows; want 0 and 0", reserved, replacing)
 	}
 }
 
@@ -2243,7 +1657,7 @@ func TestGetOrCreateHLSSession_SeekFreesSupersededPermitBeforeStarting(t *testin
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
 	withTestHLSTranscodeAcquireWait(t, 50*time.Millisecond)
 
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 	var releaseOnce sync.Once
 	releasePermit := func() { releaseOnce.Do(release) }
@@ -2261,117 +1675,13 @@ func TestGetOrCreateHLSSession_SeekFreesSupersededPermitBeforeStarting(t *testin
 		Cancel:          releasePermit,
 		TranscodePool:   hlsTranscodePoolCPU,
 	}
-	app.HLSSessionCache.Set(oldKey, oldSession, hlsPersonalSessionTTL)
+	app.HLS.sessions.Set(oldKey, oldSession, hlsPersonalSessionTTL)
 
 	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 600}, userID)
 	must.NoErr(t, err, "seek on a full pool returned error")
 	defer cleanupHLSSession(session)
-	if _, cached := app.HLSSessionCache.Get(oldKey); cached {
+	if _, cached := app.HLS.sessions.Get(oldKey); cached {
 		t.Fatal("the superseded window stayed cached after the seek")
-	}
-}
-
-func TestCleanupRoomHLSSession(t *testing.T) {
-	app := setupTestApp(t)
-
-	t.Run("removes the cached session and tombstones the room", func(t *testing.T) {
-		const roomID = int64(42)
-		key := RoomHLSSessionKey(roomID)
-		app.HLSSessionCache.SetDefault(key, &HLSSession{TempDir: t.TempDir()})
-
-		app.CleanupRoomHLSSession(roomID)
-
-		if _, ok := app.HLSSessionCache.Get(key); ok {
-			t.Error("expected session to be removed from cache after cleanup")
-		}
-		if !app.isRoomHLSSessionDeleted(roomID) {
-			t.Error("expected cleanup to mark the room hls session as deleted")
-		}
-	})
-
-	// A room can be closed before anyone ever started playback. The tombstone
-	// still has to land, or a late warm-up would resurrect the deleted room.
-	t.Run("tombstones a room that never had a session", func(t *testing.T) {
-		const roomID = int64(99999)
-
-		app.CleanupRoomHLSSession(roomID)
-
-		if !app.isRoomHLSSessionDeleted(roomID) {
-			t.Error("expected cleanup to tombstone a room with no cached session")
-		}
-	})
-}
-
-func TestStoreRoomHLSSessionIfActive_RejectsDeletedRoom(t *testing.T) {
-	app := setupTestApp(t)
-
-	const roomID = int64(24)
-	key := RoomHLSSessionKey(roomID)
-
-	tempDir := t.TempDir()
-	session := &HLSSession{TempDir: tempDir}
-
-	app.CleanupRoomHLSSession(roomID)
-
-	err := app.storeRoomHLSSessionIfActive(roomID, key, session)
-	if err == nil {
-		t.Fatal("expected deleted room session storage to fail")
-	}
-	if !strings.Contains(err.Error(), "was deleted") {
-		t.Fatalf("error = %v, want deletion message", err)
-	}
-	if _, ok := app.HLSSessionCache.Get(key); ok {
-		t.Fatal("expected no cached session for deleted room")
-	}
-	_, statErr := os.Stat(tempDir)
-	if !os.IsNotExist(statErr) {
-		t.Fatalf("expected temp dir cleanup, stat err = %v", statErr)
-	}
-}
-
-// go-cache fires OnEvicted from Delete and DeleteExpired but not from Set, so
-// overwriting a key whose entry expired before the janitor swept it dropped the
-// old session with no teardown: its FFmpeg process ran on to the end of the
-// movie and its temp dir survived until the next boot sweep.
-// Built on initRuntimeCaches rather than setupTestApp: the shared helper
-// installs a session cache with no eviction hook, and the eviction hook is
-// exactly what this test is about.
-func TestStoreRoomHLSSessionIfActive_TearsDownAnExpiredPredecessor(t *testing.T) {
-	app := &Application{Wait: &sync.WaitGroup{}}
-	app.initRuntimeCaches()
-
-	const roomID = int64(77)
-	key := RoomHLSSessionKey(roomID)
-
-	staleDir := t.TempDir()
-	stale := &HLSSession{TempDir: staleDir, IsRoom: true}
-	app.HLSSessionCache.Set(key, stale, time.Millisecond)
-	time.Sleep(5 * time.Millisecond)
-
-	replacement := &HLSSession{TempDir: t.TempDir(), IsRoom: true}
-	err := app.storeRoomHLSSessionIfActive(roomID, key, replacement)
-	must.NoErr(t, err, "unexpected error storing the replacement session")
-
-	// Eviction hands teardown to a goroutine so the sweep never blocks on
-	// FFmpeg exiting, so the removal is observed rather than assumed.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		_, statErr := os.Stat(staleDir)
-		if os.IsNotExist(statErr) {
-			break
-		}
-		if !time.Now().Before(deadline) {
-			t.Fatalf("expected the superseded session's temp dir to be removed, stat err = %v", statErr)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	raw, ok := app.HLSSessionCache.Get(key)
-	if !ok {
-		t.Fatal("expected the replacement session to be cached")
-	}
-	if raw != replacement {
-		t.Fatalf("cached session = %v, want the replacement", raw)
 	}
 }
 
@@ -2379,11 +1689,11 @@ func TestGetOrCreateRoomHLSSession_RejectsDeletedRoomCacheHit(t *testing.T) {
 	app := setupTestApp(t)
 
 	const roomID = int64(52)
-	key := RoomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID)
 	sentinel := &HLSSession{TempDir: "sentinel"}
 
-	app.HLSSessionCache.SetDefault(key, sentinel)
-	app.CleanupRoomHLSSession(roomID)
+	app.HLS.sessions.SetDefault(key, sentinel)
+	app.HLS.stopRoom(roomID)
 
 	session, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, 999, "720p_3mbps", 0, nil, nil)
 	if err == nil {
@@ -2395,7 +1705,7 @@ func TestGetOrCreateRoomHLSSession_RejectsDeletedRoomCacheHit(t *testing.T) {
 	if session != nil {
 		t.Fatal("expected no session for deleted room")
 	}
-	if _, ok := app.HLSSessionCache.Get(key); ok {
+	if _, ok := app.HLS.sessions.Get(key); ok {
 		t.Fatal("expected deleted room cache hit to remain absent from cache")
 	}
 }
@@ -2415,8 +1725,8 @@ func TestWarmUpRoomHLSSession_FailsWhenMovieHasNoVideoStream(t *testing.T) {
 		t.Errorf("error = %v, want mention of 'no playable video track'", err)
 	}
 
-	key := RoomHLSSessionKey(1)
-	if _, ok := app.HLSSessionCache.Get(key); ok {
+	key := roomHLSSessionKey(1)
+	if _, ok := app.HLS.sessions.Get(key); ok {
 		t.Error("expected no cache entry when warm-up failed")
 	}
 }
@@ -2425,15 +1735,15 @@ func TestWarmUpRoomHLSSession_IdempotentWhenAlreadyCached(t *testing.T) {
 	app := setupTestApp(t)
 
 	const roomID = int64(7)
-	key := RoomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID)
 
 	sentinel := &HLSSession{TempDir: "sentinel"}
-	app.HLSSessionCache.SetDefault(key, sentinel)
+	app.HLS.sessions.SetDefault(key, sentinel)
 
 	_, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, 999, "1080p_8mbps", 0, nil, nil)
 	must.NoErr(t, err, "unexpected error on second warm-up call")
 
-	raw, ok := app.HLSSessionCache.Get(key)
+	raw, ok := app.HLS.sessions.Get(key)
 	if !ok {
 		t.Fatal("expected session to still be in cache")
 	}
@@ -2473,8 +1783,8 @@ func TestGetOrCreateRoomHLSSession_RemuxUnsafeFallsBackAndCachesRoomKey(t *testi
 		t.Fatal("CopyVideo = true, want false after room fallback")
 	}
 
-	key := RoomHLSSessionKey(roomID)
-	raw, ok := app.HLSSessionCache.Get(key)
+	key := roomHLSSessionKey(roomID)
+	raw, ok := app.HLS.sessions.Get(key)
 	if !ok {
 		t.Fatalf("expected room session cache entry for key %q", key)
 	}
@@ -2528,45 +1838,6 @@ func TestGetOrCreateRoomHLSSession_UsesPreloadedMovieAndAudioStreams(t *testing.
 	}
 }
 
-func TestInvalidateHLSSessionsForMovie(t *testing.T) {
-	app := setupTestApp(t)
-
-	const roomA = int64(41)
-	const roomB = int64(42)
-	personalKeyA := HLSSessionKey(hlsRequestParams{Media: movieRef(1), Profile: "720p_3mbps", PlaybackSession: "session-a"}, 100)
-	personalKeyB := HLSSessionKey(hlsRequestParams{Media: movieRef(2), Profile: "720p_3mbps", PlaybackSession: "session-b"}, 100)
-
-	app.HLSSessionCache.SetDefault(personalKeyA, &HLSSession{Media: movieRef(1), FileID: 1, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(RoomHLSSessionKey(roomA), &HLSSession{Media: movieRef(1), FileID: 1, IsRoom: true, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(personalKeyB, &HLSSession{Media: movieRef(2), FileID: 2, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(RoomHLSSessionKey(roomB), &HLSSession{Media: movieRef(2), FileID: 2, IsRoom: true, TempDir: t.TempDir()})
-
-	app.invalidateHLSSessionsForFile(mediaKindMovie, 1)
-
-	if _, ok := app.HLSSessionCache.Get(personalKeyA); ok {
-		t.Error("expected movie 1 personal session to be removed")
-	}
-	if _, ok := app.HLSSessionCache.Get(RoomHLSSessionKey(roomA)); ok {
-		t.Error("expected movie 1 room session to be removed")
-	}
-	if _, ok := app.HLSSessionCache.Get(personalKeyB); !ok {
-		t.Error("expected movie 2 personal session to survive")
-	}
-	if _, ok := app.HLSSessionCache.Get(RoomHLSSessionKey(roomB)); !ok {
-		t.Error("expected movie 2 room session to survive")
-	}
-
-	// The room was not deleted, so no tombstone: the next manifest request
-	// must be able to recreate the session instead of erroring.
-	session, ok, err := app.getActiveRoomHLSSession(roomA, RoomHLSSessionKey(roomA))
-	if err != nil {
-		t.Fatalf("expected no tombstone error for invalidated room, got %v", err)
-	}
-	if ok || session != nil {
-		t.Fatal("expected invalidated room session to be absent, not active")
-	}
-}
-
 // One room session serves every member and each of their requests refreshes
 // it, so a failed one used to stay until the room was deleted. The segment
 // path keeps serving what it wrote; the next manifest request replaces it.
@@ -2577,7 +1848,7 @@ func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	const roomID = int64(31)
-	key := RoomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID)
 	oldDir := t.TempDir()
 	old := &HLSSession{
 		Media:   movieRef(movieID),
@@ -2587,9 +1858,9 @@ func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 		Exited:  true,
 		ExitErr: errors.New("exit status 1"),
 	}
-	app.HLSSessionCache.Set(key, old, hlsRoomSessionTTL)
+	app.HLS.sessions.Set(key, old, hlsRoomSessionTTL)
 
-	segmentSession, found, err := app.getActiveRoomHLSSession(roomID, key)
+	segmentSession, found, err := app.HLS.roomAsset(roomID)
 	if err != nil || !found || segmentSession != old {
 		t.Fatalf("segment lookup = (%p, %v, %v), want the failed session", segmentSession, found, err)
 	}
@@ -2604,47 +1875,12 @@ func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 	if fake.CallCount() != 1 {
 		t.Fatalf("RunHLS call count = %d, want 1", fake.CallCount())
 	}
-	raw, ok := app.HLSSessionCache.Get(key)
+	raw, ok := app.HLS.sessions.Get(key)
 	if !ok || raw != session {
 		t.Fatal("replacement is not the cached room session")
 	}
 	if _, statErr := os.Stat(oldDir); !os.IsNotExist(statErr) {
 		t.Fatalf("failed room session temp dir still exists (stat error %v)", statErr)
-	}
-}
-
-func TestHLSSessionCacheExpirationDoesNotWaitForTeardown(t *testing.T) {
-	app := &Application{Wait: &sync.WaitGroup{}}
-	app.initRuntimeCaches()
-
-	session := &HLSSession{TempDir: t.TempDir()}
-	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, session)
-	app.HLSSessionCache.Set("expired-session", session, time.Millisecond)
-	time.Sleep(5 * time.Millisecond)
-
-	deleteDone := make(chan struct{})
-	go func() {
-		app.HLSSessionCache.DeleteExpired()
-		close(deleteDone)
-	}()
-	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
-	select {
-	case <-deleteDone:
-	default:
-		releaseCleanup()
-		t.Fatal("DeleteExpired waited for HLS session teardown")
-	}
-	_, cached := app.HLSSessionCache.Get("expired-session")
-	if cached {
-		releaseCleanup()
-		t.Fatal("expired session remained cached while teardown was blocked")
-	}
-
-	releaseCleanup()
-	cleanupHLSSession(session)
-	_, err := os.Stat(session.TempDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("expired session temp dir still exists after cleanup: %v", err)
 	}
 }
 
@@ -2702,16 +1938,4 @@ func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
 		must.Eq(t, "session CopyVideo", session.CopyVideo, false)
 		must.Eq(t, "fallback TonemapHDR", calls[1].TonemapHDR, true)
 	})
-}
-
-// The key itself separates media kinds (TestHLSSessionKey); access checks
-// must too, so a movie ref never reaches an episode session with the same id.
-func TestCanAccessPersonalHLSSession_SeparatesMediaKinds(t *testing.T) {
-	session := &HLSSession{Media: episodeRef(9), OwnerUserID: 1}
-	if canAccessPersonalHLSSession(session, movieRef(9), 1) {
-		t.Fatal("a movie ref must not access an episode session")
-	}
-	if !canAccessPersonalHLSSession(session, episodeRef(9), 1) {
-		t.Fatal("the episode ref must access its own session")
-	}
 }

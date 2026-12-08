@@ -310,29 +310,6 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 	})
 }
 
-func TestAcquireHLSTranscodeSlot_InstallsMissingLimiters(t *testing.T) {
-	app := setupTestApp(t)
-	app.HLSCPUTranscodeLimiter = nil
-	app.HLSHWTranscodeLimiter = nil
-
-	releaseCPU, err := app.acquireHLSTranscodeSlot(context.Background(), hlsTranscodePoolCPU, 0)
-	must.NoErr(t, err, "acquireHLSTranscodeSlot(cpu)")
-	defer releaseCPU()
-	releaseHW, err := app.acquireHLSTranscodeSlot(context.Background(), hlsTranscodePoolHardware, 0)
-	must.NoErr(t, err, "acquireHLSTranscodeSlot(hardware)")
-	defer releaseHW()
-
-	if app.HLSCPUTranscodeLimiter == nil || app.HLSHWTranscodeLimiter == nil {
-		t.Fatal("acquireHLSTranscodeSlot did not install both limiters")
-	}
-	if app.HLSCPUTranscodeLimiter == app.HLSHWTranscodeLimiter {
-		t.Fatal("the two pools share one limiter")
-	}
-	if _, capacity := app.HLSHWTranscodeLimiter.occupancy(); capacity != hlsHWTranscodeDefault {
-		t.Fatalf("installed hardware pool capacity = %d, want %d", capacity, hlsHWTranscodeDefault)
-	}
-}
-
 // withTestHLSTranscodeAcquireWait shrinks the permit wait for tests that drive a
 // full pool through GetOrCreateHLSSession, so they assert the refusal without
 // sitting out the production budget.

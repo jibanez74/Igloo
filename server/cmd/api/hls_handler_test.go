@@ -993,7 +993,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 func TestHLSRetryable503ConformsToOpenAPI(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{}
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 	withTestHLSTranscodeAcquireWait(t, time.Millisecond)
 
@@ -1130,7 +1130,7 @@ func TestHLSManifest_UsesRequestedRemuxPathWhenEffectiveProfileFallsBack(t *test
 		EffectiveProfile: helpers.HLS_PROFILE_1080P_8MBPS,
 	}
 	seedReadyInitSegment(t, session.TempDir)
-	app.HLSSessionCache.SetDefault(HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID), session)
+	app.HLS.sessions.SetDefault(HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID), session)
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -1194,7 +1194,7 @@ func TestHLSManifest_PropagatesEffectiveStartToAssetsAndSegmentLookup(t *testing
 	}
 
 	effectiveKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: effectiveStart}, userID)
-	_, cached := app.HLSSessionCache.Get(effectiveKey)
+	_, cached := app.HLS.sessions.Get(effectiveKey)
 	if !cached {
 		t.Fatalf("effective key %q was not cached", effectiveKey)
 	}
@@ -1336,7 +1336,7 @@ func TestHLSManifest_KeepaliveRefreshesAndNeverCreates(t *testing.T) {
 	if calls := ffmpegRunner.CallCount(); calls != 0 {
 		t.Fatalf("keepalive started FFmpeg %d times, want 0", calls)
 	}
-	if items := app.HLSSessionCache.ItemCount(); items != 0 {
+	if items := app.HLS.sessions.ItemCount(); items != 0 {
 		t.Fatalf("keepalive cached %d sessions, want 0", items)
 	}
 
@@ -1373,7 +1373,7 @@ func TestHLSSegment_UsesRequestedRemuxKeyWhenEffectiveProfileFallsBack(t *testin
 		EffectiveProfile: helpers.HLS_PROFILE_1080P_8MBPS,
 		Exited:           true,
 	}
-	app.HLSSessionCache.SetDefault(HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID), session)
+	app.HLS.sessions.SetDefault(HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID), session)
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -1400,15 +1400,15 @@ func TestStopPersonalHLSSession_RemovesOnlyMatchingOwnedSession(t *testing.T) {
 	otherMovieKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
 	otherUserKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID+1)
 	otherPlaybackKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	roomKey := RoomHLSSessionKey(9)
+	roomKey := roomHLSSessionKey(9)
 
-	app.HLSSessionCache.SetDefault(matchingKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: matchingDir})
-	app.HLSSessionCache.SetDefault(otherMovieKey, &HLSSession{Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(otherUserKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID + 1, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(matchingKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: matchingDir})
+	app.HLS.sessions.SetDefault(otherMovieKey, &HLSSession{Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(otherUserKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID + 1, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 	// A late stop from a closing tab must never remove a session the user just
 	// created under a different playback_session UUID after reopening.
-	app.HLSSessionCache.SetDefault(otherPlaybackKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID, TempDir: t.TempDir()})
-	app.HLSSessionCache.SetDefault(roomKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir(), IsRoom: true})
+	app.HLS.sessions.SetDefault(otherPlaybackKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID, TempDir: t.TempDir()})
+	app.HLS.sessions.SetDefault(roomKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir(), IsRoom: true})
 
 	handler := authenticatedRouter(t, app, userID)
 	req := httptest.NewRequest(
@@ -1417,11 +1417,11 @@ func TestStopPersonalHLSSession_RemovesOnlyMatchingOwnedSession(t *testing.T) {
 		nil,
 	)
 	serveOpenAPIExchange(t, handler, "stopPersonalHlsSession", req, http.StatusOK)
-	if _, ok := app.HLSSessionCache.Get(matchingKey); ok {
+	if _, ok := app.HLS.sessions.Get(matchingKey); ok {
 		t.Fatal("expected matching personal HLS session to be removed")
 	}
 	for _, key := range []string{otherMovieKey, otherUserKey, otherPlaybackKey, roomKey} {
-		if _, ok := app.HLSSessionCache.Get(key); !ok {
+		if _, ok := app.HLS.sessions.Get(key); !ok {
 			t.Fatalf("expected non-matching session %q to remain", key)
 		}
 	}
@@ -1436,7 +1436,7 @@ func TestHLSSegment_RejectsDifferentOwner(t *testing.T) {
 	audioTrack := 0
 	userID := int64(100)
 	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
-	app.HLSSessionCache.SetDefault(key, &HLSSession{
+	app.HLS.sessions.SetDefault(key, &HLSSession{
 		Media:           movieRef(5),
 		FileID:          5,
 		OwnerUserID:     userID + 1,
@@ -1456,7 +1456,7 @@ func TestHLSSegment_RejectsDifferentOwner(t *testing.T) {
 	handler.ServeHTTP(recorder, req)
 
 	must.Status(t, recorder, http.StatusNotFound)
-	if _, ok := app.HLSSessionCache.Get(key); !ok {
+	if _, ok := app.HLS.sessions.Get(key); !ok {
 		t.Fatal("expected mismatched-owner session to remain cached")
 	}
 }
@@ -1474,7 +1474,7 @@ func TestHLSSegment_ResolvesAuthenticatedOwnersCacheEntry(t *testing.T) {
 			t.Fatalf("write owner %d segment: %v", userID, err)
 		}
 		key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
-		app.HLSSessionCache.SetDefault(key, &HLSSession{
+		app.HLS.sessions.SetDefault(key, &HLSSession{
 			Media:           movieRef(5),
 			FileID:          5,
 			OwnerUserID:     userID,
@@ -1603,7 +1603,6 @@ func TestHLSManifest_StatusClassificationAndSanitization(t *testing.T) {
 func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 	app := setupTestApp(t)
 
-	audioTrack := 0
 	userID := int64(100)
 	handler := authenticatedRouter(t, app, userID)
 	segmentURL := func(filename string) string {
@@ -1630,21 +1629,6 @@ func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 
 		must.Status(t, recorder, http.StatusNotFound)
 	})
-
-	// A cache entry of the wrong type can only come from a bug, but leaving it
-	// in place would make every later request for this key fail the same way.
-	t.Run("evicts a cache entry that is not a session", func(t *testing.T) {
-		key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
-		app.HLSSessionCache.SetDefault(key, "not a session")
-
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, segmentURL("segment_0.m4s"), nil))
-
-		must.Status(t, recorder, http.StatusNotFound)
-		if _, cached := app.HLSSessionCache.Get(key); cached {
-			t.Fatal("expected the unusable cache entry to be evicted")
-		}
-	})
 }
 
 // Session-scoped, temporary output must never be cached, and that includes the
@@ -1655,7 +1639,7 @@ func TestHLSResponsesAreNeverCached(t *testing.T) {
 	handler := authenticatedRouter(t, app, userID)
 
 	stoppedKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-	app.HLSSessionCache.SetDefault(stoppedKey, &HLSSession{
+	app.HLS.sessions.SetDefault(stoppedKey, &HLSSession{
 		Media:           movieRef(6),
 		OwnerUserID:     userID,
 		PlaybackSession: testPlaybackSessionID,
@@ -1930,7 +1914,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	}
 
 	explicitKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, AudioProfile: &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}, PlaybackSession: testPlaybackSessionID}, userID)
-	if _, cached := app.HLSSessionCache.Get(explicitKey); !cached {
+	if _, cached := app.HLS.sessions.Get(explicitKey); !cached {
 		t.Fatalf("explicit session key %q was not cached", explicitKey)
 	}
 

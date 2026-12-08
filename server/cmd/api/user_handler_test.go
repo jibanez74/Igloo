@@ -417,7 +417,7 @@ func TestDeleteUserAccount_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Leaving Mid-Film", "leaving-mid-film@example.com", false)
 	session := &HLSSession{Media: movieRef(1), OwnerUserID: user.ID, TempDir: t.TempDir()}
-	app.HLSSessionCache.Set("leaving", session, hlsPersonalSessionTTL)
+	app.HLS.sessions.Set("leaving", session, hlsPersonalSessionTTL)
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/user", nil)
 	serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "deleteUserAccount", req, http.StatusOK)
@@ -425,7 +425,7 @@ func TestDeleteUserAccount_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	if !session.stopped() {
 		t.Fatal("the deleted account's HLS session was left running")
 	}
-	if app.HLSSessionCache.ItemCount() != 0 {
+	if app.HLS.sessions.ItemCount() != 0 {
 		t.Fatal("the deleted account's HLS session is still cached")
 	}
 }
