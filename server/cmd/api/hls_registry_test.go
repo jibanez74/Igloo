@@ -255,7 +255,8 @@ func TestHLSRegistryGetOrCreateRoom_StoppedRoomRefusesCreation(t *testing.T) {
 }
 
 // A room deleted while its failed session is being torn down must not start
-// FFmpeg for a replacement.
+// FFmpeg for a replacement. The caller that tears it down meets the tombstone
+// in the flight's lookup.
 func TestHLSRegistryGetOrCreateRoom_DeletedDuringFailedTeardownRefusesCreation(t *testing.T) {
 	r := newTestHLSRegistry(t)
 	const roomID = int64(7)

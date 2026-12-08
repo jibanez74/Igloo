@@ -599,14 +599,11 @@ func roomHLSSessionKey(roomID int64) string {
 }
 
 func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, create func() (*HLSSession, error)) (*HLSSession, error) {
-	// A failed session is left for the flight to replace, so one caller
-	// tears it down.
-	session, found, err := r.roomAsset(roomID)
+	session, ok, err := r.liveRoom(roomID)
 	if err != nil {
 		return nil, err
 	}
-	live := found && !session.failed()
-	if live {
+	if ok {
 		return session, nil
 	}
 
