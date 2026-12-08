@@ -1449,6 +1449,10 @@ func (app *Application) planHLSSession(
 	if err != nil {
 		return nil, fmt.Errorf("failed to load video streams: %w", err)
 	}
+	primaryVideo := primaryVideoStream(videoStreams)
+	if primaryVideo == nil {
+		return nil, &hlsMediaMetadataError{Media: media, Reason: "no playable video track is stored"}
+	}
 
 	audioStreams := request.PreloadedAudio
 	if audioStreams == nil {
@@ -1459,9 +1463,10 @@ func (app *Application) planHLSSession(
 	}
 
 	caps := app.FFmpeg.Capabilities()
+	fingerprint := remuxSafetyFingerprint(*source, primaryVideo, caps.Version)
 	decision, err := decideHLSPlayback(hlsDecisionInput{
 		Source:       *source,
-		VideoStreams: videoStreams,
+		PrimaryVideo: primaryVideo,
 		AudioStreams: audioStreams,
 		Profile:      request.Profile,
 		AudioTrack:   request.AudioTrack,
@@ -1470,8 +1475,7 @@ func (app *Application) planHLSSession(
 		IsRoom:       request.IsRoom,
 		Settings:     app.CurrentSettings(),
 		Capabilities: caps,
-		RemuxVerdict: func(primaryVideo *database.VideoStream) (remuxSafetyVerdict, bool) {
-			fingerprint := remuxSafetyFingerprint(*source, primaryVideo, caps.Version)
+		RemuxVerdict: func() (remuxSafetyVerdict, bool) {
 			return app.getRemuxSafetyVerdict(ctx, *source, primaryVideo.StreamIndex, fingerprint)
 		},
 	})
@@ -1488,7 +1492,7 @@ func (app *Application) planHLSSession(
 			StartSec:        request.StartSec,
 			IsRoom:          request.IsRoom,
 		},
-		fingerprint: remuxSafetyFingerprint(*source, decision.PrimaryVideo, caps.Version),
+		fingerprint: fingerprint,
 	}, nil
 }
 

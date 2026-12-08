@@ -12,8 +12,8 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// decisionTestInput is a 7200 s movie with one 5 Mbps 1080p H.264 stream and
-// one AAC-LC stereo track at absolute index 1, asking for remux with no stored
+// decisionTestInput is a 7200 s movie whose 5 Mbps 1080p H.264 stream and
+// AAC-LC stereo track at absolute index 1 ask for remux with no stored
 // verdict on an unprobed CPU build. Each edit adjusts it.
 func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 	in := hlsDecisionInput{
@@ -23,14 +23,14 @@ func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 			Size:     1_000_000,
 			Duration: sql.NullFloat64{Float64: 7200, Valid: true},
 		},
-		VideoStreams: []database.VideoStream{{
+		PrimaryVideo: &database.VideoStream{
 			StreamIndex: 0,
 			Codec:       "h264",
 			BitRate:     5_000_000,
 			Width:       1920,
 			Height:      1080,
 			FrameRate:   23.976,
-		}},
+		},
 		AudioStreams: []database.AudioStream{{
 			StreamIndex:  1,
 			Codec:        "aac",
@@ -41,7 +41,7 @@ func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 		Profile:    helpers.HLS_PROFILE_REMUX,
 		AudioTrack: testIntPtr(0),
 		Settings:   &database.Setting{},
-		RemuxVerdict: func(*database.VideoStream) (remuxSafetyVerdict, bool) {
+		RemuxVerdict: func() (remuxSafetyVerdict, bool) {
 			return remuxSafetyVerdict{}, false
 		},
 	}
@@ -52,20 +52,20 @@ func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 }
 
 func withVideo(edit func(*database.VideoStream)) func(*hlsDecisionInput) {
-	return func(in *hlsDecisionInput) { edit(&in.VideoStreams[0]) }
+	return func(in *hlsDecisionInput) { edit(in.PrimaryVideo) }
 }
 
 func withAudio(edit func(*database.AudioStream)) func(*hlsDecisionInput) {
 	return func(in *hlsDecisionInput) { edit(&in.AudioStreams[0]) }
 }
 
-func withProfile(profile string) func(*hlsDecisionInput) {
+func requestProfile(profile string) func(*hlsDecisionInput) {
 	return func(in *hlsDecisionInput) { in.Profile = profile }
 }
 
 func withVerdict(verdict remuxSafetyVerdict) func(*hlsDecisionInput) {
 	return func(in *hlsDecisionInput) {
-		in.RemuxVerdict = func(*database.VideoStream) (remuxSafetyVerdict, bool) { return verdict, true }
+		in.RemuxVerdict = func() (remuxSafetyVerdict, bool) { return verdict, true }
 	}
 }
 
@@ -112,7 +112,7 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 		wantStatic bool
 	}{
 		{
-			name:          "RemuxOrTranscode/RemuxWithoutAVerdictRunsThePreflight",
+			name:          "remux without a stored verdict runs the preflight",
 			wantProfile:   helpers.HLS_PROFILE_REMUX,
 			wantFallback:  helpers.HLS_PROFILE_1080P_4MBPS,
 			wantPreflight: true,
@@ -146,17 +146,17 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 		},
 		{
 			name:        "RemuxOrTranscode/NonRemuxProfilesRemainUnchanged",
-			edits:       []func(*hlsDecisionInput){withProfile(helpers.HLS_PROFILE_1080P_6MBPS)},
+			edits:       []func(*hlsDecisionInput){requestProfile(helpers.HLS_PROFILE_1080P_6MBPS)},
 			wantProfile: helpers.HLS_PROFILE_1080P_6MBPS,
 		},
 		{
-			name:         "VerdictSurvivesRestart/SafeVerdictSkipsThePreflight",
+			name:         "a stored safe verdict skips the preflight",
 			edits:        []func(*hlsDecisionInput){withVerdict(remuxSafetyVerdict{Safe: true})},
 			wantProfile:  helpers.HLS_PROFILE_REMUX,
 			wantFallback: helpers.HLS_PROFILE_1080P_4MBPS,
 		},
 		{
-			name:         "VerdictSurvivesRestart/UnsafeVerdictStartsTheFallback",
+			name:         "a stored unsafe verdict starts the fallback",
 			edits:        []func(*hlsDecisionInput){withVerdict(remuxSafetyVerdict{Reason: "cached"})},
 			wantProfile:  helpers.HLS_PROFILE_1080P_4MBPS,
 			wantFallback: helpers.HLS_PROFILE_1080P_4MBPS,
@@ -180,16 +180,23 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 			edits: []func(*hlsDecisionInput){
 				with4KHEVC("Main 10"),
 				withServer(helpers.HARDWARE_ACCELERATION_DEVICE_CPU, 6, ffmpeg.Capabilities{}),
-				withProfile(helpers.HLS_PROFILE_2160P_16MBPS),
+				requestProfile(helpers.HLS_PROFILE_2160P_16MBPS),
 			},
 			wantProfile: helpers.HLS_PROFILE_1080P_8MBPS,
 		},
 		{
-			name:          "HEVCRemux/Main 10 for a declaring client runs the preflight",
+			name:          "HEVC Main 10 for a declaring client runs the preflight",
 			edits:         []func(*hlsDecisionInput){with4KHEVC("Main 10"), hevc},
 			wantProfile:   helpers.HLS_PROFILE_REMUX,
 			wantFallback:  helpers.HLS_PROFILE_1080P_8MBPS,
 			wantPreflight: true,
+		},
+		{
+			name:         "HEVCRemuxFallsBack/without video_codecs",
+			edits:        []func(*hlsDecisionInput){with4KHEVC("Main 10")},
+			wantProfile:  helpers.HLS_PROFILE_1080P_8MBPS,
+			wantFallback: helpers.HLS_PROFILE_1080P_8MBPS,
+			wantStatic:   true,
 		},
 		{
 			name:         "HEVCRemuxFallsBack/Rext",
@@ -215,9 +222,9 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 			in := decisionTestInput(tt.edits...)
 			verdictAsked := false
 			lookup := in.RemuxVerdict
-			in.RemuxVerdict = func(primaryVideo *database.VideoStream) (remuxSafetyVerdict, bool) {
+			in.RemuxVerdict = func() (remuxSafetyVerdict, bool) {
 				verdictAsked = true
-				return lookup(primaryVideo)
+				return lookup()
 			}
 
 			decision, err := decideHLSPlayback(in)
@@ -297,10 +304,12 @@ func TestDecideHLSPlayback_AudioSelection(t *testing.T) {
 				must.Eq(t, "SelectedAudio is nil", decision.SelectedAudio == nil, tt.wantNoTrack)
 				return
 			}
-			if !errors.As(err, tt.wantErr) {
+			isWantedType := errors.As(err, tt.wantErr)
+			if !isWantedType {
 				t.Fatalf("error = %v, want %T", err, tt.wantErr)
 			}
-			if !strings.Contains(err.Error(), tt.wantMessage) {
+			hasMessage := strings.Contains(err.Error(), tt.wantMessage)
+			if !hasMessage {
 				t.Fatalf("error = %v, want it to contain %q", err, tt.wantMessage)
 			}
 		})
@@ -397,7 +406,7 @@ func TestDecideHLSPlayback_ExplicitAudioResolution(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			in := decisionTestInput(
-				withProfile(helpers.HLS_PROFILE_720P_3MBPS),
+				requestProfile(helpers.HLS_PROFILE_720P_3MBPS),
 				withAudio(func(a *database.AudioStream) {
 					a.Codec = tt.sourceCodec
 					a.CodecProfile = sql.NullString{String: tt.sourceProfile, Valid: tt.sourceProfile != ""}
@@ -441,7 +450,7 @@ func TestDecideHLSPlayback_Flags(t *testing.T) {
 			v.ColorTransfer = sql.NullString{String: transfer, Valid: transfer != ""}
 		})
 	}
-	transcode := withProfile(helpers.HLS_PROFILE_720P_3MBPS)
+	transcode := requestProfile(helpers.HLS_PROFILE_720P_3MBPS)
 
 	tests := []struct {
 		name            string

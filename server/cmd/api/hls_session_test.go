@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
@@ -136,6 +137,122 @@ func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 			must.Eq(t, "StartSec", session.StartSec, float64(tt.startSec))
 			must.Eq(t, "RunHLS StartSec", last.StartSec, float64(tt.startSec))
 			must.Eq(t, "RunHLS SourceFrameRate", last.SourceFrameRate, 23.976)
+		})
+	}
+}
+
+// startHLSSession hands FFmpeg exactly what the decision chose: the effective
+// profile and device, and every video and audio flag. A hardware device whose
+// runtime probe failed reaches FFmpeg, and the limiter, as the CPU.
+func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
+	nvencProbeFailed := &ffmpeg.Capabilities{
+		Probed:   true,
+		Encoders: map[string]bool{"h264_nvenc": true, "aac": true},
+	}
+
+	tests := []struct {
+		name            string
+		codec           string
+		height          int64
+		videoUpdate     string
+		clearAACProfile bool
+		device          string
+		capabilities    *ffmpeg.Capabilities
+		profile         string
+		wantProfile     string
+		wantDevice      string
+		wantDeinterlace bool
+		wantBT601       bool
+		wantTonemap     bool
+		wantCopyAudio   bool
+	}{
+		{
+			name:            "interlaced remux falls back with deinterlace",
+			codec:           "h264",
+			height:          1080,
+			videoUpdate:     `UPDATE video_streams SET field_order = 'tt' WHERE movie_id = ?`,
+			profile:         helpers.HLS_PROFILE_REMUX,
+			wantProfile:     helpers.HLS_PROFILE_1080P_4MBPS,
+			wantDevice:      helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+			wantDeinterlace: true,
+			wantCopyAudio:   true,
+		},
+		{
+			name:          "SD transcode converts BT.601",
+			codec:         "h264",
+			height:        480,
+			videoUpdate:   `UPDATE video_streams SET width = 720 WHERE movie_id = ?`,
+			profile:       helpers.HLS_PROFILE_720P_3MBPS,
+			wantProfile:   helpers.HLS_PROFILE_720P_3MBPS,
+			wantDevice:    helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+			wantBT601:     true,
+			wantCopyAudio: true,
+		},
+		{
+			name:        "HDR HEVC remux falls back to a tone-mapped transcode capped for the CPU",
+			codec:       "hevc",
+			height:      2160,
+			videoUpdate: `UPDATE video_streams SET color_transfer = 'smpte2084' WHERE movie_id = ?`,
+			profile:     helpers.HLS_PROFILE_REMUX,
+			wantProfile: helpers.HLS_PROFILE_1080P_8MBPS,
+			wantDevice:  helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+			wantTonemap: true,
+			// The fixture's AAC-LC track still copies under the transcode.
+			wantCopyAudio: true,
+		},
+		{
+			name:            "AAC of unknown profile is encoded",
+			codec:           "h264",
+			height:          1080,
+			clearAACProfile: true,
+			profile:         helpers.HLS_PROFILE_720P_3MBPS,
+			wantProfile:     helpers.HLS_PROFILE_720P_3MBPS,
+			wantDevice:      helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+		},
+		{
+			name:          "an NVIDIA setting whose runtime probe failed encodes on the CPU",
+			codec:         "h264",
+			height:        1080,
+			device:        helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
+			capabilities:  nvencProbeFailed,
+			profile:       helpers.HLS_PROFILE_720P_3MBPS,
+			wantProfile:   helpers.HLS_PROFILE_720P_3MBPS,
+			wantDevice:    helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+			wantCopyAudio: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			if tt.device != "" {
+				seedServerPlaybackSettings(t, app, tt.device, 0)
+			}
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}, capabilities: tt.capabilities}
+			app.FFmpeg = fake
+
+			movieID := insertTestHLSMovieFixture(t, app, tt.codec, tt.height)
+			if tt.videoUpdate != "" {
+				_, err := app.DB.Exec(tt.videoUpdate, movieID)
+				must.NoErr(t, err, "update video stream")
+			}
+			if tt.clearAACProfile {
+				_, err := app.DB.Exec(`UPDATE audio_streams SET codec_profile = NULL WHERE movie_id = ?`, movieID)
+				must.NoErr(t, err, "clear codec_profile")
+			}
+
+			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, 0, false)
+			must.NoErr(t, err, "createHLSSession returned error")
+			defer cleanupHLSSession(session)
+
+			call := assertRunHLSProfiles(t, fake, tt.wantProfile)[0]
+			must.Eq(t, "session EffectiveProfile", session.EffectiveProfile, tt.wantProfile)
+			must.Eq(t, "RunHLS Device", call.Device, tt.wantDevice)
+			must.Eq(t, "session TranscodePool", session.TranscodePool, hlsTranscodePoolCPU)
+			must.Eq(t, "RunHLS Deinterlace", call.Deinterlace, tt.wantDeinterlace)
+			must.Eq(t, "RunHLS ConvertBT601", call.ConvertBT601, tt.wantBT601)
+			must.Eq(t, "RunHLS TonemapHDR", call.TonemapHDR, tt.wantTonemap)
+			must.Eq(t, "RunHLS CopyAudio", call.CopyAudio, tt.wantCopyAudio)
 		})
 	}
 }
@@ -537,6 +654,57 @@ func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 	if session.EffectiveAudioProfile == nil || *session.EffectiveAudioProfile != *profile {
 		t.Errorf("session EffectiveAudioProfile = %+v, want %+v", session.EffectiveAudioProfile, profile)
 	}
+}
+
+// A missing Dolby encoder is a server installation problem surfaced before any
+// session resources (temp directory, transcode permit) are allocated. Legacy
+// requests must stay unaffected by the same build.
+func TestCreateHLSSession_ExplicitAudioEncoderUnavailable(t *testing.T) {
+	app := setupTestApp(t)
+
+	// A probed build that only provides AAC, like a swapped external binary.
+	fake := &fakeFFmpeg{
+		plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
+		capabilities: &ffmpeg.Capabilities{Probed: true, Encoders: map[string]bool{"aac": true}},
+	}
+	app.FFmpeg = fake
+
+	// Exhaust the only transcode permit: the rejection must come from the
+	// encoder gate, which runs before limiter acquisition would block.
+	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
+
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	setTestHLSAudioStream(t, app, movieID, "aac", "LC", 6, "5.1(side)")
+
+	_, err := createTestHLSSessionWithAudio(
+		app,
+		context.Background(),
+		movieID,
+		helpers.HLS_PROFILE_720P_3MBPS,
+		testIntPtr(0),
+		explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
+		testPlaybackSessionID,
+		0,
+		false,
+	)
+
+	var encoderErr *hlsAudioEncoderUnavailableError
+	if !errors.As(err, &encoderErr) {
+		t.Fatalf("error = %v, want hlsAudioEncoderUnavailableError", err)
+	}
+	if encoderErr.Encoder != "eac3" {
+		t.Fatalf("Encoder = %q, want eac3", encoderErr.Encoder)
+	}
+	if fake.CallCount() != 0 {
+		t.Fatalf("RunHLS call count = %d, want 0", fake.CallCount())
+	}
+
+	// The same build keeps serving legacy sessions.
+	release()
+	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+	must.NoErr(t, err, "legacy createHLSSession returned error")
+	cleanupHLSSession(session)
 }
 
 // A remux request that fails the safety gate restarts as a transcode; the

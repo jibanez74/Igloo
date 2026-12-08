@@ -359,20 +359,6 @@ func TestBuildHLSArgs_AllProfileConfigs(t *testing.T) {
 	}
 }
 
-func TestBuildHLSArgs_UnknownAndBlankHardwareUseCPU(t *testing.T) {
-	for _, device := range []string{"", "not-a-device"} {
-		t.Run(device, func(t *testing.T) {
-			params := basicHLSParams(testHLSOutDir)
-			params.AudioStreamIndex = -1
-			params.Device = device
-			args := hlsArgs(t, params)
-			if !slices.Contains(args, "libx264") || slices.Contains(args, "-hwaccel") {
-				t.Fatalf("device %q did not use CPU fallback: %v", device, args)
-			}
-		})
-	}
-}
-
 func TestBuildHLSArgs_HLSOutputStructure(t *testing.T) {
 	outDir := testHLSOutDir
 	args := hlsArgs(t, basicHLSParams(outDir))

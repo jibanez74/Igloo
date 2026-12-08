@@ -20,11 +20,12 @@ const (
 // and client pick agree.
 const hlsBandwidthHeadroomFactor = 0.8
 
-// Everything the HLS playback decision reads. Source is data only; the rows
-// are what the catalog stores for it.
+// Everything the HLS playback decision reads. Source is data only; the video
+// and audio are what the catalog stores for it.
 type hlsDecisionInput struct {
-	Source       playbackSource
-	VideoStreams []database.VideoStream
+	Source playbackSource
+	// PrimaryVideo is never nil: a title without video cannot be planned.
+	PrimaryVideo *database.VideoStream
 	AudioStreams []database.AudioStream
 	Profile      string
 	AudioTrack   *int
@@ -35,7 +36,7 @@ type hlsDecisionInput struct {
 	Capabilities ffmpeg.Capabilities
 	// Asked only for a remux request that passes the static gate: the gate is
 	// deterministic from the stored rows and must stay ahead of the verdict.
-	RemuxVerdict func(primaryVideo *database.VideoStream) (remuxSafetyVerdict, bool)
+	RemuxVerdict func() (remuxSafetyVerdict, bool)
 }
 
 // What an HLS session streams. The video fields follow EffectiveProfile and
@@ -84,11 +85,7 @@ type hlsDecision struct {
 
 func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
 	media := in.Source.Ref
-
-	primaryVideo := primaryVideoStream(in.VideoStreams)
-	if primaryVideo == nil {
-		return hlsDecision{}, &hlsMediaMetadataError{Media: media, Reason: "no playable video track is stored"}
-	}
+	primaryVideo := in.PrimaryVideo
 
 	audioTrack := in.AudioTrack
 	// A room always passes its stored audio_track, and 0 is the only value
@@ -176,7 +173,7 @@ func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
 		return decision.withProfile(decision.FallbackProfile), nil
 	}
 
-	verdict, known := in.RemuxVerdict(primaryVideo)
+	verdict, known := in.RemuxVerdict()
 	if !known {
 		decision.NeedsRemuxPreflight = true
 		return decision.withProfile(helpers.HLS_PROFILE_REMUX), nil

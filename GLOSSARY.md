@@ -10,16 +10,16 @@ _Avoid_: transcode job, stream
 
 **HLS playback decision**:
 What an **HLS session** streams (profile, tracks, device, and whether video and audio are copied or encoded), decided from the stored streams, the request, the server's settings and its FFmpeg build.
-_Avoid_: plan, playback plan
+_Avoid_: playback choice
 
 **Remux**:
-An **HLS session** that copies the source video instead of encoding it, kept only while the source passes the **Remux safety verdict**.
+An **HLS session** that copies the source video instead of encoding it, allowed only for a source whose stored streams pass the remux checks and whose segments pass a preflight or a stored **Remux safety verdict**.
 _Avoid_: direct stream, passthrough
 
 **Remux safety verdict**:
-The stored judgment of whether a file's video can be copied into HLS segments, earned by a preflight of the first segments.
+The stored judgment of whether a file's video can be copied into HLS segments, recorded when a full preflight of its first segments passes or fails.
 _Avoid_: remux cache, validation result
 
 **Watch room**:
-A shared viewing of one title by several viewers, all served by the same **HLS session**.
+A shared, synchronized viewing of one title by several viewers; when it streams over HLS, they all share one **HLS session**.
 _Avoid_: party, group session
