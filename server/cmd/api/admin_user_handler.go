@@ -280,7 +280,7 @@ func (app *Application) AdminDeleteUser(w http.ResponseWriter, r *http.Request) 
 
 	app.endDeletedUserRooms(r.Context(), rooms)
 	app.forgetDeletedSessionUser(targetID)
-	app.stopPersonalHLSSessionsForOwner(targetID)
+	app.HLS.stopOwner(targetID)
 	app.forgetUserDevices(targetID)
 
 	if user.Avatar.Valid {

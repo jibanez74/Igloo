@@ -23,7 +23,6 @@ import (
 	"igloo/cmd/internal/scanner/show"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
-	cache "github.com/patrickmn/go-cache"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -237,16 +236,18 @@ func stopBackgroundWork(t *testing.T, app *Application) {
 }
 
 // initTestRuntime is the harness twin of the InitApp tail: the production
-// runtime caches, then the HLS pieces tests need without real FFmpeg
-// processes. The session cache gets no eviction hook because tests never
-// attach FFmpeg processes to cache entries.
+// runtime caches, with transcode pools wide enough that only tests that shrink
+// them meet a limit, and the default per-user cap whatever the environment says.
 func initTestRuntime(app *Application) {
 	app.initRuntimeCaches()
 	app.WatchRoomHub = NewWatchRoomHub()
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 100)
-	app.HLSHWTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolHardware, 100)
-	app.HLSMaxPersonalSessionsPerUser = hlsMaxPersonalSessionsPerUserDefault
-	app.HLSSessionCache = cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep)
+	app.HLS = newHLSSessionRegistry(hlsRegistryConfig{
+		Logger:           app.Logger,
+		Wait:             app.Wait,
+		TranscodeRoot:    app.hlsTranscodeRoot,
+		MaxCPUTranscodes: 100,
+		MaxHWTranscodes:  100,
+	})
 }
 
 // setupSessionTestApp is setupTestApp for handler tests that authenticate

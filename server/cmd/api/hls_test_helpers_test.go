@@ -287,9 +287,9 @@ func createTestHLSSessionWithVideoCodecs(
 func holdHLSTranscodePermit(t *testing.T, app *Application, pool hlsTranscodePool) func() {
 	t.Helper()
 
-	release, err := app.acquireHLSTranscodeSlot(context.Background(), pool, 0)
+	release, err := app.HLS.acquireTranscodeSlot(context.Background(), pool, 0)
 	if err != nil {
-		t.Fatalf("acquireHLSTranscodeSlot(%s): %v", pool, err)
+		t.Fatalf("acquireTranscodeSlot(%s): %v", pool, err)
 	}
 	t.Cleanup(release)
 	return release
@@ -520,4 +520,11 @@ func setTestHLSAudioStream(
 		WHERE movie_id = ?
 	`, codec, codecProfile, channels, channelLayout, movieID)
 	must.NoErr(t, err, "update audio stream")
+}
+
+func roomTombstoned(r *hlsSessionRegistry, roomID int64) bool {
+	r.roomMu.Lock()
+	defer r.roomMu.Unlock()
+
+	return r.roomDeletedLocked(roomID)
 }

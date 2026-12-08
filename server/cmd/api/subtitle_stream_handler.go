@@ -61,7 +61,7 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip,
 	}
 
-	if app.hlsShuttingDown() {
+	if app.HLS.shuttingDown() {
 		writeSubtitleStreamUnavailable(w, errHLSShuttingDown)
 		return
 	}
@@ -79,7 +79,7 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 	// Shutdown ends the stream like a client leaving, with no error to act on.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	stopOnShutdown := context.AfterFunc(app.HLSShutdown, cancel)
+	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancel)
 	defer stopOnShutdown()
 
 	opened, err := app.openSubtitleStream(ctx, ref, track.StartSec)
@@ -88,7 +88,7 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 		if clientGone {
 			return
 		}
-		if app.hlsShuttingDown() {
+		if app.HLS.shuttingDown() {
 			writeSubtitleStreamUnavailable(w, errHLSShuttingDown)
 			return
 		}
@@ -117,7 +117,7 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 	}
 	waitErr := opened.stream.Wait()
 	// A player leaving in the last moment kills FFmpeg; that is no stream failure.
-	endedByCaller := r.Context().Err() != nil || app.hlsShuttingDown()
+	endedByCaller := r.Context().Err() != nil || app.HLS.shuttingDown()
 	if endedByCaller {
 		return
 	}

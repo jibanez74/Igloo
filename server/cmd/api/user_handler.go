@@ -476,7 +476,7 @@ func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request
 
 	app.endDeletedUserRooms(r.Context(), rooms)
 	app.forgetDeletedSessionUser(userID)
-	app.stopPersonalHLSSessionsForOwner(userID)
+	app.HLS.stopOwner(userID)
 	app.forgetUserDevices(userID)
 
 	if user.Avatar.Valid {

@@ -196,7 +196,7 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 				return cached, nil
 			}
 
-			extractCtx, cancel := context.WithTimeout(app.HLSShutdown, subtitleExtractTimeout)
+			extractCtx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
 			defer cancel()
 
 			out, err := app.convertSubtitleToWebVTT(extractCtx, ref)

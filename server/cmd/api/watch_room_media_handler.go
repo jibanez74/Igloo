@@ -160,8 +160,7 @@ func (app *Application) WatchRoomHLSSegment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	key := RoomHLSSessionKey(room.ID)
-	session, found, err := app.getActiveRoomHLSSession(room.ID, key)
+	session, found, err := app.HLS.roomAsset(room.ID)
 	if errors.Is(err, errWatchRoomDeleted) {
 		helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
 		return

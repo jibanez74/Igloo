@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
@@ -76,7 +75,7 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 	app.Wait.Wait()
 
 	app.SubtitleVTTCache.Flush()
-	app.RoomHLSTombstone.Flush()
+	app.HLS.forgetDeletedRooms()
 	app.clearMediaClientCaches()
 	app.cleanupMediaBinaries()
 	app.closeDatabase()
@@ -86,39 +85,10 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 // Bounds in-flight requests after HLS is stopped; API requests take milliseconds.
 const shutdownGracePeriod = 10 * time.Second
 
-// Must run before the FFmpeg binary is cleaned up and before the HTTP graceful
-// shutdown: segment and manifest requests long-poll (up to 2 min / 45 s) and only
-// a stopped session answers them. The cache is emptied under both publisher
-// locks, so a creation racing shutdown is either in this snapshot or refused.
 func (app *Application) stopHLSSessions() {
-	app.beginHLSShutdown()
-
-	app.PersonalHLSMu.Lock()
-	app.RoomHLSMu.Lock()
-	// Items skips expired entries and Flush skips OnEvicted, so expired ones are
-	// torn down through the eviction path first.
-	app.HLSSessionCache.DeleteExpired()
-	var sessions []*HLSSession
-	for _, item := range app.HLSSessionCache.Items() {
-		session, ok := item.Object.(*HLSSession)
-		if ok {
-			sessions = append(sessions, session)
-		}
-	}
-	app.HLSSessionCache.Flush()
-	app.RoomHLSMu.Unlock()
-	app.PersonalHLSMu.Unlock()
-
-	var stops sync.WaitGroup
-	for _, session := range sessions {
-		stops.Go(func() {
-			cleanupHLSSession(session)
-		})
-	}
-	stops.Wait()
-
-	if len(sessions) > 0 {
-		app.Logger.Info("cleaned up HLS sessions", "count", len(sessions))
+	count := app.HLS.shutdown()
+	if count > 0 {
+		app.Logger.Info("cleaned up HLS sessions", "count", count)
 	}
 }
 

@@ -66,7 +66,7 @@ func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 	app := setupTestApp(t)
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	exitOnCancel(session)
-	app.HLSSessionCache.Set("shutdown-test", session, hlsPersonalSessionTTL)
+	app.HLS.sessions.Set("shutdown-test", session, hlsPersonalSessionTTL)
 
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -91,8 +91,8 @@ func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 	if !os.IsNotExist(statErr) {
 		t.Fatalf("session temp dir survived shutdown: %v", statErr)
 	}
-	if app.HLSSessionCache.ItemCount() != 0 {
-		t.Fatalf("HLS cache holds %d sessions after shutdown", app.HLSSessionCache.ItemCount())
+	if app.HLS.sessions.ItemCount() != 0 {
+		t.Fatalf("HLS cache holds %d sessions after shutdown", app.HLS.sessions.ItemCount())
 	}
 }
 
@@ -136,14 +136,14 @@ func TestStopHLSSessions_RefusesACreationThatFinishesAfterIt(t *testing.T) {
 	if !errors.Is(created.err, errHLSShuttingDown) || created.session != nil {
 		t.Fatalf("creation finishing after shutdown = (%v, %v), want errHLSShuttingDown", created.session, created.err)
 	}
-	if app.HLSSessionCache.ItemCount() != 0 {
+	if app.HLS.sessions.ItemCount() != 0 {
 		t.Fatal("a session was published after shutdown emptied the cache")
 	}
-	if len(app.PersonalHLSReservations) != 0 {
-		t.Fatalf("reservations left behind: %v", app.PersonalHLSReservations)
+	if len(app.HLS.reservations) != 0 {
+		t.Fatalf("reservations left behind: %v", app.HLS.reservations)
 	}
-	if len(app.PersonalHLSReplacing) != 0 {
-		t.Fatalf("replaced windows left behind: %v", app.PersonalHLSReplacing)
+	if len(app.HLS.replacing) != 0 {
+		t.Fatalf("replaced windows left behind: %v", app.HLS.replacing)
 	}
 	_, statErr := os.Stat(fake.Calls()[0].OutDir)
 	if !os.IsNotExist(statErr) {
@@ -157,7 +157,7 @@ func TestStopHLSSessions_ReleasesAStartParkedOnAFullPool(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}}}
 	withTestHLSTranscodeAcquireWait(t, 30*time.Second)
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
@@ -190,14 +190,14 @@ func TestStopHLSSessions_RefusesRoomPublication(t *testing.T) {
 
 	app.stopHLSSessions()
 
-	err := app.storeRoomHLSSessionIfActive(7, RoomHLSSessionKey(7), session)
+	err := app.HLS.storeRoom(7, session)
 	if !errors.Is(err, errHLSShuttingDown) {
-		t.Fatalf("storeRoomHLSSessionIfActive err = %v, want errHLSShuttingDown", err)
+		t.Fatalf("storeRoom err = %v, want errHLSShuttingDown", err)
 	}
 	if !session.stopped() {
 		t.Fatal("the refused room session was not stopped")
 	}
-	if app.HLSSessionCache.ItemCount() != 0 {
+	if app.HLS.sessions.ItemCount() != 0 {
 		t.Fatal("a room session was published after shutdown emptied the cache")
 	}
 }
@@ -210,7 +210,7 @@ func TestStopHLSSessions_StopsASessionThatExpiredBeforeTheSweep(t *testing.T) {
 	// The harness cache has no eviction hook; this needs production's.
 	app.initRuntimeCaches()
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
-	app.HLSSessionCache.Set("expired", session, time.Millisecond)
+	app.HLS.sessions.Set("expired", session, time.Millisecond)
 	time.Sleep(5 * time.Millisecond)
 
 	app.stopHLSSessions()
@@ -345,7 +345,7 @@ func runListenForShutdownHelper(t *testing.T) {
 		app.runDeviceExpirySweeper(deviceExpiryCtx)
 	})
 	app.SubtitleVTTCache.SetDefault("shutdown-test-subtitle", []byte("subtitle"))
-	app.RoomHLSTombstone.SetDefault("room:shutdown-test", struct{}{})
+	app.HLS.tombstones.SetDefault("room:shutdown-test", struct{}{})
 
 	tmdbClient := &shutdownTestTmdb{}
 	app.Tmdb = tmdbClient
@@ -526,7 +526,7 @@ func attachShutdownTestHLSSession(t *testing.T, app *Application) (*HLSSession, 
 		Cmd:     cmd,
 	}
 
-	app.HLSSessionCache.SetDefault("shutdown-test-hls", session)
+	app.HLS.sessions.SetDefault("shutdown-test-hls", session)
 	app.Wait.Go(func() {
 		waitErr := cmd.Wait()
 
@@ -573,9 +573,9 @@ func writeShutdownCacheMarker(markerPath string, app *Application) error {
 
 	content := fmt.Sprintf(
 		"hls_cache_empty=%t subtitle_cache_empty=%t room_tombstone_empty=%t tmdb_cache_cleared=%t\n",
-		cacheIsEmpty(app.HLSSessionCache),
+		cacheIsEmpty(app.HLS.sessions),
 		cacheIsEmpty(app.SubtitleVTTCache),
-		cacheIsEmpty(app.RoomHLSTombstone),
+		cacheIsEmpty(app.HLS.tombstones),
 		tmdbCleared,
 	)
 
@@ -644,7 +644,7 @@ func runListenForShutdownLongPollHelper(t *testing.T) {
 
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	exitOnCancel(session)
-	app.HLSSessionCache.Set("long-poll", session, hlsPersonalSessionTTL)
+	app.HLS.sessions.Set("long-poll", session, hlsPersonalSessionTTL)
 
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	must.NoErr(t, err, "reserve port")

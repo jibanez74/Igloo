@@ -505,7 +505,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpStoresRoomSession(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
-	if _, ok := app.HLSSessionCache.Get(RoomHLSSessionKey(roomID)); !ok {
+	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(roomID)); !ok {
 		t.Fatal("expected warmed room HLS session to be stored in cache")
 	}
 	if app.FFmpeg.(*fakeFFmpeg).CallCount() != 1 {
@@ -538,7 +538,7 @@ func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
 	app := setupSessionTestApp(t)
 	fake := &fakeFFmpeg{}
 	app.FFmpeg = fake
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
 
 	owner := createTestUser(t, app, "Busy Owner", "busy-owner@example.com", false)
@@ -673,7 +673,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	handler := authenticatedRouter(t, app, ownerID)
 
-	app.HLSSessionCache.SetDefault(RoomHLSSessionKey(room.ID), &HLSSession{
+	app.HLS.sessions.SetDefault(roomHLSSessionKey(room.ID), &HLSSession{
 		TempDir: "",
 	})
 
@@ -681,7 +681,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 
 	must.Status(t, w, http.StatusOK)
 
-	if _, ok := app.HLSSessionCache.Get(RoomHLSSessionKey(room.ID)); ok {
+	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(room.ID)); ok {
 		t.Fatal("expected room HLS session cache entry to be removed after delete")
 	}
 }
@@ -926,7 +926,7 @@ func TestCreateWatchRoom_HTTP_HLSRoomForMovieWithoutAudio(t *testing.T) {
 	err = json.NewDecoder(w.Body).Decode(&resp)
 	must.NoErr(t, err, "decode response")
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
-	_, found, err := app.getActiveRoomHLSSession(roomID, RoomHLSSessionKey(roomID))
+	_, found, err := app.HLS.roomAsset(roomID)
 	if err != nil || !found {
 		t.Fatalf("room session found = %v (%v), want the warmed session", found, err)
 	}

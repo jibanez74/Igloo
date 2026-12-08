@@ -110,7 +110,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 		if !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("authorization survived: %v", err)
 		}
-		if !app.isRoomHLSSessionDeleted(room.ID) {
+		if !roomTombstoned(app.HLS, room.ID) {
 			t.Fatal("missing tombstone")
 		}
 		var members int
@@ -149,8 +149,8 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	readUntilEventType(t, sockets[2], "pong")
 	sockets[2].Close()
 	app.Wait.Wait()
-	for _, key := range []string{personalKey, RoomHLSSessionKey(rooms[0].ID), RoomHLSSessionKey(rooms[1].ID)} {
-		_, cached := app.HLSSessionCache.Get(key)
+	for _, key := range []string{personalKey, roomHLSSessionKey(rooms[0].ID), roomHLSSessionKey(rooms[1].ID)} {
+		_, cached := app.HLS.sessions.Get(key)
 		if cached {
 			t.Fatalf("session %s survived", key)
 		}
@@ -170,7 +170,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 		t.Fatal(result)
 	}
 	app.Wait.Wait()
-	if app.isRoomHLSSessionDeleted(rooms[2].ID) {
+	if roomTombstoned(app.HLS, rooms[2].ID) {
 		t.Fatal("unrelated room tombstoned")
 	}
 	_, err = app.loadAuthorizedWatchRoom(ctx, rooms[2].ID, ownerID)
@@ -218,7 +218,7 @@ func TestAdminMovieDeleteTearsDownWatchRooms(t *testing.T) {
 	if cached {
 		t.Fatal("room authorization survived the movie delete")
 	}
-	if !app.isRoomHLSSessionDeleted(room.ID) {
+	if !roomTombstoned(app.HLS, room.ID) {
 		t.Fatal("room HLS session was not marked deleted")
 	}
 }
@@ -258,7 +258,7 @@ func TestMovieRescanPreservesWatchRooms(t *testing.T) {
 			t.Fatal(result)
 		}
 		scanWait.Wait()
-		if app.isRoomHLSSessionDeleted(room.ID) {
+		if roomTombstoned(app.HLS, room.ID) {
 			t.Fatal("rescan tombstoned room")
 		}
 		app.WatchRoomAuthCache.mu.Lock()

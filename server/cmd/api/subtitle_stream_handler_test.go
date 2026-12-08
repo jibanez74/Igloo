@@ -328,7 +328,7 @@ func TestSubtitleStream_RefusesOnceShutdownHasBegun(t *testing.T) {
 	fake := &fakeFFmpeg{streamFunc: writingSubtitleStreams(testStreamHeader, nil)}
 	app.FFmpeg = fake
 	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	app.beginHLSShutdown()
+	app.HLS.beginShutdown()
 
 	recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
 
@@ -449,7 +449,7 @@ func TestSubtitleStream_ShutdownEndsTheStreamCleanly(t *testing.T) {
 	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
 	app, stream, response := openHeldSubtitleStream(context.Background(), t, testStreamCluster)
 
-	app.beginHLSShutdown()
+	app.HLS.beginShutdown()
 	waitForStreamEnd(t, stream)
 	rest, err := io.ReadAll(response.Body)
 	must.NoErr(t, err, "a stream ended by shutdown was cut")

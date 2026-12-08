@@ -136,7 +136,7 @@ func TestAdminDeleteUser_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 
 	personalSession := func(ownerID int64, key string) *HLSSession {
 		session := &HLSSession{Media: movieRef(1), OwnerUserID: ownerID, TempDir: t.TempDir()}
-		app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL)
+		app.HLS.sessions.Set(key, session, hlsPersonalSessionTTL)
 		return session
 	}
 	targetSession := personalSession(target.ID, "target")
@@ -149,13 +149,13 @@ func TestAdminDeleteUser_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	if !targetSession.stopped() {
 		t.Fatal("the deleted user's HLS session was left running")
 	}
-	if _, ok := app.HLSSessionCache.Get("target"); ok {
+	if _, ok := app.HLS.sessions.Get("target"); ok {
 		t.Fatal("the deleted user's HLS session is still cached")
 	}
 	if bystanderSession.stopped() {
 		t.Fatal("another user's HLS session was stopped")
 	}
-	if _, ok := app.HLSSessionCache.Get("bystander"); !ok {
+	if _, ok := app.HLS.sessions.Get("bystander"); !ok {
 		t.Fatal("another user's HLS session was evicted")
 	}
 }
