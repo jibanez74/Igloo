@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/providerhttp"
 )
 
@@ -30,16 +31,12 @@ func TestArtistReadsThePhotoFanartAndBiography(t *testing.T) {
 			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
 		body, err := os.ReadFile("testdata/artist-mb.json")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, _ = w.Write(body)
 	})
 
 	artist, err := service.Artist(context.Background(), "bc710bcf-8815-42cf-bad2-3f1d12246aeb")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if artist.Thumb != "https://r2.theaudiodb.com/images/media/artist/thumb/vuqrsy1353683231.jpg" {
 		t.Fatalf("thumb = %q", artist.Thumb)
 	}

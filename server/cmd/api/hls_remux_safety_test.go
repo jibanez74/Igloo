@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestRemuxSafetyFingerprint_ChangesWithStreamProperties(t *testing.T) {
@@ -148,9 +149,7 @@ func TestRemuxSafetyVerdictStore(t *testing.T) {
 		err := app.DB.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM remux_safety_verdicts WHERE movie_id = ? AND stream_index = ?
 		`, movieID, streamIndex).Scan(&count)
-		if err != nil {
-			t.Fatalf("count verdict rows: %v", err)
-		}
+		must.NoErr(t, err, "count verdict rows")
 		if count != 1 {
 			t.Fatalf("verdict row count = %d, want the upsert to keep a single row", count)
 		}
@@ -173,9 +172,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 	writeInit := func(t *testing.T, dir string) {
 		t.Helper()
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o600)
-		if err != nil {
-			t.Fatalf("write init: %v", err)
-		}
+		must.NoErr(t, err, "write init")
 	}
 
 	exitErr := errors.New("ffmpeg exited 1")
@@ -187,12 +184,8 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		session := &HLSSession{TempDir: dir, Exited: true}
 
 		checked, err := waitForRemuxPreflight(session, segmentCount, time.Second)
-		if err != nil {
-			t.Fatalf("waitForRemuxPreflight returned error: %v", err)
-		}
-		if checked != segmentCount {
-			t.Fatalf("checked = %d, want %d", checked, segmentCount)
-		}
+		must.NoErr(t, err, "waitForRemuxPreflight returned error")
+		must.Eq(t, "checked", checked, segmentCount)
 	})
 
 	// A clean exit before the full count is a short file or a start near the
@@ -204,9 +197,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		session := &HLSSession{TempDir: dir, Exited: true}
 
 		checked, err := waitForRemuxPreflight(session, segmentCount, time.Second)
-		if err != nil {
-			t.Fatalf("waitForRemuxPreflight returned error: %v", err)
-		}
+		must.NoErr(t, err, "waitForRemuxPreflight returned error")
 		if checked != 2 {
 			t.Fatalf("checked = %d, want 2", checked)
 		}
@@ -231,9 +222,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		session := &HLSSession{TempDir: dir}
 
 		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
-		if err != nil {
-			t.Fatalf("waitForRemuxPreflight returned error: %v", err)
-		}
+		must.NoErr(t, err, "waitForRemuxPreflight returned error")
 	})
 
 	t.Run("reports a missing init segment", func(t *testing.T) {

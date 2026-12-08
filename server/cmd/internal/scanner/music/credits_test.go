@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -44,9 +45,7 @@ func TestProcessMusicBatchSplitsCompoundArtistsIntoTrackMusicians(t *testing.T) 
 		INNER JOIN musicians AS m ON m.id = t.musician_id
 		WHERE t.file_path = ?
 	`, trackPath).Scan(&primaryArtist)
-	if err != nil {
-		t.Fatalf("get primary artist: %v", err)
-	}
+	must.NoErr(t, err, "get primary artist")
 	if primaryArtist != "Artist One" {
 		t.Fatalf("primary artist = %q, want Artist One", primaryArtist)
 	}
@@ -182,23 +181,17 @@ func TestOneArtistIDKeepsACreditWhole(t *testing.T) {
 func trackCreditNames(t *testing.T, s *Scanner) []string {
 	t.Helper()
 	rows, err := s.tx.DB.Query("SELECT m.name FROM track_musicians tm JOIN musicians m ON m.id = tm.musician_id ORDER BY m.name")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	var credits []string
 	for rows.Next() {
 		var name string
 		err = rows.Scan(&name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		credits = append(credits, name)
 	}
 	err = rows.Err()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return credits
 }
 
@@ -451,9 +444,7 @@ func TestProcessMusicBatchSplitsAGuestCreditOnTheAlbumArtistsAlbum(t *testing.T)
 	}
 	var primary string
 	err := s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id = t.musician_id WHERE t.file_path = ?", path).Scan(&primary)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if primary != "Kelly Clarkson" {
 		t.Fatalf("track artist = %q, want Kelly Clarkson", primary)
 	}

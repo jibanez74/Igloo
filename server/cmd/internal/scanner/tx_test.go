@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -16,13 +17,9 @@ import (
 // unit of work nor the committed hook runs.
 func TestTxRunnerReportsBeginFailure(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = db.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := TxRunner{DB: db, Mu: &sync.Mutex{}}
 	ran, committed := false, false
 	err = runner.Run(context.Background(), func(*database.Queries) error {

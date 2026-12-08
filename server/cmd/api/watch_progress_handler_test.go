@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 const testWatchProgressSaveSessionID = "11111111-1111-4111-8111-111111111111"
@@ -54,17 +55,13 @@ func TestWatchProgress_UpsertResetsWatchedFlag(t *testing.T) {
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("MarkMovieWatched failed: %v", err)
-	}
+	must.NoErr(t, err, "MarkMovieWatched failed")
 
 	row, err := app.Queries.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("GetMovieWatchProgress failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMovieWatchProgress failed")
 	if !row.Watched {
 		t.Fatal("expected watched=true after MarkMovieWatched")
 	}
@@ -77,17 +74,13 @@ func TestWatchProgress_UpsertResetsWatchedFlag(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("UpsertMovieWatchProgress failed: %v", err)
-	}
+	must.NoErr(t, err, "UpsertMovieWatchProgress failed")
 
 	row, err = app.Queries.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("GetMovieWatchProgress after upsert failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMovieWatchProgress after upsert failed")
 	if row.Watched {
 		t.Error("expected watched=false after UpsertMovieWatchProgress on a watched movie")
 	}
@@ -110,17 +103,13 @@ func TestWatchProgress_Delete(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("UpsertMovieWatchProgress failed: %v", err)
-	}
+	must.NoErr(t, err, "UpsertMovieWatchProgress failed")
 
 	err = app.Queries.DeleteMovieWatchProgress(ctx, database.DeleteMovieWatchProgressParams{
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("DeleteMovieWatchProgress failed: %v", err)
-	}
+	must.NoErr(t, err, "DeleteMovieWatchProgress failed")
 
 	_, err = app.Queries.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{
 		UserID:  userID,
@@ -141,17 +130,13 @@ func TestWatchProgress_MarkUnwatchedIdempotentCreatesRow(t *testing.T) {
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("MarkMovieUnwatched failed: %v", err)
-	}
+	must.NoErr(t, err, "MarkMovieUnwatched failed")
 
 	row, err := app.Queries.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("GetMovieWatchProgress failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMovieWatchProgress failed")
 	if row.Watched {
 		t.Error("expected watched=false when inserting unwatched row")
 	}
@@ -179,9 +164,7 @@ func TestWatchProgress_PerUserIsolation(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("upsert for user1 failed: %v", err)
-	}
+	must.NoErr(t, err, "upsert for user1 failed")
 
 	err = app.Queries.UpsertMovieWatchProgress(ctx, database.UpsertMovieWatchProgressParams{
 		UserID:        user2.ID,
@@ -191,25 +174,19 @@ func TestWatchProgress_PerUserIsolation(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("upsert for user2 failed: %v", err)
-	}
+	must.NoErr(t, err, "upsert for user2 failed")
 
 	row1, err := app.Queries.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{
 		UserID:  user1.ID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("get for user1 failed: %v", err)
-	}
+	must.NoErr(t, err, "get for user1 failed")
 
 	row2, err := app.Queries.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{
 		UserID:  user2.ID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("get for user2 failed: %v", err)
-	}
+	must.NoErr(t, err, "get for user2 failed")
 
 	if row1.ProgressSec != 600.0 {
 		t.Errorf("user1 progress_sec: expected 600.0, got %f", row1.ProgressSec)
@@ -265,17 +242,13 @@ func TestGetContinueWatchingMovies(t *testing.T) {
 		UserID:  user.ID,
 		MovieID: watchedID,
 	})
-	if err != nil {
-		t.Fatalf("failed to mark movie watched: %v", err)
-	}
+	must.NoErr(t, err, "failed to mark movie watched")
 
 	err = app.Queries.MarkMovieUnwatched(ctx, database.MarkMovieUnwatchedParams{
 		UserID:  user.ID,
 		MovieID: unwatchedZeroID,
 	})
-	if err != nil {
-		t.Fatalf("failed to mark movie unwatched: %v", err)
-	}
+	must.NoErr(t, err, "failed to mark movie unwatched")
 
 	// CURRENT_TIMESTAMP has second resolution, so force distinct older
 	// timestamps to make the recency ordering deterministic.
@@ -283,21 +256,15 @@ func TestGetContinueWatchingMovies(t *testing.T) {
 		"UPDATE movie_watch_progress SET updated_at = datetime('now', '-1 hour') WHERE user_id = ? AND movie_id = ?",
 		user.ID, oldInProgressID,
 	)
-	if err != nil {
-		t.Fatalf("failed to backdate progress row: %v", err)
-	}
+	must.NoErr(t, err, "failed to backdate progress row")
 	_, err = app.DB.ExecContext(ctx,
 		"UPDATE movie_watch_progress SET updated_at = datetime('now', '-2 hours') WHERE user_id = ? AND movie_id = ?",
 		user.ID, atFloorID,
 	)
-	if err != nil {
-		t.Fatalf("failed to backdate at-floor progress row: %v", err)
-	}
+	must.NoErr(t, err, "failed to backdate at-floor progress row")
 
 	rows, err := app.Queries.GetContinueWatchingMovies(ctx, database.GetContinueWatchingMoviesParams{UserID: user.ID, Limit: continueWatchingLimit})
-	if err != nil {
-		t.Fatalf("GetContinueWatchingMovies failed: %v", err)
-	}
+	must.NoErr(t, err, "GetContinueWatchingMovies failed")
 
 	if len(rows) != 3 {
 		t.Fatalf("expected 3 continue watching movies, got %d", len(rows))
@@ -324,9 +291,7 @@ func TestGetContinueWatchingMovies(t *testing.T) {
 	}
 
 	otherRows, err := app.Queries.GetContinueWatchingMovies(ctx, database.GetContinueWatchingMoviesParams{UserID: otherUser.ID, Limit: continueWatchingLimit})
-	if err != nil {
-		t.Fatalf("GetContinueWatchingMovies for other user failed: %v", err)
-	}
+	must.NoErr(t, err, "GetContinueWatchingMovies for other user failed")
 	if len(otherRows) != 1 || otherRows[0].ID != otherUserID {
 		t.Errorf("expected other user to only see their own in-progress movie, got %+v", otherRows)
 	}
@@ -363,10 +328,7 @@ func TestUpdateMovieWatchProgress_HTTPCompletionThreshold(t *testing.T) {
 				`{"progress_sec": %v, "duration_sec": %v, "save_session_id": %q, "save_sequence": 1}`,
 				tt.progressSec, tt.durationSec, testWatchProgressSaveSessionID,
 			)
-			req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
+			w := serveRequest(t, handler, http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), body)
 
 			if w.Code != http.StatusOK {
 				t.Fatalf("status=%d, want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
@@ -379,9 +341,7 @@ func TestUpdateMovieWatchProgress_HTTPCompletionThreshold(t *testing.T) {
 				} `json:"data"`
 			}
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("unmarshal response: %v", err)
-			}
+			must.NoErr(t, err, "unmarshal response")
 			if resp.Error {
 				t.Fatalf("expected success response, got %s", w.Body.String())
 			}
@@ -396,9 +356,7 @@ func TestUpdateMovieWatchProgress_HTTPCompletionThreshold(t *testing.T) {
 				UserID:  userID,
 				MovieID: movieID,
 			})
-			if err != nil {
-				t.Fatalf("GetMovieWatchProgress: %v", err)
-			}
+			must.NoErr(t, err, "GetMovieWatchProgress")
 			if row.Watched != tt.wantWatched {
 				t.Errorf("persisted watched = %v, want %v", row.Watched, tt.wantWatched)
 			}
@@ -424,18 +382,14 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  2,
 	})
-	if err != nil {
-		t.Fatalf("save sequence 2: %v", err)
-	}
+	must.NoErr(t, err, "save sequence 2")
 
 	const preservedUpdatedAt = "2001-02-03 04:05:06"
 	_, err = app.DB.ExecContext(ctx,
 		"UPDATE movie_watch_progress SET updated_at = ? WHERE user_id = ? AND movie_id = ?",
 		preservedUpdatedAt, userID, movieID,
 	)
-	if err != nil {
-		t.Fatalf("set updated_at: %v", err)
-	}
+	must.NoErr(t, err, "set updated_at")
 
 	err = app.Queries.UpsertMovieWatchProgress(ctx, database.UpsertMovieWatchProgressParams{
 		UserID:        userID,
@@ -445,9 +399,7 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("stale save: %v", err)
-	}
+	must.NoErr(t, err, "stale save")
 
 	readStoredWatchProgress := func() (struct {
 		database.GetMovieWatchProgressRow
@@ -464,9 +416,7 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 	}
 
 	row, err := readStoredWatchProgress()
-	if err != nil {
-		t.Fatalf("get after stale save: %v", err)
-	}
+	must.NoErr(t, err, "get after stale save")
 	if row.ProgressSec != 500 || row.SaveSequence != 2 || row.UpdatedAt != preservedUpdatedAt {
 		t.Fatalf("stale save changed row: %+v", row)
 	}
@@ -479,13 +429,9 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  2,
 	})
-	if err != nil {
-		t.Fatalf("equal-sequence save: %v", err)
-	}
+	must.NoErr(t, err, "equal-sequence save")
 	row, err = readStoredWatchProgress()
-	if err != nil {
-		t.Fatalf("get after equal-sequence save: %v", err)
-	}
+	must.NoErr(t, err, "get after equal-sequence save")
 	if row.ProgressSec != 500 || row.SaveSequence != 2 || row.UpdatedAt != preservedUpdatedAt {
 		t.Fatalf("equal-sequence save changed row: %+v", row)
 	}
@@ -496,9 +442,7 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  3,
 	})
-	if err != nil {
-		t.Fatalf("completion save: %v", err)
-	}
+	must.NoErr(t, err, "completion save")
 
 	err = app.Queries.UpsertMovieWatchProgress(ctx, database.UpsertMovieWatchProgressParams{
 		UserID:        userID,
@@ -508,13 +452,9 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  2,
 	})
-	if err != nil {
-		t.Fatalf("stale save after completion: %v", err)
-	}
+	must.NoErr(t, err, "stale save after completion")
 	row, err = readStoredWatchProgress()
-	if err != nil {
-		t.Fatalf("get after stale completion overwrite: %v", err)
-	}
+	must.NoErr(t, err, "get after stale completion overwrite")
 	if !row.Watched || row.SaveSequence != 3 {
 		t.Fatalf("stale save overwrote completion: %+v", row)
 	}
@@ -527,13 +467,9 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  4,
 	})
-	if err != nil {
-		t.Fatalf("higher-sequence rewind: %v", err)
-	}
+	must.NoErr(t, err, "higher-sequence rewind")
 	row, err = readStoredWatchProgress()
-	if err != nil {
-		t.Fatalf("get after rewind: %v", err)
-	}
+	must.NoErr(t, err, "get after rewind")
 	if row.Watched || row.ProgressSec != 60 {
 		t.Fatalf("higher-sequence rewind was not saved: %+v", row)
 	}
@@ -546,13 +482,9 @@ func TestWatchProgress_SaveOrdering(t *testing.T) {
 		SaveSessionID: otherSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("different-session save: %v", err)
-	}
+	must.NoErr(t, err, "different-session save")
 	row, err = readStoredWatchProgress()
-	if err != nil {
-		t.Fatalf("get after different-session save: %v", err)
-	}
+	must.NoErr(t, err, "get after different-session save")
 	if row.ProgressSec != 250 || row.SaveSessionID != otherSessionID || row.SaveSequence != 1 {
 		t.Fatalf("different-session last write was not saved: %+v", row)
 	}
@@ -567,10 +499,7 @@ func TestUpdateMovieWatchProgress_HTTPMissingFields(t *testing.T) {
 
 	run := func(t *testing.T, body string, wantStatus int) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
+		w := serveRequest(t, handler, http.MethodPut, fmt.Sprintf("/api/movies/%d/watch-progress", movieID), body)
 		if w.Code != wantStatus {
 			t.Errorf("body=%q status=%d, want %d, resp=%s", body, w.Code, wantStatus, w.Body.String())
 		}
@@ -622,10 +551,7 @@ func TestSetMovieWatched_HTTPTogglesWatchedAndRequiresField(t *testing.T) {
 	}
 	setWatched := func(t *testing.T, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPut, target, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
+		w := serveRequest(t, handler, http.MethodPut, target, body)
 		return w
 	}
 	expectPersisted := func(t *testing.T, w *httptest.ResponseRecorder, watched bool) database.GetMovieWatchProgressRow {
@@ -635,9 +561,7 @@ func TestSetMovieWatched_HTTPTogglesWatchedAndRequiresField(t *testing.T) {
 		}
 		var resp watchedResponse
 		err := json.Unmarshal(w.Body.Bytes(), &resp)
-		if err != nil {
-			t.Fatalf("unmarshal watched response: %v", err)
-		}
+		must.NoErr(t, err, "unmarshal watched response")
 		if resp.Error || resp.Data.MovieID != movieID || resp.Data.Watched != watched {
 			t.Fatalf("response = %s, want movie %d watched=%t", w.Body.String(), movieID, watched)
 		}
@@ -645,12 +569,8 @@ func TestSetMovieWatched_HTTPTogglesWatchedAndRequiresField(t *testing.T) {
 			UserID:  userID,
 			MovieID: movieID,
 		})
-		if err != nil {
-			t.Fatalf("GetMovieWatchProgress: %v", err)
-		}
-		if row.Watched != watched {
-			t.Fatalf("persisted watched = %t, want %t", row.Watched, watched)
-		}
+		must.NoErr(t, err, "GetMovieWatchProgress")
+		must.Eq(t, "persisted watched", row.Watched, watched)
 		return row
 	}
 
@@ -759,9 +679,7 @@ func TestGetContinueWatching_ConformsToOpenAPIWithRows(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(response.Body.Bytes(), &payload)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 
 	items := payload.Data.Items
 	if len(items) != 2 {
@@ -851,9 +769,7 @@ func TestGetContinueWatchingEpisodes_OnePerShowAndOnlyWhatCanBeResumed(t *testin
 		EpisodeNumber: 3,
 		Name:          "Fileless",
 	})
-	if err != nil {
-		t.Fatalf("upsert fileless episode: %v", err)
-	}
+	must.NoErr(t, err, "upsert fileless episode")
 
 	otherShow := seedSecondShowEpisode(t, app)
 
@@ -867,9 +783,7 @@ func TestGetContinueWatchingEpisodes_OnePerShowAndOnlyWhatCanBeResumed(t *testin
 	backdateProgress(t, app, "show_episode_watch_progress", "episode_id", user.ID, otherShow, "-2 hours")
 
 	rows, err := app.Queries.GetContinueWatchingEpisodes(ctx, database.GetContinueWatchingEpisodesParams{UserID: user.ID, Limit: continueWatchingLimit})
-	if err != nil {
-		t.Fatalf("GetContinueWatchingEpisodes failed: %v", err)
-	}
+	must.NoErr(t, err, "GetContinueWatchingEpisodes failed")
 
 	if len(rows) != 2 {
 		t.Fatalf("expected one row per show, got %d: %+v", len(rows), rows)
@@ -895,15 +809,11 @@ func TestGetContinueWatchingEpisodes_OnePerShowAndOnlyWhatCanBeResumed(t *testin
 		UserID:    user.ID,
 		EpisodeID: fixture.Episode2,
 	})
-	if err != nil {
-		t.Fatalf("mark episode watched: %v", err)
-	}
+	must.NoErr(t, err, "mark episode watched")
 	seedEpisodeWatchProgress(t, app, user.ID, fixture.Episode1, 29.0, 2)
 
 	rows, err = app.Queries.GetContinueWatchingEpisodes(ctx, database.GetContinueWatchingEpisodesParams{UserID: user.ID, Limit: continueWatchingLimit})
-	if err != nil {
-		t.Fatalf("GetContinueWatchingEpisodes after watching failed: %v", err)
-	}
+	must.NoErr(t, err, "GetContinueWatchingEpisodes after watching failed")
 	if len(rows) != 1 || rows[0].ID != otherShow {
 		t.Fatalf("watched and below-floor episodes must be excluded, got %+v", rows)
 	}
@@ -922,18 +832,14 @@ func seedSecondShowEpisode(t *testing.T, app *Application) int64 {
 		PremiereYear:  sql.NullInt64{Int64: 2022, Valid: true},
 		Name:          "Second Show",
 	})
-	if err != nil {
-		t.Fatalf("upsert second show: %v", err)
-	}
+	must.NoErr(t, err, "upsert second show")
 
 	season, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{
 		ShowID:       show.ID,
 		SeasonNumber: 2,
 		Name:         "Season 2",
 	})
-	if err != nil {
-		t.Fatalf("upsert second show season: %v", err)
-	}
+	must.NoErr(t, err, "upsert second show season")
 
 	path := fmt.Sprintf("/tmp/%s-second-S02E01.mkv", sanitizeTestPathComponent(t.Name()))
 	file, err := q.UpsertShowFile(ctx, database.UpsertShowFileParams{
@@ -945,18 +851,14 @@ func seedSecondShowEpisode(t *testing.T, app *Application) int64 {
 		MimeType:  helpers.VideoMimeTypes["mkv"],
 		Duration:  sql.NullFloat64{Float64: 7200, Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("upsert second show file: %v", err)
-	}
+	must.NoErr(t, err, "upsert second show file")
 
 	episode, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{
 		SeasonID:      season.ID,
 		EpisodeNumber: 1,
 		Name:          "Second Pilot",
 	})
-	if err != nil {
-		t.Fatalf("upsert second show episode: %v", err)
-	}
+	must.NoErr(t, err, "upsert second show episode")
 
 	err = q.LinkShowEpisodeFile(ctx, database.LinkShowEpisodeFileParams{
 		EpisodeID:    episode.ID,
@@ -964,9 +866,7 @@ func seedSecondShowEpisode(t *testing.T, app *Application) int64 {
 		SeasonID:     season.ID,
 		EpisodeOrder: 0,
 	})
-	if err != nil {
-		t.Fatalf("link second show episode: %v", err)
-	}
+	must.NoErr(t, err, "link second show episode")
 
 	return episode.ID
 }

@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 type playbackSettingsEnvelope struct {
@@ -38,9 +38,7 @@ func seedServerPlaybackSettings(t *testing.T, app *Application, device string, u
 		ServerUploadMbps:           helpers.NullFloat64(uploadMbps),
 		HardwareAccelerationDevice: helpers.NullString(device),
 	})
-	if err != nil {
-		t.Fatalf("seed server settings: %v", err)
-	}
+	must.NoErr(t, err, "seed server settings")
 	app.SetSettings(&settings)
 }
 
@@ -51,13 +49,7 @@ func TestGetPlaybackSettings_ReturnsProfileCatalog(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "getPlaybackSettings", req, w)
+	w := serveOpenAPIExchange(t, handler, "getPlaybackSettings", req, http.StatusOK)
 
 	settings := decodePlaybackResponse(t, w.Body.Bytes())
 	if settings.HardwareAccelerationDevice != helpers.HARDWARE_ACCELERATION_DEVICE_CPU {
@@ -93,19 +85,13 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 
 	performGet := func(t *testing.T) playbackSettingsResponse {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("get playback: expected 200, got %d: %s", w.Code, w.Body.String())
-		}
+		w := serveRequest(t, handler, http.MethodGet, "/api/settings/playback", "")
+		must.Status(t, w, http.StatusOK)
 		return decodePlaybackResponse(t, w.Body.Bytes())
 	}
 
 	w := serveRequest(t, handler, http.MethodPut, "/api/settings/playback", `{"server_upload_mbps": 50, "hardware_acceleration_device": "nvidia"}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("put playback: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	settings := performGet(t)
 	if settings.ServerUploadMbps == nil || *settings.ServerUploadMbps != 50 {
@@ -115,18 +101,14 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("expected hardware device nvidia after admin set, got %q", settings.HardwareAccelerationDevice)
 	}
 	stored, err := app.Queries.GetSettings(context.Background())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
+	must.NoErr(t, err, "GetSettings")
 	if !stored.ServerUploadMbps.Valid || stored.ServerUploadMbps.Float64 != 50 ||
 		!stored.HardwareAccelerationDevice.Valid || stored.HardwareAccelerationDevice.String != helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA {
 		t.Fatalf("stored settings = %+v, want server_upload_mbps 50 and hardware device nvidia", stored)
 	}
 
 	w2 := serveRequest(t, handler, http.MethodPut, "/api/settings/playback", `{"server_upload_mbps": null}`)
-	if w2.Code != http.StatusOK {
-		t.Fatalf("put playback: expected 200, got %d: %s", w2.Code, w2.Body.String())
-	}
+	must.Status(t, w2, http.StatusOK)
 
 	settings2 := performGet(t)
 	if settings2.ServerUploadMbps != nil {
@@ -146,13 +128,7 @@ func TestUpdatePlaybackSettings_ReturnsFullSettingsEnvelope(t *testing.T) {
 	handler := authenticatedRouter(t, app, admin.ID)
 
 	req := newOpenAPIJSONRequest(http.MethodPut, "/api/settings/playback", `{"server_upload_mbps": 40, "hardware_acceleration_device": "intel"}`)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "updatePlaybackSettings", req, w)
+	w := serveOpenAPIExchange(t, handler, "updatePlaybackSettings", req, http.StatusOK)
 
 	settings := decodePlaybackResponse(t, w.Body.Bytes())
 	if settings.ServerUploadMbps == nil || *settings.ServerUploadMbps != 40 {
@@ -185,9 +161,7 @@ func TestUpdatePlaybackSettings_RegularUserForbidden(t *testing.T) {
 	}
 
 	gotSettings, err := app.Queries.GetSettings(context.Background())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
+	must.NoErr(t, err, "GetSettings")
 	if !gotSettings.ServerUploadMbps.Valid || gotSettings.ServerUploadMbps.Float64 != 22 {
 		t.Fatalf("expected server_upload_mbps unchanged at 22, got valid=%v %v", gotSettings.ServerUploadMbps.Valid, gotSettings.ServerUploadMbps.Float64)
 	}
@@ -230,9 +204,7 @@ func TestUpdatePlaybackSettings_ServerUploadMbpsBoundaries(t *testing.T) {
 			}
 
 			gotSettings, err := app.Queries.GetSettings(context.Background())
-			if err != nil {
-				t.Fatalf("GetSettings: %v", err)
-			}
+			must.NoErr(t, err, "GetSettings")
 			if gotSettings.ServerUploadMbps.Valid != tc.wantValid {
 				t.Fatalf("expected server_upload_mbps valid=%v, got %v", tc.wantValid, gotSettings.ServerUploadMbps.Valid)
 			}
@@ -281,10 +253,7 @@ func TestUpdatePlaybackSettings_ConcurrentPartialUpdatesBothLand(t *testing.T) {
 	for i, body := range bodies {
 		wg.Go(func() {
 			<-start
-			req := httptest.NewRequest(http.MethodPut, "/api/settings/playback", strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
+			w := serveRequest(t, handler, http.MethodPut, "/api/settings/playback", body)
 			codes[i] = w.Code
 		})
 	}
@@ -298,9 +267,7 @@ func TestUpdatePlaybackSettings_ConcurrentPartialUpdatesBothLand(t *testing.T) {
 	}
 
 	settings, err := app.Queries.GetSettings(context.Background())
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
+	must.NoErr(t, err, "GetSettings")
 	if !settings.ServerUploadMbps.Valid || settings.ServerUploadMbps.Float64 != 42.5 {
 		t.Errorf("expected server upload 42.5 to survive, got valid=%v %v", settings.ServerUploadMbps.Valid, settings.ServerUploadMbps.Float64)
 	}
@@ -323,9 +290,7 @@ func TestUpdatePlaybackSettings_RejectsUnknownFieldsAndNullBody(t *testing.T) {
 		}
 		assertOpenAPIResponse(t, "updatePlaybackSettings", request, response)
 		settings, err := app.Queries.GetSettings(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if settings.ServerUploadMbps.Float64 != 25 || app.CurrentSettings().ServerUploadMbps.Float64 != 25 {
 			t.Fatal("rejected request changed playback settings")
 		}
@@ -377,13 +342,7 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 			handler := authenticatedRouter(t, app, user.ID)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-
-			if w.Code != http.StatusOK {
-				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-			}
-			assertOpenAPIExchange(t, "getPlaybackSettings", req, w)
+			w := serveOpenAPIExchange(t, handler, "getPlaybackSettings", req, http.StatusOK)
 
 			settings := decodePlaybackResponse(t, w.Body.Bytes())
 			if settings.HardwareAccelerationDevice != helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA {
@@ -395,9 +354,7 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 			if settings.HardwareFallbackReason != tc.wantReason {
 				t.Fatalf("fallback reason = %q, want %q", settings.HardwareFallbackReason, tc.wantReason)
 			}
-			if settings.MaxTranscodeHeight != tc.wantMaxHeight {
-				t.Fatalf("max transcode height = %d, want %d", settings.MaxTranscodeHeight, tc.wantMaxHeight)
-			}
+			must.Eq(t, "max transcode height", settings.MaxTranscodeHeight, tc.wantMaxHeight)
 		})
 	}
 }

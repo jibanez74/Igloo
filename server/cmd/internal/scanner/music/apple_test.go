@@ -14,6 +14,7 @@ import (
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/itunes/itunestest"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -236,9 +237,7 @@ func TestAppleLeavesUnlistedAlbumToTheWorker(t *testing.T) {
 	assertAppleCandidates(t, s, "Apple's outcome", 0)
 	// Spotify's outcome alone leaves the album to Apple.
 	_, err := s.tx.DB.Exec(`DELETE FROM music_provider_matches WHERE entity_type = 'album' AND provider = 'apple'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertAppleCandidates(t, s, "Spotify's outcome alone", 1)
 }
 
@@ -276,9 +275,7 @@ func TestAppleAsksAgainWhenAnUnlistedAlbumGainsACollection(t *testing.T) {
 	var cover, albumType sql.NullString
 	var total sql.NullInt64
 	err := s.tx.DB.QueryRow(`SELECT apple_id, cover, album_type, total_tracks FROM albums WHERE title = 'Test Album'`).Scan(&appleID, &cover, &albumType, &total)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if appleID.Int64 != 33 || cover.String != "https://is1-ssl.mzstatic.com/image/thumb/test/640x640bb.jpg" || albumType.String != "album" || total.Int64 != 12 {
 		t.Fatalf("album apple_id=%v cover=%v type=%v total=%v, want collection 33's", appleID, cover, albumType, total)
 	}
@@ -408,9 +405,7 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 func assertAppleCandidates(t *testing.T, s *Scanner, state string, want int64) {
 	t.Helper()
 	got, err := s.Queries.CountMusicAppleAlbumCandidates(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got != want {
 		t.Fatalf("with %s: Apple candidates=%d, want %d", state, got, want)
 	}
@@ -421,9 +416,7 @@ func spotifyTrackPairing(t *testing.T, s *Scanner, path string) appleTrackRow {
 	t.Helper()
 	var row appleTrackRow
 	err := s.tx.DB.QueryRow(`SELECT apple_id, spotify_id, explicit FROM tracks WHERE file_path = ?`, path).Scan(&row.appleID, &row.spotifyID, &row.explicit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return row
 }
 
@@ -494,9 +487,7 @@ func TestAppleBreakerStopsAfterThreeFailedRequests(t *testing.T) {
 		SELECT 'Track', 'Track', '/music/' || id || '.m4a', id || '.m4a', 'm4a', 'audio/mp4', 'aac', 1, 1, 1, 1, '2', 'stereo', 1, 'LC', id FROM albums;
 		INSERT INTO music_track_metadata(track_id, album_sort, apple_album_id)
 		SELECT id, '', 1000 + id FROM tracks;`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	apple := &appleStub{err: errors.New("throttled")}
 	s.Apple = apple
 	scan := newMusicScanContext(nil)
@@ -505,9 +496,7 @@ func TestAppleBreakerStopsAfterThreeFailedRequests(t *testing.T) {
 	report.scan = scan
 
 	err = s.enrichFromApple(context.Background(), scan, report)
-	if err != nil {
-		t.Fatalf("enrich from Apple: %v", err)
-	}
+	must.NoErr(t, err, "enrich from Apple")
 	if len(apple.lookups) != 3 || !scan.appleBreaker.Stopped {
 		t.Fatalf("lookups=%d stopped=%v, want the breaker to stop after three", len(apple.lookups), scan.appleBreaker.Stopped)
 	}
@@ -633,18 +622,12 @@ func TestAppleMergeKeepsTheFixedAlbum(t *testing.T) {
 	// collection, is fixed on MusicBrainz.
 	var fixed int64
 	err := s.tx.DB.QueryRow(`SELECT MAX(id) FROM albums`).Scan(&fixed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz' WHERE id=?`, fixed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.tx.DB.Exec(`INSERT INTO music_album_metadata(album_id, musicbrainz_release_id) VALUES (?, 'fixed')
 		ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='fixed'`, fixed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	appleOn = true
 	s.scan(dir)
@@ -652,9 +635,7 @@ func TestAppleMergeKeepsTheFixedAlbum(t *testing.T) {
 	var id, appleID int64
 	var lock, releaseID sql.NullString
 	err = s.tx.DB.QueryRow(`SELECT id, apple_id, match_locked, musicbrainz_release_id FROM albums`).Scan(&id, &appleID, &lock, &releaseID)
-	if err != nil {
-		t.Fatalf("want one album left: %v", err)
-	}
+	must.NoErr(t, err, "want one album left")
 	if id != fixed || appleID != 11 || lock.String != musicProviderMusicBrainz || releaseID.String != "fixed" {
 		t.Fatalf("album %d apple %d lock %v release %v, want the fixed album %d holding the collection and its match", id, appleID, lock, releaseID, fixed)
 	}
@@ -733,23 +714,15 @@ func TestAppleEmptyFixedHolder(t *testing.T) {
 			// only file.
 			var holder, incoming int64
 			err := s.tx.DB.QueryRow(`SELECT MIN(id), MAX(id) FROM albums`).Scan(&holder, &incoming)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz', apple_id=11 WHERE id=?`, holder)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.incomingFixed {
 				_, err = s.tx.DB.Exec(`UPDATE albums SET match_locked='musicbrainz' WHERE id=?`, incoming)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			err = os.Remove(first)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			appleOn = true
 			s.scan(dir)
@@ -757,9 +730,7 @@ func TestAppleEmptyFixedHolder(t *testing.T) {
 			var id, appleID int64
 			var lock sql.NullString
 			err = s.tx.DB.QueryRow(`SELECT id, apple_id, match_locked FROM albums`).Scan(&id, &appleID, &lock)
-			if err != nil {
-				t.Fatalf("want one album left: %v", err)
-			}
+			must.NoErr(t, err, "want one album left")
 			want := incoming
 			if tc.wantHolder {
 				want = holder
@@ -790,22 +761,16 @@ func TestAppleMergeInADeletionRunHandsTheOwnerToTheWorker(t *testing.T) {
 	s.scan(dir)
 	var owner int64
 	err := s.tx.DB.QueryRow(`SELECT id FROM albums WHERE musician='Carrie Underwood & Friends'`).Scan(&owner)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.tx.DB.Exec(`UPDATE albums SET apple_id=11 WHERE id=?`, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	requests := recordLookups(t, s)
 	s.RequestLookups()
 	requests()
 
 	appleOn = true
 	err = os.Remove(gone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result := s.StartChanges(scanner.Changes{Paths: []string{"One/01.m4a"}})
 	if result.Status != scanner.StartStarted {
 		t.Fatalf("start = %+v", result)
@@ -853,13 +818,9 @@ func TestAppleMergePairsPendingTracksAcrossOwnerCollections(t *testing.T) {
 
 	var olderID, ownerID int64
 	err := s.tx.DB.QueryRow("SELECT id FROM albums WHERE title = ?", olderTags.Album).Scan(&olderID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.tx.DB.QueryRow("SELECT id FROM albums WHERE apple_id = 11").Scan(&ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if olderID >= ownerID {
 		t.Fatalf("older album %d must precede owner %d", olderID, ownerID)
 	}
@@ -912,9 +873,7 @@ func seedAppleMerge(t *testing.T, s *Scanner, ownerID int64) {
 		INSERT INTO music_track_metadata(track_id, album_sort, apple_track_id, apple_album_id)
 		SELECT id, '', CASE WHEN album_id = ? THEN 201 ELSE 101 END,
 		CASE WHEN album_id = ? THEN 12 ELSE 11 END FROM tracks;`, ownerID, ownerID, ownerID, ownerID, ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestAppleMergeDistinguishesUnansweredAndUnlistedOwnerCollection(t *testing.T) {
@@ -933,9 +892,7 @@ func TestAppleMergeDistinguishesUnansweredAndUnlistedOwnerCollection(t *testing.
 			}
 			scan := newMusicScanContext(nil)
 			err := s.settleAppleAlbum(context.Background(), scan, appleAlbum{id: 1, collections: []int64{11}, majority: true}, answers)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			albums := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM albums")
 			tracks := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM tracks WHERE album_id = 2")
 			if albums != 1 || tracks != 2 {
@@ -948,9 +905,7 @@ func TestAppleMergeDistinguishesUnansweredAndUnlistedOwnerCollection(t *testing.
 				}
 				answers[12] = &itunes.Album{ID: 12, Tracks: map[int64]itunes.Track{201: {Explicit: true}}}
 				err = s.settleAppleAlbum(context.Background(), scan, appleAlbum{id: 2, matched: 11, collections: []int64{11, 12}}, answers)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				assertApplePaired(t, appleTrackFor(t, s, "/music/2.m4a"), 201, true)
 			} else {
 				track := appleTrackFor(t, s, "/music/2.m4a")
@@ -971,9 +926,7 @@ func TestAppleSkipsCandidateDeletedAfterListing(t *testing.T) {
 	s := setupMusicScanner(t)
 	scan := newMusicScanContext(nil)
 	err := s.settleAppleAlbum(context.Background(), scan, appleAlbum{id: 99}, map[int64]*itunes.Album{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	outcomes := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM music_provider_matches")
 	if outcomes != 0 {
 		t.Fatalf("deleted candidate recorded %d outcomes", outcomes)
@@ -1067,9 +1020,7 @@ func TestAppleMergeDefersPairingUntilOwnerPageIsAnswered(t *testing.T) {
 			report := newScanReport(Status{})
 			report.scan = scan
 			err := s.enrichFromApple(context.Background(), scan, report)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			lookupsMatch := slices.EqualFunc(apple.lookups, [][]int64{{11}, {12}}, slices.Equal)
 			if !lookupsMatch {
 				t.Fatalf("Apple lookups = %v, want deduplicated lookups across pages", apple.lookups)
@@ -1085,9 +1036,7 @@ func TestAppleMergeDefersPairingUntilOwnerPageIsAnswered(t *testing.T) {
 				report = newScanReport(Status{})
 				report.scan = scan
 				err = s.enrichFromApple(context.Background(), scan, report)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				lookupsMatch = slices.EqualFunc(apple.lookups, [][]int64{{11}, {12}, {11, 12}}, slices.Equal)
 				if !lookupsMatch {
 					t.Fatalf("Apple lookups = %v, want both collections retried next scan", apple.lookups)

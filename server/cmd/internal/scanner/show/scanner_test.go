@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
@@ -59,9 +60,7 @@ func setupScanner(t *testing.T) (*Scanner, *scannertest.CountingProbe, string) {
 func scanOK(t *testing.T, s *Scanner, root string) {
 	t.Helper()
 	err := s.scan(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 func TestLocalFilesCopiesFingerprintsAndCleanup(t *testing.T) {
 	s, probe, root := setupScanner(t)
@@ -76,9 +75,7 @@ func TestLocalFilesCopiesFingerprintsAndCleanup(t *testing.T) {
 		t.Fatal("wrong physical/logical counts", probe.Calls())
 	}
 	before, err := s.Queries.GetShowFileByPath(context.Background(), combined)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	eps := fileEpisodes(t, s.DB, before.ID)
 	if before.Duration.Float64 != 3600.5 || eps[0].tmdbRuntime.Valid || eps[0].name != "Episode 1" {
 		t.Fatal("guessed episode metadata")
@@ -91,9 +88,7 @@ func TestLocalFilesCopiesFingerprintsAndCleanup(t *testing.T) {
 	// hashing, like movies) and keeps the file and episode identities.
 	stamp := time.Now().Add(-time.Hour)
 	err = os.Chtimes(combined, stamp, stamp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	if probe.Calls() != 4 || s.Status().Updated != 1 {
 		t.Fatal("touched file was not re-probed once", probe.Calls(), s.Status().Updated)
@@ -101,25 +96,19 @@ func TestLocalFilesCopiesFingerprintsAndCleanup(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(root, "Example (2020)/Season 1/S01E01-E03.mkv"), "different bytes")
 	scanOK(t, s, root)
 	after, err := s.Queries.GetShowFileByPath(context.Background(), combined)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	afterEps := fileEpisodes(t, s.DB, after.ID)
 	if probe.Calls() != 5 || after.ID != before.ID || afterEps[1].id != eps[1].id {
 		t.Fatal("changed file lost identity")
 	}
 	err = os.Remove(copyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episodes") != 4 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 2 {
 		t.Fatal("deleting copy removed episode")
 	}
 	err = os.RemoveAll(filepath.Join(root, "Example (2020)"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	for _, table := range []string{"shows", "show_seasons", "show_episodes", "show_files", "show_episode_files", "show_file_fingerprints", "show_tmdb_retries", "show_season_tmdb_retries", "show_episode_tmdb_retries", "show_video_streams", "show_audio_streams", "show_subtitles"} {
 		if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM "+table) != 0 {
@@ -144,9 +133,7 @@ func TestDeferralProbeFailureRollbackAndCancellation(t *testing.T) {
 				}
 			case "rollback":
 				_, err := s.DB.Exec("CREATE TRIGGER fail_tv BEFORE INSERT ON show_file_fingerprints BEGIN SELECT RAISE(ABORT,'forced'); END")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case "unstable":
 				p.Hook = func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 					err := os.WriteFile(path, []byte("changed during probe"), 0600)
@@ -179,59 +166,37 @@ func TestCleanupMissingRootChangedRootAndSymlinks(t *testing.T) {
 	target := scannertest.WriteFile(t, filepath.Join(t.TempDir(), "source.mkv"), "target")
 	link := filepath.Join(root, "Show/Season 1/S01E01.mkv")
 	err := os.MkdirAll(filepath.Dir(link), 0700)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Symlink(target, link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	err = os.Rename(root, root+"-moved")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { os.RemoveAll(root + "-moved") })
 	err = s.scan(root)
 	if err == nil || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
 		t.Fatal("missing mount removed records")
 	}
 	err = os.Rename(root+"-moved", root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stored, err := s.Queries.GetShowFileByPath(context.Background(), link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r, err := scanner.NewReconciliation(context.Background(), root, []scanner.CatalogFile{{ID: stored.ID, Path: link}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(root, root+"-moved")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Mkdir(root, 0700)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.deleteMissing(context.Background(), r, scanner.CatalogFile{ID: stored.ID, Path: link})
 	if err == nil || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
 		t.Fatal("changed root removed records")
 	}
 	err = os.Remove(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(root+"-moved", root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Remove(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 0 {
 		t.Fatal("broken file symlink was not reconciled")
@@ -384,9 +349,7 @@ func TestOfflineImportThenGroupedEnrichmentAndPartialFailure(t *testing.T) {
 	// lookup cannot rematch or replace successful descriptive metadata, and it
 	// defers the show's descendants rather than failing them.
 	_, err = s.DB.Exec("INSERT INTO show_tmdb_retries (show_id) VALUES (1)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client.showHook = func(id int) (*tmdb.TVShow, error) {
 		if id != 10 {
 			t.Error("lost identity")
@@ -395,9 +358,7 @@ func TestOfflineImportThenGroupedEnrichmentAndPartialFailure(t *testing.T) {
 	}
 	scanOK(t, s, root)
 	stored, err := s.Queries.GetShow(context.Background(), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status := s.Status()
 	if stored.Name != "Enriched show" || client.searchCalls != 1 || client.seasonCalls != 2 || status.EnrichmentFailed != 1 || status.EnrichmentTotal != 1 || status.PendingEnrichment != 1 {
 		t.Fatalf("failed ID lookup changed metadata or retried descendants: %+v", status)
@@ -427,9 +388,7 @@ func TestMissingEpisodeAndStaleResponse(t *testing.T) {
 				}
 			case "rollback":
 				_, err := s.DB.Exec("CREATE TRIGGER fail_cast BEFORE INSERT ON show_cast BEGIN SELECT RAISE(ABORT,'forced'); END")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			scanOK(t, s, root)
 			if mode == "deleted" {
@@ -487,9 +446,7 @@ func TestTechnicalFieldsAndFileOwnedChapters(t *testing.T) {
 	var frameRate float64
 	var transfer string
 	err := s.DB.QueryRow("SELECT stream_index,codec_level,bit_depth,coded_height,rotation,frame_rate,color_transfer FROM show_video_streams").Scan(&index, &level, &depth, &codedHeight, &rotation, &frameRate, &transfer)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if index != 2 || level != 153 || depth != 10 || codedHeight != 1088 || !rotation.Valid || rotation.Int64 != 0 || frameRate < 23.97 || frameRate > 23.98 || transfer != "smpte2084" {
 		t.Fatal("lost video technical fields")
 	}
@@ -520,20 +477,14 @@ func TestCleanupPermissionFailureAndDeletionRollback(t *testing.T) {
 			path := scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/S01E01.mkv"), "file")
 			scanOK(t, s, root)
 			err := os.Remove(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if mode == "permission" {
 				err = os.Chmod(filepath.Dir(path), 0000)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				t.Cleanup(func() { os.Chmod(filepath.Dir(path), 0700) })
 			} else {
 				_, err = s.DB.Exec("CREATE TRIGGER fail_delete BEFORE DELETE ON show_episodes BEGIN SELECT RAISE(ABORT,'forced'); END")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			err = s.scan(root)
 			if mode == "rollback" && err == nil {
@@ -631,9 +582,7 @@ func TestInvalidateCommittedShowFileHookFiresAfterCommit(t *testing.T) {
 	combined := scannertest.WriteFile(t, filepath.Join(root, "Example (2020)/Season 1/S01E01-E02.mkv"), "combined")
 	scanOK(t, s, root)
 	file, err := s.Queries.GetShowFileByPath(context.Background(), combined)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	eps := fileEpisodes(t, s.DB, file.ID)
 	if len(calls) != 1 || calls[0].fileID != file.ID || len(calls[0].episodes) != 2 || calls[0].episodes[0] != eps[0].id || calls[0].episodes[1] != eps[1].id {
 		t.Fatalf("import hook calls = %+v, want one call for file %d with episodes %v", calls, file.ID, eps)
@@ -643,9 +592,7 @@ func TestInvalidateCommittedShowFileHookFiresAfterCommit(t *testing.T) {
 		t.Fatal("an unchanged scan invalidated caches")
 	}
 	err = os.Remove(combined)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scanOK(t, s, root)
 	if len(calls) != 2 || calls[1].fileID != file.ID || len(calls[1].episodes) != 2 {
 		t.Fatalf("deletion hook calls = %+v, want a second call for file %d with both episodes", calls, file.ID)
@@ -665,23 +612,17 @@ type fileEpisode struct {
 func fileEpisodes(t *testing.T, db *sql.DB, fileID int64) []fileEpisode {
 	t.Helper()
 	rows, err := db.Query("SELECT e.id, e.episode_number, e.name, e.tmdb_runtime FROM show_episodes e JOIN show_episode_files l ON l.episode_id = e.id WHERE l.file_id = ? ORDER BY l.episode_order", fileID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	var episodes []fileEpisode
 	for rows.Next() {
 		var episode fileEpisode
 		err = rows.Scan(&episode.id, &episode.episodeNumber, &episode.name, &episode.tmdbRuntime)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		episodes = append(episodes, episode)
 	}
 	err = rows.Err()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return episodes
 }
 
@@ -704,13 +645,9 @@ func TestShowChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 	scanOK(t, s, root)
 	pilot := episodeID(t, s, e1)
 	_, err := s.DB.Exec("INSERT INTO users (id, name, email, password) VALUES (1, 'Viewer', 'viewer@example.test', 'unused')")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.DB.Exec("INSERT INTO show_episode_watch_progress (user_id, episode_id, progress_sec, duration_sec, save_session_id, save_sequence) VALUES (1, ?, 123, 1200, 'session', 7)", pilot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if probe.Calls() != 3 {
 		t.Fatalf("library scan probes = %d", probe.Calls())
 	}
@@ -719,16 +656,12 @@ func TestShowChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 	// row under the new name, so the episode and its progress survive.
 	renamed := filepath.Join(root, "Show (2020)/Season 1/S01E01 - Pilot.mkv")
 	err = os.Rename(e1, renamed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scannertest.WriteFile(t, filepath.Join(root, "Show (2020)/Season 1/S01E03.mkv"), "e3")
 	// An extras folder is never scanned, so naming it is not a failure.
 	scannertest.WriteFile(t, filepath.Join(root, "Show (2020)/Season 1/Extras/Behind.mkv"), "x")
 	err = os.Remove(other)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	s.scanChanges(root, scanner.Changes{Paths: []string{
 		"Show (2020)/Season 1/S01E01.mkv",
@@ -756,9 +689,7 @@ func TestShowChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 	var session string
 	var sequence int
 	err = s.DB.QueryRow("SELECT progress_sec, duration_sec, save_session_id, save_sequence FROM show_episode_watch_progress WHERE user_id = 1 AND episode_id = ?", pilot).Scan(&progress, &duration, &session, &sequence)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if progress != 123 || duration != 1200 || session != "session" || sequence != 7 {
 		t.Fatalf("rename changed watch progress: %v %v %q %d", progress, duration, session, sequence)
 	}
@@ -769,9 +700,7 @@ func TestShowChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 
 	// Removing a whole season folder removes every row beneath it.
 	err = os.RemoveAll(filepath.Join(root, "Show (2020)/Season 1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Show (2020)/Season 1"}})
 	if s.Status().Deleted != 3 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
 		t.Fatalf("season removal: %+v", s.Status().Counts)
@@ -786,9 +715,7 @@ func TestShowCatchUpRefusesToEmptyALibraryThatLooksUnmounted(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(root, "Show (2020)/Season 1/S01E01.mkv"), "e1")
 	scanOK(t, s, root)
 	err := os.RemoveAll(filepath.Join(root, "Show (2020)"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scanChanges(root, scanner.Changes{CatchUp: true})
 	status := s.Status()
 	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 || status.Deleted != 0 {
@@ -804,22 +731,16 @@ func TestShowCatchUpRefusesToEmptyALibraryThatLooksUnmounted(t *testing.T) {
 func TestShowCatchUpKeepsTheEpisodesOfADiskThatIsNotMounted(t *testing.T) {
 	s, _, root := setupScanner(t)
 	resolved, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	disk := filepath.Join(resolved, "Disk Show (2021)")
 	scannertest.WriteFile(t, filepath.Join(root, "Show (2020)/Season 1/S01E01.mkv"), "e1")
 	scannertest.WriteFile(t, filepath.Join(disk, "Season 1/S01E01.mkv"), "d1")
 	s.mountPoints = func() ([]string, error) { return []string{disk}, nil }
 	scanOK(t, s, root)
 	err = os.RemoveAll(disk)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Mkdir(disk, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.mountPoints = func() ([]string, error) { return nil, nil }
 
 	s.scanChanges(root, scanner.Changes{CatchUp: true})
@@ -836,9 +757,7 @@ func TestShowChangesRunHandsBackDeferredFiles(t *testing.T) {
 	s, _, root := setupScanner(t)
 	path := scannertest.WriteFile(t, filepath.Join(root, "Show (2020)/Season 1/S01E01.mkv"), "fresh")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.Now = func() time.Time { return info.ModTime().Add(time.Second) }
 	var deferred []string
 	var eligibleAt time.Time

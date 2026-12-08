@@ -12,6 +12,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 	spotifyapi "igloo/cmd/internal/spotify"
 	"igloo/cmd/internal/theaudiodb"
@@ -21,9 +22,7 @@ func lockOf(t *testing.T, s *Scanner, table string, id int64) sql.NullString {
 	t.Helper()
 	var lock sql.NullString
 	err := s.tx.DB.QueryRow(`SELECT match_locked FROM `+table+` WHERE id = ?`, id).Scan(&lock)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return lock
 }
 
@@ -52,9 +51,7 @@ func TestFixAlbumMatchLocksAMusicBrainzMatch(t *testing.T) {
 	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("long", 12), fixedRelease("short", 3)}}
 	f.mb.reset()
 	err := f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 
 	album = f.mbAlbum(t, "21")
@@ -94,15 +91,11 @@ func TestFixAlbumMatchScoresWithTheProviderTrackCount(t *testing.T) {
 	album := f.mbAlbum(t, "21")
 	_, err := f.s.tx.DB.Exec(`INSERT INTO music_album_metadata (album_id, apple_total_tracks) VALUES (?, 12)
 ON CONFLICT(album_id) DO UPDATE SET apple_total_tracks = 12`, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3), fixedRelease("long", 12)}}
 	err = f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	if album = f.mbAlbum(t, "21"); album.releaseID.String != "long" {
 		t.Fatalf("release = %v, want the 12-track edition Apple's count names", album.releaseID)
@@ -118,15 +111,11 @@ func TestFixAlbumMatchIgnoresTheSpotifyCountItDrops(t *testing.T) {
 	album := f.mbAlbum(t, "21")
 	_, err := f.s.tx.DB.Exec(`INSERT INTO music_album_metadata (album_id, spotify_total_tracks) VALUES (?, 12)
 ON CONFLICT(album_id) DO UPDATE SET spotify_total_tracks = 12`, album.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("long", 12), fixedRelease("short", 3)}}
 	err = f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	if album = f.mbAlbum(t, "21"); album.releaseID.String != "short" {
 		t.Fatalf("release = %v, want the 3-track edition the files are", album.releaseID)
@@ -159,9 +148,7 @@ func TestFixAlbumMatchBoundsItsProviderRequest(t *testing.T) {
 	f.s.MusicBrainz = func(string) MusicBrainzService { return service }
 	sent := time.Now()
 	err := f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	if len(service.deadlines) != 1 || service.deadlines[0].IsZero() || service.deadlines[0].After(sent.Add(fixLookupBudget+time.Second)) {
 		t.Fatalf("deadlines = %v, want one within %v", service.deadlines, fixLookupBudget)
@@ -178,9 +165,7 @@ func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {
 	f.scan(t)
 	id := f.mbAlbum(t, "21").id
 	err := f.s.FixAlbumMatch(context.Background(), id, musicProviderMusicBrainz, "group-pablo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 
 	moved := fixedRelease("short", 3)
@@ -188,9 +173,7 @@ func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {
 	f.mb.releases = map[string]musicbrainz.Release{"short": moved}
 	f.mb.reset()
 	err = f.s.RefreshAlbum(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	if calls := f.mb.requests(); !slices.Equal(calls, []string{"release short"}) {
 		t.Fatalf("refresh sent %v, want the fixed release alone", calls)
@@ -203,9 +186,7 @@ func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {
 	// MusicBrainz no longer lists the fixed release: the match stays.
 	f.mb.releases = nil
 	err = f.s.RefreshAlbum(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	album = f.mbAlbum(t, "21")
 	if album.releaseID.String != "short" || album.status.String != musicStatusUnmatched {
@@ -213,9 +194,7 @@ func TestRefreshAndResetOfAFixedAlbum(t *testing.T) {
 	}
 
 	err = f.s.ResetAlbumMatch(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	album = f.mbAlbum(t, "21")
 	if album.releaseID.String != "three" || album.releaseDate.String != "2011-01-24" || album.reason.String != musicBrainzReasonSearch {
@@ -235,26 +214,18 @@ func TestFixMatchTakesTheIDAnEmptyFixedHolderKept(t *testing.T) {
 	_, err := f.s.tx.DB.Exec(`
 		INSERT INTO albums (id, title, sort_title, musician, spotify_id, match_locked) VALUES (90, 'Old Album', 'Old Album', 'Old Artist', 'album', 'spotify');
 		INSERT INTO musicians (id, name, sort_name, spotify_id, match_locked) VALUES (90, 'Old Artist', 'Old Artist', 'sp-artist', 'spotify');`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.spotify.add(testAlbum(spotifyTrack("t1", "One", 1, 1, 180250, false)))
 	f.spotify.artistsByID["sp-artist"] = &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "sp-artist", Name: "Test Artist"}}
 	ctx := context.Background()
 
 	err = f.s.FixAlbumMatch(ctx, spotifyAlbumFor(t, f.s, "Test Album").id, musicProviderSpotify, "album")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var artistID int64
 	err = f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&artistID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = f.s.FixMusicianMatch(ctx, artistID, musicProviderSpotify, "sp-artist")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	if kept := scannertest.CountRows(t, f.s.tx.DB, `SELECT (SELECT count(*) FROM albums WHERE id = 90 AND (spotify_id IS NOT NULL OR match_locked IS NOT NULL)) + (SELECT count(*) FROM musicians WHERE id = 90 AND (spotify_id IS NOT NULL OR match_locked IS NOT NULL))`); kept != 0 {
 		t.Fatalf("%d empty holders kept their Spotify id or fix", kept)
@@ -290,9 +261,7 @@ func TestFixAlbumMatchErrors(t *testing.T) {
 	}
 
 	err := f.s.FixAlbumMatch(ctx, other, musicProviderSpotify, "album")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	err = f.s.FixAlbumMatch(ctx, id, musicProviderSpotify, "album")
 	if !errors.Is(err, ErrMatchClaimed) {
@@ -327,16 +296,12 @@ func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
 	_, err := f.s.tx.DB.Exec(`INSERT INTO music_album_metadata(album_id, musicbrainz_release_id, musicbrainz_release_group_id, musicbrainz_date)
 		VALUES (?, 'wrong', 'wrong-group', '1970-01-01') ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='wrong',
 		musicbrainz_release_group_id='wrong-group', musicbrainz_date='1970-01-01'`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.spotify.add(testAlbum(spotifyTrack("t1", "Alpha", 1, 1, 180250, true), spotifyTrack("x2", "Other", 1, 2, 999000, false),
 		spotifyTrack("x3", "Else", 1, 3, 999000, false)))
 
 	err = f.s.FixAlbumMatch(context.Background(), id, musicProviderSpotify, "album")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 
 	album := spotifyAlbumFor(t, f.s, "Test Album")
@@ -353,9 +318,7 @@ func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
 	// Two of the three tracks pair with nothing: a match the stage found
 	// would go, a fixed one stays.
 	err = f.s.RefreshAlbum(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	if album = spotifyAlbumFor(t, f.s, "Test Album"); album.spotifyID.String != "album" || album.reason.String != musicReasonManual {
 		t.Fatalf("album = %+v after a refresh, want the fixed match and its outcome kept", album)
@@ -367,9 +330,7 @@ func TestFixAlbumMatchOnSpotifyPairsTracksAndHolds(t *testing.T) {
 	delete(f.spotify.byID, "album")
 	f.spotify.mu.Unlock()
 	err = f.s.RefreshAlbum(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	assertLinked(t, trackLinkFor(t, f.s, paths[0]), "t1", true, 1)
 	album = spotifyAlbumFor(t, f.s, "Test Album")
@@ -405,9 +366,7 @@ func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
 
 	f.art.reset()
 	err := f.s.FixMusicianMatch(context.Background(), band.id, musicProviderMusicBrainz, "fixed-id")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 
 	band = f.artist(t, "Band")
@@ -423,9 +382,7 @@ func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
 
 	// A refresh fetches the art again and keeps the fix's outcome.
 	err = f.s.RefreshMusician(context.Background(), band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	band = f.artist(t, "Band")
 	if band.musicbrainzID.String != "fixed-id" || band.mbReason.String != musicReasonManual || band.audioDBStatus.String != musicStatusMatched {
@@ -438,9 +395,7 @@ func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
 	}
 
 	err = f.s.ResetMusicianMatch(context.Background(), band.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	band = f.artist(t, "Band")
 	if band.musicbrainzID.String != testArtistMBID("Band") {
@@ -486,24 +441,18 @@ func TestFixMusicianMatchOnSpotify(t *testing.T) {
 	f.scan(t)
 	var id int64
 	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = 'Test Artist'`).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	artist := &spotifyapi.FullArtist{SimpleArtist: spotifyapi.SimpleArtist{ID: "sp-artist", Name: "Test Artist"}, Images: []spotifyapi.Image{{URL: "https://i.scdn.co/image/one"}}}
 	f.spotify.artistsByID["sp-artist"] = artist
 
 	err = f.s.FixMusicianMatch(context.Background(), id, musicProviderSpotify, "sp-artist")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	var spotifyID, thumb sql.NullString
 	read := func() {
 		t.Helper()
 		err := f.s.tx.DB.QueryRow(`SELECT spotify_id, thumb_source FROM musicians WHERE id = ?`, id).Scan(&spotifyID, &thumb)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	read()
 	if spotifyID.String != "sp-artist" || thumb.String != "https://i.scdn.co/image/one" {
@@ -513,9 +462,7 @@ func TestFixMusicianMatchOnSpotify(t *testing.T) {
 	artist.Images = []spotifyapi.Image{{URL: "https://i.scdn.co/image/two"}}
 	f.spotify.reset()
 	err = f.s.RefreshMusician(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	read()
 	if thumb.String != "https://i.scdn.co/image/two" {
@@ -541,9 +488,7 @@ func TestAFixedReleaseKeptThroughAMissChangesNothing(t *testing.T) {
 	id := f.mbAlbum(t, "21").id
 	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3)}}
 	err := f.s.FixAlbumMatch(ctx, id, musicProviderMusicBrainz, "group-pablo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.wait(t)
 	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
 	if err != nil || !row.MatchLocked.Valid || !row.MatchedReleaseID.Valid {
@@ -569,13 +514,9 @@ func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
 	ctx := context.Background()
 	id := f.mbAlbum(t, "21").id
 	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = f.s.Queries.SetMusicAlbumMatchLock(ctx, database.SetMusicAlbumMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status, _, err := f.s.saveMusicBrainz(ctx, 1, row, matchedRelease(adeleRelease("three", 3, "2011-01-19"), musicBrainzReasonSearch, sql.NullInt64{}), nil)
 	if err != nil || status != lookupSkipped {
 		t.Fatalf("status = %v (%v), want nothing saved", status, err)
@@ -585,13 +526,9 @@ func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
 	}
 
 	musician, err := f.s.Queries.GetMusicianLookup(ctx, f.artistID(t, "Adele"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = f.s.Queries.SetMusicianMatchLock(ctx, database.SetMusicianMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: musician.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status, _, err = f.s.saveArtistSearch(ctx, 1, musician, []musicbrainz.Artist{{ID: "other", Name: "Adele"}}, nil)
 	if err != nil || status != lookupSkipped {
 		t.Fatalf("status = %v (%v), want skipped", status, err)
@@ -602,8 +539,6 @@ func (f *mbFixture) artistID(t *testing.T, name string) int64 {
 	t.Helper()
 	var id int64
 	err := f.s.tx.DB.QueryRow(`SELECT id FROM musicians WHERE name = ?`, name).Scan(&id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return id
 }

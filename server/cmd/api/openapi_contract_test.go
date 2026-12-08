@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/preroll"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -139,9 +140,7 @@ func assertOpenAPIHTTPExchange(t *testing.T, operationID string, request *http.R
 	}
 	if validateRequest {
 		err = openapi3filter.ValidateRequest(context.Background(), requestInput)
-		if err != nil {
-			t.Fatalf("OpenAPI request validation: %v", err)
-		}
+		must.NoErr(t, err, "OpenAPI request validation")
 	}
 
 	result := response.Result()
@@ -153,9 +152,7 @@ func assertOpenAPIHTTPExchange(t *testing.T, operationID string, request *http.R
 		Options:                openAPIValidationOptions,
 	}
 	err = validateOpenAPIResponse(responseInput)
-	if err != nil {
-		t.Fatalf("OpenAPI response validation: %v", err)
-	}
+	must.NoErr(t, err, "OpenAPI response validation")
 
 	validatedOpenAPIExchanges.record(operationID, route.Operation, result.StatusCode)
 }
@@ -245,9 +242,7 @@ func assertOpenAPICredentialPresent(_ context.Context, input *openapi3filter.Aut
 func loadOpenAPIContract(t *testing.T) (*openapi3.T, routers.Router) {
 	t.Helper()
 	openAPIContractOnce.Do(loadOpenAPIContractOnce)
-	if openAPIContractErr != nil {
-		t.Fatalf("load OpenAPI contract: %v", openAPIContractErr)
-	}
+	must.NoErr(t, openAPIContractErr, "load OpenAPI contract")
 	return openAPIContractDoc, openAPIContractRouter
 }
 
@@ -268,17 +263,11 @@ func readOpenAPIDocumentJSON(t *testing.T, target any) {
 	t.Helper()
 
 	documentPath, err := openAPIDocumentPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	raw, err := os.ReadFile(documentPath)
-	if err != nil {
-		t.Fatalf("read OpenAPI document: %v", err)
-	}
+	must.NoErr(t, err, "read OpenAPI document")
 	err = json.Unmarshal(raw, target)
-	if err != nil {
-		t.Fatalf("parse OpenAPI document: %v", err)
-	}
+	must.NoErr(t, err, "parse OpenAPI document")
 }
 
 func loadOpenAPIContractOnce() {
@@ -435,21 +424,13 @@ func TestOpenAPIValidationCopyPreservesNestedConstraints(t *testing.T) {
 		}}
 	}`)
 	document, err := loader.LoadFromData(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = document.Validate(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	raw, err := inlineOpenAPISchemaRefs(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	validationCopy, err := loader.LoadFromData(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	schema := validationCopy.Components.Schemas["Envelope"].Value
 	tests := []struct {
 		name  string
@@ -468,9 +449,7 @@ func TestOpenAPIValidationCopyPreservesNestedConstraints(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var body any
 			decodeErr := json.Unmarshal([]byte(tc.body), &body)
-			if decodeErr != nil {
-				t.Fatal(decodeErr)
-			}
+			must.NoErr(t, decodeErr)
 			validationErr := schema.VisitJSON(body, openapi3.EnableJSONSchema2020())
 			valid := validationErr == nil
 			if valid != tc.valid {
@@ -493,21 +472,15 @@ func TestHealthCheckConformsToOpenAPI(t *testing.T) {
 func TestHealthCheckDatabaseFailureConformsToOpenAPI(t *testing.T) {
 	app := setupTestApp(t)
 	err := app.DB.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
 	response := httptest.NewRecorder()
 	app.HealthCheck(response, request)
-	if response.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", response.Code)
-	}
+	must.Status(t, response, http.StatusInternalServerError)
 	assertOpenAPIExchange(t, "healthCheck", request, response)
 	var envelope helpers.JSONResponse
 	err = json.Unmarshal(response.Body.Bytes(), &envelope)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if envelope.Message != internalServerErrorMessage {
 		t.Fatalf("unsafe health error: %s", response.Body.String())
 	}
@@ -563,9 +536,7 @@ func TestStopPersonalHLSSession_AuthenticationDatabaseFailure(t *testing.T) {
 			app := setupSessionTestApp(t)
 			app.InitRouter()
 			err := app.DB.Close()
-			if err != nil {
-				t.Fatalf("close authentication database: %v", err)
-			}
+			must.NoErr(t, err, "close authentication database")
 			request := httptest.NewRequest(http.MethodPost, "/api/movies/5/hls/session/stop?playback_session="+testPlaybackSessionID, nil)
 			if credential == "bearer" {
 				request.Header.Set("Authorization", "Bearer igd_contract-database-failure")
@@ -576,18 +547,14 @@ func TestStopPersonalHLSSession_AuthenticationDatabaseFailure(t *testing.T) {
 
 			app.Router.ServeHTTP(response, request)
 
-			if response.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want 500: %s", response.Code, response.Body.String())
-			}
+			must.Status(t, response, http.StatusInternalServerError)
 			if response.Header().Get("Cache-Control") != "" {
 				t.Fatalf("middleware failure unexpectedly has handler cache policy: %v", response.Header())
 			}
 			assertOpenAPIExchange(t, "stopPersonalHlsSession", request, response)
 			var envelope helpers.JSONResponse
 			err = json.Unmarshal(response.Body.Bytes(), &envelope)
-			if err != nil {
-				t.Fatalf("decode authentication error: %v", err)
-			}
+			must.NoErr(t, err, "decode authentication error")
 			if !envelope.Error || envelope.Message != internalServerErrorMessage || envelope.Data != nil {
 				t.Fatalf("unexpected authentication error: %+v", envelope)
 			}
@@ -600,16 +567,9 @@ func TestLoginSessionCommitFailureConformsToOpenAPI(t *testing.T) {
 	app.InitRouter()
 	createTestUser(t, app, "Contract User", "contract@example.com", false)
 	_, err := app.DB.Exec(`CREATE TRIGGER fail_session_insert BEFORE INSERT ON sessions BEGIN SELECT RAISE(FAIL, 'private session storage failure'); END`)
-	if err != nil {
-		t.Fatalf("install session failure trigger: %v", err)
-	}
+	must.NoErr(t, err, "install session failure trigger")
 	request := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", fmt.Sprintf(`{"email":"contract@example.com","password":%q}`, testUserPassword))
-	response := httptest.NewRecorder()
-	app.Router.ServeHTTP(response, request)
-	if response.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500: %s", response.Code, response.Body.String())
-	}
-	assertOpenAPIExchange(t, "authenticateUser", request, response)
+	response := serveOpenAPIExchange(t, app.Router, "authenticateUser", request, http.StatusInternalServerError)
 	var envelope helpers.JSONResponse
 	err = json.Unmarshal(response.Body.Bytes(), &envelope)
 	if err != nil {
@@ -865,9 +825,7 @@ func TestOpenAPIAllRoutesMiddlewareErrors(t *testing.T) {
 			broken := strings.HasPrefix(credentials, "broken")
 			if broken {
 				err := app.DB.Close()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			for path, operations := range doc.Paths {
 				for method, operation := range operations {

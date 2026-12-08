@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestToggleLikeTrack_HTTPPersistsLikeAndUnlike(t *testing.T) {
@@ -26,12 +27,7 @@ func TestToggleLikeTrack_HTTPPersistsLikeAndUnlike(t *testing.T) {
 	toggle := func(t *testing.T) bool {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/music/tracks/%d/like", trackID), nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-		}
-		assertOpenAPIExchange(t, "toggleLikeTrack", req, w)
+		w := serveOpenAPIExchange(t, handler, "toggleLikeTrack", req, http.StatusOK)
 		var resp struct {
 			Data struct {
 				TrackID int64 `json:"track_id"`
@@ -39,20 +35,14 @@ func TestToggleLikeTrack_HTTPPersistsLikeAndUnlike(t *testing.T) {
 			} `json:"data"`
 		}
 		err := json.Unmarshal(w.Body.Bytes(), &resp)
-		if err != nil {
-			t.Fatalf("decode response: %v", err)
-		}
-		if resp.Data.TrackID != trackID {
-			t.Fatalf("track_id = %d, want %d", resp.Data.TrackID, trackID)
-		}
+		must.NoErr(t, err, "decode response")
+		must.Eq(t, "track_id", resp.Data.TrackID, trackID)
 		return resp.Data.IsLiked
 	}
 	liked := func(t *testing.T) bool {
 		t.Helper()
 		ids, err := app.Queries.GetLikedTrackIDsByUserID(context.Background(), user.ID)
-		if err != nil {
-			t.Fatalf("GetLikedTrackIDsByUserID: %v", err)
-		}
+		must.NoErr(t, err, "GetLikedTrackIDsByUserID")
 		return slices.Contains(ids, trackID)
 	}
 
@@ -109,14 +99,10 @@ func TestGetTracksAlphabetical_HasMore(t *testing.T) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
 		assertOpenAPIExchange(t, "getTracksAlphabetical", req, w)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		var page tracksPage
 		err := json.Unmarshal(w.Body.Bytes(), &page)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return page
 	}
 
@@ -294,9 +280,7 @@ func TestGetRandomTracksWithoutExclusionsReturnsTheWholeLibrary(t *testing.T) {
 		ExcludeIds: parseShuffleExcludeIDs(nil),
 		RowLimit:   10,
 	})
-	if err != nil {
-		t.Fatalf("GetRandomTracks failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRandomTracks failed")
 
 	if len(tracks) != 5 {
 		t.Fatalf("expected all 5 seeded tracks, got %d", len(tracks))
@@ -316,9 +300,7 @@ func TestGetRandomTracksOmitsExcludedIDs(t *testing.T) {
 		ExcludeIds: parseShuffleExcludeIDs([]string{"1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"}),
 		RowLimit:   20,
 	})
-	if err != nil {
-		t.Fatalf("GetRandomTracks failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRandomTracks failed")
 
 	if len(tracks) != 5 {
 		t.Fatalf("expected the 5 unexcluded tracks, got %d", len(tracks))
@@ -340,9 +322,7 @@ func TestGetRandomTracksReturnsNothingWhenEverythingIsExcluded(t *testing.T) {
 		ExcludeIds: parseShuffleExcludeIDs([]string{"1", "2", "3"}),
 		RowLimit:   10,
 	})
-	if err != nil {
-		t.Fatalf("GetRandomTracks failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRandomTracks failed")
 
 	if len(tracks) != 0 {
 		t.Fatalf("expected no tracks, got %d", len(tracks))
@@ -357,9 +337,7 @@ func TestGetRandomTracksHonoursTheLimit(t *testing.T) {
 		ExcludeIds: parseShuffleExcludeIDs(nil),
 		RowLimit:   7,
 	})
-	if err != nil {
-		t.Fatalf("GetRandomTracks failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRandomTracks failed")
 
 	if len(tracks) != 7 {
 		t.Fatalf("expected 7 tracks, got %d", len(tracks))

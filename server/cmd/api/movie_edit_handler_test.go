@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	moviescanner "igloo/cmd/internal/scanner/movie"
 	"igloo/cmd/internal/tmdb"
 )
@@ -38,18 +39,12 @@ func TestIdentifyMovie_HTTPPersistsTmdbMetadataAndRelationships(t *testing.T) {
 		MimeType:       "video/x-matroska",
 		Adult:          false,
 	})
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 	movie, err := app.Queries.GetMovieByID(ctx, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	err = app.Queries.MarkMovieTmdbRetry(ctx, movie.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tmdbDetails := tmdbMovieFromJSON(t, `{
 		"id": 603,
 		"title": "The Matrix",
@@ -77,18 +72,14 @@ func TestIdentifyMovie_HTTPPersistsTmdbMetadataAndRelationships(t *testing.T) {
 	req := newOpenAPIJSONRequest(http.MethodPut, "/api/movies/"+strconv.FormatInt(movie.ID, 10)+"/identify", `{"tmdb_id":603}`)
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "identifyMovie", req, w)
 	if artwork.count.Load() != 1 {
 		t.Fatalf("artwork passes requested = %d, want one for the new match's artwork", artwork.count.Load())
 	}
 
 	updated, err := app.Queries.GetMovieByID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get updated movie: %v", err)
-	}
+	must.NoErr(t, err, "get updated movie")
 	if updated.Title != "The Matrix" || !updated.TmdbID.Valid || updated.TmdbID.Int64 != 603 ||
 		!updated.Year.Valid || updated.Year.Int64 != 1999 || !updated.RunTime.Valid || updated.RunTime.Int64 != 120 || updated.AudienceRating.Float64 != 9 || updated.Duration.Float64 != 7200 {
 		t.Fatalf("updated movie = %+v, want TMDB metadata", updated)
@@ -100,33 +91,25 @@ func TestIdentifyMovie_HTTPPersistsTmdbMetadataAndRelationships(t *testing.T) {
 		t.Fatalf("retry cleanup: %d %v", retries, err)
 	}
 	genres, err := app.Queries.GetGenresByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get genres: %v", err)
-	}
+	must.NoErr(t, err, "get genres")
 	if movieGenreTags(genres) != "Action" {
 		t.Fatalf("genres = %+v, want Action", genres)
 	}
 
 	cast, err := app.Queries.GetCastByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get cast: %v", err)
-	}
+	must.NoErr(t, err, "get cast")
 	if len(cast) != 1 || cast[0].ArtistName != "Keanu Reeves" {
 		t.Fatalf("cast = %+v, want Keanu Reeves", cast)
 	}
 
 	crew, err := app.Queries.GetCrewByMovieID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get crew: %v", err)
-	}
+	must.NoErr(t, err, "get crew")
 	if len(crew) != 1 || crew[0].ArtistName != "Lana Wachowski" {
 		t.Fatalf("crew = %+v, want Lana Wachowski", crew)
 	}
 
 	extras, err := app.Queries.GetMovieExtraVideos(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get extras: %v", err)
-	}
+	must.NoErr(t, err, "get extras")
 	if len(extras) != 1 || extras[0].Title != "Trailer" {
 		t.Fatalf("extras = %+v, want Trailer", extras)
 	}
@@ -146,24 +129,18 @@ func TestIdentifyMovie_HTTPErrorPaths(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/api/movies/bad/identify", strings.NewReader(`{"tmdb_id":603}`))
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid movie id status = %d, want 400", w.Code)
-	}
+	must.Status(t, w, http.StatusBadRequest)
 
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPut, "/api/movies/1/identify", strings.NewReader(`{"tmdb_id":0}`))
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid tmdb id status = %d, want 400", w.Code)
-	}
+	must.Status(t, w, http.StatusBadRequest)
 
 	// The stub fails TMDB id 604, so a 404 proves the movie was checked first.
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPut, "/api/movies/999/identify", strings.NewReader(`{"tmdb_id":604}`))
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("missing movie status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound)
 
 	// For a movie that exists, an id TMDB does not know is the caller's bad
 	// field, not a server failure.
@@ -192,13 +169,9 @@ func TestUpdateMovieMetadata_PreservesOmittedNullableFields(t *testing.T) {
 		Year:          helpers.NullInt64(2001),
 		Certification: sql.NullString{String: "PG", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 	movie, err := app.Queries.GetMovieByID(ctx, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	actor := createTestUser(t, app, "Actor", "actor@example.com", true)
 	router := authenticatedRouter(t, app, actor.ID)
@@ -206,15 +179,11 @@ func TestUpdateMovieMetadata_PreservesOmittedNullableFields(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPatch, "/api/movies/"+strconv.FormatInt(movie.ID, 10), `{"title":"Updated"}`)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "updateMovieMetadata", req, w)
 
 	updated, err := app.Queries.GetMovieByID(ctx, movie.ID)
-	if err != nil {
-		t.Fatalf("get updated movie: %v", err)
-	}
+	must.NoErr(t, err, "get updated movie")
 	if updated.Title != "Updated" ||
 		!updated.Overview.Valid || updated.Overview.String != "Keep overview" ||
 		!updated.Year.Valid || updated.Year.Int64 != 2001 ||
@@ -240,14 +209,10 @@ func TestUpdateMovieMetadata_KeepsDownloadedArtwork(t *testing.T) {
 		PosterPathSource:   helpers.NullString("/poster.jpg"),
 		BackdropPathSource: helpers.NullString("/backdrop.jpg"),
 	})
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 	const posterCopy = "/api/static/movies/1/original_poster.jpg?v=1a2b3c4d"
 	_, err = app.DB.Exec(`UPDATE movies SET poster_path = ? WHERE id = ?`, posterCopy, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	actor := createTestUser(t, app, "Editor", "editor@example.com", true)
 	router := authenticatedRouter(t, app, actor.ID)
@@ -263,13 +228,9 @@ func TestUpdateMovieMetadata_KeepsDownloadedArtwork(t *testing.T) {
 	for _, body := range []string{`{"title":"Updated"}`, fmt.Sprintf(`{"title":"Updated","poster_path":%q}`, posterCopy), staleCopies} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, newOpenAPIJSONRequest(http.MethodPatch, path, body))
-		if w.Code != http.StatusOK {
-			t.Fatalf("title edit status = %d, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		updated, err := app.Queries.GetMovieByID(ctx, movieID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if updated.PosterPath.String != posterCopy || updated.PosterPathSource.String != "/poster.jpg" {
 			t.Fatalf("after editing %s poster = %q from %q, want the copy of /poster.jpg kept", body, updated.PosterPath.String, updated.PosterPathSource.String)
 		}
@@ -283,13 +244,9 @@ func TestUpdateMovieMetadata_KeepsDownloadedArtwork(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, newOpenAPIJSONRequest(http.MethodPatch, path, `{"poster_path":"/new-poster.jpg"}`))
-	if w.Code != http.StatusOK {
-		t.Fatalf("poster edit status = %d, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	updated, err := app.Queries.GetMovieByID(ctx, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if updated.PosterPath.String != "/new-poster.jpg" || updated.PosterPathSource.String != "/new-poster.jpg" {
 		t.Fatalf("after a poster edit poster = %q from %q, want the new path", updated.PosterPath.String, updated.PosterPathSource.String)
 	}
@@ -334,18 +291,12 @@ func TestIdentifyMovieDuringScannerLookup(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "movie.mkv")
 			err := os.WriteFile(path, []byte("movie"), 0600)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			// Seeded without a match so the scan below actually enriches it.
 			localID, err := app.Queries.UpsertMovie(ctx, database.UpsertMovieParams{Title: "Original", FilePath: path, FileName: "movie.mkv", Container: "mkv", MimeType: "video/x-matroska", AudienceRating: helpers.NullFloat64(9)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			local, err := app.Queries.GetMovieByID(ctx, localID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var wait sync.WaitGroup
 			probe := &cleanupRescanProbe{}
 			deps := moviescanner.Dependencies{DB: app.DB, Queries: app.Queries, Logger: app.Logger, Ffprobe: probe, ScanContext: ctx, Wait: &wait, ScannerDBMu: &app.ScannerDBMu, Now: func() time.Time { return time.Now().Add(2 * time.Minute) }, CurrentMoviesDirectory: func() sql.NullString { return helpers.NullString(root) }}
@@ -354,9 +305,7 @@ func TestIdentifyMovieDuringScannerLookup(t *testing.T) {
 			wait.Wait()
 			if changed {
 				err = os.WriteFile(path, []byte("changed movie"), 0600)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			client := &identifyDuringScanTmdb{entered: make(chan struct{}), release: make(chan struct{})}
 			app.Tmdb = client
@@ -380,15 +329,11 @@ func TestIdentifyMovieDuringScannerLookup(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("Identify blocked on scanner's remote request")
 			}
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("identify status=%d body=%s", recorder.Code, recorder.Body.String())
-			}
+			must.Status(t, recorder, http.StatusOK)
 			close(client.release)
 			wait.Wait()
 			current, err := app.Queries.GetMovieByID(ctx, local.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if current.Title != "Manual identity" || current.TmdbID.Int64 != 99 || current.AudienceRating.Float64 != 9 || current.Duration.Float64 != 120 || current.RunTime.Int64 != 2 {
 				t.Fatalf("scan overwrote Identify: %+v", current)
 			}
@@ -415,34 +360,22 @@ func TestIdentifyMovieRollsBackRetryCleanupFailure(t *testing.T) {
 	app := setupTestApp(t)
 	ctx := context.Background()
 	beforeID, err := app.Queries.UpsertMovie(ctx, database.UpsertMovieParams{Title: "Original", FilePath: "/rollback.mkv", FileName: "rollback.mkv", Container: "mkv", MimeType: "video/x-matroska", TmdbID: helpers.NullInt64(42), RunTime: helpers.NullInt64(120), AudienceRating: helpers.NullFloat64(9)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before, err := app.Queries.GetMovieByID(ctx, beforeID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = app.Queries.MarkMovieTmdbRetry(ctx, before.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.DB.Exec("CREATE TRIGGER reject_retry_cleanup BEFORE DELETE ON movie_tmdb_retries BEGIN SELECT RAISE(ABORT,'failure'); END")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	app.Tmdb = &stubTmdbClient{detailMovies: map[int]tmdb.TmdbMovie{99: {TmdbID: 99, Title: "New identity", Genres: []tmdb.Genre{{ID: 1, Name: "Drama"}}}}}
 	actor := createTestUser(t, app, "Actor", "actor@example.com", true)
 	router := authenticatedRouter(t, app, actor.ID)
 	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPut, "/api/movies/"+strconv.FormatInt(before.ID, 10)+"/identify", `{"tmdb_id":99}`)
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status=%d", w.Code)
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 	after, err := app.Queries.GetMovieByID(ctx, before.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("failed Identify published metadata")
 	}
@@ -463,21 +396,15 @@ func TestUpdateMovieMetadata_MissingUpdateRollsBack(t *testing.T) {
 	// behavior, including rollback of the trigger's deletion.
 	_, err := app.DB.Exec(`CREATE TRIGGER remove_movie_before_update BEFORE UPDATE ON movies
 	BEGIN DELETE FROM movies WHERE id = OLD.id; END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	actor := createTestUser(t, app, "Actor", "actor@example.com", true)
 	router := authenticatedRouter(t, app, actor.ID)
 	request := newOpenAPIJSONRequest(http.MethodPatch, fmt.Sprintf("/api/movies/%d", movieID), `{"title":"Changed"}`)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
-	if response.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500: %s", response.Code, response.Body.String())
-	}
+	must.Status(t, response, http.StatusInternalServerError)
 	movie, err := app.Queries.GetMovieByID(context.Background(), movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if movie.Title != "Original" {
 		t.Fatalf("failed update changed stored title to %q", movie.Title)
 	}
@@ -488,9 +415,7 @@ func tmdbMovieFromJSON(t *testing.T, payload string) tmdb.TmdbMovie {
 
 	var movie tmdb.TmdbMovie
 	err := json.Unmarshal([]byte(payload), &movie)
-	if err != nil {
-		t.Fatalf("unmarshal TMDB movie fixture: %v", err)
-	}
+	must.NoErr(t, err, "unmarshal TMDB movie fixture")
 	return movie
 }
 

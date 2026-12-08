@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 )
 
 func TestExtractSubtitleAsWebVTTMapsAbsoluteStreamAndNormalizesHardSpaces(t *testing.T) {
@@ -25,9 +26,7 @@ printf '%s\n' 'WEBVTT' '' '00:00.000 --> 00:01.000' 'hello\hworld'
 	sourcePath := filepath.Join(t.TempDir(), "movie source.mkv")
 
 	output, err := f.ExtractSubtitleAsWebVTT(context.Background(), sourcePath, 7)
-	if err != nil {
-		t.Fatalf("ExtractSubtitleAsWebVTT: %v", err)
-	}
+	must.NoErr(t, err, "ExtractSubtitleAsWebVTT")
 	if !strings.HasPrefix(string(output), "WEBVTT") {
 		t.Fatalf("output = %q, want WebVTT", output)
 	}
@@ -227,17 +226,11 @@ func TestStreamSubtitleMatroskaRelaysStdoutAndRunsTheBuiltArguments(t *testing.T
 	params := SubtitleStreamParams{InputPath: "/media/movie with spaces.mkv", StreamIndex: 3, StartSec: 12.5}
 
 	stream, err := f.StreamSubtitleMatroska(context.Background(), params)
-	if err != nil {
-		t.Fatalf("StreamSubtitleMatroska: %v", err)
-	}
+	must.NoErr(t, err, "StreamSubtitleMatroska")
 	output, err := io.ReadAll(stream)
-	if err != nil {
-		t.Fatalf("read stream: %v", err)
-	}
+	must.NoErr(t, err, "read stream")
 	err = stream.Wait()
-	if err != nil {
-		t.Fatalf("Wait: %v", err)
-	}
+	must.NoErr(t, err, "Wait")
 	if string(output) != "matroska bytes" {
 		t.Fatalf("output = %q", output)
 	}
@@ -254,13 +247,9 @@ func TestStreamSubtitleMatroskaWaitReportsABoundedStderrTail(t *testing.T) {
 	f := &ffmpeg{bin: script}
 
 	stream, err := f.StreamSubtitleMatroska(context.Background(), SubtitleStreamParams{InputPath: "/movie.mkv", StreamIndex: 1})
-	if err != nil {
-		t.Fatalf("StreamSubtitleMatroska: %v", err)
-	}
+	must.NoErr(t, err, "StreamSubtitleMatroska")
 	_, err = io.ReadAll(stream)
-	if err != nil {
-		t.Fatalf("read stream: %v", err)
-	}
+	must.NoErr(t, err, "read stream")
 	err = stream.Wait()
 	if err == nil {
 		t.Fatal("expected a stream failure")
@@ -284,14 +273,10 @@ func TestStreamSubtitleMatroskaCancellationEndsTheProcess(t *testing.T) {
 	defer cancel()
 
 	stream, err := f.StreamSubtitleMatroska(ctx, SubtitleStreamParams{InputPath: "/movie.mkv", StreamIndex: 1})
-	if err != nil {
-		t.Fatalf("StreamSubtitleMatroska: %v", err)
-	}
+	must.NoErr(t, err, "StreamSubtitleMatroska")
 	header := make([]byte, len("header"))
 	_, err = io.ReadFull(stream, header)
-	if err != nil {
-		t.Fatalf("read header: %v", err)
-	}
+	must.NoErr(t, err, "read header")
 	cancel()
 
 	waited := make(chan error, 1)
@@ -336,9 +321,7 @@ func TestExtractSubtitleMatroskaWritesASingleTrackWithSourceTimestamps(t *testin
 				OutputPath:      outputPath,
 				MaxBytes:        tt.maxBytes,
 			})
-			if err != nil {
-				t.Fatalf("ExtractSubtitleMatroska: %v", err)
-			}
+			must.NoErr(t, err, "ExtractSubtitleMatroska")
 
 			want := []string{
 				"-v", "error", "-nostdin", "-y",
@@ -385,9 +368,7 @@ printf '%s\n' 'WEBVTT' '' '00:01.000 --> 00:02.000' 'a\hb'
 			f := &ffmpeg{bin: script}
 
 			output, err := f.ExtractCachedSubtitleAsWebVTT(context.Background(), "/cache/4.mkv", tt.sourceStartSec)
-			if err != nil {
-				t.Fatalf("ExtractCachedSubtitleAsWebVTT: %v", err)
-			}
+			must.NoErr(t, err, "ExtractCachedSubtitleAsWebVTT")
 			if !strings.Contains(string(output), "a b") {
 				t.Fatalf("hard-space normalization failed: %q", output)
 			}

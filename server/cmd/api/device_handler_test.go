@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,19 +35,11 @@ func TestAuthenticateDevice_IssuesToken(t *testing.T) {
 	// A client whose token was revoked still sends it; the login must
 	// authenticate the credentials instead of rejecting the stale token.
 	req.Header.Set("Authorization", "Bearer "+deviceTokenPrefix+"stale-token")
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "authenticateDevice", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "authenticateDevice", req, http.StatusOK)
 
 	var resp quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode device login response: %v", err)
-	}
+	must.NoErr(t, err, "decode device login response")
 	if !strings.HasPrefix(resp.Data.Token, deviceTokenPrefix) {
 		t.Fatalf("token = %q, want %q prefix", resp.Data.Token, deviceTokenPrefix)
 	}
@@ -76,9 +69,7 @@ func TestAuthenticateDevice_IsRateLimited(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/device-login", strings.NewReader(body))
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("11th attempt status = %d, want 429, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusTooManyRequests, "11th attempt")
 	if got, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || got < 1 || got > 300 {
 		t.Fatalf("Retry-After = %q, want whole seconds within the 5-minute window", w.Header().Get("Retry-After"))
 	}
@@ -95,19 +86,11 @@ func TestGetDevices_SessionListsOwnDevices(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/devices", nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "getDevices", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "getDevices", req, http.StatusOK)
 
 	var resp deviceListResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("decode devices response: %v", err)
-	}
+	must.NoErr(t, err, "decode devices response")
 
 	if len(resp.Data.Devices) != 1 {
 		t.Fatalf("devices = %d, want 1 (only own devices)", len(resp.Data.Devices))
@@ -125,9 +108,7 @@ func TestDeviceRoutes_RejectDeviceTokenAuth(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "Living Room TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	tests := []struct {
 		name   string
@@ -159,14 +140,10 @@ func TestDeviceRoutes_RejectDeviceTokenAuth(t *testing.T) {
 
 	// The rejected requests must have had no side effects.
 	unchanged, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device after rejected requests: %v", err)
-	}
+	must.NoErr(t, err, "lookup device after rejected requests")
 	var unchangedName string
 	err = app.DB.QueryRow("SELECT name FROM devices WHERE id = ?", unchanged.ID).Scan(&unchangedName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unchangedName != "Living Room TV" {
 		t.Fatalf("name = %q, want unchanged %q", unchangedName, "Living Room TV")
 	}
@@ -175,9 +152,7 @@ func TestDeviceRoutes_RejectDeviceTokenAuth(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("token after rejected revoke status = %d, want 200 (device must not be deleted)", w.Code)
-	}
+	must.Status(t, w, http.StatusOK, "token after rejected revoke (device must not be deleted)")
 }
 
 func TestRevokeDevice_InvalidatesToken(t *testing.T) {
@@ -188,9 +163,7 @@ func TestRevokeDevice_InvalidatesToken(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "Old Tablet", "android")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	// Authenticate once first so the token is resolved and cached; revocation
 	// has to invalidate that entry, not just the row.
@@ -198,27 +171,18 @@ func TestRevokeDevice_InvalidatesToken(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("pre-revoke status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	req = httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/devices/%d", device.ID), nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("revoke status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "revokeDevice", req, w)
+	serveOpenAPIExchange(t, app.Router, "revokeDevice", req, http.StatusOK)
 
 	// The revoked token no longer authenticates.
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("revoked token status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 // Devices cascade away with their user, so the cached bearer resolution has to
@@ -234,26 +198,17 @@ func TestDeleteUserAccount_InvalidatesDeviceTokens(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("pre-delete status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/user/", nil)
 	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "deleteUserAccount", req, w)
+	serveOpenAPIExchange(t, app.Router, "deleteUserAccount", req, http.StatusOK)
 
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("post-delete status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 func TestRevokeDevice_CannotRevokeOtherUsersDevice(t *testing.T) {
@@ -265,18 +220,14 @@ func TestRevokeDevice_CannotRevokeOtherUsersDevice(t *testing.T) {
 	token := createTestDevice(t, app, owner.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/devices/%d", device.ID), nil)
 	req.AddCookie(newAuthSessionCookie(t, app, attacker.ID))
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("cross-user revoke status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestRenameDevice_CannotRenameOtherUsersDevice(t *testing.T) {
@@ -288,9 +239,7 @@ func TestRenameDevice_CannotRenameOtherUsersDevice(t *testing.T) {
 	token := createTestDevice(t, app, owner.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	body := `{"name":"Hacked"}`
 	req := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/devices/%d", device.ID), strings.NewReader(body))
@@ -298,19 +247,13 @@ func TestRenameDevice_CannotRenameOtherUsersDevice(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("cross-user rename status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 
 	unchanged, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device after rename attempt: %v", err)
-	}
+	must.NoErr(t, err, "lookup device after rename attempt")
 	var unchangedName string
 	err = app.DB.QueryRow("SELECT name FROM devices WHERE id = ?", unchanged.ID).Scan(&unchangedName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unchangedName != "TV" {
 		t.Fatalf("name = %q, want unchanged %q", unchangedName, "TV")
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 
 	"github.com/gorilla/websocket"
 )
@@ -139,30 +140,20 @@ func readWatchRoomEvent(t *testing.T, conn *websocket.Conn) watchRoomWSTestEvent
 	t.Helper()
 
 	err := conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	if err != nil {
-		t.Fatalf("set read deadline: %v", err)
-	}
+	must.NoErr(t, err, "set read deadline")
 
 	var raw json.RawMessage
 	err = conn.ReadJSON(&raw)
-	if err != nil {
-		t.Fatalf("read websocket event: %v", err)
-	}
+	must.NoErr(t, err, "read websocket event")
 	var value any
 	err = json.Unmarshal(raw, &value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	document, _ := loadOpenAPIContract(t)
 	err = document.Components.Schemas["WatchRoomServerEvent"].Value.VisitJSON(value)
-	if err != nil {
-		t.Fatalf("server event schema: %v", err)
-	}
+	must.NoErr(t, err, "server event schema")
 	var event watchRoomWSTestEvent
 	err = json.Unmarshal(raw, &event)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return event
 }
 
@@ -212,9 +203,7 @@ func expectNoEventType(t *testing.T, conn *websocket.Conn, forbiddenType string)
 	t.Helper()
 
 	err := conn.SetReadDeadline(time.Now().Add(expectNoEventWait))
-	if err != nil {
-		t.Fatalf("set read deadline: %v", err)
-	}
+	must.NoErr(t, err, "set read deadline")
 
 	for {
 		var event watchRoomWSTestEvent
@@ -236,9 +225,7 @@ func expectSocketToClose(t *testing.T, conn *websocket.Conn) {
 	t.Helper()
 
 	err := conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if err != nil {
-		t.Fatalf("set read deadline: %v", err)
-	}
+	must.NoErr(t, err, "set read deadline")
 
 	for {
 		_, _, err = conn.ReadMessage()
@@ -292,9 +279,7 @@ func TestWatchRoomWebSocket_LoadsSessionReadOnlyWithoutCommit(t *testing.T) {
 	}
 
 	snapshot := readUntilEventType(t, conn, "room_snapshot")
-	if snapshot.RoomID != room.ID {
-		t.Fatalf("snapshot room_id = %d, want %d", snapshot.RoomID, room.ID)
-	}
+	must.Eq(t, "snapshot room_id", snapshot.RoomID, room.ID)
 
 	if setCookies := resp.Header.Values("Set-Cookie"); len(setCookies) != 0 {
 		t.Fatalf("websocket handshake wrote session cookies: %v", setCookies)
@@ -333,9 +318,7 @@ func TestWatchRoomWebSocket_PingPongAndIgnoresMalformedMessages(t *testing.T) {
 	}
 
 	pong := readUntilEventType(t, conn, "pong")
-	if pong.RoomID != room.ID {
-		t.Fatalf("pong room_id = %d, want %d", pong.RoomID, room.ID)
-	}
+	must.Eq(t, "pong room_id", pong.RoomID, room.ID)
 }
 
 func TestIsAllowedWatchRoomOrigin(t *testing.T) {
@@ -436,9 +419,7 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			t.Setenv("VITE_DEV_SERVER", tt.viteDevServer)
 
 			got := isAllowedWatchRoomOrigin(req)
-			if got != tt.want {
-				t.Fatalf("isAllowedWatchRoomOrigin() = %v, want %v", got, tt.want)
-			}
+			must.Eq(t, "isAllowedWatchRoomOrigin()", got, tt.want)
 		})
 	}
 }
@@ -505,9 +486,7 @@ func TestWatchRoomWebSocket_BroadcastsPlaybackChanges(t *testing.T) {
 		"type":         "play",
 		"position_sec": 12.5,
 	})
-	if err != nil {
-		t.Fatalf("owner send play event: %v", err)
-	}
+	must.NoErr(t, err, "owner send play event")
 
 	playEvent := readUntilEventType(t, guestConn, "playback_changed")
 	if playEvent.Playback == nil {
@@ -524,9 +503,7 @@ func TestWatchRoomWebSocket_BroadcastsPlaybackChanges(t *testing.T) {
 		"type":         "seek",
 		"position_sec": 42.0,
 	})
-	if err != nil {
-		t.Fatalf("guest send seek event: %v", err)
-	}
+	must.NoErr(t, err, "guest send seek event")
 
 	seekEvent := readUntilPlaybackPosition(t, ownerConn, 41.5, 42.5)
 	if seekEvent.Playback == nil {
@@ -537,9 +514,7 @@ func TestWatchRoomWebSocket_BroadcastsPlaybackChanges(t *testing.T) {
 		"type":         "pause",
 		"position_sec": 45.0,
 	})
-	if err != nil {
-		t.Fatalf("owner send pause event: %v", err)
-	}
+	must.NoErr(t, err, "owner send pause event")
 
 	pauseEvent := readUntilPlaybackPosition(t, guestConn, 44.5, 45.5)
 	if pauseEvent.Playback == nil {
@@ -572,9 +547,7 @@ func TestWatchRoomWebSocket_JoinSnapshotReflectsCurrentPlaybackState(t *testing.
 		"type":         "play",
 		"position_sec": 18.5,
 	})
-	if err != nil {
-		t.Fatalf("owner send play event: %v", err)
-	}
+	must.NoErr(t, err, "owner send play event")
 
 	playEvent := readUntilPlaybackPosition(t, guestConn, 18.0, 19.5)
 	if playEvent.Playback == nil || playEvent.Playback.Paused {
@@ -584,9 +557,7 @@ func TestWatchRoomWebSocket_JoinSnapshotReflectsCurrentPlaybackState(t *testing.
 	err = guestConn.WriteJSON(map[string]any{
 		"type": "join",
 	})
-	if err != nil {
-		t.Fatalf("guest send join event: %v", err)
-	}
+	must.NoErr(t, err, "guest send join event")
 
 	joinSnapshot := readUntilEventType(t, guestConn, "room_snapshot")
 	if joinSnapshot.Playback == nil {
@@ -670,9 +641,7 @@ func TestWatchRoomWebSocket_ReceivesRoomDeletedOnDelete(t *testing.T) {
 	_ = readUntilEventType(t, guestConn, "room_snapshot")
 
 	err := app.Queries.DeleteWatchRoom(ctx, room.ID)
-	if err != nil {
-		t.Fatalf("delete watch room query failed: %v", err)
-	}
+	must.NoErr(t, err, "delete watch room query failed")
 	app.WatchRoomHub.deleteRoom(room.ID)
 
 	ownerDeleted := readUntilEventType(t, ownerConn, "room_deleted")
@@ -725,9 +694,7 @@ func TestDeletingRoomOwnerEndsTheirRooms(t *testing.T) {
 			room := createTestRoom(t, app, ownerID, movieID)
 			addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
 			_, err := app.loadAuthorizedWatchRoom(ctx, room.ID, guest.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			server := setupWatchRoomWSTestServer(t, app)
 			guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
 			defer guestConn.Close()
@@ -737,9 +704,7 @@ func TestDeletingRoomOwnerEndsTheirRooms(t *testing.T) {
 			serveOpenAPIExchange(t, authenticatedRouter(t, app, callerID), tt.operationID, tt.request(ownerID), http.StatusOK)
 
 			event := readUntilEventType(t, guestConn, "room_deleted")
-			if event.RoomID != room.ID {
-				t.Fatalf("room_deleted room_id = %d, want %d", event.RoomID, room.ID)
-			}
+			must.Eq(t, "room_deleted room_id", event.RoomID, room.ID)
 			app.WatchRoomAuthCache.mu.Lock()
 			_, cached := app.WatchRoomAuthCache.entries[watchRoomAuthKey{roomID: room.ID, userID: guest.ID}]
 			app.WatchRoomAuthCache.mu.Unlock()
@@ -986,17 +951,11 @@ func TestWatchRoomClientEventsConformToOpenAPI(t *testing.T) {
 		t.Run(tc.body, func(t *testing.T) {
 			var value any
 			err := json.Unmarshal([]byte(tc.body), &value)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = document.Components.Schemas["WatchRoomClientEvent"].Value.VisitJSON(value)
-			if err != nil {
-				t.Fatalf("client schema: %v", err)
-			}
+			must.NoErr(t, err, "client schema")
 			err = conn.WriteMessage(websocket.TextMessage, []byte(tc.body))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			event := readWatchRoomEvent(t, conn)
 			if event.Type != tc.event {
 				t.Fatalf("event = %+v, want %s", event, tc.event)
@@ -1213,9 +1172,7 @@ func TestWatchRoomWebSocket_RoomsAreIsolated(t *testing.T) {
 	}
 
 	playEvent := readUntilEventType(t, connA, "playback_changed")
-	if playEvent.RoomID != roomA.ID {
-		t.Fatalf("playback_changed room_id = %d, want %d", playEvent.RoomID, roomA.ID)
-	}
+	must.Eq(t, "playback_changed room_id", playEvent.RoomID, roomA.ID)
 
 	expectNoEventType(t, connB, "playback_changed")
 }
@@ -1381,9 +1338,7 @@ func watchRoomMemberIDs(t *testing.T, app *Application, roomID int64) []int64 {
 	t.Helper()
 
 	ids, err := app.Queries.ListWatchRoomMemberIDs(context.Background(), roomID)
-	if err != nil {
-		t.Fatalf("list members: %v", err)
-	}
+	must.NoErr(t, err, "list members")
 	return ids
 }
 
@@ -1490,9 +1445,7 @@ func TestWatchRoomWebSocket_ClosedWhenCredentialRevoked(t *testing.T) {
 			readUntilEventType(t, deviceConn, "room_snapshot")
 
 			w := tc.revoke(t, app, ownerID, cookie, devices[0].ID)
-			if w.Code != http.StatusOK {
-				t.Fatalf("revoke status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 
 			closed, kept := cookieConn, deviceConn
 			if tc.closes == "device" {
@@ -1501,9 +1454,7 @@ func TestWatchRoomWebSocket_ClosedWhenCredentialRevoked(t *testing.T) {
 			expectSocketToClose(t, closed)
 			// The other socket still answers, and was never told to leave.
 			err = kept.WriteMessage(websocket.TextMessage, []byte(`{"type":"ping"}`))
-			if err != nil {
-				t.Fatalf("kept socket write: %v", err)
-			}
+			must.NoErr(t, err, "kept socket write")
 			for {
 				event := readWatchRoomEvent(t, kept)
 				if event.Type == "room_access_revoked" {
@@ -1535,9 +1486,7 @@ func TestWatchRoomWebSocket_PasswordChangeClosesOtherSessions(t *testing.T) {
 
 	body := fmt.Sprintf(`{"current_password":%q,"new_password":"a new correct horse"}`, testUserPassword)
 	w := serveWithCookie(t, app, newAuthSessionCookie(t, app, ownerID), http.MethodPut, "/api/user/password", body)
-	if w.Code != http.StatusOK {
-		t.Fatalf("password change status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	expectSocketToClose(t, otherConn)
 	expectSocketToClose(t, deviceConn)
@@ -1598,9 +1547,7 @@ func TestWatchRoomWebSocket_OversizedFrameClosesConnection(t *testing.T) {
 
 	padding := strings.Repeat(" ", watchRoomReadLimit)
 	err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"ping"`+padding+`}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	expectSocketToClose(t, conn)
 }
 
@@ -1608,9 +1555,7 @@ func TestWatchRoomWebSocket_ClampsPositionToMovieDuration(t *testing.T) {
 	app := setupTestApp(t)
 	ownerID, movieID := createTestUserAndMovie(t, app)
 	_, err := app.DB.Exec(`UPDATE movies SET duration = 120 WHERE id = ?`, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID)
 	server := setupWatchRoomWSTestServer(t, app)
@@ -1620,9 +1565,7 @@ func TestWatchRoomWebSocket_ClampsPositionToMovieDuration(t *testing.T) {
 	readUntilEventType(t, conn, "room_snapshot")
 
 	err = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"seek","position_sec":1e12}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	event := readUntilEventType(t, conn, watchRoomPlaybackChangedEvent)
 	if event.Playback == nil || event.Playback.PositionSec != 120 {
 		t.Fatalf("playback = %+v, want position clamped to 120", event.Playback)
@@ -1725,9 +1668,7 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 			name: "room deleted",
 			change: func(t *testing.T, app *Application, roomID, _ int64) {
 				err := app.deleteWatchRoom(context.Background(), roomID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			},
 			want: "room_deleted",
 		},
@@ -1738,9 +1679,7 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 					RoomID: roomID,
 					UserID: guestID,
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			},
 			want: "room_access_revoked",
 		},
@@ -1768,9 +1707,7 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 			}
 			var event watchRoomWSTestEvent
 			err := json.Unmarshal(<-client.send, &event)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if event.Type != tc.want {
 				t.Fatalf("event = %q, want %q", event.Type, tc.want)
 			}
@@ -1791,9 +1728,7 @@ func TestWatchRoomCredentialCurrent_RejectsALoggedOutCookieSession(t *testing.T)
 	ownerID, _ := createTestUserAndMovie(t, app)
 	cookie := newAuthSessionCookie(t, app, ownerID)
 	version, err := app.Queries.GetUserSessionVersion(context.Background(), ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	auth := watchRoomClientAuth{sessionToken: cookie.Value, sessionVersion: version}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 
@@ -1802,9 +1737,7 @@ func TestWatchRoomCredentialCurrent_RejectsALoggedOutCookieSession(t *testing.T)
 	}
 
 	err = app.SessionManager.Store.Delete(cookie.Value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if app.watchRoomCredentialCurrent(req, ownerID, auth) {
 		t.Fatal("a logged-out session was still allowed")
 	}

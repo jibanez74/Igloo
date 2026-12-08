@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // The parsed version keys persisted remux-safety verdicts, so an unreadable
@@ -193,9 +194,7 @@ func TestSupportsIntelQSVScaleRequiresEncodeAndScaleSupport(t *testing.T) {
 			}
 
 			got := caps.SupportsIntelQSVScale()
-			if got != tt.want {
-				t.Fatalf("SupportsIntelQSVScale() = %v, want %v", got, tt.want)
-			}
+			must.Eq(t, "SupportsIntelQSVScale()", got, tt.want)
 		})
 	}
 }
@@ -231,9 +230,7 @@ func TestSupportsAppleVTTonemapRequiresTheRuntimeProbe(t *testing.T) {
 			}
 
 			got := caps.SupportsAppleVTTonemap()
-			if got != tt.want {
-				t.Fatalf("SupportsAppleVTTonemap() = %v, want %v", got, tt.want)
-			}
+			must.Eq(t, "SupportsAppleVTTonemap()", got, tt.want)
 		})
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -25,9 +26,7 @@ func TestGetLatestShows_NewestFirst(t *testing.T) {
  INSERT INTO shows (directory_path, local_name, name)
  VALUES ('/shows/Unenriched Show', 'Unenriched Show', 'Unenriched Show');
  `)
-	if err != nil {
-		t.Fatalf("seed shows: %v", err)
-	}
+	must.NoErr(t, err, "seed shows")
 
 	response := httptest.NewRecorder()
 	authenticatedRouter(t, app, user.ID).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/shows/latest", nil))
@@ -43,9 +42,7 @@ func TestGetLatestShows_NewestFirst(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 	if len(body.Data.Shows) != 2 || body.Data.Shows[0].Name != "Unenriched Show" {
 		t.Fatalf("shows = %+v, want the last inserted show first", body.Data.Shows)
 	}
@@ -102,20 +99,13 @@ func TestGetShowDetails_ConformsToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/details/%d", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusOK, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowDetails", request, http.StatusOK)
 
 	// Every collection is asserted non-empty: an empty array validates against
 	// the contract vacuously, so a seeding failure would pass silently.
 	var body showDetailsBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 
 	if body.Data.Show.Name != "Contract Detail Show" {
 		t.Fatalf("show name = %q, want %q", body.Data.Show.Name, "Contract Detail Show")
@@ -174,44 +164,6 @@ func TestGetShowDetails_ConformsToOpenAPI(t *testing.T) {
 	if len(body.Data.ExtraVideos) != 1 {
 		t.Fatalf("extra_videos length = %d, want 1", len(body.Data.ExtraVideos))
 	}
-
-	assertOpenAPIExchange(t, "getShowDetails", request, response)
-}
-
-func TestGetShowDetails_RejectsUnparsableID(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Show Bad ID User", "show-bad-id@example.com", false)
-
-	handler := authenticatedRouter(t, app, user.ID)
-
-	request := httptest.NewRequest(http.MethodGet, "/api/shows/details/not-a-number", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusBadRequest, response.Body.String())
-	}
-
-	assertOpenAPIResponse(t, "getShowDetails", request, response)
-}
-
-func TestGetShowDetails_UnknownShowIsNotFound(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Show Missing User", "show-missing@example.com", false)
-
-	handler := authenticatedRouter(t, app, user.ID)
-
-	request := httptest.NewRequest(http.MethodGet, "/api/shows/details/999999", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusNotFound, response.Body.String())
-	}
-
-	assertOpenAPIExchange(t, "getShowDetails", request, response)
 }
 
 type showSeasonEpisodesBody struct {
@@ -240,18 +192,11 @@ func TestGetShowSeasonEpisodes_ConformsToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/1/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusOK, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", request, http.StatusOK)
 
 	var body showSeasonEpisodesBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 
 	if body.Data.Season.SeasonNumber != 1 {
 		t.Fatalf("season_number = %d, want 1", body.Data.Season.SeasonNumber)
@@ -266,8 +211,6 @@ func TestGetShowSeasonEpisodes_ConformsToOpenAPI(t *testing.T) {
 	if body.Data.Episodes[1].TmdbRuntime.Valid {
 		t.Fatalf("expected the unenriched episode to have a null tmdb_runtime, got %+v", body.Data.Episodes[1].TmdbRuntime)
 	}
-
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", request, response)
 }
 
 // Specials are season zero, which the route must treat as a real season rather
@@ -281,18 +224,11 @@ func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/0/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusOK, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", request, http.StatusOK)
 
 	var body showSeasonEpisodesBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 
 	if body.Data.Season.SeasonNumber != 0 {
 		t.Fatalf("season_number = %d, want 0", body.Data.Season.SeasonNumber)
@@ -300,87 +236,47 @@ func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 	if len(body.Data.Episodes) != 1 {
 		t.Fatalf("episodes length = %d, want 1", len(body.Data.Episodes))
 	}
-
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", request, response)
-}
-
-func TestGetShowSeasonEpisodes_UnknownSeasonIsNotFound(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Missing Season User", "missing-season@example.com", false)
-	showID := seedContractShow(t, app)
-
-	handler := authenticatedRouter(t, app, user.ID)
-
-	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/47/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusNotFound, response.Body.String())
-	}
-
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", request, response)
 }
 
 // A season number that exists for some other show must not leak across shows.
-func TestGetShowSeasonEpisodes_UnknownShowIsNotFound(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Missing Show Season User", "missing-show-season@example.com", false)
-	seedContractShow(t, app)
-
-	handler := authenticatedRouter(t, app, user.ID)
-
-	request := httptest.NewRequest(http.MethodGet, "/api/shows/999999/seasons/1/episodes", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusNotFound, response.Body.String())
-	}
-
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", request, response)
-}
-
-func TestGetShowSeasonEpisodes_RejectsUnparsableSeasonNumber(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Bad Season User", "bad-season@example.com", false)
-	showID := seedContractShow(t, app)
-
-	handler := authenticatedRouter(t, app, user.ID)
-
-	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/not-a-number/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusBadRequest, response.Body.String())
-	}
-
-	assertOpenAPIResponse(t, "getShowSeasonEpisodes", request, response)
-}
-
 // A negative season parses, but the contract's SeasonNumberPath starts at zero,
 // so it is rejected as invalid rather than looked up and reported missing.
-func TestGetShowSeasonEpisodes_RejectsNegativeSeasonNumber(t *testing.T) {
+// Unparsable and negative ids are outside the request schema, so only the
+// response is validated against the contract.
+func TestShowRoutes_RejectBadAndUnknownIDs(t *testing.T) {
 	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Negative Season User", "negative-season@example.com", false)
+	user := createTestUser(t, app, "Show Bad ID User", "show-bad-id@example.com", false)
 	showID := seedContractShow(t, app)
-
 	handler := authenticatedRouter(t, app, user.ID)
 
-	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/-1/episodes", showID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d, body = %s", response.Code, http.StatusBadRequest, response.Body.String())
+	episodesPath := func(season string) string {
+		return fmt.Sprintf("/api/shows/%d/seasons/%s/episodes", showID, season)
+	}
+	tests := []struct {
+		name        string
+		operationID string
+		target      string
+		status      int
+		validate    func(*testing.T, string, *http.Request, *httptest.ResponseRecorder)
+	}{
+		{"GetShowDetails_RejectsUnparsableID", "getShowDetails", "/api/shows/details/not-a-number", http.StatusBadRequest, assertOpenAPIResponse},
+		{"GetShowDetails_UnknownShowIsNotFound", "getShowDetails", "/api/shows/details/999999", http.StatusNotFound, assertOpenAPIExchange},
+		{"GetShowSeasonEpisodes_UnknownSeasonIsNotFound", "getShowSeasonEpisodes", episodesPath("47"), http.StatusNotFound, assertOpenAPIExchange},
+		{"GetShowSeasonEpisodes_UnknownShowIsNotFound", "getShowSeasonEpisodes", "/api/shows/999999/seasons/1/episodes", http.StatusNotFound, assertOpenAPIExchange},
+		{"GetShowSeasonEpisodes_RejectsUnparsableSeasonNumber", "getShowSeasonEpisodes", episodesPath("not-a-number"), http.StatusBadRequest, assertOpenAPIResponse},
+		{"GetShowSeasonEpisodes_RejectsNegativeSeasonNumber", "getShowSeasonEpisodes", episodesPath("-1"), http.StatusBadRequest, assertOpenAPIResponse},
 	}
 
-	assertOpenAPIResponse(t, "getShowSeasonEpisodes", request, response)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, tt.target, nil)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+
+			must.Status(t, response, tt.status)
+			tt.validate(t, tt.operationID, request, response)
+		})
+	}
 }
 
 // Sorting is case-insensitive on name and per_page is clamped, never rejected.
@@ -394,9 +290,7 @@ func TestGetShowsLibrary_SortsAndClampsPerPage(t *testing.T) {
  INSERT INTO shows (directory_path, local_name, name) VALUES ('/shows/Alpha', 'Alpha', 'Alpha');
  INSERT INTO shows (directory_path, local_name, name) VALUES ('/shows/gamma', 'gamma', 'gamma');
  `)
-	if err != nil {
-		t.Fatalf("seed shows: %v", err)
-	}
+	must.NoErr(t, err, "seed shows")
 
 	handler := authenticatedRouter(t, app, user.ID)
 
@@ -431,16 +325,12 @@ func TestGetShowsLibrary_SortsAndClampsPerPage(t *testing.T) {
 				} `json:"data"`
 			}
 			err := json.Unmarshal(response.Body.Bytes(), &body)
-			if err != nil {
-				t.Fatalf("decode body: %v", err)
-			}
+			must.NoErr(t, err, "decode body")
 
 			if body.Data.Total != 3 || body.Data.PerPage != tc.wantPerPage {
 				t.Fatalf("total = %d, per_page = %d, want 3 and %d", body.Data.Total, body.Data.PerPage, tc.wantPerPage)
 			}
-			if len(body.Data.Shows) != len(tc.wantNames) {
-				t.Fatalf("shows length = %d, want %d", len(body.Data.Shows), len(tc.wantNames))
-			}
+			must.Eq(t, "shows length", len(body.Data.Shows), len(tc.wantNames))
 			for i, want := range tc.wantNames {
 				if body.Data.Shows[i].Name != want {
 					t.Fatalf("shows[%d] = %q, want %q", i, body.Data.Shows[i].Name, want)
@@ -461,9 +351,7 @@ func TestGetShowsByGenre_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	showID := seedContractShow(t, app)
 	var genreID int64
 	err := app.DB.QueryRow("SELECT genre_id FROM show_genres WHERE show_id = ?", showID).Scan(&genreID)
-	if err != nil {
-		t.Fatalf("read seeded show genre: %v", err)
-	}
+	must.NoErr(t, err, "read seeded show genre")
 	for _, name := range []string{"beta", "gamma"} {
 		var siblingID int64
 		err = app.DB.QueryRow("INSERT INTO shows (directory_path, local_name, name) VALUES (?, ?, ?) RETURNING id", "/shows/"+name, name, name).Scan(&siblingID)
@@ -532,9 +420,7 @@ func TestGetShowsStats_CountsShowsSeasonsAndEpisodes(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode stats: %v", err)
-	}
+	must.NoErr(t, err, "decode stats")
 
 	if body.Data.TotalShows != 1 || body.Data.TotalSeasons != 3 || body.Data.TotalEpisodes != 4 {
 		t.Fatalf("stats = %+v, want shows=1 seasons=3 episodes=4", body.Data)

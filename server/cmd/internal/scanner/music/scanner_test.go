@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 
@@ -54,9 +55,7 @@ func setupMusicScannerDatabase(t testing.TB, source string) *Scanner {
 func (app *Scanner) processMusicBatchForTest(t testing.TB, ctx context.Context, files []scanner.ScanFile) (scanned, skipped, errCount int) {
 	t.Helper()
 	scanIndex, _, err := app.loadMusicScanIndex(ctx, nil, nil)
-	if err != nil {
-		t.Fatalf("load music scan index: %v", err)
-	}
+	must.NoErr(t, err, "load music scan index")
 
 	return app.processMusicFixtureBatch(t, ctx, newMusicScanContext(scanIndex), files)
 }
@@ -210,13 +209,9 @@ func prepareMusicFixtures(t testing.TB, files []scanner.ScanFile) {
 			t.Fatal(err)
 		}
 		err = os.MkdirAll(filepath.Dir(file.Path), 0755)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		f, err := os.OpenFile(file.Path, os.O_CREATE|os.O_WRONLY, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = f.Truncate(file.Size)
 		closeErr := f.Close()
 		if err != nil || closeErr != nil {

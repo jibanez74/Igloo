@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -24,9 +25,7 @@ func TestReconciliationBoundariesAndSeenPaths(t *testing.T) {
 		{ID: 5, Path: root},
 	}
 	r, err := NewReconciliation(context.Background(), root+"/.", files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r.MarkSeen(filepath.Join(root, "seen.mkv"))
 	if !reflect.DeepEqual(r.Unseen(), files[:1]) {
 		t.Fatalf("unseen = %+v", r.Unseen())
@@ -40,9 +39,7 @@ func TestReconciliationConfirmsOnlyNonexistence(t *testing.T) {
 			path := filepath.Join(root, "file.mkv")
 			file := CatalogFile{ID: 1, Path: path}
 			r, err := NewReconciliation(context.Background(), root, []CatalogFile{file})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			wantMissing := false
 			switch name {
 			case "missing":
@@ -76,9 +73,7 @@ func TestReconciliationConfirmsOnlyNonexistence(t *testing.T) {
 					return os.Stat(p)
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			missing, err := r.ConfirmMissing(context.Background(), file)
 			if missing != wantMissing {
 				t.Fatalf("missing=%v error=%v", missing, err)
@@ -95,9 +90,7 @@ func TestReconciliationRejectsUnavailableRoot(t *testing.T) {
 	}
 	path := filepath.Join(root, "file")
 	err = os.WriteFile(path, nil, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = NewReconciliation(context.Background(), path, nil)
 	if err == nil {
 		t.Fatal("accepted file root")
@@ -110,14 +103,10 @@ func TestReconciliationRevalidatesRootAndAbsence(t *testing.T) {
 			parent := t.TempDir()
 			root := filepath.Join(parent, "library")
 			err := os.Mkdir(root, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			file := CatalogFile{ID: 1, Path: filepath.Join(root, "missing.mkv")}
 			r, err := NewReconciliation(context.Background(), root, []CatalogFile{file})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			missing, err := r.ConfirmMissing(ctx, file)
@@ -151,16 +140,12 @@ func TestReconciliationRevalidatesRootAndAbsence(t *testing.T) {
 				r.stat = func(path string) (os.FileInfo, error) {
 					if path == file.Path {
 						removeErr := os.Remove(root)
-						if removeErr != nil {
-							t.Fatal(removeErr)
-						}
+						must.NoErr(t, removeErr)
 					}
 					return os.Stat(path)
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			missing, err = r.ConfirmMissing(ctx, file)
 			if missing {
 				t.Fatal("unsafe deletion permitted")
@@ -177,19 +162,13 @@ func TestReconciliationUsesCleanedAbsolutePaths(t *testing.T) {
 	path := filepath.Join(root, "file.mkv")
 	scannertest.WriteFile(t, path, "existing")
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	relative, err := filepath.Rel(cwd, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, stored := range []string{relative, root + "/absent/../file.mkv"} {
 		file := CatalogFile{ID: 1, Path: stored}
 		r, err := NewReconciliation(context.Background(), root, []CatalogFile{file})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(r.Unseen()) != 1 {
 			t.Fatal("cleaned candidate was excluded")
 		}
@@ -209,9 +188,7 @@ func TestReconciliationUsesCleanedAbsolutePaths(t *testing.T) {
 func guardFixture(t *testing.T) (string, TxRunner) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db, queries := scannertest.OpenDB(t, ":memory:")
 	return root, TxRunner{DB: db, Mu: &sync.Mutex{}, Queries: queries}
 }
@@ -234,13 +211,9 @@ func TestReconciliationGuardKeepsEverythingAfterACatchUpThatFoundNothing(t *test
 		{&Changes{Paths: []string{"A"}}, 0},
 	} {
 		r, err := NewReconciliation(context.Background(), root, files)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		kept, err := r.Guard(context.Background(), tx, tc.changes, mountTable())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if kept.Files != tc.kept || len(r.Unseen()) != 1-tc.kept {
 			t.Fatalf("%+v: kept %+v, unseen %v", tc.changes, kept, r.Unseen())
 		}
@@ -270,9 +243,7 @@ func TestReconciliationGuardKeepsFilesBeneathAMountPointThatIsNotMounted(t *test
 	guard := func(changes *Changes, mounts func() ([]string, error), extra ...int64) (Kept, []int64) {
 		t.Helper()
 		r, err := NewReconciliation(context.Background(), root, files)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		r.MarkSeen(files[0].Path)
 		for _, file := range files {
 			if slices.Contains(extra, file.ID) {
@@ -280,9 +251,7 @@ func TestReconciliationGuardKeepsFilesBeneathAMountPointThatIsNotMounted(t *test
 			}
 		}
 		kept, err := r.Guard(context.Background(), tx, changes, mounts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var ids []int64
 		for _, file := range r.Unseen() {
 			ids = append(ids, file.ID)
@@ -292,9 +261,7 @@ func TestReconciliationGuardKeepsFilesBeneathAMountPointThatIsNotMounted(t *test
 	recorded := func() []string {
 		t.Helper()
 		points, err := tx.Queries.ListLibraryMountPoints(context.Background(), root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return points
 	}
 
@@ -351,14 +318,10 @@ func TestReconciliationGuardKeepsTheFilesOfARootThatIsNotMounted(t *testing.T) {
 		kept   int
 	}{{mountTable(root), 0}, {mountTable(), 1}} {
 		r, err := NewReconciliation(context.Background(), root, files)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		r.MarkSeen(files[0].Path)
 		kept, err := r.Guard(context.Background(), tx, &Changes{CatchUp: true}, tc.mounts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if kept.Files != tc.kept {
 			t.Fatalf("kept %+v, want %d", kept, tc.kept)
 		}
@@ -371,9 +334,7 @@ func TestReconciliationGuardResolvesASymlinkedRoot(t *testing.T) {
 	resolved, tx := guardFixture(t)
 	link := filepath.Join(t.TempDir(), "library")
 	err := os.Symlink(resolved, link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	disk := filepath.Join(resolved, "disk")
 	files := []CatalogFile{{ID: 1, Path: filepath.Join(link, "seen.mkv")}, {ID: 2, Path: filepath.Join(link, "disk", "a.mkv")}}
 	for _, tc := range []struct {
@@ -382,16 +343,12 @@ func TestReconciliationGuardResolvesASymlinkedRoot(t *testing.T) {
 		kept   int
 	}{{mountTable(disk), files, 0}, {mountTable(), files[:1], 1}} {
 		r, err := NewReconciliation(context.Background(), link, files)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, file := range tc.seen {
 			r.MarkSeen(file.Path)
 		}
 		kept, err := r.Guard(context.Background(), tx, &Changes{CatchUp: true}, tc.mounts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if kept.Files != tc.kept || len(r.Unseen()) != len(files)-len(tc.seen)-tc.kept {
 			t.Fatalf("kept %+v, want %d; unseen %v", kept, tc.kept, r.Unseen())
 		}
@@ -404,9 +361,7 @@ func TestReconciliationGuardFailsWithoutAMountTable(t *testing.T) {
 	root, tx := guardFixture(t)
 	files := []CatalogFile{{ID: 1, Path: filepath.Join(root, "seen.mkv")}, {ID: 2, Path: filepath.Join(root, "gone.mkv")}}
 	r, err := NewReconciliation(context.Background(), root, files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r.MarkSeen(files[0].Path)
 	unreadable := errors.New("mount table unreadable")
 	_, err = r.Guard(context.Background(), tx, &Changes{CatchUp: true}, func() ([]string, error) { return nil, unreadable })

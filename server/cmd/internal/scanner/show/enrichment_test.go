@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
@@ -243,9 +244,7 @@ func TestShowChangedEpisodeIdentityStaysPending(t *testing.T) {
 	s.Tmdb = client
 	scanOK(t, s, root)
 	_, err := s.DB.Exec("INSERT INTO show_episode_tmdb_retries(episode_id) SELECT id FROM show_episodes WHERE episode_number = 1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client.seasonHook = func(_, season int) (*tmdb.TVSeason, error) {
 		remote, _ := (&testTMDB{}).GetSeasonDetails(context.Background(), 0, season)
 		remote.Episodes[0].ID = 5001
@@ -374,9 +373,7 @@ func TestShowUnmatchedSaveFailureCountsAsFailure(t *testing.T) {
 		"CREATE TRIGGER fail_miss_update BEFORE UPDATE ON show_tmdb_retries BEGIN SELECT RAISE(ABORT,'forced'); END",
 	} {
 		_, err := s.DB.Exec(trigger)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	scanOK(t, s, root)
 	status := s.Status()

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -118,9 +119,7 @@ func TestPass_HealsAMissingCopy(t *testing.T) {
 	h.pass()
 
 	err := os.Remove(filepath.Join(h.static, "movies", "603", "the_matrix_poster.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.pass()
 
 	if !h.exists("movies/603/the_matrix_poster.png") || h.upstream.requests("/w500/matrix-poster.jpg") != 2 {
@@ -140,9 +139,7 @@ func TestPass_HealsEveryCopyDeletedFromAFolderThatStillExists(t *testing.T) {
 
 	for _, name := range []string{"the_matrix_poster.png", "the_matrix_backdrop.png"} {
 		err := os.Remove(filepath.Join(h.static, "movies", "603", name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	h.pass()
 
@@ -162,9 +159,7 @@ func TestPass_LeavesAStaticDirectoryThatLostEveryCopyAlone(t *testing.T) {
 
 	// What an unmounted disk looks like: the same directory, empty.
 	err := os.RemoveAll(filepath.Join(h.static, "movies"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.pass()
 
 	if h.upstream.total() != 2 {
@@ -194,9 +189,7 @@ func TestPass_LeavesAnEmptyStaticDirectoryAloneAfterARestart(t *testing.T) {
 	copyURL := h.value("movies", "poster_path", 1).String
 
 	err := os.RemoveAll(filepath.Join(h.static, "movies"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.restart()
 	h.pass()
 
@@ -466,13 +459,9 @@ func TestPass_NeverManagesAFolderThatLinksIntoALibrary(t *testing.T) {
 			library := filepath.Join(parent, "movies")
 			libraryPoster := filepath.Join(library, "603", "my_movie_poster.jpg")
 			err := os.MkdirAll(filepath.Dir(libraryPoster), 0o755)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.WriteFile(libraryPoster, []byte("the library's own"), 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			h.libraries = []string{library}
 			if link == "managed folder" {
 				err = os.Symlink(library, filepath.Join(h.static, "movies"))
@@ -480,9 +469,7 @@ func TestPass_NeverManagesAFolderThatLinksIntoALibrary(t *testing.T) {
 				h.static = filepath.Join(t.TempDir(), "static")
 				err = os.Symlink(parent, h.static)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			h.enabled = false
 			h.pass()
@@ -490,9 +477,7 @@ func TestPass_NeverManagesAFolderThatLinksIntoALibrary(t *testing.T) {
 			h.pass()
 
 			_, err = os.Stat(libraryPoster)
-			if err != nil {
-				t.Fatalf("the library's file is gone: %v", err)
-			}
+			must.NoErr(t, err, "the library's file is gone")
 			if h.upstream.requests("/w500/matrix-poster.jpg") != 0 || h.value("movies", "poster_path", 1).String != "/matrix-poster.jpg" {
 				t.Fatal("downloaded into a folder that links into a library")
 			}
@@ -534,9 +519,7 @@ func TestPass_TurningOffRetriesAFolderItCouldNotEmpty(t *testing.T) {
 	h.pass()
 	folder := filepath.Join(h.static, "movies", "603")
 	err := os.Chmod(folder, 0o555)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { os.Chmod(folder, 0o755) })
 
 	h.enabled = false
@@ -546,9 +529,7 @@ func TestPass_TurningOffRetriesAFolderItCouldNotEmpty(t *testing.T) {
 	}
 
 	err = os.Chmod(folder, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.pass()
 	if h.exists("movies/603/the_matrix_poster.png") {
 		t.Fatal("a later pass did not remove the copy once it could")
@@ -638,22 +619,16 @@ func TestPass_NeverWritesThroughALinkedKeyFolder(t *testing.T) {
 	h.addMovie(2, 604, "The Matrix Reloaded", "/reloaded-poster.jpg", "")
 	h.exec(`UPDATE movies SET poster_path = ? WHERE id = 2`, local("movies/604/the_matrix_reloaded_poster.png", "w500", "/reloaded-poster.jpg"))
 	err := os.MkdirAll(filepath.Join(h.static, "movies"), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	libraryFiles := map[string]string{}
 	for key, name := range map[string]string{"603": "the_matrix_poster.png", "604": "the_matrix_reloaded_poster.png"} {
 		library := t.TempDir()
 		h.libraries = append(h.libraries, library)
 		libraryFiles[key] = filepath.Join(library, name)
 		err = os.WriteFile(libraryFiles[key], []byte("the library's own"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = os.Symlink(library, filepath.Join(h.static, "movies", key))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	h.pass()
@@ -733,9 +708,7 @@ func TestRevert_PointsEveryColumnBackAtOnce(t *testing.T) {
 	h.pass()
 
 	err := h.syncer.Revert(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	for _, check := range []struct{ table, column, want string }{
 		{"movies", "poster_path", "/matrix-poster.jpg"},
@@ -973,9 +946,7 @@ func TestPassChanges_LeavesFoldersWithoutNewImagesAlone(t *testing.T) {
 	h.pass()
 
 	err := os.Remove(filepath.Join(h.static, "movies", "603", "the_matrix_poster.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.write("people/42/old_name_profile.jpg", "orphan")
 	h.addMovie(2, 604, "Inception", "/inception-poster.jpg", "")
 	h.passChanges()
@@ -1215,9 +1186,7 @@ func TestPassChanges_LeavesAStaticDirectoryThatLostEveryCopyAlone(t *testing.T) 
 	h.pass()
 
 	err := os.RemoveAll(filepath.Join(h.static, "movies"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.addMovie(2, 604, "Inception", "/inception-poster.jpg", "")
 	h.passChanges()
 	if h.upstream.requests("/w500/inception-poster.jpg") != 0 || h.value("movies", "poster_path", 2).String != "/inception-poster.jpg" {
@@ -1237,9 +1206,7 @@ func TestPassChanges_LeavesAStaticDirectoryThatLostEveryCopyAlone(t *testing.T) 
 	}
 
 	err = os.MkdirAll(filepath.Join(h.static, "movies"), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.passChanges()
 	if h.value("movies", "poster_path", 2).String != local("movies/604/inception_poster.png", "w500", "/inception-poster.jpg") {
 		t.Fatal("did not download once the folder was back")
@@ -1251,9 +1218,7 @@ func TestPassChanges_LeavesAStaticDirectoryThatLostEveryCopyAlone(t *testing.T) 
 func TestPassChanges_WritesThroughAManagedFolderThatLinksElsewhere(t *testing.T) {
 	h := newHarness(t)
 	err := os.Symlink(t.TempDir(), filepath.Join(h.static, "movies"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.addMovie(1, 603, "The Matrix", "/matrix-poster.jpg", "")
 	h.pass()
 	if !h.exists("movies/603/the_matrix_poster.png") {
@@ -1372,17 +1337,13 @@ func TestPass_ANewProviderIDDuringTheDownloadWins(t *testing.T) {
 func TestPassChanges_HealsACopyInAManagedFolderThatLinksElsewhere(t *testing.T) {
 	h := newHarness(t)
 	err := os.Symlink(t.TempDir(), filepath.Join(h.static, "movies"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.addMovie(1, 603, "The Matrix", "/matrix-poster.jpg", "")
 	h.addMovie(2, 604, "Inception", "/inception-poster.jpg", "")
 	h.pass()
 
 	err = os.Remove(filepath.Join(h.static, "movies", "603", "the_matrix_poster.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.exec(`UPDATE movies SET backdrop_path_source = '/matrix-backdrop.jpg' WHERE id = 1`)
 	h.passChanges()
 

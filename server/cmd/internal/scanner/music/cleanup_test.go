@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,16 +33,12 @@ func TestMusicCleanupDeletionFailure(t *testing.T) {
 				t.Fatalf("import=%d errors=%d", imported, failures)
 			}
 			err := os.Remove(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			conn, err := db.Conn(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			deletionAttempted := false
 			err = conn.Raw(func(raw any) error {
 				return raw.(*sqlite3.SQLiteConn).RegisterFunc("fail_music_cleanup", func() (int, error) {
@@ -54,13 +51,9 @@ func TestMusicCleanupDeletionFailure(t *testing.T) {
 				}, false)
 			})
 			conn.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = db.Exec("CREATE TRIGGER fail_cleanup AFTER DELETE ON tracks BEGIN SELECT fail_music_cleanup(); END")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			invalidations := 0
 			s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 			s.ScanContext = ctx
@@ -98,22 +91,16 @@ func TestMissingMusicCleanupLifecycle(t *testing.T) {
 			root := t.TempDir()
 			directory := filepath.Join(root, "library")
 			err := os.Mkdir(directory, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(directory, "media.m4a")
 			if scenario == "removed subdirectory" {
 				err = os.Mkdir(filepath.Join(directory, "album"), 0700)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				path = filepath.Join(directory, "album", "media.m4a")
 			}
 			if scenario == "outside directory" {
 				err = os.Mkdir(directory+"-other", 0700)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				path = filepath.Join(directory+"-other", "media.m4a")
 			}
 			scannertest.WriteFile(t, path, "media")
@@ -125,9 +112,7 @@ func TestMissingMusicCleanupLifecycle(t *testing.T) {
 				t.Fatalf("import=%d errors=%d", imported, failures)
 			}
 			err = os.Remove(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch scenario {
 			case "removed subdirectory":
 				err = os.Remove(filepath.Dir(path))
@@ -138,9 +123,7 @@ func TestMissingMusicCleanupLifecycle(t *testing.T) {
 			case "unavailable root":
 				err = os.Remove(directory)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			invalidations := 0
 			s.InvalidateCommittedTrack = func(id int64) {
 				invalidations++
@@ -170,9 +153,7 @@ func TestMissingMusicDeletionTransaction(t *testing.T) {
 			ctx := context.Background()
 			root := filepath.Join(t.TempDir(), "library")
 			err := os.Mkdir(root, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(root, "media.m4a")
 			scannertest.WriteFile(t, path, "media")
 			s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
@@ -182,17 +163,11 @@ func TestMissingMusicDeletionTransaction(t *testing.T) {
 				t.Fatalf("import=%d errors=%d", imported, failures)
 			}
 			_, files, err := s.loadMusicScanIndex(ctx, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			reconciliation, err := scanner.NewReconciliation(context.Background(), root, files)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.Remove(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch scenario {
 			case "rollback":
 				_, err = s.tx.DB.Exec("CREATE TRIGGER reject_delete AFTER DELETE ON tracks BEGIN SELECT RAISE(ABORT,'delete failed'); END")
@@ -211,9 +186,7 @@ func TestMissingMusicDeletionTransaction(t *testing.T) {
 				}
 			case "reappeared", "root replaced":
 				conn, connErr := s.tx.DB.Conn(ctx)
-				if connErr != nil {
-					t.Fatal(connErr)
-				}
+				must.NoErr(t, connErr)
 				err = conn.Raw(func(raw any) error {
 					return raw.(*sqlite3.SQLiteConn).RegisterFunc("change_cleanup_file", func() int {
 						var changeErr error
@@ -236,9 +209,7 @@ func TestMissingMusicDeletionTransaction(t *testing.T) {
 					_, err = s.tx.DB.Exec("CREATE TRIGGER change_cleanup AFTER DELETE ON tracks BEGIN SELECT change_cleanup_file(); END")
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			invalidations := 0
 			s.InvalidateCommittedTrack = func(id int64) {
 				invalidations++
@@ -287,9 +258,7 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			defer cancel()
 			root := filepath.Join(t.TempDir(), "library")
 			err := os.Mkdir(root, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			seenPath := filepath.Join(root, "a-seen.m4a")
 			triggerPath := filepath.Join(root, "b-trigger.m4a")
 			missingPath := filepath.Join(root, "c-missing.m4a")
@@ -302,9 +271,7 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 				}
 			}
 			err = os.Remove(missingPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			scannertest.WriteFile(t, triggerPath, "changed trigger")
 			if scenario == "failed" {
 				scannertest.WriteFile(t, seenPath, "changed seen")
@@ -312,9 +279,7 @@ func TestMusicCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			if scenario == "deferred" {
 				future := time.Now().Add(24 * time.Hour)
 				err = os.Chtimes(seenPath, future, future)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			s.ScanContext = ctx
 			s.Ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
@@ -369,9 +334,7 @@ func TestMusicCleanupCapturesConfiguredDirectory(t *testing.T) {
 			t.Fatal("import failed")
 		}
 		err := os.Remove(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	calls := 0
 	s.CurrentMusicDirectory = func() sql.NullString {
@@ -417,21 +380,13 @@ func TestMusicCleanupReconcilesMetadataAndCascades(t *testing.T) {
  INSERT INTO music_album_metadata(album_id,spotify_date) SELECT id,'2000-01-01' FROM albums;
  CREATE TRIGGER reject_derived_update BEFORE UPDATE OF sort_title ON albums BEGIN SELECT RAISE(ABORT,'derived failure'); END;
  `)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Remove(first)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, files, err := s.loadMusicScanIndex(context.Background(), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reconciliation, err := scanner.NewReconciliation(context.Background(), root, files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	invalidations := 0
 	s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 	deleted, err := s.cleanupMissingMusic(context.Background(), scan, reconciliation)
@@ -449,9 +404,7 @@ func TestMusicCleanupReconcilesMetadataAndCascades(t *testing.T) {
 		t.Fatal("artist sort update did not roll back")
 	}
 	_, err = s.tx.DB.Exec("DROP TRIGGER reject_derived_update")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	deleted, err = s.cleanupMissingMusic(context.Background(), scan, reconciliation)
 	if err != nil || deleted != 1 || invalidations != 1 {
 		t.Fatalf("commit: %d %d %v", deleted, invalidations, err)
@@ -459,24 +412,18 @@ func TestMusicCleanupReconcilesMetadataAndCascades(t *testing.T) {
 	var artistSort, albumSort, date string
 	var year int
 	err = s.tx.DB.QueryRow("SELECT m.sort_name,a.sort_title,a.release_date,a.year FROM musicians m CROSS JOIN albums a").Scan(&artistSort, &albumSort, &date, &year)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if artistSort != "B" || albumSort != "B" || date != "2020-01-01" || year != 2020 {
 		t.Fatalf("remaining contributions: %s/%s/%s/%d", artistSort, albumSort, date, year)
 	}
 	var release, artistID sql.NullString
 	err = s.tx.DB.QueryRow("SELECT a.musicbrainz_release_id, m.musicbrainz_id FROM musicians m CROSS JOIN albums a").Scan(&release, &artistID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if release.String != releaseB || artistID.String != artistB {
 		t.Fatalf("remaining musicbrainz ids: %q/%q, want %q/%q", release.String, artistID.String, releaseB, artistB)
 	}
 	err = os.Remove(second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	for _, table := range []string{"tracks", "track_file_fingerprints", "track_musicians", "track_genres", "music_track_metadata", "music_credit_metadata", "music_credit_ids", "tracks_search_fts", "playlist_tracks", "user_play_history", "user_track_stats", "user_liked_tracks", "musician_albums", "musician_genres", "album_genres"} {
 		count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM "+table)
@@ -491,16 +438,12 @@ func TestMusicCleanupReconcilesMetadataAndCascades(t *testing.T) {
 		}
 	}
 	err = s.tx.DB.QueryRow("SELECT m.sort_name,a.sort_title,a.release_date,a.year FROM musicians m CROSS JOIN albums a").Scan(&artistSort, &albumSort, &date, &year)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if artistSort != "Artist" || albumSort != "Album" || date != "2000-01-01" || year != 2000 {
 		t.Fatalf("fallback: %s/%s/%s/%d", artistSort, albumSort, date, year)
 	}
 	err = s.tx.DB.QueryRow("SELECT a.musicbrainz_release_id, m.musicbrainz_id FROM musicians m CROSS JOIN albums a").Scan(&release, &artistID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if release.Valid || artistID.Valid {
 		t.Fatalf("musicbrainz ids without tracks: %v/%v, want NULL", release, artistID)
 	}

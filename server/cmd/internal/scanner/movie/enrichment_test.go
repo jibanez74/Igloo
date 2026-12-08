@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
@@ -186,9 +187,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 					t.Fatalf("first scan error = %v, want failure %v", err, providerFailed)
 				}
 				movie, err := readTestMovieByPath(ctx, s.Queries, path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if movie.Title != "Local" || movie.TmdbID.Valid || movie.RunTime.Int64 != 120 || movie.Duration.Float64 != 7200 {
 					t.Fatalf("offline defaults: %+v", movie)
 				}
@@ -198,23 +197,15 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				// Rows imported before retry bookkeeping also recover by missing identity.
 				if failure == "offline" && !metadataChanged {
 					err = s.Queries.ClearMovieTmdbRetry(ctx, movie.ID)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 				_, err = s.tx.DB.Exec("UPDATE movies SET audience_rating=9 WHERE id=?", movie.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				seedMoviePlaybackWork(t, s, movie.ID)
 				streams, err := s.Queries.GetVideoStreamsByMovieID(ctx, movie.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				chapters, err := s.Queries.GetChaptersByMovieID(ctx, movie.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				invalidations := 0
 				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 				client.searchErr = nil
@@ -222,15 +213,11 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				s.Tmdb = client
 				if metadataChanged {
 					err = os.Chmod(path, 0640)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 				scan = nextMovieScan(t, s)
 				outcome, err := s.processFile(ctx, scan, file)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				want := scanner.FileUnchanged
 				if metadataChanged {
 					want = scanner.FileNeedsProcessing
@@ -239,20 +226,14 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 					t.Fatalf("outcome=%v want=%v", outcome, want)
 				}
 				recovered, err := s.Queries.GetMovieByID(ctx, movie.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if recovered.Title != details.Title || recovered.TmdbID.Int64 != 42 || recovered.AudienceRating.Float64 != 9 || recovered.RunTime != movie.RunTime || recovered.Duration != movie.Duration {
 					t.Fatalf("recovery: %+v", recovered)
 				}
 				afterStreams, err := s.Queries.GetVideoStreamsByMovieID(ctx, movie.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				afterChapters, err := s.Queries.GetChaptersByMovieID(ctx, movie.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !metadataChanged && !reflect.DeepEqual(chapters, afterChapters) {
 					t.Fatal("metadata retry rebuilt chapters")
 				}
@@ -271,9 +252,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				}
 				calls := len(client.detailCalls)
 				_, err = s.processFile(ctx, scan, file)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(client.detailCalls) != calls {
 					t.Fatal("multiple enrichment attempts in one scan")
 				}
@@ -285,9 +264,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 func seedMoviePlaybackWork(t *testing.T, s *Scanner, id int64) {
 	t.Helper()
 	_, err := s.tx.DB.Exec("INSERT INTO remux_safety_verdicts(movie_id,stream_index,fingerprint,safe) VALUES (?,0,'old',1)", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 func assertMoviePlaybackWork(t *testing.T, s *Scanner) {
 	t.Helper()
@@ -309,36 +286,24 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("7200")}
 	s.Ffprobe = probe
 	_, err := s.processFile(ctx, nextMovieScan(t, s), file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.tx.DB.Exec("UPDATE movies SET audience_rating=9")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(s.Logger.(*scannertest.Logger).WarnEntries) != 0 {
 		t.Fatal("low-confidence import produced a warning")
 	}
 	before, err := readTestMovieByPath(ctx, s.Queries, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var relationIDs string
 	err = s.tx.DB.QueryRow("SELECT group_concat(id) FROM cast").Scan(&relationIDs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client.detailErr = errors.New("TMDB down")
 	probe.Default = movieScannerMetadataFixture("7260")
 	scannertest.WriteFile(t, path, "changed movie")
 	_, err = s.processFile(ctx, nextMovieScan(t, s), file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	after, err := readTestMovieByPath(ctx, s.Queries, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after.Size != 13 || after.Duration.Float64 != 7260 || after.RunTime.Int64 != 121 {
 		t.Fatalf("technical refresh: %+v", after)
 	}
@@ -352,9 +317,7 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	}
 	var afterIDs string
 	err = s.tx.DB.QueryRow("SELECT group_concat(id) FROM cast").Scan(&afterIDs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if relationIDs != afterIDs {
 		t.Fatal("failed refresh rebuilt relationships")
 	}
@@ -369,9 +332,7 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 		t.Fatalf("confirmed match was re-searched: searches=%d details=%v", len(client.searchCalls), client.detailCalls)
 	}
 	pending, err := s.Queries.HasMovieTmdbRetry(ctx, after.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if pending {
 		t.Fatal("technical change re-queued enrichment for a confirmed match")
 	}
@@ -383,13 +344,9 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	details.Title = "Refreshed"
 	client.detailMovies[42] = details
 	_, err = s.processFile(ctx, nextMovieScan(t, s), file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rescanned, err := s.Queries.GetMovieByID(ctx, after.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rescanned.Title != "Enriched" || rescanned.AudienceRating != after.AudienceRating || rescanned.RunTime != after.RunTime || rescanned.Duration != after.Duration || probe.Calls() != 2 {
 		t.Fatalf("confirmed match was refreshed by a rescan: %+v", rescanned)
 	}
@@ -414,19 +371,13 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 				file := scanner.ScanFile{Path: path, Ext: "mkv"}
 				s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 				_, err := s.processFile(ctx, nextMovieScan(t, s), file)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if mutation == "identify-same" {
 					_, err = s.tx.DB.Exec("UPDATE movies SET tmdb_id=99")
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 				before, err := readTestMovieByPath(ctx, s.Queries, path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				seedMoviePlaybackWork(t, s, before.ID)
 				scan := nextMovieScan(t, s)
 				baseline := scan.movieIndex[path]
@@ -584,18 +535,12 @@ func TestTechnicalRescanStillQueuesUnmatchedMovie(t *testing.T) {
 	s.Tmdb = client
 	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("7200")}
 	_, err := s.processFile(ctx, nextMovieScan(t, s), file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scannertest.WriteFile(t, path, "changed movie")
 	_, err = s.processFile(ctx, nextMovieScan(t, s), file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	movie, err := readTestMovieByPath(ctx, s.Queries, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if movie.TmdbID.Valid {
 		t.Fatalf("unmatched movie gained a match: %+v", movie)
 	}
@@ -603,9 +548,7 @@ func TestTechnicalRescanStillQueuesUnmatchedMovie(t *testing.T) {
 		t.Fatalf("technical refresh did not run: size=%d", movie.Size)
 	}
 	pending, err := s.Queries.HasMovieTmdbRetry(ctx, movie.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !pending {
 		t.Fatal("unmatched movie was not queued for enrichment")
 	}

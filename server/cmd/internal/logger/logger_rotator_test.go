@@ -3,6 +3,7 @@ package logger
 import (
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,9 +52,7 @@ func TestRotatingWriter_Write(t *testing.T) {
 		entry := []byte("test log line\n")
 
 		n, err := rw.Write(entry)
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 
 		if n != len(entry) {
 			t.Errorf("n = %d, want %d", n, len(entry))
@@ -68,14 +67,10 @@ func TestRotatingWriter_Write(t *testing.T) {
 		rw, path := newTestWriter(t, 1024, "", idleFlushInterval)
 
 		_, err := rw.Write([]byte("buffered line\n"))
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 
 		err = rw.Flush()
-		if err != nil {
-			t.Fatalf("flush: %v", err)
-		}
+		must.NoErr(t, err, "flush")
 
 		lines := readLogLines(t, path)
 		if len(lines) != 1 || lines[0] != "buffered line" {
@@ -87,14 +82,10 @@ func TestRotatingWriter_Write(t *testing.T) {
 		rw, path := newTestWriter(t, 1024, "", idleFlushInterval)
 
 		_, err := rw.Write([]byte("closed line\n"))
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 
 		err = rw.Close()
-		if err != nil {
-			t.Fatalf("close: %v", err)
-		}
+		must.NoErr(t, err, "close")
 
 		lines := readLogLines(t, path)
 		if len(lines) != 1 || lines[0] != "closed line" {
@@ -106,9 +97,7 @@ func TestRotatingWriter_Write(t *testing.T) {
 		rw, path := newTestWriter(t, 1024, "", 5*time.Millisecond)
 
 		_, err := rw.Write([]byte("ticked line\n"))
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 
 		deadline := time.Now().Add(2 * time.Second)
 		for {
@@ -130,9 +119,7 @@ func TestRotatingWriter_Write(t *testing.T) {
 		// own write fail; an entry larger than its buffer bypasses the buffer
 		// and hits the file directly.
 		err := rw.file.Close()
-		if err != nil {
-			t.Fatalf("close underlying file: %v", err)
-		}
+		must.NoErr(t, err, "close underlying file")
 
 		_, err = rw.Write([]byte(strings.Repeat("x", 8192) + "\n"))
 		if err == nil {
@@ -154,14 +141,10 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 		}
 
 		_, err := rw.Write([]byte("trigger\n"))
-		if err != nil {
-			t.Fatalf("rotation write: %v", err)
-		}
+		must.NoErr(t, err, "rotation write")
 
 		err = rw.Flush()
-		if err != nil {
-			t.Fatalf("flush: %v", err)
-		}
+		must.NoErr(t, err, "flush")
 
 		lines := readLogLines(t, path)
 		if len(lines) != 1 || lines[0] != "trigger" {
@@ -186,9 +169,7 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 		}
 
 		err := rw.Flush()
-		if err != nil {
-			t.Fatalf("flush: %v", err)
-		}
+		must.NoErr(t, err, "flush")
 
 		live := readLogLines(t, path)
 		rotated := readLogLines(t, path+".1")
@@ -214,14 +195,10 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 
 		big := strings.Repeat("x", 16)
 		_, err := rw.Write([]byte(big + "\n"))
-		if err != nil {
-			t.Fatalf("oversized write: %v", err)
-		}
+		must.NoErr(t, err, "oversized write")
 
 		err = rw.Flush()
-		if err != nil {
-			t.Fatalf("flush: %v", err)
-		}
+		must.NoErr(t, err, "flush")
 
 		lines := readLogLines(t, path)
 		if len(lines) != 1 || lines[0] != big {
@@ -243,9 +220,7 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 
 		// A directory in the rotated file's place makes the rename fail.
 		err := os.Mkdir(path+".1", 0o755)
-		if err != nil {
-			t.Fatalf("block the rotated path: %v", err)
-		}
+		must.NoErr(t, err, "block the rotated path")
 
 		_, err = rw.Write([]byte("lost\n"))
 		if err == nil {
@@ -256,14 +231,10 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 		}
 
 		_, err = rw.Write([]byte("after failure\n"))
-		if err != nil {
-			t.Fatalf("write after a failed rotation: %v", err)
-		}
+		must.NoErr(t, err, "write after a failed rotation")
 
 		err = rw.Flush()
-		if err != nil {
-			t.Fatalf("flush: %v", err)
-		}
+		must.NoErr(t, err, "flush")
 
 		lines := readLogLines(t, path)
 		want := []string{"retained", "after failure"}
@@ -288,22 +259,16 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 				rw, path := newTestWriter(t, 8, "", idleFlushInterval)
 
 				_, err := rw.Write([]byte("buffered\n"))
-				if err != nil {
-					t.Fatalf("write: %v", err)
-				}
+				must.NoErr(t, err, "write")
 				if !tc.buffered {
 					// With nothing buffered the rotation's flush succeeds, so
 					// the close of the dead descriptor is what fails.
 					err = rw.Flush()
-					if err != nil {
-						t.Fatalf("flush: %v", err)
-					}
+					must.NoErr(t, err, "flush")
 				}
 
 				err = rw.file.Close()
-				if err != nil {
-					t.Fatalf("close underlying file: %v", err)
-				}
+				must.NoErr(t, err, "close underlying file")
 
 				_, err = rw.Write([]byte("trigger\n"))
 				if err == nil || !strings.Contains(err.Error(), "failed to rotate log file") {
@@ -326,9 +291,7 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 		})
 
 		_, err := rw.Write([]byte("rotated\n"))
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 		_, err = rw.Write([]byte("trigger\n"))
 		if !errors.Is(err, errCreate) {
 			t.Fatalf("error = %v, want the create failure", err)
@@ -355,9 +318,7 @@ func TestRotatingWriter_Rotate(t *testing.T) {
 		})
 
 		_, err := rw.Write([]byte("rotated\n"))
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 		_, err = rw.Write([]byte("trigger\n"))
 		if !errors.Is(err, errCreate) || !errors.Is(err, errReopen) {
 			t.Fatalf("error = %v, want both the create and the reopen failure", err)
@@ -370,9 +331,7 @@ func TestRotatingWriter_Close(t *testing.T) {
 		rw, _ := newTestWriter(t, 1024, "", idleFlushInterval)
 
 		err := rw.Close()
-		if err != nil {
-			t.Fatalf("close: %v", err)
-		}
+		must.NoErr(t, err, "close")
 
 		_, err = rw.Write([]byte("after close\n"))
 		if err == nil {
@@ -389,14 +348,10 @@ func TestRotatingWriter_Close(t *testing.T) {
 		rw, _ := newTestWriter(t, 1024, "", idleFlushInterval)
 
 		_, err := rw.Write([]byte("buffered\n"))
-		if err != nil {
-			t.Fatalf("write: %v", err)
-		}
+		must.NoErr(t, err, "write")
 
 		err = rw.file.Close()
-		if err != nil {
-			t.Fatalf("close underlying file: %v", err)
-		}
+		must.NoErr(t, err, "close underlying file")
 
 		err = rw.Close()
 		if err == nil {
@@ -438,16 +393,12 @@ func TestRotatingWriter_ConcurrentWrites(t *testing.T) {
 	}
 
 	err := rw.Flush()
-	if err != nil {
-		t.Fatalf("flush: %v", err)
-	}
+	must.NoErr(t, err, "flush")
 
 	// Interleaving changes nothing observable: both generations stay inside
 	// the byte cap and the live file matches the size counter.
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat live log: %v", err)
-	}
+	must.NoErr(t, err, "stat live log")
 
 	if info.Size() != rw.size {
 		t.Errorf("size counter = %d, but the file holds %d bytes", rw.size, info.Size())
@@ -458,9 +409,7 @@ func TestRotatingWriter_ConcurrentWrites(t *testing.T) {
 	}
 
 	rotatedInfo, err := os.Stat(path + ".1")
-	if err != nil {
-		t.Fatalf("stat rotated log: %v", err)
-	}
+	must.NoErr(t, err, "stat rotated log")
 
 	if rotatedInfo.Size() > maxBytes {
 		t.Errorf("rotated file = %d bytes, want it within the %d byte cap", rotatedInfo.Size(), maxBytes)
@@ -487,7 +436,5 @@ func BenchmarkRotatingWriterWrite(b *testing.B) {
 	b.StopTimer()
 
 	err := w.Close()
-	if err != nil {
-		b.Fatal(err)
-	}
+	must.NoErr(b, err)
 }

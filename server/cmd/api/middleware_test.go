@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,9 +33,7 @@ func TestIsAuth_RejectsRequestsWithoutASession(t *testing.T) {
 		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, nil))
-			if w.Code != http.StatusUnauthorized {
-				t.Fatalf("status = %d, want 401: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusUnauthorized)
 		})
 	}
 }
@@ -50,9 +49,7 @@ func TestRouter_RecoversFromHandlerPanics(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/panic", nil))
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", w.Code)
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 }
 
 // /auth/user carries DeviceTokenAuth alone and answers 401 itself; the
@@ -68,9 +65,7 @@ func TestDeviceTokenAuth_RejectsUnknownToken(t *testing.T) {
 			w := httptest.NewRecorder()
 			app.Router.ServeHTTP(w, req)
 
-			if w.Code != http.StatusUnauthorized {
-				t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusUnauthorized)
 		})
 	}
 }
@@ -86,9 +81,7 @@ func TestDeviceTokenAuth_IgnoresNonDeviceBearerTokens(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 func TestDeviceTokenAuth_StaleTokenAllowsQuickConnectRecovery(t *testing.T) {
@@ -103,9 +96,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsQuickConnectRecovery(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("initiate status = %d, want 201, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 
 	// Redeem with an unknown code reaches its normal validation (404), not a
 	// 401 from the stale bearer token.
@@ -114,9 +105,7 @@ func TestDeviceTokenAuth_StaleTokenAllowsQuickConnectRecovery(t *testing.T) {
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("redeem status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestDeviceTokenAuth_StaleTokenAllowsPublicRoutes(t *testing.T) {
@@ -132,20 +121,12 @@ func TestDeviceTokenAuth_StaleTokenAllowsPublicRoutes(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("health status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	body := fmt.Sprintf(`{"email":"login@example.com","password":%q}`, testUserPassword)
 	req = newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", body)
 	req.Header.Set("Authorization", stale)
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("login status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "authenticateUser", req, w)
+	serveOpenAPIExchange(t, app.Router, "authenticateUser", req, http.StatusOK)
 }
 
 func TestDeviceTokenAuth_WebSocketRouteRejectsUnknownToken(t *testing.T) {
@@ -157,9 +138,7 @@ func TestDeviceTokenAuth_WebSocketRouteRejectsUnknownToken(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 // Admin routes take a session cookie only. Any device token gets 401 there,
@@ -176,9 +155,7 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 	adminCookie := newAuthSessionCookie(t, app, admin.ID)
 
 	before, err := app.Queries.GetUser(context.Background(), admin.ID)
-	if err != nil {
-		t.Fatalf("load admin: %v", err)
-	}
+	must.NoErr(t, err, "load admin")
 
 	requests := []struct {
 		method string
@@ -212,17 +189,13 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 				w := httptest.NewRecorder()
 				app.Router.ServeHTTP(w, req)
 
-				if w.Code != http.StatusUnauthorized {
-					t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-				}
+				must.Status(t, w, http.StatusUnauthorized)
 			})
 		}
 	}
 
 	after, err := app.Queries.GetUser(context.Background(), admin.ID)
-	if err != nil {
-		t.Fatalf("reload admin: %v", err)
-	}
+	must.NoErr(t, err, "reload admin")
 	if after.Password != before.Password {
 		t.Fatal("a device token reset the admin's password")
 	}
@@ -231,17 +204,13 @@ func TestDeviceTokenAuth_DeviceTokensCannotUseAdminRoutes(t *testing.T) {
 	cookieOnly.AddCookie(adminCookie)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, cookieOnly)
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin cookie: status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	deviceRoute := httptest.NewRequest(http.MethodGet, "/api/continue-watching", nil)
 	deviceRoute.Header.Set("Authorization", "Bearer "+adminToken)
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, deviceRoute)
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin device on a viewer route: status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestDeviceTokenAuth_ThrottlesLastUsedWrites(t *testing.T) {
@@ -252,49 +221,37 @@ func TestDeviceTokenAuth_ThrottlesLastUsedWrites(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "TV", "android_tv")
 
 	device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup device: %v", err)
-	}
+	must.NoErr(t, err, "lookup device")
 
 	// Backdate last_used_at so the first request visibly bumps it. The
 	// timestamp must stay inside the inactivity cutoff or the middleware
 	// would revoke the device instead.
 	backdated := time.Now().UTC().Add(-time.Hour).Format(sqliteTimeLayout)
 	_, err = app.DB.Exec("UPDATE devices SET last_used_at = ? WHERE id = ?", backdated, device.ID)
-	if err != nil {
-		t.Fatalf("backdate last_used_at: %v", err)
-	}
+	must.NoErr(t, err, "backdate last_used_at")
 
 	makeRequest := func() {
 		req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		app.Router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("bearer request status = %d, want 200, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 	}
 
 	makeRequest()
 	first, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup after first request: %v", err)
-	}
+	must.NoErr(t, err, "lookup after first request")
 	if first.LastUsedAt == backdated {
 		t.Fatal("first request did not update last_used_at")
 	}
 
 	// Backdate again: within the throttle window no further write happens.
 	_, err = app.DB.Exec("UPDATE devices SET last_used_at = ? WHERE id = ?", backdated, device.ID)
-	if err != nil {
-		t.Fatalf("backdate last_used_at: %v", err)
-	}
+	must.NoErr(t, err, "backdate last_used_at")
 
 	makeRequest()
 	second, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("lookup after second request: %v", err)
-	}
+	must.NoErr(t, err, "lookup after second request")
 	if second.LastUsedAt != backdated {
 		t.Fatalf("second request wrote last_used_at = %q despite throttle", second.LastUsedAt)
 	}

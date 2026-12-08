@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // A minimal stream the way FFmpeg writes one to a pipe: EBML header, a
@@ -76,9 +77,7 @@ func (s *scriptedSubtitleStream) Read(p []byte) (int, error) {
 func (s *scriptedSubtitleStream) write(t *testing.T, data []byte) {
 	t.Helper()
 	_, err := s.writer.Write(data)
-	if err != nil {
-		t.Fatalf("write scripted subtitle stream: %v", err)
-	}
+	must.NoErr(t, err, "write scripted subtitle stream")
 }
 
 // end closes the output and makes Wait report exitErr.
@@ -163,9 +162,7 @@ func insertSubtitleStreamMovie(t *testing.T, app *Application, container string,
 	t.Helper()
 	sourcePath := filepath.Join(t.TempDir(), "movie source."+container)
 	err := os.WriteFile(sourcePath, []byte("media bytes"), 0o644)
-	if err != nil {
-		t.Fatalf("write source: %v", err)
-	}
+	must.NoErr(t, err, "write source")
 	movieID := insertTestHLSMovieFixtureAt(t, app, "h264", 1080, sourcePath, container)
 	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, codec, "eng")
 	return movieID, sourcePath
@@ -181,9 +178,7 @@ func TestSubtitleStream_ServesThePrimedTrackFromTheMediaFile(t *testing.T) {
 
 	recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", "?start=600.5"))
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if recorder.Header().Get("Content-Type") != "video/x-matroska" || recorder.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("headers = %v", recorder.Header())
 	}
@@ -228,9 +223,7 @@ func TestSubtitleStream_CopiesOrConvertsByCodec(t *testing.T) {
 			if recorder.Code != http.StatusOK || len(calls) != 1 {
 				t.Fatalf("status = %d, stream calls = %d", recorder.Code, len(calls))
 			}
-			if calls[0].ConvertToSubRip != tt.wantConvert {
-				t.Fatalf("ConvertToSubRip = %v, want %v", calls[0].ConvertToSubRip, tt.wantConvert)
-			}
+			must.Eq(t, "ConvertToSubRip", calls[0].ConvertToSubRip, tt.wantConvert)
 		})
 	}
 }
@@ -276,9 +269,7 @@ func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 
 	anonymous := httptest.NewRecorder()
 	app.Router.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, movieSubtitleStreamPath(subrip, "0", ""), nil))
-	if anonymous.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status = %d, want 401", anonymous.Code)
-	}
+	must.Status(t, anonymous, http.StatusUnauthorized)
 }
 
 func TestEpisodeSubtitleStream_StreamsTheEpisodesFile(t *testing.T) {
@@ -328,9 +319,7 @@ func TestSubtitleStream_RefusesWhenEverySlotIsTaken(t *testing.T) {
 		<-app.SubtitleStreamSlots
 	}()
 	admitted := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
-	if admitted.Code != http.StatusOK {
-		t.Fatalf("after a slot freed = %d: %s", admitted.Code, admitted.Body.String())
-	}
+	must.Status(t, admitted, http.StatusOK)
 }
 
 func TestSubtitleStream_RefusesOnceShutdownHasBegun(t *testing.T) {
@@ -371,9 +360,7 @@ func TestSubtitleStream_ReportsAStreamThatCannotBePrimed(t *testing.T) {
 
 			recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
 
-			if recorder.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want 500: %s", recorder.Code, recorder.Body.String())
-			}
+			must.Status(t, recorder, http.StatusInternalServerError)
 			if !strings.Contains(recorder.Body.String(), "failed to stream subtitle track") {
 				t.Fatalf("body = %q, want the generic JSON error", recorder.Body.String())
 			}
@@ -404,8 +391,11 @@ func waitForStreamEnd(t *testing.T, stream *scriptedSubtitleStream) {
 	}
 }
 
-func TestSubtitleStream_ClientLeavingStopsFFmpegAndFreesTheSlot(t *testing.T) {
-	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
+// openHeldSubtitleStream requests a subtitle stream over real HTTP from an
+// FFmpeg the test scripts, has it write the header and clusters, and returns
+// once the primed header has arrived. Ending ctx is the client leaving.
+func openHeldSubtitleStream(ctx context.Context, t *testing.T, clusters ...[]byte) (*Application, *scriptedSubtitleStream, *http.Response) {
+	t.Helper()
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	streams := make(chan *scriptedSubtitleStream, 1)
@@ -413,12 +403,8 @@ func TestSubtitleStream_ClientLeavingStopsFFmpegAndFreesTheSlot(t *testing.T) {
 	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 	server := subtitleStreamServer(t, app, viewer.ID)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+movieSubtitleStreamPath(movieID, "0", ""), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	responses := make(chan *http.Response, 1)
 	go func() {
 		response, doErr := http.DefaultClient.Do(request)
@@ -427,13 +413,26 @@ func TestSubtitleStream_ClientLeavingStopsFFmpegAndFreesTheSlot(t *testing.T) {
 		}
 	}()
 	stream := receiveStream(t, streams)
-	stream.write(t, testStreamHeader)
+	output := slices.Clone(testStreamHeader)
+	for _, cluster := range clusters {
+		output = append(output, cluster...)
+	}
+	stream.write(t, output)
 	response := <-responses
-	defer response.Body.Close()
-	primed := readExactly(t, response.Body, len(testPrimedStream()))
-	if !bytes.Equal(primed, testPrimedStream()) {
+	t.Cleanup(func() { response.Body.Close() })
+
+	primed := readExactly(t, response.Body, len(testPrimedStream(clusters...)))
+	if !bytes.Equal(primed, testPrimedStream(clusters...)) {
 		t.Fatalf("primed header = %x", primed)
 	}
+	return app, stream, response
+}
+
+func TestSubtitleStream_ClientLeavingStopsFFmpegAndFreesTheSlot(t *testing.T) {
+	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app, stream, _ := openHeldSubtitleStream(ctx, t)
 
 	cancel()
 	waitForStreamEnd(t, stream)
@@ -448,32 +447,12 @@ func TestSubtitleStream_ClientLeavingStopsFFmpegAndFreesTheSlot(t *testing.T) {
 
 func TestSubtitleStream_ShutdownEndsTheStreamCleanly(t *testing.T) {
 	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	streams := make(chan *scriptedSubtitleStream, 1)
-	app.FFmpeg = &fakeFFmpeg{streamFunc: heldSubtitleStreams(streams)}
-	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	server := subtitleStreamServer(t, app, viewer.ID)
-
-	responses := make(chan *http.Response, 1)
-	go func() {
-		response, err := http.Get(server.URL + movieSubtitleStreamPath(movieID, "0", ""))
-		if err == nil {
-			responses <- response
-		}
-	}()
-	stream := receiveStream(t, streams)
-	stream.write(t, append(slices.Clone(testStreamHeader), testStreamCluster...))
-	response := <-responses
-	defer response.Body.Close()
-	_ = readExactly(t, response.Body, len(testPrimedStream(testStreamCluster)))
+	app, stream, response := openHeldSubtitleStream(context.Background(), t, testStreamCluster)
 
 	app.beginHLSShutdown()
 	waitForStreamEnd(t, stream)
 	rest, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("a stream ended by shutdown was cut: %v", err)
-	}
+	must.NoErr(t, err, "a stream ended by shutdown was cut")
 	if len(rest) != 0 {
 		t.Fatalf("bytes after shutdown: %x", rest)
 	}
@@ -481,25 +460,7 @@ func TestSubtitleStream_ShutdownEndsTheStreamCleanly(t *testing.T) {
 
 func TestSubtitleStream_FailureAfterTheHeaderCutsTheConnection(t *testing.T) {
 	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	streams := make(chan *scriptedSubtitleStream, 1)
-	app.FFmpeg = &fakeFFmpeg{streamFunc: heldSubtitleStreams(streams)}
-	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	server := subtitleStreamServer(t, app, viewer.ID)
-
-	responses := make(chan *http.Response, 1)
-	go func() {
-		response, err := http.Get(server.URL + movieSubtitleStreamPath(movieID, "0", ""))
-		if err == nil {
-			responses <- response
-		}
-	}()
-	stream := receiveStream(t, streams)
-	stream.write(t, append(slices.Clone(testStreamHeader), testStreamCluster...))
-	response := <-responses
-	defer response.Body.Close()
-	_ = readExactly(t, response.Body, len(testPrimedStream(testStreamCluster)))
+	_, stream, response := openHeldSubtitleStream(context.Background(), t, testStreamCluster)
 
 	stream.write(t, testStreamCluster[:4])
 	stream.end(errors.New("read error in the media file"))
@@ -518,14 +479,10 @@ func TestSubtitleStream_CompleteStreamEndsCleanlyOverHTTP(t *testing.T) {
 	server := subtitleStreamServer(t, app, viewer.ID)
 
 	response, err := http.Get(server.URL + movieSubtitleStreamPath(movieID, "0", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("complete stream read: %v", err)
-	}
+	must.NoErr(t, err, "complete stream read")
 	if !bytes.Equal(body, testPrimedStream(testStreamCluster)) {
 		t.Fatalf("body = %x", body)
 	}
@@ -539,25 +496,7 @@ func TestSubtitleStream_CompleteStreamEndsCleanlyOverHTTP(t *testing.T) {
 // alive.
 func TestSubtitleStream_KeepsASilentStreamAlive(t *testing.T) {
 	overrideSubtitleStreamTiming(t, 20*time.Millisecond, time.Second, time.Hour)
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	streams := make(chan *scriptedSubtitleStream, 1)
-	app.FFmpeg = &fakeFFmpeg{streamFunc: heldSubtitleStreams(streams)}
-	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	server := subtitleStreamServer(t, app, viewer.ID)
-
-	responses := make(chan *http.Response, 1)
-	go func() {
-		response, err := http.Get(server.URL + movieSubtitleStreamPath(movieID, "0", ""))
-		if err == nil {
-			responses <- response
-		}
-	}()
-	stream := receiveStream(t, streams)
-	stream.write(t, testStreamHeader)
-	response := <-responses
-	defer response.Body.Close()
-	_ = readExactly(t, response.Body, len(testPrimedStream()))
+	_, stream, response := openHeldSubtitleStream(context.Background(), t)
 
 	keepalive := readExactly(t, response.Body, len(testStreamVoid))
 	if !bytes.Equal(keepalive, testStreamVoid) {
@@ -566,9 +505,7 @@ func TestSubtitleStream_KeepsASilentStreamAlive(t *testing.T) {
 	stream.write(t, testStreamCluster)
 	stream.end(nil)
 	rest, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("read rest: %v", err)
-	}
+	must.NoErr(t, err, "read rest")
 	withoutVoids := bytes.ReplaceAll(rest, testStreamVoid, nil)
 	if !bytes.Equal(withoutVoids, testStreamCluster) {
 		t.Fatalf("rest = %x, want Voids then the cluster", rest)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 
 	"golang.org/x/text/unicode/norm"
@@ -86,9 +87,7 @@ func TestListedAsWritten(t *testing.T) {
 func TestReadDirNamesRefusesAFIFO(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fifo")
 	err := syscall.Mkfifo(path, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	done := make(chan error, 1)
 	go func() {
 		_, err := readDirNames(path)
@@ -112,9 +111,7 @@ func TestCachedNamesListsEachFolderOnce(t *testing.T) {
 	})
 	for range 3 {
 		_, err := names("/music")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	_, err := names("/other")
 	if err != nil || calls != 2 {
@@ -131,19 +128,13 @@ func TestCaseOnlyRenameIsAMove(t *testing.T) {
 	file := cataloged(t, 1, old)
 	renamed := filepath.Join(root, "The Beatles")
 	err := os.Rename(filepath.Dir(old), renamed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	moved := filepath.Join(renamed, "01.mkv")
 	r, err := NewReconciliation(context.Background(), root, []CatalogFile{file})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r.stat = caseInsensitive(root, os.Stat)
 	_, err = r.stat(old)
-	if err != nil {
-		t.Fatalf("the fake filesystem does not fold case: %v", err)
-	}
+	must.NoErr(t, err, "the fake filesystem does not fold case")
 
 	present, err := r.ConfirmMissing(context.Background(), CatalogFile{ID: 2, Path: moved})
 	if err != nil || present {
@@ -197,9 +188,7 @@ func TestWalkChangesVisitsAFileRenamedAfterItsFolderWasListed(t *testing.T) {
 			}
 			return nil
 		}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(files, []string{first, renamed}) {
 		t.Fatalf("files = %q, want %q and the renamed %q", files, first, renamed)
 	}

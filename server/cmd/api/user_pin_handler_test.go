@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 func TestValidatePin(t *testing.T) {
@@ -45,9 +46,7 @@ func TestValidatePin(t *testing.T) {
 func storedPin(t *testing.T, app *Application, userID int64) sql.NullString {
 	t.Helper()
 	user, err := app.Queries.GetUser(context.Background(), userID)
-	if err != nil {
-		t.Fatalf("GetUser: %v", err)
-	}
+	must.NoErr(t, err, "GetUser")
 	return user.Pin
 }
 
@@ -76,12 +75,7 @@ func TestUserPinHandlers_ConformToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	updateReq := newOpenAPIJSONRequest(http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	updateResponse := httptest.NewRecorder()
-	handler.ServeHTTP(updateResponse, updateReq)
-	if updateResponse.Code != http.StatusOK {
-		t.Fatalf("update status = %d, body = %s", updateResponse.Code, updateResponse.Body.String())
-	}
-	assertOpenAPIExchange(t, "updateUserPin", updateReq, updateResponse)
+	updateResponse := serveOpenAPIExchange(t, handler, "updateUserPin", updateReq, http.StatusOK)
 	if !decodeHasPin(t, updateResponse.Body.Bytes()) {
 		t.Fatalf("expected has_pin true in response: %s", updateResponse.Body.String())
 	}
@@ -93,20 +87,10 @@ func TestUserPinHandlers_ConformToOpenAPI(t *testing.T) {
 	}
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/user/pin", nil)
-	getResponse := httptest.NewRecorder()
-	handler.ServeHTTP(getResponse, getReq)
-	if getResponse.Code != http.StatusOK {
-		t.Fatalf("get status = %d, body = %s", getResponse.Code, getResponse.Body.String())
-	}
-	assertOpenAPIExchange(t, "getUserPin", getReq, getResponse)
+	serveOpenAPIExchange(t, handler, "getUserPin", getReq, http.StatusOK)
 
 	verifyReq := newOpenAPIJSONRequest(http.MethodPost, "/api/user/pin/verify", `{"pin":"1234"}`)
-	verifyResponse := httptest.NewRecorder()
-	handler.ServeHTTP(verifyResponse, verifyReq)
-	if verifyResponse.Code != http.StatusOK {
-		t.Fatalf("verify status = %d, body = %s", verifyResponse.Code, verifyResponse.Body.String())
-	}
-	assertOpenAPIExchange(t, "verifyUserPin", verifyReq, verifyResponse)
+	serveOpenAPIExchange(t, handler, "verifyUserPin", verifyReq, http.StatusOK)
 }
 
 func TestUpdateUserPin_SetViaDeviceToken(t *testing.T) {
@@ -122,9 +106,7 @@ func TestUpdateUserPin_SetViaDeviceToken(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	pin := storedPin(t, app, user.ID)
 	if !pin.Valid || pin.String != "4321" {
@@ -165,29 +147,19 @@ func TestUpdateUserPin_ChangeRequiresCurrentPin(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	seed := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	if seed.Code != http.StatusOK {
-		t.Fatalf("seed: expected 200, got %d: %s", seed.Code, seed.Body.String())
-	}
+	must.Status(t, seed, http.StatusOK)
 
 	missing := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"5678"}`)
-	if missing.Code != http.StatusBadRequest {
-		t.Fatalf("missing current_pin: expected 400, got %d: %s", missing.Code, missing.Body.String())
-	}
+	must.Status(t, missing, http.StatusBadRequest)
 
 	malformed := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"5678","current_pin":"12a4"}`)
-	if malformed.Code != http.StatusBadRequest {
-		t.Fatalf("malformed current_pin: expected 400, got %d: %s", malformed.Code, malformed.Body.String())
-	}
+	must.Status(t, malformed, http.StatusBadRequest)
 
 	wrong := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"5678","current_pin":"0000"}`)
-	if wrong.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong current_pin: expected 401, got %d: %s", wrong.Code, wrong.Body.String())
-	}
+	must.Status(t, wrong, http.StatusUnauthorized)
 
 	correct := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"5678","current_pin":"1234"}`)
-	if correct.Code != http.StatusOK {
-		t.Fatalf("correct current_pin: expected 200, got %d: %s", correct.Code, correct.Body.String())
-	}
+	must.Status(t, correct, http.StatusOK)
 
 	pin := storedPin(t, app, user.ID)
 	if !pin.Valid || pin.String != "5678" {
@@ -202,14 +174,10 @@ func TestUpdateUserPin_RemoveClearsPin(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	seed := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	if seed.Code != http.StatusOK {
-		t.Fatalf("seed: expected 200, got %d: %s", seed.Code, seed.Body.String())
-	}
+	must.Status(t, seed, http.StatusOK)
 
 	remove := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"","current_pin":"1234"}`)
-	if remove.Code != http.StatusOK {
-		t.Fatalf("remove: expected 200, got %d: %s", remove.Code, remove.Body.String())
-	}
+	must.Status(t, remove, http.StatusOK)
 	if decodeHasPin(t, remove.Body.Bytes()) {
 		t.Fatalf("expected has_pin false after removal: %s", remove.Body.String())
 	}
@@ -227,9 +195,7 @@ func TestUpdateUserPin_RemoveWhenUnsetIsIdempotent(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	w := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":""}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestGetUserPin_SessionOnly(t *testing.T) {
@@ -239,22 +205,16 @@ func TestGetUserPin_SessionOnly(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	empty := serveRequest(t, handler, http.MethodGet, "/api/user/pin", "")
-	if empty.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", empty.Code, empty.Body.String())
-	}
+	must.Status(t, empty, http.StatusOK)
 	if !strings.Contains(empty.Body.String(), `"pin":null`) {
 		t.Fatalf("expected pin null when unset, got: %s", empty.Body.String())
 	}
 
 	seed := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	if seed.Code != http.StatusOK {
-		t.Fatalf("seed: expected 200, got %d: %s", seed.Code, seed.Body.String())
-	}
+	must.Status(t, seed, http.StatusOK)
 
 	get := serveRequest(t, handler, http.MethodGet, "/api/user/pin", "")
-	if get.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", get.Code, get.Body.String())
-	}
+	must.Status(t, get, http.StatusOK)
 	if !strings.Contains(get.Body.String(), `"pin":"1234"`) {
 		t.Fatalf("expected pin 1234 for session read, got: %s", get.Body.String())
 	}
@@ -275,18 +235,14 @@ func TestGetUserPin_RejectsDeviceToken(t *testing.T) {
 		Pin: sql.NullString{String: "1234", Valid: true},
 		ID:  user.ID,
 	})
-	if err != nil {
-		t.Fatalf("seed pin: %v", err)
-	}
+	must.NoErr(t, err, "seed pin")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/user/pin", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("device token must not read the pin: expected 401, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 	if strings.Contains(w.Body.String(), "1234") {
 		t.Fatalf("pin leaked to device token: %s", w.Body.String())
 	}
@@ -299,32 +255,22 @@ func TestVerifyUserPin(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	noPin := serveRequest(t, handler, http.MethodPost, "/api/user/pin/verify", `{"pin":"1234"}`)
-	if noPin.Code != http.StatusBadRequest {
-		t.Fatalf("no pin set: expected 400, got %d: %s", noPin.Code, noPin.Body.String())
-	}
+	must.Status(t, noPin, http.StatusBadRequest)
 
 	seed := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	if seed.Code != http.StatusOK {
-		t.Fatalf("seed: expected 200, got %d: %s", seed.Code, seed.Body.String())
-	}
+	must.Status(t, seed, http.StatusOK)
 
 	malformed := serveRequest(t, handler, http.MethodPost, "/api/user/pin/verify", `{"pin":"12"}`)
-	if malformed.Code != http.StatusBadRequest {
-		t.Fatalf("malformed pin: expected 400, got %d: %s", malformed.Code, malformed.Body.String())
-	}
+	must.Status(t, malformed, http.StatusBadRequest)
 
 	correct := serveRequest(t, handler, http.MethodPost, "/api/user/pin/verify", `{"pin":"1234"}`)
-	if correct.Code != http.StatusOK {
-		t.Fatalf("correct pin: expected 200, got %d: %s", correct.Code, correct.Body.String())
-	}
+	must.Status(t, correct, http.StatusOK)
 	if !strings.Contains(correct.Body.String(), `"valid":true`) {
 		t.Fatalf("expected valid true, got: %s", correct.Body.String())
 	}
 
 	wrong := serveRequest(t, handler, http.MethodPost, "/api/user/pin/verify", `{"pin":"0000"}`)
-	if wrong.Code != http.StatusOK {
-		t.Fatalf("wrong pin: expected 200, got %d: %s", wrong.Code, wrong.Body.String())
-	}
+	must.Status(t, wrong, http.StatusOK)
 	if !strings.Contains(wrong.Body.String(), `"valid":false`) {
 		t.Fatalf("expected valid false, got: %s", wrong.Body.String())
 	}
@@ -341,9 +287,7 @@ func TestVerifyUserPin_ViaDeviceToken(t *testing.T) {
 		Pin: sql.NullString{String: "1234", Valid: true},
 		ID:  user.ID,
 	})
-	if err != nil {
-		t.Fatalf("seed pin: %v", err)
-	}
+	must.NoErr(t, err, "seed pin")
 
 	req := httptest.NewRequest(http.MethodPost, "/api/user/pin/verify", strings.NewReader(`{"pin":"1234"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -351,9 +295,7 @@ func TestVerifyUserPin_ViaDeviceToken(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if !strings.Contains(w.Body.String(), `"valid":true`) {
 		t.Fatalf("expected valid true, got: %s", w.Body.String())
 	}
@@ -366,9 +308,7 @@ func TestPinAttempts_RateLimited(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	seed := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"1234"}`)
-	if seed.Code != http.StatusOK {
-		t.Fatalf("seed: expected 200, got %d: %s", seed.Code, seed.Body.String())
-	}
+	must.Status(t, seed, http.StatusOK)
 
 	for i := 0; i < pinAttemptLimit; i++ {
 		w := serveRequest(t, handler, http.MethodPost, "/api/user/pin/verify", `{"pin":"0000"}`)
@@ -385,9 +325,7 @@ func TestPinAttempts_RateLimited(t *testing.T) {
 	// The bucket is shared with change/remove so the limiter cannot be
 	// bypassed by guessing through the update endpoint instead.
 	change := serveRequest(t, handler, http.MethodPut, "/api/user/pin", `{"pin":"5678","current_pin":"1234"}`)
-	if change.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 for change while limited, got %d: %s", change.Code, change.Body.String())
-	}
+	must.Status(t, change, http.StatusTooManyRequests)
 	for _, w := range []*httptest.ResponseRecorder{limited, change} {
 		if got, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || got < 1 || got > 60 {
 			t.Fatalf("Retry-After = %q, want whole seconds within the 1-minute window", w.Header().Get("Retry-After"))
@@ -407,9 +345,7 @@ func TestGetCurrentAuthUser_IncludesHasPin(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		app.Router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		return decodeHasPin(t, w.Body.Bytes()), w.Body.String()
 	}
 
@@ -422,9 +358,7 @@ func TestGetCurrentAuthUser_IncludesHasPin(t *testing.T) {
 		Pin: sql.NullString{String: "1234", Valid: true},
 		ID:  user.ID,
 	})
-	if err != nil {
-		t.Fatalf("seed pin: %v", err)
-	}
+	must.NoErr(t, err, "seed pin")
 
 	hasPin, body = fetchHasPin()
 	if !hasPin {

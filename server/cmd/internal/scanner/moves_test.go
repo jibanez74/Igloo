@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -15,9 +16,7 @@ import (
 func cataloged(t *testing.T, id int64, path string) CatalogFile {
 	t.Helper()
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return CatalogFile{ID: id, Path: path, Fingerprint: FingerprintOf(info)}
 }
 
@@ -35,22 +34,14 @@ func TestMovedFromPairsARenamedFileWithItsCatalogRow(t *testing.T) {
 	files[2].Path = filepath.Join(root, "B", "twin.mkv")
 	renamed := filepath.Join(root, "A", "new.mkv")
 	err := os.Rename(old, renamed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	moved := filepath.Join(root, "C", "shared.mkv")
 	err = os.MkdirAll(filepath.Dir(moved), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(shared, moved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r, err := NewReconciliation(context.Background(), root, files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	move, found := r.MovedFrom(renamed)
 	if !found || move.From.ID != 1 || move.To != renamed {
@@ -91,14 +82,10 @@ func TestMoveConfirmedLeavesAFileStillAtItsOldPath(t *testing.T) {
 	old := scannertest.WriteFile(t, filepath.Join(root, "old.mkv"), "old")
 	link := filepath.Join(root, "link.mkv")
 	err := os.Link(old, link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	file := cataloged(t, 1, old)
 	r, err := NewReconciliation(context.Background(), root, []CatalogFile{file})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	move, found := r.MovedFrom(link)
 	if !found {
 		t.Fatal("the link was not paired with its catalog row")
@@ -120,23 +107,15 @@ func TestMovedFromLeavesOutTwinsTheWalkSawLater(t *testing.T) {
 	original := scannertest.WriteFile(t, filepath.Join(root, "A", "a.flac"), "a")
 	twin := filepath.Join(root, "B", "a.flac")
 	err := os.MkdirAll(filepath.Dir(twin), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Link(original, twin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	files := []CatalogFile{cataloged(t, 1, original), cataloged(t, 2, twin)}
 	renamed := filepath.Join(root, "A", "01 a.flac")
 	err = os.Rename(original, renamed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r, err := NewReconciliation(context.Background(), root, files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, found := r.MovedFrom(renamed)
 	if found {
 		t.Fatal("paired while both catalog rows were candidates")

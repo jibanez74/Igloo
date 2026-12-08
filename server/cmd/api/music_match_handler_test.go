@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/music"
 	spotifyapi "igloo/cmd/internal/spotify"
 )
@@ -81,9 +82,7 @@ func matchExchange(t *testing.T, router http.Handler, operation, method, path, b
 	}
 	var envelope map[string]any
 	err := json.NewDecoder(w.Body).Decode(&envelope)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 	return envelope
 }
 
@@ -163,28 +162,19 @@ func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 	router := adminRouter(t, app)
 	id := libraryAlbum(t, app, "Blue Record", "The Band", sql.NullString{}, "")
 	_, err := app.DB.Exec(`UPDATE albums SET match_locked = 'spotify' WHERE id = ?`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	details := func() any {
 		t.Helper()
-		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/albums/details/%d", id), nil)
-		router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("details status = %d, body = %s", w.Code, w.Body.String())
-		}
-		assertOpenAPIExchange(t, "getAlbumDetails", req, w)
+		w := serveOpenAPIExchange(t, router, "getAlbumDetails", req, http.StatusOK)
 		var resp struct {
 			Data struct {
 				Album map[string]any `json:"album"`
 			} `json:"data"`
 		}
 		err := json.NewDecoder(w.Body).Decode(&resp)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resp.Data.Album["match_locked"]
 	}
 	if lock := details(); lock != "spotify" {
@@ -240,18 +230,11 @@ func TestSearchAlbumMatches_HTTP(t *testing.T) {
 	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, path, `{"title":"Blue Record","name":"The Band"}`, http.StatusBadRequest)
 	matchExchange(t, router, "searchAlbumMatches", http.MethodPost, "/api/music/albums/999/match/search", `{"title":"Blue Record"}`, http.StatusNotFound)
 
-	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPost, path, `{"title":"Blue Record","artist":"The Band"}`)
-	router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "searchAlbumMatches", req, w)
+	w := serveOpenAPIExchange(t, router, "searchAlbumMatches", req, http.StatusOK)
 	var resp albumMatchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := []string{}
 	for _, result := range resp.Data.Results {
 		mark := ""
@@ -279,13 +262,9 @@ func TestSearchMusicianMatches_HTTP(t *testing.T) {
 	app := setupTestApp(t)
 	router := adminRouter(t, app)
 	musician, err := app.Queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{Name: "The Band", SortName: "The Band"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.DB.Exec(`UPDATE musicians SET musicbrainz_id = 'mb-own' WHERE id = ?`, musician.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fake := &fakeMusicBrainz{artists: map[string][]map[string]any{
 		`artist:"The Band"`: {
 			{"id": "mb-own", "name": "The Band", "disambiguation": "Canadian-American rock group", "type": "Group", "country": "CA"},

@@ -14,14 +14,13 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 func TestCleanupStaleHLSTempDirsUsesConfiguredTranscodeDir(t *testing.T) {
 	transcodeDir := t.TempDir()
 	staleDir, err := os.MkdirTemp(transcodeDir, "igloo-hls-*")
-	if err != nil {
-		t.Fatalf("create stale HLS dir: %v", err)
-	}
+	must.NoErr(t, err, "create stale HLS dir")
 
 	app := &Application{}
 	setupTestLogger(t, app)
@@ -38,9 +37,7 @@ func TestCleanupStaleHLSTempDirsSkipsBlankDirectory(t *testing.T) {
 	changeWorkingDirectory(t, workingDir)
 
 	staleDir, err := os.MkdirTemp(workingDir, "igloo-hls-*")
-	if err != nil {
-		t.Fatalf("create stale HLS dir: %v", err)
-	}
+	must.NoErr(t, err, "create stale HLS dir")
 
 	app := &Application{}
 	setupTestLogger(t, app)
@@ -61,17 +58,13 @@ func TestInitLogger_CreatesRuntimeLogsDirWhenFileLogging(t *testing.T) {
 	}
 
 	err := app.InitLogger()
-	if err != nil {
-		t.Fatalf("InitLogger failed: %v", err)
-	}
+	must.NoErr(t, err, "InitLogger failed")
 	if app.LoggerCloser != nil {
 		defer app.LoggerCloser()
 	}
 
 	info, err := os.Stat(logsDir)
-	if err != nil {
-		t.Fatalf("expected logs directory to exist: %v", err)
-	}
+	must.NoErr(t, err, "expected logs directory to exist")
 	if !info.IsDir() {
 		t.Fatalf("expected %s to be a directory", logsDir)
 	}
@@ -85,9 +78,7 @@ func TestInitDB(t *testing.T) {
 	setupTestLogger(t, app)
 
 	err := app.InitDB()
-	if err != nil {
-		t.Fatalf("InitDB failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDB failed")
 	defer app.DB.Close()
 
 	err = app.DB.Ping()
@@ -162,22 +153,16 @@ func TestInitDB_EveryConnectionGetsTheConnectionSettings(t *testing.T) {
 	setupTestLogger(t, app)
 
 	err := app.InitDB()
-	if err != nil {
-		t.Fatalf("InitDB failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDB failed")
 	defer app.DB.Close()
 
 	app.DB.SetMaxOpenConns(2)
 	ctx := context.Background()
 	first, err := app.DB.Conn(ctx)
-	if err != nil {
-		t.Fatalf("reserve first connection: %v", err)
-	}
+	must.NoErr(t, err, "reserve first connection")
 	defer first.Close()
 	second, err := app.DB.Conn(ctx)
-	if err != nil {
-		t.Fatalf("open second connection: %v", err)
-	}
+	must.NoErr(t, err, "open second connection")
 	defer second.Close()
 
 	for _, setting := range []struct {
@@ -229,26 +214,18 @@ func TestBeginReadTxKeepsTheConnectionWhenTheRequestIsCanceled(t *testing.T) {
 			app := &Application{Config: RuntimeConfig{DBPath: filepath.Join(t.TempDir(), "test.db")}}
 			setupTestLogger(t, app)
 			err := app.InitDB()
-			if err != nil {
-				t.Fatalf("InitDB failed: %v", err)
-			}
+			must.NoErr(t, err, "InitDB failed")
 			defer app.DB.Close()
 
 			_, err = app.DB.Exec("CREATE TEMP TABLE connection_marker (id INTEGER)")
-			if err != nil {
-				t.Fatalf("mark the connection: %v", err)
-			}
+			must.NoErr(t, err, "mark the connection")
 
 			ctx, cancel := context.WithCancel(context.Background())
 			tx, err := tt.begin(app, ctx)
-			if err != nil {
-				t.Fatalf("begin: %v", err)
-			}
+			must.NoErr(t, err, "begin")
 			var one int
 			err = tx.QueryRowContext(ctx, "SELECT 1").Scan(&one)
-			if err != nil {
-				t.Fatalf("query inside the transaction: %v", err)
-			}
+			must.NoErr(t, err, "query inside the transaction")
 
 			cancel()
 			// A handler is inside SQLite when an abort lands, which leaves
@@ -295,15 +272,11 @@ func TestBeginReadTxStopsWaitingForTheConnectionWhenTheRequestIsCanceled(t *test
 	app := &Application{Config: RuntimeConfig{DBPath: filepath.Join(t.TempDir(), "test.db")}}
 	setupTestLogger(t, app)
 	err := app.InitDB()
-	if err != nil {
-		t.Fatalf("InitDB failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDB failed")
 	defer app.DB.Close()
 
 	busy, err := app.DB.Conn(context.Background())
-	if err != nil {
-		t.Fatalf("take the only connection: %v", err)
-	}
+	must.NoErr(t, err, "take the only connection")
 	defer busy.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -346,14 +319,10 @@ func TestRefreshQueryPlannerStats(t *testing.T) {
 	_, err := db.Exec(
 		"INSERT INTO users (name, email, password) VALUES ('Stats', 'stats@example.com', 'hash')",
 	)
-	if err != nil {
-		t.Fatalf("Failed to seed a user: %v", err)
-	}
+	must.NoErr(t, err, "Failed to seed a user")
 
 	err = app.RefreshQueryPlannerStats(t.Context())
-	if err != nil {
-		t.Fatalf("RefreshQueryPlannerStats failed: %v", err)
-	}
+	must.NoErr(t, err, "RefreshQueryPlannerStats failed")
 
 	// PRAGMA optimize creates sqlite_stat1 the first time it decides a table is
 	// worth analyzing. Without it the planner costs every query on built-in guesses.
@@ -361,9 +330,7 @@ func TestRefreshQueryPlannerStats(t *testing.T) {
 	err = db.QueryRow(
 		"SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
 	).Scan(&statsTable)
-	if err != nil {
-		t.Fatalf("Expected sqlite_stat1 to exist after refreshing statistics: %v", err)
-	}
+	must.NoErr(t, err, "Expected sqlite_stat1 to exist after refreshing statistics")
 }
 
 func TestInitDB_DefaultPath(t *testing.T) {
@@ -374,16 +341,12 @@ func TestInitDB_DefaultPath(t *testing.T) {
 	dbFile := filepath.Join(tmpDir, defaultDBPath)
 
 	config, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig failed")
 	app := &Application{Config: config}
 	setupTestLogger(t, app)
 
 	err = app.InitDB()
-	if err != nil {
-		t.Fatalf("InitDB failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDB failed")
 	defer app.DB.Close()
 
 	if _, statErr := os.Stat(dbFile); os.IsNotExist(statErr) {
@@ -427,16 +390,12 @@ func TestInitSettings_CreatesDefaultSettings(t *testing.T) {
 	clearSettingsRow(t, app)
 	clearRuntimeConfigEnv(t)
 	config, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig failed")
 	app.Config = config
 	ctx := context.Background()
 
 	err = app.InitSettings(ctx)
-	if err != nil {
-		t.Fatalf("InitSettings failed: %v", err)
-	}
+	must.NoErr(t, err, "InitSettings failed")
 
 	if app.settings == nil {
 		t.Fatal("Settings should not be nil after InitSettings")
@@ -484,9 +443,7 @@ func TestInitSettings_CreatesDefaultSettings(t *testing.T) {
 
 	var settingsCount int
 	err = app.DB.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settingsCount)
-	if err != nil {
-		t.Fatalf("Failed to count settings rows: %v", err)
-	}
+	must.NoErr(t, err, "Failed to count settings rows")
 	if settingsCount != 1 {
 		t.Fatalf("Expected exactly one settings row, got %d", settingsCount)
 	}
@@ -513,16 +470,12 @@ func TestInitSettings_UsesEnvVars(t *testing.T) {
 	t.Setenv("STATIC_DIR", "/host/static")
 	t.Setenv("TRANSCODE_DIR", "/host/transcode")
 	config, err := NewRuntimeConfig()
-	if err != nil {
-		t.Fatalf("NewRuntimeConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRuntimeConfig failed")
 	app.Config = config
 
 	ctx := context.Background()
 	err = app.InitSettings(ctx)
-	if err != nil {
-		t.Fatalf("InitSettings failed: %v", err)
-	}
+	must.NoErr(t, err, "InitSettings failed")
 
 	if app.settings.TmdbKey.String != "test-tmdb-key" || !app.settings.TmdbKey.Valid {
 		t.Errorf("Expected TmdbKey 'test-tmdb-key' (valid), got '%s' (valid=%v)", app.settings.TmdbKey.String, app.settings.TmdbKey.Valid)
@@ -575,17 +528,13 @@ func TestInitSettings_SeedsTheOfficialMusicBrainzForABadURL(t *testing.T) {
 			clearRuntimeConfigEnv(t)
 			t.Setenv("MUSICBRAINZ_URL", raw)
 			config, err := NewRuntimeConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			app.Config = config
 			var logs bytes.Buffer
 			app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 
 			err = app.InitSettings(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if app.settings.MusicbrainzUrl != "https://musicbrainz.org" {
 				t.Fatalf("seeded %q, want the official service", app.settings.MusicbrainzUrl)
 			}
@@ -612,15 +561,11 @@ func TestInitSettings_SeedsCPUForAnUnknownDevice(t *testing.T) {
 			clearRuntimeConfigEnv(t)
 			t.Setenv("HARDWARE_ACCELERATION_DEVICE", tt.env)
 			config, err := NewRuntimeConfig()
-			if err != nil {
-				t.Fatalf("NewRuntimeConfig failed: %v", err)
-			}
+			must.NoErr(t, err, "NewRuntimeConfig failed")
 			app.Config = config
 
 			err = app.InitSettings(context.Background())
-			if err != nil {
-				t.Fatalf("InitSettings failed: %v", err)
-			}
+			must.NoErr(t, err, "InitSettings failed")
 			if got := app.settings.HardwareAccelerationDevice; got.String != tt.want || !got.Valid {
 				t.Fatalf("stored device = %q (valid=%v), want %q", got.String, got.Valid, tt.want)
 			}
@@ -654,9 +599,7 @@ func TestInitSettings_ExistingSettingsIgnoreConfigSeeds(t *testing.T) {
 		TranscodeDir:               defaultTranscodeDir,
 	}
 	_, err := app.Queries.CreateSettings(context.Background(), params)
-	if err != nil {
-		t.Fatalf("Failed to create test settings: %v", err)
-	}
+	must.NoErr(t, err, "Failed to create test settings")
 
 	// Config carries the first-run seeds; with a row already present none of
 	// them may reach the loaded settings.
@@ -674,9 +617,7 @@ func TestInitSettings_ExistingSettingsIgnoreConfigSeeds(t *testing.T) {
 	app.Config.TranscodeDir = "/override/transcode"
 
 	err = app.InitSettings(context.Background())
-	if err != nil {
-		t.Fatalf("InitSettings failed: %v", err)
-	}
+	must.NoErr(t, err, "InitSettings failed")
 
 	if app.settings.TmdbKey.String != "existing-key" {
 		t.Errorf("Expected existing tmdb key, got %q", app.settings.TmdbKey.String)
@@ -750,9 +691,7 @@ func TestInitSettings_WarnsWhenStoredDeviceDiffersFromEnv(t *testing.T) {
 			app.Logger = slog.New(slog.NewTextHandler(&buf, nil))
 
 			err := app.InitSettings(context.Background())
-			if err != nil {
-				t.Fatalf("InitSettings failed: %v", err)
-			}
+			must.NoErr(t, err, "InitSettings failed")
 
 			warned := strings.Contains(buf.String(), "stored hardware acceleration device differs")
 			if warned != tc.wantWarn {
@@ -768,16 +707,12 @@ func TestInitSettings_Idempotent(t *testing.T) {
 	ctx := context.Background()
 
 	err := app.InitSettings(ctx)
-	if err != nil {
-		t.Fatalf("First InitSettings call failed: %v", err)
-	}
+	must.NoErr(t, err, "First InitSettings call failed")
 
 	firstSettingsID := app.settings.ID
 
 	err = app.InitSettings(ctx)
-	if err != nil {
-		t.Fatalf("Second InitSettings call failed: %v", err)
-	}
+	must.NoErr(t, err, "Second InitSettings call failed")
 
 	if app.settings.ID != firstSettingsID {
 		t.Errorf("Expected same settings ID %d, got %d", firstSettingsID, app.settings.ID)
@@ -785,9 +720,7 @@ func TestInitSettings_Idempotent(t *testing.T) {
 
 	var settingsCount int
 	err = app.DB.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settingsCount)
-	if err != nil {
-		t.Fatalf("Failed to count settings rows: %v", err)
-	}
+	must.NoErr(t, err, "Failed to count settings rows")
 	if settingsCount != 1 {
 		t.Fatalf("Expected exactly one settings row after repeated InitSettings calls, got %d", settingsCount)
 	}
@@ -800,9 +733,7 @@ func TestInitSession_CookieSecureFollowsConfig(t *testing.T) {
 			app.Config.SessionCookieSecure = secure
 			app.InitSession()
 
-			if app.SessionManager.Cookie.Secure != secure {
-				t.Fatalf("cookie secure = %t, want %t", app.SessionManager.Cookie.Secure, secure)
-			}
+			must.Eq(t, "cookie secure", app.SessionManager.Cookie.Secure, secure)
 		})
 	}
 }
@@ -826,18 +757,12 @@ func TestInitDefaultUser_UsesConfiguredCredentials(t *testing.T) {
 	app.Config.DefaultAdminPassword = "long-unique-bootstrap-password"
 
 	err := app.InitDefaultUser(context.Background())
-	if err != nil {
-		t.Fatalf("InitDefaultUser failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDefaultUser failed")
 
 	adminID, err := app.Queries.GetAdminUser(context.Background())
-	if err != nil {
-		t.Fatalf("GetAdminUser failed: %v", err)
-	}
+	must.NoErr(t, err, "GetAdminUser failed")
 	admin, err := app.Queries.GetUser(context.Background(), adminID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if admin.Name != app.Config.DefaultAdminName || admin.Email != app.Config.DefaultAdminEmail {
 		t.Fatalf("admin credentials = (%q, %q), want (%q, %q)", admin.Name, admin.Email, app.Config.DefaultAdminName, app.Config.DefaultAdminEmail)
 	}
@@ -876,9 +801,7 @@ func TestInitDirs(t *testing.T) {
 	})
 
 	err := app.InitDirs()
-	if err != nil {
-		t.Fatalf("InitDirs failed: %v", err)
-	}
+	must.NoErr(t, err, "InitDirs failed")
 
 	for _, dir := range []string{
 		app.settings.StaticDir,
@@ -918,33 +841,23 @@ func TestRefreshQueryPlannerStatsReanalyzesTablesThatGrew(t *testing.T) {
 
 	seed := openSearchStatsTestApp(t, path)
 	err := seed.InitTables()
-	if err != nil {
-		t.Fatalf("InitTables failed: %v", err)
-	}
+	must.NoErr(t, err, "InitTables failed")
 	_, err = seed.DB.ExecContext(ctx, `
 INSERT INTO albums (title, sort_title) VALUES ('First', 'first');
 ANALYZE;
 WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
 INSERT INTO albums (title, sort_title) SELECT 'Album ' || i, 'album ' || i FROM n;`)
-	if err != nil {
-		t.Fatalf("seed albums: %v", err)
-	}
+	must.NoErr(t, err, "seed albums")
 	err = seed.DB.Close()
-	if err != nil {
-		t.Fatalf("close database: %v", err)
-	}
+	must.NoErr(t, err, "close database")
 
 	app := openSearchStatsTestApp(t, path)
 	err = app.RefreshQueryPlannerStats(t.Context())
-	if err != nil {
-		t.Fatalf("RefreshQueryPlannerStats failed: %v", err)
-	}
+	must.NoErr(t, err, "RefreshQueryPlannerStats failed")
 
 	var stat string
 	err = app.DB.QueryRowContext(ctx, "SELECT stat FROM sqlite_stat1 WHERE tbl = 'albums' AND idx = 'sqlite_autoindex_albums_1'").Scan(&stat)
-	if err != nil {
-		t.Fatalf("read albums statistics: %v", err)
-	}
+	must.NoErr(t, err, "read albums statistics")
 	isFresh := strings.HasPrefix(stat, "40 ")
 	if !isFresh {
 		t.Errorf("albums statistics = %q, want them taken over 40 rows", stat)

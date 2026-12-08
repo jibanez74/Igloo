@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 func TestPickGenreBackdrops(t *testing.T) {
@@ -95,17 +96,13 @@ func TestDistinctImages(t *testing.T) {
 
 func TestDecodeImageList(t *testing.T) {
 	images, err := decodeImageList(`["/a.jpg","/b.jpg"]`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := []string{"/a.jpg", "/b.jpg"}; !slices.Equal(images, want) {
 		t.Errorf("got %q, want %q", images, want)
 	}
 
 	empty, err := decodeImageList(`[]`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if empty == nil || len(empty) != 0 {
 		t.Errorf("empty list = %#v, want a non-nil empty slice", empty)
 	}
@@ -130,9 +127,7 @@ func genreTilesByTag(t *testing.T, body []byte) map[string]sql.NullString {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(body, &resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	byTag := map[string]sql.NullString{}
 	for _, genre := range resp.Data.Genres {
@@ -150,9 +145,7 @@ func TestGetMovieGenresList_GivesEachGenreItsOwnBackdrop(t *testing.T) {
 	bare := createTestMovie(t, app, "Bare", "/movies/genre-bare.mkv")
 	for movieID, backdrop := range map[int64]string{older: "/older.jpg", newest: "/newest.jpg"} {
 		_, err := app.DB.Exec(`UPDATE movies SET backdrop_path_source = ? WHERE id = ?`, backdrop, movieID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	// Action and Adventure share their newest movie; Western has no backdrop.
@@ -164,9 +157,7 @@ func TestGetMovieGenresList_GivesEachGenreItsOwnBackdrop(t *testing.T) {
 	createMovieGenre(t, app, bare, "Western")
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/genres", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	tiles := genreTilesByTag(t, w.Body.Bytes())
 	if want := (sql.NullString{String: "/newest.jpg", Valid: true}); tiles["Action"] != want {
@@ -194,14 +185,10 @@ func TestGetShowGenresList_CarriesABackdrop(t *testing.T) {
 		INSERT INTO genres (id, tag, genre_type) VALUES (1, 'Drama', 'show'), (2, 'Mystery', 'show');
 		INSERT INTO show_genres (show_id, genre_id) VALUES (1, 1), (2, 1), (2, 2);
 	`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/shows/genres", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	tiles := genreTilesByTag(t, w.Body.Bytes())
 	if want := (sql.NullString{String: "/lit.jpg", Valid: true}); tiles["Drama"] != want {
@@ -224,9 +211,7 @@ func playlistArtworkByID(t *testing.T, body []byte) map[int64][]string {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(body, &resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	byID := map[int64][]string{}
 	for _, playlist := range resp.Data.Playlists {
@@ -251,9 +236,7 @@ func playlistDetailArtwork(t *testing.T, app *Application, userID, playlistID in
 		} `json:"data"`
 	}
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resp.Data.Artwork == nil {
 		t.Fatalf("playlist %d detail must send an artwork array: %s", playlistID, w.Body.String())
 	}
@@ -275,19 +258,13 @@ func TestGetPlaylists_CarriesDistinctCoversInPlaylistOrder(t *testing.T) {
 			continue
 		}
 		_, err := app.DB.Exec(`UPDATE albums SET cover_source = ? WHERE id = ?`, "https://covers.example/"+name+".jpg", albumIDs[name])
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	filled, err := app.Queries.CreatePlaylist(t.Context(), database.CreatePlaylistParams{UserID: user.ID, Name: "Filled"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	empty, err := app.Queries.CreatePlaylist(t.Context(), database.CreatePlaylistParams{UserID: user.ID, Name: "Empty"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for index, name := range albumOrder {
 		trackID := createTestTrack(t, app, fmt.Sprintf("Track %d", index), fmt.Sprintf("/music/collage-%d.flac", index), albumIDs[name], musicianID)
 		_, err = app.Queries.AddTrackToPlaylist(t.Context(), database.AddTrackToPlaylistParams{
@@ -295,15 +272,11 @@ func TestGetPlaylists_CarriesDistinctCoversInPlaylistOrder(t *testing.T) {
 			TrackID:    trackID,
 			AddedBy:    sql.NullInt64{Int64: user.ID, Valid: true},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/music/playlists", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	artwork := playlistArtworkByID(t, w.Body.Bytes())
 	want := []string{
@@ -340,18 +313,12 @@ func TestPlaylistArtwork_LooksOnlyAtTheFirst24Items(t *testing.T) {
 	bareAlbum := createTestAlbum(t, app, "Bare", "Window Band")
 	coverAlbum := createTestAlbum(t, app, "Covered", "Window Band")
 	_, err := app.DB.Exec(`UPDATE albums SET cover_source = 'https://covers.example/late.jpg' WHERE id = ?`, coverAlbum)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	tracks, err := app.Queries.CreatePlaylist(t.Context(), database.CreatePlaylistParams{UserID: user.ID, Name: "Late Cover"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	movies, err := app.Queries.CreateMoviePlaylist(t.Context(), database.CreateMoviePlaylistParams{UserID: user.ID, Name: "Late Poster"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Items 1 to 24 have no artwork; item 25 does.
 	for index := range 25 {
@@ -366,25 +333,19 @@ func TestPlaylistArtwork_LooksOnlyAtTheFirst24Items(t *testing.T) {
 			TrackID:    trackID,
 			AddedBy:    sql.NullInt64{Int64: user.ID, Valid: true},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		movieID := createTestMovie(t, app, fmt.Sprintf("Window %d", index), fmt.Sprintf("/movies/window-%d.mkv", index))
 		if isLast {
 			_, err = app.DB.Exec(`UPDATE movies SET poster_path_source = '/late.jpg' WHERE id = ?`, movieID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		_, err = app.Queries.AddMovieToPlaylist(t.Context(), database.AddMovieToPlaylistParams{
 			PlaylistID: movies.ID,
 			MovieID:    movieID,
 			AddedBy:    sql.NullInt64{Int64: user.ID, Valid: true},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	lists := map[string]int64{"/api/music/playlists": tracks.ID, "/api/movies/playlists": movies.ID}
@@ -413,13 +374,9 @@ func TestGetMoviePlaylists_CarriesTheFirstFourPostersInAddedOrder(t *testing.T) 
 	user := createTestUser(t, app, "Viewer", "playlist-posters@example.com", false)
 
 	playlist, err := app.Queries.CreateMoviePlaylist(t.Context(), database.CreateMoviePlaylistParams{UserID: user.ID, Name: "Marathon"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	empty, err := app.Queries.CreateMoviePlaylist(t.Context(), database.CreateMoviePlaylistParams{UserID: user.ID, Name: "Empty"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Titles run against the added order, and the second movie has no poster.
 	titles := []string{"Zulu", "Yankee", "X-Ray", "Whiskey", "Victor", "Uniform"}
@@ -427,24 +384,18 @@ func TestGetMoviePlaylists_CarriesTheFirstFourPostersInAddedOrder(t *testing.T) 
 		movieID := createTestMovie(t, app, title, fmt.Sprintf("/movies/marathon-%d.mkv", index))
 		if title != "Yankee" {
 			_, err = app.DB.Exec(`UPDATE movies SET poster_path_source = ? WHERE id = ?`, "/"+title+".jpg", movieID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		_, err = app.Queries.AddMovieToPlaylist(t.Context(), database.AddMovieToPlaylistParams{
 			PlaylistID: playlist.ID,
 			MovieID:    movieID,
 			AddedBy:    sql.NullInt64{Int64: user.ID, Valid: true},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/playlists", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	artwork := playlistArtworkByID(t, w.Body.Bytes())
 	want := []string{"/Zulu.jpg", "/X-Ray.jpg", "/Whiskey.jpg", "/Victor.jpg"}
@@ -466,27 +417,17 @@ func TestPlaylistListsNameTheOwner(t *testing.T) {
 	owner := createTestUser(t, app, "Owner Olive", "playlist-owner@example.com", false)
 	collaborator := createTestUser(t, app, "Collaborator Cam", "playlist-collaborator@example.com", false)
 	_, err := app.DB.Exec(`UPDATE users SET avatar = 'https://avatars.example/olive.png' WHERE id = ?`, owner.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	tracks, err := app.Queries.CreatePlaylist(t.Context(), database.CreatePlaylistParams{UserID: owner.ID, Name: "Shared Mix"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	movies, err := app.Queries.CreateMoviePlaylist(t.Context(), database.CreateMoviePlaylistParams{UserID: owner.ID, Name: "Shared Marathon"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	own, err := app.Queries.CreatePlaylist(t.Context(), database.CreatePlaylistParams{UserID: collaborator.ID, Name: "Own Mix"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, playlistID := range []int64{tracks.ID, movies.ID} {
 		_, err = app.Queries.AddCollaborator(t.Context(), database.AddCollaboratorParams{PlaylistID: playlistID, UserID: collaborator.ID})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	type listed struct {
@@ -514,9 +455,7 @@ func TestPlaylistListsNameTheOwner(t *testing.T) {
 			} `json:"data"`
 		}
 		err = json.Unmarshal(w.Body.Bytes(), &body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(body.Data.Playlists) == 0 {
 			t.Fatalf("%s lists nothing: %s", target, w.Body.String())
 		}

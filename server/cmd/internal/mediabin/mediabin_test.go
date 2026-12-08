@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -16,17 +17,11 @@ func zstdCompress(t *testing.T, payload []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	w, err := zstd.NewWriter(&buf)
-	if err != nil {
-		t.Fatalf("failed to create zstd writer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create zstd writer")
 	_, err = w.Write(payload)
-	if err != nil {
-		t.Fatalf("failed to compress payload: %v", err)
-	}
+	must.NoErr(t, err, "failed to compress payload")
 	err = w.Close()
-	if err != nil {
-		t.Fatalf("failed to close zstd writer: %v", err)
-	}
+	must.NoErr(t, err, "failed to close zstd writer")
 	return buf.Bytes()
 }
 
@@ -72,25 +67,19 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 	compressed := zstdCompress(t, payload)
 
 	firstPath, firstDir, err := extractEmbeddedZstd("fakebin", compressed)
-	if err != nil {
-		t.Fatalf("first extract failed: %v", err)
-	}
+	must.NoErr(t, err, "first extract failed")
 	if firstDir != "" {
 		t.Fatalf("cached extraction should return an empty cleanup dir, got %q", firstDir)
 	}
 
 	content, err := os.ReadFile(firstPath)
-	if err != nil {
-		t.Fatalf("extracted binary missing: %v", err)
-	}
+	must.NoErr(t, err, "extracted binary missing")
 	if string(content) != string(payload) {
 		t.Fatal("extracted binary does not match the decompressed payload")
 	}
 
 	info, err := os.Stat(firstPath)
-	if err != nil {
-		t.Fatalf("failed to stat extracted binary: %v", err)
-	}
+	must.NoErr(t, err, "failed to stat extracted binary")
 	if info.Mode().Perm() != 0o755 {
 		t.Fatalf("expected mode 0755, got %v", info.Mode().Perm())
 	}
@@ -98,9 +87,7 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 	firstInfo := info
 
 	secondPath, secondDir, err := extractEmbeddedZstd("fakebin", compressed)
-	if err != nil {
-		t.Fatalf("second extract failed: %v", err)
-	}
+	must.NoErr(t, err, "second extract failed")
 	if secondPath != firstPath {
 		t.Fatalf("expected cache reuse of %q, got %q", firstPath, secondPath)
 	}
@@ -109,9 +96,7 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 	}
 
 	info, err = os.Stat(secondPath)
-	if err != nil {
-		t.Fatalf("cached binary missing after reuse: %v", err)
-	}
+	must.NoErr(t, err, "cached binary missing after reuse")
 	// A rewrite goes through a temp file and a rename, so it shows up as a
 	// different inode even when the content and timestamps agree.
 	if !os.SameFile(firstInfo, info) {
@@ -121,13 +106,9 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 	// Shutdown hands the empty cleanup dir back; the cached binary must
 	// survive it for the next boot.
 	err = cleanupExtracted("fakebin", secondDir)
-	if err != nil {
-		t.Fatalf("cleanup of a cached extraction failed: %v", err)
-	}
+	must.NoErr(t, err, "cleanup of a cached extraction failed")
 	_, err = os.Stat(secondPath)
-	if err != nil {
-		t.Fatalf("cached binary did not survive cleanup: %v", err)
-	}
+	must.NoErr(t, err, "cached binary did not survive cleanup")
 }
 
 func TestExtractEmbeddedZstdRewritesCorruptedCacheEntry(t *testing.T) {
@@ -137,24 +118,16 @@ func TestExtractEmbeddedZstdRewritesCorruptedCacheEntry(t *testing.T) {
 	compressed := zstdCompress(t, payload)
 
 	binPath, _, err := extractEmbeddedZstd("fakebin", compressed)
-	if err != nil {
-		t.Fatalf("extract failed: %v", err)
-	}
+	must.NoErr(t, err, "extract failed")
 
 	err = os.WriteFile(binPath, []byte("tampered"), 0o755)
-	if err != nil {
-		t.Fatalf("failed to corrupt cache entry: %v", err)
-	}
+	must.NoErr(t, err, "failed to corrupt cache entry")
 
 	binPath, _, err = extractEmbeddedZstd("fakebin", compressed)
-	if err != nil {
-		t.Fatalf("re-extract failed: %v", err)
-	}
+	must.NoErr(t, err, "re-extract failed")
 
 	restored, err := os.ReadFile(binPath)
-	if err != nil {
-		t.Fatalf("failed to read restored binary: %v", err)
-	}
+	must.NoErr(t, err, "failed to read restored binary")
 	if string(restored) != string(payload) {
 		t.Fatal("corrupted cache entry was not rewritten from the payload")
 	}
@@ -170,28 +143,18 @@ func TestExtractEmbeddedZstdRewritesEntryWithEmptyMarker(t *testing.T) {
 	compressed := zstdCompress(t, payload)
 
 	binPath, _, err := extractEmbeddedZstd("fakebin", compressed)
-	if err != nil {
-		t.Fatalf("extract failed: %v", err)
-	}
+	must.NoErr(t, err, "extract failed")
 
 	err = os.WriteFile(binPath+".sha256", []byte("  \n"), 0o644)
-	if err != nil {
-		t.Fatalf("failed to truncate cache marker: %v", err)
-	}
+	must.NoErr(t, err, "failed to truncate cache marker")
 	err = os.Remove(binPath)
-	if err != nil {
-		t.Fatalf("failed to remove cached binary: %v", err)
-	}
+	must.NoErr(t, err, "failed to remove cached binary")
 
 	binPath, _, err = extractEmbeddedZstd("fakebin", compressed)
-	if err != nil {
-		t.Fatalf("re-extract failed: %v", err)
-	}
+	must.NoErr(t, err, "re-extract failed")
 
 	restored, err := os.ReadFile(binPath)
-	if err != nil {
-		t.Fatalf("failed to read restored binary: %v", err)
-	}
+	must.NoErr(t, err, "failed to read restored binary")
 	if string(restored) != string(payload) {
 		t.Fatal("empty marker was accepted as a cache hit instead of re-extracting")
 	}
@@ -201,23 +164,17 @@ func TestExtractEmbeddedZstdPrunesOldVersions(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	oldPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
-	if err != nil {
-		t.Fatalf("extract of old version failed: %v", err)
-	}
+	must.NoErr(t, err, "extract of old version failed")
 
 	newPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-two")))
-	if err != nil {
-		t.Fatalf("extract of new version failed: %v", err)
-	}
+	must.NoErr(t, err, "extract of new version failed")
 
 	_, err = os.Stat(filepath.Dir(oldPath))
 	if !os.IsNotExist(err) {
 		t.Fatalf("expected old version dir to be pruned, stat err: %v", err)
 	}
 	_, err = os.Stat(newPath)
-	if err != nil {
-		t.Fatalf("new version missing after prune: %v", err)
-	}
+	must.NoErr(t, err, "new version missing after prune")
 }
 
 // ffmpeg and ffprobe share one cache root, so pruning one binary's old
@@ -226,28 +183,20 @@ func TestExtractEmbeddedZstdPruneKeepsOtherBinaries(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	otherPath, _, err := extractEmbeddedZstd("otherbin", zstdCompress(t, []byte("other-version-one")))
-	if err != nil {
-		t.Fatalf("extract of the other binary failed: %v", err)
-	}
+	must.NoErr(t, err, "extract of the other binary failed")
 
 	oldPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
-	if err != nil {
-		t.Fatalf("extract of old version failed: %v", err)
-	}
+	must.NoErr(t, err, "extract of old version failed")
 
 	_, _, err = extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-two")))
-	if err != nil {
-		t.Fatalf("extract of new version failed: %v", err)
-	}
+	must.NoErr(t, err, "extract of new version failed")
 
 	_, err = os.Stat(filepath.Dir(oldPath))
 	if !os.IsNotExist(err) {
 		t.Fatalf("expected the old fakebin dir to be pruned, stat err: %v", err)
 	}
 	_, err = os.Stat(otherPath)
-	if err != nil {
-		t.Fatalf("the other binary's cache entry was pruned: %v", err)
-	}
+	must.NoErr(t, err, "the other binary's cache entry was pruned")
 }
 
 // Without a user cache directory the extraction must land in a randomized
@@ -269,9 +218,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWithoutCacheDir(t *testing.T) {
 	payload := []byte("fake-binary-payload")
 
 	binPath, cleanupDir, err := extractEmbeddedZstd("fakebin", zstdCompress(t, payload))
-	if err != nil {
-		t.Fatalf("extract failed: %v", err)
-	}
+	must.NoErr(t, err, "extract failed")
 	if cleanupDir == "" {
 		t.Fatal("temp-dir extraction must return a cleanup dir")
 	}
@@ -280,9 +227,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWithoutCacheDir(t *testing.T) {
 	}
 
 	content, err := os.ReadFile(binPath)
-	if err != nil {
-		t.Fatalf("extracted binary missing: %v", err)
-	}
+	must.NoErr(t, err, "extracted binary missing")
 	if string(content) != string(payload) {
 		t.Fatal("extracted binary does not match the decompressed payload")
 	}
@@ -293,9 +238,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWithoutCacheDir(t *testing.T) {
 	}
 
 	err = cleanupExtracted("fakebin", cleanupDir)
-	if err != nil {
-		t.Fatalf("cleanup failed: %v", err)
-	}
+	must.NoErr(t, err, "cleanup failed")
 	_, err = os.Stat(cleanupDir)
 	if !os.IsNotExist(err) {
 		t.Fatalf("expected the temp extraction dir to be removed, stat err: %v", err)
@@ -310,17 +253,13 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWhenCacheRootIsUnusable(t *testing
 
 	cacheRoot := filepath.Join(t.TempDir(), "notadir")
 	err := os.WriteFile(cacheRoot, []byte("file"), 0o644)
-	if err != nil {
-		t.Fatalf("failed to create the blocking file: %v", err)
-	}
+	must.NoErr(t, err, "failed to create the blocking file")
 	t.Setenv("XDG_CACHE_HOME", cacheRoot)
 
 	payload := []byte("fake-binary-payload")
 
 	binPath, cleanupDir, err := extractEmbeddedZstd("fakebin", zstdCompress(t, payload))
-	if err != nil {
-		t.Fatalf("extract failed: %v", err)
-	}
+	must.NoErr(t, err, "extract failed")
 	if cleanupDir == "" {
 		t.Fatal("temp-dir extraction must return a cleanup dir")
 	}
@@ -329,17 +268,13 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWhenCacheRootIsUnusable(t *testing
 	}
 
 	content, err := os.ReadFile(binPath)
-	if err != nil {
-		t.Fatalf("extracted binary missing: %v", err)
-	}
+	must.NoErr(t, err, "extracted binary missing")
 	if string(content) != string(payload) {
 		t.Fatal("extracted binary does not match the decompressed payload")
 	}
 
 	err = cleanupExtracted("fakebin", cleanupDir)
-	if err != nil {
-		t.Fatalf("cleanup failed: %v", err)
-	}
+	must.NoErr(t, err, "cleanup failed")
 	_, err = os.Stat(cleanupDir)
 	if !os.IsNotExist(err) {
 		t.Fatalf("expected the temp extraction dir to be removed, stat err: %v", err)
@@ -388,9 +323,7 @@ func TestWriteFileAtomicLeavesNothingBehindOnFailure(t *testing.T) {
 		dir := t.TempDir()
 		target := filepath.Join(dir, "marker")
 		err := os.Mkdir(target, 0o755)
-		if err != nil {
-			t.Fatalf("failed to create the blocking directory: %v", err)
-		}
+		must.NoErr(t, err, "failed to create the blocking directory")
 
 		err = writeFileAtomic(target, []byte("digest"))
 		if err == nil {
@@ -398,9 +331,7 @@ func TestWriteFileAtomicLeavesNothingBehindOnFailure(t *testing.T) {
 		}
 
 		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("read dir: %v", err)
-		}
+		must.NoErr(t, err, "read dir")
 		for _, entry := range entries {
 			if strings.HasPrefix(entry.Name(), "marker-") {
 				t.Fatalf("temp file %q was left behind after the failed rename", entry.Name())

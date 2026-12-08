@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestMediaResponsesConformToOpenAPI(t *testing.T) {
@@ -27,24 +28,16 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	dir := t.TempDir()
 	mediaPath := filepath.Join(dir, "poster.png")
 	err := os.WriteFile(mediaPath, payload, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	modTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	err = os.Chtimes(mediaPath, modTime, modTime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = app.DB.Exec(`UPDATE movies SET file_path = ?, file_name = 'movie.mp4', container = 'mp4', mime_type = 'video/mp4' WHERE id = ?`, mediaPath, movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	episode := seedPlaybackEpisodeAt(t, app, mediaPath, "mp4")
 	track := seedStreamTestTrack(t, app, sql.NullInt64{}, payload)
 	err = os.Chtimes(track.FilePath, modTime, modTime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	app.SetSettings(&database.Setting{StaticDir: dir})
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID)
@@ -53,13 +46,9 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	for _, name := range []string{"init.mp4", "segment_0.m4s"} {
 		path := filepath.Join(dir, name)
 		err = os.WriteFile(path, payload, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = os.Chtimes(path, modTime, modTime)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	audioTrack := 0
 	personalKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, ownerID)
@@ -81,17 +70,13 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	exchange := func(t *testing.T, method, path string, headers http.Header) (*http.Request, *httptest.ResponseRecorder) {
 		t.Helper()
 		request, requestErr := http.NewRequest(method, server.URL+path, nil)
-		if requestErr != nil {
-			t.Fatal(requestErr)
-		}
+		must.NoErr(t, requestErr)
 		request.AddCookie(cookie)
 		for name, values := range headers {
 			request.Header[name] = values
 		}
 		response, responseErr := server.Client().Do(request)
-		if responseErr != nil {
-			t.Fatal(responseErr)
-		}
+		must.NoErr(t, responseErr)
 		defer response.Body.Close()
 		recorder := httptest.NewRecorder()
 		for name, values := range response.Header {
@@ -99,9 +84,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 		}
 		recorder.WriteHeader(response.StatusCode)
 		_, copyErr := io.Copy(recorder.Body, response.Body)
-		if copyErr != nil {
-			t.Fatal(copyErr)
-		}
+		must.NoErr(t, copyErr)
 		// The contract uses a relative, same-origin server URL.
 		request.URL.Scheme = ""
 		request.URL.Host = ""
@@ -135,9 +118,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	for _, endpoint := range endpoints {
 		t.Run(endpoint.operation+"/"+strings.TrimPrefix(endpoint.path, "/api/"), func(t *testing.T) {
 			request, full := exchange(t, http.MethodGet, endpoint.path, nil)
-			if full.Code != http.StatusOK {
-				t.Fatalf("status = %d: %s", full.Code, full.Body.String())
-			}
+			must.Status(t, full, http.StatusOK)
 			if full.Header().Get("Content-Type") != endpoint.contentType || !bytes.Equal(full.Body.Bytes(), payload) {
 				t.Fatalf("unexpected file response: %v %q", full.Header(), full.Body.String())
 			}
@@ -198,13 +179,9 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 							reader := multipart.NewReader(bytes.NewReader(response.Body.Bytes()), params["boundary"])
 							for index, want := range []string{"01", "45"} {
 								part, partErr := reader.NextPart()
-								if partErr != nil {
-									t.Fatal(partErr)
-								}
+								must.NoErr(t, partErr)
 								data, readErr := io.ReadAll(part)
-								if readErr != nil {
-									t.Fatal(readErr)
-								}
+								must.NoErr(t, readErr)
 								wantRange := fmt.Sprintf("bytes %d-%d/16", index*4, index*4+1)
 								if string(data) != want || part.Header.Get("Content-Type") != endpoint.contentType || part.Header.Get("Content-Range") != wantRange {
 									t.Fatalf("unexpected range part: %v %q", part.Header, data)
@@ -275,9 +252,7 @@ func TestNonJSONRoutesMiddlewareErrorsConformToOpenAPI(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusInternalServerError} {
 		if status == http.StatusInternalServerError {
 			err := app.DB.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		for _, endpoint := range endpoints {
 			t.Run(fmt.Sprintf("%s/%d", endpoint.operation, status), func(t *testing.T) {

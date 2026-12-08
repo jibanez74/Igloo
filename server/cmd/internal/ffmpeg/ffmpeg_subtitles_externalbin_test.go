@@ -16,6 +16,7 @@ import (
 	"igloo/cmd/internal/ffmpeg/subtitletestutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/mediabin"
+	"igloo/cmd/internal/must"
 )
 
 // segmentPayloadOffset is where a streamed Segment's children begin: the
@@ -48,14 +49,10 @@ type subtitleStreamFixtureTrack struct {
 func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	ffprobePath, err := mediabin.ResolveExternal("ffprobe", "IGLOO_FFPROBE_PATH")
-	if err != nil {
-		t.Fatalf("resolve external ffprobe: %v", err)
-	}
+	must.NoErr(t, err, "resolve external ffprobe")
 	workspace := t.TempDir()
 	fixtures, err := subtitletestutil.BuildFixtures(ffmpegPath, workspace)
-	if err != nil {
-		t.Fatalf("build fixtures: %v", err)
-	}
+	must.NoErr(t, err, "build fixtures")
 	f := &ffmpeg{bin: ffmpegPath}
 
 	cueStarts := make([]float64, len(subtitletestutil.FixtureCues))
@@ -76,9 +73,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 			sourceTimes := track.wantSource
 			if sourceTimes == nil {
 				sourceTimes, err = subtitletestutil.PacketTimes(ffprobePath, track.path, int(track.stream))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if len(sourceTimes) == 0 {
 				t.Fatalf("fixture track has no packets")
@@ -93,13 +88,9 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 				ConvertToSubRip: track.convert,
 				OutputPath:      cachePath,
 			})
-			if err != nil {
-				t.Fatalf("ExtractSubtitleMatroska: %v", err)
-			}
+			must.NoErr(t, err, "ExtractSubtitleMatroska")
 			cachedTimes, err := subtitletestutil.PacketTimes(ffprobePath, cachePath, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			requireTimes(t, "cached track", cachedTimes, sourceTimes)
 
 			var firstHeader []byte
@@ -155,13 +146,9 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		})
 		src := bufio.NewReader(bytes.NewReader(raw))
 		header, primeErr := helpers.ReadMatroskaHeader(src)
-		if primeErr != nil {
-			t.Fatalf("ReadMatroskaHeader: %v", primeErr)
-		}
+		must.NoErr(t, primeErr, "ReadMatroskaHeader")
 		rest, readErr := io.ReadAll(src)
-		if readErr != nil {
-			t.Fatalf("read rest: %v", readErr)
-		}
+		must.NoErr(t, readErr, "read rest")
 		// A Void between the primer and the first real Cluster, where the
 		// relay writes one while FFmpeg reads ahead to a sparse track's cue.
 		primed := bytes.Join([][]byte{header, {0xEC, 0x81, 0x00}, rest}, nil)
@@ -179,9 +166,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		}
 		for _, track := range textTracks {
 			sourceStart, startErr := subtitletestutil.ContainerStart(ffprobePath, track.path)
-			if startErr != nil {
-				t.Fatal(startErr)
-			}
+			must.NoErr(t, startErr)
 			ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 			cachePath := filepath.Join(t.TempDir(), "track.tmp")
 			extractErr := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
@@ -214,13 +199,9 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		err := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
 			SourcePath: fixtures.Matroska, StreamIndex: subtitletestutil.MatroskaPGSStream, OutputPath: cachePath, MaxBytes: maxBytes,
 		})
-		if err != nil {
-			t.Fatalf("ExtractSubtitleMatroska: %v", err)
-		}
+		must.NoErr(t, err, "ExtractSubtitleMatroska")
 		info, err := os.Stat(cachePath)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if info.Size() < maxBytes {
 			t.Fatalf("capped copy is %d bytes, under its %d-byte cap: a cut copy would pass as complete", info.Size(), maxBytes)
 		}
@@ -247,18 +228,14 @@ func streamPacketTimes(t *testing.T, ffprobePath string, stream []byte) []float6
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "stream.mkv")
 	err := os.WriteFile(path, stream, 0o644)
-	if err != nil {
-		t.Fatalf("write stream: %v", err)
-	}
+	must.NoErr(t, err, "write stream")
 	return mustPacketTimes(t, ffprobePath, path, 0)
 }
 
 func mustPacketTimes(t *testing.T, ffprobePath string, path string, streamIndex int) []float64 {
 	t.Helper()
 	times, err := subtitletestutil.PacketTimes(ffprobePath, path, streamIndex)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return times
 }
 
@@ -267,18 +244,12 @@ func mustPacketTimes(t *testing.T, ffprobePath string, path string, streamIndex 
 func requireSameLanguage(t *testing.T, ffprobePath string, sourcePath string, streamIndex int, stream []byte) {
 	t.Helper()
 	want, err := subtitletestutil.StreamLanguage(ffprobePath, sourcePath, streamIndex)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(t.TempDir(), "stream.mkv")
 	err = os.WriteFile(path, stream, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := subtitletestutil.StreamLanguage(ffprobePath, path, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got != want {
 		t.Fatalf("streamed track language = %q, want the source's %q", got, want)
 	}

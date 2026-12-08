@@ -13,6 +13,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	spotifyapi "igloo/cmd/internal/spotify"
 
@@ -125,9 +126,7 @@ func libraryAlbum(t *testing.T, app *Application, title, albumArtist string, spo
 	}
 	if groupID != "" {
 		_, err = app.DB.ExecContext(ctx, `UPDATE albums SET musicbrainz_release_group_id = ? WHERE id = ?`, groupID, album.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	return album.ID
 }
@@ -155,18 +154,11 @@ type albumSearchResponse struct {
 // searchAlbums posts body to the album search and checks the status.
 func searchAlbums(t *testing.T, router http.Handler, body string, wantStatus int) albumSearchResponse {
 	t.Helper()
-	w := httptest.NewRecorder()
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/music/album-search", body)
-	router.ServeHTTP(w, req)
-	if w.Code != wantStatus {
-		t.Fatalf("status = %d, want %d, body = %s", w.Code, wantStatus, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "searchAlbumsToRequest", req, w)
+	w := serveOpenAPIExchange(t, router, "searchAlbumsToRequest", req, wantStatus)
 	var resp albumSearchResponse
 	err := json.NewDecoder(w.Body).Decode(&resp)
-	if err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, err, "decode response")
 	return resp
 }
 
@@ -181,22 +173,15 @@ func TestGetAlbumSearchStatus_HTTP(t *testing.T) {
 	router := viewerRouter(t, app)
 	status := func() bool {
 		t.Helper()
-		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/music/album-search/status", nil)
-		router.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-		}
-		assertOpenAPIExchange(t, "getAlbumSearchStatus", req, w)
+		w := serveOpenAPIExchange(t, router, "getAlbumSearchStatus", req, http.StatusOK)
 		var resp struct {
 			Data struct {
 				Available bool `json:"available"`
 			} `json:"data"`
 		}
 		err := json.NewDecoder(w.Body).Decode(&resp)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resp.Data.Available
 	}
 
@@ -454,18 +439,14 @@ func TestSearchAlbumsToRequest_LibraryLookupFailure(t *testing.T) {
 		{id: "blue-group", title: "Blue Record", primary: "Album", credit: []string{"The Band"}, score: 100},
 	}}})
 	err := app.DB.Close()
-	if err != nil {
-		t.Fatalf("close database: %v", err)
-	}
+	must.NoErr(t, err, "close database")
 	router := chi.NewRouter()
 	router.Post("/api/music/album-search", app.SearchAlbumsToRequest)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/music/album-search", strings.NewReader(`{"title":"Blue Record"}`))
 	router.ServeHTTP(w, req)
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 }
 
 func TestAlbumIdentityCandidatesSpellTheCreditAsTagsDo(t *testing.T) {

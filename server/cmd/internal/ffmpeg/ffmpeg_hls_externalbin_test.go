@@ -20,6 +20,7 @@ import (
 
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 const externalFFmpegIntegrationTimeout = 45 * time.Second
@@ -28,9 +29,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	workspace := filepath.Join(t.TempDir(), "media workspace")
 	err := os.Mkdir(workspace, 0755)
-	if err != nil {
-		t.Fatalf("mkdir workspace: %v", err)
-	}
+	must.NoErr(t, err, "mkdir workspace")
 	sourcePath := filepath.Join(workspace, "tiny source.mp4")
 	generateTinyH264AACSource(t, ffmpegPath, sourcePath)
 
@@ -42,9 +41,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 	t.Run("CPU transcode", func(t *testing.T) {
 		outDir := filepath.Join(workspace, "CPU HLS")
 		err := os.Mkdir(outDir, 0755)
-		if err != nil {
-			t.Fatalf("mkdir CPU output: %v", err)
-		}
+		must.NoErr(t, err, "mkdir CPU output")
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.CopyAudio = true
@@ -63,9 +60,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 	t.Run("H264 AAC remux", func(t *testing.T) {
 		outDir := filepath.Join(workspace, "remux HLS")
 		err := os.Mkdir(outDir, 0755)
-		if err != nil {
-			t.Fatalf("mkdir remux output: %v", err)
-		}
+		must.NoErr(t, err, "mkdir remux output")
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.Profile = helpers.HLS_PROFILE_REMUX
@@ -74,9 +69,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 		runExternalHLSAndWait(t, f, params)
 		segments := assertCompleteSequentialHLSOutput(t, outDir)
 		summary, validationErr := ValidateRemuxSafety(outDir, len(segments))
-		if validationErr != nil {
-			t.Fatalf("ValidateRemuxSafety: %v", validationErr)
-		}
+		must.NoErr(t, validationErr, "ValidateRemuxSafety")
 		if summary.CheckedSegments != len(segments) || summary.CheckedSyncSamples < len(segments) {
 			t.Fatalf("remux validation summary = %#v, segments=%d", summary, len(segments))
 		}
@@ -91,14 +84,10 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 	t.Run("HEVC HDR10 remux", func(t *testing.T) {
 		outDir := filepath.Join(workspace, "HEVC remux HLS")
 		err := os.Mkdir(outDir, 0755)
-		if err != nil {
-			t.Fatalf("mkdir HEVC remux output: %v", err)
-		}
+		must.NoErr(t, err, "mkdir HEVC remux output")
 		// FFmpeg runs in its output directory, so the fixture path is absolute.
 		sourcePath, absErr := filepath.Abs(filepath.Join("testdata", "hevc-hdr10-open-gop.mkv"))
-		if absErr != nil {
-			t.Fatalf("resolve HEVC fixture: %v", absErr)
-		}
+		must.NoErr(t, absErr, "resolve HEVC fixture")
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.Profile = helpers.HLS_PROFILE_REMUX
@@ -111,17 +100,13 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 			t.Fatalf("HEVC remux produced %d segments, want at least 2", len(segments))
 		}
 		summary, validationErr := ValidateRemuxSafety(outDir, len(segments))
-		if validationErr != nil {
-			t.Fatalf("ValidateRemuxSafety: %v", validationErr)
-		}
+		must.NoErr(t, validationErr, "ValidateRemuxSafety")
 		if summary.CheckedSyncSamples <= len(segments) {
 			t.Fatalf("remux validation summary = %#v, want more sync samples than the %d segments", summary, len(segments))
 		}
 
 		initData, readErr := os.ReadFile(filepath.Join(outDir, helpers.HLS_INIT_FILENAME))
-		if readErr != nil {
-			t.Fatalf("read init.mp4: %v", readErr)
-		}
+		must.NoErr(t, readErr, "read init.mp4")
 		// colr nclx with primaries 9 (BT.2020), transfer 16 (PQ), matrix 9.
 		hdr10Colr := []byte{'c', 'o', 'l', 'r', 'n', 'c', 'l', 'x', 0, 9, 0, 16, 0, 9}
 		for _, want := range [][]byte{[]byte("hvc1"), []byte("hvcC"), hdr10Colr} {
@@ -138,15 +123,11 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 		subtitlePath := filepath.Join(workspace, "subtitle source.srt")
 		subtitle := "1\n00:00:00,000 --> 00:00:01,500\nIgloo subtitle\n"
 		err := os.WriteFile(subtitlePath, []byte(subtitle), 0644)
-		if err != nil {
-			t.Fatalf("write subtitle source: %v", err)
-		}
+		must.NoErr(t, err, "write subtitle source")
 		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 		defer cancel()
 		output, extractErr := f.ExtractSubtitleAsWebVTT(ctx, subtitlePath, 0)
-		if extractErr != nil {
-			t.Fatalf("ExtractSubtitleAsWebVTT: %v", extractErr)
-		}
+		must.NoErr(t, extractErr, "ExtractSubtitleAsWebVTT")
 		if !strings.HasPrefix(string(output), "WEBVTT") || !strings.Contains(string(output), "Igloo subtitle") {
 			t.Fatalf("real subtitle output = %q", output)
 		}
@@ -162,9 +143,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
-	if err != nil {
-		t.Fatalf("resolve external ffprobe: %v", err)
-	}
+	must.NoErr(t, err, "resolve external ffprobe")
 	workspace := t.TempDir()
 
 	f := &ffmpeg{
@@ -183,9 +162,7 @@ func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 
 		outDir := filepath.Join(workspace, "deinterlaced HLS")
 		err := os.Mkdir(outDir, 0755)
-		if err != nil {
-			t.Fatalf("mkdir output: %v", err)
-		}
+		must.NoErr(t, err, "mkdir output")
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.Deinterlace = true
@@ -223,9 +200,7 @@ func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 
 		outDir := filepath.Join(workspace, "rotated HLS")
 		err := os.Mkdir(outDir, 0755)
-		if err != nil {
-			t.Fatalf("mkdir output: %v", err)
-		}
+		must.NoErr(t, err, "mkdir output")
 		params := basicHLSParams(outDir)
 		params.SourcePath = rotatedPath
 		params.CopyAudio = true
@@ -256,9 +231,7 @@ func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 func TestExternalFFmpegHLSSegmentCountMatchesMuxer(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
-	if err != nil {
-		t.Fatalf("resolve external ffprobe: %v", err)
-	}
+	must.NoErr(t, err, "resolve external ffprobe")
 	workspace := t.TempDir()
 
 	f := &ffmpeg{
@@ -289,9 +262,7 @@ func TestExternalFFmpegHLSSegmentCountMatchesMuxer(t *testing.T) {
 			)
 
 			meta, err := prober.GetMetadata(context.Background(), sourcePath)
-			if err != nil {
-				t.Fatalf("probe source: %v", err)
-			}
+			must.NoErr(t, err, "probe source")
 			durationSec, ok := helpers.ParseDurationSeconds(meta.Format.Duration)
 			if !ok {
 				t.Fatalf("source duration %q did not parse", meta.Format.Duration)
@@ -301,9 +272,7 @@ func TestExternalFFmpegHLSSegmentCountMatchesMuxer(t *testing.T) {
 
 			outDir := filepath.Join(workspace, fmt.Sprintf("count HLS %d", index))
 			err = os.Mkdir(outDir, 0755)
-			if err != nil {
-				t.Fatalf("mkdir output: %v", err)
-			}
+			must.NoErr(t, err, "mkdir output")
 			params := basicHLSParams(outDir)
 			params.SourcePath = sourcePath
 			params.CopyAudio = true
@@ -423,9 +392,7 @@ func assertCompleteSequentialHLSOutput(t *testing.T, outDir string) []string {
 	t.Helper()
 	playlistPath := filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME)
 	playlistData, err := os.ReadFile(playlistPath)
-	if err != nil {
-		t.Fatalf("read HLS playlist: %v", err)
-	}
+	must.NoErr(t, err, "read HLS playlist")
 	playlist := string(playlistData)
 	if !strings.Contains(playlist, "#EXT-X-ENDLIST") {
 		t.Fatalf("playlist is incomplete:\n%s", playlist)
@@ -462,9 +429,7 @@ func assertCompleteSequentialHLSOutput(t *testing.T, outDir string) []string {
 func assertHLSPlaylistIndependence(t *testing.T, outDir string, want bool) {
 	t.Helper()
 	playlistData, err := os.ReadFile(filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME))
-	if err != nil {
-		t.Fatalf("read HLS playlist: %v", err)
-	}
+	must.NoErr(t, err, "read HLS playlist")
 	got := strings.Contains(string(playlistData), "#EXT-X-INDEPENDENT-SEGMENTS")
 	if got != want {
 		t.Fatalf("playlist contains #EXT-X-INDEPENDENT-SEGMENTS = %t, want %t:\n%s", got, want, playlistData)
@@ -494,9 +459,7 @@ func assertNonemptyFile(t *testing.T, path string) {
 func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
-	if err != nil {
-		t.Fatalf("resolve external ffprobe: %v", err)
-	}
+	must.NoErr(t, err, "resolve external ffprobe")
 	workspace := t.TempDir()
 
 	f := &ffmpeg{
@@ -610,9 +573,7 @@ func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 
 			outDir := filepath.Join(workspace, fmt.Sprintf("audio HLS %d", index))
 			err := os.Mkdir(outDir, 0755)
-			if err != nil {
-				t.Fatalf("mkdir output: %v", err)
-			}
+			must.NoErr(t, err, "mkdir output")
 			params := basicHLSParams(outDir)
 			params.SourcePath = sourcePath
 			params.Profile = helpers.HLS_PROFILE_REMUX
@@ -626,9 +587,7 @@ func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 			if audio.CodecName != tt.wantCodec {
 				t.Fatalf("output audio codec = %q, want %q", audio.CodecName, tt.wantCodec)
 			}
-			if audio.Channels != tt.wantChannels {
-				t.Fatalf("output audio channels = %d, want %d", audio.Channels, tt.wantChannels)
-			}
+			must.Eq(t, "output audio channels", audio.Channels, tt.wantChannels)
 		})
 	}
 }
@@ -655,9 +614,7 @@ func TestExternalFFmpegConvertsBT601SourcesToBT709(t *testing.T) {
 	transcode := func(convert bool) [3]int {
 		outDir := filepath.Join(workspace, fmt.Sprintf("convert %t", convert))
 		mkdirErr := os.Mkdir(outDir, 0755)
-		if mkdirErr != nil {
-			t.Fatalf("mkdir output: %v", mkdirErr)
-		}
+		must.NoErr(t, mkdirErr, "mkdir output")
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.AudioStreamIndex = -1
@@ -694,9 +651,7 @@ func joinHLSInitAndFirstSegment(t *testing.T, outDir string) string {
 	}
 	path := filepath.Join(outDir, "first.mp4")
 	writeErr := os.WriteFile(path, joined, 0644)
-	if writeErr != nil {
-		t.Fatalf("write joined segment: %v", writeErr)
-	}
+	must.NoErr(t, writeErr, "write joined segment")
 	return path
 }
 
@@ -732,9 +687,7 @@ func pixelsWithin(got [3]int, want [3]int, tolerance int) bool {
 func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	cases := []struct {
 		name, layout      string
@@ -818,9 +771,7 @@ func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
 					defer cancel()
 					cmd := exec.CommandContext(ctx, ffmpegPath, "-v", "error", "-i", playlist, "-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
 					pcm, err := cmd.Output()
-					if err != nil {
-						t.Fatalf("decode: %v", err)
-					}
+					must.NoErr(t, err, "decode")
 					frames := len(pcm) / (4 * channels)
 					if frames < 48000 {
 						t.Fatalf("only %d decoded frames after nonzero start", frames)
@@ -880,9 +831,7 @@ func TestExternalFFmpegCopyVideoResumeStartsEncodedAudioWithVideo(t *testing.T) 
 			assertCompleteSequentialHLSOutput(t, params.OutDir)
 
 			init, err := os.ReadFile(filepath.Join(params.OutDir, helpers.HLS_INIT_FILENAME))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !mp4HasBoxPath(init, "moov", "mvex") {
 				t.Fatalf("init.mp4 has no moov/mvex (%d bytes)", len(init))
 			}
@@ -937,9 +886,7 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 				assertCompleteSequentialHLSOutput(t, params.OutDir)
 
 				init, err := os.ReadFile(filepath.Join(params.OutDir, helpers.HLS_INIT_FILENAME))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !mp4HasBoxPath(init, "moov", "mvex") {
 					t.Fatalf("init.mp4 has no moov/mvex (%d bytes)", len(init))
 				}
@@ -1015,9 +962,7 @@ func audioFramecrc(t *testing.T, binary string, playlist string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, binary, "-v", "error", "-i", playlist, "-map", "0:a", "-c", "copy", "-f", "framecrc", "-").Output()
-	if err != nil {
-		t.Fatalf("framecrc: %v", err)
-	}
+	must.NoErr(t, err, "framecrc")
 	return string(out)
 }
 
@@ -1037,9 +982,7 @@ func firstSoundSeconds(t *testing.T, binary string, playlist string) float64 {
 		t.Fatalf("no leading silence in the audio:\n%s", out)
 	}
 	seconds, err := strconv.ParseFloat(string(match[1]), 64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return seconds
 }
 
@@ -1081,9 +1024,7 @@ func firstPacketSeconds(t *testing.T, binary string, playlist string) map[int]fl
 	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, binary, "-v", "error", "-i", playlist, "-map", "0", "-c", "copy", "-f", "framecrc", "-").Output()
-	if err != nil {
-		t.Fatalf("framecrc: %v", err)
-	}
+	must.NoErr(t, err, "framecrc")
 	first := framecrcFirstPTS(out)
 	if len(first) < 2 {
 		t.Fatalf("framecrc listed %d streams:\n%s", len(first), out)

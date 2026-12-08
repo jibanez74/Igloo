@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"igloo/cmd/internal/must"
 	"strconv"
 	"testing"
 	"time"
@@ -87,14 +88,10 @@ func TestCachedSessionStoreCommitIsVisibleWithoutAStoreRead(t *testing.T) {
 	store := newCachedSessionStore(backing)
 
 	err := store.Commit("token", []byte("fresh"), time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatalf("commit: %v", err)
-	}
+	must.NoErr(t, err, "commit")
 
 	data, found, err := store.Find("token")
-	if err != nil {
-		t.Fatalf("find: %v", err)
-	}
+	must.NoErr(t, err, "find")
 	if !found || !bytes.Equal(data, []byte("fresh")) {
 		t.Fatalf("find returned (%q, %t), want the committed data", data, found)
 	}
@@ -110,14 +107,10 @@ func TestCachedSessionStoreCommitRespectsExpiry(t *testing.T) {
 	// scs treats the store as the only authority on expiry, so an already
 	// expired session must never be answered from memory.
 	err := store.Commit("token", []byte("stale"), time.Now().Add(-time.Minute))
-	if err != nil {
-		t.Fatalf("commit: %v", err)
-	}
+	must.NoErr(t, err, "commit")
 
 	_, _, err = store.Find("token")
-	if err != nil {
-		t.Fatalf("find: %v", err)
-	}
+	must.NoErr(t, err, "find")
 	if backing.finds != 1 {
 		t.Errorf("store reads = %d, want 1", backing.finds)
 	}
@@ -129,19 +122,13 @@ func TestCachedSessionStoreDeleteInvalidatesImmediately(t *testing.T) {
 	store := newCachedSessionStore(backing)
 
 	_, _, err := store.Find("token")
-	if err != nil {
-		t.Fatalf("warm find: %v", err)
-	}
+	must.NoErr(t, err, "warm find")
 
 	err = store.Delete("token")
-	if err != nil {
-		t.Fatalf("delete: %v", err)
-	}
+	must.NoErr(t, err, "delete")
 
 	_, found, err := store.Find("token")
-	if err != nil {
-		t.Fatalf("find after delete: %v", err)
-	}
+	must.NoErr(t, err, "find after delete")
 	if found {
 		t.Error("a destroyed session was still served from the cache")
 	}
@@ -155,9 +142,7 @@ func encodedTestSession(t testing.TB, userID int64) ([]byte, time.Time) {
 
 	deadline := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	b, err := scs.GobCodec{}.Encode(deadline, map[string]any{cookieUserID: userID, cookieSessionVersion: int64(3)})
-	if err != nil {
-		t.Fatalf("encode session: %v", err)
-	}
+	must.NoErr(t, err, "encode session")
 	return b, deadline
 }
 
@@ -214,9 +199,7 @@ func TestMemoSessionCodecStaysBounded(t *testing.T) {
 
 	b, _ := encodedTestSession(t, 5)
 	_, values, err := codec.Decode(b)
-	if err != nil {
-		t.Fatalf("decode after the memo was cleared: %v", err)
-	}
+	must.NoErr(t, err, "decode after the memo was cleared")
 	userID, _ := values[cookieUserID].(int64)
 	if userID != 5 {
 		t.Errorf("user id after the memo was cleared = %d, want 5", userID)

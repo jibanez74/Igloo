@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,9 +35,7 @@ func TestLookupAlbumsReadsCollectionsAndSongs(t *testing.T) {
 	})
 
 	albums, err := client.LookupAlbums(context.Background(), []int64{11, 12})
-	if err != nil {
-		t.Fatalf("LookupAlbums returned error: %v", err)
-	}
+	must.NoErr(t, err, "LookupAlbums returned error")
 	for _, part := range []string{"id=11%2C12", "entity=song", "limit=200", "country=us"} {
 		if !strings.Contains(query, part) {
 			t.Fatalf("query %q lacks %q", query, part)
@@ -100,9 +99,7 @@ func TestLookupAlbumsSpacesRequests(t *testing.T) {
 	start := time.Now()
 	for range 2 {
 		_, err := client.LookupAlbums(context.Background(), []int64{1})
-		if err != nil {
-			t.Fatalf("LookupAlbums returned error: %v", err)
-		}
+		must.NoErr(t, err, "LookupAlbums returned error")
 	}
 	elapsed := time.Since(start)
 	if elapsed < client.pacer.Spacing {

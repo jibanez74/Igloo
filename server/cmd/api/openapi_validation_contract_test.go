@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,9 +42,7 @@ func TestDeviceNameValidationConformsToOpenAPI(t *testing.T) {
 				if endpoint.schema == "RenameDeviceRequest" {
 					token := createTestDevice(t, app, user.ID, "Old name", "ios")
 					device, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					deviceID = device.ID
 					path += fmt.Sprint(device.ID)
 				}
@@ -54,9 +53,7 @@ func TestDeviceNameValidationConformsToOpenAPI(t *testing.T) {
 					body["password"] = testUserPassword
 				}
 				data, err := json.Marshal(body)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				schemaErr := document.Components.Schemas[endpoint.schema].Value.VisitJSON(body)
 				if (schemaErr == nil) != (tc.name != "") {
 					t.Fatalf("nonempty schema constraint: %v", schemaErr)
@@ -79,9 +76,7 @@ func TestDeviceNameValidationConformsToOpenAPI(t *testing.T) {
 				}
 				if tc.valid && endpoint.schema == "RenameDeviceRequest" {
 					devices, queryErr := app.Queries.GetDevicesByUser(context.Background(), user.ID)
-					if queryErr != nil {
-						t.Fatal(queryErr)
-					}
+					must.NoErr(t, queryErr)
 					if len(devices) != 1 || devices[0].ID != deviceID || devices[0].Name != tc.stored {
 						t.Fatalf("unexpected renamed devices: %+v", devices)
 					}
@@ -95,9 +90,7 @@ func TestDeviceNameValidationConformsToOpenAPI(t *testing.T) {
 						} `json:"data"`
 					}
 					err = json.Unmarshal(response.Body.Bytes(), &result)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if result.Data.Device.Name != tc.stored {
 						t.Fatalf("stored name = %q, want %q", result.Data.Device.Name, tc.stored)
 					}
@@ -127,15 +120,11 @@ func TestEmptyPlaylistArraysRejectedByHandlerAndOpenAPI(t *testing.T) {
 			}
 			body[tc.field] = []any{float64(1)}
 			err = schema.VisitJSON(body)
-			if err != nil {
-				t.Fatalf("schema rejected nonempty array: %v", err)
-			}
+			must.NoErr(t, err, "schema rejected nonempty array")
 			request := newOpenAPIJSONRequest(tc.method, tc.path, fmt.Sprintf(`{"%s":[]}`, tc.field))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
-			if response.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d: %s", response.Code, response.Body.String())
-			}
+			must.Status(t, response, http.StatusBadRequest)
 			assertOpenAPIResponse(t, tc.operation, request, response)
 		})
 	}
@@ -185,9 +174,7 @@ func TestTrimmedUserFieldsConformToOpenAPI(t *testing.T) {
 				}
 				body[endpoint.field] = tc.value
 				encoded, err := json.Marshal(body)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				request := newOpenAPIJSONRequest(endpoint.method, path, string(encoded))
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
@@ -214,9 +201,7 @@ func TestTrimmedUserFieldsConformToOpenAPI(t *testing.T) {
 						} `json:"data"`
 					}
 					err = json.Unmarshal(response.Body.Bytes(), &result)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if result.Data.User[endpoint.field] != tc.stored {
 						t.Fatalf("stored %s = %q, want %q", endpoint.field, result.Data.User[endpoint.field], tc.stored)
 					}

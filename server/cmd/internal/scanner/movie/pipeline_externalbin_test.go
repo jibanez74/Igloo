@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -33,18 +34,12 @@ func TestMovieRealProbeVideoAndArtwork(t *testing.T) {
 			s.Ffprobe = probe
 			filename := tc.name + "." + tc.ext
 			data, err := os.ReadFile(filepath.Join("testdata", filename))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(t.TempDir(), filename)
 			err = os.WriteFile(path, data, 0600)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			metadata, err := probe.GetMetadata(context.Background(), path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			attached := false
 			for _, stream := range metadata.Streams {
 				if stream.Disposition.AttachedPic == 1 {
@@ -66,17 +61,11 @@ func TestMovieRealProbeVideoAndArtwork(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			movie, err := readTestMovieByPath(context.Background(), s.Queries, path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			streams, err := s.Queries.GetVideoStreamsByMovieID(context.Background(), movie.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(streams) != 1 || streams[0].Codec != tc.codec || streams[0].StreamIndex != tc.index {
 				t.Fatalf("persisted video streams=%+v", streams)
 			}

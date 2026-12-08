@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"errors"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"strings"
 	"testing"
@@ -37,9 +38,7 @@ func TestSearchAlbumsByArtist(t *testing.T) {
 				writeJSON(w, albumSearchJSON("a1", tc.title))
 			}))
 			albums, err := sc.SearchAlbumsByArtist(context.Background(), tc.title, tc.artist)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err, "unexpected error")
 			if len(queries) != 1 || queries[0] != tc.query {
 				t.Fatalf("queries = %q, want [%q]", queries, tc.query)
 			}
@@ -81,9 +80,7 @@ func TestGetAlbum(t *testing.T) {
 		}))
 
 		album, err := sc.GetAlbum(context.Background(), "album123")
-		if err != nil {
-			t.Fatalf("GetAlbum failed: %v", err)
-		}
+		must.NoErr(t, err, "GetAlbum failed")
 		if album.ID != "album123" || album.AlbumType != "single" || len(album.Tracks) != 1 || album.Tracks[0].Name != "Blue" {
 			t.Fatalf("album = %+v, want the single with its one track", album)
 		}
@@ -103,9 +100,7 @@ func TestGetAlbum(t *testing.T) {
 		}))
 
 		album, err := sc.GetAlbum(context.Background(), "short123")
-		if err != nil {
-			t.Fatalf("GetAlbum failed: %v", err)
-		}
+		must.NoErr(t, err, "GetAlbum failed")
 		if len(album.Tracks) != 1 || pages != 1 {
 			t.Fatalf("tracks = %d, pages = %d, want one track after a single empty page", len(album.Tracks), pages)
 		}
@@ -148,9 +143,7 @@ func TestSearchAlbums(t *testing.T) {
 		}))
 
 		albums, err := sc.SearchAlbums(context.Background(), "  Blue Record  ")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if capturedQuery != "Blue Record" {
 			t.Fatalf("query = %q, want trimmed album title", capturedQuery)
 		}
@@ -168,9 +161,7 @@ func TestSearchAlbums(t *testing.T) {
 		}))
 
 		albums, err := sc.SearchAlbums(context.Background(), "Unknown Album")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if len(albums) != 0 {
 			t.Fatalf("albums length = %d, want 0", len(albums))
 		}
@@ -182,9 +173,7 @@ func TestSearchAlbums(t *testing.T) {
 		}))
 
 		albums, err := sc.SearchAlbums(context.Background(), "Unknown Album")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if albums == nil || len(albums) != 0 {
 			t.Fatalf("albums = %#v, want an empty non-nil slice", albums)
 		}

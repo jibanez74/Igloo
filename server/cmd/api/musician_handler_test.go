@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestGetMusicianDetails_RejectsBadIDsAndUnknownRows(t *testing.T) {
@@ -103,9 +104,7 @@ func TestMusicianTrackCountsAgreeAcrossListDetailAndSearch(t *testing.T) {
 			(2, 'Daybreak', 'daybreak', '/music/daybreak.flac', 'daybreak.flac', 'flac', 'audio/flac', 'flac', 1, 2, 180, 1, '2', 'stereo', 1000, '', 2);
 		INSERT INTO track_musicians (track_id, musician_id) VALUES (1, 1), (2, 2), (2, 1);
 	`)
-	if err != nil {
-		t.Fatalf("seed credits: %v", err)
-	}
+	must.NoErr(t, err, "seed credits")
 
 	type card struct {
 		ID         int64 `json:"id"`
@@ -182,28 +181,20 @@ func TestGetMusicianDetails_DerivesCatalogURLs(t *testing.T) {
 				SortName:  tt.name,
 				SpotifyID: tt.spotifyID,
 			})
-			if err != nil {
-				t.Fatalf("create musician: %v", err)
-			}
+			must.NoErr(t, err, "create musician")
 			_, err = app.DB.Exec(`UPDATE musicians SET musicbrainz_id = ?, fanart_source = 'https://r2.theaudiodb.com/fanart.jpg' WHERE id = ?`, tt.mbid, musician.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/musicians/%d", musician.ID), nil))
-			if w.Code != http.StatusOK {
-				t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 			var resp struct {
 				Data struct {
 					Musician map[string]any `json:"musician"`
 				} `json:"data"`
 			}
 			err = json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
+			must.NoErr(t, err, "decode response")
 			got, present := resp.Data.Musician["spotify_url"]
 			if !present || got != tt.wantURL {
 				t.Fatalf("spotify_url = %v (present %v), want %v", got, present, tt.wantURL)

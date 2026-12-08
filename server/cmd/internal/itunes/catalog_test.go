@@ -9,6 +9,7 @@ import (
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/itunes"
 	"igloo/cmd/internal/itunes/itunestest"
+	"igloo/cmd/internal/must"
 )
 
 func readCatalogIDs(t *testing.T, file []byte) (itunes.CatalogIDs, error) {
@@ -21,9 +22,7 @@ func TestReadCatalogIDsReadsPurchaseAtoms(t *testing.T) {
 	for name, moovAtEnd := range map[string]bool{"moov first": false, "moov last": true} {
 		t.Run(name, func(t *testing.T) {
 			got, err := readCatalogIDs(t, itunestest.M4A(want, moovAtEnd))
-			if err != nil {
-				t.Fatalf("ReadCatalogIDs returned error: %v", err)
-			}
+			must.NoErr(t, err, "ReadCatalogIDs returned error")
 			if got != want {
 				t.Fatalf("ids = %+v, want %+v", got, want)
 			}
@@ -45,9 +44,7 @@ func TestReadCatalogIDsWithoutAtomsHasNoIDs(t *testing.T) {
 	for name, file := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := readCatalogIDs(t, file)
-			if err != nil {
-				t.Fatalf("ReadCatalogIDs returned error: %v", err)
-			}
+			must.NoErr(t, err, "ReadCatalogIDs returned error")
 			if got != (itunes.CatalogIDs{}) {
 				t.Fatalf("ids = %+v, want none", got)
 			}
@@ -76,9 +73,7 @@ func TestReadCatalogIDsReadsUnsignedFourByteIDs(t *testing.T) {
 						want.Album = int64(value)
 					}
 					got, err := readCatalogIDs(t, file)
-					if err != nil {
-						t.Fatalf("ReadCatalogIDs returned error: %v", err)
-					}
+					must.NoErr(t, err, "ReadCatalogIDs returned error")
 					if got != want {
 						t.Fatalf("ids = %+v, want %+v", got, want)
 					}
@@ -95,9 +90,7 @@ func TestReadCatalogIDsReadsQuickTimeMeta(t *testing.T) {
 		fmp4testutil.Box("ilst", fmp4testutil.Box("plID", data)),
 	)))
 	got, err := readCatalogIDs(t, file)
-	if err != nil {
-		t.Fatalf("ReadCatalogIDs returned error: %v", err)
-	}
+	must.NoErr(t, err, "ReadCatalogIDs returned error")
 	if got != (itunes.CatalogIDs{Album: 7}) {
 		t.Fatalf("ids = %+v, want album 7", got)
 	}

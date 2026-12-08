@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -64,9 +65,7 @@ func TestSubtitleWebVTT_ShiftsCuesBySessionStart(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=600")
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if !strings.Contains(recorder.Body.String(), "00:00:05.000 --> 00:00:07.000") {
 		t.Fatalf("cues were not rebased onto the session: %s", recorder.Body.String())
 	}
@@ -146,18 +145,23 @@ func TestSubtitleWebVTT_CompressesCuesForClientsThatAcceptGzip(t *testing.T) {
 	}
 }
 
-func TestSubtitleWebVTT_RejectsNegativeStart(t *testing.T) {
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	app.FFmpeg = &fakeFFmpeg{}
+func TestSubtitleWebVTT_RejectsBadRequests(t *testing.T) {
+	for _, tt := range []struct{ name, track, query string }{
+		{"RejectsNegativeStart", "0", "?start=-5"},
+		{"TrackIndexOutOfRange", "5", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			app.FFmpeg = &fakeFFmpeg{}
 
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
 
-	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=-5")
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, tt.track, tt.query)
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for a negative start, got %d", recorder.Code)
+			must.Status(t, recorder, http.StatusBadRequest)
+		})
 	}
 }
 
@@ -172,9 +176,7 @@ func TestSubtitleWebVTT_ExtractsOnceAndServesFromCache(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if got := recorder.Header().Get("Content-Type"); got != subtitleWebVTTContentType {
 		t.Fatalf("Content-Type = %q, want %q", got, subtitleWebVTTContentType)
 	}
@@ -208,9 +210,7 @@ func TestSubtitleWebVTT_RejectsBitmapSubtitle(t *testing.T) {
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 
-	if recorder.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("expected 415, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusUnsupportedMediaType)
 
 	var envelope struct {
 		Error   bool   `json:"error"`
@@ -224,21 +224,6 @@ func TestSubtitleWebVTT_RejectsBitmapSubtitle(t *testing.T) {
 	}
 	if fake.SubtitleCallCount() != 0 {
 		t.Fatalf("extractor call count = %d, want 0 for bitmap codec", fake.SubtitleCallCount())
-	}
-}
-
-func TestSubtitleWebVTT_TrackIndexOutOfRange(t *testing.T) {
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	app.FFmpeg = &fakeFFmpeg{}
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
-
-	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "5", "")
-
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", recorder.Code, recorder.Body.String())
 	}
 }
 
@@ -360,9 +345,7 @@ func TestSubtitleWebVTT_CacheHitRestartsTheTTL(t *testing.T) {
 	app.SubtitleVTTCache.Set(key, []byte("WEBVTT\n"), time.Minute)
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 
 	_, expiration, found := app.SubtitleVTTCache.GetWithExpiration(key)
 	if !found || time.Until(expiration) < subtitleCacheTTL-time.Minute {
@@ -390,19 +373,12 @@ func TestSubtitleWebVTT_BitmapContract(t *testing.T) {
 				} else {
 					fixture := seedPlaybackEpisode(t, app)
 					_, err := app.DB.Exec(`UPDATE show_subtitles SET codec = ? WHERE file_id = ?`, codec, fixture.FileID)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					path = fmt.Sprintf("/api/shows/episodes/%d/subtitles/0/web.vtt", fixture.Episode1)
 					operation = "episodeSubtitleWebVTT"
 				}
 				req := httptest.NewRequest(http.MethodGet, path, nil)
-				response := httptest.NewRecorder()
-				authenticatedRouter(t, app, viewer.ID).ServeHTTP(response, req)
-				if response.Code != http.StatusUnsupportedMediaType {
-					t.Fatalf("status = %d, want 415", response.Code)
-				}
-				assertOpenAPIExchange(t, operation, req, response)
+				serveOpenAPIExchange(t, authenticatedRouter(t, app, viewer.ID), operation, req, http.StatusUnsupportedMediaType)
 				if fake.SubtitleCallCount() != 0 {
 					t.Fatal("bitmap reached extraction")
 				}
@@ -546,9 +522,7 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("request did not finish")
 	}
-	if response.Code != 200 {
-		t.Fatalf("request = %d %s", response.Code, response.Body)
-	}
+	must.Status(t, response, 200)
 	_, found := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", id, 2))
 	if found {
 		t.Fatal("metadata read across invalidation was published")
@@ -604,9 +578,7 @@ func TestSubtitleWebVTT_ExtractionTimeoutAndShutdown(t *testing.T) {
 				t.Fatal("extraction did not stop")
 			}
 			app.Wait.Wait()
-			if response.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d: %s", response.Code, response.Body)
-			}
+			must.Status(t, response, http.StatusInternalServerError)
 			assertOpenAPIExchange(t, "subtitleWebVTT", request, response)
 			_, found := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", id, 2))
 			if found {

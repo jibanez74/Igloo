@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"errors"
+	"igloo/cmd/internal/must"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,19 +13,13 @@ func TestWriteFileAtomic_ReplacesTheTarget(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "target.txt")
 	err := os.WriteFile(path, []byte("old"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	err = WriteFileAtomic(path, strings.NewReader("new"))
-	if err != nil {
-		t.Fatalf("WriteFileAtomic: %v", err)
-	}
+	must.NoErr(t, err, "WriteFileAtomic")
 
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(got) != "new" {
 		t.Fatalf("target holds %q, want %q", got, "new")
 	}
@@ -38,9 +33,7 @@ func TestWriteFileAtomic_FailedWriteKeepsTheTargetAndRemovesTheTempFile(t *testi
 	dir := t.TempDir()
 	path := filepath.Join(dir, "target.txt")
 	err := os.WriteFile(path, []byte("old"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cutOff := errors.New("connection reset")
 
 	err = WriteFileAtomic(path, &failingReader{data: []byte("partial"), err: cutOff})
@@ -49,9 +42,7 @@ func TestWriteFileAtomic_FailedWriteKeepsTheTargetAndRemovesTheTempFile(t *testi
 	}
 
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(got) != "old" {
 		t.Fatalf("target holds %q after a failed write, want %q", got, "old")
 	}

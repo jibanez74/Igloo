@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,13 +37,7 @@ func initiateQuickConnectForTest(t *testing.T, app *Application) (string, string
 
 	body := `{"device_name":"Living Room TV","platform":"android_tv","app_version":"1.0.0"}`
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/quick-connect/initiate", body)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("initiate status = %d, want 201, body = %s", w.Code, w.Body.String())
-	}
-	assertOpenAPIExchange(t, "initiateQuickConnect", req, w)
+	w := serveOpenAPIExchange(t, app.Router, "initiateQuickConnect", req, http.StatusCreated)
 
 	var resp quickConnectInitiateResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
@@ -56,9 +51,7 @@ func initiateQuickConnectForTest(t *testing.T, app *Application) (string, string
 	if resp.Data.Secret == "" {
 		t.Fatal("expected a device secret")
 	}
-	if resp.Data.PollIntervalSeconds != quickConnectPollSeconds {
-		t.Fatalf("poll interval = %d, want %d", resp.Data.PollIntervalSeconds, quickConnectPollSeconds)
-	}
+	must.Eq(t, "poll interval", resp.Data.PollIntervalSeconds, quickConnectPollSeconds)
 
 	return resp.Data.Code, resp.Data.Secret
 }
@@ -119,14 +112,10 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 
 	// Before approval the device sees a pending status.
 	w := redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusOK {
-		t.Fatalf("pending redeem status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var pending quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &pending)
-	if err != nil {
-		t.Fatalf("decode pending response: %v", err)
-	}
+	must.NoErr(t, err, "decode pending response")
 	if pending.Data.Status != "pending" {
 		t.Fatalf("status = %q, want pending", pending.Data.Status)
 	}
@@ -134,14 +123,10 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 	// The approving user first looks the code up to see which device it is.
 	cookie := newAuthSessionCookie(t, app, user.ID)
 	w = lookupQuickConnectForTest(t, app, strings.ToLower(code), cookie)
-	if w.Code != http.StatusOK {
-		t.Fatalf("lookup status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var lookup quickConnectLookupResponse
 	err = json.Unmarshal(w.Body.Bytes(), &lookup)
-	if err != nil {
-		t.Fatalf("decode lookup response: %v", err)
-	}
+	must.NoErr(t, err, "decode lookup response")
 	if lookup.Data.DeviceName != "Living Room TV" || lookup.Data.Platform != "android_tv" {
 		t.Fatalf("lookup device = %+v, want the initiating device", lookup.Data)
 	}
@@ -151,19 +136,13 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 
 	// Codes are entered by hand, so approval must tolerate lowercase input.
 	w = approveQuickConnectForTest(t, app, strings.ToLower(code), cookie)
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusOK {
-		t.Fatalf("approved redeem status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(w.Body.Bytes(), &approved)
-	if err != nil {
-		t.Fatalf("decode approved response: %v", err)
-	}
+	must.NoErr(t, err, "decode approved response")
 	if approved.Data.Status != "approved" {
 		t.Fatalf("status = %q, want approved", approved.Data.Status)
 	}
@@ -179,19 +158,13 @@ func TestQuickConnect_FullPairingFlow(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+approved.Data.Token)
 	w = httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("bearer auth/user status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	authResp := decodeAuthUserResponse(t, w)
-	if authResp.Data.User.ID != user.ID {
-		t.Fatalf("bearer user id = %d, want %d", authResp.Data.User.ID, user.ID)
-	}
+	must.Eq(t, "bearer user id", authResp.Data.User.ID, user.ID)
 
 	// The code is consumed: a second redeem cannot mint another token.
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("second redeem status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestQuickConnect_RedeemRejectsWrongSecret(t *testing.T) {
@@ -202,14 +175,10 @@ func TestQuickConnect_RedeemRejectsWrongSecret(t *testing.T) {
 	code, _ := initiateQuickConnectForTest(t, app)
 
 	w := approveQuickConnectForTest(t, app, code, newAuthSessionCookie(t, app, user.ID))
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve status = %d, want 200", w.Code)
-	}
+	must.Status(t, w, http.StatusOK)
 
 	w = redeemQuickConnectForTest(t, app, code, "wrong-secret")
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("redeem with wrong secret status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestQuickConnect_ApproveUnknownCodeReturnsNotFound(t *testing.T) {
@@ -219,28 +188,32 @@ func TestQuickConnect_ApproveUnknownCodeReturnsNotFound(t *testing.T) {
 	user := createTestUser(t, app, "Approver", "approver@example.com", false)
 
 	w := approveQuickConnectForTest(t, app, "ZZZZZZ", newAuthSessionCookie(t, app, user.ID))
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("approve unknown code status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
-func TestQuickConnect_ApproveRejectsDeviceTokenAuth(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
+// Approving and looking up a pairing code both take a session cookie only.
+func TestQuickConnect_RejectsDeviceTokenAuth(t *testing.T) {
+	for _, tt := range []struct{ name, path string }{
+		{"Approve", "/api/quick-connect/approve"},
+		{"Lookup", "/api/quick-connect/lookup"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			app.InitRouter()
 
-	user := createTestUser(t, app, "Approver", "approver@example.com", false)
-	token := createTestDevice(t, app, user.ID, "Phone", "android")
+			user := createTestUser(t, app, "Approver", "approver@example.com", false)
+			token := createTestDevice(t, app, user.ID, "Phone", "android")
 
-	code, _ := initiateQuickConnectForTest(t, app)
+			code, _ := initiateQuickConnectForTest(t, app)
 
-	body := fmt.Sprintf(`{"code":%q}`, code)
-	req := httptest.NewRequest(http.MethodPost, "/api/quick-connect/approve", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
+			body := fmt.Sprintf(`{"code":%q}`, code)
+			req := httptest.NewRequest(http.MethodPost, tt.path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("bearer approve status = %d, want 401, body = %s", w.Code, w.Body.String())
+			must.Status(t, w, http.StatusUnauthorized)
+		})
 	}
 }
 
@@ -264,17 +237,13 @@ func TestQuickConnect_LookupDoesNotBindOrConsumeCode(t *testing.T) {
 	w := redeemQuickConnectForTest(t, app, code, secret)
 	var pending quickConnectRedeemResponse
 	err := json.Unmarshal(w.Body.Bytes(), &pending)
-	if err != nil {
-		t.Fatalf("decode pending response: %v", err)
-	}
+	must.NoErr(t, err, "decode pending response")
 	if pending.Data.Status != "pending" {
 		t.Fatalf("status after lookups = %q, want pending", pending.Data.Status)
 	}
 
 	w = approveQuickConnectForTest(t, app, code, cookie)
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve after lookup status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestQuickConnect_LookupUnknownCodeReturnsNotFound(t *testing.T) {
@@ -284,9 +253,7 @@ func TestQuickConnect_LookupUnknownCodeReturnsNotFound(t *testing.T) {
 	user := createTestUser(t, app, "Approver", "approver@example.com", false)
 
 	w := lookupQuickConnectForTest(t, app, "ZZZZZZ", newAuthSessionCookie(t, app, user.ID))
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("lookup unknown code status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestQuickConnect_LookupApprovedCodeReturnsNotFound(t *testing.T) {
@@ -298,35 +265,11 @@ func TestQuickConnect_LookupApprovedCodeReturnsNotFound(t *testing.T) {
 	code, _ := initiateQuickConnectForTest(t, app)
 
 	w := approveQuickConnectForTest(t, app, code, cookie)
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve status = %d, want 200", w.Code)
-	}
+	must.Status(t, w, http.StatusOK)
 
 	// An already-approved code is indistinguishable from an unknown one.
 	w = lookupQuickConnectForTest(t, app, code, cookie)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("lookup approved code status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
-}
-
-func TestQuickConnect_LookupRejectsDeviceTokenAuth(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	user := createTestUser(t, app, "Approver", "approver@example.com", false)
-	token := createTestDevice(t, app, user.ID, "Phone", "android")
-
-	code, _ := initiateQuickConnectForTest(t, app)
-
-	body := fmt.Sprintf(`{"code":%q}`, code)
-	req := httptest.NewRequest(http.MethodPost, "/api/quick-connect/lookup", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("bearer lookup status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 func TestQuickConnect_LookupSharesApproveRateLimit(t *testing.T) {
@@ -345,13 +288,9 @@ func TestQuickConnect_LookupSharesApproveRateLimit(t *testing.T) {
 
 	// The bucket is shared, so both lookup and approve are now throttled.
 	w := lookupQuickConnectForTest(t, app, "AAAAAA", cookie)
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("11th lookup status = %d, want 429, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusTooManyRequests)
 	w = approveQuickConnectForTest(t, app, "AAAAAA", cookie)
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("approve after exhausted lookups status = %d, want 429, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusTooManyRequests)
 }
 
 func TestQuickConnect_ExpiredCodeCannotBeApprovedOrRedeemed(t *testing.T) {
@@ -366,19 +305,13 @@ func TestQuickConnect_ExpiredCodeCannotBeApprovedOrRedeemed(t *testing.T) {
 
 	cookie := newAuthSessionCookie(t, app, user.ID)
 	w := lookupQuickConnectForTest(t, app, code, cookie)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("lookup expired code status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound, "lookup")
 
 	w = approveQuickConnectForTest(t, app, code, cookie)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("approve expired code status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound, "approve")
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("redeem expired code status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound, "redeem")
 }
 
 func TestNormalizeQuickConnectCode(t *testing.T) {
@@ -416,16 +349,12 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	user := createTestUser(t, app, "Approver", "concurrent-approver@example.com", false)
 	code, secret := initiateQuickConnectForTest(t, app)
 	w := approveQuickConnectForTest(t, app, code, newAuthSessionCookie(t, app, user.ID))
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	// The test pool holds a single connection, so taking it blocks the first
 	// redeem between the broker's claim and its device insert.
 	conn, err := app.DB.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	firstReq := newOpenAPIJSONRequest(http.MethodPost, "/api/quick-connect/redeem", fmt.Sprintf(`{"code":%q,"secret":%q}`, code, secret))
 	first := httptest.NewRecorder()
@@ -450,46 +379,32 @@ func TestQuickConnect_ConcurrentRedeemIssuesOneToken(t *testing.T) {
 	}
 
 	second := redeemQuickConnectForTest(t, app, code, secret)
-	if second.Code != http.StatusOK {
-		t.Fatalf("concurrent redeem status = %d, want 200: %s", second.Code, second.Body.String())
-	}
+	must.Status(t, second, http.StatusOK, "concurrent redeem")
 	var pending quickConnectRedeemResponse
 	err = json.Unmarshal(second.Body.Bytes(), &pending)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if pending.Data.Status != "pending" || pending.Data.Token != "" {
 		t.Fatalf("concurrent redeem = %+v, want pending without a token", pending.Data)
 	}
 
 	err = conn.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-done
 
-	if first.Code != http.StatusOK {
-		t.Fatalf("first redeem status = %d, want 200: %s", first.Code, first.Body.String())
-	}
+	must.Status(t, first, http.StatusOK, "first redeem")
 	assertOpenAPIExchange(t, "redeemQuickConnect", firstReq, first)
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(first.Body.Bytes(), &approved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if approved.Data.Status != "approved" || !strings.HasPrefix(approved.Data.Token, deviceTokenPrefix) {
 		t.Fatalf("first redeem = %+v, want approved with a token", approved.Data)
 	}
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("redeem after consume status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound)
 
 	devices, err := app.Queries.GetDevicesByUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(devices) != 1 {
 		t.Fatalf("devices = %d, want exactly one from a single approval", len(devices))
 	}
@@ -502,48 +417,32 @@ func TestQuickConnect_FailedIssuanceLeavesCodeRedeemable(t *testing.T) {
 	user := createTestUser(t, app, "Approver", "retry-approver@example.com", false)
 	code, secret := initiateQuickConnectForTest(t, app)
 	w := approveQuickConnectForTest(t, app, code, newAuthSessionCookie(t, app, user.ID))
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	_, err := app.DB.Exec(`CREATE TRIGGER fail_device_insert BEFORE INSERT ON devices BEGIN SELECT RAISE(FAIL, 'device storage failure'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("failed issuance status = %d, want 500: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusInternalServerError)
 
 	_, err = app.DB.Exec(`DROP TRIGGER fail_device_insert`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// The claim was released, so the device's next poll succeeds.
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusOK {
-		t.Fatalf("retry status = %d, want 200: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var approved quickConnectRedeemResponse
 	err = json.Unmarshal(w.Body.Bytes(), &approved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if approved.Data.Status != "approved" {
 		t.Fatalf("retry status = %q, want approved", approved.Data.Status)
 	}
 
 	w = redeemQuickConnectForTest(t, app, code, secret)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("redeem after consume status = %d, want 404", w.Code)
-	}
+	must.Status(t, w, http.StatusNotFound)
 
 	devices, err := app.Queries.GetDevicesByUser(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(devices) != 1 {
 		t.Fatalf("devices = %d, want one", len(devices))
 	}

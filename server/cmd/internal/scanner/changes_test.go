@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -95,9 +96,7 @@ func walkChangesPaths(t *testing.T, root string, paths []string, filter func(str
 			files = append(files, file.Path)
 			return nil
 		}, filter)
-	if err != nil {
-		t.Fatalf("walkChanges: %v", err)
-	}
+	must.NoErr(t, err, "walkChanges")
 	sort.Strings(files)
 	return files, failures
 }
@@ -111,13 +110,9 @@ func TestWalkChangesVisitsOnlyChangedPaths(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(root, "B", "skipped.mkv"), "s")
 	scannertest.WriteFile(t, filepath.Join(root, "B", "subtitle.srt"), "s")
 	err := os.Symlink(filepath.Join(root, "B", "c.mkv"), filepath.Join(root, "link.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Symlink(filepath.Join(root, "gone.mkv"), filepath.Join(root, "broken.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	paths := (&Changes{Paths: []string{"A", "B/c.mkv", "B/subtitle.srt", "missing.mkv", "Missing Dir", "link.mkv", "broken.mkv"}}).Resolve(root)
 	files, failures := walkChangesPaths(t, root, paths, nil)
@@ -197,9 +192,7 @@ func TestWalkRunWalksWhatTheRunCovers(t *testing.T) {
 				files = append(files, file.Path)
 				return nil
 			}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		sort.Strings(files)
 		return files
 	}
@@ -221,23 +214,17 @@ func TestInspectHonorsTheRunQuietPeriod(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "file")
 	scannertest.WriteFile(t, path, "media")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Ten seconds after the write: inside FileQuietPeriod, past ChangeQuietPeriod.
 	now := func() time.Time { return info.ModTime().Add(10 * time.Second) }
 	library, err := InspectFileMetadata(context.Background(), path, nil, now, FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer library.Close()
 	if library.Outcome != FileDeferred {
 		t.Fatalf("library scan outcome = %v, want deferred", library.Outcome)
 	}
 	change, err := InspectFileMetadata(context.Background(), path, nil, now, ChangeQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer change.Close()
 	if change.Outcome != FileNeedsProcessing {
 		t.Fatalf("change run outcome = %v, want needs processing", change.Outcome)

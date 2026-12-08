@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 )
 
 const pdeathsigHelperEnv = "IGLOO_TEST_PDEATHSIG_HELPER_DIR"
@@ -58,9 +59,7 @@ func TestRunHLSStartsFFmpegInItsOwnProcessGroup(t *testing.T) {
 	}()
 
 	_, pgrp, err := processStat(cmd.Process.Pid)
-	if err != nil {
-		t.Fatalf("read FFmpeg process stat: %v", err)
-	}
+	must.NoErr(t, err, "read FFmpeg process stat")
 	if pgrp != cmd.Process.Pid {
 		t.Fatalf("FFmpeg process group = %d, want its own group %d", pgrp, cmd.Process.Pid)
 	}
@@ -77,13 +76,9 @@ func TestRunHLSStopsFFmpegWhenTheServerDies(t *testing.T) {
 	helper := exec.Command(os.Args[0], "-test.run=^TestPdeathsigHelperProcess$", "-test.count=1")
 	helper.Env = append(os.Environ(), pdeathsigHelperEnv+"="+dir)
 	stdout, err := helper.StdoutPipe()
-	if err != nil {
-		t.Fatalf("helper stdout: %v", err)
-	}
+	must.NoErr(t, err, "helper stdout")
 	err = helper.Start()
-	if err != nil {
-		t.Fatalf("start helper: %v", err)
-	}
+	must.NoErr(t, err, "start helper")
 
 	pid := 0
 	scanner := bufio.NewScanner(stdout)

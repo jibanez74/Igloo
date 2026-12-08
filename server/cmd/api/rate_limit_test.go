@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -268,9 +269,7 @@ func TestRateLimiterAllowsConcurrentCallsSafely(t *testing.T) {
 		}
 	}
 
-	if allowed != limit {
-		t.Fatalf("allowed attempts = %d, want %d", allowed, limit)
-	}
+	must.Eq(t, "allowed attempts", allowed, limit)
 }
 
 func TestClientIPFallsBackToRemoteAddr(t *testing.T) {

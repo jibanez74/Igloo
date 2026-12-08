@@ -18,6 +18,7 @@ import (
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestHLSSessionKey(t *testing.T) {
@@ -95,93 +96,103 @@ func TestHLSSessionKey(t *testing.T) {
 	}
 }
 
-func TestCreateHLSSession_RemuxSafeStaysOnRemux(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(safeRemuxFixture),
+// A remux request copies video only when the source and its preflight allow
+// it; anything else starts the best-fit transcode. The test app encodes on the
+// CPU, which is capped at 1080p, so a 4K source's best-fit 2160p fallback is
+// lowered to the richest 1080p profile
+// (TestCreateHLSSession_CapsProfileToDeviceAndUpload covers the hardware and
+// upload variants). Browsers do not deinterlace, so an interlaced source is
+// refused remux and its transcode carries the deinterlace flag.
+func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
+	tests := []struct {
+		name            string
+		codec           string
+		height          int64
+		videoUpdate     string
+		plans           []fakeFFmpegRunPlan
+		profile         string
+		startSec        int
+		wantProfiles    []string
+		wantDeinterlace bool
+	}{
+		{
+			name:         "RemuxSafeStaysOnRemux",
+			codec:        "h264",
+			height:       1080,
+			plans:        []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)},
+			profile:      helpers.HLS_PROFILE_REMUX,
+			wantProfiles: []string{helpers.HLS_PROFILE_REMUX},
+		},
+		{
+			name:         "RemuxUnsafeFallsBackToBestFitTranscode",
+			codec:        "h264",
+			height:       1080,
+			plans:        []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
+			profile:      helpers.HLS_PROFILE_REMUX,
+			startSec:     87,
+			wantProfiles: []string{helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS},
+		},
+		{
+			name:         "RemuxNonH264StartsDirectlyWithFallback",
+			codec:        "hevc",
+			height:       2160,
+			plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
+			profile:      helpers.HLS_PROFILE_REMUX,
+			wantProfiles: []string{helpers.HLS_PROFILE_1080P_8MBPS},
+		},
+		{
+			name:         "RemuxHigh10H264FallsBackToTranscode",
+			codec:        "h264",
+			height:       1080,
+			videoUpdate:  `UPDATE video_streams SET codec_profile = 'High 10', bit_depth = 10, pixel_format = 'yuv420p10le' WHERE movie_id = ?`,
+			plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
+			profile:      helpers.HLS_PROFILE_REMUX,
+			wantProfiles: []string{helpers.HLS_PROFILE_1080P_4MBPS},
+		},
+		{
+			name:            "InterlacedFallsBackToTranscodeWithDeinterlace",
+			codec:           "h264",
+			height:          1080,
+			videoUpdate:     `UPDATE video_streams SET field_order = 'tt' WHERE movie_id = ?`,
+			plans:           []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
+			profile:         helpers.HLS_PROFILE_REMUX,
+			wantProfiles:    []string{helpers.HLS_PROFILE_1080P_4MBPS},
+			wantDeinterlace: true,
+		},
+		{
+			name:         "NonRemuxProfilesRemainUnchanged",
+			codec:        "h264",
+			height:       1080,
+			plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
+			profile:      helpers.HLS_PROFILE_1080P_6MBPS,
+			wantProfiles: []string{helpers.HLS_PROFILE_1080P_6MBPS},
 		},
 	}
-	app.FFmpeg = fake
 
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{plans: tt.plans}
+			app.FFmpeg = fake
 
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
+			movieID := insertTestHLSMovieFixture(t, app, tt.codec, tt.height)
+			if tt.videoUpdate != "" {
+				_, err := app.DB.Exec(tt.videoUpdate, movieID)
+				must.NoErr(t, err, "update video stream")
+			}
 
-	if !session.CopyVideo {
-		t.Fatal("CopyVideo = false, want true for safe remux")
-	}
+			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
+			must.NoErr(t, err, "createHLSSession returned error")
+			defer cleanupHLSSession(session)
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_REMUX {
-		t.Fatalf("first RunHLS profile = %q, want remux", calls[0].Profile)
-	}
-	if !calls[0].CopyVideo {
-		t.Fatal("first RunHLS CopyVideo = false, want true")
-	}
-}
-
-func TestCreateHLSSession_RemuxUnsafeFallsBackToBestFitTranscode(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(unsafeRemuxFixture),
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	startSec := 87
-
-	session, err := createTestHLSSession(
-		app,
-		context.Background(),
-		movieID,
-		helpers.HLS_PROFILE_REMUX,
-		testIntPtr(0),
-		testPlaybackSessionID,
-		startSec,
-		false,
-	)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
-
-	if session.CopyVideo {
-		t.Fatal("CopyVideo = true, want false after fallback transcode")
-	}
-	if session.StartSec != float64(startSec) {
-		t.Fatalf("StartSec = %v, want %v", session.StartSec, startSec)
-	}
-	calls := fake.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("RunHLS call count = %d, want 2", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_REMUX {
-		t.Fatalf("first RunHLS profile = %q, want remux", calls[0].Profile)
-	}
-	if !calls[0].CopyVideo {
-		t.Fatal("first RunHLS CopyVideo = false, want true")
-	}
-	if calls[1].Profile != helpers.HLS_PROFILE_1080P_4MBPS {
-		t.Fatalf("second RunHLS profile = %q, want %q", calls[1].Profile, helpers.HLS_PROFILE_1080P_4MBPS)
-	}
-	if calls[1].CopyVideo {
-		t.Fatal("second RunHLS CopyVideo = true, want false")
-	}
-	if calls[1].StartSec != float64(startSec) {
-		t.Fatalf("second RunHLS StartSec = %v, want %v", calls[1].StartSec, startSec)
+			calls := assertRunHLSProfiles(t, fake, tt.wantProfiles...)
+			last := calls[len(calls)-1]
+			must.Eq(t, "CopyVideo", session.CopyVideo, last.CopyVideo)
+			must.Eq(t, "StartSec", session.StartSec, float64(tt.startSec))
+			must.Eq(t, "RunHLS StartSec", last.StartSec, float64(tt.startSec))
+			must.Eq(t, "RunHLS Deinterlace", last.Deinterlace, tt.wantDeinterlace)
+			must.Eq(t, "RunHLS SourceFrameRate", last.SourceFrameRate, 23.976)
+		})
 	}
 }
 
@@ -202,9 +213,7 @@ func TestCreateHLSSession_RemuxPreflightFailureDoesNotCacheUnsafe(t *testing.T) 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 	firstSession, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("first createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "first createHLSSession returned error")
 	defer cleanupHLSSession(firstSession)
 
 	if firstSession.CopyVideo {
@@ -221,157 +230,59 @@ func TestCreateHLSSession_RemuxPreflightFailureDoesNotCacheUnsafe(t *testing.T) 
 	}
 
 	secondSession, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("second createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "second createHLSSession returned error")
 	defer cleanupHLSSession(secondSession)
 
 	if !secondSession.CopyVideo {
 		t.Fatal("second session CopyVideo = false, want true after retrying remux")
 	}
 
-	calls := fake.Calls()
-	if len(calls) != 3 {
-		t.Fatalf("RunHLS call count = %d, want 3", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_REMUX {
-		t.Fatalf("first RunHLS profile = %q, want remux", calls[0].Profile)
-	}
-	if calls[1].Profile != helpers.HLS_PROFILE_1080P_4MBPS {
-		t.Fatalf("second RunHLS profile = %q, want %q", calls[1].Profile, helpers.HLS_PROFILE_1080P_4MBPS)
-	}
-	if calls[2].Profile != helpers.HLS_PROFILE_REMUX {
-		t.Fatalf("third RunHLS profile = %q, want remux retry", calls[2].Profile)
-	}
+	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS, helpers.HLS_PROFILE_REMUX)
 }
 
 // A verdict must outlive the process: before persistence, every server restart
-// re-paid the multi-second remux preflight for every file (audit H6).
-func TestCreateHLSSession_UnsafeVerdictSurvivesRestart(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(unsafeRemuxFixture),
-			hlsRunPlan(transcodeFixture),
+// re-paid the multi-second remux preflight for every file (audit H6). After
+// the restart FFmpeg writes one segment, which is not enough to pass
+// preflight, so a server that still ran it would fall back to a transcode.
+func TestCreateHLSSession_VerdictSurvivesRestart(t *testing.T) {
+	tests := []struct {
+		name        string
+		plans       []fakeFFmpegRunPlan
+		wantProfile string
+	}{
+		{
+			name:        "UnsafeVerdictSurvivesRestart",
+			plans:       []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
+			wantProfile: helpers.HLS_PROFILE_1080P_4MBPS,
+		},
+		{
+			name:        "SafeVerdictSurvivesRestart",
+			plans:       []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)},
+			wantProfile: helpers.HLS_PROFILE_REMUX,
 		},
 	}
-	app.FFmpeg = fake
 
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			app.FFmpeg = &fakeFFmpeg{plans: tt.plans}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-	firstSession, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(firstSession)
+			firstSession, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
+			must.NoErr(t, err, "createHLSSession returned error")
+			defer cleanupHLSSession(firstSession)
 
-	restarted := restartTestApp(t, app)
-	restartedFake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	restarted.FFmpeg = restartedFake
+			restarted := restartTestApp(t, app)
+			restartedFake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
+			restarted.FFmpeg = restartedFake
 
-	session, err := createTestHLSSession(restarted, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession after restart returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
+			session, err := createTestHLSSession(restarted, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
+			must.NoErr(t, err, "createHLSSession after restart returned error")
+			defer cleanupHLSSession(session)
 
-	if session.CopyVideo {
-		t.Fatal("CopyVideo = true, want the persisted unsafe verdict to force a transcode")
-	}
-	calls := restartedFake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count after restart = %d, want 1 (no remux attempt)", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_1080P_4MBPS {
-		t.Fatalf("RunHLS profile after restart = %q, want %q", calls[0].Profile, helpers.HLS_PROFILE_1080P_4MBPS)
-	}
-}
-
-func TestCreateHLSSession_SafeVerdictSurvivesRestart(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(safeRemuxFixture),
-		},
-	}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-
-	firstSession, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(firstSession)
-
-	restarted := restartTestApp(t, app)
-	restartedFake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			// One segment is not enough to pass preflight, so a restarted server
-			// that still ran it would fall back to a transcode.
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	restarted.FFmpeg = restartedFake
-
-	session, err := createTestHLSSession(restarted, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession after restart returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
-
-	if !session.CopyVideo {
-		t.Fatal("CopyVideo = false, want the persisted safe verdict to skip the preflight")
-	}
-	calls := restartedFake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count after restart = %d, want 1", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_REMUX {
-		t.Fatalf("RunHLS profile after restart = %q, want remux", calls[0].Profile)
-	}
-}
-
-// The test app is configured for CPU encoding, and the CPU is capped at
-// 1080p, so the 4K source's best-fit 2160p fallback is lowered to the richest
-// 1080p profile. TestCreateHLSSession_CapsProfileToDeviceAndUpload covers the
-// hardware and upload variants.
-func TestCreateHLSSession_RemuxNonH264StartsDirectlyWithFallback(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "hevc", 2160)
-
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
-
-	if session.CopyVideo {
-		t.Fatal("CopyVideo = true, want false for non-H.264 fallback")
-	}
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_1080P_8MBPS {
-		t.Fatalf("RunHLS profile = %q, want %q", calls[0].Profile, helpers.HLS_PROFILE_1080P_8MBPS)
-	}
-	if calls[0].CopyVideo {
-		t.Fatal("RunHLS CopyVideo = true, want false")
+			calls := assertRunHLSProfiles(t, restartedFake, tt.wantProfile)
+			must.Eq(t, "CopyVideo", session.CopyVideo, calls[0].CopyVideo)
+		})
 	}
 }
 
@@ -434,131 +345,12 @@ func TestCreateHLSSession_CapsProfileToDeviceAndUpload(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "hevc", 2160)
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, tc.profile, testIntPtr(0), testPlaybackSessionID, 0, false)
-			if err != nil {
-				t.Fatalf("createHLSSession returned error: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession returned error")
 			defer cleanupHLSSession(session)
 
-			if session.EffectiveProfile != tc.want {
-				t.Fatalf("EffectiveProfile = %q, want %q", session.EffectiveProfile, tc.want)
-			}
-			calls := fake.Calls()
-			if len(calls) != 1 {
-				t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-			}
-			if calls[0].Profile != tc.want {
-				t.Fatalf("RunHLS profile = %q, want %q", calls[0].Profile, tc.want)
-			}
+			must.Eq(t, "EffectiveProfile", session.EffectiveProfile, tc.want)
+			assertRunHLSProfiles(t, fake, tc.want)
 		})
-	}
-}
-
-func TestCreateHLSSession_RemuxHigh10H264FallsBackToTranscode(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	_, err := app.DB.Exec(`
-		UPDATE video_streams
-		SET codec_profile = ?, bit_depth = ?, pixel_format = ?
-		WHERE movie_id = ?
-	`, "High 10", 10, "yuv420p10le", movieID)
-	if err != nil {
-		t.Fatalf("update video stream: %v", err)
-	}
-
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
-
-	if session.CopyVideo {
-		t.Fatal("CopyVideo = true, want false for High 10 H.264 fallback")
-	}
-
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_1080P_4MBPS || calls[0].CopyVideo {
-		t.Fatalf("RunHLS call = profile %q copyVideo %v, want fallback transcode", calls[0].Profile, calls[0].CopyVideo)
-	}
-}
-
-// Browsers do not deinterlace, so an interlaced source must be rejected from
-// remux and the fallback transcode must carry the deinterlace flag.
-func TestCreateHLSSession_InterlacedFallsBackToTranscodeWithDeinterlace(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	_, err := app.DB.Exec(`UPDATE video_streams SET field_order = ? WHERE movie_id = ?`, "tt", movieID)
-	if err != nil {
-		t.Fatalf("update video stream: %v", err)
-	}
-
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
-
-	if session.CopyVideo {
-		t.Fatal("CopyVideo = true, want false for an interlaced source")
-	}
-
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_1080P_4MBPS || calls[0].CopyVideo {
-		t.Fatalf("RunHLS call = profile %q copyVideo %v, want fallback transcode", calls[0].Profile, calls[0].CopyVideo)
-	}
-	if !calls[0].Deinterlace {
-		t.Fatal("Deinterlace = false, want true for an interlaced source transcode")
-	}
-}
-
-func TestCreateHLSSession_NonRemuxProfilesRemainUnchanged(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{
-		plans: []fakeFFmpegRunPlan{
-			hlsRunPlan(transcodeFixture),
-		},
-	}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_1080P_6MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
-	defer cleanupHLSSession(session)
-
-	if session.CopyVideo {
-		t.Fatal("CopyVideo = true, want false for non-remux profile")
-	}
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
-	if calls[0].SourceFrameRate != 23.976 {
-		t.Fatalf("RunHLS SourceFrameRate = %v, want 23.976", calls[0].SourceFrameRate)
 	}
 }
 
@@ -603,9 +395,7 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 			audioTrack := testIntPtr(0)
 			if tt.videoOnly {
 				_, err := app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID)
-				if err != nil {
-					t.Fatalf("delete audio streams: %v", err)
-				}
+				must.NoErr(t, err, "delete audio streams")
 				audioTrack = nil
 			} else {
 				setTestHLSAudioStream(t, app, movieID, tt.audioCodec, tt.audioProfile, 6, "5.1(side)")
@@ -625,9 +415,7 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 
 			session, err := create()
 			if tt.wantPool == hlsTranscodePoolNone {
-				if err != nil {
-					t.Fatalf("createHLSSession with both pools full: %v", err)
-				}
+				must.NoErr(t, err, "createHLSSession with both pools full")
 				defer cleanupHLSSession(session)
 				if session.TranscodePool != hlsTranscodePoolNone {
 					t.Fatalf("TranscodePool = %s, want none", session.TranscodePool)
@@ -639,9 +427,7 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 			if !errors.As(err, &capacityErr) {
 				t.Fatalf("error = %v, want hlsTranscodeCapacityError", err)
 			}
-			if capacityErr.Pool != tt.wantPool {
-				t.Fatalf("capacity error pool = %s, want %s", capacityErr.Pool, tt.wantPool)
-			}
+			must.Eq(t, "capacity error pool", capacityErr.Pool, tt.wantPool)
 			if fake.CallCount() != 0 {
 				t.Fatalf("RunHLS call count = %d, want 0", fake.CallCount())
 			}
@@ -660,13 +446,9 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 
 			releaseOwn()
 			session, err = create()
-			if err != nil {
-				t.Fatalf("createHLSSession after freeing its pool: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession after freeing its pool")
 			defer cleanupHLSSession(session)
-			if session.TranscodePool != tt.wantPool {
-				t.Fatalf("TranscodePool = %s, want %s", session.TranscodePool, tt.wantPool)
-			}
+			must.Eq(t, "TranscodePool", session.TranscodePool, tt.wantPool)
 			if tt.device != "" {
 				calls := fake.Calls()
 				if calls[0].HWDevice != tt.device {
@@ -716,9 +498,7 @@ func TestCreateHLSSession_AudioTrackValidation(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 			if tt.videoOnly {
 				_, err := app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID)
-				if err != nil {
-					t.Fatalf("delete audio streams: %v", err)
-				}
+				must.NoErr(t, err, "delete audio streams")
 			}
 
 			session, err := createTestHLSSession(
@@ -733,9 +513,7 @@ func TestCreateHLSSession_AudioTrackValidation(t *testing.T) {
 			)
 
 			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("createHLSSession returned error: %v", err)
-				}
+				must.NoErr(t, err, "createHLSSession returned error")
 				cleanupHLSSession(session)
 				return
 			}
@@ -887,23 +665,14 @@ func TestCreateHLSSession_ConvertsBT601SourcesOnTranscode(t *testing.T) {
 				`UPDATE video_streams SET width = ?, color_space = ?, color_transfer = ? WHERE movie_id = ?`,
 				tt.width, tt.space, tt.transfer, movieID,
 			)
-			if err != nil {
-				t.Fatalf("update video stream: %v", err)
-			}
+			must.NoErr(t, err, "update video stream")
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, 0, false)
-			if err != nil {
-				t.Fatalf("createHLSSession returned error: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession returned error")
 			defer cleanupHLSSession(session)
 
-			calls := fake.Calls()
-			if len(calls) != 1 {
-				t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-			}
-			if calls[0].ConvertBT601 != tt.want {
-				t.Fatalf("ConvertBT601 = %v, want %v", calls[0].ConvertBT601, tt.want)
-			}
+			calls := assertRunHLSProfiles(t, fake, tt.profile)
+			must.Eq(t, "ConvertBT601", calls[0].ConvertBT601, tt.want)
 		})
 	}
 }
@@ -1027,24 +796,15 @@ func TestCreateHLSSession_AACProfileGatesAudioCopy(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 			if tt.clearProfile {
 				_, err := app.DB.Exec(`UPDATE audio_streams SET codec_profile = NULL WHERE movie_id = ?`, movieID)
-				if err != nil {
-					t.Fatalf("clear codec_profile: %v", err)
-				}
+				must.NoErr(t, err, "clear codec_profile")
 			}
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-			if err != nil {
-				t.Fatalf("createHLSSession returned error: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession returned error")
 			defer cleanupHLSSession(session)
 
-			calls := fake.Calls()
-			if len(calls) != 1 {
-				t.Fatalf("expected 1 RunHLS call, got %d", len(calls))
-			}
-			if calls[0].CopyAudio != tt.wantCopyAudio {
-				t.Fatalf("CopyAudio = %v, want %v", calls[0].CopyAudio, tt.wantCopyAudio)
-			}
+			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
+			must.Eq(t, "CopyAudio", calls[0].CopyAudio, tt.wantCopyAudio)
 		})
 	}
 }
@@ -1074,9 +834,7 @@ func TestCheckHLSTranscodeSpace_UnreadableFilesystemDoesNotBlockPlayback(t *test
 	app := setupTestApp(t)
 
 	err := app.checkHLSTranscodeSpace(filepath.Join(t.TempDir(), "gone"))
-	if err != nil {
-		t.Fatalf("checkHLSTranscodeSpace returned error: %v", err)
-	}
+	must.NoErr(t, err, "checkHLSTranscodeSpace returned error")
 }
 
 func TestGetOrCreateHLSSession_EffectiveStartControlsKeyAndFFmpeg(t *testing.T) {
@@ -1108,15 +866,11 @@ func TestGetOrCreateHLSSession_EffectiveStartControlsKeyAndFFmpeg(t *testing.T) 
 
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 			_, err := app.DB.Exec(`UPDATE movies SET duration = ? WHERE id = ?`, tt.durationSec, movieID)
-			if err != nil {
-				t.Fatalf("update duration: %v", err)
-			}
+			must.NoErr(t, err, "update duration")
 
 			userID := int64(100)
 			session, key, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: tt.requestedStart}, userID)
-			if err != nil {
-				t.Fatalf("GetOrCreateHLSSession returned error: %v", err)
-			}
+			must.NoErr(t, err, "GetOrCreateHLSSession returned error")
 			defer cleanupHLSSession(session)
 
 			wantKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: tt.wantStart}, userID)
@@ -1126,13 +880,8 @@ func TestGetOrCreateHLSSession_EffectiveStartControlsKeyAndFFmpeg(t *testing.T) 
 			if session.StartSec != float64(tt.wantStart) {
 				t.Fatalf("session StartSec = %v, want %d", session.StartSec, tt.wantStart)
 			}
-			calls := fake.Calls()
-			if len(calls) != 1 {
-				t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-			}
-			if calls[0].StartSec != float64(tt.wantStart) {
-				t.Fatalf("RunHLS StartSec = %v, want %d", calls[0].StartSec, tt.wantStart)
-			}
+			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
+			must.Eq(t, "RunHLS StartSec", calls[0].StartSec, float64(tt.wantStart))
 			_, cached := app.HLSSessionCache.Get(wantKey)
 			if !cached {
 				t.Fatalf("effective session key %q was not cached", wantKey)
@@ -1158,15 +907,10 @@ func TestCreateHLSSession_AudioTrackOrdinalMapsToAbsoluteStreamIndex(t *testing.
 	insertTestSecondaryAudioStream(t, app, movieID, "ac3", 448000, 6, "")
 
 	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(1), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "createHLSSession returned error")
 	defer cleanupHLSSession(session)
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("expected 1 RunHLS call, got %d", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioStreamIndex != 3 {
 		t.Fatalf("AudioStreamIndex = %d, want 3 (absolute ffprobe index for ordinal 1)", calls[0].AudioStreamIndex)
 	}
@@ -1288,15 +1032,10 @@ func TestCreateHLSSession_ExplicitAudioResolution(t *testing.T) {
 				0,
 				false,
 			)
-			if err != nil {
-				t.Fatalf("createHLSSession returned error: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession returned error")
 			defer cleanupHLSSession(session)
 
-			calls := fake.Calls()
-			if len(calls) != 1 {
-				t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-			}
+			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 			if calls[0].CopyAudio {
 				t.Fatal("CopyAudio = true, want false: the legacy copy decision must not leak into explicit mode")
 			}
@@ -1352,15 +1091,10 @@ func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 		0,
 		false,
 	)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "createHLSSession returned error")
 	defer cleanupHLSSession(session)
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioStreamIndex != 3 {
 		t.Fatalf("AudioStreamIndex = %d, want 3", calls[0].AudioStreamIndex)
 	}
@@ -1478,9 +1212,7 @@ func TestCreateHLSSession_ExplicitAudioEncoderUnavailable(t *testing.T) {
 	// The same build keeps serving legacy sessions.
 	release()
 	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err != nil {
-		t.Fatalf("legacy createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "legacy createHLSSession returned error")
 	cleanupHLSSession(session)
 }
 
@@ -1512,18 +1244,13 @@ func TestCreateHLSSession_RemuxFallbackKeepsExplicitAudio(t *testing.T) {
 		0,
 		false,
 	)
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "createHLSSession returned error")
 	defer cleanupHLSSession(session)
 
 	if session.CopyVideo {
 		t.Fatal("CopyVideo = true, want false after the remux fallback")
 	}
-	calls := fake.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("RunHLS call count = %d, want 2", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
 	for i, call := range calls {
 		if call.AudioProfile == nil ||
 			call.AudioProfile.Encoder != "eac3" ||
@@ -1548,15 +1275,10 @@ func TestGetOrCreateRoomHLSSession_UsesLegacyAudioMode(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 	session, err := app.GetOrCreateRoomHLSSession(context.Background(), 9, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
-	if err != nil {
-		t.Fatalf("GetOrCreateRoomHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
 	defer app.CleanupRoomHLSSession(9)
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioProfile != nil {
 		t.Fatalf("room RunHLS AudioProfile = %+v, want nil (legacy mode)", calls[0].AudioProfile)
 	}
@@ -1654,16 +1376,8 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	if created.session.CopyVideo {
 		t.Fatal("CopyVideo = true, want the transcode fallback")
 	}
-	calls := fake.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("RunHLS call count = %d, want the remux attempt and its fallback only", len(calls))
-	}
-	if calls[0].Profile != helpers.HLS_PROFILE_REMUX {
-		t.Fatalf("first RunHLS profile = %q, want remux", calls[0].Profile)
-	}
-	if calls[1].Profile != helpers.HLS_PROFILE_1080P_4MBPS {
-		t.Fatalf("second RunHLS profile = %q, want %q", calls[1].Profile, helpers.HLS_PROFILE_1080P_4MBPS)
-	}
+	// The remux attempt and its fallback only.
+	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
 
 	_, err := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
 		MovieID:     movieID,
@@ -1699,9 +1413,7 @@ func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.
 		movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 		session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-		if err != nil {
-			t.Fatalf("createHLSSession returned error: %v", err)
-		}
+		must.NoErr(t, err, "createHLSSession returned error")
 		defer cleanupHLSSession(session)
 
 		if !session.CopyVideo {
@@ -1726,9 +1438,7 @@ func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.
 		movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 		session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-		if err != nil {
-			t.Fatalf("createHLSSession returned error: %v", err)
-		}
+		must.NoErr(t, err, "createHLSSession returned error")
 		defer cleanupHLSSession(session)
 
 		if session.CopyVideo {
@@ -1738,9 +1448,7 @@ func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.
 			t.Fatalf("RunHLS call count = %d, want 2", fake.CallCount())
 		}
 		verdict, err := readVerdict(t, app, movieID)
-		if err != nil {
-			t.Fatalf("GetRemuxSafetyVerdict: %v", err)
-		}
+		must.NoErr(t, err, "GetRemuxSafetyVerdict")
 		if verdict.Safe {
 			t.Fatal("persisted verdict Safe = true, want unsafe")
 		}
@@ -1758,9 +1466,7 @@ func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.
 		movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 		session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 0, false)
-		if err != nil {
-			t.Fatalf("createHLSSession returned error: %v", err)
-		}
+		must.NoErr(t, err, "createHLSSession returned error")
 		defer cleanupHLSSession(session)
 
 		if session.CopyVideo {
@@ -2102,9 +1808,7 @@ func TestRetireDisplacedHLSSessions_StopsInLineAndDeletesInTheBackground(t *test
 	cmd := exec.Command(os.Args[0], "-test.run=^TestListenForShutdown_HLSProcessHelper$")
 	cmd.Env = append(os.Environ(), listenForShutdownHLSProcessHelperEnv+"=1")
 	err := cmd.Start()
-	if err != nil {
-		t.Fatalf("start stand-in FFmpeg: %v", err)
-	}
+	must.NoErr(t, err, "start stand-in FFmpeg")
 	session := &HLSSession{TempDir: t.TempDir(), Cmd: cmd}
 	var cancels atomic.Int32
 	session.Cancel = func() {
@@ -2206,9 +1910,7 @@ func TestGetOrCreateHLSSession_FailedCreationReleasesReservation(t *testing.T) {
 	}
 
 	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID, StartSec: 20}, userID)
-	if err != nil {
-		t.Fatalf("later creation returned error: %v", err)
-	}
+	must.NoErr(t, err, "later creation returned error")
 	defer cleanupHLSSession(session)
 }
 
@@ -2318,9 +2020,7 @@ func TestGetOrCreateHLSSession_ReclaimsOwnStaleSessionCapacity(t *testing.T) {
 	app.HLSSessionCache.Set(runningKey, runningSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
 
 	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("GetOrCreateHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreateHLSSession returned error")
 	defer cleanupHLSSession(session)
 
 	_, completedCached := app.HLSSessionCache.Get(completedKey)
@@ -2331,9 +2031,7 @@ func TestGetOrCreateHLSSession_ReclaimsOwnStaleSessionCapacity(t *testing.T) {
 	if runningCached {
 		t.Fatal("running idle session was not reclaimed before retrying")
 	}
-	if session.OwnerUserID != userID {
-		t.Fatalf("OwnerUserID = %d, want %d", session.OwnerUserID, userID)
-	}
+	must.Eq(t, "OwnerUserID", session.OwnerUserID, userID)
 }
 
 func TestGetOrCreateHLSSession_DoesNotReclaimActiveSessionOnCapacity(t *testing.T) {
@@ -2496,55 +2194,44 @@ func TestGetOrCreateHLSSession_FollowerOutlivesCancelledLeader(t *testing.T) {
 }
 
 // Reclaim exists to free a transcode permit. A copy-video session never held
-// one, so killing it would interrupt playback and buy nothing.
-func TestReclaimIdlePersonalHLSSession_SkipsCopyVideoSessions(t *testing.T) {
-	app := setupTestApp(t)
-
-	userID := int64(100)
-	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
-	session := &HLSSession{
-		Media:           movieRef(5),
-		FileID:          5,
-		OwnerUserID:     userID,
-		PlaybackSession: testOtherPlaybackSessionID,
-		TempDir:         t.TempDir(),
-		CopyVideo:       true,
-		TranscodePool:   hlsTranscodePoolNone,
+// one, so killing it would interrupt playback and buy nothing; an audio-only
+// encode holds no permit either, so it is no more a candidate than a pure copy.
+func TestReclaimIdlePersonalHLSSession_SkipsCopyVideo(t *testing.T) {
+	tests := []struct {
+		name  string
+		audio *helpers.HLSResolvedAudioProfile
+	}{
+		{name: "SkipsCopyVideoSessions"},
+		{name: "SkipsCopyVideoAudioEncode", audio: &helpers.HLSResolvedAudioProfile{Codec: helpers.HLSAudioCodecAAC, Channels: 2}},
 	}
-	app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
 
-	if app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolCPU) {
-		t.Fatal("an idle copy-video session was reclaimed")
-	}
-	if _, cached := app.HLSSessionCache.Get(key); !cached {
-		t.Fatal("expected the copy-video session to stay cached")
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
 
-// An audio-only encode holds no permit either, so it is no more a reclaim
-// candidate than a pure copy.
-func TestReclaimIdlePersonalHLSSession_SkipsCopyVideoAudioEncode(t *testing.T) {
-	app := setupTestApp(t)
+			userID := int64(100)
+			key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
+			session := &HLSSession{
+				Media:                 movieRef(5),
+				FileID:                5,
+				OwnerUserID:           userID,
+				PlaybackSession:       testOtherPlaybackSessionID,
+				TempDir:               t.TempDir(),
+				CopyVideo:             true,
+				TranscodePool:         hlsTranscodePoolNone,
+				EffectiveAudioProfile: tt.audio,
+			}
+			app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
 
-	userID := int64(100)
-	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
-	session := &HLSSession{
-		Media:                 movieRef(5),
-		FileID:                5,
-		OwnerUserID:           userID,
-		PlaybackSession:       testOtherPlaybackSessionID,
-		TempDir:               t.TempDir(),
-		CopyVideo:             true,
-		TranscodePool:         hlsTranscodePoolNone,
-		EffectiveAudioProfile: &helpers.HLSResolvedAudioProfile{Codec: helpers.HLSAudioCodecAAC, Channels: 2},
-	}
-	app.HLSSessionCache.Set(key, session, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
-
-	if app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolCPU) {
-		t.Fatal("an idle audio-encoding remux session was reclaimed")
-	}
-	if _, cached := app.HLSSessionCache.Get(key); !cached {
-		t.Fatal("expected the audio-encoding remux session to stay cached")
+			reclaimed := app.reclaimIdlePersonalHLSSessionForOwner(userID, hlsTranscodePoolCPU)
+			if reclaimed {
+				t.Fatal("an idle copy-video session was reclaimed")
+			}
+			_, cached := app.HLSSessionCache.Get(key)
+			if !cached {
+				t.Fatal("expected the copy-video session to stay cached")
+			}
+		})
 	}
 }
 
@@ -2647,23 +2334,17 @@ func TestGetOrCreateHLSSession_WarmPathNeedsNoDatabase(t *testing.T) {
 	userID := int64(100)
 
 	created, key, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("initial creation error: %v", err)
-	}
+	must.NoErr(t, err, "initial creation error")
 	defer cleanupHLSSession(created)
 
 	// Deleting the movie row proves the warm path below never consults the
 	// database: an unclamped re-request must be served entirely from the
 	// session cache.
 	_, err = app.DB.Exec("DELETE FROM movies WHERE id = ?", movieID)
-	if err != nil {
-		t.Fatalf("delete movie row: %v", err)
-	}
+	must.NoErr(t, err, "delete movie row")
 
 	cached, cachedKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("warm re-request error: %v", err)
-	}
+	must.NoErr(t, err, "warm re-request error")
 	if cached != created {
 		t.Fatal("warm re-request did not return the cached session")
 	}
@@ -2721,9 +2402,7 @@ func TestGetOrCreateHLSSession_SingleflightSharesIdenticalOwnerRequest(t *testin
 	if first.key != second.key {
 		t.Fatalf("singleflight keys differ: %q and %q", first.key, second.key)
 	}
-	if first.session.OwnerUserID != userID {
-		t.Fatalf("OwnerUserID = %d, want %d", first.session.OwnerUserID, userID)
-	}
+	must.Eq(t, "OwnerUserID", first.session.OwnerUserID, userID)
 }
 
 func TestGetOrCreateHLSSession_SingleflightIsolatedByOwner(t *testing.T) {
@@ -2778,9 +2457,7 @@ func TestGetOrCreateHLSSession_SingleflightIsolatedByOwner(t *testing.T) {
 		t.Fatalf("RunHLS call count = %d, want 2", fake.CallCount())
 	}
 	for _, result := range created {
-		if result.session.OwnerUserID != result.userID {
-			t.Fatalf("session owner = %d, want %d", result.session.OwnerUserID, result.userID)
-		}
+		must.Eq(t, "session owner", result.session.OwnerUserID, result.userID)
 		raw, cached := app.HLSSessionCache.Get(result.key)
 		if !cached || raw != result.session {
 			t.Fatalf("owner %d session was not cached under %q", result.userID, result.key)
@@ -2808,17 +2485,13 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	eac3Surround := &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}
 
 	legacySession, legacyKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("legacy creation error: %v", err)
-	}
+	must.NoErr(t, err, "legacy creation error")
 	defer cleanupHLSSession(legacySession)
 
 	// Switching to an explicit profile in the same playback session starts a
 	// new FFmpeg process and supersedes the legacy window.
 	explicitSession, explicitKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: eac3Surround, PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("explicit creation error: %v", err)
-	}
+	must.NoErr(t, err, "explicit creation error")
 	defer cleanupHLSSession(explicitSession)
 
 	if explicitKey == legacyKey {
@@ -2833,9 +2506,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 
 	// An identical normalized explicit request reuses the cached session.
 	reused, reusedKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}, PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("explicit re-request error: %v", err)
-	}
+	must.NoErr(t, err, "explicit re-request error")
 	if reused != explicitSession || reusedKey != explicitKey {
 		t.Fatal("identical explicit request did not reuse the cached session")
 	}
@@ -2846,9 +2517,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	// A different playback session's explicit window is isolated: creating it
 	// must not touch this one.
 	otherSession, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: eac3Surround, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("other playback session creation error: %v", err)
-	}
+	must.NoErr(t, err, "other playback session creation error")
 	defer cleanupHLSSession(otherSession)
 
 	if _, cached := app.HLSSessionCache.Get(explicitKey); !cached {
@@ -2939,9 +2608,7 @@ func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 			app.HLSSessionCache.Set(key, old, hlsPersonalSessionTTL)
 
 			session, gotKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-			if err != nil {
-				t.Fatalf("GetOrCreateHLSSession error: %v", err)
-			}
+			must.NoErr(t, err, "GetOrCreateHLSSession error")
 			defer cleanupHLSSession(session)
 			if gotKey != key {
 				t.Fatalf("key = %q, want %q", gotKey, key)
@@ -2990,9 +2657,7 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 	userID := int64(100)
 
 	oldSession, oldKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
-	if err != nil {
-		t.Fatalf("initial creation error: %v", err)
-	}
+	must.NoErr(t, err, "initial creation error")
 	defer cleanupHLSSession(oldSession)
 
 	// An audio ordinal the movie does not have fails planning.
@@ -3016,9 +2681,7 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 	// At a per-user cap of one, a seek that plans replaces the window rather
 	// than being refused for it.
 	newSession, newKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 600}, userID)
-	if err != nil {
-		t.Fatalf("replacement creation error: %v", err)
-	}
+	must.NoErr(t, err, "replacement creation error")
 	defer cleanupHLSSession(newSession)
 	if newKey == oldKey {
 		t.Fatalf("replacement key %q must differ from the original", newKey)
@@ -3052,9 +2715,7 @@ func TestReservePersonalHLSSession_SupersededWindowsDoNotCountAgainstCap(t *test
 	}
 
 	reservation, err := app.reservePersonalHLSSession(movieRef(5), userID, testPlaybackSessionID)
-	if err != nil {
-		t.Fatalf("reservePersonalHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "reservePersonalHLSSession returned error")
 	reservation.release()
 
 	for _, key := range []string{sameKey, otherKey} {
@@ -3083,13 +2744,9 @@ func TestReservePersonalHLSSession_ConcurrentReplacementsKeepEachOthersWindows(t
 	}
 
 	first, err := app.reservePersonalHLSSession(movieRef(5), userID, testPlaybackSessionID)
-	if err != nil {
-		t.Fatalf("first replacement reservation error: %v", err)
-	}
+	must.NoErr(t, err, "first replacement reservation error")
 	second, err := app.reservePersonalHLSSession(movieRef(6), userID, testOtherPlaybackSessionID)
-	if err != nil {
-		t.Fatalf("second replacement reservation error: %v", err)
-	}
+	must.NoErr(t, err, "second replacement reservation error")
 
 	// Both plans fail.
 	first.release()
@@ -3137,9 +2794,7 @@ func TestGetOrCreateHLSSession_SeekFreesSupersededPermitBeforeStarting(t *testin
 	app.HLSSessionCache.Set(oldKey, oldSession, hlsPersonalSessionTTL)
 
 	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 600}, userID)
-	if err != nil {
-		t.Fatalf("seek on a full pool returned error: %v", err)
-	}
+	must.NoErr(t, err, "seek on a full pool returned error")
 	defer cleanupHLSSession(session)
 	if _, cached := app.HLSSessionCache.Get(oldKey); cached {
 		t.Fatal("the superseded window stayed cached after the seek")
@@ -3225,9 +2880,7 @@ func TestStoreRoomHLSSessionIfActive_TearsDownAnExpiredPredecessor(t *testing.T)
 
 	replacement := &HLSSession{TempDir: t.TempDir(), IsRoom: true}
 	err := app.storeRoomHLSSessionIfActive(roomID, key, replacement)
-	if err != nil {
-		t.Fatalf("unexpected error storing the replacement session: %v", err)
-	}
+	must.NoErr(t, err, "unexpected error storing the replacement session")
 
 	// Eviction hands teardown to a goroutine so the sweep never blocks on
 	// FFmpeg exiting, so the removal is observed rather than assumed.
@@ -3282,9 +2935,7 @@ func TestWarmUpRoomHLSSession_FailsWhenMovieHasNoVideoStream(t *testing.T) {
 
 	movieID := createTestMovie(t, app, "Room No Video", "/tmp/room-no-video.mkv")
 	_, err := app.DB.Exec(`UPDATE movies SET duration = 3600.0 WHERE id = ?`, movieID)
-	if err != nil {
-		t.Fatalf("set movie duration: %v", err)
-	}
+	must.NoErr(t, err, "set movie duration")
 
 	_, err = app.GetOrCreateRoomHLSSession(context.Background(), 1, movieID, "720p_3mbps", 0, nil, nil)
 	if err == nil {
@@ -3310,9 +2961,7 @@ func TestWarmUpRoomHLSSession_IdempotentWhenAlreadyCached(t *testing.T) {
 	app.HLSSessionCache.SetDefault(key, sentinel)
 
 	_, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, 999, "1080p_8mbps", 0, nil, nil)
-	if err != nil {
-		t.Fatalf("unexpected error on second warm-up call: %v", err)
-	}
+	must.NoErr(t, err, "unexpected error on second warm-up call")
 
 	raw, ok := app.HLSSessionCache.Get(key)
 	if !ok {
@@ -3346,18 +2995,10 @@ func TestGetOrCreateRoomHLSSession_RemuxUnsafeFallsBackAndCachesRoomKey(t *testi
 		nil,
 		nil,
 	)
-	if err != nil {
-		t.Fatalf("GetOrCreateRoomHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
 	defer cleanupHLSSession(session)
 
-	calls := fake.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("RunHLS call count = %d, want 2", len(calls))
-	}
-	if calls[1].Profile != helpers.HLS_PROFILE_1080P_4MBPS {
-		t.Fatalf("fallback RunHLS profile = %q, want %q", calls[1].Profile, helpers.HLS_PROFILE_1080P_4MBPS)
-	}
+	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
 	if session.CopyVideo {
 		t.Fatal("CopyVideo = true, want false after room fallback")
 	}
@@ -3390,20 +3031,14 @@ func TestGetOrCreateRoomHLSSession_UsesPreloadedMovieAndAudioStreams(t *testing.
 	insertTestSecondaryAudioStream(t, app, movieID, "ac3", 448000, 6, "")
 
 	movie, err := app.Queries.GetMovieByID(context.Background(), movieID)
-	if err != nil {
-		t.Fatalf("load movie: %v", err)
-	}
+	must.NoErr(t, err, "load movie")
 	audioStreams, err := app.Queries.GetAudioStreamsByMovieID(context.Background(), movieID)
-	if err != nil {
-		t.Fatalf("load audio streams: %v", err)
-	}
+	must.NoErr(t, err, "load audio streams")
 
 	// Deleting the rows pins that the warm-up serves from the preloaded slice:
 	// a re-fetch would see zero audio streams and reject the audio track.
 	_, err = app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID)
-	if err != nil {
-		t.Fatalf("delete audio streams: %v", err)
-	}
+	must.NoErr(t, err, "delete audio streams")
 
 	session, err := app.GetOrCreateRoomHLSSession(
 		context.Background(),
@@ -3414,15 +3049,10 @@ func TestGetOrCreateRoomHLSSession_UsesPreloadedMovieAndAudioStreams(t *testing.
 		&movie,
 		audioStreams,
 	)
-	if err != nil {
-		t.Fatalf("GetOrCreateRoomHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
 	defer cleanupHLSSession(session)
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("expected 1 RunHLS call, got %d", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioStreamIndex != 3 {
 		t.Fatalf("AudioStreamIndex = %d, want 3 (absolute ffprobe index for ordinal 1)", calls[0].AudioStreamIndex)
 	}
@@ -3495,9 +3125,7 @@ func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 	}
 
 	session, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
-	if err != nil {
-		t.Fatalf("GetOrCreateRoomHLSSession error: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreateRoomHLSSession error")
 	defer cleanupHLSSession(session)
 
 	if session == old {
@@ -3619,9 +3247,7 @@ func setTestVideoStreamColumns(t *testing.T, app *Application, movieID int64, pr
 		SET codec_profile = ?, pixel_format = ?, color_transfer = 'smpte2084', dv_profile = ?, dv_bl_signal_compatibility_id = ?
 		WHERE movie_id = ?
 	`, profile, pixelFormat, dvProfile, dvCompatibility, movieID)
-	if err != nil {
-		t.Fatalf("update video stream: %v", err)
-	}
+	must.NoErr(t, err, "update video stream")
 }
 
 func TestCreateHLSSession_HEVCRemuxCopiesForADeclaringClient(t *testing.T) {
@@ -3634,9 +3260,7 @@ func TestCreateHLSSession_HEVCRemuxCopiesForADeclaringClient(t *testing.T) {
 	setTestVideoStreamColumns(t, app, movieID, "Main 10", "yuv420p10le", sql.NullInt64{Int64: 7, Valid: true}, sql.NullInt64{Int64: 6, Valid: true})
 
 	session, err := createTestHLSSessionWithVideoCodecs(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), helpers.HLSVideoCodecs{HEVC: true})
-	if err != nil {
-		t.Fatalf("createHLSSession returned error: %v", err)
-	}
+	must.NoErr(t, err, "createHLSSession returned error")
 	defer cleanupHLSSession(session)
 
 	if !session.CopyVideo || session.EffectiveProfile != helpers.HLS_PROFILE_REMUX {
@@ -3645,13 +3269,9 @@ func TestCreateHLSSession_HEVCRemuxCopiesForADeclaringClient(t *testing.T) {
 	if session.TranscodePool != hlsTranscodePoolNone {
 		t.Fatalf("TranscodePool = %s, want none: a copy holds no encode permit", session.TranscodePool)
 	}
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
-	if !calls[0].CopyVideo || calls[0].CopyVideoTag != "hvc1" {
-		t.Fatalf("RunHLS CopyVideo = %t, CopyVideoTag = %q; want a copy tagged hvc1", calls[0].CopyVideo, calls[0].CopyVideoTag)
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+	must.Eq(t, "RunHLS CopyVideoTag", calls[0].CopyVideoTag, "hvc1")
+
 	if calls[0].TonemapHDR {
 		t.Fatal("RunHLS TonemapHDR = true; a copy keeps HDR")
 	}
@@ -3706,9 +3326,7 @@ func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
 			setTestVideoStreamColumns(t, app, movieID, tt.profile, "yuv420p10le", dvProfile, tt.dvCompatibility)
 
 			session, err := createTestHLSSessionWithVideoCodecs(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), tt.videoCodecs)
-			if err != nil {
-				t.Fatalf("createHLSSession returned error: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession returned error")
 			defer cleanupHLSSession(session)
 
 			if session.CopyVideo {
@@ -3723,9 +3341,7 @@ func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
 			if preflight {
 				wantCalls = 2
 			}
-			if len(calls) != wantCalls {
-				t.Fatalf("RunHLS call count = %d, want %d", len(calls), wantCalls)
-			}
+			must.Eq(t, "RunHLS call count", len(calls), wantCalls)
 		})
 	}
 }

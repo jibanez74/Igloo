@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -16,53 +17,31 @@ func TestCatalogOwnershipAndRollback(t *testing.T) {
 	db, q := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
 	ctx := context.Background()
 	a, err := q.UpsertLocalShow(ctx, database.UpsertLocalShowParams{DirectoryPath: "/tv/A", LocalName: "A", Name: "A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, err := q.UpsertLocalShow(ctx, database.UpsertLocalShowParams{DirectoryPath: "/tv/B", LocalName: "A", Name: "A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec("UPDATE shows SET tmdb_id = 1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.ID == b.ID {
 		t.Fatal("folders collapsed")
 	}
 	season, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{ShowID: a.ID, SeasonNumber: 1, Name: "Season 1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	other, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{ShowID: b.ID, SeasonNumber: 0, Name: "Specials"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ep, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: 1, Name: "Episode 1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ep2, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: 2, Name: "Episode 2"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	foreignEpisode, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: other.ID, EpisodeNumber: 1, Name: "Other episode"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, path := range []string{"/tv/A/Season 1/S01E01E02.mkv", "/tv/A/Season 1/S01E01.mkv"} {
 		f, err := q.UpsertShowFile(ctx, database.UpsertShowFileParams{SeasonID: season.ID, FilePath: path, FileName: path, Container: "mkv", MimeType: "video/x-matroska"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = q.LinkShowEpisodeFile(ctx, database.LinkShowEpisodeFileParams{EpisodeID: ep.ID, FileID: f.ID, SeasonID: season.ID})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = q.LinkShowEpisodeFile(ctx, database.LinkShowEpisodeFileParams{EpisodeID: ep2.ID, FileID: f.ID, SeasonID: season.ID, EpisodeOrder: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// Neither attempt collides with an existing relationship key: these
 		// failures must come from ownership constraints, not uniqueness.
 		for _, seasonID := range []int64{season.ID, other.ID} {
@@ -84,13 +63,9 @@ func TestCatalogOwnershipAndRollback(t *testing.T) {
 		}
 	}
 	_, err = db.Exec("DELETE FROM show_files WHERE id=1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = q.PruneShowSeasonEpisodes(ctx, season.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Pruning is scoped to the touched season: the other season's unlinked
 	// episode is not this file's business.
 	if scannertest.CountRows(t, db, "SELECT count(*) FROM show_episodes") != 3 || scannertest.CountRows(t, db, "SELECT count(*) FROM show_episode_files") != 2 {
@@ -103,13 +78,9 @@ func TestCatalogOwnershipAndRollback(t *testing.T) {
 		t.Fatal("season with files was pruned", err)
 	}
 	_, err = db.Exec("DELETE FROM show_files")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = q.PruneShowSeasonEpisodes(ctx, season.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	showID, err := q.PruneShowSeason(ctx, season.ID)
 	if err != nil || showID != a.ID {
 		t.Fatal("empty season not pruned", showID, err)
@@ -119,9 +90,7 @@ func TestCatalogOwnershipAndRollback(t *testing.T) {
 		t.Fatal("empty show not pruned", err)
 	}
 	_, err = db.Exec("DELETE FROM shows")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, table := range []string{"show_seasons", "show_episodes", "show_files", "show_episode_files"} {
 		if scannertest.CountRows(t, db, "SELECT count(*) FROM "+table) != 0 {
 			t.Fatalf("cascade left %s", table)

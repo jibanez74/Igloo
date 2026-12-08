@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffmpeg"
+	"igloo/cmd/internal/must"
 )
 
 // testTrackRef names the subtitle insertSubtitleStreamMovie inserted.
@@ -34,26 +35,18 @@ func testTrackRef(movieID int64, sourcePath string) subtitleTrackRef {
 func expectedCachePath(t *testing.T, app *Application, ref subtitleTrackRef) string {
 	t.Helper()
 	info, err := os.Stat(ref.SourcePath)
-	if err != nil {
-		t.Fatalf("stat source: %v", err)
-	}
+	must.NoErr(t, err, "stat source")
 	return subtitleTrackCachePath(app.hlsTranscodeRoot(), ref, info)
 }
 
 func writeCachedTrack(t *testing.T, path string, modTime time.Time) {
 	t.Helper()
 	err := os.MkdirAll(filepath.Dir(path), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.WriteFile(path, []byte("cached track"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Chtimes(path, modTime, modTime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // copyingTracks answers ExtractSubtitleMatroska by writing the output file.
@@ -72,9 +65,7 @@ func requireNoFile(t *testing.T, path string) {
 func requireNoTemporaryFiles(t *testing.T, dir string) {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(dir, "*"+subtitleTrackTempExt))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(matches) != 0 {
 		t.Fatalf("temporary files left behind: %v", matches)
 	}
@@ -85,9 +76,7 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 	ref := testTrackRef(movieID, sourcePath)
 	info, err := os.Stat(sourcePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	path := subtitleTrackCachePath("/transcode", ref, info)
 
@@ -121,17 +110,13 @@ func TestCachedSubtitleTrack_FindsTheCurrentCopyAndMarksItUsed(t *testing.T) {
 		t.Fatalf("cachedSubtitleTrack = %q, want %q", found, cachePath)
 	}
 	info, err := os.Stat(cachePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if time.Since(info.ModTime()) > time.Minute {
 		t.Fatalf("copy last used %v, want it marked used now", info.ModTime())
 	}
 	requireNoFile(t, staleCopy)
 	_, err = os.Stat(otherStream)
-	if err != nil {
-		t.Fatalf("another stream's copy was deleted: %v", err)
-	}
+	must.NoErr(t, err, "another stream's copy was deleted")
 }
 
 func TestCachedSubtitleTrack_IgnoresAnEmptyCopyAndAMissingSource(t *testing.T) {
@@ -140,13 +125,9 @@ func TestCachedSubtitleTrack_IgnoresAnEmptyCopyAndAMissingSource(t *testing.T) {
 	ref := testTrackRef(movieID, sourcePath)
 	cachePath := expectedCachePath(t, app, ref)
 	err := os.MkdirAll(filepath.Dir(cachePath), 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.WriteFile(cachePath, nil, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if app.cachedSubtitleTrack(ref) != "" {
 		t.Fatal("an empty copy was served")
@@ -154,9 +135,7 @@ func TestCachedSubtitleTrack_IgnoresAnEmptyCopyAndAMissingSource(t *testing.T) {
 
 	writeCachedTrack(t, cachePath, time.Now())
 	err = os.Remove(sourcePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if app.cachedSubtitleTrack(ref) != "" {
 		t.Fatal("a copy of a deleted source was served")
 	}
@@ -596,9 +575,7 @@ func TestUpdateGeneralSettings_MovingTheTranscodeDirectoryRemovesTheOldTrackCach
 	// The watcher stays off: once on, it runs in app.Wait until the test ends.
 	staticDir := filepath.Join(t.TempDir(), "static")
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBodyWithWatcher(staticDir, false))
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 
 	if app.hlsTranscodeRoot() == oldRoot {
 		t.Fatal("the save did not move the transcode directory")
@@ -614,9 +591,7 @@ func TestUpdateGeneralSettings_MovingTheTranscodeDirectoryRemovesTheOldTrackCach
 	}
 	requireNoFile(t, oldCache)
 	_, err := os.Stat(sibling)
-	if err != nil {
-		t.Fatalf("the old transcode directory lost more than the track cache: %v", err)
-	}
+	must.NoErr(t, err, "the old transcode directory lost more than the track cache")
 }
 
 func TestSubtitleStream_ServesTheCachedCopy(t *testing.T) {
@@ -680,9 +655,7 @@ func TestSubtitleStream_RemovesACachedCopyThatBreaksOffMidStream(t *testing.T) {
 	server := subtitleStreamServer(t, app, viewer.ID)
 
 	response, err := http.Get(server.URL + movieSubtitleStreamPath(movieID, "0", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	_, err = io.ReadAll(response.Body)
 	if err == nil {
@@ -710,9 +683,7 @@ func TestSubtitleStream_KeepsACachedCopyWhenThePlayerLeavesAsFFmpegExits(t *test
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+movieSubtitleStreamPath(movieID, "0", ""), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	responses := make(chan *http.Response, 1)
 	go func() {
 		response, doErr := http.DefaultClient.Do(request)
@@ -742,9 +713,7 @@ func TestSubtitleStream_KeepsACachedCopyWhenThePlayerLeavesAsFFmpegExits(t *test
 	}
 
 	_, err = os.Stat(cachePath)
-	if err != nil {
-		t.Fatalf("a good copy was deleted when its player left: %v", err)
-	}
+	must.NoErr(t, err, "a good copy was deleted when its player left")
 }
 
 func TestSubtitleStream_CopiesATrackIntoTheCacheOnceItsStreamStaysOpen(t *testing.T) {
@@ -780,9 +749,7 @@ func TestSubtitleStream_CopiesATrackIntoTheCacheOnceItsStreamStaysOpen(t *testin
 	app.Wait.Wait()
 
 	_, err := os.Stat(cachePath)
-	if err != nil {
-		t.Fatalf("the copy was not published: %v", err)
-	}
+	must.NoErr(t, err, "the copy was not published")
 
 	go func() {
 		served <- serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))

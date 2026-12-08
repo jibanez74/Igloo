@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 	"igloo/cmd/internal/tmdb"
@@ -30,9 +31,7 @@ func createMovieLibrary(t *testing.T, count int) string {
 	for i := range count {
 		path := filepath.Join(root, fmt.Sprintf("group-%02d", i%10), "nested", fmt.Sprintf("movie-%03d.mkv", i))
 		err := os.MkdirAll(filepath.Dir(path), 0700)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		scannertest.WriteFile(t, path, "media")
 	}
 	return root
@@ -340,17 +339,11 @@ func TestFailedMovieProbeValidation(t *testing.T) {
 					s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 					s.scan(root)
 					_, err := s.tx.DB.Exec("UPDATE movies SET title='retained', updated_at='2000-01-01 00:00:00'")
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					before, err := readTestMovieByPath(context.Background(), s.Queries, path)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					baseline, _, err := s.loadMovieScanIndex(context.Background(), nil, nil)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					assertPreserved = func() {
 						t.Helper()
 						after, err := readTestMovieByPath(context.Background(), s.Queries, path)
@@ -487,20 +480,14 @@ func TestCancellationDuringTechnicalTransaction(t *testing.T) {
 	s.ScanContext = ctx
 	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	conn, err := s.tx.DB.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = conn.Raw(func(raw any) error {
 		return raw.(*sqlite3.SQLiteConn).RegisterFunc("cancel_scan", func() int { cancel(); return 0 }, false)
 	})
 	conn.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = s.tx.DB.Exec("CREATE TRIGGER cancel_technical AFTER INSERT ON movie_file_fingerprints BEGIN SELECT cancel_scan(); END")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.scan(root)
 	if s.Status().State != "canceled" || s.Status().Imported != 0 {
 		t.Fatalf("transaction cancellation: %+v", s.Status())
@@ -570,25 +557,17 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 			scannertest.WriteFile(t, source, "identical movie")
 			if symlink {
 				err := os.Symlink(source, path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			s.scan(root)
 			original, err := readTestMovieByPath(context.Background(), s.Queries, path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			replacement := filepath.Join(root, "replacement.data")
 			scannertest.WriteFile(t, replacement, "identical movie")
 			err = os.Chtimes(replacement, info.ModTime(), info.ModTime())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if symlink {
 				err = os.Remove(path)
 				if err == nil {
@@ -597,16 +576,12 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 			} else {
 				err = os.Rename(replacement, path)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			invalidations := 0
 			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 			s.scan(root)
 			current, err := readTestMovieByPath(context.Background(), s.Queries, path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if current.ID != original.ID || probe.Calls() != 2 || invalidations != 1 || s.Status().Updated != 1 {
 				t.Fatalf("replacement was missed: %+v probes=%d invalidations=%d", s.Status(), probe.Calls(), invalidations)
 			}
@@ -640,9 +615,7 @@ func TestWorkersPrepareWithoutDatabase(t *testing.T) {
 	probed.inspection.Close()
 
 	inspection, err := scanner.InspectFileMetadata(context.Background(), path, nil, s.Now, scanner.FileQuietPeriod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	inspection.Close()
 	baseline := movieScanEntry{FileFingerprint: inspection.Fingerprint, ID: 1, FilePath: path, HasFingerprint: true}
 	enriched := s.prepareEnrichment(context.Background(), enrichmentJob{file: file, baseline: baseline})
@@ -655,23 +628,17 @@ func TestWorkersPrepareWithoutDatabase(t *testing.T) {
 func catalogPaths(t *testing.T, s *Scanner) []string {
 	t.Helper()
 	rows, err := s.tx.DB.Query("SELECT file_path FROM movies ORDER BY file_path")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	var paths []string
 	for rows.Next() {
 		var path string
 		err = rows.Scan(&path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		paths = append(paths, path)
 	}
 	err = rows.Err()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return paths
 }
 
@@ -692,14 +659,10 @@ func TestMovieChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 	scannertest.WriteFile(t, a, "a rewritten")
 	d := scannertest.WriteFile(t, filepath.Join(root, "D (2004)", "d.mkv"), "d")
 	err := os.RemoveAll(filepath.Dir(c))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Gone too, but the watcher did not report it: a run of changes leaves it.
 	err = os.Remove(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	outside := scannertest.WriteFile(t, filepath.Join(filepath.Dir(root), filepath.Base(root)+"-outside", "e.mkv"), "e")
 
 	s.scanChanges(root, scanner.Changes{Paths: []string{
@@ -739,9 +702,7 @@ func TestMovieChangesRunUsesTheShortQuietPeriodAndHandsBackDeferrals(t *testing.
 	root := t.TempDir()
 	path := scannertest.WriteFile(t, filepath.Join(root, "Fresh (2020)", "fresh.mkv"), "fresh")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Ten seconds after the write the watcher's run imports the file, while
 	// a library scan would still defer it.
@@ -755,9 +716,7 @@ func TestMovieChangesRunUsesTheShortQuietPeriodAndHandsBackDeferrals(t *testing.
 	// ends without waiting through the retry window.
 	scannertest.WriteFile(t, path, "fresh, rewritten")
 	info, err = os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.Now = func() time.Time { return info.ModTime().Add(time.Second) }
 	var mu sync.Mutex
 	var deferred []string
@@ -803,14 +762,10 @@ func TestMovieCatchUpRefusesToEmptyALibraryThatLooksUnmounted(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(root, "B (2002)", "b.mkv"), "b")
 	s.scan(root)
 	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, entry := range entries {
 		err = os.RemoveAll(filepath.Join(root, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	s.scanChanges(root, scanner.Changes{CatchUp: true})
@@ -839,9 +794,7 @@ func TestMovieCatchUpKeepsTheMoviesOfADiskThatIsNotMounted(t *testing.T) {
 	s := fixture.scanner
 	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	disk1, disk2 := filepath.Join(root, "disk1"), filepath.Join(root, "disk2")
 	kept := filepath.Join(disk1, "A (2001)", "a.mkv")
 	deleted := filepath.Join(disk1, "D (2004)", "d.mkv")
@@ -857,14 +810,10 @@ func TestMovieCatchUpKeepsTheMoviesOfADiskThatIsNotMounted(t *testing.T) {
 	s.scan(root)
 	for _, directory := range []string{disk2, filepath.Dir(deleted)} {
 		err = os.RemoveAll(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	err = os.Mkdir(disk2, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.mountPoints = mounted(disk1)
 
 	for run := range 2 {
@@ -924,9 +873,7 @@ func TestMovieReprobeKeepsTheTmdbMissBackoff(t *testing.T) {
 			}
 			var attempts, lastAttempt int64
 			err := s.tx.DB.QueryRow("SELECT attempts, last_attempt_at FROM movie_tmdb_retries").Scan(&attempts, &lastAttempt)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if attempts != 2 || lastAttempt != now.Unix() {
 				t.Fatalf("backoff changed: attempts=%d last=%d", attempts, lastAttempt)
 			}
@@ -952,18 +899,12 @@ func TestMovieAtomicReplacementRefreshesOnlyChangedTechnicalState(t *testing.T) 
 	id := before[path].ID
 	seedMoviePlaybackWork(t, s, id)
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	temp := scannertest.WriteFile(t, filepath.Join(root, "download.part"), "other")
 	err = os.Chtimes(temp, info.ModTime(), info.ModTime())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(temp, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	probe.Default = movieScannerMetadataFixture("240")
 	var invalidated []int64
 	s.InvalidateCommittedMovie = func(movieID int64) {
@@ -1044,9 +985,7 @@ func TestMovieChangesRunKeepsTheIssuesInsideADirectoryItCannotRead(t *testing.T)
 	scannertest.WriteFile(t, filepath.Join(directory, "bad.mkv"), "bad")
 	s.scan(root)
 	err := os.Chmod(directory, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.Chmod(directory, 0o755) })
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Bad (2001)"}})
 	var names []string

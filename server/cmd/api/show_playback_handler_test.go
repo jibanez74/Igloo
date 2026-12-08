@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // playbackEpisodeFixture is one show with one combined file backing two
@@ -48,9 +49,7 @@ func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, containe
 		PremiereYear:  sql.NullInt64{Int64: 2024, Valid: true},
 		Name:          "Playback Show",
 	})
-	if err != nil {
-		t.Fatalf("upsert show: %v", err)
-	}
+	must.NoErr(t, err, "upsert show")
 	err = q.UpdateShowMetadata(ctx, database.UpdateShowMetadataParams{
 		Name:               "Playback Show",
 		TmdbID:             sql.NullInt64{Int64: 4242, Valid: true},
@@ -58,18 +57,14 @@ func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, containe
 		BackdropPathSource: sql.NullString{String: "/playback-backdrop.jpg", Valid: true},
 		ID:                 show.ID,
 	})
-	if err != nil {
-		t.Fatalf("update show metadata: %v", err)
-	}
+	must.NoErr(t, err, "update show metadata")
 
 	season, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{
 		ShowID:       show.ID,
 		SeasonNumber: 1,
 		Name:         "Season 1",
 	})
-	if err != nil {
-		t.Fatalf("upsert season: %v", err)
-	}
+	must.NoErr(t, err, "upsert season")
 
 	file, err := q.UpsertShowFile(ctx, database.UpsertShowFileParams{
 		SeasonID:  season.ID,
@@ -80,9 +75,7 @@ func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, containe
 		MimeType:  helpers.VideoMimeTypes[container],
 		Duration:  sql.NullFloat64{Float64: 7200, Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("upsert show file: %v", err)
-	}
+	must.NoErr(t, err, "upsert show file")
 
 	var episodeIDs []int64
 	for order, number := range []int64{1, 2} {
@@ -118,9 +111,7 @@ func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, containe
 		VoteCount:       sql.NullInt64{Int64: 220, Valid: true},
 		ID:              episodeIDs[0],
 	})
-	if err != nil {
-		t.Fatalf("update episode metadata: %v", err)
-	}
+	must.NoErr(t, err, "update episode metadata")
 
 	// codec_profile LC keeps the fixture on the audio-copy path, as the movie
 	// HLS fixture does.
@@ -134,9 +125,7 @@ func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, containe
 		INSERT INTO show_chapters (file_id, title, start_time)
 		VALUES (?, 'Cold Open', 0), (?, 'Past The End', 9999);
 	`, file.ID, file.ID, file.ID, testSubtitleStreamIndex, file.ID, file.ID)
-	if err != nil {
-		t.Fatalf("insert show streams: %v", err)
-	}
+	must.NoErr(t, err, "insert show streams")
 
 	return playbackEpisodeFixture{
 		ShowID:   show.ID,
@@ -151,9 +140,7 @@ func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, containe
 func episodePlaybackSource(t *testing.T, app *Application, episodeID int64) playbackSource {
 	t.Helper()
 	source, err := app.loadPlaybackSource(context.Background(), episodeRef(episodeID))
-	if err != nil {
-		t.Fatalf("load episode source: %v", err)
-	}
+	must.NoErr(t, err, "load episode source")
 	return source
 }
 
@@ -167,12 +154,7 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	handler := authenticatedRouter(t, app, user.ID)
 
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d", fixture.Episode1), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, handler, "getShowEpisode", request, http.StatusOK)
 
 	var body struct {
 		Data struct {
@@ -194,9 +176,7 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(response.Body.Bytes(), &body)
-	if err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, err, "decode body")
 	if body.Data.Show.ID != fixture.ShowID || body.Data.Show.Name != "Playback Show" {
 		t.Fatalf("show = %+v, want the fixture show", body.Data.Show)
 	}
@@ -208,8 +188,6 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	if body.Data.NextEpisode == nil || body.Data.NextEpisode.ID != chain.S1E3 {
 		t.Fatalf("next_episode = %+v, want episode %d", body.Data.NextEpisode, chain.S1E3)
 	}
-
-	assertOpenAPIExchange(t, "getShowEpisode", request, response)
 }
 
 // nextEpisodeChain extends the playback fixture (S1E1+S1E2 in one file) with
@@ -292,9 +270,7 @@ func TestGetShowNextEpisode_FollowsListingOrderAndSkipsTheCombinedFile(t *testin
 		SaveSessionID: testWatchProgressSaveSessionID,
 		SaveSequence:  1,
 	})
-	if err != nil {
-		t.Fatalf("seed progress: %v", err)
-	}
+	must.NoErr(t, err, "seed progress")
 
 	for _, tc := range []struct {
 		name    string
@@ -311,9 +287,7 @@ func TestGetShowNextEpisode_FollowsListingOrderAndSkipsTheCombinedFile(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			next, err := app.Queries.GetShowNextEpisode(ctx, database.GetShowNextEpisodeParams{UserID: tc.userID, EpisodeID: tc.current})
-			if err != nil {
-				t.Fatalf("next episode: %v", err)
-			}
+			must.NoErr(t, err, "next episode")
 			if next.ID != tc.want {
 				t.Fatalf("next of %d = %d, want %d", tc.current, next.ID, tc.want)
 			}
@@ -352,9 +326,7 @@ func TestGetShowNextEpisode_SkipsEpisodesWithoutAPlayableFile(t *testing.T) {
 		SeasonNumber: 1,
 		Name:         "Season 1",
 	})
-	if err != nil {
-		t.Fatalf("upsert season 1: %v", err)
-	}
+	must.NoErr(t, err, "upsert season 1")
 	// TMDB knows S1E4, but the library holds no file for it: the episode row
 	// exists with nothing to play, so the hand-off has to step over it.
 	gap, err := app.Queries.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{
@@ -362,17 +334,13 @@ func TestGetShowNextEpisode_SkipsEpisodesWithoutAPlayableFile(t *testing.T) {
 		EpisodeNumber: 4,
 		Name:          "S1E4",
 	})
-	if err != nil {
-		t.Fatalf("upsert metadata-only episode: %v", err)
-	}
+	must.NoErr(t, err, "upsert metadata-only episode")
 
 	next, err := app.Queries.GetShowNextEpisode(ctx, database.GetShowNextEpisodeParams{
 		UserID:    user.ID,
 		EpisodeID: chain.S1E3,
 	})
-	if err != nil {
-		t.Fatalf("next episode: %v", err)
-	}
+	must.NoErr(t, err, "next episode")
 	if next.ID == gap.ID {
 		t.Fatalf("next of S1E3 = the metadata-only episode %d, want a playable one", gap.ID)
 	}
@@ -385,9 +353,7 @@ func TestGetShowNextEpisode_SkipsEpisodesWithoutAPlayableFile(t *testing.T) {
 		UserID:    user.ID,
 		EpisodeID: gap.ID,
 	})
-	if err != nil {
-		t.Fatalf("next of the metadata-only episode: %v", err)
-	}
+	must.NoErr(t, err, "next of the metadata-only episode")
 	if next.ID != chain.S2E1 {
 		t.Fatalf("next of the metadata-only episode = %d, want S2E1 %d", next.ID, chain.S2E1)
 	}
@@ -408,9 +374,7 @@ func TestGetShowNextEpisode_SkipsASiblingThatWouldReplayTheCombinedFile(t *testi
 	linkDuplicateEpisodeFile(t, app, fixture, fixture.Episode2, fmt.Sprintf("/tmp/%s-S01E02.mkv", sanitizeTestPathComponent(t.Name())), 2700)
 
 	selected, err := app.Queries.GetShowFileForEpisode(ctx, fixture.Episode2)
-	if err != nil {
-		t.Fatalf("selected file for S1E2: %v", err)
-	}
+	must.NoErr(t, err, "selected file for S1E2")
 	if selected.ID != fixture.FileID {
 		t.Fatalf("S1E2 plays file %d, want the combined file %d", selected.ID, fixture.FileID)
 	}
@@ -419,9 +383,7 @@ func TestGetShowNextEpisode_SkipsASiblingThatWouldReplayTheCombinedFile(t *testi
 		UserID:    user.ID,
 		EpisodeID: fixture.Episode1,
 	})
-	if err != nil {
-		t.Fatalf("next episode: %v", err)
-	}
+	must.NoErr(t, err, "next episode")
 	if next.ID == fixture.Episode2 {
 		t.Fatalf("next of S1E1 = S1E2 %d, which would replay the combined file", fixture.Episode2)
 	}
@@ -448,9 +410,7 @@ func TestGetShowEpisode_UnknownAndMalformed(t *testing.T) {
 		{"/api/shows/episodes/999999/stream", http.StatusNotFound, "episode not found"},
 		{"/api/shows/episodes/999999/subtitles/0/web.vtt", http.StatusNotFound, "episode not found"},
 	} {
-		request := httptest.NewRequest(http.MethodGet, tc.path, nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveRequest(t, handler, http.MethodGet, tc.path, "")
 		if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.body) {
 			t.Fatalf("%s: response = %d %s, want %d %q", tc.path, response.Code, response.Body.String(), tc.status, tc.body)
 		}
@@ -489,17 +449,11 @@ func TestGetShowEpisodeTechnicalDetails_ConformsToOpenAPI(t *testing.T) {
 	var bodies []techBody
 	for _, episodeID := range []int64{fixture.Episode1, fixture.Episode2} {
 		request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/technical-details", episodeID), nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
-		if response.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-		}
+		response := serveOpenAPIExchange(t, handler, "getShowEpisodeTechnicalDetails", request, http.StatusOK)
 
 		var body techBody
 		err := json.Unmarshal(response.Body.Bytes(), &body)
-		if err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, err, "decode body")
 		if len(body.Data.VideoStreams) != 1 || len(body.Data.AudioStreams) != 1 || len(body.Data.Subtitles) != 1 || len(body.Data.Chapters) != 2 {
 			t.Fatalf("stream counts = %d/%d/%d/%d, want 1/1/1/2: %s", len(body.Data.VideoStreams), len(body.Data.AudioStreams), len(body.Data.Subtitles), len(body.Data.Chapters), response.Body.String())
 		}
@@ -513,7 +467,6 @@ func TestGetShowEpisodeTechnicalDetails_ConformsToOpenAPI(t *testing.T) {
 		if body.Data.Chapters[1].StartTime != 7200 {
 			t.Fatalf("chapter start = %d, want it clamped to 7200", body.Data.Chapters[1].StartTime)
 		}
-		assertOpenAPIExchange(t, "getShowEpisodeTechnicalDetails", request, response)
 		bodies = append(bodies, body)
 	}
 	if bodies[0].Data.File.FileName != bodies[1].Data.File.FileName {
@@ -545,11 +498,7 @@ func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
 	// the episode that was played: the other episode of the combined file is
 	// its own logical episode.
 	listRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/1/episodes", fixture.ShowID), nil)
-	listResponse := httptest.NewRecorder()
-	handler.ServeHTTP(listResponse, listRequest)
-	if listResponse.Code != http.StatusOK {
-		t.Fatalf("season list status = %d, body = %s", listResponse.Code, listResponse.Body.String())
-	}
+	listResponse := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", listRequest, http.StatusOK)
 	var list struct {
 		Data struct {
 			Episodes []struct {
@@ -561,9 +510,7 @@ func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(listResponse.Body.Bytes(), &list)
-	if err != nil {
-		t.Fatalf("decode season list: %v", err)
-	}
+	must.NoErr(t, err, "decode season list")
 	if len(list.Data.Episodes) != 2 {
 		t.Fatalf("episodes = %d, want 2", len(list.Data.Episodes))
 	}
@@ -574,7 +521,6 @@ func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
 	if second.ProgressSec.Valid || second.Watched {
 		t.Fatalf("untouched episode = %+v, want no progress", second)
 	}
-	assertOpenAPIExchange(t, "getShowSeasonEpisodes", listRequest, listResponse)
 
 	watchedPath := fmt.Sprintf("/api/shows/episodes/%d/watch-progress/watched", fixture.Episode2)
 	watched := serveOpenAPIExchange(t, handler, "setEpisodeWatched", newOpenAPIJSONRequest(http.MethodPut, watchedPath, `{"watched":true}`), http.StatusOK)
@@ -630,19 +576,13 @@ func TestEpisodeWatchProgress_CompletionMarksWatchedAndCascades(t *testing.T) {
 	missing := newOpenAPIJSONRequest(http.MethodPut, "/api/shows/episodes/999999/watch-progress", `{"progress_sec":10,"duration_sec":7200,"save_session_id":"11111111-1111-4111-8111-111111111111","save_sequence":1}`)
 	missingResponse := httptest.NewRecorder()
 	handler.ServeHTTP(missingResponse, missing)
-	if missingResponse.Code != http.StatusNotFound {
-		t.Fatalf("unknown episode write = %d %s, want 404", missingResponse.Code, missingResponse.Body.String())
-	}
+	must.Status(t, missingResponse, http.StatusNotFound)
 
 	// Deleting the episode's file prunes the episode and its progress row.
 	_, err := app.Queries.DeleteMissingShowFile(context.Background(), database.DeleteMissingShowFileParams{ID: fixture.FileID, FilePath: fixture.FilePath})
-	if err != nil {
-		t.Fatalf("delete show file: %v", err)
-	}
+	must.NoErr(t, err, "delete show file")
 	err = app.Queries.PruneShowSeasonEpisodes(context.Background(), fixture.SeasonID)
-	if err != nil {
-		t.Fatalf("prune episodes: %v", err)
-	}
+	must.NoErr(t, err, "prune episodes")
 	var remaining int
 	err = app.DB.QueryRow(`SELECT COUNT(*) FROM show_episode_watch_progress`).Scan(&remaining)
 	if err != nil || remaining != 0 {
@@ -666,12 +606,7 @@ func TestStopEpisodeHLSSession_ConformsToOpenAPI(t *testing.T) {
 	app.HLSSessionCache.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.Episode1), FileID: fixture.Episode1, OwnerUserID: user.ID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 
 	request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/shows/episodes/%d/hls/session/stop?playback_session=%s", fixture.Episode1, testPlaybackSessionID), nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
-	assertOpenAPIExchange(t, "stopEpisodeHlsSession", request, response)
+	serveOpenAPIExchange(t, handler, "stopEpisodeHlsSession", request, http.StatusOK)
 
 	if _, ok := app.HLSSessionCache.Get(key); ok {
 		t.Fatal("episode session survived its stop")
@@ -703,9 +638,7 @@ func TestLoadHLSSourceForSession_Episode(t *testing.T) {
 	}
 
 	_, err = app.DB.Exec(`UPDATE show_files SET duration = NULL WHERE id = ?`, fixture.FileID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _, err = app.loadHLSSourceForSession(ctx, episodeRef(fixture.Episode1), 0)
 	_, isMediaMetadataError := errors.AsType[*hlsMediaMetadataError](err)
 	if !isMediaMetadataError {
@@ -754,9 +687,7 @@ func TestInvalidateCommittedShowFile_EvictsOnlyThatFile(t *testing.T) {
 	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("episode", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
 	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("movie", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
 	_, err := app.episodeStreamFile(context.Background(), fixture.Episode1)
-	if err != nil {
-		t.Fatalf("warm stream file cache: %v", err)
-	}
+	must.NoErr(t, err, "warm stream file cache")
 
 	app.invalidateCommittedShowFile(fixture.FileID, []int64{fixture.Episode1, fixture.Episode2})
 	app.Wait.Wait()
@@ -785,9 +716,7 @@ func serveEpisodeSubtitleWebVTT(t *testing.T, app *Application, userID int64, ep
 	t.Helper()
 	router := authenticatedRouter(t, app, userID)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/subtitles/%s/web.vtt%s", episodeID, trackIndex, query), nil)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, req)
+	recorder := serveRequest(t, router, http.MethodGet, fmt.Sprintf("/api/shows/episodes/%d/subtitles/%s/web.vtt%s", episodeID, trackIndex, query), "")
 	return recorder
 }
 
@@ -812,22 +741,14 @@ func TestEpisodeSubtitleWebVTT_ExtractsSharesTheFileCacheAndRejectsBitmaps(t *te
 	}
 
 	shifted := serveEpisodeSubtitleWebVTT(t, app, viewer.ID, fixture.Episode1, "0", "?start=-1")
-	if shifted.Code != http.StatusBadRequest {
-		t.Fatalf("negative start = %d, want 400", shifted.Code)
-	}
+	must.Status(t, shifted, http.StatusBadRequest)
 	outOfRange := serveEpisodeSubtitleWebVTT(t, app, viewer.ID, fixture.Episode1, "3", "")
-	if outOfRange.Code != http.StatusBadRequest {
-		t.Fatalf("track out of range = %d, want 400", outOfRange.Code)
-	}
+	must.Status(t, outOfRange, http.StatusBadRequest)
 
 	_, err := app.DB.Exec(`UPDATE show_subtitles SET codec = 'hdmv_pgs_subtitle' WHERE file_id = ?`, fixture.FileID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bitmap := serveEpisodeSubtitleWebVTT(t, app, viewer.ID, fixture.Episode1, "0", "")
-	if bitmap.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("bitmap = %d, want 415", bitmap.Code)
-	}
+	must.Status(t, bitmap, http.StatusUnsupportedMediaType)
 }
 
 func TestEpisodeHLSManifest_ValidatesParamsAgainstTheEpisodeRoute(t *testing.T) {
@@ -892,13 +813,11 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 		}
 	}
 
-	calls := ffmpegRunner.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("FFmpeg calls = %d, want one per episode", len(calls))
-	}
+	// One call per episode.
+	calls := assertRunHLSProfiles(t, ffmpegRunner, helpers.HLS_PROFILE_720P_3MBPS, helpers.HLS_PROFILE_720P_3MBPS)
 	for i, call := range calls {
-		if call.SourcePath != fixture.FilePath || call.Profile != helpers.HLS_PROFILE_720P_3MBPS {
-			t.Fatalf("call %d source/profile = %q/%q, want the show file and %s", i, call.SourcePath, call.Profile, helpers.HLS_PROFILE_720P_3MBPS)
+		if call.SourcePath != fixture.FilePath {
+			t.Fatalf("call %d source = %q, want the show file", i, call.SourcePath)
 		}
 		// The fixture's video is stream 0 and its audio stream 1; the ordinal
 		// audio_track=0 must map to the stored audio row's ffprobe index.
@@ -930,9 +849,7 @@ func linkDuplicateEpisodeFile(t *testing.T, app *Application, fixture playbackEp
 		MimeType:  helpers.VideoMimeTypes["mkv"],
 		Duration:  sql.NullFloat64{Float64: durationSec, Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("upsert duplicate file: %v", err)
-	}
+	must.NoErr(t, err, "upsert duplicate file")
 	if duplicate.ID <= fixture.FileID {
 		t.Fatalf("duplicate file id = %d, want one above the original %d", duplicate.ID, fixture.FileID)
 	}
@@ -942,9 +859,7 @@ func linkDuplicateEpisodeFile(t *testing.T, app *Application, fixture playbackEp
 		SeasonID:     fixture.SeasonID,
 		EpisodeOrder: 0,
 	})
-	if err != nil {
-		t.Fatalf("link duplicate file: %v", err)
-	}
+	must.NoErr(t, err, "link duplicate file")
 }
 
 func TestGetShowFileForEpisode_PicksTheLowestFileIDForDuplicateCopies(t *testing.T) {
@@ -959,9 +874,7 @@ func TestGetShowFileForEpisode_PicksTheLowestFileIDForDuplicateCopies(t *testing
 		t.Fatalf("playback source = file %d %q, want the lower id %d %q", source.FileID, source.FilePath, fixture.FileID, fixture.FilePath)
 	}
 	stream, err := app.episodeStreamFile(ctx, fixture.Episode1)
-	if err != nil {
-		t.Fatalf("episode stream file: %v", err)
-	}
+	must.NoErr(t, err, "episode stream file")
 	if stream.Path != fixture.FilePath {
 		t.Fatalf("direct stream path = %q, want %q", stream.Path, fixture.FilePath)
 	}

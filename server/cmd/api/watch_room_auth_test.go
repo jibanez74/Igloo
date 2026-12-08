@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 type watchRoomAuthLoadResult struct {
@@ -39,9 +40,7 @@ func TestWatchRoomAuthCacheInvalidationPreventsLateFill(t *testing.T) {
 	if loaded.err != nil {
 		t.Fatalf("in-flight load failed: %v", loaded.err)
 	}
-	if loaded.room.ID != staleRoom.ID {
-		t.Fatalf("in-flight room ID = %d, want %d", loaded.room.ID, staleRoom.ID)
-	}
+	must.Eq(t, "in-flight room ID", loaded.room.ID, staleRoom.ID)
 
 	lookupCalls := 0
 	_, err := auth.load(context.Background(), staleRoom.ID, 7, func(context.Context, int64, int64) (database.WatchRoom, error) {
@@ -68,13 +67,9 @@ func TestWatchRoomAuthCacheFillAfterInvalidationIsCached(t *testing.T) {
 	}
 
 	first, err := auth.load(context.Background(), want.ID, want.OwnerUserID, lookup)
-	if err != nil {
-		t.Fatalf("first load failed: %v", err)
-	}
+	must.NoErr(t, err, "first load failed")
 	second, err := auth.load(context.Background(), want.ID, want.OwnerUserID, lookup)
-	if err != nil {
-		t.Fatalf("second load failed: %v", err)
-	}
+	must.NoErr(t, err, "second load failed")
 	if first.ID != want.ID || second.ID != want.ID {
 		t.Fatalf("loaded room IDs = %d and %d, want %d", first.ID, second.ID, want.ID)
 	}
@@ -121,12 +116,8 @@ func TestWatchRoomAuthCacheInvalidationIsScopedToRoom(t *testing.T) {
 	loaded, err := auth.load(context.Background(), roomTwo.ID, 12, func(context.Context, int64, int64) (database.WatchRoom, error) {
 		return database.WatchRoom{}, unrelatedLookup
 	})
-	if err != nil {
-		t.Fatalf("unrelated room was invalidated: %v", err)
-	}
-	if loaded.ID != roomTwo.ID {
-		t.Fatalf("unrelated room ID = %d, want %d", loaded.ID, roomTwo.ID)
-	}
+	must.NoErr(t, err, "unrelated room was invalidated")
+	must.Eq(t, "unrelated room ID", loaded.ID, roomTwo.ID)
 }
 
 func TestWatchRoomAuthCacheDoesNotCacheLookupErrors(t *testing.T) {
@@ -160,23 +151,17 @@ func TestWatchRoomAuthCacheSuccessfulLookupExpiresAfterThirtySeconds(t *testing.
 	}
 
 	_, err := auth.load(context.Background(), 86, 14, lookup)
-	if err != nil {
-		t.Fatalf("initial load failed: %v", err)
-	}
+	must.NoErr(t, err, "initial load failed")
 	now = now.Add(watchRoomAuthCacheTTL - time.Nanosecond)
 	_, err = auth.load(context.Background(), 86, 14, lookup)
-	if err != nil {
-		t.Fatalf("load before expiration failed: %v", err)
-	}
+	must.NoErr(t, err, "load before expiration failed")
 	if lookupCalls != 1 {
 		t.Fatalf("lookup calls before expiration = %d, want 1", lookupCalls)
 	}
 
 	now = now.Add(time.Nanosecond)
 	_, err = auth.load(context.Background(), 86, 14, lookup)
-	if err != nil {
-		t.Fatalf("load at expiration failed: %v", err)
-	}
+	must.NoErr(t, err, "load at expiration failed")
 	if lookupCalls != 2 {
 		t.Fatalf("lookup calls at expiration = %d, want 2", lookupCalls)
 	}

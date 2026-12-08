@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 func TestCreateNotification_HTTPCreatesMovieRequest(t *testing.T) {
@@ -28,25 +29,19 @@ func TestCreateNotification_HTTPCreatesMovieRequest(t *testing.T) {
 	}`)
 	handler.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want 201, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusCreated)
 	assertOpenAPIExchange(t, "createNotification", req, w)
 
 	var resp helpers.JSONResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("unmarshal response: %v", err)
-	}
+	must.NoErr(t, err, "unmarshal response")
 	if resp.Error || resp.Data != nil {
 		t.Fatalf("expected success without data, got %s", w.Body.String())
 	}
 	var creatorID int64
 	var title, message string
 	err = app.DB.QueryRow("SELECT created_by_user_id, title, message FROM notifications").Scan(&creatorID, &title, &message)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if creatorID != user.ID || title != notificationTitleMovieRequest || message != "Requester: requester@example.com" {
 		t.Fatalf("stored notification = %d/%q/%q", creatorID, title, message)
 	}
@@ -70,17 +65,13 @@ func TestCreateNotification_HTTPRejectsInvalidRequests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/notifications", strings.NewReader(tt.body)))
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400, body = %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusBadRequest)
 			if tt.wantMessage == "" {
 				return
 			}
 			var resp helpers.JSONResponse
 			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil {
-				t.Fatalf("unmarshal response: %v", err)
-			}
+			must.NoErr(t, err, "unmarshal response")
 			if !resp.Error || resp.Message != tt.wantMessage {
 				t.Fatalf("response = %+v, want %q", resp, tt.wantMessage)
 			}
@@ -108,13 +99,9 @@ func seedAdminQueueNotification(t *testing.T, app *Application, requesterID int6
 		Title:           notificationTitleMovieRequest,
 		Message:         message,
 	})
-	if err != nil {
-		t.Fatalf("failed to seed notification: %v", err)
-	}
+	must.NoErr(t, err, "failed to seed notification")
 	rows, err := app.Queries.ListNotificationsForUser(context.Background(), database.ListNotificationsForUserParams{UserID: requesterID, RowLimit: notificationListLimit})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, row := range rows {
 		if row.Message == message {
 			return row
@@ -134,9 +121,7 @@ func TestListNotifications_AdminSeesQueueRequesterDoesNot(t *testing.T) {
 	// Admin sees the admin-queue notification, unread, attributed to the requester.
 	w := httptest.NewRecorder()
 	authenticatedRouter(t, app, admin.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/notifications/", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin list status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var adminResp notificationListResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &adminResp); err != nil {
 		t.Fatalf("unmarshal admin response: %v", err)
@@ -154,9 +139,7 @@ func TestListNotifications_AdminSeesQueueRequesterDoesNot(t *testing.T) {
 	// The non-admin requester does not see the admin queue.
 	w = httptest.NewRecorder()
 	authenticatedRouter(t, app, requester.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/notifications/", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("requester list status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var requesterResp notificationListResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &requesterResp); err != nil {
 		t.Fatalf("unmarshal requester response: %v", err)
@@ -184,9 +167,7 @@ func TestListNotifications_NewestFirstWithinOneSecond(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	authenticatedRouter(t, app, admin.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/notifications", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("list status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var resp notificationListResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -210,9 +191,7 @@ func TestListNotifications_AcceptsCanonicalNoTrailingSlash(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/notifications", nil)
 	authenticatedRouter(t, app, admin.ID).ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "listNotifications", req, w)
 
 	var resp notificationListResponse
@@ -234,9 +213,7 @@ func TestListNotifications_ReturnsUnauthorizedForStaleSession(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 
 	var resp helpers.JSONResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
@@ -247,9 +224,7 @@ func TestListNotifications_ReturnsUnauthorizedForStaleSession(t *testing.T) {
 	}
 
 	ctx, err := app.SessionManager.Load(context.Background(), cookie.Value)
-	if err != nil {
-		t.Fatalf("load session after stale request: %v", err)
-	}
+	must.NoErr(t, err, "load session after stale request")
 	if app.SessionManager.Exists(ctx, cookieUserID) {
 		t.Fatal("stale session still has a user id after notification request")
 	}
@@ -266,9 +241,7 @@ func TestMarkNotificationRead_DropsUnreadCount(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/notifications/"+strconv.FormatInt(n.ID, 10)+"/read", nil)
 	server.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("mark read status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "markNotificationRead", req, w)
 
 	w = httptest.NewRecorder()
@@ -297,9 +270,7 @@ func TestMarkAllNotificationsRead_ZeroesUnread(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/notifications/read-all", nil)
 	server.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("mark all status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "markAllNotificationsRead", req, w)
 
 	w = httptest.NewRecorder()
@@ -331,17 +302,13 @@ func TestDeleteNotification_RemovesAndThen404(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, idPath, nil)
 	server.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	assertOpenAPIExchange(t, "deleteNotification", req, w)
 
 	// Deleting again is a 404 — the row is gone.
 	w = httptest.NewRecorder()
 	server.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, idPath, nil))
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("second delete status = %d, want 404, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusNotFound)
 }
 
 // The polled badge resolves the viewer's admin flag and the unread count in one
@@ -361,9 +328,7 @@ func TestUnreadNotificationCount_CountsForAdminAndZeroesForNonAdmin(t *testing.T
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/notifications/unread-count", nil)
 		authenticatedRouter(t, app, userID).ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("unread-count status = %d, want 200, body = %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		assertOpenAPIExchange(t, "getUnreadNotificationCount", req, w)
 
 		var resp struct {

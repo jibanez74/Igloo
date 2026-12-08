@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // countingReaderFrom stands in for the real response, which reaches
@@ -54,9 +55,7 @@ func TestUnwrapReaderFromStopsAtOutermostCapableWriter(t *testing.T) {
 	}
 
 	_, err := readerFrom.ReadFrom(bytes.NewReader([]byte("body")))
-	if err != nil {
-		t.Fatalf("ReadFrom: %v", err)
-	}
+	must.NoErr(t, err, "ReadFrom")
 
 	if middle.calls != 1 {
 		t.Errorf("outermost ReaderFrom calls = %d, want 1", middle.calls)
@@ -100,9 +99,7 @@ func TestSendfileResponseWriterCommitsHeaderBeforeReadFrom(t *testing.T) {
 	writer := &sendfileResponseWriter{ResponseWriter: recorder, readerFrom: target}
 
 	_, err := writer.ReadFrom(bytes.NewReader([]byte("payload")))
-	if err != nil {
-		t.Fatalf("ReadFrom: %v", err)
-	}
+	must.NoErr(t, err, "ReadFrom")
 
 	// The wrapped chain must see the header, because scs commits the session
 	// there and ReadFrom bypasses it for the body.
@@ -135,9 +132,7 @@ func TestSendfileSurvivesSessionMiddleware(t *testing.T) {
 	defer server.Close()
 
 	res, err := http.Get(server.URL + "/probe")
-	if err != nil {
-		t.Fatalf("probe request: %v", err)
-	}
+	must.NoErr(t, err, "probe request")
 	defer res.Body.Close()
 
 	if !<-capable {
@@ -151,9 +146,7 @@ func TestSessionCommitControlsSendfile(t *testing.T) {
 			app := setupSessionTestApp(t)
 			if failCommit {
 				_, err := app.DB.Exec(`CREATE TRIGGER fail_session_insert BEFORE INSERT ON sessions BEGIN SELECT RAISE(FAIL, 'private storage failure'); END`)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			recorder := httptest.NewRecorder()
 			target := &countingReaderFrom{ResponseWriter: recorder}
@@ -203,9 +196,7 @@ func TestSessionGroupCompressesJSONForClientsThatAcceptGzip(t *testing.T) {
 			app := setupSessionTestApp(t)
 			if tt.failCommit {
 				_, err := app.DB.Exec(`CREATE TRIGGER fail_session_insert BEFORE INSERT ON sessions BEGIN SELECT RAISE(FAIL, 'private storage failure'); END`)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 
 			handler := app.LoadAndSaveSession(restoreSendfile(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -232,13 +223,9 @@ func TestSessionGroupCompressesJSONForClientsThatAcceptGzip(t *testing.T) {
 			body := recorder.Body.Bytes()
 			if tt.wantEncoding == "gzip" {
 				reader, err := gzip.NewReader(recorder.Body)
-				if err != nil {
-					t.Fatalf("body is not gzip: %v", err)
-				}
+				must.NoErr(t, err, "body is not gzip")
 				body, err = io.ReadAll(reader)
-				if err != nil {
-					t.Fatalf("read gzip body: %v", err)
-				}
+				must.NoErr(t, err, "read gzip body")
 			}
 
 			var envelope helpers.JSONResponse

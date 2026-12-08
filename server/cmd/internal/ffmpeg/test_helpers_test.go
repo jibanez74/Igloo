@@ -15,6 +15,7 @@ import (
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/isobmff"
+	"igloo/cmd/internal/must"
 )
 
 const testProcessTimeout = 10 * time.Second
@@ -34,9 +35,7 @@ func startHLS(t *testing.T, ctx context.Context, f *ffmpeg, params HLSParams) (c
 	cmd, err := f.RunHLS(ctx, params, func(exitErr error, stderrTail []string) {
 		results <- hlsExitResult{exitErr: exitErr, stderrTail: stderrTail}
 	})
-	if err != nil {
-		t.Fatalf("RunHLS: %v", err)
-	}
+	must.NoErr(t, err, "RunHLS")
 	return results, cmd
 }
 
@@ -151,9 +150,7 @@ func basicHLSParams(outDir string) HLSParams {
 func hlsArgs(t *testing.T, p HLSParams) []string {
 	t.Helper()
 	args, err := buildHLSArgs(p)
-	if err != nil {
-		t.Fatalf("buildHLSArgs: %v", err)
-	}
+	must.NoErr(t, err, "buildHLSArgs")
 	return args
 }
 
@@ -251,17 +248,13 @@ func videoTrakForTest(t *testing.T, initData []byte) (isobmff.Box, isobmff.Box) 
 		t.Fatalf("find moov: found=%v err=%v", found, err)
 	}
 	traks, err := boxes.ChildBoxes(initData, moov.PayloadStart, moov.End)
-	if err != nil {
-		t.Fatalf("list traks: %v", err)
-	}
+	must.NoErr(t, err, "list traks")
 	for _, trak := range traks {
 		if trak.Type != "trak" {
 			continue
 		}
 		_, handlerType, parseErr := parseTrackHeader(initData, trak)
-		if parseErr != nil {
-			t.Fatalf("parseTrackHeader: %v", parseErr)
-		}
+		must.NoErr(t, parseErr, "parseTrackHeader")
 		if handlerType == "vide" {
 			return moov, trak
 		}

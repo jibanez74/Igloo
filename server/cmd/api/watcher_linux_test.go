@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/movie"
 	"igloo/cmd/internal/scanner/scannertest"
@@ -35,9 +36,7 @@ func TestUpdateGeneralSettings_StartsAndStopsTheWatcher(t *testing.T) {
 	before := scannertest.InotifyInstances(t)
 
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", generalSettingsBodyWithWatcher(staticDir, true))
-	if w.Code != http.StatusOK {
-		t.Fatalf("enabling: status %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	waitForInotifyInstances(t, before+1)
 
 	// Off means off: the instance is closed before the response is written.

@@ -11,6 +11,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -31,9 +32,7 @@ func scanUnderRoot(t *testing.T, s *Scanner, root string, size int64, files map[
 	s.Ffprobe = newMusicScannerFfprobeByPath(results)
 	prepareMusicFixtures(t, scanFiles)
 	index, _, err := s.loadMusicScanIndex(ctx, nil, nil)
-	if err != nil {
-		t.Fatalf("load music scan index: %v", err)
-	}
+	must.NoErr(t, err, "load music scan index")
 	report := newScanReport(Status{})
 	s.processMusicBatch(ctx, newMusicScanContext(index), report, root, scanFiles)
 	if report.status.Failed != 0 {
@@ -56,28 +55,20 @@ func structureTracks(t *testing.T, s *Scanner, root string) map[string]structure
 		COALESCE((SELECT group_concat(m.name, '|') FROM (SELECT m.name FROM track_musicians tm JOIN musicians m ON m.id=tm.musician_id
 			WHERE tm.track_id=t.id ORDER BY m.id) m), '')
 		FROM tracks t LEFT JOIN albums a ON a.id=t.album_id`)
-	if err != nil {
-		t.Fatalf("read tracks: %v", err)
-	}
+	must.NoErr(t, err, "read tracks")
 	defer rows.Close()
 	tracks := map[string]structureTrack{}
 	for rows.Next() {
 		var path string
 		var track structureTrack
 		err = rows.Scan(&path, &track.title, &track.album, &track.albumArtist, &track.albumType, &track.disc, &track.index, &track.year, &track.credits)
-		if err != nil {
-			t.Fatalf("scan track: %v", err)
-		}
+		must.NoErr(t, err, "scan track")
 		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		tracks[relative] = track
 	}
 	err = rows.Err()
-	if err != nil {
-		t.Fatalf("read tracks: %v", err)
-	}
+	must.NoErr(t, err, "read tracks")
 	return tracks
 }
 
@@ -138,9 +129,7 @@ func TestScanResolvesAlbumStructureFromFlagsFoldersAndNames(t *testing.T) {
 	}
 	var primary string
 	err := s.tx.DB.QueryRow("SELECT m.name FROM tracks t JOIN musicians m ON m.id=t.musician_id WHERE t.title='No Siento Penas'").Scan(&primary)
-	if err != nil {
-		t.Fatalf("read primary artist: %v", err)
-	}
+	must.NoErr(t, err, "read primary artist")
 	if primary != "Juanes" {
 		t.Fatalf("primary artist = %q, want the main credit Juanes", primary)
 	}
@@ -201,16 +190,12 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 	scanUnderRoot(t, s, root, 5, flagged)
 	var albumID int64
 	err := s.tx.DB.QueryRow("SELECT id FROM albums WHERE title='Pure Dance'").Scan(&albumID)
-	if err != nil {
-		t.Fatalf("read album: %v", err)
-	}
+	must.NoErr(t, err, "read album")
 	albumType := func() string {
 		t.Helper()
 		var value sql.NullString
 		err := s.tx.DB.QueryRow("SELECT album_type FROM albums WHERE id=?", albumID).Scan(&value)
-		if err != nil {
-			t.Fatalf("read album type: %v", err)
-		}
+		must.NoErr(t, err, "read album type")
 		return value.String
 	}
 	if albumType() != "compilation" {
@@ -218,16 +203,12 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 	}
 
 	err = saveAppleAlbum(ctx, s.Queries, albumID, "album", 0)
-	if err != nil {
-		t.Fatalf("save provider type: %v", err)
-	}
+	must.NoErr(t, err, "save provider type")
 	if albumType() != "compilation" {
 		t.Fatalf("album type after a provider match = %q, want the flag's compilation", albumType())
 	}
 	err = saveAppleAlbum(ctx, s.Queries, albumID, "ep", 0)
-	if err != nil {
-		t.Fatalf("save unknown provider type: %v", err)
-	}
+	must.NoErr(t, err, "save unknown provider type")
 
 	// One flagged track of two is no majority.
 	scanUnderRoot(t, s, root, 6, map[string]ffprobe.FormatTags{
@@ -240,13 +221,9 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 
 	// Apple's type wins over MusicBrainz's, which wins over Spotify's.
 	err = s.Queries.SaveMusicAlbumSpotify(ctx, database.SaveMusicAlbumSpotifyParams{AlbumID: albumID, AlbumType: sql.NullString{String: "single", Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.Queries.SaveMusicAlbumMusicBrainz(ctx, database.SaveMusicAlbumMusicBrainzParams{AlbumID: albumID, AlbumType: sql.NullString{String: "compilation", Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, step := range []struct {
 		change, want string
 	}{
@@ -257,14 +234,10 @@ func TestAlbumTypeTakesTheCompilationFlagOverTheProviders(t *testing.T) {
 	} {
 		if step.change != "" {
 			_, err = s.tx.DB.Exec(step.change, albumID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		err = reconcileAlbum(ctx, s.Queries, albumID)
-		if err != nil {
-			t.Fatalf("reconcile album: %v", err)
-		}
+		must.NoErr(t, err, "reconcile album")
 		if albumType() != step.want {
 			t.Fatalf("album type after %q = %q, want %q", step.change, albumType(), step.want)
 		}
@@ -295,19 +268,13 @@ func TestMergeIntoASpotifyFixedAlbumLeavesMusicBrainzBehind(t *testing.T) {
 		VALUES (?, 'old-release', 'old-group', '1999-01-01')
 		ON CONFLICT(album_id) DO UPDATE SET musicbrainz_release_id='old-release', musicbrainz_release_group_id='old-group', musicbrainz_date='1999-01-01'`,
 		ids["Owner"], ids["Redundant"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = s.mergeMusicAlbum(ctx, s.Queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
-	if err != nil {
-		t.Fatalf("merge: %v", err)
-	}
+	must.NoErr(t, err, "merge")
 	var release, group, date sql.NullString
 	err = s.tx.DB.QueryRow(`SELECT m.musicbrainz_release_id, m.musicbrainz_release_group_id, m.musicbrainz_date
 		FROM albums a LEFT JOIN music_album_metadata m ON m.album_id=a.id WHERE a.id=?`, ids["Owner"]).Scan(&release, &group, &date)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if release.Valid || group.Valid || date.Valid {
 		t.Fatalf("owner took release %v group %v date %v, want no MusicBrainz values", release, group, date)
 	}
@@ -333,18 +300,12 @@ func TestMergeMusicAlbumCarriesTheProviderAlbumType(t *testing.T) {
 		ids[title] = id
 	}
 	err := saveAppleAlbum(ctx, s.Queries, ids["Redundant"], "single", 0)
-	if err != nil {
-		t.Fatalf("save provider type: %v", err)
-	}
+	must.NoErr(t, err, "save provider type")
 	err = s.mergeMusicAlbum(ctx, s.Queries, newMusicScanContext(nil), ids["Redundant"], ids["Owner"])
-	if err != nil {
-		t.Fatalf("merge: %v", err)
-	}
+	must.NoErr(t, err, "merge")
 	var albumType sql.NullString
 	err = s.tx.DB.QueryRow("SELECT album_type FROM albums WHERE id=?", ids["Owner"]).Scan(&albumType)
-	if err != nil {
-		t.Fatalf("read owner: %v", err)
-	}
+	must.NoErr(t, err, "read owner")
 	if albumType.String != "single" {
 		t.Fatalf("owner album type = %#v, want the redundant album's single", albumType)
 	}
@@ -359,9 +320,7 @@ func TestResolveTrackFileKeepsEveryNameOfAFeaturedPart(t *testing.T) {
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead feat. Gamma Delta, Epsilon Zeta feat. Omega Psi"}),
 	})
 	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 	names := make([]string, 0, len(resolved.musicians))
 	for _, musician := range resolved.musicians {
 		names = append(names, musician.name)
@@ -382,9 +341,7 @@ func TestResolveTrackFileTakesNoDiscFromTheLibraryRoot(t *testing.T) {
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Lead", Album: "Album", Track: "1"}),
 	})
 	resolved, err := s.resolveTrackFile(context.Background(), root, scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 	if resolved.params.Disc != 0 || resolved.pathDependent {
 		t.Fatalf("disc = %d, path dependent = %v, want no disc from the root", resolved.params.Disc, resolved.pathDependent)
 	}
@@ -398,9 +355,7 @@ func TestResolveTrackFileReadsNoBreakSpacesAsSpaces(t *testing.T) {
 		path: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Juanes\u00a0feat.\u00a0Nelly Furtado, Alpha Beta\u00a0&\u00a0Gamma Delta", AlbumArtist: "Juanes"}),
 	})
 	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: path, Ext: "mp3", Size: 1}, itunes.CatalogIDs{})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 	names := make([]string, 0, len(resolved.musicians))
 	for _, musician := range resolved.musicians {
 		names = append(names, musician.name)
@@ -440,9 +395,7 @@ func TestScanReadsAVariousArtistsFolderWithANoBreakSpace(t *testing.T) {
 	var albums int
 	var albumType, musician sql.NullString
 	err := s.tx.DB.QueryRow(`SELECT count(*), MAX(album_type), MAX(musician) FROM albums`).Scan(&albums, &albumType, &musician)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if albums != 1 || albumType.String != "compilation" || musician.String != variousArtists {
 		t.Fatalf("albums=%d type=%v artist=%v, want one Various Artists compilation", albums, albumType, musician)
 	}
@@ -502,9 +455,7 @@ func TestScanSplitsRepeatedVorbisComments(t *testing.T) {
 
 	var artists, genres string
 	err := s.tx.DB.QueryRow(`SELECT group_concat(name || '=' || sort_name || '=' || COALESCE(musicbrainz_id, ''), '|') FROM (SELECT * FROM musicians ORDER BY name)`).Scan(&artists)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The ids of the file with a blank ARTIST are not paired: one vote each
 	// from the first file gives the two artists theirs.
 	wantArtists := "Alpha Stone=Stone, Alpha=" + alpha + "|Beta Rivers=Rivers, Beta=" + beta + "|Brooks & Dunn=Brooks & Dunn=|Delta;Echo=Delta;Echo=|Gamma Lake=Gamma Lake=" +
@@ -515,9 +466,7 @@ func TestScanSplitsRepeatedVorbisComments(t *testing.T) {
 	err = s.tx.DB.QueryRow(`SELECT group_concat(file_name || '=' || tags, '|') FROM (SELECT t.file_name,
 		(SELECT group_concat(tag, ',') FROM (SELECT g.tag FROM track_genres tg JOIN genres g ON g.id=tg.genre_id WHERE tg.track_id=t.id ORDER BY g.tag)) AS tags
 		FROM tracks t ORDER BY t.file_name)`).Scan(&genres)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wantGenres := "01 Both.flac=Pop,Rock|01 Kept.mp3=Soul;Funk|02 Three.opus=Rock"
 	if genres != wantGenres {
 		t.Errorf("genres = %s, want %s", genres, wantGenres)
@@ -535,16 +484,12 @@ func TestRescanReplacesATracksGenres(t *testing.T) {
 
 	var genres string
 	err := s.tx.DB.QueryRow(`SELECT group_concat(tag, ',') FROM (SELECT g.tag FROM track_genres tg JOIN genres g ON g.id=tg.genre_id ORDER BY g.tag)`).Scan(&genres)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if genres != "Jazz,Pop" {
 		t.Fatalf("genres = %s, want Jazz,Pop", genres)
 	}
 	err = s.tx.DB.QueryRow(`SELECT group_concat(tag, ',') FROM (SELECT g.tag FROM album_genres ag JOIN genres g ON g.id=ag.genre_id ORDER BY g.tag)`).Scan(&genres)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if genres != "Jazz,Pop" {
 		t.Fatalf("album genres = %s, want Jazz,Pop", genres)
 	}

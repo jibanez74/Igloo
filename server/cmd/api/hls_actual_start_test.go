@@ -12,6 +12,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // returnSeekLanding answers every seek measurement with landing.
@@ -73,9 +74,7 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 1790, false)
-			if err != nil {
-				t.Fatalf("createHLSSession: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 
 			awaitMeasurement(t, session)
@@ -120,9 +119,7 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
-			if err != nil {
-				t.Fatalf("createHLSSession: %v", err)
-			}
+			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 
 			if session.actualStartReady != nil {
@@ -154,9 +151,7 @@ func TestStartHLSSession_StopEndsTheMeasurement(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
 	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, 1790, false)
-	if err != nil {
-		t.Fatalf("createHLSSession: %v", err)
-	}
+	must.NoErr(t, err, "createHLSSession")
 	<-entered
 	cleanupHLSSession(session)
 
@@ -210,9 +205,7 @@ func TestHLSManifest_ActualStartUsesPlaybackTimeline(t *testing.T) {
 	), nil)
 	authenticatedRouter(t, app, 42).ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	got := recorder.Header().Get(hlsActualStartHeader)
 	if got != "10.000" {
 		t.Fatalf("actual start header = %q, want 10.000", got)
@@ -256,9 +249,7 @@ func TestHLSManifest_FirstResponseWaitsForTheActualStart(t *testing.T) {
 	releaseMeasurement()
 	<-done
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if got := recorder.Header().Get(hlsActualStartHeader); got != "1780.195" {
 		t.Fatalf("actual start header = %q, want 1780.195", got)
 	}
@@ -284,9 +275,7 @@ func TestHLSManifest_ActualStartWaitIsBounded(t *testing.T) {
 
 	first := httptest.NewRecorder()
 	handler.ServeHTTP(first, copyVideoManifestRequest(movieID))
-	if first.Code != http.StatusOK {
-		t.Fatalf("first manifest status = %d: %s", first.Code, first.Body.String())
-	}
+	must.Status(t, first, http.StatusOK)
 	if got := first.Header().Get(hlsActualStartHeader); got != "" {
 		t.Fatalf("actual start header = %q before the measurement finished, want none", got)
 	}

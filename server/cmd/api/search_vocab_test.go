@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"math/rand"
 	"slices"
 	"strings"
@@ -110,21 +111,15 @@ func TestTrackVocabRefreshesAfterMusicianRename(t *testing.T) {
 	createTestTrack(t, app, "Hello", "/music/hello.flac", albumID, musicianID)
 
 	corrections, err := testVocabCorrections(app, ctx, "tracks_search_fts_vocab", "adelle")
-	if err != nil {
-		t.Fatalf("initial track vocabCorrections failed: %v", err)
-	}
+	must.NoErr(t, err, "initial track vocabCorrections failed")
 	if !slices.Contains(corrections, "adele") {
 		t.Fatalf("expected initial musician correction, got %#v", corrections)
 	}
 
 	_, err = app.DB.Exec("UPDATE musicians SET name = ?, sort_name = ? WHERE id = ?", "Sia", "sia", musicianID)
-	if err != nil {
-		t.Fatalf("rename musician: %v", err)
-	}
+	must.NoErr(t, err, "rename musician")
 	corrections, err = testVocabCorrections(app, ctx, "tracks_search_fts_vocab", "siia")
-	if err != nil {
-		t.Fatalf("renamed track vocabCorrections failed: %v", err)
-	}
+	must.NoErr(t, err, "renamed track vocabCorrections failed")
 	if !slices.Contains(corrections, "sia") {
 		t.Fatalf("expected renamed musician correction, got %#v", corrections)
 	}
@@ -191,9 +186,7 @@ func TestVocabCorrectionsRefreshAfterLibraryChanges(t *testing.T) {
 			}
 
 			_, err := app.DB.Exec(lib.renameSQL, id)
-			if err != nil {
-				t.Fatalf("rename: %v", err)
-			}
+			must.NoErr(t, err, "rename")
 			expectCorrection(t, lib.renamedQuery, lib.renamedTerm, true)
 			updatedIndex, ok := app.SearchVocab.get(lib.vocabTable, generation(t))
 			if !ok || updatedIndex == initialIndex {
@@ -201,9 +194,7 @@ func TestVocabCorrectionsRefreshAfterLibraryChanges(t *testing.T) {
 			}
 
 			_, err = app.DB.Exec(lib.deleteSQL, id)
-			if err != nil {
-				t.Fatalf("delete: %v", err)
-			}
+			must.NoErr(t, err, "delete")
 			expectCorrection(t, lib.renamedQuery, lib.renamedTerm, false)
 		})
 	}

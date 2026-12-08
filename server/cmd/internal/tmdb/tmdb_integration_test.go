@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
 
 // loadIntegrationEnv reads TMDB_API_KEY from the environment, seeded from the
@@ -39,16 +40,12 @@ func TestGetTmdbMovieByIDIntegration(t *testing.T) {
 	apiKey := loadIntegrationEnv(t)
 
 	client, err := New(apiKey)
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	must.NoErr(t, err, "Failed to create client")
 
 	t.Run("fetches movie by valid ID and validates all fields", func(t *testing.T) {
 		movie := &TmdbMovie{TmdbID: 603}
 		err := client.GetTmdbMovieByID(context.Background(), movie)
-		if err != nil {
-			t.Fatalf("Failed to get movie: %v", err)
-		}
+		must.NoErr(t, err, "Failed to get movie")
 
 		if movie.Title != "The Matrix" {
 			t.Errorf("Expected title 'The Matrix', got '%s'", movie.Title)
@@ -117,15 +114,11 @@ func TestSearchMoviesByTitleAndYearIntegration(t *testing.T) {
 	apiKey := loadIntegrationEnv(t)
 
 	client, err := New(apiKey)
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	must.NoErr(t, err, "Failed to create client")
 
 	t.Run("searches movies by title only", func(t *testing.T) {
 		movies, err := client.SearchMoviesByTitleAndYear(context.Background(), "Inception")
-		if err != nil {
-			t.Fatalf("Failed to search movies: %v", err)
-		}
+		must.NoErr(t, err, "Failed to search movies")
 		if len(movies) == 0 {
 			t.Error("Expected at least one movie result")
 		}
@@ -133,9 +126,7 @@ func TestSearchMoviesByTitleAndYearIntegration(t *testing.T) {
 
 	t.Run("searches movies by title and year", func(t *testing.T) {
 		movies, err := client.SearchMoviesByTitleAndYear(context.Background(), "The Matrix", 1999)
-		if err != nil {
-			t.Fatalf("Failed to search movies: %v", err)
-		}
+		must.NoErr(t, err, "Failed to search movies")
 		if len(movies) == 0 {
 			t.Error("Expected at least one movie result")
 		}
@@ -154,9 +145,7 @@ func TestSearchMoviesByTitleAndYearIntegration(t *testing.T) {
 
 	t.Run("returns broad results when no movies match year exactly", func(t *testing.T) {
 		movies, err := client.SearchMoviesByTitleAndYear(context.Background(), "The Matrix", yearWithNoReleases)
-		if err != nil {
-			t.Fatalf("Expected broad results, got error: %v", err)
-		}
+		must.NoErr(t, err, "Expected broad results, got error")
 		if len(movies) == 0 {
 			t.Error("Expected broad candidate results even when year does not match exactly")
 		}
@@ -167,14 +156,10 @@ func TestGetMoviesInTheatersIntegration(t *testing.T) {
 	apiKey := loadIntegrationEnv(t)
 
 	client, err := New(apiKey)
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	must.NoErr(t, err, "Failed to create client")
 
 	movies, err := client.GetMoviesInTheaters(context.Background())
-	if err != nil {
-		t.Fatalf("Failed to get movies in theaters: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get movies in theaters")
 	if len(movies) == 0 {
 		t.Error("Expected at least one movie in theaters")
 	}

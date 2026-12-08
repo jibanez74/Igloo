@@ -11,6 +11,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/preroll"
 	"igloo/cmd/internal/tmdb"
 )
@@ -69,13 +70,9 @@ func createTrailerMovie(t *testing.T, app *Application, title string, tmdbID int
 		Type:       "trailer",
 		Site:       "youtube",
 	})
-	if err != nil {
-		t.Fatalf("create extra video: %v", err)
-	}
+	must.NoErr(t, err, "create extra video")
 	err = app.Queries.CreateMovieExtraVideo(ctx, database.CreateMovieExtraVideoParams{MovieID: movieID, ExtraVideoID: videoID})
-	if err != nil {
-		t.Fatalf("link extra video: %v", err)
-	}
+	must.NoErr(t, err, "link extra video")
 	return movieID
 }
 
@@ -87,9 +84,7 @@ func savePrerollPrefs(t *testing.T, app *Application, userID int64, enabled bool
 		TrailersCount:   int64(count),
 		TrailersSource:  source,
 	})
-	if err != nil {
-		t.Fatalf("save preferences: %v", err)
-	}
+	must.NoErr(t, err, "save preferences")
 }
 
 // countingTheaterSource counts now-playing lookups; the pool refreshes on its
@@ -143,9 +138,7 @@ func TestGetMoviePreroll_LibraryTrailersExcludeTheMovieItself(t *testing.T) {
 	savePrerollPrefs(t, app, user.ID, true, 5, preroll.SourceLibrary)
 
 	resp := serveAs(t, app, user.ID, http.MethodGet, prerollPath(playing), "")
-	if resp.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", resp.Code, resp.Body.String())
-	}
+	must.Status(t, resp, http.StatusOK)
 	trailers := decodePreroll(t, resp.Body.String())
 	if len(trailers) != 2 {
 		t.Fatalf("trailers = %+v, want the two other movies", trailers)
@@ -268,17 +261,11 @@ func TestGetMoviePreroll_UnknownMovieAndBadID(t *testing.T) {
 	savePrerollPrefs(t, app, user.ID, true, 2, preroll.SourceBoth)
 
 	resp := serveAs(t, app, user.ID, http.MethodGet, prerollPath(999), "")
-	if resp.Code != http.StatusNotFound {
-		t.Fatalf("unknown movie status = %d: %s", resp.Code, resp.Body.String())
-	}
+	must.Status(t, resp, http.StatusNotFound)
 	resp = serveAs(t, app, user.ID, http.MethodGet, "/api/movies/abc/preroll", "")
-	if resp.Code != http.StatusBadRequest {
-		t.Fatalf("bad id status = %d: %s", resp.Code, resp.Body.String())
-	}
+	must.Status(t, resp, http.StatusBadRequest)
 	resp = serveAs(t, app, 0, http.MethodGet, prerollPath(1), "")
-	if resp.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status = %d", resp.Code)
-	}
+	must.Status(t, resp, http.StatusUnauthorized)
 }
 
 func TestGetMoviePreroll_AcceptsDeviceTokens(t *testing.T) {
@@ -294,9 +281,7 @@ func TestGetMoviePreroll_AcceptsDeviceTokens(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp := httptest.NewRecorder()
 	app.Router.ServeHTTP(resp, req)
-	if resp.Code != http.StatusOK {
-		t.Fatalf("device status = %d: %s", resp.Code, resp.Body.String())
-	}
+	must.Status(t, resp, http.StatusOK)
 	if trailers := decodePreroll(t, resp.Body.String()); len(trailers) != 1 || trailers[0].YouTubeKey != "other" {
 		t.Fatalf("device trailers = %+v", trailers)
 	}

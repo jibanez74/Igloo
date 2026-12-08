@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 )
 
 // Parsed start times are asserted through the movie and show persistence
@@ -21,9 +22,7 @@ func TestChapterStartTimeSeconds(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ChapterStartTimeSeconds(tc.chapter)
-			if got != tc.want {
-				t.Fatalf("ChapterStartTimeSeconds() = %d, want %d", got, tc.want)
-			}
+			must.Eq(t, "ChapterStartTimeSeconds()", got, tc.want)
 		})
 	}
 }

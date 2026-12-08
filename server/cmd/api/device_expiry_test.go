@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,14 +15,10 @@ func setDeviceLastUsedForTest(t *testing.T, app *Application, token, lastUsedAt 
 	t.Helper()
 
 	res, err := app.DB.Exec("UPDATE devices SET last_used_at = ? WHERE token_hash = ?", lastUsedAt, hashDeviceToken(token))
-	if err != nil {
-		t.Fatalf("update last_used_at: %v", err)
-	}
+	must.NoErr(t, err, "update last_used_at")
 
 	rows, err := res.RowsAffected()
-	if err != nil {
-		t.Fatalf("rows affected: %v", err)
-	}
+	must.NoErr(t, err, "rows affected")
 	if rows != 1 {
 		t.Fatalf("rows affected = %d, want 1", rows)
 	}
@@ -40,9 +37,7 @@ func TestDeviceTokenAuth_RejectsAndDeletesStaleDevice(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("stale device status = %d, want 401, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 
 	// The stale device row is revoked on the spot, not just rejected.
 	_, err := app.Queries.GetDeviceByTokenHash(context.Background(), hashDeviceToken(token))
@@ -68,9 +63,7 @@ func TestDeviceTokenAuth_DeviceInsideCutoffAuthenticates(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("almost-stale device status = %d, want 200, body = %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 }
 
 func TestSweepStaleDevices_RemovesOnlyStaleRows(t *testing.T) {
@@ -95,9 +88,7 @@ func TestSweepStaleDevices_RemovesOnlyStaleRows(t *testing.T) {
 	}
 	var freshName string
 	err = app.DB.QueryRow("SELECT name FROM devices WHERE id = ?", fresh.ID).Scan(&freshName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if freshName != "New Phone" {
 		t.Fatalf("fresh device = %+v, want New Phone", fresh)
 	}

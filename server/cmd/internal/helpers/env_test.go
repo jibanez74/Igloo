@@ -3,6 +3,7 @@ package helpers
 import (
 	"errors"
 	"fmt"
+	"igloo/cmd/internal/must"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -32,9 +33,7 @@ func TestLoadEnvFileLoadsSupportedSyntax(t *testing.T) {
 		"",
 	}, "\n")
 	err := os.WriteFile(envPath, []byte(content), 0o600)
-	if err != nil {
-		t.Fatalf("write env file: %v", err)
-	}
+	must.NoErr(t, err, "write env file")
 
 	keys := []string{
 		"SIMPLE",
@@ -57,9 +56,7 @@ func TestLoadEnvFileLoadsSupportedSyntax(t *testing.T) {
 	}
 
 	err = LoadEnvFile(envPath)
-	if err != nil {
-		t.Fatalf("LoadEnvFile failed: %v", err)
-	}
+	must.NoErr(t, err, "LoadEnvFile failed")
 
 	assertEnvValue(t, "SIMPLE", "value")
 	assertEnvValue(t, "SPACED", "trimmed")
@@ -79,16 +76,12 @@ func TestLoadEnvFileLoadsSupportedSyntax(t *testing.T) {
 func TestLoadEnvFileDoesNotOverwriteExistingProcessEnv(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	err := os.WriteFile(envPath, []byte("EXISTING=file\n"), 0o600)
-	if err != nil {
-		t.Fatalf("write env file: %v", err)
-	}
+	must.NoErr(t, err, "write env file")
 
 	t.Setenv("EXISTING", "process")
 
 	err = LoadEnvFile(envPath)
-	if err != nil {
-		t.Fatalf("LoadEnvFile failed: %v", err)
-	}
+	must.NoErr(t, err, "LoadEnvFile failed")
 
 	assertEnvValue(t, "EXISTING", "process")
 }
@@ -117,9 +110,7 @@ func TestLoadEnvFileRejectsInvalidLines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			envPath := filepath.Join(t.TempDir(), ".env")
 			err := os.WriteFile(envPath, []byte(tt.content), 0o600)
-			if err != nil {
-				t.Fatalf("write env file: %v", err)
-			}
+			must.NoErr(t, err, "write env file")
 
 			err = LoadEnvFile(envPath)
 			if err == nil {
@@ -147,9 +138,7 @@ func TestLoadEnvFileReportsAnOverlongLine(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	content := "LONG=" + strings.Repeat("x", 70_000) + "\n"
 	err := os.WriteFile(envPath, []byte(content), 0o600)
-	if err != nil {
-		t.Fatalf("write env file: %v", err)
-	}
+	must.NoErr(t, err, "write env file")
 
 	err = LoadEnvFile(envPath)
 	if err == nil {
@@ -164,9 +153,7 @@ func TestLoadEnvFileReportsAnOverlongLine(t *testing.T) {
 func TestLoadEnvFileReportsSetenvFailure(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	err := os.WriteFile(envPath, []byte("BAD\x00KEY=value\n"), 0o600)
-	if err != nil {
-		t.Fatalf("write env file: %v", err)
-	}
+	must.NoErr(t, err, "write env file")
 
 	err = LoadEnvFile(envPath)
 	if err == nil {

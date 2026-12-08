@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 // listedMovieTitles returns the titles a movie list route serves, in order.
@@ -61,18 +62,12 @@ func TestMovieLists_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	for i, movieID := range movieIDs {
 		if i > 0 {
 			err := app.Queries.CreateMovieGenre(ctx, database.CreateMovieGenreParams{MovieID: movieID, GenreID: genreID})
-			if err != nil {
-				t.Fatalf("link genre: %v", err)
-			}
+			must.NoErr(t, err, "link genre")
 			_, err = app.DB.Exec("INSERT INTO playlist_movies (playlist_id, movie_id, position, added_by) VALUES (?, ?, ?, ?)", playlistID, movieID, i+1, user.ID)
-			if err != nil {
-				t.Fatalf("add movie to playlist: %v", err)
-			}
+			must.NoErr(t, err, "add movie to playlist")
 		}
 		_, err := app.DB.Exec("INSERT INTO user_liked_movies (user_id, movie_id) VALUES (?, ?)", user.ID, movieID)
-		if err != nil {
-			t.Fatalf("like movie: %v", err)
-		}
+		must.NoErr(t, err, "like movie")
 	}
 	handler := authenticatedRouter(t, app, user.ID)
 
@@ -110,14 +105,10 @@ func TestGetLatestMovies_CarriesBackdropAndOverview(t *testing.T) {
 		`UPDATE movies SET backdrop_path_source = '/latest-backdrop.jpg', overview = 'Newly added.' WHERE id = ?`,
 		withArt,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/latest", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var resp struct {
 		Data struct {
 			Movies []struct {
@@ -128,9 +119,7 @@ func TestGetLatestMovies_CarriesBackdropAndOverview(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	byID := map[int64]int{}
 	for index, movie := range resp.Data.Movies {
@@ -160,14 +149,10 @@ func TestGetLatestMovies_BreaksSameSecondTiesByNewestID(t *testing.T) {
 		ids = append(ids, createTestMovie(t, app, fmt.Sprintf("Latest %d", i), fmt.Sprintf("/movies/latest-%d.mkv", i)))
 	}
 	_, err := app.DB.Exec(`UPDATE movies SET created_at = '2026-01-01 00:00:00'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	w := serveAs(t, app, user.ID, http.MethodGet, "/api/movies/latest", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	var resp struct {
 		Data struct {
 			Movies []struct {
@@ -176,9 +161,7 @@ func TestGetLatestMovies_BreaksSameSecondTiesByNewestID(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(w.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := make([]int64, 0, len(resp.Data.Movies))
 	for _, movie := range resp.Data.Movies {
 		got = append(got, movie.ID)
@@ -195,9 +178,7 @@ func seedStreamTestMovie(t *testing.T, app *Application, container, mimeType str
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Stream Test (2024)."+container)
 	err := os.WriteFile(path, content, 0o644)
-	if err != nil {
-		t.Fatalf("write movie file: %v", err)
-	}
+	must.NoErr(t, err, "write movie file")
 
 	movieID, err := app.Queries.UpsertMovie(context.Background(), database.UpsertMovieParams{
 		Title:     "Stream Test",
@@ -207,13 +188,9 @@ func seedStreamTestMovie(t *testing.T, app *Application, container, mimeType str
 		Container: container,
 		MimeType:  mimeType,
 	})
-	if err != nil {
-		t.Fatalf("insert movie: %v", err)
-	}
+	must.NoErr(t, err, "insert movie")
 	movie, err := app.Queries.GetMovieByID(context.Background(), movieID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return movie
 }
 
@@ -232,13 +209,9 @@ func TestStreamMovieDerivesContentTypeFromContainer(t *testing.T) {
 	movie := seedStreamTestMovie(t, app, "mkv", "application/octet-stream", []byte("matroska"))
 	handler := streamTestHandler(t, app)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	w := serveRequest(t, handler, http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), "")
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
-	}
+	must.Eq(t, "status", w.Code, http.StatusOK)
 	if got := w.Header().Get("Content-Type"); got != "video/x-matroska" {
 		t.Errorf("Content-Type = %q, want video/x-matroska", got)
 	}
@@ -285,9 +258,7 @@ func TestStreamMovieServesRanges(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
 
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
-			}
+			must.Eq(t, "status", w.Code, tc.wantStatus)
 			if got := w.Header().Get("Content-Range"); got != tc.wantRange {
 				t.Errorf("Content-Range = %q, want %q", got, tc.wantRange)
 			}
@@ -307,17 +278,11 @@ func TestStreamMovieETagFormat(t *testing.T) {
 	movie := seedStreamTestMovie(t, app, "mp4", "video/mp4", content)
 	handler := streamTestHandler(t, app)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
-	}
+	w := serveRequest(t, handler, http.MethodGet, fmt.Sprintf("/api/movies/%d/stream", movie.ID), "")
+	must.Eq(t, "status", w.Code, http.StatusOK)
 
 	stat, err := os.Stat(movie.FilePath)
-	if err != nil {
-		t.Fatalf("stat movie file: %v", err)
-	}
+	must.NoErr(t, err, "stat movie file")
 	want := fmt.Sprintf("\"%x-%x\"", stat.Size(), stat.ModTime().UnixNano())
 	if etag := w.Header().Get("ETag"); etag != want {
 		t.Errorf("ETag = %q, want %q", etag, want)
@@ -329,9 +294,7 @@ func TestStreamMovieErrorPaths(t *testing.T) {
 
 	movie := seedStreamTestMovie(t, app, "mp4", "video/mp4", []byte("gone soon"))
 	err := os.Remove(movie.FilePath)
-	if err != nil {
-		t.Fatalf("remove movie file: %v", err)
-	}
+	must.NoErr(t, err, "remove movie file")
 	handler := streamTestHandler(t, app)
 
 	cases := []struct {
@@ -346,13 +309,9 @@ func TestStreamMovieErrorPaths(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
+			w := serveRequest(t, handler, http.MethodGet, tc.target, "")
 
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
-			}
+			must.Eq(t, "status", w.Code, tc.wantStatus)
 		})
 	}
 }
@@ -367,12 +326,7 @@ func TestToggleLikeMovie_HTTPPersistsLikeAndUnlike(t *testing.T) {
 	postLike := func(t *testing.T) bool {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/movies/%d/like", movieID), nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("status=%d, want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
-		}
-		assertOpenAPIExchange(t, "toggleLikeMovie", req, w)
+		w := serveOpenAPIExchange(t, handler, "toggleLikeMovie", req, http.StatusOK)
 
 		var resp struct {
 			Error bool `json:"error"`
@@ -398,19 +352,12 @@ func TestToggleLikeMovie_HTTPPersistsLikeAndUnlike(t *testing.T) {
 		t.Fatal("first like toggle returned is_liked=false, want true")
 	}
 	statusReq := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/like-status", movieID), nil)
-	statusResponse := httptest.NewRecorder()
-	handler.ServeHTTP(statusResponse, statusReq)
-	if statusResponse.Code != http.StatusOK {
-		t.Fatalf("like status=%d, body=%s", statusResponse.Code, statusResponse.Body.String())
-	}
-	assertOpenAPIExchange(t, "getMovieLikeStatus", statusReq, statusResponse)
+	serveOpenAPIExchange(t, handler, "getMovieLikeStatus", statusReq, http.StatusOK)
 	persistedLike, err := app.Queries.IsMovieLiked(context.Background(), database.IsMovieLikedParams{
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("IsMovieLiked after like: %v", err)
-	}
+	must.NoErr(t, err, "IsMovieLiked after like")
 	if !persistedLike {
 		t.Fatal("expected liked row after first toggle")
 	}
@@ -422,9 +369,7 @@ func TestToggleLikeMovie_HTTPPersistsLikeAndUnlike(t *testing.T) {
 		UserID:  userID,
 		MovieID: movieID,
 	})
-	if err != nil {
-		t.Fatalf("IsMovieLiked after unlike: %v", err)
-	}
+	must.NoErr(t, err, "IsMovieLiked after unlike")
 	if persistedLike {
 		t.Fatal("expected liked row to be removed after second toggle")
 	}

@@ -22,6 +22,7 @@ import (
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -149,9 +150,7 @@ func TestWriteHLSSessionError(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			writeHLSSessionError(recorder, tt.err)
 
-			if recorder.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantStatus)
-			}
+			must.Eq(t, "status", recorder.Code, tt.wantStatus)
 			if got := recorder.Header().Get("Retry-After"); got != tt.wantRetryAfter {
 				t.Fatalf("Retry-After = %q, want %q", got, tt.wantRetryAfter)
 			}
@@ -418,9 +417,7 @@ func TestSessionPlaylistDurationSec(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := sessionPlaylistDurationSec(tt.session)
-			if got != tt.want {
-				t.Fatalf("sessionPlaylistDurationSec() = %v, want %v", got, tt.want)
-			}
+			must.Eq(t, "sessionPlaylistDurationSec()", got, tt.want)
 		})
 	}
 }
@@ -431,9 +428,7 @@ func TestSessionPlaylistDurationSec(t *testing.T) {
 func seedReadyInitSegment(t *testing.T, dir string) {
 	t.Helper()
 	err := writeReadyInitSegment(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // writeReadyInitSegment is seedReadyInitSegment for goroutines, which must not
@@ -456,18 +451,14 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		session := &HLSSession{DurationSec: 12, CopyVideo: false, TempDir: t.TempDir()}
 		seedReadyInitSegment(t, session.TempDir)
 		generated, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?audio_track=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(generated, "segment_0.m4s?audio_track=0") {
 			t.Fatalf("generated playlist did not include rewritten segment URL: %s", generated)
 		}
 
 		session.FinalPlaylist = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\nsegment_0.m4s\n"
 		finalized, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?audio_track=1")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(finalized, "/api/hls/init.mp4?audio_track=1") {
 			t.Fatalf("final playlist did not rewrite init URL: %s", finalized)
 		}
@@ -486,16 +477,12 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			"#EXTINF:8.466792,\nsegment_0.m4s\n#EXTINF:6.006000,\nsegment_1.m4s\n"
 
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(livePlaylist), 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to seed playlist: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to seed playlist")
 
 		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 
 		if !strings.Contains(playlist, "#EXTINF:8.466792,") {
 			t.Fatalf("real segment duration was not preserved: %s", playlist)
@@ -548,9 +535,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			"#EXTINF:8.466792,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(playlist, "/api/hls/init.mp4?start=0") {
 			t.Fatalf("final playlist did not rewrite init URL: %s", playlist)
 		}
@@ -599,9 +584,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		live := "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
 			"#EXTINF:4.000000,\nsegment_0.m4s\n"
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(live), 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to write live playlist: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to write live playlist")
 
 		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
 		session.Exited = true
@@ -643,9 +626,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		seedReadyInitSegment(t, session.TempDir)
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
 			t.Fatalf("synthesized playlist missing segment URL: %s", playlist)
 		}
@@ -694,13 +675,9 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}()
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		seedErr := <-seeded
-		if seedErr != nil {
-			t.Fatal(seedErr)
-		}
+		must.NoErr(t, seedErr)
 		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
 			t.Fatalf("late playlist was not served: %s", playlist)
 		}
@@ -714,9 +691,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		seedReadyInitSegment(t, session.TempDir)
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		if got := strings.Count(playlist, "#EXTINF:"); got != 10 {
 			t.Fatalf("segment count = %d, want 10:\n%s", got, playlist)
 		}
@@ -738,13 +713,9 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}()
 
 		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err, "unexpected error")
 		publishErr := <-published
-		if publishErr != nil {
-			t.Fatalf("publish live playlist: %v", publishErr)
-		}
+		must.NoErr(t, publishErr, "publish live playlist")
 		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
 			t.Fatalf("late playlist was not served: %s", playlist)
 		}
@@ -761,9 +732,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			"#EXTINF:0.000000,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
 
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(degenerate), 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to seed playlist: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to seed playlist")
 
 		session := &HLSSession{DurationSec: 30, CopyVideo: true, TempDir: tempDir}
 		session.Exited = true
@@ -794,9 +763,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	filename := helpers.HLS_SEGMENT_FILENAME_PREFIX + "0" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
 	payload := []byte("segment payload")
 	err := os.WriteFile(filepath.Join(tempDir, filename), payload, 0o600)
-	if err != nil {
-		t.Fatalf("write segment: %v", err)
-	}
+	must.NoErr(t, err, "write segment")
 	// A segment is judged by its own final name, so no successor file is
 	// needed for it to serve.
 	session := &HLSSession{TempDir: tempDir}
@@ -806,9 +773,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		w := httptest.NewRecorder()
 		serveReadyHLSSegment(w, req, session, filename)
 
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		if got := w.Header().Get("Content-Type"); got != mp4ContentType {
 			t.Fatalf("Content-Type = %q, want %q", got, mp4ContentType)
 		}
@@ -826,9 +791,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		w := httptest.NewRecorder()
 		serveReadyHLSSegment(w, req, session, filename)
 
-		if w.Code != http.StatusPartialContent {
-			t.Fatalf("status = %d, want 206: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusPartialContent)
 		if got := w.Header().Get("Accept-Ranges"); got != "bytes" {
 			t.Fatalf("Accept-Ranges = %q, want bytes", got)
 		}
@@ -847,9 +810,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		w := httptest.NewRecorder()
 		serveReadyHLSSegment(w, req, session, filename)
 
-		if w.Code != http.StatusRequestedRangeNotSatisfiable {
-			t.Fatalf("status = %d, want 416: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusRequestedRangeNotSatisfiable)
 		wantContentRange := fmt.Sprintf("bytes */%d", len(payload))
 		if got := w.Header().Get("Content-Range"); got != wantContentRange {
 			t.Fatalf("Content-Range = %q, want %q", got, wantContentRange)
@@ -866,9 +827,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		}
 
 		file, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("open segment: %v", err)
-		}
+		must.NoErr(t, err, "open segment")
 		info, err := file.Stat()
 		if err != nil {
 			_ = file.Close()
@@ -895,9 +854,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		w := httptest.NewRecorder()
 		serveReadyHLSSegment(w, req, session, helpers.HLS_SEGMENT_FILENAME_PREFIX+"0"+helpers.HLS_SEGMENT_FILENAME_SUFFIX)
 
-		if w.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusInternalServerError)
 		if !strings.Contains(w.Body.String(), "transcoding stopped") {
 			t.Fatalf("body = %q, want transcode failure", w.Body.String())
 		}
@@ -916,9 +873,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		w := httptest.NewRecorder()
 		serveReadyHLSSegment(w, req, session, helpers.HLS_SEGMENT_FILENAME_PREFIX+"10"+helpers.HLS_SEGMENT_FILENAME_SUFFIX)
 
-		if w.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusNotFound)
 		if got := w.Header().Get(hlsSegmentStatusHeader); got != hlsSegmentStatusPastEnd {
 			t.Fatalf("%s = %q, want %q", hlsSegmentStatusHeader, got, hlsSegmentStatusPastEnd)
 		}
@@ -972,9 +927,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 			t.Fatal("segment request kept waiting on a stopped session")
 		}
 
-		if w.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusNotFound)
 	})
 
 	// The init segment is gated on segment_0 existing, so a session that died
@@ -985,9 +938,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		tempDir := t.TempDir()
 		payload := []byte("init-bytes")
 		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_INIT_FILENAME), payload, 0o644)
-		if writeErr != nil {
-			t.Fatalf("failed to write init segment: %v", writeErr)
-		}
+		must.NoErr(t, writeErr, "failed to write init segment")
 
 		session := &HLSSession{TempDir: tempDir, Exited: true, ExitErr: fmt.Errorf("ffmpeg failed")}
 		req := httptest.NewRequest(http.MethodGet, "/init", nil)
@@ -1005,9 +956,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 			t.Fatal("init request waited on a segment a dead session will never write")
 		}
 
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		if w.Body.String() != string(payload) {
 			t.Fatalf("body = %q, want %q", w.Body.String(), payload)
 		}
@@ -1056,15 +1005,10 @@ func TestHLSRetryable503ConformsToOpenAPI(t *testing.T) {
 		testPlaybackSessionID,
 	)
 	request := httptest.NewRequest(http.MethodGet, target, nil)
-	response := httptest.NewRecorder()
-	authenticatedRouter(t, app, 42).ServeHTTP(response, request)
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503: %s", response.Code, response.Body.String())
-	}
+	response := serveOpenAPIExchange(t, authenticatedRouter(t, app, 42), "hlsManifest", request, http.StatusServiceUnavailable)
 	if response.Header().Get("Retry-After") == "" {
 		t.Fatal("retryable HLS 503 omitted Retry-After")
 	}
-	assertOpenAPIExchange(t, "hlsManifest", request, response)
 }
 
 func TestSegmentReadyTempFile(t *testing.T) {
@@ -1077,9 +1021,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		}
 
 		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, hlsSegmentFilename(0)) {
 			t.Error("a renamed segment is complete and must be ready without a successor")
@@ -1089,9 +1031,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 	t.Run("an empty segment file is not ready", func(t *testing.T) {
 		dir := t.TempDir()
 		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), nil, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if segmentReady(&HLSSession{TempDir: dir}, hlsSegmentFilename(0)) {
 			t.Error("zero-byte segment must not be ready")
@@ -1101,9 +1041,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 	t.Run("init is not ready on existence alone", func(t *testing.T) {
 		dir := t.TempDir()
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		// The hls muxer opens init.mp4 under its final name directly, so
 		// existence does not prove it was closed.
@@ -1116,16 +1054,12 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		dir := t.TempDir()
 		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		// The muxer opens segment_0's .tmp only after closing init.mp4, so
 		// even an empty .tmp is proof init is final.
 		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)+hlsTempFileSuffix), nil, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("init must be ready once segment_0.m4s.tmp exists")
@@ -1136,13 +1070,9 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		dir := t.TempDir()
 		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("init must be ready once segment_0.m4s exists")
@@ -1153,13 +1083,9 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		dir := t.TempDir()
 		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), nil, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("zero-byte init must not be ready even with segment_0 present")
@@ -1176,9 +1102,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 		}
 
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("a dead session that wrote init but never opened segment_0 leaves init final")
@@ -1217,9 +1141,7 @@ func TestHLSManifest_UsesRequestedRemuxPathWhenEffectiveProfileFallsBack(t *test
 
 	authenticatedRouter(t, app, userID).ServeHTTP(recorder, req)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	body := recorder.Body.String()
 	if !strings.Contains(body, fmt.Sprintf(`/api/movies/%d/hls/remux/init.mp4?audio_track=0&playback_session=%s&start=0`, movieID, testPlaybackSessionID)) {
 		t.Fatalf("playlist body missing remux init path: %s", body)
@@ -1263,9 +1185,7 @@ func TestHLSManifest_PropagatesEffectiveStartToAssetsAndSegmentLookup(t *testing
 	)
 	manifestRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(manifestRecorder, httptest.NewRequest(http.MethodGet, manifestURL, nil))
-	if manifestRecorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d, want 200: %s", manifestRecorder.Code, manifestRecorder.Body.String())
-	}
+	must.Status(t, manifestRecorder, http.StatusOK)
 	if !strings.Contains(manifestRecorder.Body.String(), fmt.Sprintf("start=%d", effectiveStart)) {
 		t.Fatalf("manifest assets do not use effective start %d: %s", effectiveStart, manifestRecorder.Body.String())
 	}
@@ -1288,9 +1208,7 @@ func TestHLSManifest_PropagatesEffectiveStartToAssetsAndSegmentLookup(t *testing
 	)
 	segmentRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(segmentRecorder, httptest.NewRequest(http.MethodGet, segmentURL, nil))
-	if segmentRecorder.Code != http.StatusOK {
-		t.Fatalf("segment status = %d, want 200: %s", segmentRecorder.Code, segmentRecorder.Body.String())
-	}
+	must.Status(t, segmentRecorder, http.StatusOK)
 	if segmentRecorder.Body.String() != "effective-segment" {
 		t.Fatalf("segment body = %q, want effective-segment", segmentRecorder.Body.String())
 	}
@@ -1352,26 +1270,19 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	)
 
 	plainRequest := httptest.NewRequest(http.MethodGet, manifestURL, nil)
-	plain := httptest.NewRecorder()
-	handler.ServeHTTP(plain, plainRequest)
-	if plain.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d, want 200: %s", plain.Code, plain.Body.String())
-	}
+	plain := serveOpenAPIExchange(t, handler, "hlsManifest", plainRequest, http.StatusOK)
 	if plain.Header().Get("Content-Encoding") != "" {
 		t.Fatalf("Content-Encoding = %q for a client that did not ask for gzip", plain.Header().Get("Content-Encoding"))
 	}
 	if !slices.Contains(plain.Header().Values("Vary"), "Accept-Encoding") {
 		t.Errorf("Vary = %q, want it to name Accept-Encoding", plain.Header().Values("Vary"))
 	}
-	assertOpenAPIExchange(t, "hlsManifest", plainRequest, plain)
 
 	gzipRequest := httptest.NewRequest(http.MethodGet, manifestURL, nil)
 	gzipRequest.Header.Set("Accept-Encoding", "gzip")
 	compressed := httptest.NewRecorder()
 	handler.ServeHTTP(compressed, gzipRequest)
-	if compressed.Code != http.StatusOK {
-		t.Fatalf("gzip manifest status = %d, want 200: %s", compressed.Code, compressed.Body.String())
-	}
+	must.Status(t, compressed, http.StatusOK)
 	if compressed.Header().Get("Content-Encoding") != "gzip" {
 		t.Fatalf("Content-Encoding = %q, want gzip", compressed.Header().Get("Content-Encoding"))
 	}
@@ -1387,13 +1298,9 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	assertOpenAPIExchange(t, "hlsManifest", gzipRequest, compressed)
 
 	reader, err := gzip.NewReader(compressed.Body)
-	if err != nil {
-		t.Fatalf("playlist is not gzip: %v", err)
-	}
+	must.NoErr(t, err, "playlist is not gzip")
 	playlist, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("read gzip playlist: %v", err)
-	}
+	must.NoErr(t, err, "read gzip playlist")
 	if string(playlist) != plain.Body.String() {
 		t.Error("decompressed playlist differs from the uncompressed one")
 	}
@@ -1425,9 +1332,7 @@ func TestHLSManifest_KeepaliveRefreshesAndNeverCreates(t *testing.T) {
 	}
 
 	missing := get(keepaliveURL)
-	if missing.Code != http.StatusNotFound {
-		t.Fatalf("keepalive without a session: status = %d, want 404: %s", missing.Code, missing.Body.String())
-	}
+	must.Status(t, missing, http.StatusNotFound)
 	if calls := ffmpegRunner.CallCount(); calls != 0 {
 		t.Fatalf("keepalive started FFmpeg %d times, want 0", calls)
 	}
@@ -1436,14 +1341,10 @@ func TestHLSManifest_KeepaliveRefreshesAndNeverCreates(t *testing.T) {
 	}
 
 	created := get(manifestURL)
-	if created.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d, want 200: %s", created.Code, created.Body.String())
-	}
+	must.Status(t, created, http.StatusOK)
 
 	refreshed := get(keepaliveURL)
-	if refreshed.Code != http.StatusOK {
-		t.Fatalf("keepalive on a live session: status = %d, want 200: %s", refreshed.Code, refreshed.Body.String())
-	}
+	must.Status(t, refreshed, http.StatusOK)
 	if strings.Contains(refreshed.Body.String(), hlsKeepaliveQueryParam) {
 		t.Fatalf("asset URLs must not carry the keepalive flag: %s", refreshed.Body.String())
 	}
@@ -1460,9 +1361,7 @@ func TestHLSSegment_UsesRequestedRemuxKeyWhenEffectiveProfileFallsBack(t *testin
 	dir := t.TempDir()
 	segmentPath := filepath.Join(dir, "segment_0.m4s")
 	writeErr := os.WriteFile(segmentPath, []byte("segment-bytes"), 0644)
-	if writeErr != nil {
-		t.Fatalf("write segment: %v", writeErr)
-	}
+	must.NoErr(t, writeErr, "write segment")
 
 	session := &HLSSession{
 		Media:            movieRef(5),
@@ -1485,9 +1384,7 @@ func TestHLSSegment_UsesRequestedRemuxKeyWhenEffectiveProfileFallsBack(t *testin
 
 	authenticatedRouter(t, app, userID).ServeHTTP(recorder, req)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusOK)
 	if recorder.Body.String() != "segment-bytes" {
 		t.Fatalf("segment body = %q, want %q", recorder.Body.String(), "segment-bytes")
 	}
@@ -1519,14 +1416,7 @@ func TestStopPersonalHLSSession_RemovesOnlyMatchingOwnedSession(t *testing.T) {
 		fmt.Sprintf("/api/movies/5/hls/session/stop?playback_session=%s", testPlaybackSessionID),
 		nil,
 	)
-	recorder := httptest.NewRecorder()
-
-	handler.ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
-	}
-	assertOpenAPIExchange(t, "stopPersonalHlsSession", req, recorder)
+	serveOpenAPIExchange(t, handler, "stopPersonalHlsSession", req, http.StatusOK)
 	if _, ok := app.HLSSessionCache.Get(matchingKey); ok {
 		t.Fatal("expected matching personal HLS session to be removed")
 	}
@@ -1565,9 +1455,7 @@ func TestHLSSegment_RejectsDifferentOwner(t *testing.T) {
 
 	handler.ServeHTTP(recorder, req)
 
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusNotFound)
 	if _, ok := app.HLSSessionCache.Get(key); !ok {
 		t.Fatal("expected mismatched-owner session to remain cached")
 	}
@@ -1630,9 +1518,7 @@ func TestHLSManifest_SurfacesSessionCreationFailure(t *testing.T) {
 		nil,
 	))
 
-	if recorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status = %d, want 422: %s", recorder.Code, recorder.Body.String())
-	}
+	must.Status(t, recorder, http.StatusUnprocessableEntity)
 	if !strings.Contains(recorder.Body.String(), "stored media metadata is unusable") {
 		t.Fatalf("body = %s, want the safe metadata failure", recorder.Body.String())
 	}
@@ -1686,9 +1572,7 @@ func TestHLSManifest_StatusClassificationAndSanitization(t *testing.T) {
 		)
 		recorder := httptest.NewRecorder()
 		authenticatedRouter(t, app, 42).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
-		if recorder.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500: %s", recorder.Code, recorder.Body.String())
-		}
+		must.Status(t, recorder, http.StatusInternalServerError)
 		if !strings.Contains(recorder.Body.String(), internalServerErrorMessage) || strings.Contains(recorder.Body.String(), "/private/") {
 			t.Fatalf("response leaked internal ffmpeg detail: %s", recorder.Body.String())
 		}
@@ -1734,9 +1618,7 @@ func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, segmentURL("garbage.txt"), nil))
 
-		if recorder.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400: %s", recorder.Code, recorder.Body.String())
-		}
+		must.Status(t, recorder, http.StatusBadRequest)
 		if !strings.Contains(recorder.Body.String(), "invalid segment filename") {
 			t.Fatalf("body = %s, want the filename rejection", recorder.Body.String())
 		}
@@ -1746,9 +1628,7 @@ func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, segmentURL("segment_0.m4s"), nil))
 
-		if recorder.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404: %s", recorder.Code, recorder.Body.String())
-		}
+		must.Status(t, recorder, http.StatusNotFound)
 	})
 
 	// A cache entry of the wrong type can only come from a bug, but leaving it
@@ -1760,9 +1640,7 @@ func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, segmentURL("segment_0.m4s"), nil))
 
-		if recorder.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404: %s", recorder.Code, recorder.Body.String())
-		}
+		must.Status(t, recorder, http.StatusNotFound)
 		if _, cached := app.HLSSessionCache.Get(key); cached {
 			t.Fatal("expected the unusable cache entry to be evicted")
 		}
@@ -1826,9 +1704,7 @@ func TestStopPersonalHLSSession_RejectsBadRequests(t *testing.T) {
 			nil,
 		))
 
-		if recorder.Code != http.StatusUnauthorized {
-			t.Fatalf("status = %d, want 401: %s", recorder.Code, recorder.Body.String())
-		}
+		must.Status(t, recorder, http.StatusUnauthorized)
 	})
 
 	for name, target := range map[string]string{
@@ -1839,9 +1715,7 @@ func TestStopPersonalHLSSession_RejectsBadRequests(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			authenticatedRouter(t, app, 100).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, target, nil))
 
-			if recorder.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400: %s", recorder.Code, recorder.Body.String())
-			}
+			must.Status(t, recorder, http.StatusBadRequest)
 		})
 	}
 }
@@ -1862,9 +1736,7 @@ func TestHasPlayableSegment(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			got := hasPlayableSegment(testCase.playlist)
-			if got != testCase.want {
-				t.Fatalf("hasPlayableSegment = %v, want %v", got, testCase.want)
-			}
+			must.Eq(t, "hasPlayableSegment", got, testCase.want)
 		})
 	}
 }
@@ -2026,9 +1898,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	)
 	manifestRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(manifestRecorder, httptest.NewRequest(http.MethodGet, manifestURL, nil))
-	if manifestRecorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d, want 200: %s", manifestRecorder.Code, manifestRecorder.Body.String())
-	}
+	must.Status(t, manifestRecorder, http.StatusOK)
 
 	// url.Values encodes deterministically (sorted), so the exact asset query
 	// is stable.
@@ -2054,10 +1924,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 		t.Fatalf("audio bitrate header = %q, want 768k", got)
 	}
 
-	calls := fake.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("RunHLS call count = %d, want 1", len(calls))
-	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
 	if calls[0].AudioProfile == nil || calls[0].AudioProfile.Encoder != "eac3" || calls[0].AudioProfile.Channels != 6 {
 		t.Fatalf("RunHLS AudioProfile = %+v, want the resolved eac3 5.1 profile", calls[0].AudioProfile)
 	}
@@ -2073,9 +1940,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	)
 	segmentRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(segmentRecorder, httptest.NewRequest(http.MethodGet, segmentURL, nil))
-	if segmentRecorder.Code != http.StatusOK {
-		t.Fatalf("segment status = %d, want 200: %s", segmentRecorder.Code, segmentRecorder.Body.String())
-	}
+	must.Status(t, segmentRecorder, http.StatusOK)
 	if segmentRecorder.Body.String() != "explicit-audio-segment" {
 		t.Fatalf("segment body = %q, want explicit-audio-segment", segmentRecorder.Body.String())
 	}
@@ -2094,11 +1959,7 @@ func TestHLSManifest_LegacyAssetsOmitAudioProfileParams(t *testing.T) {
 		movieID, helpers.HLS_PROFILE_720P_3MBPS, testPlaybackSessionID,
 	)
 	request := httptest.NewRequest(http.MethodGet, manifestURL, nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d, want 200: %s", recorder.Code, recorder.Body.String())
-	}
+	recorder := serveOpenAPIExchange(t, handler, "hlsManifest", request, http.StatusOK)
 	if strings.Contains(recorder.Body.String(), "audio_codec") || strings.Contains(recorder.Body.String(), "audio_channels") {
 		t.Fatalf("legacy asset URLs gained explicit audio params: %s", recorder.Body.String())
 	}
@@ -2110,7 +1971,6 @@ func TestHLSManifest_LegacyAssetsOmitAudioProfileParams(t *testing.T) {
 	if got := recorder.Header().Get(hlsEffectiveAudioChannelsHeader); got != "2" {
 		t.Fatalf("audio channels header = %q, want 2", got)
 	}
-	assertOpenAPIExchange(t, "hlsManifest", request, recorder)
 }
 
 // The manifest flow for a declaring client: video_codecs reaches planning,
@@ -2130,15 +1990,10 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 		movieID, helpers.HLS_PROFILE_REMUX, testPlaybackSessionID,
 	)
 	request := httptest.NewRequest(http.MethodGet, manifestURL, nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d, want 200: %s", recorder.Code, recorder.Body.String())
-	}
+	recorder := serveOpenAPIExchange(t, handler, "hlsManifest", request, http.StatusOK)
 	if got := recorder.Header().Get(hlsEffectiveProfileHeader); got != helpers.HLS_PROFILE_REMUX {
 		t.Fatalf("effective profile = %q, want remux", got)
 	}
-	assertOpenAPIExchange(t, "hlsManifest", request, recorder)
 
 	wantAssetQuery := fmt.Sprintf("?audio_track=0&playback_session=%s&start=0&video_codecs=hevc", testPlaybackSessionID)
 	segment := helpers.HLS_SEGMENT_FILENAME_PREFIX + "0" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
@@ -2149,18 +2004,11 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 
 	segmentURL := fmt.Sprintf("/api/movies/%d/hls/%s/%s%s", movieID, helpers.HLS_PROFILE_REMUX, segment, wantAssetQuery)
 	segmentRequest := httptest.NewRequest(http.MethodGet, segmentURL, nil)
-	segmentRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(segmentRecorder, segmentRequest)
-	if segmentRecorder.Code != http.StatusOK {
-		t.Fatalf("segment status = %d, want 200: %s", segmentRecorder.Code, segmentRecorder.Body.String())
-	}
-	assertOpenAPIExchange(t, "hlsSegment", segmentRequest, segmentRecorder)
+	serveOpenAPIExchange(t, handler, "hlsSegment", segmentRequest, http.StatusOK)
 
 	// The H.264-only key names a different session.
 	withoutCodecs := strings.Replace(segmentURL, "&video_codecs=hevc", "", 1)
 	missRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(missRecorder, httptest.NewRequest(http.MethodGet, withoutCodecs, nil))
-	if missRecorder.Code != http.StatusNotFound {
-		t.Fatalf("segment without video_codecs status = %d, want 404", missRecorder.Code)
-	}
+	must.Status(t, missRecorder, http.StatusNotFound)
 }

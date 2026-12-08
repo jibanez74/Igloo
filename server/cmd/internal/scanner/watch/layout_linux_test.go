@@ -2,6 +2,7 @@ package watch
 
 import (
 	"errors"
+	"igloo/cmd/internal/must"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -20,9 +21,7 @@ func TestLayoutNoticesAFilesystemMountedBeneathTheRoot(t *testing.T) {
 		return points, nil
 	}
 	recorded, err := recordRoot(root, mountPoints)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	walked := func(directory string) bool { return directory == root }
 	if recorded.mountAppeared(walked) {
 		t.Fatal("the mounts listed when the layout was recorded appeared")
@@ -54,9 +53,7 @@ func TestLayoutIgnoresMountsWhenTheTableWasUnreadable(t *testing.T) {
 		return []string{root}, nil
 	}
 	recorded, err := recordRoot(root, mountPoints)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	failing = false
 	if recorded.mountAppeared(func(string) bool { return true }) {
 		t.Fatal("a root mounted all along appeared")

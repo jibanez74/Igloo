@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -46,16 +47,12 @@ func TestDownloadImages_ServesTheMoviePosterFromTheStaticDirectory(t *testing.T)
 		Container: "mkv", MimeType: "video/x-matroska",
 		TmdbID: helpers.NullInt64(603), PosterPathSource: helpers.NullString("/poster.jpg"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	staticDir := app.CurrentSettings().StaticDir
 	moviePoster := func() string {
 		t.Helper()
 		w := serveAs(t, app, admin.ID, http.MethodGet, "/api/movies/details/"+strconv.FormatInt(movieID, 10), "")
-		if w.Code != http.StatusOK {
-			t.Fatalf("movie details: %d %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		var body struct {
 			Data struct {
 				Movie struct {
@@ -64,9 +61,7 @@ func TestDownloadImages_ServesTheMoviePosterFromTheStaticDirectory(t *testing.T)
 			} `json:"data"`
 		}
 		err := json.Unmarshal(w.Body.Bytes(), &body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return body.Data.Movie.PosterPath.String
 	}
 	saveDownloadImages := func(on bool) {
@@ -76,9 +71,7 @@ func TestDownloadImages_ServesTheMoviePosterFromTheStaticDirectory(t *testing.T)
 			body = strings.Replace(body, `"download_images": true`, `"download_images": false`, 1)
 		}
 		w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/general", body)
-		if w.Code != http.StatusOK {
-			t.Fatalf("save settings: %d %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 	}
 	waitForPass := func() {
 		t.Helper()

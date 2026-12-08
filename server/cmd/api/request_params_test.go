@@ -1,6 +1,7 @@
 package main
 
 import (
+	"igloo/cmd/internal/must"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -34,12 +35,8 @@ func TestParsePageAndPerPageKeepsTheOffsetInRange(t *testing.T) {
 	for _, maxPerPage := range []int64{libraryMaxPerPage, 100} {
 		request := httptest.NewRequest(http.MethodGet, "/?page=9223372036854775807&per_page=1000", nil)
 		page, perPage := parsePageAndPerPage(request, libraryDefaultPerPage, maxPerPage)
-		if perPage != maxPerPage {
-			t.Fatalf("per_page = %d, want %d", perPage, maxPerPage)
-		}
-		if page != math.MaxInt64/perPage {
-			t.Fatalf("page = %d, want %d", page, math.MaxInt64/perPage)
-		}
+		must.Eq(t, "per_page", perPage, maxPerPage)
+		must.Eq(t, "page", page, math.MaxInt64/perPage)
 		offset := (page - 1) * perPage
 		if offset < 0 {
 			t.Fatalf("offset = %d for per_page %d, want a nonnegative offset", offset, perPage)

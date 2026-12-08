@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
 )
 
 func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
@@ -73,9 +74,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
  INSERT INTO music_track_metadata(track_id,album_sort) VALUES(?,'Album, Contract');
  INSERT INTO music_album_metadata(album_id,spotify_date) VALUES(?,'2000-01-01');
  `, musicianID, albumID, trackID, albumID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	movieIDString := strconv.FormatInt(movieID, 10)
 	albumIDString := strconv.FormatInt(albumID, 10)
@@ -123,9 +122,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 
 	// One play of 120 s and one liked track (toggled above) must be reflected
 	// in the overview aggregates.
-	overview := httptest.NewRequest(http.MethodGet, "/api/music/user-stats/overview", nil)
-	overviewResponse := httptest.NewRecorder()
-	handler.ServeHTTP(overviewResponse, overview)
+	overviewResponse := serveRequest(t, handler, http.MethodGet, "/api/music/user-stats/overview", "")
 	var stats struct {
 		Data struct {
 			TotalPlays         int64   `json:"total_plays"`
@@ -135,9 +132,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(overviewResponse.Body.Bytes(), &stats)
-	if err != nil {
-		t.Fatalf("decode listening stats: %v", err)
-	}
+	must.NoErr(t, err, "decode listening stats")
 	if stats.Data.TotalPlays != 1 || stats.Data.TotalTimeListened != 120 || stats.Data.UniqueTracksPlayed != 1 || stats.Data.LikedTracksCount != 1 {
 		t.Fatalf("listening stats = %+v, want one 120 s play of one track and one liked track", stats.Data)
 	}
@@ -178,39 +173,29 @@ func TestListHandlers_ConformToOpenAPIWithRows(t *testing.T) {
 		"UPDATE movies SET certification = ?, year = ?, poster_path = ? WHERE id = ?",
 		"PG-13", 2026, "/contract-list.jpg", movieID,
 	)
-	if err != nil {
-		t.Fatalf("seed movie metadata: %v", err)
-	}
+	must.NoErr(t, err, "seed movie metadata")
 	movieGenreID := createMovieGenre(t, app, movieID, "Contract Genre")
 	moviePlaylistID := createMoviePlaylist(t, app, user.ID, movieID)
 	_, err = app.DB.Exec("INSERT INTO user_liked_movies (user_id, movie_id) VALUES (?, ?)", user.ID, movieID)
-	if err != nil {
-		t.Fatalf("like movie: %v", err)
-	}
+	must.NoErr(t, err, "like movie")
 
 	showID := seedContractShow(t, app)
 	var showGenreID int64
 	err = app.DB.QueryRow("SELECT genre_id FROM show_genres WHERE show_id = ?", showID).Scan(&showGenreID)
-	if err != nil {
-		t.Fatalf("read seeded show genre: %v", err)
-	}
+	must.NoErr(t, err, "read seeded show genre")
 
 	musicianID := createTestMusician(t, app, "Contract List Artist")
 	albumID := createTestAlbum(t, app, "Contract List Album", "Contract List Artist")
 	trackID := createTestTrack(t, app, "Contract List Track", "/music/contract-list.flac", albumID, musicianID)
 	err = app.Queries.LikeTrack(t.Context(), database.LikeTrackParams{UserID: user.ID, TrackID: trackID})
-	if err != nil {
-		t.Fatalf("like track: %v", err)
-	}
+	must.NoErr(t, err, "like track")
 	trackPlaylistID := createTrackPlaylistWithTrack(t, app, user.ID, trackID)
 	_, err = app.Queries.AddCollaborator(t.Context(), database.AddCollaboratorParams{
 		PlaylistID: trackPlaylistID,
 		UserID:     collaborator.ID,
 		CanEdit:    true,
 	})
-	if err != nil {
-		t.Fatalf("add playlist collaborator: %v", err)
-	}
+	must.NoErr(t, err, "add playlist collaborator")
 
 	handler := authenticatedRouter(t, app, user.ID)
 	moviePlaylist := strconv.FormatInt(moviePlaylistID, 10)
@@ -261,18 +246,14 @@ func createTrackPlaylistWithTrack(t *testing.T, app *Application, userID, trackI
 		Name:     "Contract List Playlist",
 		IsPublic: false,
 	})
-	if err != nil {
-		t.Fatalf("create track playlist: %v", err)
-	}
+	must.NoErr(t, err, "create track playlist")
 
 	_, err = app.Queries.AddTrackToPlaylist(t.Context(), database.AddTrackToPlaylistParams{
 		PlaylistID: playlist.ID,
 		TrackID:    trackID,
 		AddedBy:    sql.NullInt64{Int64: userID, Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("add track to playlist: %v", err)
-	}
+	must.NoErr(t, err, "add track to playlist")
 
 	return playlist.ID
 }
@@ -289,27 +270,21 @@ func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 		TmdbID:        9001,
 		ProfileSource: sql.NullString{String: "/artist.jpg", Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("create artist: %v", err)
-	}
+	must.NoErr(t, err, "create artist")
 	err = app.Queries.UpsertCast(ctx, database.UpsertCastParams{
 		MovieID:   movieID,
 		ArtistID:  artistID,
 		Character: "Contract Character",
 		CastOrder: 1,
 	})
-	if err != nil {
-		t.Fatalf("create cast credit: %v", err)
-	}
+	must.NoErr(t, err, "create cast credit")
 	err = app.Queries.UpsertCrew(ctx, database.UpsertCrewParams{
 		MovieID:    movieID,
 		ArtistID:   artistID,
 		Job:        "Director",
 		Department: "Directing",
 	})
-	if err != nil {
-		t.Fatalf("create crew credit: %v", err)
-	}
+	must.NoErr(t, err, "create crew credit")
 
 	createMovieGenre(t, app, movieID, "Contract Movie Genre")
 
@@ -317,16 +292,12 @@ func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 		Name:   "Contract Studio",
 		TmdbID: 9002,
 	})
-	if err != nil {
-		t.Fatalf("create production company: %v", err)
-	}
+	must.NoErr(t, err, "create production company")
 	err = app.Queries.CreateMovieProductionCompany(ctx, database.CreateMovieProductionCompanyParams{
 		MovieID:             movieID,
 		ProductionCompanyID: companyID,
 	})
-	if err != nil {
-		t.Fatalf("link production company: %v", err)
-	}
+	must.NoErr(t, err, "link production company")
 
 	extraVideoID, err := app.Queries.UpsertExtraVideo(ctx, database.UpsertExtraVideoParams{
 		Title:      "Contract Trailer",
@@ -335,16 +306,12 @@ func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 		Type:       "trailer",
 		Site:       "youtube",
 	})
-	if err != nil {
-		t.Fatalf("create extra video: %v", err)
-	}
+	must.NoErr(t, err, "create extra video")
 	err = app.Queries.CreateMovieExtraVideo(ctx, database.CreateMovieExtraVideoParams{
 		MovieID:      movieID,
 		ExtraVideoID: extraVideoID,
 	})
-	if err != nil {
-		t.Fatalf("link extra video: %v", err)
-	}
+	must.NoErr(t, err, "link extra video")
 
 	err = app.Queries.InsertVideoStream(ctx, database.InsertVideoStreamParams{
 		MovieID:     movieID,
@@ -355,9 +322,7 @@ func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 		Height:      1080,
 		FrameRate:   23.976,
 	})
-	if err != nil {
-		t.Fatalf("create video stream: %v", err)
-	}
+	must.NoErr(t, err, "create video stream")
 	err = app.Queries.InsertAudioStream(ctx, database.InsertAudioStreamParams{
 		MovieID:     movieID,
 		StreamIndex: 1,
@@ -366,9 +331,7 @@ func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 		Channels:    2,
 		IsDefault:   true,
 	})
-	if err != nil {
-		t.Fatalf("create audio stream: %v", err)
-	}
+	must.NoErr(t, err, "create audio stream")
 	err = app.Queries.InsertSubtitle(ctx, database.InsertSubtitleParams{
 		MovieID:     movieID,
 		StreamIndex: 2,
@@ -376,17 +339,13 @@ func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 		Language:    sql.NullString{String: "eng", Valid: true},
 		IsDefault:   true,
 	})
-	if err != nil {
-		t.Fatalf("create subtitle: %v", err)
-	}
+	must.NoErr(t, err, "create subtitle")
 	err = app.Queries.InsertChapter(ctx, database.InsertChapterParams{
 		MovieID:   movieID,
 		Title:     "Contract Chapter",
 		StartTime: 0,
 	})
-	if err != nil {
-		t.Fatalf("create chapter: %v", err)
-	}
+	must.NoErr(t, err, "create chapter")
 }
 
 // A track's album artists, its musician's albums and its musician's genres are
@@ -416,9 +375,7 @@ func seedTrackRelationships(t *testing.T, app *Application, trackID, musicianID 
 		TrackID:    trackID,
 		MusicianID: musicianID,
 	})
-	if err != nil {
-		t.Fatalf("credit musician on track: %v", err)
-	}
+	must.NoErr(t, err, "credit musician on track")
 }
 
 func TestListeningStatisticsPaginationConformsToOpenAPI(t *testing.T) {
@@ -442,9 +399,7 @@ func TestListeningStatisticsPaginationConformsToOpenAPI(t *testing.T) {
 				request := httptest.NewRequest(http.MethodGet, "/api/music/user-stats/"+endpoint.path+"?"+query, nil)
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
-				if response.Code != http.StatusOK {
-					t.Fatalf("status = %d: %s", response.Code, response.Body.String())
-				}
+				must.Status(t, response, http.StatusOK)
 				var body struct {
 					Data struct {
 						Limit  int64  `json:"limit"`
@@ -452,9 +407,7 @@ func TestListeningStatisticsPaginationConformsToOpenAPI(t *testing.T) {
 					} `json:"data"`
 				}
 				err := json.Unmarshal(response.Body.Bytes(), &body)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				wantLimit := endpoint.defaultLimit
 				if query == "limit=1" {
 					wantLimit = 1
@@ -462,9 +415,7 @@ func TestListeningStatisticsPaginationConformsToOpenAPI(t *testing.T) {
 				if query == "limit=999" {
 					wantLimit = endpoint.cap
 				}
-				if body.Data.Limit != wantLimit {
-					t.Fatalf("limit = %d, want %d", body.Data.Limit, wantLimit)
-				}
+				must.Eq(t, "limit", body.Data.Limit, wantLimit)
 				if endpoint.hasOffset {
 					wantOffset := int64(0)
 					if query == "offset=7" {
@@ -513,9 +464,7 @@ func TestRecordPlayEventDurationBoundaries(t *testing.T) {
 				assertOpenAPIResponse(t, "recordPlayEvent", request, response)
 				var count int
 				err := app.DB.QueryRow("SELECT count(*) FROM user_play_history").Scan(&count)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if count != 0 {
 					t.Fatal("rejected play event was stored")
 				}

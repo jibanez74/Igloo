@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -42,9 +43,7 @@ func TestSampleLibraryReadOnly(t *testing.T) {
 	firstProbes := probe.Calls()
 	t.Logf("first scan real probes: %d", firstProbes)
 	rows, err := s.Queries.GetShowScanIndex(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(rows) == 0 {
 		t.Fatal("sample scan imported no files")
 	}
@@ -99,15 +98,11 @@ func assertEveryDiscoveredFileReachedTheCatalog(t *testing.T, status Status, cat
 func logShowDirectoryCounts(t *testing.T, root string, rows []database.GetShowScanIndexRow) {
 	t.Helper()
 	absolute, err := filepath.Abs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	counts := make(map[string]int)
 	for _, row := range rows {
 		relative, err := filepath.Rel(absolute, row.FilePath)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		counts[strings.Split(relative, string(filepath.Separator))[0]]++
 	}
 	directories := make([]string, 0, len(counts))
@@ -133,36 +128,24 @@ func (l *sampleLogger) Error(msg string, args ...any) { l.t.Log("ERROR", msg, ar
 func sampleCatalogSnapshot(t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
 	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND (name = 'shows' OR name GLOB 'show_*') ORDER BY name")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var tables []string
 	for rows.Next() {
 		var table string
 		err = rows.Scan(&table)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		tables = append(tables, table)
 	}
 	err = rows.Err()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = rows.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snapshot := make(map[string][]string, len(tables))
 	for _, table := range tables {
 		rows, err := db.Query(`SELECT * FROM "` + strings.ReplaceAll(table, `"`, `""`) + `"`)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		columns, err := rows.Columns()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var records []string
 		for rows.Next() {
 			values := make([]any, len(columns))
@@ -171,23 +154,15 @@ func sampleCatalogSnapshot(t *testing.T, db *sql.DB) map[string][]string {
 				pointers[i] = &values[i]
 			}
 			err = rows.Scan(pointers...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			encoded, err := json.Marshal(values)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			records = append(records, string(encoded))
 		}
 		err = rows.Err()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = rows.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		sort.Strings(records)
 		snapshot[table] = records
 		t.Logf("%s: %d rows", table, len(records))
@@ -211,9 +186,7 @@ func TestShowLibraryBenchmark(t *testing.T) {
 	for _, run := range []string{"fresh", "unchanged"} {
 		scannertest.MeasureRun(t, run, func() string {
 			err := s.scan(root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			status := s.Status()
 			return fmt.Sprintf("total=%d processed=%d imported=%d updated=%d unchanged=%d failed=%d deferred=%d episodes=%d", status.Total, status.Processed, status.Imported, status.Updated, status.Unchanged, status.Failed, status.Deferred, status.Episodes)
 		})

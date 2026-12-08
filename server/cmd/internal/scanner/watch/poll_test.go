@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -28,9 +29,7 @@ func newPollFixture(t *testing.T, files ...string) *pollFixture {
 func armPollFixture(t *testing.T, root string) *pollFixture {
 	t.Helper()
 	resolved, err := resolveRoot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f := &pollFixture{now: time.Now()}
 	f.p = &poller{root: resolved, configuredRoot: root, resolve: resolveRoot, extensions: map[string]bool{"mkv": true}, timing: defaultPollTiming,
 		now: func() time.Time { return f.now }, layout: layout{root: resolved}, offline: true}
@@ -70,13 +69,9 @@ func TestPollRenameWaitsForReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPollFixture(t, "Show/Season 1/a.mkv")
 			err := os.MkdirAll(filepath.Dir(filepath.Join(f.p.root, tc.next)), 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.Rename(filepath.Join(f.p.root, tc.old), filepath.Join(f.p.root, tc.next))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			f.poll(t, 0, nil)
 			// The session's 30-second cap cannot release a removal while its
 			// replacement is waiting for the poller's 60-second quiet period.
@@ -91,18 +86,12 @@ func TestPollAtomicReplacementAtExistingName(t *testing.T) {
 	f := newPollFixture(t, "movie.mkv")
 	path := filepath.Join(f.p.root, "movie.mkv")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	temp := scannertest.WriteFile(t, filepath.Join(f.p.root, "download.part"), "other")
 	err = os.Chtimes(temp, info.ModTime(), info.ModTime())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(temp, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.poll(t, 0, nil)
 	f.poll(t, 70*time.Second, map[string]changeKind{"movie.mkv": changeSettled})
 	f.poll(t, time.Minute, nil)
@@ -123,22 +112,16 @@ func TestPollRemovalLifecycle(t *testing.T) {
 			old := filepath.Join(f.p.root, "old.mkv")
 			next := filepath.Join(f.p.root, "new.mkv")
 			err := os.Rename(old, next)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			f.poll(t, 0, nil)
 			switch action {
 			case "vanish":
 				err = os.Remove(next)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				f.poll(t, time.Second, map[string]changeKind{"old.mkv": changeRemoved, "new.mkv": changeRemoved})
 			case "reappear":
 				err = os.Rename(next, old)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				f.poll(t, 0, nil)
 				f.poll(t, 70*time.Second, map[string]changeKind{"old.mkv": changeSettled, "new.mkv": changeRemoved})
 			case "rewrite":
@@ -166,9 +149,7 @@ func TestPollStandaloneDeletionAndFiltering(t *testing.T) {
 	f := newPollFixture(t, "old.mkv")
 	f.p.allow = func(root, path string) bool { return filepath.Base(path) != "Extras" }
 	err := os.Remove(filepath.Join(f.p.root, "old.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scannertest.WriteFile(t, filepath.Join(f.p.root, "download.part"), "temporary")
 	scannertest.WriteFile(t, filepath.Join(f.p.root, "Extras", "ignored.mkv"), "extra")
 	f.poll(t, 0, map[string]changeKind{"old.mkv": changeRemoved})
@@ -178,15 +159,11 @@ func TestPollStandaloneDeletionAndFiltering(t *testing.T) {
 func TestPollKeepsCompletedAdditionsWithHeldRemovals(t *testing.T) {
 	f := newPollFixture(t, "old.mkv")
 	err := os.Rename(filepath.Join(f.p.root, "old.mkv"), filepath.Join(f.p.root, "new.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	later := scannertest.WriteFile(t, filepath.Join(f.p.root, "later.mkv"), "copying")
 	future := f.now.Add(2 * time.Minute)
 	err = os.Chtimes(later, future, future)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.poll(t, 0, nil)
 	f.poll(t, 70*time.Second, nil)
 	f.poll(t, 2*time.Minute, map[string]changeKind{
@@ -214,9 +191,7 @@ func TestPollSessionRetriesCompleteRenameBatch(t *testing.T) {
 		s.handlePoll(report)
 	}
 	err := os.Rename(filepath.Join(f.p.root, "old.mkv"), filepath.Join(f.p.root, "new.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	poll(0)
 	f.now = f.now.Add(3 * time.Second)
 	s.dispatch(f.now)
@@ -242,26 +217,18 @@ func TestPollerReportsNoRemovalsFromAReplacedDirectory(t *testing.T) {
 			f := newPollFixture(t, "Share/a.mkv")
 			if pendingRename {
 				err := os.Rename(filepath.Join(f.p.root, "Share/a.mkv"), filepath.Join(f.p.root, "Share/b.mkv"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				f.poll(t, 0, nil)
 			}
 			// A replacement directory proves nothing about missing files, just
 			// like an empty mount point. Pre-create it to prevent inode reuse.
 			empty := filepath.Join(t.TempDir(), "empty")
 			err := os.Mkdir(empty, 0700)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.RemoveAll(filepath.Join(f.p.root, "Share"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = os.Rename(empty, filepath.Join(f.p.root, "Share"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			f.poll(t, 70*time.Second, nil)
 			f.poll(t, time.Minute, nil)
 		})
@@ -271,9 +238,7 @@ func TestPollerReportsNoRemovalsFromAReplacedDirectory(t *testing.T) {
 func TestPollerPausesWhileTheRootIsGoneAndReportsNoRemovals(t *testing.T) {
 	f := newPollFixture(t, "a.mkv")
 	err := os.RemoveAll(f.p.root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	report := f.p.poll()
 	if !report.offline || len(report.changes) != 0 {
 		t.Fatalf("root gone: %+v", report)
@@ -294,15 +259,11 @@ func TestPollerPausesWhileTheRootIsGoneAndReportsNoRemovals(t *testing.T) {
 func TestPollAnUnreadableFileDoesNotHoldRemovalsBack(t *testing.T) {
 	f := newPollFixture(t, "a.mkv")
 	err := os.Remove(filepath.Join(f.p.root, "a.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A symlink to itself never stats, so it can never settle: it goes to the
 	// scanner, which reports it, and the removal with it.
 	err = os.Symlink("loop.mkv", filepath.Join(f.p.root, "loop.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.poll(t, 0, map[string]changeKind{"a.mkv": changeRemoved, "loop.mkv": changeSettled})
 	f.poll(t, time.Minute, nil)
 }
@@ -311,9 +272,7 @@ func TestPollHoldForSettlingFilesEndsAtTheCap(t *testing.T) {
 	f := newPollFixture(t, "a.mkv")
 	f.p.timing.holdCap = time.Minute
 	err := os.Remove(filepath.Join(f.p.root, "a.mkv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	growing := scannertest.WriteFile(t, filepath.Join(f.p.root, "recording.mkv"), "r")
 	f.poll(t, 0, nil)
 	content := "r"
@@ -335,9 +294,7 @@ func TestPollResettlesADeferredFile(t *testing.T) {
 	f.p.resettleSignal = make(chan struct{}, 1)
 	// The scanner saw the file change after the poller had settled it.
 	err := os.WriteFile(path, []byte("still copying"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.p.resettle("a.mkv")
 	f.p.drainResettling()
 	if _, settling := f.p.settling[path]; !settling {
@@ -347,9 +304,7 @@ func TestPollResettlesADeferredFile(t *testing.T) {
 	f.poll(t, 0, nil)
 	f.poll(t, 30*time.Second, nil)
 	err = os.WriteFile(path, []byte("still copying, more"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Changed metadata starts the wait over, as for any settling file.
 	f.poll(t, 70*time.Second, nil)
 	f.poll(t, 70*time.Second, map[string]changeKind{"a.mkv": changeSettled})
@@ -363,19 +318,13 @@ func lockDirectory(t *testing.T, directory string) func() {
 		t.Skip("root reads every directory")
 	}
 	err := os.MkdirAll(directory, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	unlock := func() {
 		err := os.Chmod(directory, 0o755)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	err = os.Chmod(directory, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.Chmod(directory, 0o755) })
 	return unlock
 }
@@ -409,13 +358,9 @@ func TestPollRetriesADirectoryThatCouldNotBeListed(t *testing.T) {
 func retargetSymlink(t *testing.T, link, target string) {
 	t.Helper()
 	err := os.Symlink(target, link+".next")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = os.Rename(link+".next", link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestPollReportsRetargetBeforeOldChanges(t *testing.T) {

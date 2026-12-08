@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -62,9 +63,7 @@ func TestDeletedUsersOtherSessionsAreSignedOut(t *testing.T) {
 		}
 
 		w := serveWithCookie(t, app, deleting, http.MethodDelete, "/api/user", "")
-		if w.Code != http.StatusOK {
-			t.Fatalf("delete status = %d: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		if code := sessionProbe(t, app, other, ""); code != http.StatusUnauthorized {
 			t.Fatalf("other session after delete = %d, want 401", code)
 		}
@@ -81,9 +80,7 @@ func TestDeletedUsersOtherSessionsAreSignedOut(t *testing.T) {
 		}
 
 		w := serveAs(t, app, admin.ID, http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(user.ID, 10), "")
-		if w.Code != http.StatusOK {
-			t.Fatalf("admin delete status = %d: %s", w.Code, w.Body.String())
-		}
+		must.Status(t, w, http.StatusOK)
 		if code := sessionProbe(t, app, session, ""); code != http.StatusUnauthorized {
 			t.Fatalf("session after admin delete = %d, want 401", code)
 		}
@@ -105,9 +102,7 @@ func TestPasswordChangeSignsOutOtherSessionsAndDevices(t *testing.T) {
 
 	body := fmt.Sprintf(`{"current_password":%q,"new_password":"a brand new password"}`, testUserPassword)
 	w := serveWithCookie(t, app, changing, http.MethodPut, "/api/user/password", body)
-	if w.Code != http.StatusOK {
-		t.Fatalf("change status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	renewed := renewedSessionCookie(t, app, w)
 
 	if code := sessionProbe(t, app, renewed, ""); code != http.StatusOK {
@@ -131,9 +126,7 @@ func TestAdminPasswordResetSignsOutTheUser(t *testing.T) {
 	token := createTestDevice(t, app, user.ID, "Phone", "android")
 
 	w := serveWithCookie(t, app, adminSession, http.MethodPut, "/api/admin/users/"+strconv.FormatInt(user.ID, 10)+"/password", `{"password":"a brand new password"}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("reset status = %d: %s", w.Code, w.Body.String())
-	}
+	must.Status(t, w, http.StatusOK)
 	if code := sessionProbe(t, app, userSession, ""); code != http.StatusUnauthorized {
 		t.Fatalf("user session after reset = %d, want 401", code)
 	}
@@ -174,9 +167,7 @@ func TestLoginAttemptsShareOneBudget(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 	assertOpenAPIResponse(t, "authenticateUser", req, w)
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("login past the budget = %d, want 429", w.Code)
-	}
+	must.Status(t, w, http.StatusTooManyRequests)
 	if got := w.Header().Get("Retry-After"); got == "" {
 		t.Fatal("login past the budget sent no Retry-After")
 	}
@@ -201,9 +192,7 @@ func TestPasswordChangeCurrentPasswordChecksAreLimited(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	assertOpenAPIExchange(t, "updateUserPassword", req, w)
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("attempt past the budget = %d, want 429", w.Code)
-	}
+	must.Status(t, w, http.StatusTooManyRequests, "attempt past the budget")
 }
 
 // A stolen device token must not be able to delete the account or move it to
@@ -277,17 +266,13 @@ func TestCurrentAuthUserRejectsARevokedSession(t *testing.T) {
 	session := newAuthSessionCookie(t, app, user.ID)
 
 	_, err := app.changePassword(t.Context(), user.ID, "new hash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.AddCookie(session)
 	w := httptest.NewRecorder()
 	app.Router.ServeHTTP(w, req)
 	assertOpenAPIExchange(t, "getCurrentAuthUser", req, w)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("revoked session on /api/auth/user = %d, want 401", w.Code)
-	}
+	must.Status(t, w, http.StatusUnauthorized)
 }
 
 // A login reads the session version before its password check, so a password
@@ -313,9 +298,7 @@ func TestLoginKeepsANewerCachedSessionVersion(t *testing.T) {
 			req := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", body)
 			w := httptest.NewRecorder()
 			app.Router.ServeHTTP(w, req)
-			if w.Code != http.StatusOK {
-				t.Fatalf("login status = %d: %s", w.Code, w.Body.String())
-			}
+			must.Status(t, w, http.StatusOK)
 
 			cached, found := app.SessionVersionCache.Get(sessionVersionKey(user.ID))
 			if !found || cached.(int64) != tc.cached {

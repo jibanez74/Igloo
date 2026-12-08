@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"igloo/cmd/internal/must"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,9 +57,7 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 				dir := t.TempDir()
 
 				err := os.Mkdir(filepath.Join(dir, "app.log"), 0o755)
-				if err != nil {
-					t.Fatalf("create directory: %v", err)
-				}
+				must.NoErr(t, err, "create directory")
 
 				return &LoggerConfig{LogDir: dir}
 			},
@@ -94,15 +93,11 @@ func TestNewFileLogger(t *testing.T) {
 		cfg := &LoggerConfig{LogDir: dir}
 
 		_, closer, err := New(cfg)
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
+		must.NoErr(t, err, "New")
 		defer closer()
 
 		_, err = os.Stat(filepath.Join(dir, "app.log"))
-		if err != nil {
-			t.Fatalf("expected app.log to be created: %v", err)
-		}
+		must.NoErr(t, err, "expected app.log to be created")
 
 		if cfg.LogFile != "" {
 			t.Errorf("cfg.LogFile = %q, want it to stay empty", cfg.LogFile)
@@ -113,17 +108,13 @@ func TestNewFileLogger(t *testing.T) {
 		dir := t.TempDir()
 
 		logger, closer, err := New(&LoggerConfig{LogDir: dir, LogFile: "test.log"})
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
+		must.NoErr(t, err, "New")
 
 		logger.Info("test message", "key", "value")
 		logger.Debug("debug message", "key", "hidden")
 
 		err = closer()
-		if err != nil {
-			t.Fatalf("closer: %v", err)
-		}
+		must.NoErr(t, err, "closer")
 
 		lines := readLogLines(t, filepath.Join(dir, "test.log"))
 		if len(lines) != 1 {
@@ -143,17 +134,13 @@ func TestNewFileLogger(t *testing.T) {
 		dir := t.TempDir()
 
 		logger, closer, err := New(&LoggerConfig{Debug: true, LogDir: dir, LogFile: "test.log"})
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
+		must.NoErr(t, err, "New")
 
 		logger.Info("info message")
 		logger.Debug("debug message")
 
 		err = closer()
-		if err != nil {
-			t.Fatalf("closer: %v", err)
-		}
+		must.NoErr(t, err, "closer")
 
 		lines := readLogLines(t, filepath.Join(dir, "test.log"))
 		if len(lines) != 2 {
@@ -167,14 +154,10 @@ func TestNewFileLogger(t *testing.T) {
 
 	t.Run("closer reports a repeated close", func(t *testing.T) {
 		_, closer, err := New(&LoggerConfig{LogDir: t.TempDir(), LogFile: "test.log"})
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
+		must.NoErr(t, err, "New")
 
 		err = closer()
-		if err != nil {
-			t.Fatalf("first close: %v", err)
-		}
+		must.NoErr(t, err, "first close")
 
 		err = closer()
 		if err == nil {
@@ -221,9 +204,7 @@ func TestNewStdoutLogger(t *testing.T) {
 				logger.Debug("debug message")
 			})
 
-			if newErr != nil {
-				t.Fatalf("New: %v", newErr)
-			}
+			must.NoErr(t, newErr, "New")
 
 			if closer == nil {
 				t.Fatal("expected a non-nil closer")

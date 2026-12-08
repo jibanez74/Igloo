@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/must"
 )
 
 func TestRunMetadataRejectsEmptyPath(t *testing.T) {
@@ -31,9 +32,7 @@ func TestRunMetadataValidJSON(t *testing.T) {
 	})}
 
 	result, err := probe.GetMetadata(context.Background(), "/tmp/song.mp3")
-	if err != nil {
-		t.Fatalf("GetMetadata failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMetadata failed")
 
 	if len(result.Streams) != 1 {
 		t.Fatalf("len(Streams) = %d, want 1", len(result.Streams))
@@ -145,9 +144,7 @@ func TestGetAudioMetadataRequestsScannerFields(t *testing.T) {
 	})}
 
 	_, err := probe.GetAudioMetadata(context.Background(), "/tmp/song.mp3")
-	if err != nil {
-		t.Fatalf("GetAudioMetadata failed: %v", err)
-	}
+	must.NoErr(t, err, "GetAudioMetadata failed")
 
 	args := fakebin.ReadLog(t, argsLog)
 	requireArgumentValue(t, args, "-print_format", "json")
@@ -169,9 +166,7 @@ func TestFormatTagsUnmarshalAliases(t *testing.T) {
 		"albumsort": "Album Sort",
 		"artistsort": "Artist Sort"
 	}`), &tags)
-	if err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Unmarshal failed")
 
 	if tags.Title != "Song Title" {
 		t.Fatalf("Title = %q, want %q", tags.Title, "Song Title")
@@ -208,9 +203,7 @@ func TestFormatTagsAliasPrecedence(t *testing.T) {
 		"sortname": "Canonical Sort",
 		"titlesort": "Alias Sort"
 	}`), &tags)
-	if err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Unmarshal failed")
 
 	if tags.Track != "3" {
 		t.Fatalf("Track = %q, want canonical %q over alias", tags.Track, "3")
@@ -257,9 +250,7 @@ func TestStreamTagsUnmarshalNormalizesKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var tags StreamTags
 			err := json.Unmarshal([]byte(tc.payload), &tags)
-			if err != nil {
-				t.Fatalf("Unmarshal failed: %v", err)
-			}
+			must.NoErr(t, err, "Unmarshal failed")
 			if tags.Title != tc.wantTitle {
 				t.Errorf("Title = %q, want %q", tags.Title, tc.wantTitle)
 			}
@@ -306,9 +297,7 @@ func TestStreamRotationFromSideDataList(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var stream Stream
 			err := json.Unmarshal([]byte(tc.payload), &stream)
-			if err != nil {
-				t.Fatalf("Unmarshal failed: %v", err)
-			}
+			must.NoErr(t, err, "Unmarshal failed")
 			deg, hasMatrix := stream.Rotation()
 			if deg != tc.wantDeg || hasMatrix != tc.wantMatrix {
 				t.Errorf("Rotation() = (%d, %v), want (%d, %v)", deg, hasMatrix, tc.wantDeg, tc.wantMatrix)
@@ -352,9 +341,7 @@ func TestStreamDolbyVisionFromSideDataList(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var stream Stream
 			err := json.Unmarshal([]byte(tc.payload), &stream)
-			if err != nil {
-				t.Fatalf("Unmarshal failed: %v", err)
-			}
+			must.NoErr(t, err, "Unmarshal failed")
 			profile, compatibility, hasRecord := stream.DolbyVision()
 			if profile != tc.wantProfile || compatibility != tc.wantCompatibility || hasRecord != tc.wantRecord {
 				t.Errorf("DolbyVision() = (%d, %d, %v), want (%d, %d, %v)", profile, compatibility, hasRecord, tc.wantProfile, tc.wantCompatibility, tc.wantRecord)
@@ -442,9 +429,7 @@ func TestFormatTagsReadMusicFieldsInEachContainerSpelling(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var tags FormatTags
 			err := json.Unmarshal([]byte(tc.payload), &tags)
-			if err != nil {
-				t.Fatalf("Unmarshal failed: %v", err)
-			}
+			must.NoErr(t, err, "Unmarshal failed")
 			if tags != tc.want {
 				t.Errorf("tags = %+v, want %+v", tags, tc.want)
 			}
@@ -464,9 +449,7 @@ func TestAudioTagsFillBlanksFromTheAudioStream(t *testing.T) {
 				"TITLE": "Stream Title", "ARTIST": "Stream Artist", "ALBUM": "Summer Hits 2010",
 				"TRACKNUMBER": "2", "TRACKTOTAL": "3", "COMPILATION": "1"}}
 		]}`), &result)
-	if err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Unmarshal failed")
 
 	tags := result.AudioTags()
 	if tags.Title != "Container Title" {
@@ -494,9 +477,7 @@ func TestAudioTagsWithoutAnAudioStreamAreTheContainers(t *testing.T) {
 func TestStreamTagsUnmarshalPictureComment(t *testing.T) {
 	var stream Stream
 	err := json.Unmarshal([]byte(`{"index": 1, "codec_type": "video", "disposition": {"attached_pic": 1}, "tags": {"COMMENT": " Cover (front) "}}`), &stream)
-	if err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Unmarshal failed")
 	if stream.Index != 1 || stream.Disposition.AttachedPic != 1 || stream.Tags.Comment != "Cover (front)" {
 		t.Fatalf("stream = index %d, attached_pic %d, comment %q; want 1, 1, %q", stream.Index, stream.Disposition.AttachedPic, stream.Tags.Comment, "Cover (front)")
 	}

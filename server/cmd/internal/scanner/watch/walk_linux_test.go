@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"igloo/cmd/internal/must"
 	"os"
 	"testing"
 )
@@ -22,9 +23,7 @@ func TestWalkLibraryDirsRecognizesAMountAtTheSubtreeRoot(t *testing.T) {
 		mounts[path] = mount
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !mounts["/proc"] || len(mounts) != 1 {
 		t.Fatalf("visited %v, want /proc as a mount", mounts)
 	}

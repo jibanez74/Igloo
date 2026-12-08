@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"igloo/cmd/internal/must"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,15 +24,11 @@ func newTestWriter(tb testing.TB, maxBytes int64, seed string, flushInterval tim
 
 	if seed != "" {
 		err := os.WriteFile(path, []byte(seed), 0o644)
-		if err != nil {
-			tb.Fatalf("seed log file: %v", err)
-		}
+		must.NoErr(tb, err, "seed log file")
 	}
 
 	rw, err := newRotatingWriter(path, maxBytes, flushInterval)
-	if err != nil {
-		tb.Fatalf("create rotating writer: %v", err)
-	}
+	must.NoErr(tb, err, "create rotating writer")
 
 	tb.Cleanup(func() {
 		rw.Close()
@@ -61,14 +58,10 @@ func requireWriterRecovered(t *testing.T, rw *rotatingWriter, path string) {
 	t.Helper()
 
 	_, err := rw.Write([]byte("recovered\n"))
-	if err != nil {
-		t.Fatalf("write after a failed rotation: %v", err)
-	}
+	must.NoErr(t, err, "write after a failed rotation")
 
 	err = rw.Flush()
-	if err != nil {
-		t.Fatalf("flush after a failed rotation: %v", err)
-	}
+	must.NoErr(t, err, "flush after a failed rotation")
 
 	lines := readLogLines(t, path)
 	if len(lines) == 0 || lines[len(lines)-1] != "recovered" {
@@ -84,9 +77,7 @@ func writeRegularFile(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "notadir")
 
 	err := os.WriteFile(path, []byte("test"), 0o644)
-	if err != nil {
-		t.Fatalf("write regular file: %v", err)
-	}
+	must.NoErr(t, err, "write regular file")
 
 	return path
 }
@@ -96,9 +87,7 @@ func readLogLines(t *testing.T, path string) []string {
 	t.Helper()
 
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read log file: %v", err)
-	}
+	must.NoErr(t, err, "read log file")
 
 	trimmed := strings.TrimSuffix(string(data), "\n")
 	if trimmed == "" {
@@ -115,9 +104,7 @@ func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("create pipe: %v", err)
-	}
+	must.NoErr(t, err, "create pipe")
 
 	original := os.Stdout
 	os.Stdout = writer
@@ -144,16 +131,12 @@ func captureStdout(t *testing.T, fn func()) string {
 	os.Stdout = original
 
 	err = writer.Close()
-	if err != nil {
-		t.Fatalf("close pipe writer: %v", err)
-	}
+	must.NoErr(t, err, "close pipe writer")
 
 	output := <-captured
 
 	err = reader.Close()
-	if err != nil {
-		t.Fatalf("close pipe reader: %v", err)
-	}
+	must.NoErr(t, err, "close pipe reader")
 
 	return output
 }

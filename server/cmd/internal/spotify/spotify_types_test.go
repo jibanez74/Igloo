@@ -2,6 +2,7 @@ package spotify
 
 import (
 	"encoding/json"
+	"igloo/cmd/internal/must"
 	"testing"
 	"time"
 )
@@ -44,9 +45,7 @@ func TestNumericDecodesIntegersFloatsAndNull(t *testing.T) {
 		Null    Numeric `json:"null"`
 	}
 	err := json.Unmarshal([]byte(`{"integer":42,"float":1.5e6,"null":null}`), &got)
-	if err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
+	must.NoErr(t, err, "Unmarshal")
 	if got.Integer != 42 || got.Float != 1_500_000 || got.Null != 0 {
 		t.Fatalf("decoded = %+v, want 42, 1500000 and 0", got)
 	}
@@ -85,9 +84,7 @@ func TestCatalogTypesDecodeSpotifyPayloads(t *testing.T) {
 				"external_urls": {"spotify": "https://open.spotify.com/track/track1"}
 			}]}
 		}`), &result)
-		if err != nil {
-			t.Fatalf("Unmarshal: %v", err)
-		}
+		must.NoErr(t, err, "Unmarshal")
 
 		artist := result.Artists.Items[0]
 		if artist.ID.String() != "artist1" || artist.Name != "Radiohead" || artist.Images[0].URL != "https://i.scdn.co/artist-640.jpg" {
@@ -123,9 +120,7 @@ func TestCatalogTypesDecodeSpotifyPayloads(t *testing.T) {
 			"external_ids": {"upc": "634904078164"},
 			"images": [{"url": "https://i.scdn.co/album-640.jpg"}]
 		}`), &album)
-		if err != nil {
-			t.Fatalf("Unmarshal: %v", err)
-		}
+		must.NoErr(t, err, "Unmarshal")
 
 		if album.ID.String() != "album1" || album.AlbumType != "album" || album.TotalTracks != 12 ||
 			album.Images[0].URL != "https://i.scdn.co/album-640.jpg" ||
