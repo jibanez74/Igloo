@@ -26,7 +26,7 @@ func TestBuildHLSArgs_ReadratePacing(t *testing.T) {
 	requireArgumentBefore(t, args, "-readrate", "-i")
 }
 
-// Codec selection is driven by the profile plus the CopyVideo/CopyAudio flags;
+// Codec selection is driven by the profile plus the CopyAudio flag;
 // each case pins the encoder, filter, and audio arguments the combination must
 // and must not produce.
 func TestBuildHLSArgs_CodecSelection(t *testing.T) {
@@ -37,7 +37,6 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 		device     string
 		videoIndex int
 		audioIndex int
-		copyVideo  bool
 		copyAudio  bool
 		videoTag   string
 		want       []string
@@ -77,38 +76,14 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			notWant:    []string{"-b:a"},
 		},
 		{
-			name:       "copies both streams",
-			profile:    helpers.HLS_PROFILE_720P_3MBPS,
-			audioIndex: 0,
-			copyVideo:  true,
-			copyAudio:  true,
-			want:       []string{"-c:v copy", "-c:a copy"},
-			// Copy output splits on whatever keyframes the source carries, and
-			// the remux validator only samples four fragments, so FFmpeg must
-			// not stamp the playlist as independently decodable throughout.
-			notWant: []string{"libx264", "-hwaccel", "independent_segments", "-tag:v"},
-		},
-		{
-			name:       "copies video and transcodes audio",
-			profile:    helpers.HLS_PROFILE_1080P_8MBPS,
-			audioIndex: 1,
-			copyVideo:  true,
-			want:       []string{"-c:v copy", "-c:a aac", "-ac 2", "-b:a 320k"},
-			notWant: []string{
-				"libx264", "-hwaccel", "scale=",
-				"-b:v", "-maxrate", "-bufsize",
-				"-sc_threshold", "-force_key_frames",
-			},
-		},
-		{
 			name:       "remux transcodes audio to AAC",
 			profile:    helpers.HLS_PROFILE_REMUX,
-			audioIndex: 0,
-			want:       []string{"-c:v copy", "-c:a aac"},
+			audioIndex: 1,
+			want:       []string{"-c:v copy", "-c:a aac", "-ac 2", "-b:a 320k"},
 			notWant: []string{
 				"libx264", "h264_videotoolbox", "h264_nvenc", "h264_qsv",
-				"-hwaccel", "scale=", "-sc_threshold", "-force_key_frames",
-				"independent_segments",
+				"-hwaccel", "scale=", "-b:v", "-maxrate", "-bufsize",
+				"-sc_threshold", "-force_key_frames", "independent_segments",
 			},
 		},
 		{
@@ -117,6 +92,10 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			audioIndex: 0,
 			copyAudio:  true,
 			want:       []string{"-c:v copy", "-c:a copy"},
+			// Copy output splits on whatever keyframes the source carries, and
+			// the remux validator only samples four fragments, so FFmpeg must
+			// not stamp the playlist as independently decodable throughout.
+			notWant: []string{"libx264", "-hwaccel", "independent_segments", "-tag:v"},
 		},
 		{
 			// Choosing a non-first audio track on a direct-playable file
@@ -126,7 +105,6 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			sourcePath: "/s.mp4",
 			profile:    helpers.HLS_PROFILE_REMUX,
 			audioIndex: 4,
-			copyVideo:  true,
 			copyAudio:  true,
 			want:       []string{"-map 0:4", "-c:v copy", "-c:a copy"},
 		},
@@ -191,8 +169,7 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			params.Profile = tt.profile
 			params.VideoStreamIndex = tt.videoIndex
 			params.AudioStreamIndex = tt.audioIndex
-			params.HWDevice = device
-			params.CopyVideo = tt.copyVideo
+			params.Device = device
 			params.CopyAudio = tt.copyAudio
 			params.CopyVideoTag = tt.videoTag
 			params.Capabilities = Capabilities{}
@@ -225,9 +202,6 @@ func TestBuildHLSArgs_SeekOffset(t *testing.T) {
 		startSec  float64
 		device    string
 		copyVideo bool
-		// remuxOnly sets the remux profile without CopyVideo, which still
-		// copies the video.
-		remuxOnly bool
 		wantSS    string
 		wantOrder [][2]string
 		// wantInexact expects -noaccurate_seek, which only copy-video sessions
@@ -244,14 +218,6 @@ func TestBuildHLSArgs_SeekOffset(t *testing.T) {
 			name:        "copy video seeks inexactly so audio starts at its keyframe",
 			startSec:    1790,
 			copyVideo:   true,
-			wantSS:      "1790.000",
-			wantOrder:   [][2]string{{"-noaccurate_seek", "-ss"}, {"-ss", "-i"}},
-			wantInexact: true,
-		},
-		{
-			name:        "remux profile seeks inexactly without CopyVideo",
-			startSec:    1790,
-			remuxOnly:   true,
 			wantSS:      "1790.000",
 			wantOrder:   [][2]string{{"-noaccurate_seek", "-ss"}, {"-ss", "-i"}},
 			wantInexact: true,
@@ -285,16 +251,11 @@ func TestBuildHLSArgs_SeekOffset(t *testing.T) {
 				device = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 			}
 			params := basicHLSParams(testHLSOutDir)
-			params.HWDevice = device
+			params.Device = device
 			params.StartSec = tt.startSec
 			params.Capabilities = Capabilities{}
 			if tt.copyVideo {
 				params.Profile = helpers.HLS_PROFILE_REMUX
-				params.CopyVideo = true
-			}
-			if tt.remuxOnly {
-				params.Profile = helpers.HLS_PROFILE_REMUX
-				params.CopyVideo = false
 			}
 			args := hlsArgs(t, params)
 
@@ -326,7 +287,7 @@ func TestBuildHLSArgs_RejectsInvalidParams(t *testing.T) {
 			name: "disallowed profile",
 			params: HLSParams{
 				SourcePath: "/s", OutDir: outDir, Profile: "4k_20mbps",
-				HWDevice: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+				Device: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			},
 			wantErr: "invalid HLS profile",
 		},
@@ -334,7 +295,7 @@ func TestBuildHLSArgs_RejectsInvalidParams(t *testing.T) {
 			name: "empty source path",
 			params: HLSParams{
 				SourcePath: "", OutDir: outDir, Profile: helpers.HLS_PROFILE_720P_3MBPS,
-				HWDevice: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+				Device: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			},
 			wantErr: "source path is required",
 		},
@@ -342,7 +303,7 @@ func TestBuildHLSArgs_RejectsInvalidParams(t *testing.T) {
 			name: "blank source path",
 			params: HLSParams{
 				SourcePath: "   ", OutDir: outDir, Profile: helpers.HLS_PROFILE_720P_3MBPS,
-				HWDevice: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+				Device: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			},
 			wantErr: "source path is required",
 		},
@@ -350,7 +311,7 @@ func TestBuildHLSArgs_RejectsInvalidParams(t *testing.T) {
 			name: "negative video stream index",
 			params: HLSParams{
 				SourcePath: "/s", OutDir: outDir, Profile: helpers.HLS_PROFILE_720P_3MBPS,
-				VideoStreamIndex: -1, HWDevice: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+				VideoStreamIndex: -1, Device: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			},
 			wantErr: "video stream index",
 		},
@@ -403,7 +364,7 @@ func TestBuildHLSArgs_UnknownAndBlankHardwareUseCPU(t *testing.T) {
 		t.Run(device, func(t *testing.T) {
 			params := basicHLSParams(testHLSOutDir)
 			params.AudioStreamIndex = -1
-			params.HWDevice = device
+			params.Device = device
 			args := hlsArgs(t, params)
 			if !slices.Contains(args, "libx264") || slices.Contains(args, "-hwaccel") {
 				t.Fatalf("device %q did not use CPU fallback: %v", device, args)
@@ -463,7 +424,6 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 	tests := []struct {
 		name      string
 		profile   string
-		copyVideo bool
 		copyAudio bool
 		audio     *helpers.HLSResolvedAudioProfile
 		want      []string
@@ -496,12 +456,11 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 		{
 			// A remux request keeps copying video while the explicit profile
 			// encodes audio.
-			name:      "remux copies video while encoding explicit audio",
-			profile:   helpers.HLS_PROFILE_REMUX,
-			copyVideo: true,
-			audio:     resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)"),
-			want:      []string{"-c:v copy", "-c:a eac3", "-ch_layout:a 5.1(side)", "-b:a 768k", "-ar 48000"},
-			notWant:   []string{"-c:a copy"},
+			name:    "remux copies video while encoding explicit audio",
+			profile: helpers.HLS_PROFILE_REMUX,
+			audio:   resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)"),
+			want:    []string{"-c:v copy", "-c:a eac3", "-ch_layout:a 5.1(side)", "-b:a 768k", "-ar 48000"},
+			notWant: []string{"-c:a copy"},
 		},
 		{
 			// -ac 3 would let the encoder pick 3.0(back) and drop the LFE.
@@ -517,7 +476,6 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			params := basicHLSParams(testHLSOutDir)
 			params.Profile = tt.profile
-			params.CopyVideo = tt.copyVideo
 			params.CopyAudio = tt.copyAudio
 			params.AudioProfile = tt.audio
 			args := hlsArgs(t, params)
@@ -539,7 +497,6 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 		name       string
 		startSec   float64
 		copyVideo  bool
-		remuxOnly  bool
 		legacy     bool
 		copyAudio  bool
 		wantFilter string
@@ -548,7 +505,6 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 		{name: "transcode seek", startSec: 1790, wantFilter: padded},
 		{name: "copy video from zero", copyVideo: true, wantFilter: padded},
 		{name: "copy video seek", startSec: 1790, copyVideo: true, wantFilter: plain},
-		{name: "remux profile seek without CopyVideo", startSec: 1790, remuxOnly: true, wantFilter: plain},
 		{name: "legacy AAC encode", legacy: true},
 		{name: "legacy AAC copy", legacy: true, copyAudio: true},
 	}
@@ -558,9 +514,8 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 			params := basicHLSParams(testHLSOutDir)
 			params.StartSec = tt.startSec
 			params.CopyAudio = tt.copyAudio
-			if tt.copyVideo || tt.remuxOnly {
+			if tt.copyVideo {
 				params.Profile = helpers.HLS_PROFILE_REMUX
-				params.CopyVideo = tt.copyVideo
 			}
 			if !tt.legacy {
 				params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)")
@@ -664,14 +619,10 @@ func TestBuildHLSArgs_SuppressesProgressAndStdin(t *testing.T) {
 }
 
 // Each case pins the decode, filter, and encode arguments produced for one
-// combination of configured device, HDR tone-mapping, and probed capabilities.
+// combination of effective device, HDR tone-mapping, and probed capabilities.
 // Devices are covered even where the current code path is device-independent,
 // so a future device-specific change cannot slip through.
 func TestBuildHLSArgs_DevicePaths(t *testing.T) {
-	intelRuntimeProbeFailed := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL)
-	intelRuntimeProbeFailed.H264QSVRuntimeUsable = false
-	intelRuntimeProbeFailed.H264QSVProbeError = "no qsv device"
-
 	sdrScale := fmt.Sprintf("scale=-2:%d", helpers.HLSProfileConfigs[helpers.HLS_PROFILE_720P_3MBPS].Height)
 
 	tests := []struct {
@@ -838,16 +789,6 @@ func TestBuildHLSArgs_DevicePaths(t *testing.T) {
 			notFlags: []string{"-hwaccel", "-init_hw_device", "-filter_hw_device"},
 		},
 
-		// --- a failed runtime probe puts the arguments on the CPU path ---
-		{
-			name:     "intel falls back to CPU when the QSV runtime probe fails",
-			device:   helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
-			caps:     intelRuntimeProbeFailed,
-			want:     []string{"libx264", sdrScale + ",format=yuv420p"},
-			notWant:  []string{"h264_qsv", "-look_ahead", "-forced_idr", "format=nv12", "-hwaccel qsv"},
-			notFlags: []string{"-hwaccel"},
-		},
-
 		// --- deinterlacing: software yadif prepends at the chain head, where
 		// decoded frames are in system memory on every path (no chain sets
 		// -hwaccel_output_format; CUDA/QSV hwupload from system memory) ---
@@ -981,7 +922,7 @@ func TestBuildHLSArgs_DevicePaths(t *testing.T) {
 			}
 			params := basicHLSParams(testHLSOutDir)
 			params.Profile = profile
-			params.HWDevice = tt.device
+			params.Device = tt.device
 			params.TonemapHDR = tt.tonemap
 			params.Deinterlace = tt.deinterlace
 			params.ConvertBT601 = tt.bt601
@@ -1005,7 +946,6 @@ func TestBuildHLSArgs_KeyframeArgs(t *testing.T) {
 		name      string
 		device    string
 		profile   string
-		copyVideo bool
 		frameRate float64
 		caps      Capabilities
 		want      []string
@@ -1047,12 +987,6 @@ func TestBuildHLSArgs_KeyframeArgs(t *testing.T) {
 			notWant:   []string{"-sc_threshold"},
 		},
 		{
-			name:      "copy video",
-			device:    helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
-			copyVideo: true,
-			notWant:   []string{"-force_key_frames"},
-		},
-		{
 			name:    "remux",
 			device:  helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			profile: helpers.HLS_PROFILE_REMUX,
@@ -1068,8 +1002,7 @@ func TestBuildHLSArgs_KeyframeArgs(t *testing.T) {
 			}
 			params := basicHLSParams(testHLSOutDir)
 			params.Profile = profile
-			params.HWDevice = tt.device
-			params.CopyVideo = tt.copyVideo
+			params.Device = tt.device
 			params.SourceFrameRate = tt.frameRate
 			params.Capabilities = tt.caps
 			args := hlsArgs(t, params)
@@ -1086,16 +1019,12 @@ func TestBuildHLSArgs_KeyframeArgs(t *testing.T) {
 // samples HLS_REMUX_PREVALIDATE_SEGMENTS fragments at the session's start
 // offset and cannot rule out a later GOP-structure change in the source.
 func TestHLSSegmentsAreIndependent(t *testing.T) {
-	nvidiaRuntimeProbeFailed := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA)
-	nvidiaRuntimeProbeFailed.H264NVENCRuntimeUsable = false
-
 	tests := []struct {
-		name      string
-		device    string
-		profile   string
-		copyVideo bool
-		caps      Capabilities
-		want      bool
+		name    string
+		device  string
+		profile string
+		caps    Capabilities
+		want    bool
 	}{
 		{name: "cpu transcode", device: helpers.HARDWARE_ACCELERATION_DEVICE_CPU, want: true},
 		{
@@ -1117,19 +1046,6 @@ func TestHLSSegmentsAreIndependent(t *testing.T) {
 			want:   true,
 		},
 		{
-			// The device downgrades to libx264, which does force IDRs.
-			name:   "nvidia falls back to CPU when the runtime probe fails",
-			device: helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			caps:   nvidiaRuntimeProbeFailed,
-			want:   true,
-		},
-		{
-			name:      "copy video",
-			device:    helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
-			copyVideo: true,
-			want:      false,
-		},
-		{
 			name:    "remux profile",
 			device:  helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			profile: helpers.HLS_PROFILE_REMUX,
@@ -1145,8 +1061,7 @@ func TestHLSSegmentsAreIndependent(t *testing.T) {
 			}
 			params := basicHLSParams(testHLSOutDir)
 			params.Profile = profile
-			params.HWDevice = tt.device
-			params.CopyVideo = tt.copyVideo
+			params.Device = tt.device
 			params.Capabilities = tt.caps
 			got := HLSSegmentsAreIndependent(params)
 			must.Eq(t, "HLSSegmentsAreIndependent()", got, tt.want)
@@ -1407,7 +1322,7 @@ func TestRunHLSUsesAbsoluteOutputDirectoryAndInternalCapabilities(t *testing.T) 
 		capabilities: hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA),
 	}
 	params := basicHLSParams(relativeOutDir)
-	params.HWDevice = helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA
+	params.Device = helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA
 	params.Capabilities = Capabilities{}
 
 	results, _ := startHLS(t, context.Background(), f, params)

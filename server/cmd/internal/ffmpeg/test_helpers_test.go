@@ -142,7 +142,7 @@ func basicHLSParams(outDir string) HLSParams {
 		Profile:          helpers.HLS_PROFILE_720P_3MBPS,
 		VideoStreamIndex: 0,
 		AudioStreamIndex: 1,
-		HWDevice:         "cpu",
+		Device:           "cpu",
 		Capabilities:     Capabilities{Probed: true},
 	}
 }

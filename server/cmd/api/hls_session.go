@@ -32,8 +32,6 @@ const (
 	hlsRoomSessionTTL     = 30 * time.Minute
 	hlsSessionCacheSweep  = 1 * time.Minute
 	hlsStartClampTailSec  = 5
-	hdrTransferPQ         = "smpte2084"
-	hdrTransferHLG        = "arib-std-b67"
 	hlsUnknownActualStart = -1.0
 	// A floor so a home server does not fill its disk mid-film, not an estimate
 	// of any session's output.
@@ -155,38 +153,6 @@ func (s *HLSSession) stopped() bool {
 	return s.ExpectedStop
 }
 
-// Maps to HTTP 422: a media-profile problem, not a malformed query.
-type hlsAudioMetadataError struct {
-	Media      mediaRef
-	AudioTrack int
-}
-
-func (e *hlsAudioMetadataError) Error() string {
-	return fmt.Sprintf(
-		"audio track %d of %s has no stored channel metadata; cannot resolve the requested audio profile",
-		e.AudioTrack, e.Media,
-	)
-}
-
-// Maps to HTTP 500: a non-retryable install problem.
-type hlsAudioEncoderUnavailableError struct {
-	Encoder string
-}
-
-func (e *hlsAudioEncoderUnavailableError) Error() string {
-	return fmt.Sprintf("this server's ffmpeg build does not provide the %q audio encoder", e.Encoder)
-}
-
-// PublicMessage is safe for clients; Error keeps media context for logs.
-type hlsInvalidAudioSelectionError struct {
-	Media         mediaRef
-	PublicMessage string
-}
-
-func (e *hlsInvalidAudioSelectionError) Error() string {
-	return fmt.Sprintf("%s: %s", e.Media, e.PublicMessage)
-}
-
 // A rescan may repair these rows; changing the request cannot.
 type hlsMediaMetadataError struct {
 	Media  mediaRef
@@ -198,68 +164,15 @@ func (e *hlsMediaMetadataError) Error() string {
 }
 
 type hlsSessionStartParams struct {
-	Source           playbackSource
-	PrimaryVideo     *database.VideoStream
-	SelectedAudio    *database.AudioStream
-	RequestedProfile string
-	EffectiveProfile string
-	AudioTrack       *int
-	// The remux-safety fallback copies these params and keeps both profiles.
-	RequestedAudioProfile *helpers.HLSAudioProfileRequest
-	ResolvedAudioProfile  *helpers.HLSResolvedAudioProfile
-	PlaybackSession       string
-	StartSec              int
-	IsRoom                bool
-	// Resolved once at plan time so the height cap and the encoder agree even
-	// if a capacity retry reruns the plan after the stored device changed.
-	Device ffmpeg.HLSDeviceDecision
+	Source          playbackSource
+	Decision        hlsDecision
+	PlaybackSession string
+	StartSec        int
+	IsRoom          bool
 
 	// AcquireWait rides on the params so the remux-safety fallback inherits the
 	// same budget.
 	AcquireWait time.Duration
-}
-
-func isHDRStream(stream *database.VideoStream) bool {
-	ct := strings.ToLower(strings.TrimSpace(stream.ColorTransfer.String))
-	return ct == hdrTransferPQ || ct == hdrTransferHLG
-}
-
-// Unknown or NULL field_order counts as progressive: ffprobe omits it for many
-// streams, and that must not cost a remux or add a deinterlace pass.
-func isInterlacedStream(stream *database.VideoStream) bool {
-	switch strings.ToLower(strings.TrimSpace(stream.FieldOrder.String)) {
-	case "tt", "bb", "tb", "bt":
-		return true
-	}
-	return false
-}
-
-// Untagged SD (narrower than 1280, at most 576 tall) is BT.601, as players read
-// it. The transcode tags output BT.709, so the matrix is converted, not
-// relabelled.
-func isBT601Stream(stream *database.VideoStream) bool {
-	switch strings.ToLower(strings.TrimSpace(stream.ColorSpace.String)) {
-	case "smpte170m", "bt470bg":
-		return true
-	case "", "unknown":
-		return stream.Width < 1280 && stream.Height <= 576
-	}
-	return false
-}
-
-// Separates real VFR from rounding noise (23.976 vs 24000/1001).
-const hlsVFRRelativeTolerance = 0.005
-
-// Only feeds the session log; no filter acts on it.
-func isVFRStream(stream *database.VideoStream) bool {
-	if !stream.AvgFrameRate.Valid || stream.FrameRate <= 0 {
-		return false
-	}
-	avg := helpers.ParseFrameRate(stream.AvgFrameRate.String)
-	if avg <= 0 {
-		return false
-	}
-	return math.Abs(avg-stream.FrameRate)/stream.FrameRate > hlsVFRRelativeTolerance
 }
 
 // The lower of nominal and average rates: Matroska muxers inflate r_frame_rate
@@ -280,156 +193,6 @@ func hlsPlaylistFrameRate(stream *database.VideoStream) float64 {
 	default:
 		return avg
 	}
-}
-
-// HE-AAC in fMP4 HLS is spotty and an unknown profile proves nothing. Channel
-// count is not gated: browsers downmix AAC-LC themselves.
-func isCopySafeAACStream(stream *database.AudioStream) bool {
-	return strings.EqualFold(strings.TrimSpace(stream.Codec), "aac") &&
-		strings.EqualFold(strings.TrimSpace(stream.CodecProfile.String), "LC")
-}
-
-// Diagnostics only (headers, logs); never feeds FFmpeg arguments.
-func legacyEffectiveHLSAudio(stream *database.AudioStream, copyAudio bool) *helpers.HLSResolvedAudioProfile {
-	if copyAudio {
-		bitrate := ""
-		if stream.BitRate > 0 {
-			bitrate = strconv.FormatInt(stream.BitRate, 10)
-		}
-		return &helpers.HLSResolvedAudioProfile{
-			Codec:         helpers.HLSAudioCodecAAC,
-			Channels:      int(stream.Channels),
-			ChannelLayout: strings.TrimSpace(stream.ChannelLayout.String),
-			Bitrate:       bitrate,
-			SampleRate:    int(stream.SampleRate.Int64),
-		}
-	}
-
-	return &helpers.HLSResolvedAudioProfile{
-		Codec:         helpers.HLSAudioCodecAAC,
-		Encoder:       helpers.HLS_LEGACY_AUDIO_ENCODER,
-		Channels:      helpers.HLS_LEGACY_AUDIO_CHANNELS,
-		ChannelLayout: helpers.HLSDefaultChannelLayoutName(helpers.HLS_LEGACY_AUDIO_CHANNELS),
-		Bitrate:       helpers.HLS_LEGACY_AUDIO_BITRATE,
-	}
-}
-
-func isBrowserSafeH264RemuxCandidate(stream *database.VideoStream) (bool, string) {
-	if !helpers.IsBrowserCompatibleH264(stream.Codec) {
-		return false, fmt.Sprintf("requested remux is not supported for codec %q", stream.Codec)
-	}
-
-	if stream.BitDepth.Valid && stream.BitDepth.Int64 > 8 {
-		return false, fmt.Sprintf("requested remux is not supported for %d-bit H.264", stream.BitDepth.Int64)
-	}
-
-	if stream.PixelFormat.Valid && isNonBrowserH264PixelFormat(stream.PixelFormat.String) {
-		return false, fmt.Sprintf("requested remux is not supported for pixel format %q", stream.PixelFormat.String)
-	}
-
-	if stream.CodecProfile.Valid && isNonBrowserH264Profile(stream.CodecProfile.String) {
-		return false, fmt.Sprintf("requested remux is not supported for H.264 profile %q", stream.CodecProfile.String)
-	}
-
-	// Browsers do not deinterlace, so a copied interlaced stream displays
-	// combed; only the transcode path can apply yadif.
-	if isInterlacedStream(stream) {
-		return false, fmt.Sprintf("requested remux is not supported for interlaced content (field_order %q)", stream.FieldOrder.String)
-	}
-
-	return true, ""
-}
-
-func isRemuxCandidate(stream *database.VideoStream, videoCodecs helpers.HLSVideoCodecs) (bool, string) {
-	isHEVC := helpers.IsHEVC(stream.Codec)
-	if isHEVC && videoCodecs.HEVC {
-		return isHEVCRemuxCandidate(stream)
-	}
-	return isBrowserSafeH264RemuxCandidate(stream)
-}
-
-// 4:2:0 at 8 or 10 bits; Rext and multilayer profiles are left to a transcode.
-var remuxHEVCProfiles = map[string]bool{
-	"main":    true,
-	"main 10": true,
-}
-
-var remuxHEVCPixelFormats = map[string]bool{
-	"yuv420p":     true,
-	"yuv420p10le": true,
-}
-
-// Base-layer ids a copy plays as plain HEVC: HDR10 (1, 6), SDR (2), HLG (4). Id
-// 0 (profile 5) has none; its colors need Dolby Vision reshaping.
-var remuxDolbyVisionBaseLayers = map[int64]bool{
-	1: true,
-	2: true,
-	4: true,
-	6: true,
-}
-
-func isHEVCRemuxCandidate(stream *database.VideoStream) (bool, string) {
-	if stream.BitDepth.Valid && stream.BitDepth.Int64 > 10 {
-		return false, fmt.Sprintf("requested remux is not supported for %d-bit HEVC", stream.BitDepth.Int64)
-	}
-
-	pixelFormat := strings.ToLower(strings.TrimSpace(stream.PixelFormat.String))
-	unsupportedPixelFormat := pixelFormat != "" && !remuxHEVCPixelFormats[pixelFormat]
-	if unsupportedPixelFormat {
-		return false, fmt.Sprintf("requested remux is not supported for pixel format %q", stream.PixelFormat.String)
-	}
-
-	profile := strings.ToLower(strings.TrimSpace(stream.CodecProfile.String))
-	unsupportedProfile := profile != "" && !remuxHEVCProfiles[profile]
-	if unsupportedProfile {
-		return false, fmt.Sprintf("requested remux is not supported for HEVC profile %q", stream.CodecProfile.String)
-	}
-
-	if isInterlacedStream(stream) {
-		return false, fmt.Sprintf("requested remux is not supported for interlaced content (field_order %q)", stream.FieldOrder.String)
-	}
-
-	unplayableBaseLayer := stream.DvBlSignalCompatibilityID.Valid && !remuxDolbyVisionBaseLayers[stream.DvBlSignalCompatibilityID.Int64]
-	if unplayableBaseLayer {
-		return false, fmt.Sprintf("requested remux is not supported for Dolby Vision profile %d without a compatible base layer", stream.DvProfile.Int64)
-	}
-
-	return true, ""
-}
-
-func isNonBrowserH264Profile(profile string) bool {
-	profile = strings.ToLower(strings.TrimSpace(profile))
-	unsupportedMarkers := []string{
-		"10",
-		"4:2:2",
-		"422",
-		"4:4:4",
-		"444",
-	}
-	for _, marker := range unsupportedMarkers {
-		if strings.Contains(profile, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-// An allowlist: substring matching misreads 8-bit names (nv12 contains 12,
-// yuv410p contains 10). Keep in sync with web/src/lib/playback.ts.
-var browserSafeH264PixelFormats = map[string]bool{
-	"yuv420p":  true,
-	"yuvj420p": true,
-	"nv12":     true,
-	"nv21":     true,
-}
-
-func isNonBrowserH264PixelFormat(pixelFormat string) bool {
-	pixelFormat = strings.ToLower(strings.TrimSpace(pixelFormat))
-	if pixelFormat == "" {
-		return false
-	}
-
-	return !browserSafeH264PixelFormats[pixelFormat]
 }
 
 func audioTrackCacheKey(audioTrack *int) string {
@@ -1102,38 +865,24 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, errHLSShuttingDown
 	}
 	startedAt := time.Now()
-	videoCodec := strings.ToLower(params.PrimaryVideo.Codec)
+	decision := params.Decision
+	primaryVideo := decision.PrimaryVideo
+	selectedAudio := decision.SelectedAudio
+	videoCodec := strings.ToLower(primaryVideo.Codec)
 	audioCodec := ""
 	audioCodecProfile := ""
-	copyAudio := false
 	audioStreamIndex := -1
-	explicitAudio := params.ResolvedAudioProfile != nil
-	var effectiveAudio *helpers.HLSResolvedAudioProfile
-	if params.SelectedAudio != nil {
-		audioCodec = strings.ToLower(params.SelectedAudio.Codec)
-		audioCodecProfile = params.SelectedAudio.CodecProfile.String
-		// Explicit requests always encode with the resolved profile; the legacy
-		// AAC copy decision must not leak into explicit mode.
-		copyAudio = !explicitAudio && isCopySafeAACStream(params.SelectedAudio)
+	if selectedAudio != nil {
+		audioCodec = strings.ToLower(selectedAudio.Codec)
+		audioCodecProfile = selectedAudio.CodecProfile.String
 		// ffmpeg's -map 0:N addresses the container's global stream numbering,
 		// so hand it the absolute ffprobe index rather than the ordinal.
-		audioStreamIndex = int(params.SelectedAudio.StreamIndex)
-
-		if explicitAudio {
-			effectiveAudio = params.ResolvedAudioProfile
-		} else {
-			effectiveAudio = legacyEffectiveHLSAudio(params.SelectedAudio, copyAudio)
-		}
+		audioStreamIndex = int(selectedAudio.StreamIndex)
 	}
-	sourceIsHDR := isHDRStream(params.PrimaryVideo)
-	copyVideo := params.EffectiveProfile == helpers.HLS_PROFILE_REMUX
-	tonemapHDR := sourceIsHDR && params.EffectiveProfile != helpers.HLS_PROFILE_REMUX
-	deinterlace := !copyVideo && isInterlacedStream(params.PrimaryVideo)
-	convertBT601 := !copyVideo && !tonemapHDR && isBT601Stream(params.PrimaryVideo)
-	vfrDetected := isVFRStream(params.PrimaryVideo)
+	effectiveAudio := decision.EffectiveAudio
+	copyVideo := decision.CopyVideo
 
-	ffmpegCaps := app.FFmpeg.Capabilities()
-	deviceDecision := params.Device
+	deviceDecision := decision.Device
 	pool := hlsTranscodePoolFor(copyVideo, deviceDecision.Effective)
 
 	transcodeRoot := app.hlsTranscodeRoot()
@@ -1173,25 +922,24 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 
 	startSec := float64(params.StartSec)
 	startSegment := int64(startSec / float64(helpers.HLS_SEGMENT_TIME_SEC))
-	videoStreamIndex := int(params.PrimaryVideo.StreamIndex)
+	videoStreamIndex := int(primaryVideo.StreamIndex)
 
 	hlsRunParams := ffmpeg.HLSParams{
 		SourcePath:       params.Source.FilePath,
 		OutDir:           tempDir,
-		Profile:          params.EffectiveProfile,
+		Profile:          decision.EffectiveProfile,
 		VideoStreamIndex: videoStreamIndex,
 		AudioStreamIndex: audioStreamIndex,
-		HWDevice:         deviceDecision.Effective,
-		CopyVideo:        copyVideo,
-		CopyVideoTag:     helpers.HLSCopyVideoTag(params.PrimaryVideo.Codec),
-		CopyAudio:        copyAudio,
-		AudioProfile:     params.ResolvedAudioProfile, // nil keeps legacy sessions on CopyAudio/AAC stereo
+		Device:           deviceDecision.Effective,
+		CopyVideoTag:     helpers.HLSCopyVideoTag(primaryVideo.Codec),
+		CopyAudio:        decision.CopyAudio,
+		AudioProfile:     decision.ResolvedAudioProfile, // nil keeps legacy sessions on CopyAudio/AAC stereo
 		StartSec:         startSec,
-		TonemapHDR:       tonemapHDR,
-		Deinterlace:      deinterlace,
-		SourceFrameRate:  params.PrimaryVideo.FrameRate,
-		Capabilities:     ffmpegCaps,
-		ConvertBT601:     convertBT601,
+		TonemapHDR:       decision.TonemapHDR,
+		Deinterlace:      decision.Deinterlace,
+		SourceFrameRate:  primaryVideo.FrameRate,
+		Capabilities:     app.FFmpeg.Capabilities(),
+		ConvertBT601:     decision.ConvertBT601,
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
@@ -1208,10 +956,10 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		CopyVideo:             copyVideo,
 		TranscodePool:         pool,
 		IndependentSegments:   ffmpeg.HLSSegmentsAreIndependent(hlsRunParams),
-		EffectiveProfile:      params.EffectiveProfile,
-		RequestedAudioProfile: params.RequestedAudioProfile,
+		EffectiveProfile:      decision.EffectiveProfile,
+		RequestedAudioProfile: decision.RequestedAudioProfile,
 		EffectiveAudioProfile: effectiveAudio,
-		SourceFrameRate:       hlsPlaylistFrameRate(params.PrimaryVideo),
+		SourceFrameRate:       hlsPlaylistFrameRate(primaryVideo),
 		// Re-encoding seeks accurately, so a transcode starts exactly where it
 		// was asked to. Copy-video cannot and is measured below.
 		ActualStartSec: startSec,
@@ -1219,17 +967,17 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 
 	audioTrackLogValue := "none"
-	if params.AudioTrack != nil {
-		audioTrackLogValue = strconv.Itoa(*params.AudioTrack)
+	if decision.AudioTrack != nil {
+		audioTrackLogValue = strconv.Itoa(*decision.AudioTrack)
 	}
 
 	rotationLogValue := "none"
-	if params.PrimaryVideo.Rotation.Valid {
-		rotationLogValue = strconv.FormatInt(params.PrimaryVideo.Rotation.Int64, 10)
+	if primaryVideo.Rotation.Valid {
+		rotationLogValue = strconv.FormatInt(primaryVideo.Rotation.Int64, 10)
 	}
 
 	requestedAudioMode := "legacy"
-	if params.RequestedAudioProfile != nil {
+	if decision.RequestedAudioProfile != nil {
 		requestedAudioMode = "explicit"
 	}
 
@@ -1237,8 +985,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		"session_dir", filepath.Base(tempDir),
 		"playback_session", params.PlaybackSession,
 		"media", params.Source.Ref.String(),
-		"requested_profile", params.RequestedProfile,
-		"effective_profile", params.EffectiveProfile,
+		"requested_profile", decision.RequestedProfile,
+		"effective_profile", decision.EffectiveProfile,
 		"audio_track", audioTrackLogValue,
 		"start_sec", startSec,
 		"start_segment", startSegment,
@@ -1248,35 +996,35 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		"audio_codec", audioCodec,
 		"audio_codec_profile", audioCodecProfile,
 		"copy_video", copyVideo,
-		"copy_audio", copyAudio,
+		"copy_audio", decision.CopyAudio,
 		"requested_audio_mode", requestedAudioMode,
-		"source_is_hdr", sourceIsHDR,
-		"tonemap_hdr", tonemapHDR,
-		"deinterlace", deinterlace,
-		"field_order", params.PrimaryVideo.FieldOrder.String,
-		"color_space", params.PrimaryVideo.ColorSpace.String,
-		"convert_bt601", convertBT601,
+		"source_is_hdr", decision.SourceIsHDR,
+		"tonemap_hdr", decision.TonemapHDR,
+		"deinterlace", decision.Deinterlace,
+		"field_order", primaryVideo.FieldOrder.String,
+		"color_space", primaryVideo.ColorSpace.String,
+		"convert_bt601", decision.ConvertBT601,
 		"rotation", rotationLogValue,
-		"vfr_detected", vfrDetected,
+		"vfr_detected", decision.VFR,
 		"configured_hw_device", deviceDecision.Configured,
 		"effective_hw_device", deviceDecision.Effective,
 		"hw_fallback_reason", deviceDecision.Reason,
 	}
-	if params.RequestedAudioProfile != nil {
+	if decision.RequestedAudioProfile != nil {
 		startLogAttrs = append(startLogAttrs,
-			"requested_audio_codec", string(params.RequestedAudioProfile.Codec),
-			"requested_audio_max_channels", params.RequestedAudioProfile.MaxChannels,
+			"requested_audio_codec", string(decision.RequestedAudioProfile.Codec),
+			"requested_audio_max_channels", decision.RequestedAudioProfile.MaxChannels,
 		)
 	}
-	if params.SelectedAudio != nil {
+	if selectedAudio != nil {
 		startLogAttrs = append(startLogAttrs,
-			"source_audio_channels", params.SelectedAudio.Channels,
-			"source_audio_channel_layout", params.SelectedAudio.ChannelLayout.String,
+			"source_audio_channels", selectedAudio.Channels,
+			"source_audio_channel_layout", selectedAudio.ChannelLayout.String,
 		)
 	}
 	if effectiveAudio != nil {
-		audioDownmix := params.SelectedAudio != nil &&
-			int64(effectiveAudio.Channels) < params.SelectedAudio.Channels
+		audioDownmix := selectedAudio != nil &&
+			int64(effectiveAudio.Channels) < selectedAudio.Channels
 		startLogAttrs = append(startLogAttrs,
 			"effective_audio_codec", string(effectiveAudio.Codec),
 			"effective_audio_channels", effectiveAudio.Channels,
@@ -1323,8 +1071,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		exitLogAttrs := []any{
 			"session_dir", filepath.Base(tempDir),
 			"media", params.Source.Ref.String(),
-			"requested_profile", params.RequestedProfile,
-			"effective_profile", params.EffectiveProfile,
+			"requested_profile", decision.RequestedProfile,
+			"effective_profile", decision.EffectiveProfile,
 			"effective_audio_codec", exitAudioCodec,
 			"effective_audio_channels", exitAudioChannels,
 			"elapsed", elapsed.String(),
@@ -1450,18 +1198,14 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 		}
 		defer reservation.release()
 
-		plan, planErr := app.planHLSSession(
-			ctx,
-			&source,
-			params.Profile,
-			params.AudioTrack,
-			params.AudioProfile,
-			params.VideoCodecs,
-			nil,
-			params.PlaybackSession,
-			effectiveStartSec,
-			false,
-		)
+		plan, planErr := app.planHLSSession(ctx, &source, hlsSessionRequest{
+			Profile:         params.Profile,
+			AudioTrack:      params.AudioTrack,
+			AudioProfile:    params.AudioProfile,
+			VideoCodecs:     params.VideoCodecs,
+			PlaybackSession: params.PlaybackSession,
+			StartSec:        effectiveStartSec,
+		})
 		if planErr != nil {
 			return nil, planErr
 		}
@@ -1586,7 +1330,12 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		audioTrackCopy := audioTrack
 		// Watch rooms always use legacy audio mode: room audio output is a
 		// room-level persisted setting concern, not a query-parameter one.
-		session, createErr := app.createHLSSession(ctx, &source, profile, &audioTrackCopy, nil, helpers.HLSVideoCodecs{}, preloadedAudio, "", 0, true, 0)
+		session, createErr := app.createHLSSession(ctx, &source, hlsSessionRequest{
+			Profile:        profile,
+			AudioTrack:     &audioTrackCopy,
+			PreloadedAudio: preloadedAudio,
+			IsRoom:         true,
+		}, 0)
 		if createErr != nil {
 			return nil, createErr
 		}
@@ -1652,16 +1401,26 @@ func (app *Application) loadHLSSourceForSession(
 	return source, effectiveStartSec, nil
 }
 
+// What a caller asks of a new HLS session.
+type hlsSessionRequest struct {
+	Profile      string
+	AudioTrack   *int
+	AudioProfile *helpers.HLSAudioProfileRequest
+	VideoCodecs  helpers.HLSVideoCodecs
+	// PreloadedAudio is nil when the caller did not load the audio rows. sqlc
+	// returns a nil slice for zero rows, so a silent movie's preloaded slice
+	// degrades to a re-fetch.
+	PreloadedAudio  []database.AudioStream
+	PlaybackSession string
+	StartSec        int
+	IsRoom          bool
+}
+
 // Planning is separate from running so a capacity retry reuses the decision
 // instead of reloading streams and repaying the remux preflight.
 type hlsSessionPlan struct {
-	params          hlsSessionStartParams
-	fallbackProfile string
-	fingerprint     string
-	// needsRemuxPreflight is true until a preflight has run for this plan. A
-	// fallback the preflight decides is written into params, so rerunning the
-	// plan starts the fallback straight away.
-	needsRemuxPreflight bool
+	params      hlsSessionStartParams
+	fingerprint string
 }
 
 // FFmpeg runs on context.Background() so it outlives the request; the session
@@ -1669,63 +1428,20 @@ type hlsSessionPlan struct {
 func (app *Application) createHLSSession(
 	ctx context.Context,
 	source *playbackSource,
-	profile string,
-	audioTrack *int,
-	audioProfile *helpers.HLSAudioProfileRequest,
-	videoCodecs helpers.HLSVideoCodecs,
-	preloadedAudio []database.AudioStream,
-	playbackSession string,
-	startSec int,
-	isRoom bool,
+	request hlsSessionRequest,
 	acquireWait time.Duration,
 ) (*HLSSession, error) {
-	plan, err := app.planHLSSession(ctx, source, profile, audioTrack, audioProfile, videoCodecs, preloadedAudio, playbackSession, startSec, isRoom)
+	plan, err := app.planHLSSession(ctx, source, request)
 	if err != nil {
 		return nil, err
 	}
 	return app.runHLSSessionPlan(ctx, plan, acquireWait)
 }
 
-// Mirrors HEADROOM_FACTOR in the web playback recommendation so server fallback
-// and client pick agree.
-const hlsBandwidthHeadroomFactor = 0.8
-
-// The transcode a refused remux falls back to, lowered to what the device can
-// encode in real time and the upload can carry: a 4K source on a 5 Mbps link
-// must not get 16 Mbps. TV clients ask for remux without knowing either.
-func (app *Application) constrainedHLSFallbackProfile(media mediaRef, primaryVideo *database.VideoStream, source playbackSource, maxHeight int, serverUpload sql.NullFloat64) string {
-	bestFit := helpers.BestFitHLSFallbackProfile(primaryVideo.Height, sourceVideoBitRate(source, primaryVideo))
-
-	uploadCapMbps := 0.0
-	if serverUpload.Valid {
-		uploadCapMbps = serverUpload.Float64 * hlsBandwidthHeadroomFactor
-	}
-
-	constrained := helpers.ConstrainHLSProfile(bestFit, maxHeight, uploadCapMbps)
-	if constrained != bestFit {
-		app.Logger.Info("hls fallback profile constrained",
-			"media", media.String(),
-			"best_fit_profile", bestFit,
-			"fallback_profile", constrained,
-			"max_transcode_height", maxHeight,
-			"server_upload_cap_mbps", uploadCapMbps,
-		)
-	}
-
-	return constrained
-}
-
 func (app *Application) planHLSSession(
 	ctx context.Context,
 	source *playbackSource,
-	profile string,
-	audioTrack *int,
-	audioProfile *helpers.HLSAudioProfileRequest,
-	videoCodecs helpers.HLSVideoCodecs,
-	preloadedAudio []database.AudioStream,
-	playbackSession string,
-	startSec int,
-	isRoom bool,
+	request hlsSessionRequest,
 ) (*hlsSessionPlan, error) {
 	media := source.Ref
 
@@ -1733,172 +1449,103 @@ func (app *Application) planHLSSession(
 	if err != nil {
 		return nil, fmt.Errorf("failed to load video streams: %w", err)
 	}
-	primaryVideo := primaryVideoStream(videoStreams)
-	if primaryVideo == nil {
-		return nil, &hlsMediaMetadataError{Media: media, Reason: "no playable video track is stored"}
-	}
 
-	// nil means "not preloaded", not "no audio": sqlc returns a nil slice for
-	// zero rows, so a silent movie's preloaded slice degrades to a re-fetch.
-	audioStreams := preloadedAudio
+	audioStreams := request.PreloadedAudio
 	if audioStreams == nil {
 		audioStreams, err = loadPlaybackAudioStreams(ctx, app.Queries, *source)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load audio streams: %w", err)
 		}
 	}
-	// A room always passes its stored audio_track, and 0 is the only value
-	// room creation accepts for a movie without audio, so for a room it names
-	// no track and the session is video-only like a personal one.
-	if isRoom && len(audioStreams) == 0 {
-		audioTrack = nil
+
+	caps := app.FFmpeg.Capabilities()
+	decision, err := decideHLSPlayback(hlsDecisionInput{
+		Source:       *source,
+		VideoStreams: videoStreams,
+		AudioStreams: audioStreams,
+		Profile:      request.Profile,
+		AudioTrack:   request.AudioTrack,
+		AudioProfile: request.AudioProfile,
+		VideoCodecs:  request.VideoCodecs,
+		IsRoom:       request.IsRoom,
+		Settings:     app.CurrentSettings(),
+		Capabilities: caps,
+		RemuxVerdict: func(primaryVideo *database.VideoStream) (remuxSafetyVerdict, bool) {
+			fingerprint := remuxSafetyFingerprint(*source, primaryVideo, caps.Version)
+			return app.getRemuxSafetyVerdict(ctx, *source, primaryVideo.StreamIndex, fingerprint)
+		},
+	})
+	if err != nil {
+		return nil, err
 	}
-	var selectedAudio *database.AudioStream
-	if len(audioStreams) == 0 {
-		if audioProfile != nil {
-			return nil, &hlsInvalidAudioSelectionError{
-				Media:         media,
-				PublicMessage: "audio profiles are not valid for video-only media",
-			}
-		}
-		if audioTrack != nil {
-			return nil, &hlsInvalidAudioSelectionError{
-				Media:         media,
-				PublicMessage: "audio_track is not valid for video-only media",
-			}
-		}
-	} else {
-		if audioTrack == nil {
-			return nil, &hlsInvalidAudioSelectionError{
-				Media:         media,
-				PublicMessage: "audio_track is required for media with audio",
-			}
-		}
-		if *audioTrack < 0 || *audioTrack >= len(audioStreams) {
-			return nil, &hlsInvalidAudioSelectionError{
-				Media:         media,
-				PublicMessage: "audio_track is out of range",
-			}
-		}
-		// audioTrack is an ordinal into the stream_index-ordered audio rows,
-		// the same ordering the client's audio picker renders, not an ffprobe
-		// index.
-		selectedAudio = &audioStreams[*audioTrack]
-	}
-
-	// Explicit audio requests are resolved and gated on encoder availability
-	// here, before startHLSSession creates a temp dir or takes a permit.
-	var resolvedAudio *helpers.HLSResolvedAudioProfile
-	if audioProfile != nil && selectedAudio != nil {
-		if selectedAudio.Channels <= 0 {
-			return nil, &hlsAudioMetadataError{Media: media, AudioTrack: *audioTrack}
-		}
-
-		resolved := helpers.ResolveHLSAudioProfile(
-			*audioProfile,
-			int(selectedAudio.Channels),
-			selectedAudio.ChannelLayout.String,
-		)
-		resolvedAudio = &resolved
-
-		// AAC is required for legacy playback, but a swapped external FFmpeg
-		// build may lack the Dolby encoders without preventing startup.
-		// Unprobed capabilities (only possible in tests) are trusted, matching
-		// ResolveHLSDevice.
-		caps := app.FFmpeg.Capabilities()
-		encoderSupported := !caps.Probed || caps.SupportsEncoder(resolved.Encoder)
-		if !encoderSupported {
-			return nil, &hlsAudioEncoderUnavailableError{Encoder: resolved.Encoder}
-		}
-	}
-
-	settings := app.CurrentSettings()
-	device := ffmpeg.ResolveHLSDevice(settings.HardwareAccelerationDevice.String, app.FFmpeg.Capabilities())
-	maxTranscodeHeight := helpers.HLSMaxTranscodeHeight(device.Effective)
-	requestedProfile := profile
-	effectiveProfile := profile
-	fallbackProfile := ""
-	fingerprint := remuxSafetyFingerprint(*source, primaryVideo, app.FFmpeg.Capabilities().Version)
-	needsRemuxPreflight := false
-
-	if requestedProfile == helpers.HLS_PROFILE_REMUX {
-		fallbackProfile = app.constrainedHLSFallbackProfile(media, primaryVideo, *source, maxTranscodeHeight, settings.ServerUploadMbps)
-
-		remuxable, fallbackReason := isRemuxCandidate(primaryVideo, videoCodecs)
-		if !remuxable {
-			// No verdict is persisted here: the static gate is deterministic
-			// from stored stream rows and must stay ahead of the verdict
-			// lookup below, which never sees statically-unsafe streams.
-			effectiveProfile = fallbackProfile
-			app.Logger.Warn("remux safety fallback engaged",
-				"media", media.String(),
-				"requested_profile", requestedProfile,
-				"effective_profile", effectiveProfile,
-				"validation_result", "unsafe",
-				"fallback_reason", fallbackReason,
-			)
-		} else {
-			verdict, ok := app.getRemuxSafetyVerdict(ctx, *source, primaryVideo.StreamIndex, fingerprint)
-			if ok {
-				if verdict.Safe {
-					app.Logger.Info("remux safety verdict hit",
-						"media", media.String(),
-						"requested_profile", requestedProfile,
-						"effective_profile", requestedProfile,
-						"validation_result", "safe",
-					)
-				} else {
-					effectiveProfile = fallbackProfile
-					fallbackReason := verdict.Reason
-					if fallbackReason == "" {
-						fallbackReason = "cached unsafe remux"
-					}
-					app.Logger.Warn("remux safety fallback engaged",
-						"media", media.String(),
-						"requested_profile", requestedProfile,
-						"effective_profile", effectiveProfile,
-						"validation_result", "unsafe",
-						"fallback_reason", fallbackReason,
-					)
-				}
-			} else {
-				needsRemuxPreflight = true
-			}
-		}
-	} else {
-		// An explicit transcode request is the viewer's choice of bitrate, so
-		// only the device's height cap applies to it; the bandwidth cap is for
-		// the fallback the server picks on the viewer's behalf.
-		effectiveProfile = helpers.ConstrainHLSProfile(profile, maxTranscodeHeight, 0)
-		if effectiveProfile != requestedProfile {
-			app.Logger.Warn("hls transcode profile capped by the effective device",
-				"media", media.String(),
-				"requested_profile", requestedProfile,
-				"effective_profile", effectiveProfile,
-				"max_transcode_height", maxTranscodeHeight,
-			)
-		}
-	}
+	app.logHLSDecision(media, decision)
 
 	return &hlsSessionPlan{
 		params: hlsSessionStartParams{
-			Source:                *source,
-			PrimaryVideo:          primaryVideo,
-			SelectedAudio:         selectedAudio,
-			RequestedProfile:      requestedProfile,
-			EffectiveProfile:      effectiveProfile,
-			AudioTrack:            audioTrack,
-			RequestedAudioProfile: audioProfile,
-			ResolvedAudioProfile:  resolvedAudio,
-			PlaybackSession:       playbackSession,
-			StartSec:              startSec,
-			IsRoom:                isRoom,
-			Device:                device,
+			Source:          *source,
+			Decision:        decision,
+			PlaybackSession: request.PlaybackSession,
+			StartSec:        request.StartSec,
+			IsRoom:          request.IsRoom,
 		},
-		fallbackProfile:     fallbackProfile,
-		fingerprint:         fingerprint,
-		needsRemuxPreflight: needsRemuxPreflight,
+		fingerprint: remuxSafetyFingerprint(*source, decision.PrimaryVideo, caps.Version),
 	}, nil
+}
+
+func (app *Application) logHLSDecision(media mediaRef, decision hlsDecision) {
+	requestedProfile := decision.RequestedProfile
+	remuxRequested := requestedProfile == helpers.HLS_PROFILE_REMUX
+	if !remuxRequested {
+		capped := decision.EffectiveProfile != requestedProfile
+		if capped {
+			app.Logger.Warn("hls transcode profile capped by the effective device",
+				"media", media.String(),
+				"requested_profile", requestedProfile,
+				"effective_profile", decision.EffectiveProfile,
+				"max_transcode_height", decision.MaxTranscodeHeight,
+			)
+		}
+		return
+	}
+
+	constrained := decision.FallbackProfile != decision.BestFitProfile
+	if constrained {
+		app.Logger.Info("hls fallback profile constrained",
+			"media", media.String(),
+			"best_fit_profile", decision.BestFitProfile,
+			"fallback_profile", decision.FallbackProfile,
+			"max_transcode_height", decision.MaxTranscodeHeight,
+			"server_upload_cap_mbps", decision.UploadCapMbps,
+		)
+	}
+
+	fallbackReason := ""
+	switch {
+	case decision.RemuxStaticRefusal != "":
+		fallbackReason = decision.RemuxStaticRefusal
+	case decision.RemuxVerdict == nil:
+		return
+	case decision.RemuxVerdict.Safe:
+		app.Logger.Info("remux safety verdict hit",
+			"media", media.String(),
+			"requested_profile", requestedProfile,
+			"effective_profile", requestedProfile,
+			"validation_result", "safe",
+		)
+		return
+	default:
+		fallbackReason = decision.RemuxVerdict.Reason
+		if fallbackReason == "" {
+			fallbackReason = "cached unsafe remux"
+		}
+	}
+	app.Logger.Warn("remux safety fallback engaged",
+		"media", media.String(),
+		"requested_profile", requestedProfile,
+		"effective_profile", decision.EffectiveProfile,
+		"validation_result", "unsafe",
+		"fallback_reason", fallbackReason,
+	)
 }
 
 // A preflight that rules remux out rewrites the plan to its fallback first, so
@@ -1907,22 +1554,21 @@ func (app *Application) planHLSSession(
 func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionPlan, acquireWait time.Duration) (*HLSSession, error) {
 	plan.params.AcquireWait = acquireWait
 	media := plan.params.Source.Ref
-	requestedProfile := plan.params.RequestedProfile
-	streamIndex := plan.params.PrimaryVideo.StreamIndex
+	requestedProfile := plan.params.Decision.RequestedProfile
+	streamIndex := plan.params.Decision.PrimaryVideo.StreamIndex
 
 	session, err := app.startHLSSession(ctx, &plan.params)
 	if err != nil {
 		return nil, err
 	}
 
-	if !plan.needsRemuxPreflight {
+	if !plan.params.Decision.NeedsRemuxPreflight {
 		return session, nil
 	}
 
 	startFallback := func() (*HLSSession, error) {
 		cleanupHLSSession(session)
-		plan.params.EffectiveProfile = plan.fallbackProfile
-		plan.needsRemuxPreflight = false
+		plan.params.Decision = plan.params.Decision.fallback()
 		return app.startHLSSession(ctx, &plan.params)
 	}
 
@@ -1938,7 +1584,7 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		app.Logger.Warn("remux safety fallback engaged",
 			"media", media.String(),
 			"requested_profile", requestedProfile,
-			"effective_profile", plan.fallbackProfile,
+			"effective_profile", plan.params.Decision.FallbackProfile,
 			"validation_result", "preflight_failed",
 			"fallback_reason", waitErr.Error(),
 		)
@@ -1952,7 +1598,7 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		app.Logger.Warn("remux safety fallback engaged",
 			"media", media.String(),
 			"requested_profile", requestedProfile,
-			"effective_profile", plan.fallbackProfile,
+			"effective_profile", plan.params.Decision.FallbackProfile,
 			"validation_result", "unsafe",
 			"checked_segments", validationSummary.CheckedSegments,
 			"checked_sync_samples", validationSummary.CheckedSyncSamples,

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
-	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
@@ -96,76 +95,26 @@ func TestHLSSessionKey(t *testing.T) {
 	}
 }
 
-// A remux request copies video only when the source and its preflight allow
-// it; anything else starts the best-fit transcode. The test app encodes on the
-// CPU, which is capped at 1080p, so a 4K source's best-fit 2160p fallback is
-// lowered to the richest 1080p profile
-// (TestCreateHLSSession_CapsProfileToDeviceAndUpload covers the hardware and
-// upload variants). Browsers do not deinterlace, so an interlaced source is
-// refused remux and its transcode carries the deinterlace flag.
+// A remux the preflight passes keeps copying video; one it refuses restarts as
+// the best-fit transcode at the same start. The static refusals never reach a
+// preflight and are TestDecideHLSPlayback's.
 func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 	tests := []struct {
-		name            string
-		codec           string
-		height          int64
-		videoUpdate     string
-		plans           []fakeFFmpegRunPlan
-		profile         string
-		startSec        int
-		wantProfiles    []string
-		wantDeinterlace bool
+		name         string
+		plans        []fakeFFmpegRunPlan
+		startSec     int
+		wantProfiles []string
 	}{
 		{
 			name:         "RemuxSafeStaysOnRemux",
-			codec:        "h264",
-			height:       1080,
 			plans:        []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)},
-			profile:      helpers.HLS_PROFILE_REMUX,
 			wantProfiles: []string{helpers.HLS_PROFILE_REMUX},
 		},
 		{
 			name:         "RemuxUnsafeFallsBackToBestFitTranscode",
-			codec:        "h264",
-			height:       1080,
 			plans:        []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
-			profile:      helpers.HLS_PROFILE_REMUX,
 			startSec:     87,
 			wantProfiles: []string{helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS},
-		},
-		{
-			name:         "RemuxNonH264StartsDirectlyWithFallback",
-			codec:        "hevc",
-			height:       2160,
-			plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
-			profile:      helpers.HLS_PROFILE_REMUX,
-			wantProfiles: []string{helpers.HLS_PROFILE_1080P_8MBPS},
-		},
-		{
-			name:         "RemuxHigh10H264FallsBackToTranscode",
-			codec:        "h264",
-			height:       1080,
-			videoUpdate:  `UPDATE video_streams SET codec_profile = 'High 10', bit_depth = 10, pixel_format = 'yuv420p10le' WHERE movie_id = ?`,
-			plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
-			profile:      helpers.HLS_PROFILE_REMUX,
-			wantProfiles: []string{helpers.HLS_PROFILE_1080P_4MBPS},
-		},
-		{
-			name:            "InterlacedFallsBackToTranscodeWithDeinterlace",
-			codec:           "h264",
-			height:          1080,
-			videoUpdate:     `UPDATE video_streams SET field_order = 'tt' WHERE movie_id = ?`,
-			plans:           []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
-			profile:         helpers.HLS_PROFILE_REMUX,
-			wantProfiles:    []string{helpers.HLS_PROFILE_1080P_4MBPS},
-			wantDeinterlace: true,
-		},
-		{
-			name:         "NonRemuxProfilesRemainUnchanged",
-			codec:        "h264",
-			height:       1080,
-			plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
-			profile:      helpers.HLS_PROFILE_1080P_6MBPS,
-			wantProfiles: []string{helpers.HLS_PROFILE_1080P_6MBPS},
 		},
 	}
 
@@ -175,22 +124,17 @@ func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 			fake := &fakeFFmpeg{plans: tt.plans}
 			app.FFmpeg = fake
 
-			movieID := insertTestHLSMovieFixture(t, app, tt.codec, tt.height)
-			if tt.videoUpdate != "" {
-				_, err := app.DB.Exec(tt.videoUpdate, movieID)
-				must.NoErr(t, err, "update video stream")
-			}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
+			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
 			must.NoErr(t, err, "createHLSSession returned error")
 			defer cleanupHLSSession(session)
 
 			calls := assertRunHLSProfiles(t, fake, tt.wantProfiles...)
 			last := calls[len(calls)-1]
-			must.Eq(t, "CopyVideo", session.CopyVideo, last.CopyVideo)
+			must.Eq(t, "CopyVideo", session.CopyVideo, last.Profile == helpers.HLS_PROFILE_REMUX)
 			must.Eq(t, "StartSec", session.StartSec, float64(tt.startSec))
 			must.Eq(t, "RunHLS StartSec", last.StartSec, float64(tt.startSec))
-			must.Eq(t, "RunHLS Deinterlace", last.Deinterlace, tt.wantDeinterlace)
 			must.Eq(t, "RunHLS SourceFrameRate", last.SourceFrameRate, 23.976)
 		})
 	}
@@ -281,75 +225,7 @@ func TestCreateHLSSession_VerdictSurvivesRestart(t *testing.T) {
 			defer cleanupHLSSession(session)
 
 			calls := assertRunHLSProfiles(t, restartedFake, tt.wantProfile)
-			must.Eq(t, "CopyVideo", session.CopyVideo, calls[0].CopyVideo)
-		})
-	}
-}
-
-// The planner holds a session to what the effective device and the server
-// upload can carry. The CPU tops out at 1080p; a remux fallback is also held
-// to the configured upload with the web client's 0.8 headroom, but an explicit
-// request is not, because its bitrate was the viewer's own choice.
-func TestCreateHLSSession_CapsProfileToDeviceAndUpload(t *testing.T) {
-	nvenc := &ffmpeg.Capabilities{
-		Probed:                 true,
-		Encoders:               map[string]bool{"h264_nvenc": true, "aac": true},
-		H264NVENCRuntimeUsable: true,
-	}
-
-	tests := []struct {
-		name         string
-		device       string
-		uploadMbps   float64
-		capabilities *ffmpeg.Capabilities
-		profile      string
-		want         string
-	}{
-		{
-			name:         "hardware fallback keeps 2160p",
-			device:       helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			capabilities: nvenc,
-			profile:      helpers.HLS_PROFILE_REMUX,
-			want:         helpers.HLS_PROFILE_2160P_16MBPS,
-		},
-		{
-			name:         "fallback fits the server upload",
-			device:       helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			uploadMbps:   6,
-			capabilities: nvenc,
-			profile:      helpers.HLS_PROFILE_REMUX,
-			want:         helpers.HLS_PROFILE_1080P_4MBPS,
-		},
-		{
-			name:       "explicit 2160p on cpu is capped by height only",
-			device:     helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
-			uploadMbps: 6,
-			profile:    helpers.HLS_PROFILE_2160P_16MBPS,
-			want:       helpers.HLS_PROFILE_1080P_8MBPS,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			app := setupTestApp(t)
-			seedServerPlaybackSettings(t, app, tc.device, tc.uploadMbps)
-
-			fake := &fakeFFmpeg{
-				plans: []fakeFFmpegRunPlan{
-					hlsRunPlan(transcodeFixture),
-				},
-				capabilities: tc.capabilities,
-			}
-			app.FFmpeg = fake
-
-			movieID := insertTestHLSMovieFixture(t, app, "hevc", 2160)
-
-			session, err := createTestHLSSession(app, context.Background(), movieID, tc.profile, testIntPtr(0), testPlaybackSessionID, 0, false)
-			must.NoErr(t, err, "createHLSSession returned error")
-			defer cleanupHLSSession(session)
-
-			must.Eq(t, "EffectiveProfile", session.EffectiveProfile, tc.want)
-			assertRunHLSProfiles(t, fake, tc.want)
+			must.Eq(t, "CopyVideo", session.CopyVideo, calls[0].Profile == helpers.HLS_PROFILE_REMUX)
 		})
 	}
 }
@@ -451,78 +327,9 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 			must.Eq(t, "TranscodePool", session.TranscodePool, tt.wantPool)
 			if tt.device != "" {
 				calls := fake.Calls()
-				if calls[0].HWDevice != tt.device {
-					t.Fatalf("RunHLS HWDevice = %q, want %q", calls[0].HWDevice, tt.device)
+				if calls[0].Device != tt.device {
+					t.Fatalf("RunHLS Device = %q, want %q", calls[0].Device, tt.device)
 				}
-			}
-		})
-	}
-}
-
-// audio_track and the movie's audio streams have to agree: a movie with audio
-// needs a track chosen, and a video-only movie must not be handed one, or
-// FFmpeg is asked to -map a stream that does not exist.
-func TestCreateHLSSession_AudioTrackValidation(t *testing.T) {
-	tests := []struct {
-		name       string
-		videoOnly  bool
-		audioTrack *int
-		wantErr    string
-	}{
-		{
-			name:      "video-only movie without a track starts",
-			videoOnly: true,
-		},
-		{
-			name:       "video-only movie rejects a track",
-			videoOnly:  true,
-			audioTrack: testIntPtr(0),
-			wantErr:    "not valid for video-only",
-		},
-		{
-			name:    "movie with audio requires a track",
-			wantErr: "audio_track is required",
-		},
-		{
-			name:       "movie with audio rejects a track past the stream count",
-			audioTrack: testIntPtr(1),
-			wantErr:    "out of range",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}}}
-
-			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-			if tt.videoOnly {
-				_, err := app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID)
-				must.NoErr(t, err, "delete audio streams")
-			}
-
-			session, err := createTestHLSSession(
-				app,
-				context.Background(),
-				movieID,
-				helpers.HLS_PROFILE_720P_3MBPS,
-				tt.audioTrack,
-				testPlaybackSessionID,
-				0,
-				false,
-			)
-
-			if tt.wantErr == "" {
-				must.NoErr(t, err, "createHLSSession returned error")
-				cleanupHLSSession(session)
-				return
-			}
-			if err == nil {
-				cleanupHLSSession(session)
-				t.Fatalf("createHLSSession error = nil, want it to contain %q", tt.wantErr)
-			}
-			if !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("error = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
 	}
@@ -539,167 +346,6 @@ func TestLoadHLSSourceForSession_RejectsNegativeStart(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "outside media duration") {
 		t.Fatalf("error = %v, want it to mention the duration bound", err)
-	}
-}
-
-func TestIsHDRStream(t *testing.T) {
-	tests := []struct {
-		name          string
-		colorTransfer sql.NullString
-		want          bool
-	}{
-		{name: "unset transfer is not HDR", colorTransfer: sql.NullString{}},
-		{name: "empty transfer is not HDR", colorTransfer: sql.NullString{String: "", Valid: true}},
-		{name: "SDR transfer is not HDR", colorTransfer: sql.NullString{String: "bt709", Valid: true}},
-		{name: "PQ is HDR10", colorTransfer: sql.NullString{String: "smpte2084", Valid: true}, want: true},
-		// ffprobe reports HLG with mixed case and the scanner stores it verbatim.
-		{name: "HLG is matched case-insensitively", colorTransfer: sql.NullString{String: " ARIB-STD-B67 ", Valid: true}, want: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isHDRStream(&database.VideoStream{ColorTransfer: tt.colorTransfer})
-			if got != tt.want {
-				t.Fatalf("isHDRStream(%q) = %v, want %v", tt.colorTransfer.String, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsInterlacedStream(t *testing.T) {
-	tests := []struct {
-		name       string
-		fieldOrder sql.NullString
-		want       bool
-	}{
-		// NULL means ffprobe reported no field order; it must stay eligible for
-		// everything progressive content is.
-		{name: "unset field order is progressive", fieldOrder: sql.NullString{}},
-		{name: "progressive", fieldOrder: sql.NullString{String: "progressive", Valid: true}},
-		{name: "empty string is progressive", fieldOrder: sql.NullString{String: "", Valid: true}},
-		{name: "unrecognized value is progressive", fieldOrder: sql.NullString{String: "unknown", Valid: true}},
-		{name: "top field first", fieldOrder: sql.NullString{String: "tt", Valid: true}, want: true},
-		{name: "bottom field first", fieldOrder: sql.NullString{String: "bb", Valid: true}, want: true},
-		{name: "top coded first displayed first", fieldOrder: sql.NullString{String: "tb", Valid: true}, want: true},
-		{name: "bottom coded first displayed first", fieldOrder: sql.NullString{String: "bt", Valid: true}, want: true},
-		{name: "matched case-insensitively", fieldOrder: sql.NullString{String: " TT ", Valid: true}, want: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isInterlacedStream(&database.VideoStream{FieldOrder: tt.fieldOrder})
-			if got != tt.want {
-				t.Fatalf("isInterlacedStream(%q) = %v, want %v", tt.fieldOrder.String, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsBT601Stream(t *testing.T) {
-	tagged := func(space string, width, height int64) *database.VideoStream {
-		return &database.VideoStream{
-			ColorSpace: sql.NullString{String: space, Valid: space != ""},
-			Width:      width,
-			Height:     height,
-		}
-	}
-
-	tests := []struct {
-		name   string
-		stream *database.VideoStream
-		want   bool
-	}{
-		{name: "NTSC tag", stream: tagged("smpte170m", 720, 480), want: true},
-		{name: "PAL tag", stream: tagged("bt470bg", 720, 576), want: true},
-		// The tag wins over the size either way.
-		{name: "BT.601 tag on an HD frame", stream: tagged("smpte170m", 1920, 1080), want: true},
-		{name: "BT.709 tag on an SD frame", stream: tagged("bt709", 720, 480)},
-		{name: "untagged DVD frame", stream: tagged("", 720, 480), want: true},
-		{name: "untagged PAL frame", stream: tagged("", 720, 576), want: true},
-		{name: "unknown tag on an SD frame", stream: tagged("unknown", 640, 480), want: true},
-		{name: "untagged 720p frame", stream: tagged("", 1280, 720)},
-		{name: "untagged 1080p frame", stream: tagged("", 1920, 1080)},
-		{name: "untagged frame taller than PAL", stream: tagged("", 1024, 600)},
-		{name: "BT.2020 is never BT.601", stream: tagged("bt2020nc", 720, 480)},
-		{name: "tags match case-insensitively", stream: tagged(" BT470BG ", 1920, 1080), want: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isBT601Stream(tt.stream)
-			if got != tt.want {
-				t.Fatalf("isBT601Stream(%q %dx%d) = %v, want %v",
-					tt.stream.ColorSpace.String, tt.stream.Width, tt.stream.Height, got, tt.want)
-			}
-		})
-	}
-}
-
-// The transcode tags its output BT.709, so an SD source has to reach FFmpeg
-// with the conversion asked for; a copy keeps the source's own tags and an
-// HDR source goes through the tone-map, which reads the matrix itself.
-func TestCreateHLSSession_ConvertsBT601SourcesOnTranscode(t *testing.T) {
-	tests := []struct {
-		name     string
-		width    int64
-		height   int64
-		space    any
-		transfer any
-		profile  string
-		want     bool
-	}{
-		{name: "untagged DVD transcode", width: 720, height: 480, profile: helpers.HLS_PROFILE_720P_3MBPS, want: true},
-		{name: "tagged PAL transcode", width: 720, height: 576, space: "bt470bg", profile: helpers.HLS_PROFILE_720P_3MBPS, want: true},
-		{name: "untagged HD transcode", width: 1920, height: 1080, profile: helpers.HLS_PROFILE_1080P_4MBPS},
-		{name: "HDR tone-map", width: 720, height: 480, space: "bt470bg", transfer: "smpte2084", profile: helpers.HLS_PROFILE_720P_3MBPS},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
-			app.FFmpeg = fake
-
-			movieID := insertTestHLSMovieFixture(t, app, "h264", tt.height)
-			_, err := app.DB.Exec(
-				`UPDATE video_streams SET width = ?, color_space = ?, color_transfer = ? WHERE movie_id = ?`,
-				tt.width, tt.space, tt.transfer, movieID,
-			)
-			must.NoErr(t, err, "update video stream")
-
-			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, 0, false)
-			must.NoErr(t, err, "createHLSSession returned error")
-			defer cleanupHLSSession(session)
-
-			calls := assertRunHLSProfiles(t, fake, tt.profile)
-			must.Eq(t, "ConvertBT601", calls[0].ConvertBT601, tt.want)
-		})
-	}
-}
-
-func TestIsVFRStream(t *testing.T) {
-	tests := []struct {
-		name         string
-		frameRate    float64
-		avgFrameRate sql.NullString
-		want         bool
-	}{
-		{name: "matching rates are constant", frameRate: 23.976, avgFrameRate: sql.NullString{String: "24000/1001", Valid: true}},
-		{name: "rounding noise is constant", frameRate: 23.976, avgFrameRate: sql.NullString{String: "23976/1000", Valid: true}},
-		{name: "diverging average is VFR", frameRate: 30, avgFrameRate: sql.NullString{String: "18574/1000", Valid: true}, want: true},
-		{name: "unset average cannot prove VFR", frameRate: 23.976, avgFrameRate: sql.NullString{}},
-		{name: "zero average cannot prove VFR", frameRate: 23.976, avgFrameRate: sql.NullString{String: "0/0", Valid: true}},
-		{name: "unparseable average cannot prove VFR", frameRate: 23.976, avgFrameRate: sql.NullString{String: "garbage", Valid: true}},
-		{name: "zero nominal rate cannot prove VFR", frameRate: 0, avgFrameRate: sql.NullString{String: "24/1", Valid: true}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isVFRStream(&database.VideoStream{FrameRate: tt.frameRate, AvgFrameRate: tt.avgFrameRate})
-			if got != tt.want {
-				t.Fatalf("isVFRStream(rate=%v, avg=%q) = %v, want %v", tt.frameRate, tt.avgFrameRate.String, got, tt.want)
-			}
-		})
 	}
 }
 
@@ -729,82 +375,6 @@ func TestHLSPlaylistFrameRate(t *testing.T) {
 			if math.Abs(got-tt.want) > 1e-9 {
 				t.Fatalf("hlsPlaylistFrameRate(rate=%v, avg=%q) = %v, want %v", tt.frameRate, tt.avgFrameRate.String, got, tt.want)
 			}
-		})
-	}
-}
-
-func TestIsCopySafeAACStream(t *testing.T) {
-	tests := []struct {
-		name     string
-		codec    string
-		profile  sql.NullString
-		channels int64
-		want     bool
-	}{
-		{name: "confirmed LC copies", codec: "aac", profile: sql.NullString{String: "LC", Valid: true}, channels: 2, want: true},
-		// Channel count is deliberately not part of the gate: every browser
-		// that decodes AAC-LC in fMP4 decodes it multichannel and downmixes at
-		// the output device, so surround survives instead of being re-encoded
-		// to stereo.
-		{name: "5.1 copies", codec: "aac", profile: sql.NullString{String: "LC", Valid: true}, channels: 6, want: true},
-		{name: "7.1 copies", codec: "aac", profile: sql.NullString{String: "LC", Valid: true}, channels: 8, want: true},
-		// ffprobe reports the profile verbatim; case and padding must not matter.
-		{name: "profile matched case-insensitively", codec: "aac", profile: sql.NullString{String: "lc", Valid: true}, want: true},
-		{name: "profile trimmed", codec: "aac", profile: sql.NullString{String: " LC ", Valid: true}, want: true},
-		{name: "codec matched case-insensitively", codec: "AAC", profile: sql.NullString{String: "LC", Valid: true}, want: true},
-		{name: "HE-AAC transcodes", codec: "aac", profile: sql.NullString{String: "HE-AAC", Valid: true}},
-		{name: "HE-AACv2 transcodes", codec: "aac", profile: sql.NullString{String: "HE-AACv2", Valid: true}},
-		{name: "unknown profile cannot prove safety", codec: "aac", profile: sql.NullString{}},
-		{name: "empty profile cannot prove safety", codec: "aac", profile: sql.NullString{String: "", Valid: true}},
-		{name: "non-AAC never copies", codec: "ac3", profile: sql.NullString{String: "LC", Valid: true}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isCopySafeAACStream(&database.AudioStream{
-				Codec:        tt.codec,
-				CodecProfile: tt.profile,
-				Channels:     tt.channels,
-			})
-			if got != tt.want {
-				t.Fatalf("isCopySafeAACStream(%q, %q, %dch) = %v, want %v", tt.codec, tt.profile.String, tt.channels, got, tt.want)
-			}
-		})
-	}
-}
-
-// The copy gate must read the scanned profile end to end: the fixture's AAC-LC
-// track copies, and the same track with its profile wiped (a row scanned
-// before profiles were persisted) transcodes.
-func TestCreateHLSSession_AACProfileGatesAudioCopy(t *testing.T) {
-	tests := []struct {
-		name          string
-		clearProfile  bool
-		wantCopyAudio bool
-	}{
-		{name: "confirmed LC copies", wantCopyAudio: true},
-		{name: "unknown profile transcodes", clearProfile: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-
-			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
-			app.FFmpeg = fake
-
-			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-			if tt.clearProfile {
-				_, err := app.DB.Exec(`UPDATE audio_streams SET codec_profile = NULL WHERE movie_id = ?`, movieID)
-				must.NoErr(t, err, "clear codec_profile")
-			}
-
-			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-			must.NoErr(t, err, "createHLSSession returned error")
-			defer cleanupHLSSession(session)
-
-			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
-			must.Eq(t, "CopyAudio", calls[0].CopyAudio, tt.wantCopyAudio)
 		})
 	}
 }
@@ -924,150 +494,6 @@ func explicitAudioRequest(codec helpers.HLSAudioCodec, maxChannels int) *helpers
 	return &helpers.HLSAudioProfileRequest{Codec: codec, MaxChannels: maxChannels}
 }
 
-// Explicit requests are deterministic about codec and channels: they always
-// encode with the resolved server-owned profile — the legacy AAC copy gate
-// never applies — and the channel maximum is a ceiling resolved against the
-// selected source row regardless of its codec.
-func TestCreateHLSSession_ExplicitAudioResolution(t *testing.T) {
-	tests := []struct {
-		name           string
-		sourceCodec    string
-		sourceProfile  any
-		sourceChannels int64
-		sourceLayout   any
-		request        *helpers.HLSAudioProfileRequest
-		wantEncoder    string
-		wantChannels   int
-		wantBitrate    string
-		wantLayout     string
-	}{
-		{
-			name:        "copy-safe AAC 5.1 encodes to ac3 and keeps six channels",
-			sourceCodec: "aac", sourceProfile: "LC", sourceChannels: 6, sourceLayout: "5.1(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-			wantEncoder: "ac3", wantChannels: 6, wantBitrate: "640k", wantLayout: "5.1(side)",
-		},
-		{
-			name:        "copy-safe AAC 5.1 encodes to eac3 and keeps six channels",
-			sourceCodec: "aac", sourceProfile: "LC", sourceChannels: 6, sourceLayout: "5.1(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
-			wantEncoder: "eac3", wantChannels: 6, wantBitrate: "768k", wantLayout: "5.1(side)",
-		},
-		{
-			name:        "DTS-HD MA 5.1 encodes to eac3 with six channels",
-			sourceCodec: "dts", sourceProfile: "DTS-HD MA", sourceChannels: 6, sourceLayout: "5.1(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
-			wantEncoder: "eac3", wantChannels: 6, wantBitrate: "768k", wantLayout: "5.1(side)",
-		},
-		{
-			name:        "DTS-HD MA 5.1 encodes to ac3 with six channels",
-			sourceCodec: "dts", sourceProfile: "DTS-HD MA", sourceChannels: 6, sourceLayout: "5.1(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-			wantEncoder: "ac3", wantChannels: 6, wantBitrate: "640k", wantLayout: "5.1(side)",
-		},
-		{
-			// The URL is deterministic: a source that already matches the
-			// requested codec is still encoded in the first version.
-			name:        "matching ac3 source still encodes",
-			sourceCodec: "ac3", sourceProfile: nil, sourceChannels: 6, sourceLayout: "5.1(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-			wantEncoder: "ac3", wantChannels: 6, wantBitrate: "640k", wantLayout: "5.1(side)",
-		},
-		{
-			name:        "mono is never upmixed",
-			sourceCodec: "aac", sourceProfile: "LC", sourceChannels: 1, sourceLayout: "mono",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-			wantEncoder: "ac3", wantChannels: 1, wantBitrate: "192k", wantLayout: "mono",
-		},
-		{
-			name:        "stereo is never upmixed",
-			sourceCodec: "aac", sourceProfile: "LC", sourceChannels: 2, sourceLayout: "stereo",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
-			wantEncoder: "eac3", wantChannels: 2, wantBitrate: "384k", wantLayout: "stereo",
-		},
-		{
-			name:        "5.0 keeps its channel count and layout under a maximum of six",
-			sourceCodec: "dts", sourceProfile: nil, sourceChannels: 5, sourceLayout: "5.0(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-			wantEncoder: "ac3", wantChannels: 5, wantBitrate: "640k", wantLayout: "5.0(side)",
-		},
-		{
-			name:        "5.1 downmixes to standard stereo under a maximum of two",
-			sourceCodec: "dts", sourceProfile: "DTS-HD MA", sourceChannels: 6, sourceLayout: "5.1(side)",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecEAC3, 2),
-			wantEncoder: "eac3", wantChannels: 2, wantBitrate: "384k", wantLayout: "stereo",
-		},
-		{
-			name:        "7.1 downmixes to standard 5.1 under a maximum of six",
-			sourceCodec: "truehd", sourceProfile: nil, sourceChannels: 8, sourceLayout: "7.1",
-			request:     explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
-			wantEncoder: "eac3", wantChannels: 6, wantBitrate: "768k", wantLayout: "5.1",
-		},
-		{
-			name:        "a row without a stored layout resolves the standard name",
-			sourceCodec: "dts", sourceProfile: nil, sourceChannels: 6, sourceLayout: nil,
-			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-			wantEncoder: "ac3", wantChannels: 6, wantBitrate: "640k", wantLayout: "5.1",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-
-			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
-			app.FFmpeg = fake
-
-			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-			setTestHLSAudioStream(t, app, movieID, tt.sourceCodec, tt.sourceProfile, tt.sourceChannels, tt.sourceLayout)
-
-			session, err := createTestHLSSessionWithAudio(
-				app,
-				context.Background(),
-				movieID,
-				helpers.HLS_PROFILE_720P_3MBPS,
-				testIntPtr(0),
-				tt.request,
-				testPlaybackSessionID,
-				0,
-				false,
-			)
-			must.NoErr(t, err, "createHLSSession returned error")
-			defer cleanupHLSSession(session)
-
-			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_720P_3MBPS)
-			if calls[0].CopyAudio {
-				t.Fatal("CopyAudio = true, want false: the legacy copy decision must not leak into explicit mode")
-			}
-			profile := calls[0].AudioProfile
-			if profile == nil {
-				t.Fatal("RunHLS AudioProfile = nil, want the resolved explicit profile")
-			}
-			if profile.Encoder != tt.wantEncoder {
-				t.Errorf("Encoder = %q, want %q", profile.Encoder, tt.wantEncoder)
-			}
-			if profile.Channels != tt.wantChannels {
-				t.Errorf("Channels = %d, want %d", profile.Channels, tt.wantChannels)
-			}
-			if profile.Bitrate != tt.wantBitrate {
-				t.Errorf("Bitrate = %q, want %q", profile.Bitrate, tt.wantBitrate)
-			}
-			if profile.ChannelLayout != tt.wantLayout {
-				t.Errorf("ChannelLayout = %q, want %q", profile.ChannelLayout, tt.wantLayout)
-			}
-			if profile.SampleRate != helpers.HLS_EXPLICIT_AUDIO_SAMPLE_RATE {
-				t.Errorf("SampleRate = %d, want %d", profile.SampleRate, helpers.HLS_EXPLICIT_AUDIO_SAMPLE_RATE)
-			}
-			if session.RequestedAudioProfile != tt.request {
-				t.Error("session did not store the requested audio profile")
-			}
-			if session.EffectiveAudioProfile == nil || *session.EffectiveAudioProfile != *profile {
-				t.Errorf("session EffectiveAudioProfile = %+v, want %+v", session.EffectiveAudioProfile, profile)
-			}
-		})
-	}
-}
-
 // The selected audio row, not the first one, drives channel resolution.
 func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 	app := setupTestApp(t)
@@ -1102,118 +528,15 @@ func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 	if profile == nil || profile.Channels != 6 || profile.Bitrate != "768k" {
 		t.Fatalf("AudioProfile = %+v, want six channels at 768k from the selected row", profile)
 	}
-}
-
-// A stream without stored channel metadata cannot resolve a safe explicit
-// profile: the typed 422 error must fire before FFmpeg is ever started.
-func TestCreateHLSSession_ExplicitAudioMissingChannelMetadata(t *testing.T) {
-	app := setupTestApp(t)
-
-	fake := &fakeFFmpeg{}
-	app.FFmpeg = fake
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	setTestHLSAudioStream(t, app, movieID, "dts", nil, 0, nil)
-
-	_, err := createTestHLSSessionWithAudio(
-		app,
-		context.Background(),
-		movieID,
-		helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0),
-		explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
-		testPlaybackSessionID,
-		0,
-		false,
-	)
-
-	_, isAudioMetadataError := errors.AsType[*hlsAudioMetadataError](err)
-	if !isAudioMetadataError {
-		t.Fatalf("error = %v, want hlsAudioMetadataError", err)
+	if calls[0].CopyAudio {
+		t.Fatal("CopyAudio = true, want false: the legacy copy decision must not leak into explicit mode")
 	}
-	if fake.CallCount() != 0 {
-		t.Fatalf("RunHLS call count = %d, want 0", fake.CallCount())
+	if session.RequestedAudioProfile == nil || session.RequestedAudioProfile.Codec != helpers.HLSAudioCodecEAC3 {
+		t.Errorf("session RequestedAudioProfile = %+v, want the eac3 request", session.RequestedAudioProfile)
 	}
-}
-
-func TestCreateHLSSession_RejectsExplicitAudioForVideoOnlyMovie(t *testing.T) {
-	app := setupTestApp(t)
-	app.FFmpeg = &fakeFFmpeg{}
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	if _, err := app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID); err != nil {
-		t.Fatalf("delete audio streams: %v", err)
+	if session.EffectiveAudioProfile == nil || *session.EffectiveAudioProfile != *profile {
+		t.Errorf("session EffectiveAudioProfile = %+v, want %+v", session.EffectiveAudioProfile, profile)
 	}
-
-	_, err := createTestHLSSessionWithAudio(
-		app,
-		context.Background(),
-		movieID,
-		helpers.HLS_PROFILE_720P_3MBPS,
-		nil,
-		explicitAudioRequest(helpers.HLSAudioCodecAC3, 2),
-		testPlaybackSessionID,
-		0,
-		false,
-	)
-	var selectionErr *hlsInvalidAudioSelectionError
-	if !errors.As(err, &selectionErr) {
-		t.Fatalf("error = %v, want hlsInvalidAudioSelectionError", err)
-	}
-	if !strings.Contains(selectionErr.PublicMessage, "video-only") {
-		t.Fatalf("public message = %q, want video-only rejection", selectionErr.PublicMessage)
-	}
-}
-
-// A missing Dolby encoder is a server installation problem surfaced before any
-// session resources (temp directory, transcode permit) are allocated. Legacy
-// requests must stay unaffected by the same build.
-func TestCreateHLSSession_ExplicitAudioEncoderUnavailable(t *testing.T) {
-	app := setupTestApp(t)
-
-	// A probed build that only provides AAC, like a swapped external binary.
-	fake := &fakeFFmpeg{
-		plans:        []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)},
-		capabilities: &ffmpeg.Capabilities{Probed: true, Encoders: map[string]bool{"aac": true}},
-	}
-	app.FFmpeg = fake
-
-	// Exhaust the only transcode permit: the rejection must come from the
-	// encoder gate, which runs before limiter acquisition would block.
-	app.HLSCPUTranscodeLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
-	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
-
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	setTestHLSAudioStream(t, app, movieID, "aac", "LC", 6, "5.1(side)")
-
-	_, err := createTestHLSSessionWithAudio(
-		app,
-		context.Background(),
-		movieID,
-		helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0),
-		explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
-		testPlaybackSessionID,
-		0,
-		false,
-	)
-
-	var encoderErr *hlsAudioEncoderUnavailableError
-	if !errors.As(err, &encoderErr) {
-		t.Fatalf("error = %v, want hlsAudioEncoderUnavailableError", err)
-	}
-	if encoderErr.Encoder != "eac3" {
-		t.Fatalf("Encoder = %q, want eac3", encoderErr.Encoder)
-	}
-	if fake.CallCount() != 0 {
-		t.Fatalf("RunHLS call count = %d, want 0", fake.CallCount())
-	}
-
-	// The same build keeps serving legacy sessions.
-	release()
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-	must.NoErr(t, err, "legacy createHLSSession returned error")
-	cleanupHLSSession(session)
 }
 
 // A remux request that fails the safety gate restarts as a transcode; the
@@ -1284,41 +607,6 @@ func TestGetOrCreateRoomHLSSession_UsesLegacyAudioMode(t *testing.T) {
 	}
 	if session.RequestedAudioProfile != nil {
 		t.Fatal("room session stored a requested audio profile, want legacy mode")
-	}
-}
-
-// legacyEffectiveHLSAudio backs the effective-audio headers and logs for
-// legacy sessions: copied tracks report their stored source values, encoded
-// tracks report the stereo AAC fallback.
-func TestLegacyEffectiveHLSAudio(t *testing.T) {
-	copied := legacyEffectiveHLSAudio(&database.AudioStream{
-		Codec:         "aac",
-		BitRate:       192000,
-		Channels:      6,
-		ChannelLayout: sql.NullString{String: "5.1(side)", Valid: true},
-		SampleRate:    sql.NullInt64{Int64: 48000, Valid: true},
-	}, true)
-	want := helpers.HLSResolvedAudioProfile{
-		Codec:         helpers.HLSAudioCodecAAC,
-		Channels:      6,
-		ChannelLayout: "5.1(side)",
-		Bitrate:       "192000",
-		SampleRate:    48000,
-	}
-	if *copied != want {
-		t.Fatalf("copied profile = %+v, want %+v", *copied, want)
-	}
-
-	encoded := legacyEffectiveHLSAudio(&database.AudioStream{Codec: "dts", Channels: 6}, false)
-	wantEncoded := helpers.HLSResolvedAudioProfile{
-		Codec:         helpers.HLSAudioCodecAAC,
-		Encoder:       "aac",
-		Channels:      2,
-		ChannelLayout: "stereo",
-		Bitrate:       helpers.HLS_LEGACY_AUDIO_BITRATE,
-	}
-	if *encoded != wantEncoded {
-		t.Fatalf("encoded profile = %+v, want %+v", *encoded, wantEncoded)
 	}
 }
 
@@ -3178,68 +2466,6 @@ func TestHLSSessionCacheExpirationDoesNotWaitForTeardown(t *testing.T) {
 	}
 }
 
-func TestIsRemuxCandidate(t *testing.T) {
-	hevc := helpers.HLSVideoCodecs{HEVC: true}
-	main10 := database.VideoStream{
-		Codec:         "hevc",
-		CodecProfile:  sql.NullString{String: "Main 10", Valid: true},
-		PixelFormat:   sql.NullString{String: "yuv420p10le", Valid: true},
-		ColorTransfer: sql.NullString{String: "smpte2084", Valid: true},
-	}
-	withDolbyVision := func(profile, compatibility int64) database.VideoStream {
-		stream := main10
-		stream.DvProfile = sql.NullInt64{Int64: profile, Valid: true}
-		stream.DvBlSignalCompatibilityID = sql.NullInt64{Int64: compatibility, Valid: true}
-		return stream
-	}
-	with := func(edit func(*database.VideoStream)) database.VideoStream {
-		stream := main10
-		edit(&stream)
-		return stream
-	}
-
-	tests := []struct {
-		name        string
-		stream      database.VideoStream
-		videoCodecs helpers.HLSVideoCodecs
-		want        bool
-	}{
-		{name: "H.264 stays on the browser-safe rules", stream: database.VideoStream{Codec: "h264"}, want: true},
-		{name: "H.264 High 10 is still refused with hevc", stream: database.VideoStream{Codec: "h264", CodecProfile: sql.NullString{String: "High 10", Valid: true}}, videoCodecs: hevc},
-		{name: "HEVC without the request", stream: main10},
-		{name: "HEVC Main 8-bit without the request", stream: with(func(s *database.VideoStream) {
-			s.CodecProfile.String = "Main"
-			s.PixelFormat.String = "yuv420p"
-		})},
-		{name: "HEVC Main 10 HDR10", stream: main10, videoCodecs: hevc, want: true},
-		{name: "HEVC Main 8-bit", stream: with(func(s *database.VideoStream) {
-			s.CodecProfile.String = "Main"
-			s.PixelFormat.String = "yuv420p"
-		}), videoCodecs: hevc, want: true},
-		{name: "HEVC with nothing probed", stream: database.VideoStream{Codec: "hevc"}, videoCodecs: hevc, want: true},
-		{name: "HEVC Rext", stream: with(func(s *database.VideoStream) { s.CodecProfile.String = "Rext" }), videoCodecs: hevc},
-		{name: "HEVC 4:2:2", stream: with(func(s *database.VideoStream) { s.PixelFormat.String = "yuv422p10le" }), videoCodecs: hevc},
-		{name: "HEVC 12-bit", stream: with(func(s *database.VideoStream) { s.BitDepth = sql.NullInt64{Int64: 12, Valid: true} }), videoCodecs: hevc},
-		{name: "HEVC interlaced", stream: with(func(s *database.VideoStream) { s.FieldOrder = sql.NullString{String: "tt", Valid: true} }), videoCodecs: hevc},
-		{name: "Dolby Vision 7 on an HDR10 base layer", stream: withDolbyVision(7, 6), videoCodecs: hevc, want: true},
-		{name: "Dolby Vision 8.1", stream: withDolbyVision(8, 1), videoCodecs: hevc, want: true},
-		{name: "Dolby Vision 8.4 HLG", stream: withDolbyVision(8, 4), videoCodecs: hevc, want: true},
-		{name: "Dolby Vision 5 has no base layer", stream: withDolbyVision(5, 0), videoCodecs: hevc},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, reason := isRemuxCandidate(&tt.stream, tt.videoCodecs)
-			if got != tt.want {
-				t.Fatalf("isRemuxCandidate = %t (%s), want %t", got, reason, tt.want)
-			}
-			if !got && reason == "" {
-				t.Fatal("a refusal carries no reason")
-			}
-		})
-	}
-}
-
 func setTestVideoStreamColumns(t *testing.T, app *Application, movieID int64, profile, pixelFormat string, dvProfile, dvCompatibility sql.NullInt64) {
 	t.Helper()
 	_, err := app.DB.Exec(`
@@ -3286,21 +2512,6 @@ func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
 		output          fmp4testutil.Fixture
 	}{
 		{
-			name:    "without video_codecs",
-			profile: "Main 10",
-		},
-		{
-			name:        "Rext",
-			profile:     "Rext",
-			videoCodecs: helpers.HLSVideoCodecs{HEVC: true},
-		},
-		{
-			name:            "Dolby Vision 5",
-			profile:         "Main 10",
-			dvCompatibility: sql.NullInt64{Int64: 0, Valid: true},
-			videoCodecs:     helpers.HLSVideoCodecs{HEVC: true},
-		},
-		{
 			name:        "fragments that start on a trailing picture",
 			profile:     "Main 10",
 			videoCodecs: helpers.HLSVideoCodecs{HEVC: true},
@@ -3334,48 +2545,14 @@ func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
 			}
 			calls := fake.Calls()
 			last := calls[len(calls)-1]
-			if last.CopyVideo || last.Profile == helpers.HLS_PROFILE_REMUX || !last.TonemapHDR {
-				t.Fatalf("fallback RunHLS = profile %q, CopyVideo %t, TonemapHDR %t; want a tone-mapped transcode", last.Profile, last.CopyVideo, last.TonemapHDR)
+			if last.Profile == helpers.HLS_PROFILE_REMUX || !last.TonemapHDR {
+				t.Fatalf("fallback RunHLS = profile %q, TonemapHDR %t; want a tone-mapped transcode", last.Profile, last.TonemapHDR)
 			}
 			wantCalls := 1
 			if preflight {
 				wantCalls = 2
 			}
 			must.Eq(t, "RunHLS call count", len(calls), wantCalls)
-		})
-	}
-}
-
-func TestIsBrowserSafeH264RemuxCandidate_PixelFormats(t *testing.T) {
-	tests := []struct {
-		pixelFormat string
-		wantSafe    bool
-	}{
-		{"yuv420p", true},
-		{"yuvj420p", true},
-		// 8-bit 4:2:0 names that a "contains 10/12" marker list misread.
-		{"nv12", true},
-		{"nv21", true},
-		{"", true},
-		{"yuv420p10le", false},
-		{"yuv422p", false},
-		{"yuv444p", false},
-		{"gray", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.pixelFormat, func(t *testing.T) {
-			stream := database.VideoStream{
-				Codec:        "h264",
-				CodecProfile: sql.NullString{String: "High", Valid: true},
-				BitDepth:     sql.NullInt64{Int64: 8, Valid: true},
-				PixelFormat:  sql.NullString{String: tt.pixelFormat, Valid: tt.pixelFormat != ""},
-			}
-
-			safe, reason := isBrowserSafeH264RemuxCandidate(&stream)
-			if safe != tt.wantSafe {
-				t.Fatalf("pixel format %q: got safe=%t (%s), want %t", tt.pixelFormat, safe, reason, tt.wantSafe)
-			}
 		})
 	}
 }

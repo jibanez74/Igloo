@@ -64,7 +64,6 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.Profile = helpers.HLS_PROFILE_REMUX
-		params.CopyVideo = true
 		params.CopyAudio = true
 		runExternalHLSAndWait(t, f, params)
 		segments := assertCompleteSequentialHLSOutput(t, outDir)
@@ -91,7 +90,6 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 		params := basicHLSParams(outDir)
 		params.SourcePath = sourcePath
 		params.Profile = helpers.HLS_PROFILE_REMUX
-		params.CopyVideo = true
 		params.CopyVideoTag = helpers.HLSCopyVideoTag("hevc")
 		params.CopyAudio = true
 		runExternalHLSAndWait(t, f, params)
@@ -577,7 +575,6 @@ func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 			params := basicHLSParams(outDir)
 			params.SourcePath = sourcePath
 			params.Profile = helpers.HLS_PROFILE_REMUX
-			params.CopyVideo = true
 			params.CopyAudio = tt.copyAudio
 			params.AudioProfile = tt.audioProfile
 			runExternalHLSAndWait(t, f, params)
@@ -748,7 +745,6 @@ func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
 				t.Run(string(codec), func(t *testing.T) {
 					params := basicHLSParams(t.TempDir())
 					params.SourcePath = source
-					params.CopyVideo = true
 					params.Profile = helpers.HLS_PROFILE_REMUX
 					params.StartSec = 1
 					params.AudioProfile = resolveTestAudioProfile(codec, tc.ceiling, tc.channels, tc.layout)
@@ -824,7 +820,6 @@ func TestExternalFFmpegCopyVideoResumeStartsEncodedAudioWithVideo(t *testing.T) 
 			params := basicHLSParams(t.TempDir())
 			params.SourcePath = source
 			params.Profile = helpers.HLS_PROFILE_REMUX
-			params.CopyVideo = true
 			params.StartSec = 5
 			params.AudioProfile = resolveTestAudioProfile(codec, 6, 6, "5.1(side)")
 			runExternalHLSAndWait(t, f, params)
@@ -879,7 +874,6 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 				params.StartSec = start.sec
 				if start.copyVideo {
 					params.Profile = helpers.HLS_PROFILE_REMUX
-					params.CopyVideo = true
 				}
 				params.AudioProfile = resolveTestAudioProfile(codec, 2, 1, "mono")
 				runExternalHLSAndWait(t, f, params)
