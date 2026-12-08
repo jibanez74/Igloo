@@ -89,9 +89,7 @@ func with4KHEVC(profile string) func(*hlsDecisionInput) {
 	})
 }
 
-// Which profile a request runs: remux kept or refused by the static gate, a
-// stored verdict or a pending preflight, and the device and upload caps. The
-// test input encodes on the CPU, capped at 1080p, so a 4K source's best-fit
+// The test input encodes on the CPU, capped at 1080p, so a 4K source's best-fit
 // 2160p fallback is lowered to the richest 1080p profile.
 func TestDecideHLSPlayback_Profiles(t *testing.T) {
 	nvenc := ffmpeg.Capabilities{
@@ -242,9 +240,6 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 	}
 }
 
-// audio_track and the stored audio rows have to agree, and an explicit audio
-// profile has to resolve against them on an encoder the build provides, all
-// before a session takes a temp dir or a permit.
 func TestDecideHLSPlayback_AudioSelection(t *testing.T) {
 	videoOnly := func(in *hlsDecisionInput) { in.AudioStreams = nil }
 	noTrack := func(in *hlsDecisionInput) { in.AudioTrack = nil }
@@ -265,9 +260,8 @@ func TestDecideHLSPlayback_AudioSelection(t *testing.T) {
 		encoder   *hlsAudioEncoderUnavailableError
 	)
 	tests := []struct {
-		name  string
-		edits []func(*hlsDecisionInput)
-		// wantErr is the error type wanted, and wantMessage a part of its text.
+		name        string
+		edits       []func(*hlsDecisionInput)
 		wantErr     any
 		wantMessage string
 		wantNoTrack bool
@@ -490,9 +484,6 @@ func TestDecideHLSPlayback_Flags(t *testing.T) {
 	}
 }
 
-// A remux that fails its preflight restarts as its fallback, which must
-// recompute everything that follows from copying: an HDR source is now
-// tone-mapped, and no further preflight is owed.
 func TestHLSDecisionFallback(t *testing.T) {
 	in := decisionTestInput(with4KHEVC("Main 10"), func(in *hlsDecisionInput) {
 		in.VideoCodecs = helpers.HLSVideoCodecs{HEVC: true}

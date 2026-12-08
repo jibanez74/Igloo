@@ -1401,7 +1401,6 @@ func (app *Application) loadHLSSourceForSession(
 	return source, effectiveStartSec, nil
 }
 
-// What a caller asks of a new HLS session.
 type hlsSessionRequest struct {
 	Profile      string
 	AudioTrack   *int

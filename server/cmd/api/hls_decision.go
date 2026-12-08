@@ -20,8 +20,6 @@ const (
 // and client pick agree.
 const hlsBandwidthHeadroomFactor = 0.8
 
-// Everything the HLS playback decision reads. Source is data only; the video
-// and audio are what the catalog stores for it.
 type hlsDecisionInput struct {
 	Source playbackSource
 	// PrimaryVideo is never nil: a title without video cannot be planned.
@@ -39,18 +37,13 @@ type hlsDecisionInput struct {
 	LookupRemuxVerdict func() (remuxSafetyVerdict, bool)
 }
 
-// What an HLS session streams. The video fields follow EffectiveProfile and
-// are recomputed by fallback.
 type hlsDecision struct {
 	PrimaryVideo  *database.VideoStream
 	SelectedAudio *database.AudioStream
-	// AudioTrack is nil for a room whose movie has no audio, whatever it stored.
-	AudioTrack *int
+	AudioTrack    *int
 
-	RequestedProfile string
-	EffectiveProfile string
-	// FallbackProfile is set for every remux request: the transcode a refused
-	// remux runs instead.
+	RequestedProfile    string
+	EffectiveProfile    string
 	FallbackProfile     string
 	NeedsRemuxPreflight bool
 
@@ -59,12 +52,9 @@ type hlsDecision struct {
 	Device ffmpeg.HLSDeviceDecision
 
 	RequestedAudioProfile *helpers.HLSAudioProfileRequest
-	// ResolvedAudioProfile is nil in legacy mode, which keeps FFmpeg on
-	// CopyAudio or AAC stereo.
-	ResolvedAudioProfile *helpers.HLSResolvedAudioProfile
-	// EffectiveAudio is what the session plays, for headers and logs.
-	EffectiveAudio *helpers.HLSResolvedAudioProfile
-	CopyAudio      bool
+	ResolvedAudioProfile  *helpers.HLSResolvedAudioProfile
+	EffectiveAudio        *helpers.HLSResolvedAudioProfile
+	CopyAudio             bool
 
 	SourceIsHDR  bool
 	VFR          bool
@@ -73,14 +63,12 @@ type hlsDecision struct {
 	Deinterlace  bool
 	ConvertBT601 bool
 
-	// Why, for the planner's logs.
+	// Only the planner's logs read these.
 	MaxTranscodeHeight int
 	UploadCapMbps      float64
 	BestFitProfile     string
-	// RemuxStaticRefusal is the static gate's reason for refusing remux.
 	RemuxStaticRefusal string
-	// RemuxVerdict is the stored verdict the decision used, if it asked.
-	RemuxVerdict *remuxSafetyVerdict
+	RemuxVerdict       *remuxSafetyVerdict
 }
 
 func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
@@ -235,7 +223,6 @@ func (d hlsDecision) withProfile(profile string) hlsDecision {
 	return d
 }
 
-// The decision a remux that failed its preflight runs instead.
 func (d hlsDecision) fallback() hlsDecision {
 	d.NeedsRemuxPreflight = false
 	return d.withProfile(d.FallbackProfile)

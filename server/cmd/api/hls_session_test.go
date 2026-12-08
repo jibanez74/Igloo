@@ -96,9 +96,7 @@ func TestHLSSessionKey(t *testing.T) {
 	}
 }
 
-// A remux the preflight passes keeps copying video; one it refuses restarts as
-// the best-fit transcode at the same start. The static refusals never reach a
-// preflight and are TestDecideHLSPlayback's.
+// Static refusals never reach a preflight; TestDecideHLSPlayback covers them.
 func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -141,9 +139,8 @@ func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 	}
 }
 
-// startHLSSession hands FFmpeg exactly what the decision chose: the effective
-// profile and device, and every video and audio flag. A hardware device whose
-// runtime probe failed reaches FFmpeg, and the limiter, as the CPU.
+// A hardware device whose runtime probe failed reaches FFmpeg, and the limiter,
+// as the CPU.
 func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 	nvencProbeFailed := &ffmpeg.Capabilities{
 		Probed:   true,
@@ -191,15 +188,14 @@ func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 			wantCopyAudio: true,
 		},
 		{
-			name:        "HDR HEVC remux falls back to a tone-mapped transcode capped for the CPU",
-			codec:       "hevc",
-			height:      2160,
-			videoUpdate: `UPDATE video_streams SET color_transfer = 'smpte2084' WHERE movie_id = ?`,
-			profile:     helpers.HLS_PROFILE_REMUX,
-			wantProfile: helpers.HLS_PROFILE_1080P_8MBPS,
-			wantDevice:  helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
-			wantTonemap: true,
-			// The fixture's AAC-LC track still copies under the transcode.
+			name:          "HDR HEVC remux falls back to a tone-mapped transcode capped for the CPU",
+			codec:         "hevc",
+			height:        2160,
+			videoUpdate:   `UPDATE video_streams SET color_transfer = 'smpte2084' WHERE movie_id = ?`,
+			profile:       helpers.HLS_PROFILE_REMUX,
+			wantProfile:   helpers.HLS_PROFILE_1080P_8MBPS,
+			wantDevice:    helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
+			wantTonemap:   true,
 			wantCopyAudio: true,
 		},
 		{
@@ -223,17 +219,16 @@ func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 			wantCopyAudio: true,
 		},
 		{
-			name:         "a remux fallback fits the stored server upload",
-			codec:        "hevc",
-			height:       2160,
-			device:       helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			capabilities: &ffmpeg.Capabilities{Probed: true, Encoders: map[string]bool{"h264_nvenc": true, "aac": true}, H264NVENCRuntimeUsable: true},
-			uploadMbps:   6,
-			profile:      helpers.HLS_PROFILE_REMUX,
-			wantProfile:  helpers.HLS_PROFILE_1080P_4MBPS,
-			wantDevice:   helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			wantPool:     hlsTranscodePoolHardware,
-			// The fixture's AAC-LC track still copies under the transcode.
+			name:          "a remux fallback fits the stored server upload",
+			codec:         "hevc",
+			height:        2160,
+			device:        helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
+			capabilities:  &ffmpeg.Capabilities{Probed: true, Encoders: map[string]bool{"h264_nvenc": true, "aac": true}, H264NVENCRuntimeUsable: true},
+			uploadMbps:    6,
+			profile:       helpers.HLS_PROFILE_REMUX,
+			wantProfile:   helpers.HLS_PROFILE_1080P_4MBPS,
+			wantDevice:    helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
+			wantPool:      hlsTranscodePoolHardware,
 			wantCopyAudio: true,
 		},
 	}
