@@ -68,11 +68,11 @@ func TestMoviePipeline418Files(t *testing.T) {
 			root := createMovieLibrary(t, 418)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			s.scanContext = ctx
+			s.ScanContext = ctx
 			var active, maximum, calls atomic.Int32
 			entered := make(chan struct{}, 418)
 			release := make(chan struct{})
-			s.ffprobe = &scannertest.Probe{Callback: func(ctx context.Context, path string) (*ffprobe.FfprobeResult, error) {
+			s.Ffprobe = &scannertest.Probe{Callback: func(ctx context.Context, path string) (*ffprobe.FfprobeResult, error) {
 				calls.Add(1)
 				current := active.Add(1)
 				defer active.Add(-1)
@@ -135,7 +135,7 @@ func TestMoviePipeline418Files(t *testing.T) {
 				t.Fatalf("unsafe issues: %+v", status.Issues)
 			}
 			finished := 0
-			for _, entry := range s.logger.(*scannertest.Logger).InfoEntries {
+			for _, entry := range s.Logger.(*scannertest.Logger).InfoEntries {
 				if entry.Msg == "movie scan finished" {
 					finished++
 				}
@@ -156,13 +156,13 @@ func TestLocalMoviesAvailableBeforeBlockedEnrichmentAndCancellation(t *testing.T
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	root := createMovieLibrary(t, 5)
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
+	s.ScanContext = ctx
 	entered := make(chan struct{}, 2)
 	var active atomic.Int32
-	s.tmdb = &stubMovieScannerTmdb{searchHook: func(ctx context.Context, _ string, _ int) ([]tmdb.TmdbMovie, error) {
+	s.Tmdb = &stubMovieScannerTmdb{searchHook: func(ctx context.Context, _ string, _ int) ([]tmdb.TmdbMovie, error) {
 		active.Add(1)
 		defer active.Add(-1)
 		deadline, ok := ctx.Deadline()
@@ -198,9 +198,9 @@ func TestEnrichmentOutagesNoMatchesAndRecovery(t *testing.T) {
 			s := fixture.scanner
 			root := createMovieLibrary(t, 20)
 			probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			var calls atomic.Int32
-			s.tmdb = &stubMovieScannerTmdb{searchHook: func(context.Context, string, int) ([]tmdb.TmdbMovie, error) { calls.Add(1); return nil, providerErr }}
+			s.Tmdb = &stubMovieScannerTmdb{searchHook: func(context.Context, string, int) ([]tmdb.TmdbMovie, error) { calls.Add(1); return nil, providerErr }}
 			s.scan(root)
 			status := s.Status()
 			noMatch := errors.Is(providerErr, tmdb.ErrNoMoviesFound)
@@ -222,7 +222,7 @@ func TestEnrichmentOutagesNoMatchesAndRecovery(t *testing.T) {
 				t.Fatalf("provider failure blocked local import: %+v", status)
 			}
 			details := retryMovieFixture(t)
-			s.tmdb = &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42, Title: "Movie"}}, detailMovies: map[int]tmdb.TmdbMovie{42: details}}
+			s.Tmdb = &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42, Title: "Movie"}}, detailMovies: map[int]tmdb.TmdbMovie{42: details}}
 			s.scan(root)
 			status = s.Status()
 			if status.Enriched != 20 || status.Unchanged != 20 || status.State != "completed" || probe.Calls() != 20 || status.PendingEnrichment != 0 {
@@ -239,7 +239,7 @@ func TestEnrichmentOutagesNoMatchesAndRecovery(t *testing.T) {
 func TestMovieStatusIssueLimitAndFatalDiscovery(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		return nil, errors.New("secret raw error")
 	}}
 	s.scan(createMovieLibrary(t, 110))
@@ -269,7 +269,7 @@ func TestDeferredRetryEligibilityAndAccounting(t *testing.T) {
 			s := fixture.scanner
 			root := createMovieLibrary(t, 1)
 			now := time.Now()
-			s.now = func() time.Time { return now }
+			s.Now = func() time.Time { return now }
 			waits := 0
 			s.waitForRetry = func(ctx context.Context, delay time.Duration) error {
 				if delay <= 0 || delay > 60*time.Second {
@@ -280,7 +280,7 @@ func TestDeferredRetryEligibilityAndAccounting(t *testing.T) {
 				return ctx.Err()
 			}
 			calls := 0
-			s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+			s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 				calls++
 				if unstable {
 					return nil, &scanner.FileDeferral{Reason: scanner.FileChanged}
@@ -337,13 +337,13 @@ func TestFailedMovieProbeValidation(t *testing.T) {
 					}
 				}
 				if existing {
-					s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+					s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 					s.scan(root)
 					_, err := s.tx.DB.Exec("UPDATE movies SET title='retained', updated_at='2000-01-01 00:00:00'")
 					if err != nil {
 						t.Fatal(err)
 					}
-					before, err := readTestMovieByPath(context.Background(), s.queries, path)
+					before, err := readTestMovieByPath(context.Background(), s.Queries, path)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -353,7 +353,7 @@ func TestFailedMovieProbeValidation(t *testing.T) {
 					}
 					assertPreserved = func() {
 						t.Helper()
-						after, err := readTestMovieByPath(context.Background(), s.queries, path)
+						after, err := readTestMovieByPath(context.Background(), s.Queries, path)
 						if err != nil || !reflect.DeepEqual(before, after) {
 							t.Errorf("failed probe changed catalog: before=%+v after=%+v err=%v", before, after, err)
 						}
@@ -367,9 +367,9 @@ func TestFailedMovieProbeValidation(t *testing.T) {
 				}
 				// Start past initial eligibility so every deferral comes from a failed probe.
 				now := scannertest.SettledNow()
-				s.now = func() time.Time { return now }
+				s.Now = func() time.Time { return now }
 				calls, waits, invalidations := 0, 0, 0
-				s.invalidateCommittedMovie = func(int64) { invalidations++ }
+				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 				s.waitForRetry = func(ctx context.Context, delay time.Duration) error {
 					status := s.Status()
 					if delay != scanner.FileQuietPeriod || status.Deferred != 1 || status.Failed != 0 || status.Processed != 1 || status.IssueCount != 1 {
@@ -383,7 +383,7 @@ func TestFailedMovieProbeValidation(t *testing.T) {
 					now = now.Add(delay)
 					return ctx.Err()
 				}
-				s.ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
+				s.Ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
 					calls++
 					if calls > test.failures {
 						return movieScannerMetadataFixture("240"), nil
@@ -434,10 +434,10 @@ func TestCancellationDuringDeferredWait(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	root := createMovieLibrary(t, 1)
-	s.now = time.Now
+	s.Now = time.Now
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
+	s.ScanContext = ctx
 	entered := make(chan struct{}, 1)
 	s.waitForRetry = func(ctx context.Context, delay time.Duration) error {
 		select {
@@ -465,9 +465,9 @@ func TestCancellationImmediatelyAfterCommitRetainsAccounting(t *testing.T) {
 	root := createMovieLibrary(t, 5)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	s.invalidateCommittedMovie = func(int64) { cancel() }
+	s.ScanContext = ctx
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.InvalidateCommittedMovie = func(int64) { cancel() }
 	s.scan(root)
 	status := s.Status()
 	if status.State != "canceled" || status.Imported != 1 || status.Processed != 1 || status.PendingEnrichment != 1 {
@@ -484,8 +484,8 @@ func TestCancellationDuringTechnicalTransaction(t *testing.T) {
 	root := createMovieLibrary(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.ScanContext = ctx
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	conn, err := s.tx.DB.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -514,7 +514,7 @@ func TestEnrichmentRechecksPersistedBaseline(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	root := createMovieLibrary(t, 1)
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	s.scan(root)
 	client := &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42}}, detailMovies: map[int]tmdb.TmdbMovie{42: retryMovieFixture(t)}}
 	client.detailHook = func() {
@@ -523,7 +523,7 @@ func TestEnrichmentRechecksPersistedBaseline(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	s.tmdb = client
+	s.Tmdb = client
 	s.scan(root)
 	if s.Status().Enriched != 0 || s.Status().PendingEnrichment != 1 {
 		t.Fatalf("stale baseline accepted: %+v", s.Status())
@@ -539,10 +539,10 @@ func TestRetryWindowStopsDispatchingDeferredFiles(t *testing.T) {
 	root := createMovieLibrary(t, 10)
 	var clock atomic.Int64
 	clock.Store(time.Now().UnixNano())
-	s.now = func() time.Time { return time.Unix(0, clock.Load()) }
+	s.Now = func() time.Time { return time.Unix(0, clock.Load()) }
 	s.waitForRetry = func(ctx context.Context, delay time.Duration) error { clock.Add(int64(delay)); return ctx.Err() }
 	var calls atomic.Int32
-	s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		calls.Add(1)
 		clock.Add(int64(121 * time.Second))
 		return movieScannerMetadataFixture("120"), nil
@@ -560,7 +560,7 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
 			probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			root := t.TempDir()
 			path := filepath.Join(root, "movie.mkv")
 			source := path
@@ -575,7 +575,7 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 				}
 			}
 			s.scan(root)
-			original, err := readTestMovieByPath(context.Background(), s.queries, path)
+			original, err := readTestMovieByPath(context.Background(), s.Queries, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -601,9 +601,9 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			invalidations := 0
-			s.invalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 			s.scan(root)
-			current, err := readTestMovieByPath(context.Background(), s.queries, path)
+			current, err := readTestMovieByPath(context.Background(), s.Queries, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -621,13 +621,13 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 func TestWorkersPrepareWithoutDatabase(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
 	details := retryMovieFixture(t)
-	s.tmdb = &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42, Title: "Local"}}, detailMovies: map[int]tmdb.TmdbMovie{42: details}}
+	s.Tmdb = &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42, Title: "Local"}}, detailMovies: map[int]tmdb.TmdbMovie{42: details}}
 	path := filepath.Join(t.TempDir(), "Local (2001).mkv")
 	scannertest.WriteFile(t, path, "movie")
 	fixture.db.Close()
-	_, err := s.queries.GetMovieByPath(context.Background(), path)
+	_, err := s.Queries.GetMovieByPath(context.Background(), path)
 	if err == nil {
 		t.Fatal("closed database still answers queries")
 	}
@@ -639,7 +639,7 @@ func TestWorkersPrepareWithoutDatabase(t *testing.T) {
 	}
 	probed.inspection.Close()
 
-	inspection, err := scanner.InspectFileMetadata(context.Background(), path, nil, s.now, scanner.FileQuietPeriod)
+	inspection, err := scanner.InspectFileMetadata(context.Background(), path, nil, s.Now, scanner.FileQuietPeriod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +679,7 @@ func TestMovieChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	root := t.TempDir()
 	a := scannertest.WriteFile(t, filepath.Join(root, "A (2001)", "a.mkv"), "a")
 	b := scannertest.WriteFile(t, filepath.Join(root, "B (2002)", "b.mkv"), "b")
@@ -735,7 +735,7 @@ func TestMovieChangesRunAppliesOnlyTheChangedPaths(t *testing.T) {
 func TestMovieChangesRunUsesTheShortQuietPeriodAndHandsBackDeferrals(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root := t.TempDir()
 	path := scannertest.WriteFile(t, filepath.Join(root, "Fresh (2020)", "fresh.mkv"), "fresh")
 	info, err := os.Stat(path)
@@ -745,7 +745,7 @@ func TestMovieChangesRunUsesTheShortQuietPeriodAndHandsBackDeferrals(t *testing.
 
 	// Ten seconds after the write the watcher's run imports the file, while
 	// a library scan would still defer it.
-	s.now = func() time.Time { return info.ModTime().Add(10 * time.Second) }
+	s.Now = func() time.Time { return info.ModTime().Add(10 * time.Second) }
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Fresh (2020)/fresh.mkv"}})
 	if status := s.Status(); status.Imported != 1 || status.Deferred != 0 {
 		t.Fatalf("10s after the write: %+v", status.Counts)
@@ -758,7 +758,7 @@ func TestMovieChangesRunUsesTheShortQuietPeriodAndHandsBackDeferrals(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.now = func() time.Time { return info.ModTime().Add(time.Second) }
+	s.Now = func() time.Time { return info.ModTime().Add(time.Second) }
 	var mu sync.Mutex
 	var deferred []string
 	var eligibleAt []time.Time
@@ -797,7 +797,7 @@ func TestMovieChangesRunUsesTheShortQuietPeriodAndHandsBackDeferrals(t *testing.
 func TestMovieCatchUpRefusesToEmptyALibraryThatLooksUnmounted(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root := t.TempDir()
 	scannertest.WriteFile(t, filepath.Join(root, "A (2001)", "a.mkv"), "a")
 	scannertest.WriteFile(t, filepath.Join(root, "B (2002)", "b.mkv"), "b")
@@ -837,7 +837,7 @@ func TestMovieCatchUpRefusesToEmptyALibraryThatLooksUnmounted(t *testing.T) {
 func TestMovieCatchUpKeepsTheMoviesOfADiskThatIsNotMounted(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -892,11 +892,11 @@ func TestMovieReprobeKeepsTheTmdbMissBackoff(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
 			probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			client := &stubMovieScannerTmdb{searchErr: tmdb.ErrNoMoviesFound}
-			s.tmdb = client
+			s.Tmdb = client
 			now := scannertest.SettledNow()
-			s.now = func() time.Time { return now }
+			s.Now = func() time.Time { return now }
 			root := t.TempDir()
 			path := scannertest.WriteFile(t, filepath.Join(root, "Unknown (1999).mkv"), "unknown")
 			scan := func() {
@@ -943,7 +943,7 @@ func TestMovieAtomicReplacementRefreshesOnlyChangedTechnicalState(t *testing.T) 
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	root := t.TempDir()
 	path := scannertest.WriteFile(t, filepath.Join(root, "movie.mkv"), "first")
 	neighbor := scannertest.WriteFile(t, filepath.Join(root, "neighbor.mkv"), "neighbor")
@@ -966,9 +966,9 @@ func TestMovieAtomicReplacementRefreshesOnlyChangedTechnicalState(t *testing.T) 
 	}
 	probe.Default = movieScannerMetadataFixture("240")
 	var invalidated []int64
-	s.invalidateCommittedMovie = func(movieID int64) {
+	s.InvalidateCommittedMovie = func(movieID int64) {
 		invalidated = append(invalidated, movieID)
-		movie, err := s.queries.GetMovieByID(context.Background(), movieID)
+		movie, err := s.Queries.GetMovieByID(context.Background(), movieID)
 		if err != nil || movie.Duration.Float64 != 240 {
 			t.Errorf("cache invalidation preceded technical commit: duration=%v err=%v", movie.Duration, err)
 		}
@@ -998,7 +998,7 @@ func TestMovieChangesRunKeepsTheIssuesOfFilesItDidNotLookAt(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	broken := true
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120"), Hook: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120"), Hook: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
 		if broken && filepath.Base(path) == "bad.mkv" {
 			return nil, errors.New("unreadable")
 		}
@@ -1036,7 +1036,7 @@ func TestMovieChangesRunKeepsTheIssuesInsideADirectoryItCannotRead(t *testing.T)
 	}
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Hook: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.CountingProbe{Hook: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		return nil, errors.New("unreadable")
 	}}
 	root := t.TempDir()

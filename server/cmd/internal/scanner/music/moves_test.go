@@ -19,7 +19,7 @@ func TestMusicRenameKeepsTheTrackAndItsLike(t *testing.T) {
 	for _, watched := range []bool{false, true} {
 		t.Run(map[bool]string{false: "library scan", true: "run of changes"}[watched], func(t *testing.T) {
 			s := setupMusicScanner(t)
-			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+			s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 			root := t.TempDir()
 			old := scannertest.WriteFile(t, filepath.Join(root, "Album", "01 Track.flac"), "track")
 			s.scan(root)
@@ -81,7 +81,7 @@ func TestMusicMoveReprocessesATrackRewrittenWithItsTimestampKept(t *testing.T) {
 		t.Run(map[bool]string{false: "rename", true: "retag and rename"}[rewritten], func(t *testing.T) {
 			s := setupMusicScanner(t)
 			probe := &scannertest.CountingProbe{Default: testMusicMetadata()}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			root := t.TempDir()
 			old := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.flac"), "tags-v1")
 			s.scan(root)
@@ -123,7 +123,7 @@ func TestMusicMoveReprocessesATrackRewrittenWithItsTimestampKept(t *testing.T) {
 func TestMusicMoveIntoALibraryRootNamedLikeADiscFolder(t *testing.T) {
 	s := setupMusicScanner(t)
 	probe := &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "One", Artist: "Band", Album: "Album", Track: "1"})}
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	root := filepath.Join(t.TempDir(), "CD2")
 	old := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.flac"), "tags")
 	s.scan(root)
@@ -161,7 +161,7 @@ func TestMusicMoveIntoADiscFolder(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := setupMusicScanner(t)
 			probe := &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Song", Artist: "Artist", Album: "Album", Track: "1", Disc: tt.disc})}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			root := t.TempDir()
 			old := scannertest.WriteFile(t, filepath.Join(root, "Artist", "Album", "01 Song.flac"), "song")
 			s.scan(root)
@@ -221,7 +221,7 @@ func TestMusicMoveResolvesAnUntaggedFileFromItsNewPath(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := setupMusicScanner(t)
-			s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{})}
+			s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadataWithTags(ffprobe.FormatTags{})}
 			root := t.TempDir()
 			old := scannertest.WriteFile(t, filepath.Join(root, "Artist", "Album A", "01 Song.flac"), "song")
 			s.scan(root)

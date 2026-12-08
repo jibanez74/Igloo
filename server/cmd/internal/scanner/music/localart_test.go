@@ -82,11 +82,11 @@ func newArtFixture(t *testing.T) *artFixture {
 		probes:    make(map[string]*ffprobe.FfprobeResult),
 		pictures:  &fakePictures{picture: pngBytes},
 	}
-	f.s.ffprobe = newMusicScannerFfprobeByPath(f.probes)
-	f.s.pictures = f.pictures
-	f.s.staticDir = func() string { return f.staticDir }
-	f.s.libraryDirs = func() []string { return []string{f.musicDir} }
-	f.s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: f.musicDir, Valid: true} }
+	f.s.Ffprobe = newMusicScannerFfprobeByPath(f.probes)
+	f.s.Pictures = f.pictures
+	f.s.StaticDir = func() string { return f.staticDir }
+	f.s.LibraryDirs = func() []string { return []string{f.musicDir} }
+	f.s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: f.musicDir, Valid: true} }
 	return f
 }
 
@@ -651,7 +651,7 @@ func TestLocalArtIsLeftAloneByTheArtworkSyncer(t *testing.T) {
 	f.image(t, "Band/Album/cover.jpg", jpegBytes)
 	f.scan(t)
 	art := f.album(t, "Album")
-	q := f.s.queries
+	q := f.s.Queries
 	ctx := context.Background()
 
 	_, err := f.s.tx.DB.Exec(`UPDATE albums SET cover_source = 'https://covers.example/a.jpg', spotify_id = 'abc' WHERE id = ?`, art.id)
@@ -695,10 +695,10 @@ func TestLocalArtIsLeftAloneByTheArtworkSyncer(t *testing.T) {
 func TestLocalArtStageStoppedByCancelRecordsNothing(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "Band/Album/01.flac", "Album", picture(1, ""))
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
 	art := f.album(t, "Album")
-	f.s.staticDir = func() string { return f.staticDir }
+	f.s.StaticDir = func() string { return f.staticDir }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	f.pictures.hook = cancel
@@ -817,13 +817,13 @@ func TestLocalArtStopsWhenTheLibraryRootsChange(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "One/First/01.flac", "First", picture(1, ""))
 	f.track(t, "Two/Second/01.flac", "Second", picture(1, ""))
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
-	f.s.staticDir = func() string { return f.staticDir }
+	f.s.StaticDir = func() string { return f.staticDir }
 
 	var mu sync.Mutex
 	roots := []string{f.musicDir}
-	f.s.libraryDirs = func() []string {
+	f.s.LibraryDirs = func() []string {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(roots)
@@ -849,7 +849,7 @@ func TestLocalArtStopsWhenTheLibraryRootsChange(t *testing.T) {
 func TestLocalArtStopsWhenTheStaticDirectoryLinkIsRetargeted(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "One/First/01.flac", "First", picture(1, ""))
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
 
 	link := filepath.Join(t.TempDir(), "static")
@@ -857,7 +857,7 @@ func TestLocalArtStopsWhenTheStaticDirectoryLinkIsRetargeted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.s.staticDir = func() string { return link }
+	f.s.StaticDir = func() string { return link }
 	other := t.TempDir()
 	var once sync.Once
 	f.pictures.hook = func() {
@@ -887,7 +887,7 @@ func TestLocalArtPassStoppedBySettingsStartsOver(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "One/First/01.flac", "First", picture(1, ""))
 	f.track(t, "Two/Second/01.flac", "Second", picture(1, ""))
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
 
 	link := filepath.Join(t.TempDir(), "static")
@@ -895,7 +895,7 @@ func TestLocalArtPassStoppedBySettingsStartsOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.s.staticDir = func() string { return link }
+	f.s.StaticDir = func() string { return link }
 	other := t.TempDir()
 	calls := 0
 	var mu sync.Mutex
@@ -1021,7 +1021,7 @@ func TestLocalArtTreatsALoneDiscLikeFolderAsTheAlbum(t *testing.T) {
 func TestLocalArtSkippedStageReadsNoAlbum(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "Band/Album/01.flac", "Album")
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
 	status := f.s.Status().Lookups
 	if status.Total != 0 || status.Processed != 0 {
@@ -1156,11 +1156,11 @@ func TestAlbumMergeKeepsTheFallbackDateBesideALocalCover(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err := s.queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
+	err := s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
+	err = s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1233,9 +1233,9 @@ func TestLocalArtFullPassResumesWhereAPauseStoppedIt(t *testing.T) {
 	for _, album := range []string{"A", "B", "C"} {
 		f.track(t, "Band/"+album+"/01.flac", album, picture(1, ""))
 	}
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
-	f.s.staticDir = func() string { return f.staticDir }
+	f.s.StaticDir = func() string { return f.staticDir }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	f.pictures.hook = func() {
@@ -1391,9 +1391,9 @@ func TestLocalArtResumedPassStartsOverWhenTheStaticDirectoryMoved(t *testing.T) 
 			for _, album := range []string{"A", "B"} {
 				f.track(t, "Band/"+album+"/01.flac", album, picture(1, ""))
 			}
-			f.s.staticDir = func() string { return "" }
+			f.s.StaticDir = func() string { return "" }
 			f.scan(t)
-			f.s.staticDir = func() string { return f.staticDir }
+			f.s.StaticDir = func() string { return f.staticDir }
 
 			dir, err := helpers.ResolvedPath(f.staticDir)
 			if err != nil {
@@ -1426,7 +1426,7 @@ func TestLocalArtPassChecksTheStaticDirectoryBeforeItEnds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.s.staticDir = func() string { return link }
+			f.s.StaticDir = func() string { return link }
 			f.scan(t)
 			art := f.album(t, "Album")
 			if !art.coverLocal.Valid {
@@ -1435,7 +1435,7 @@ func TestLocalArtPassChecksTheStaticDirectoryBeforeItEnds(t *testing.T) {
 
 			// Moved once the stage has resolved the link and read the roots.
 			var once sync.Once
-			f.s.libraryDirs = func() []string {
+			f.s.LibraryDirs = func() []string {
 				once.Do(func() {
 					err := os.Remove(link)
 					if err == nil {
@@ -1544,7 +1544,7 @@ func TestLocalArtExtractsOutsideTheStaticDirectory(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "Band/Album/01.flac", "Album", picture(1, ""))
 	var dest string
-	f.s.pictures = extractorFunc(func(ctx context.Context, source string, index int, path string) error {
+	f.s.Pictures = extractorFunc(func(ctx context.Context, source string, index int, path string) error {
 		dest = path
 		return f.pictures.ExtractAttachedPicture(ctx, source, index, path)
 	})
@@ -1610,7 +1610,7 @@ func TestLocalArtResumedPassChecksTheDirectoryItWritesTo(t *testing.T) {
 	for _, album := range []string{"A", "B"} {
 		f.track(t, "Band/"+album+"/01.flac", album, picture(1, ""))
 	}
-	f.s.staticDir = func() string { return "" }
+	f.s.StaticDir = func() string { return "" }
 	f.scan(t)
 
 	link := filepath.Join(t.TempDir(), "static")
@@ -1627,7 +1627,7 @@ func TestLocalArtResumedPassChecksTheDirectoryItWritesTo(t *testing.T) {
 	var mu sync.Mutex
 	// The link moves on the second read of the setting, after the first
 	// one was resolved.
-	f.s.staticDir = func() string {
+	f.s.StaticDir = func() string {
 		mu.Lock()
 		defer mu.Unlock()
 		calls++

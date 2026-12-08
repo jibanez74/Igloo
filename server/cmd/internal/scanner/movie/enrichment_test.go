@@ -45,14 +45,14 @@ func TestEnrichmentEligibilityRequiresPendingState(t *testing.T) {
 func TestRepeatedMissesBackOffAcrossScans(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
 	client := &stubMovieScannerTmdb{searchErr: tmdb.ErrNoMoviesFound}
-	s.tmdb = client
+	s.Tmdb = client
 	root := t.TempDir()
 	path := filepath.Join(root, "Unknown (2001).mkv")
 	scannertest.WriteFile(t, path, "movie")
 	clock := scannertest.SettledNow()
-	s.now = func() time.Time { return clock }
+	s.Now = func() time.Time { return clock }
 
 	searches := func() int { return len(client.searchCalls) }
 	s.scan(root)
@@ -95,7 +95,7 @@ func TestRepeatedMissesBackOffAcrossScans(t *testing.T) {
 func TestScanWithoutTmdbCompletesCleanly(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
 	root := t.TempDir()
 	scannertest.WriteFile(t, filepath.Join(root, "Local (2001).mkv"), "movie")
 	s.scan(root)
@@ -130,9 +130,9 @@ func TestEnrichmentDeferralIsNotAFailure(t *testing.T) {
 func TestEnrichmentRecordsMissForFilenameWithoutTitle(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	client := &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42, Title: "Noise"}}, detailMovies: map[int]tmdb.TmdbMovie{42: retryMovieFixture(t)}}
-	s.tmdb = client
+	s.Tmdb = client
 	path := filepath.Join(t.TempDir(), ".mkv")
 	scannertest.WriteFile(t, path, "movie")
 	if movieTitleYear(path).Title != "" {
@@ -158,7 +158,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				s := fixture.scanner
 				ctx := context.Background()
 				probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("7200")}
-				s.ffprobe = probe
+				s.Ffprobe = probe
 				path := filepath.Join(t.TempDir(), "Local (2001).mkv")
 				scannertest.WriteFile(t, path, "movie")
 				file := scanner.ScanFile{Path: path, Ext: "mkv"}
@@ -175,7 +175,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 					client.detailErr = context.DeadlineExceeded
 				}
 				if failure != "offline" {
-					s.tmdb = client
+					s.Tmdb = client
 				}
 				scan := nextMovieScan(t, s)
 				_, err := s.processFile(ctx, scan, file)
@@ -185,7 +185,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				if (err != nil) != providerFailed {
 					t.Fatalf("first scan error = %v, want failure %v", err, providerFailed)
 				}
-				movie, err := readTestMovieByPath(ctx, s.queries, path)
+				movie, err := readTestMovieByPath(ctx, s.Queries, path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -197,7 +197,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				}
 				// Rows imported before retry bookkeeping also recover by missing identity.
 				if failure == "offline" && !metadataChanged {
-					err = s.queries.ClearMovieTmdbRetry(ctx, movie.ID)
+					err = s.Queries.ClearMovieTmdbRetry(ctx, movie.ID)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -207,19 +207,19 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 				seedMoviePlaybackWork(t, s, movie.ID)
-				streams, err := s.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
+				streams, err := s.Queries.GetVideoStreamsByMovieID(ctx, movie.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				chapters, err := s.queries.GetChaptersByMovieID(ctx, movie.ID)
+				chapters, err := s.Queries.GetChaptersByMovieID(ctx, movie.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
 				invalidations := 0
-				s.invalidateCommittedMovie = func(int64) { invalidations++ }
+				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 				client.searchErr = nil
 				client.detailErr = nil
-				s.tmdb = client
+				s.Tmdb = client
 				if metadataChanged {
 					err = os.Chmod(path, 0640)
 					if err != nil {
@@ -238,18 +238,18 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				if outcome != want {
 					t.Fatalf("outcome=%v want=%v", outcome, want)
 				}
-				recovered, err := s.queries.GetMovieByID(ctx, movie.ID)
+				recovered, err := s.Queries.GetMovieByID(ctx, movie.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if recovered.Title != details.Title || recovered.TmdbID.Int64 != 42 || recovered.AudienceRating.Float64 != 9 || recovered.RunTime != movie.RunTime || recovered.Duration != movie.Duration {
 					t.Fatalf("recovery: %+v", recovered)
 				}
-				afterStreams, err := s.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
+				afterStreams, err := s.Queries.GetVideoStreamsByMovieID(ctx, movie.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				afterChapters, err := s.queries.GetChaptersByMovieID(ctx, movie.ID)
+				afterChapters, err := s.Queries.GetChaptersByMovieID(ctx, movie.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -305,9 +305,9 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	file := scanner.ScanFile{Path: path, Ext: "mkv"}
 	details := retryMovieFixture(t)
 	client := &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42, Title: "Enriched"}}, detailMovies: map[int]tmdb.TmdbMovie{42: details}}
-	s.tmdb = client
+	s.Tmdb = client
 	probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("7200")}
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	_, err := s.processFile(ctx, nextMovieScan(t, s), file)
 	if err != nil {
 		t.Fatal(err)
@@ -316,10 +316,10 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.logger.(*scannertest.Logger).WarnEntries) != 0 {
+	if len(s.Logger.(*scannertest.Logger).WarnEntries) != 0 {
 		t.Fatal("low-confidence import produced a warning")
 	}
-	before, err := readTestMovieByPath(ctx, s.queries, path)
+	before, err := readTestMovieByPath(ctx, s.Queries, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := readTestMovieByPath(ctx, s.queries, path)
+	after, err := readTestMovieByPath(ctx, s.Queries, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	if len(client.searchCalls) != 1 || len(client.detailCalls) != 1 {
 		t.Fatalf("confirmed match was re-searched: searches=%d details=%v", len(client.searchCalls), client.detailCalls)
 	}
-	pending, err := s.queries.HasMovieTmdbRetry(ctx, after.ID)
+	pending, err := s.Queries.HasMovieTmdbRetry(ctx, after.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestChangedMoviePreservesConfirmedMatchAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rescanned, err := s.queries.GetMovieByID(ctx, after.ID)
+	rescanned, err := s.Queries.GetMovieByID(ctx, after.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "Local.mkv")
 				scannertest.WriteFile(t, path, "movie")
 				file := scanner.ScanFile{Path: path, Ext: "mkv"}
-				s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+				s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 				_, err := s.processFile(ctx, nextMovieScan(t, s), file)
 				if err != nil {
 					t.Fatal(err)
@@ -423,7 +423,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				before, err := readTestMovieByPath(ctx, s.queries, path)
+				before, err := readTestMovieByPath(ctx, s.Queries, path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -434,7 +434,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 					scannertest.WriteFile(t, path, "changed")
 				}
 				invalidations := 0
-				s.invalidateCommittedMovie = func(int64) { invalidations++ }
+				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 				details := retryMovieFixture(t)
 				// identify-same starts from a movie already pinned to 99, so the
 				// scanner refreshes 99 by id; the refetch must lose to the manual
@@ -444,7 +444,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 				client.detailHook = func() {
 					if technical {
 						baseline = scan.movieIndex[path]
-						before, err = s.queries.GetMovieByID(ctx, before.ID)
+						before, err = s.Queries.GetMovieByID(ctx, before.ID)
 						if err != nil {
 							t.Error(err)
 							return
@@ -467,7 +467,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 							return
 						}
 						manual := tmdb.TmdbMovie{TmdbID: 99, Title: "Manual identity"}
-						e = ApplyTmdbMetadata(ctx, s.queries.WithTx(tx), before.ID, &manual)
+						e = ApplyTmdbMetadata(ctx, s.Queries.WithTx(tx), before.ID, &manual)
 						if e != nil {
 							tx.Rollback()
 							t.Error(e)
@@ -481,7 +481,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 					case "delete", "replace":
 						_, err = s.tx.DB.Exec("DELETE FROM movies WHERE id=?", before.ID)
 						if err == nil && mutation == "replace" {
-							_, err = s.queries.UpsertMovie(ctx, database.UpsertMovieParams{Title: "Replacement", FilePath: path, FileName: "Local.mkv", Container: "mkv", MimeType: "video/x-matroska"})
+							_, err = s.Queries.UpsertMovie(ctx, database.UpsertMovieParams{Title: "Replacement", FilePath: path, FileName: "Local.mkv", Container: "mkv", MimeType: "video/x-matroska"})
 						}
 					case "path":
 						_, err = s.tx.DB.Exec("UPDATE movies SET file_path=? WHERE id=?", path+".moved", before.ID)
@@ -497,7 +497,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 						return
 					}
 				}
-				s.tmdb = client
+				s.Tmdb = client
 				_, err = s.processFile(ctx, scan, file)
 				// A file replaced under the enrichment is deferred to the next
 				// scan rather than failed; the other two abort the transaction.
@@ -505,11 +505,11 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 				if (err != nil) != wantError {
 					t.Fatalf("persistence error=%v wantError=%v", err, wantError)
 				}
-				if mutation == "file" && !s.logger.(*scannertest.Logger).DebugMentions("deferred movie enrichment", path) {
-					t.Fatalf("replaced file was not deferred: %+v", s.logger.(*scannertest.Logger).DebugEntries)
+				if mutation == "file" && !s.Logger.(*scannertest.Logger).DebugMentions("deferred movie enrichment", path) {
+					t.Fatalf("replaced file was not deferred: %+v", s.Logger.(*scannertest.Logger).DebugEntries)
 				}
 				if mutation == "identify" || mutation == "identify-same" {
-					current, e := s.queries.GetMovieByID(context.Background(), before.ID)
+					current, e := s.Queries.GetMovieByID(context.Background(), before.ID)
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -531,7 +531,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 						if stored.movieIndex[path] != baseline {
 							t.Fatal("partial fingerprint published")
 						}
-						current, e := s.queries.GetMovieByID(context.Background(), before.ID)
+						current, e := s.Queries.GetMovieByID(context.Background(), before.ID)
 						if e != nil {
 							t.Fatal(e)
 						}
@@ -556,7 +556,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 							t.Fatal("retry deletion did not cascade")
 						}
 						if mutation == "replace" {
-							current, e := readTestMovieByPath(context.Background(), s.queries, path)
+							current, e := readTestMovieByPath(context.Background(), s.Queries, path)
 							if e != nil || current.ID == before.ID || current.Title != "Replacement" {
 								t.Fatalf("replacement overwritten: %+v %v", current, e)
 							}
@@ -581,8 +581,8 @@ func TestTechnicalRescanStillQueuesUnmatchedMovie(t *testing.T) {
 	scannertest.WriteFile(t, path, "movie")
 	file := scanner.ScanFile{Path: path, Ext: "mkv"}
 	client := &stubMovieScannerTmdb{searchErr: tmdb.ErrNoMoviesFound}
-	s.tmdb = client
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("7200")}
+	s.Tmdb = client
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("7200")}
 	_, err := s.processFile(ctx, nextMovieScan(t, s), file)
 	if err != nil {
 		t.Fatal(err)
@@ -592,7 +592,7 @@ func TestTechnicalRescanStillQueuesUnmatchedMovie(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	movie, err := readTestMovieByPath(ctx, s.queries, path)
+	movie, err := readTestMovieByPath(ctx, s.Queries, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +602,7 @@ func TestTechnicalRescanStillQueuesUnmatchedMovie(t *testing.T) {
 	if movie.Size != 13 {
 		t.Fatalf("technical refresh did not run: size=%d", movie.Size)
 	}
-	pending, err := s.queries.HasMovieTmdbRetry(ctx, movie.ID)
+	pending, err := s.Queries.HasMovieTmdbRetry(ctx, movie.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

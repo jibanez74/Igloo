@@ -367,7 +367,7 @@ func (app *Application) InitDefaultUser(ctx context.Context) error {
 
 	password := app.Config.DefaultAdminPassword
 	if password == "" {
-		return fmt.Errorf("%s must be set before creating the initial administrator", envDefaultAdminPassword)
+		return errors.New("DEFAULT_ADMIN_PASSWORD must be set before creating the initial administrator")
 	}
 
 	hashedPassword, err := helpers.HashPassword(password)

@@ -114,21 +114,21 @@ type providerFixture struct {
 func newCoverArtFixture(t *testing.T) *providerFixture {
 	t.Helper()
 	f := newProviderFixture(t)
-	f.s.audioDB = nil
+	f.s.AudioDB = nil
 	return f
 }
 
 func newProviderFixture(t *testing.T) *providerFixture {
 	t.Helper()
 	f := &providerFixture{mbFixture: newMBFixture(t), art: &fakeArtProviders{}}
-	f.s.coverArt = f.art
-	f.s.fanart = func(key string) FanartService {
+	f.s.CoverArt = f.art
+	f.s.Fanart = func(key string) FanartService {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.keys = append(f.keys, "fanart "+key)
 		return f.art
 	}
-	f.s.audioDB = func(key string) AudioDBService {
+	f.s.AudioDB = func(key string) AudioDBService {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.keys = append(f.keys, "audiodb "+key)
@@ -141,7 +141,7 @@ func newProviderFixture(t *testing.T) *providerFixture {
 // changes its key does.
 func (f *providerFixture) forgetOutcomes(t *testing.T, provider string) {
 	t.Helper()
-	err := f.s.queries.DeleteMusicProviderOutcomes(context.Background(), provider)
+	err := f.s.Queries.DeleteMusicProviderOutcomes(context.Background(), provider)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func testCoverArtStageDropsTheCoversOfALostGroup(t *testing.T, forgotten bool) {
 		t.Fatalf("cover = %v", album.cover)
 	}
 	if forgotten {
-		err := f.s.queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
+		err := f.s.Queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,7 +374,7 @@ func testCoverArtStageDropsTheCoversOfALostGroup(t *testing.T, forgotten bool) {
 	if requests := f.art.requests(); len(requests) != 0 {
 		t.Fatalf("requests = %v, want none for an album with no group", requests)
 	}
-	row, err := f.s.queries.GetMusicAlbumCoverArtLookup(context.Background(), album.id)
+	row, err := f.s.Queries.GetMusicAlbumCoverArtLookup(context.Background(), album.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestCoverArtStageKeepsCoversWhenALookupAfterARefreshFails(t *testing.T) {
 
 		refresh := func() {
 			t.Helper()
-			err := f.s.queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
+			err := f.s.Queries.DeleteMusicAlbumLookupOutcomes(context.Background(), album.id)
 			if err != nil {
 				t.Fatal(err)
 			}

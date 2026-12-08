@@ -73,9 +73,8 @@ func (app *Application) readSpotifySearchTitle(w http.ResponseWriter, r *http.Re
 	}
 
 	var payload spotifySearchRequest
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &payload)
+	if !ok {
 		return nil, "", false
 	}
 

@@ -35,14 +35,14 @@ func TestRunMusicScanLogsCancellationFromFinalPartialBatch(t *testing.T) {
 		return nil, context.Canceled
 	}}
 	logger := &scannertest.Logger{}
-	app.scanContext = ctx
-	app.ffprobe = ffprobeStub
-	app.logger = logger
-	app.currentMusicDirectory = func() sql.NullString {
+	app.ScanContext = ctx
+	app.Ffprobe = ffprobeStub
+	app.Logger = logger
+	app.CurrentMusicDirectory = func() sql.NullString {
 		return sql.NullString{String: musicDir, Valid: true}
 	}
 
-	app.scan(app.currentMusicDirectory().String)
+	app.scan(app.CurrentMusicDirectory().String)
 
 	if ffprobeStub.Calls() != 1 {
 		t.Fatalf("audio metadata calls = %d, want 1", ffprobeStub.Calls())
@@ -88,12 +88,12 @@ func TestRunMusicScanWalksAudioFilesAndSkipsUnchangedFiles(t *testing.T) {
 			Track:  "3/3",
 		}),
 	})
-	app.ffprobe = ffprobeStub
-	app.currentMusicDirectory = func() sql.NullString {
+	app.Ffprobe = ffprobeStub
+	app.CurrentMusicDirectory = func() sql.NullString {
 		return sql.NullString{String: musicDir, Valid: true}
 	}
 
-	app.scan(app.currentMusicDirectory().String)
+	app.scan(app.CurrentMusicDirectory().String)
 
 	got := scannertest.CountRows(t, app.tx.DB, "SELECT COUNT(*) FROM tracks")
 	if got != 3 {
@@ -110,7 +110,7 @@ func TestRunMusicScanWalksAudioFilesAndSkipsUnchangedFiles(t *testing.T) {
 		t.Fatalf("generic metadata calls = %d, want 0", ffprobeStub.totalMetadataCalls())
 	}
 
-	app.scan(app.currentMusicDirectory().String)
+	app.scan(app.CurrentMusicDirectory().String)
 
 	if ffprobeStub.totalAudioCalls() != 3 {
 		t.Fatalf("audio metadata calls after unchanged rescan = %d, want 3", ffprobeStub.totalAudioCalls())
@@ -125,7 +125,7 @@ func TestRunMusicScanWalksAudioFilesAndSkipsUnchangedFiles(t *testing.T) {
 		Track:  "2/3",
 	})
 
-	app.scan(app.currentMusicDirectory().String)
+	app.scan(app.CurrentMusicDirectory().String)
 
 	if ffprobeStub.totalAudioCalls() != 4 {
 		t.Fatalf("audio metadata calls after changed rescan = %d, want 4", ffprobeStub.totalAudioCalls())
@@ -160,13 +160,13 @@ func TestStartRejectsUnconfiguredDirectories(t *testing.T) {
 func TestStartReleasesGuardAndTracksShutdown(t *testing.T) {
 	s := setupMusicScanner(t)
 	directory := t.TempDir()
-	s.currentMusicDirectory = func() sql.NullString {
+	s.CurrentMusicDirectory = func() sql.NullString {
 		return sql.NullString{String: directory, Valid: true}
 	}
 	s.launcher.Wait = &sync.WaitGroup{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	s.scanContext = ctx
+	s.ScanContext = ctx
 
 	for i := 0; i < 2; i++ {
 		result := s.Start()
@@ -183,14 +183,14 @@ func TestStartCapturesDirectoryAndUsesInstanceGuard(t *testing.T) {
 	path := filepath.Join(directory, "track.m4a")
 	scannertest.WriteFile(t, path, "audio")
 	calls := atomic.Int32{}
-	first.currentMusicDirectory = func() sql.NullString {
+	first.CurrentMusicDirectory = func() sql.NullString {
 		if calls.Add(1) == 1 {
 			return sql.NullString{String: directory, Valid: true}
 		}
 		return sql.NullString{String: "/changed/music", Valid: true}
 	}
 	probe := scannertest.NewGateProbe(testMusicMetadata())
-	first.ffprobe = probe
+	first.Ffprobe = probe
 	defer func() { probe.Release(); scannertest.WaitForGroup(t, first.launcher.Wait, 5*time.Second, "music scan") }()
 	result := first.Start()
 	if result.Status != scanner.StartStarted || result.Directory != directory {
@@ -205,8 +205,8 @@ func TestStartCapturesDirectoryAndUsesInstanceGuard(t *testing.T) {
 		t.Fatalf("overlapping start: %+v", result)
 	}
 	second := setupMusicScanner(t)
-	second.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
-	second.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	second.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
+	second.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	result = second.Start()
 	if result.Status != scanner.StartStarted {
 		t.Fatalf("independent scanner start: %+v", result)
@@ -223,7 +223,7 @@ func TestStartReleasesGuardAfterFailures(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			s := setupMusicScanner(t)
 			directory := t.TempDir()
-			s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
+			s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
 			switch phase {
 			case "index":
 				_, err := s.tx.DB.Exec("DROP TABLE tracks")
@@ -234,7 +234,7 @@ func TestStartReleasesGuardAfterFailures(t *testing.T) {
 				directory = filepath.Join(directory, "absent")
 			case "probe":
 				scannertest.WriteFile(t, filepath.Join(directory, "fail.m4a"), "audio")
-				s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return nil, errors.New("probe failure") }}
+				s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return nil, errors.New("probe failure") }}
 			}
 			for i := 0; i < 2; i++ {
 				result := s.Start()
@@ -249,7 +249,7 @@ func TestStartReleasesGuardAfterFailures(t *testing.T) {
 
 func assertMusicInterrupted(t *testing.T, s *Scanner) {
 	t.Helper()
-	logs := s.logger.(*scannertest.Logger)
+	logs := s.Logger.(*scannertest.Logger)
 	interrupted := 0
 	for _, entry := range logs.WarnEntries {
 		if entry.Msg == "music library scan interrupted" {
@@ -268,9 +268,9 @@ func TestShutdownDuringIndexLoading(t *testing.T) {
 	s := setupMusicScanner(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
+	s.ScanContext = ctx
 	directory := t.TempDir()
-	s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
+	s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
 	conn, err := s.tx.DB.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -316,10 +316,10 @@ func TestShutdownDuringProbeBatches(t *testing.T) {
 				ctx, end = context.WithCancel(context.Background())
 			}
 			defer end()
-			s.scanContext = ctx
-			s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
+			s.ScanContext = ctx
+			s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
 			calls := 0
-			s.ffprobe = &scannertest.Probe{Callback: func(ctx context.Context, _ string) (*ffprobe.FfprobeResult, error) {
+			s.Ffprobe = &scannertest.Probe{Callback: func(ctx context.Context, _ string) (*ffprobe.FfprobeResult, error) {
 				calls++
 				end()
 				<-ctx.Done()
@@ -373,12 +373,12 @@ func TestShutdownWaitingForPersistence(t *testing.T) {
 	scannertest.WriteFile(t, filepath.Join(directory, "track.m4a"), "audio")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
-	s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
+	s.ScanContext = ctx
+	s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: directory, Valid: true} }
 	// Released up front: the probe only reports that the scan got past it.
 	probe := scannertest.NewGateProbe(testMusicMetadataWithTags(ffprobe.FormatTags{Title: "Track"}))
 	probe.Release()
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	s.tx.Mu.Lock()
 	result := s.Start()
 	if result.Status != scanner.StartStarted {
@@ -419,8 +419,8 @@ func TestShutdownDuringTrackTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	invalidations := 0
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	s.invalidateCommittedTrack = func(int64) { invalidations++ }
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	s.InvalidateCommittedTrack = func(int64) { invalidations++ }
 	scan := newMusicScanContext(nil)
 	scanned, _, failures := s.processMusicFixtureBatch(t, ctx, scan, []scanner.ScanFile{{Path: musicDir + "/interrupt.m4a", Ext: "m4a", Size: 1}})
 	if scanned != 0 || failures != 0 || invalidations != 0 {
@@ -482,7 +482,7 @@ func TestMusicChangesRunKeepsLookupsToTheTouchedAlbum(t *testing.T) {
 	a1 := scannertest.WriteFile(t, filepath.Join(root, "Artist A", "Album A", "01.flac"), "a1")
 	a2 := filepath.Join(root, "Artist A", "Album A", "02.flac")
 	b1 := scannertest.WriteFile(t, filepath.Join(root, "Artist B", "Album B", "01.flac"), "b1")
-	s.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	s.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		a1: tags("One", "Artist A", "Album A", "1"),
 		a2: tags("Two", "Artist A", "Album A", "2"),
 		b1: tags("Uno", "Artist B", "Album B", "1"),
@@ -514,7 +514,7 @@ func TestMusicChangesRunRemovesOnlyTheReportedTracks(t *testing.T) {
 	root := t.TempDir()
 	a1 := scannertest.WriteFile(t, filepath.Join(root, "Album A", "01.flac"), "a1")
 	b1 := scannertest.WriteFile(t, filepath.Join(root, "Album B", "01.flac"), "b1")
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	s.scan(root)
 	for _, path := range []string{a1, b1} {
 		err := os.Remove(path)
@@ -551,7 +551,7 @@ func TestMusicCatchUpKeepsTheTracksOfADiskThatIsNotMounted(t *testing.T) {
 	disk := filepath.Join(root, "disk2")
 	scannertest.WriteFile(t, filepath.Join(root, "disk1", "Album A", "01.flac"), "a1")
 	scannertest.WriteFile(t, filepath.Join(disk, "Album B", "01.flac"), "b1")
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	s.mountPoints = func() ([]string, error) { return []string{disk}, nil }
 	s.scan(root)
 	err = os.RemoveAll(filepath.Join(disk, "Album B"))
@@ -578,8 +578,8 @@ func TestMusicChangesRunHandsBackDeferredTracks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
-	s.now = func() time.Time { return info.ModTime().Add(time.Second) }
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	s.Now = func() time.Time { return info.ModTime().Add(time.Second) }
 	var deferred []string
 	s.scanChanges(root, scanner.Changes{
 		Paths: []string{"Album/01.flac"},
@@ -642,7 +642,7 @@ func TestMusicChangesRunThatOnlyRemovesTracksCompletes(t *testing.T) {
 	s := setupMusicScanner(t)
 	root := t.TempDir()
 	path := scannertest.WriteFile(t, filepath.Join(root, "Album", "01.flac"), "a1")
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 	s.scan(root)
 	err := os.Remove(path)
 	if err != nil {
@@ -659,7 +659,7 @@ func TestMusicChangesRunThatOnlyRemovesTracksCompletes(t *testing.T) {
 // that does not look at it.
 func TestMusicChangesRunKeepsTheIssuesOfFilesItDidNotLookAt(t *testing.T) {
 	s := setupMusicScanner(t)
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata(), Hook: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata(), Hook: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
 		if filepath.Base(path) == "bad.flac" {
 			return nil, errors.New("unreadable")
 		}
@@ -700,7 +700,7 @@ func BenchmarkMusicScan(b *testing.B) {
 				results[path] = testMusicMetadataWithTags(tags)
 				files[i] = scanner.ScanFile{Path: path, Ext: "m4a", Size: 1}
 			}
-			s.ffprobe = newMusicScannerFfprobeByPath(results)
+			s.Ffprobe = newMusicScannerFfprobeByPath(results)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for n := 0; n < b.N; n++ {
@@ -748,7 +748,7 @@ func TestRunMusicScanReadsNewFormatsAndSkipsSystemFoldersAndITunesLPBundles(t *t
 		scannertest.WriteFile(t, path, "not audio")
 	}
 	// A skipped file reaching ffprobe fails the stub, which the scan reports.
-	app.ffprobe = newMusicScannerFfprobeByPath(results)
+	app.Ffprobe = newMusicScannerFfprobeByPath(results)
 
 	app.scan(musicDir)
 

@@ -50,7 +50,7 @@ type AudioDBService interface {
 // pass, else those credited on its albums.
 func (s *Scanner) lookupMusicians(ctx context.Context, full bool, albumIDs []int64) ([]int64, error) {
 	if full {
-		return s.queries.ListMusicianIDs(ctx)
+		return s.Queries.ListMusicianIDs(ctx)
 	}
 	if len(albumIDs) == 0 {
 		return nil, nil
@@ -59,7 +59,7 @@ func (s *Scanner) lookupMusicians(ctx context.Context, full bool, albumIDs []int
 	if err != nil {
 		return nil, err
 	}
-	return s.queries.ListMusicAlbumsMusicianIDs(ctx, string(ids))
+	return s.Queries.ListMusicAlbumsMusicianIDs(ctx, string(ids))
 }
 
 // musicianAlbums lists the albums whose retry pass looks the artists up
@@ -69,7 +69,7 @@ func (s *Scanner) musicianAlbums(ctx context.Context, rows []database.GetMusicia
 	if err != nil {
 		return nil, err
 	}
-	return s.queries.ListMusiciansAlbumIDs(ctx, string(encoded))
+	return s.Queries.ListMusiciansAlbumIDs(ctx, string(encoded))
 }
 
 func musicianRowID(row database.GetMusicianLookupRow) int64 { return row.ID }
@@ -120,12 +120,12 @@ func saveCreditArtistIDs(ctx context.Context, q *database.Queries, albumID int64
 // artistsStage searches MusicBrainz for the artists in ids that have no id,
 // and whose match no admin fixed.
 func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
-	settings := s.lookupSettings()
-	if !settings.Enabled || s.musicBrainz == nil {
+	settings := s.LookupSettings()
+	if !settings.Enabled || s.MusicBrainz == nil {
 		return nil
 	}
-	now := s.now()
-	rows, err := readDue(ctx, ids, s.queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
+	now := s.Now()
+	rows, err := readDue(ctx, ids, s.Queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		return !row.MusicbrainzID.Valid && !row.MatchLocked.Valid && !musicmatch.IsVariousArtists(row.Name) &&
 			outcomeDue(row.MbStatus, row.MbCandidate, row.MbRetryAfter, row.Name, now), nil
 	})
@@ -135,7 +135,7 @@ func (s *Scanner) artistsStage(ctx context.Context, ids []int64) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	service := s.musicBrainz(settings.MusicBrainzURL)
+	service := s.MusicBrainz(settings.MusicBrainzURL)
 	runID := now.UnixMilli()
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicianLookupRow, []musicbrainz.Artist]{
 		name: StageArtists, label: "MusicBrainz artist", settings: settings, items: rows,
@@ -296,17 +296,17 @@ func (a artistArt) keptAfterFailure() bool {
 // artistArtStage looks up the photos, backgrounds and biographies of the
 // artists in ids that have a MusicBrainz id.
 func (s *Scanner) artistArtStage(ctx context.Context, ids []int64) error {
-	settings := s.lookupSettings()
-	if !settings.Enabled || s.audioDB == nil {
+	settings := s.LookupSettings()
+	if !settings.Enabled || s.AudioDB == nil {
 		return nil
 	}
-	audioDB := s.audioDB(settings.AudioDBKey)
+	audioDB := s.AudioDB(settings.AudioDBKey)
 	var fanart FanartService
-	if settings.FanartKey != "" && s.fanart != nil {
-		fanart = s.fanart(settings.FanartKey)
+	if settings.FanartKey != "" && s.Fanart != nil {
+		fanart = s.Fanart(settings.FanartKey)
 	}
-	now := s.now()
-	rows, err := readDue(ctx, ids, s.queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
+	now := s.Now()
+	rows, err := readDue(ctx, ids, s.Queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		id := row.MusicbrainzID.String
 		// An artist that lost its id, still holding what was found for it,
 		// is one too: none of it is its, and the stage drops it without asking.
@@ -496,7 +496,7 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 		return nil
 	}, nil)
 	if err == nil && found.fanartRefused && status != lookupSkipped {
-		albums, listErr := s.queries.ListMusicianAlbumIDs(ctx, row.ID)
+		albums, listErr := s.Queries.ListMusicianAlbumIDs(ctx, row.ID)
 		if listErr == nil {
 			s.retryLookupsLater(albums)
 		}

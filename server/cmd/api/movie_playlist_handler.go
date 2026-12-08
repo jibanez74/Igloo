@@ -59,9 +59,8 @@ func (app *Application) CreateMoviePlaylist(w http.ResponseWriter, r *http.Reque
 	userID := app.userIDFromRequest(r)
 
 	var req CreateMoviePlaylistRequest
-	readErr := helpers.ReadJSON(w, r, &req)
-	if readErr != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -163,9 +162,8 @@ func (app *Application) UpdateMoviePlaylist(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req UpdateMoviePlaylistRequest
-	readErr := helpers.ReadJSON(w, r, &req)
-	if readErr != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -285,9 +283,8 @@ func (app *Application) AddMoviesToMoviePlaylist(w http.ResponseWriter, r *http.
 	}
 
 	var req AddMoviesRequest
-	readErr := helpers.ReadJSON(w, r, &req)
-	if readErr != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 

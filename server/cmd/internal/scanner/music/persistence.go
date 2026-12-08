@@ -32,9 +32,9 @@ func (s *Scanner) persistResolvedTrack(ctx context.Context, scan *musicScanConte
 	}, func() {
 		// A rescan can move the file or change its type, so the cached lookup is
 		// dropped after the new row is committed.
-		s.invalidateCommittedTrack(trackID)
+		s.InvalidateCommittedTrack(trackID)
 		for id := range txScan.invalidatedTracks {
-			s.invalidateCommittedTrack(id)
+			s.InvalidateCommittedTrack(id)
 		}
 	})
 	if err != nil {

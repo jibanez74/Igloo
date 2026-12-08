@@ -379,12 +379,5 @@ func (t *tmdbClient) retryDelay(headers http.Header, attempt int) time.Duration 
 		delay = tmdbHTTPRetryBaseDelay
 	}
 
-	for i := 0; i < attempt; i++ {
-		delay *= 2
-		if delay >= tmdbHTTPRetryMaxDelay {
-			return tmdbHTTPRetryMaxDelay
-		}
-	}
-
-	return delay
+	return min(delay<<attempt, tmdbHTTPRetryMaxDelay)
 }

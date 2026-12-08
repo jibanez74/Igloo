@@ -253,7 +253,7 @@ func (s *Scanner) processFile(ctx context.Context, scan *movieScanContext, file 
 // lastLoggedFailure returns the error the pipeline logged for the file it just
 // processed, so callers can match the cause behind the user-facing reason.
 func (s *Scanner) lastLoggedFailure() error {
-	log, ok := s.logger.(*scannertest.Logger)
+	log, ok := s.Logger.(*scannertest.Logger)
 	if !ok {
 		return errors.New("failure not captured")
 	}

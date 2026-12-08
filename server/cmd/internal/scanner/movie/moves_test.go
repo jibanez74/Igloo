@@ -37,7 +37,7 @@ func TestMovieRenameKeepsTheMovieAndItsProgress(t *testing.T) {
 		t.Run(map[bool]string{false: "library scan", true: "run of changes"}[watched], func(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
-			s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			root := t.TempDir()
 			old := scannertest.WriteFile(t, filepath.Join(root, "Heat (1995)", "Heat 720p.mkv"), "heat")
 			s.scan(root)
@@ -91,7 +91,7 @@ func TestMovieRenameKeepsTheMovieAndItsProgress(t *testing.T) {
 func TestMovieCopyIsNotAMove(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root := t.TempDir()
 	original := scannertest.WriteFile(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), "heat")
 	s.scan(root)
@@ -110,7 +110,7 @@ func TestMovieCopyIsNotAMove(t *testing.T) {
 func TestMovieRenameClearsTheMissBackoffOfAnUnmatchedMovie(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root := t.TempDir()
 	old := scannertest.WriteFile(t, filepath.Join(root, "Hete (1995)", "Hete.mkv"), "heat")
 	s.scan(root)
@@ -143,7 +143,7 @@ func TestMovieRenameClearsTheMissBackoffOfAnUnmatchedMovie(t *testing.T) {
 func TestMovieMovedToAnotherFolderKeepsItsTitle(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	root := t.TempDir()
 	old := scannertest.WriteFile(t, filepath.Join(root, "Home", "VID_20190612.mkv"), "video")
 	s.scan(root)

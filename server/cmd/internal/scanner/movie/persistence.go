@@ -64,14 +64,14 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 				return err
 			}
 		}
-		videoStreamCount, err := processMovieStreams(ctx, qtx, movieID, movie.streams)
+		videoStreamCount, err := scanner.ReplaceStreams(ctx, qtx, movieID, movie.streams, &movieStreamTables)
 		if err != nil {
 			return fmt.Errorf("process movie streams failed: %w", err)
 		}
 		if videoStreamCount == 0 {
 			return fmt.Errorf("no video stream found - invalid movie file")
 		}
-		err = processChapters(ctx, qtx, movieID, movie.chapters)
+		err = scanner.ReplaceChapters(ctx, qtx, movieID, movie.chapters, &movieStreamTables)
 		if err != nil {
 			return fmt.Errorf("process chapters failed: %w", err)
 		}
@@ -105,7 +105,7 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		// The runtime cache describes the committed row, so it is dropped after
 		// commit: evicting earlier lets a concurrent reader republish the
 		// pre-rescan file path after the new one commits.
-		s.invalidateCommittedMovie(movieID)
+		s.InvalidateCommittedMovie(movieID)
 	})
 	if err != nil {
 		return err
@@ -132,7 +132,7 @@ func (s *Scanner) persistEnrichment(ctx context.Context, scan *movieScanContext,
 	path := movie.baseline.FilePath
 	defer s.logSlow("slow movie enrichment persistence", time.Now(), "path", path)
 	txScan := scan.clone()
-	attemptedAt := s.now()
+	attemptedAt := s.Now()
 	err := s.tx.Run(ctx, func(qtx *database.Queries) error {
 		current, err := qtx.GetMovieByPath(ctx, path)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

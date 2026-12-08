@@ -29,14 +29,13 @@ func (app *Application) InitiateQuickConnect(w http.ResponseWriter, r *http.Requ
 
 	var request InitiateQuickConnectRequest
 
-	err := helpers.ReadJSON(w, r, &request)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &request)
+	if !ok {
 		return
 	}
 
 	request.DeviceName = strings.TrimSpace(request.DeviceName)
-	err = validateDeviceInfo(request.DeviceName, request.Platform, request.AppVersion)
+	err := validateDeviceInfo(request.DeviceName, request.Platform, request.AppVersion)
 	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
@@ -76,9 +75,8 @@ func (app *Application) RedeemQuickConnect(w http.ResponseWriter, r *http.Reques
 
 	var request RedeemQuickConnectRequest
 
-	err := helpers.ReadJSON(w, r, &request)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &request)
+	if !ok {
 		return
 	}
 
@@ -127,9 +125,8 @@ func (app *Application) LookupQuickConnect(w http.ResponseWriter, r *http.Reques
 
 	var request LookupQuickConnectRequest
 
-	err := helpers.ReadJSON(w, r, &request)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &request)
+	if !ok {
 		return
 	}
 
@@ -171,9 +168,8 @@ func (app *Application) ApproveQuickConnect(w http.ResponseWriter, r *http.Reque
 
 	var request ApproveQuickConnectRequest
 
-	err := helpers.ReadJSON(w, r, &request)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &request)
+	if !ok {
 		return
 	}
 

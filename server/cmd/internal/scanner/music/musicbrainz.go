@@ -119,18 +119,18 @@ func needsMusicBrainz(row database.GetMusicAlbumMusicBrainzLookupRow, now time.T
 // albums a pass skipped or did not reach get a pass of their own after
 // lookupRetryDelay, unless a scan's pass looks them up first.
 func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) error {
-	settings := s.lookupSettings()
-	if !settings.Enabled || s.musicBrainz == nil {
+	settings := s.LookupSettings()
+	if !settings.Enabled || s.MusicBrainz == nil {
 		return nil
 	}
-	now := s.now()
-	albums, err := readDue(ctx, ids, s.queries.GetMusicAlbumMusicBrainzLookup, func(row database.GetMusicAlbumMusicBrainzLookupRow) (bool, error) {
+	now := s.Now()
+	albums, err := readDue(ctx, ids, s.Queries.GetMusicAlbumMusicBrainzLookup, func(row database.GetMusicAlbumMusicBrainzLookupRow) (bool, error) {
 		return needsMusicBrainz(row, now), nil
 	})
 	if err != nil {
 		return err
 	}
-	service := s.musicBrainz(settings.MusicBrainzURL)
+	service := s.MusicBrainz(settings.MusicBrainzURL)
 	runID := now.UnixMilli()
 	albumID := func(row database.GetMusicAlbumMusicBrainzLookupRow) int64 { return row.ID }
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumMusicBrainzLookupRow, musicBrainzMatch]{

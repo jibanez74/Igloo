@@ -141,7 +141,7 @@ type enrichedMovie struct {
 
 func (s *Scanner) resolveLocalMovie(ctx context.Context, file scanner.ScanFile, baseline movieScanEntry) (*localMovie, error) {
 	titleYear := movieTitleYear(file.Path)
-	info, err := s.ffprobe.GetMetadata(ctx, file.Path)
+	info, err := s.Ffprobe.GetMetadata(ctx, file.Path)
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe failed (required): %w", err)
 	}
@@ -184,7 +184,7 @@ func movieTitleYear(path string) helpers.TitleYear {
 
 // TMDB failures leave enrichment eligible for a later scan.
 func (s *Scanner) lookupTmdbMovie(ctx context.Context, path, searchTitle string, year int, identity sql.NullInt64) (*tmdb.TmdbMovie, error) {
-	if s.tmdb == nil {
+	if s.Tmdb == nil {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, scanner.TmdbLookupTimeout)
@@ -203,7 +203,7 @@ func (s *Scanner) lookupTmdbMovie(ctx context.Context, path, searchTitle string,
 			if contextErr != nil {
 				return nil, contextErr
 			}
-			results, err := s.tmdb.SearchMoviesByTitleAndYear(ctx, interpretation.Title, interpretation.Year)
+			results, err := s.Tmdb.SearchMoviesByTitleAndYear(ctx, interpretation.Title, interpretation.Year)
 			contextErr = ctx.Err()
 			if contextErr != nil {
 				return nil, contextErr
@@ -214,7 +214,7 @@ func (s *Scanner) lookupTmdbMovie(ctx context.Context, path, searchTitle string,
 					if authentication {
 						return nil, err
 					}
-					s.logger.Warn("TMDB movie search failed", "path", path, "error", err)
+					s.Logger.Warn("TMDB movie search failed", "path", path, "error", err)
 					searchErr = err
 				}
 				continue
@@ -233,7 +233,7 @@ func (s *Scanner) lookupTmdbMovie(ctx context.Context, path, searchTitle string,
 	if contextErr != nil {
 		return nil, contextErr
 	}
-	err := s.tmdb.GetTmdbMovieByID(ctx, movie)
+	err := s.Tmdb.GetTmdbMovieByID(ctx, movie)
 	contextErr = ctx.Err()
 	if contextErr != nil {
 		return nil, contextErr

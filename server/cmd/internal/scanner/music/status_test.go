@@ -36,8 +36,8 @@ func musicStatusFixture(t *testing.T) (*Scanner, string, *scannertest.CountingPr
 		result := *probe.Default
 		return &result, nil
 	}
-	s.ffprobe = probe
-	s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: dir, Valid: true} }
+	s.Ffprobe = probe
+	s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: dir, Valid: true} }
 	return s, dir, probe
 }
 
@@ -86,7 +86,7 @@ func TestMusicScanStatusReportsLocalOutcomes(t *testing.T) {
 
 func TestMusicScanStatusDeferredFilesStayIssues(t *testing.T) {
 	s, dir, probe := musicStatusFixture(t)
-	s.now = time.Now
+	s.Now = time.Now
 
 	s.scan(dir)
 	status := s.Status()
@@ -100,7 +100,7 @@ func TestMusicScanStatusDeferredFilesStayIssues(t *testing.T) {
 
 func TestMusicScanStatusFailsWhenDirectoryIsUnavailable(t *testing.T) {
 	s := setupMusicScanner(t)
-	s.ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
+	s.Ffprobe = &scannertest.CountingProbe{Default: testMusicMetadata()}
 
 	s.scan(filepath.Join(t.TempDir(), "missing"))
 	status := s.Status()
@@ -116,7 +116,7 @@ func TestMusicScanStatusObservesActiveFileAndCancellation(t *testing.T) {
 	s, dir, _ := musicStatusFixture(t)
 
 	var observed Status
-	s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		if observed.RunID == "" {
 			observed = s.Status()
 		}
@@ -129,11 +129,11 @@ func TestMusicScanStatusObservesActiveFileAndCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
+	s.ScanContext = ctx
 	// The probe holds the scan until the test cancels it, so the running
 	// report is read before the background run can finish.
 	probe := scannertest.NewGateProbe(nil)
-	s.ffprobe = probe
+	s.Ffprobe = probe
 	scannertest.WriteFile(t, filepath.Join(dir, "a.m4a"), "a.m4a changed")
 	result := s.Start()
 	if result.Status != scanner.StartStarted {
@@ -158,13 +158,13 @@ func TestMusicRevisionCountsCommittedPairingRetries(t *testing.T) {
 			dir := t.TempDir()
 			s := setupMusicScanner(t)
 			probe := newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{})
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			paths := []string{filepath.Join(dir, "first.m4a"), filepath.Join(dir, "second.m4a")}
 			for i, path := range paths {
 				tags := albumTags(fmt.Sprintf("Song %d", i+1), strconv.Itoa(i+1))
 				writePurchase(t, probe, path, itunes.CatalogIDs{Track: int64(i + 1), Album: 11}, tags)
 			}
-			s.apple = &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{1: true, 2: true})}}
+			s.Apple = &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{1: true, 2: true})}}
 			s.scan(dir)
 			initial := s.Status()
 			if initial.Imported != 2 || initial.CatalogRevision != int64(4+initial.Enriched) {

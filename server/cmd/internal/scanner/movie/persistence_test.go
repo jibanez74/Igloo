@@ -24,7 +24,7 @@ func TestPersistResolvedMovieInvalidatesAfterCommit(t *testing.T) {
 
 	var invalidatedID int64
 	callbackObservedCommittedRow := false
-	testScanner.scanner.invalidateCommittedMovie = func(movieID int64) {
+	testScanner.scanner.InvalidateCommittedMovie = func(movieID int64) {
 		invalidatedID = movieID
 		movie, err := testScanner.queries.GetMovieByID(context.Background(), movieID)
 		callbackObservedCommittedRow = err == nil && movie.ID == movieID
@@ -40,7 +40,7 @@ func TestPersistResolvedMovieInvalidatesAfterCommit(t *testing.T) {
 	}}
 	scannertest.WriteFile(t, resolved.params.FilePath, "m")
 	var err error
-	resolved.inspection, err = scanner.InspectFileMetadata(context.Background(), resolved.params.FilePath, nil, testScanner.scanner.now, scanner.FileQuietPeriod)
+	resolved.inspection, err = scanner.InspectFileMetadata(context.Background(), resolved.params.FilePath, nil, testScanner.scanner.Now, scanner.FileQuietPeriod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,11 +72,11 @@ func TestLocalCommitReconcilesRetryState(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
 			ctx := context.Background()
-			s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			root := t.TempDir()
 			path := scannertest.WriteFile(t, filepath.Join(root, "movie.mkv"), "original")
 			s.scan(root)
-			_, err := s.tx.DB.Exec("UPDATE movie_tmdb_retries SET attempts = 3, last_attempt_at = ?", s.now().Unix())
+			_, err := s.tx.DB.Exec("UPDATE movie_tmdb_retries SET attempts = 3, last_attempt_at = ?", s.Now().Unix())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +90,7 @@ func TestLocalCommitReconcilesRetryState(t *testing.T) {
 			baseline := scan.movieIndex[path]
 			seedMoviePlaybackWork(t, s, baseline.ID)
 			scannertest.WriteFile(t, path, "rewritten")
-			inspection, err := scanner.InspectFileMetadata(ctx, path, &baseline.FileFingerprint, s.now, scanner.FileQuietPeriod)
+			inspection, err := scanner.InspectFileMetadata(ctx, path, &baseline.FileFingerprint, s.Now, scanner.FileQuietPeriod)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +115,7 @@ func TestLocalCommitReconcilesRetryState(t *testing.T) {
 				}
 			}
 			invalidations := 0
-			s.invalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 			err = s.persistLocalMovie(ctx, scan, resolved)
 			entry := scan.movieIndex[path]
 			stored := nextMovieScan(t, s).movieIndex[path]
@@ -257,8 +257,8 @@ func TestProcessMoviesBatchWithTmdbPersistsMetadataRelationshipsAndStreams(t *te
 		}},
 		detailMovies: map[int]tmdb.TmdbMovie{603: tmdbDetails},
 	}
-	testScanner.scanner.tmdb = tmdbStub
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("5432.4")}
+	testScanner.scanner.Tmdb = tmdbStub
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("5432.4")}
 
 	scanned, skipped, errCount, _ := testScanner.scanner.processMoviesBatch(ctx, newMovieScanContext(nil), []scanner.ScanFile{
 		{Path: path, Ext: "mkv", Size: 5},
@@ -453,7 +453,7 @@ func TestProcessMoviesBatchRescanRefreshesTechnicalRowsAndKeepsConfirmedMatch(t 
 		}},
 		detailMovies: map[int]tmdb.TmdbMovie{1000: firstDetails},
 	}
-	testScanner.scanner.tmdb = tmdbStub
+	testScanner.scanner.Tmdb = tmdbStub
 	probeResults := []*ffprobe.FfprobeResult{
 		movieScannerMetadataFixture("120"),
 		{
@@ -468,7 +468,7 @@ func TestProcessMoviesBatchRescanRefreshesTechnicalRowsAndKeepsConfirmedMatch(t 
 		},
 	}
 	var probeCalls atomic.Int32
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Hook: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Hook: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		return probeResults[probeCalls.Add(1)-1], nil
 	}}
 
@@ -835,14 +835,14 @@ func TestProcessMoviesBatchSharedActorIsCachedPerScan(t *testing.T) {
 		`+sharedCast+`
 	}`)
 
-	testScanner.scanner.tmdb = &stubMovieScannerTmdb{
+	testScanner.scanner.Tmdb = &stubMovieScannerTmdb{
 		searchResults: []tmdb.TmdbMovie{
 			{TmdbID: 603, Title: "The Matrix", ReleaseDate: "1999-03-31"},
 			{TmdbID: 245891, Title: "John Wick", ReleaseDate: "2014-10-24"},
 		},
 		detailMovies: map[int]tmdb.TmdbMovie{603: matrixDetails, 245891: wickDetails},
 	}
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("5432.4")}
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("5432.4")}
 
 	scan := newMovieScanContext(nil)
 	scanned, skipped, errCount, _ := testScanner.scanner.processMoviesBatch(ctx, scan, []scanner.ScanFile{

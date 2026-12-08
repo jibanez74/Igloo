@@ -72,8 +72,8 @@ func setupAppleScanner(t *testing.T, apple *appleStub) (*Scanner, *fakeSpotify, 
 	s := setupMusicScanner(t)
 	spotify := newFakeSpotify()
 	probe := newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{})
-	s.apple, s.ffprobe = apple, probe
-	s.spotify = func(string, string) SpotifyService { return spotify }
+	s.Apple, s.Ffprobe = apple, probe
+	s.Spotify = func(string, string) SpotifyService { return spotify }
 	return s, spotify, probe
 }
 
@@ -84,7 +84,7 @@ func setupAppleScanner(t *testing.T, apple *appleStub) (*Scanner, *fakeSpotify, 
 // database's one connection.
 func scanAndLookUp(t *testing.T, s *Scanner, dir string) {
 	t.Helper()
-	s.lookupSettings = func() LookupSettings {
+	s.LookupSettings = func() LookupSettings {
 		return LookupSettings{SpotifyClientID: "id", SpotifyClientSecret: "secret"}
 	}
 	s.scan(dir)
@@ -407,7 +407,7 @@ func TestAppleStrayPurchaseDoesNotTakeTheAlbum(t *testing.T) {
 // assertAppleCandidates checks how many albums the Apple pass would look up.
 func assertAppleCandidates(t *testing.T, s *Scanner, state string, want int64) {
 	t.Helper()
-	got, err := s.queries.CountMusicAppleAlbumCandidates(t.Context())
+	got, err := s.Queries.CountMusicAppleAlbumCandidates(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ func TestAppleBreakerStopsAfterThreeFailedRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	apple := &appleStub{err: errors.New("throttled")}
-	s.apple = apple
+	s.Apple = apple
 	scan := newMusicScanContext(nil)
 	scan.appleEnabled = true
 	report := newScanReport(Status{})
@@ -524,7 +524,7 @@ func TestAppleLookupsOffLeaveAlbumsToTheWorker(t *testing.T) {
 	dir := t.TempDir()
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false})}}
 	s, spotify, probe := setupAppleScanner(t, apple)
-	s.appleLookupsEnabled = func() bool { return false }
+	s.AppleLookupsEnabled = func() bool { return false }
 	spotify.add(testAlbum(spotifyTrack("t1", "Opening Song", 1, 1, 180250, false)))
 	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, albumTags("Opening Song", "1"))
 
@@ -622,7 +622,7 @@ func TestAppleMergeKeepsTheFixedAlbum(t *testing.T) {
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
 	s, _, probe := setupAppleScanner(t, apple)
 	appleOn := false
-	s.appleLookupsEnabled = func() bool { return appleOn }
+	s.AppleLookupsEnabled = func() bool { return appleOn }
 	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 	other := cryPrettyTags("Ghosts on the Stereo", "2/13")
 	other.AlbumArtist = "Carrie Underwood & Friends"
@@ -722,7 +722,7 @@ func TestAppleEmptyFixedHolder(t *testing.T) {
 			apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false})}}
 			s, _, probe := setupAppleScanner(t, apple)
 			appleOn := false
-			s.appleLookupsEnabled = func() bool { return appleOn }
+			s.AppleLookupsEnabled = func() bool { return appleOn }
 			first := writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 			other := cryPrettyTags("Ghosts on the Stereo", "2/13")
 			other.AlbumArtist = "Carrie Underwood & Friends"
@@ -777,9 +777,9 @@ func TestAppleMergeInADeletionRunHandsTheOwnerToTheWorker(t *testing.T) {
 	dir := t.TempDir()
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false, 102: false, 103: false})}}
 	s, _, probe := setupAppleScanner(t, apple)
-	s.currentMusicDirectory = func() sql.NullString { return sql.NullString{String: dir, Valid: true} }
+	s.CurrentMusicDirectory = func() sql.NullString { return sql.NullString{String: dir, Valid: true} }
 	appleOn := false
-	s.appleLookupsEnabled = func() bool { return appleOn }
+	s.AppleLookupsEnabled = func() bool { return appleOn }
 	// The album's files sit in two folders; another album holds the
 	// collection.
 	gone := writePurchase(t, probe, filepath.Join(dir, "One", "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
@@ -1044,7 +1044,7 @@ func TestAppleMergeDefersPairingUntilOwnerPageIsAnswered(t *testing.T) {
 				11: cryPretty(map[int64]bool{101: false}),
 				12: {ID: 12, Tracks: map[int64]itunes.Track{201: {Explicit: true}}},
 			}}
-			s.apple = apple
+			s.Apple = apple
 			apple.onLookup = func() {
 				if len(apple.lookups) != 2 {
 					return
@@ -1109,7 +1109,7 @@ func TestShutdownDuringAppleLookup(t *testing.T) {
 	defer cancel()
 	apple := &appleStub{albums: map[int64]itunes.Album{11: cryPretty(map[int64]bool{101: false})}, onLookup: cancel}
 	s, _, probe := setupAppleScanner(t, apple)
-	s.scanContext = ctx
+	s.ScanContext = ctx
 	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
 
 	s.scan(dir)

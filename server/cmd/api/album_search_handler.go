@@ -40,9 +40,8 @@ type albumSearchRequest struct {
 // a bad body or a blank title.
 func readAlbumSearch(w http.ResponseWriter, r *http.Request) (title, artist string, ok bool) {
 	var payload albumSearchRequest
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &payload)
+	if !ok {
 		return "", "", false
 	}
 	title, artist = strings.TrimSpace(payload.Title), strings.TrimSpace(payload.Artist)

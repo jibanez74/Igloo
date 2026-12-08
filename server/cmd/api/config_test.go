@@ -11,32 +11,32 @@ import (
 func clearRuntimeConfigEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		envDBPath,
-		envStaticDir,
-		envLogsDir,
-		envTranscodeDir,
-		envPort,
-		envLogToStdout,
-		envSessionCookieSecure,
+		"DB_PATH",
+		"STATIC_DIR",
+		"LOGS_DIR",
+		"TRANSCODE_DIR",
+		"PORT",
+		"LOG_TO_STDOUT",
+		"SESSION_COOKIE_SECURE",
 		"DEBUG",
-		envDefaultAdminName,
-		envDefaultAdminEmail,
-		envDefaultAdminPassword,
-		envTmdbAPIKey,
-		envSpotifyClientID,
-		envSpotifyClientSecret,
-		envEnableAppleLookups,
-		envEnableMusicBrainz,
-		envMusicBrainzURL,
-		envTheAudioDBKey,
-		envFanartTVKey,
-		envHardwareAccelerationDevice,
-		envEnableWatcher,
-		envDownloadImages,
-		envTrustedProxies,
-		envMoviesDir,
-		envShowsDir,
-		envMusicDir,
+		"DEFAULT_ADMIN_NAME",
+		"DEFAULT_ADMIN_EMAIL",
+		"DEFAULT_ADMIN_PASSWORD",
+		"TMDB_API_KEY",
+		"SPOTIFY_CLIENT_ID",
+		"SPOTIFY_CLIENT_SECRET",
+		"ENABLE_APPLE_LOOKUPS",
+		"ENABLE_MUSICBRAINZ",
+		"MUSICBRAINZ_URL",
+		"THEAUDIODB_API_KEY",
+		"FANARTTV_API_KEY",
+		"HARDWARE_ACCELERATION_DEVICE",
+		"ENABLE_WATCHER",
+		"DOWNLOAD_IMAGES",
+		"TRUSTED_PROXIES",
+		"MOVIES_DIR",
+		"SHOWS_DIR",
+		"MUSIC_DIR",
 	} {
 		t.Setenv(key, "")
 	}
@@ -72,10 +72,10 @@ func TestNewRuntimeConfig_ExplicitPathsOverrideDefaults(t *testing.T) {
 	logsDir := filepath.Join(t.TempDir(), "logs")
 	transcodeDir := filepath.Join(t.TempDir(), "transcode")
 
-	t.Setenv(envDBPath, dbPath)
-	t.Setenv(envStaticDir, staticDir)
-	t.Setenv(envLogsDir, logsDir)
-	t.Setenv(envTranscodeDir, transcodeDir)
+	t.Setenv("DB_PATH", dbPath)
+	t.Setenv("STATIC_DIR", staticDir)
+	t.Setenv("LOGS_DIR", logsDir)
+	t.Setenv("TRANSCODE_DIR", transcodeDir)
 
 	cfg, err := NewRuntimeConfig()
 	if err != nil {
@@ -99,7 +99,7 @@ func TestNewRuntimeConfig_ExplicitPathsOverrideDefaults(t *testing.T) {
 func TestNewRuntimeConfig_PortHonoredWithoutDebug(t *testing.T) {
 	clearRuntimeConfigEnv(t)
 	t.Setenv("DEBUG", "false")
-	t.Setenv(envPort, "4242")
+	t.Setenv("PORT", "4242")
 
 	cfg, err := NewRuntimeConfig()
 	if err != nil {
@@ -113,7 +113,7 @@ func TestNewRuntimeConfig_PortHonoredWithoutDebug(t *testing.T) {
 
 func TestNewRuntimeConfig_RejectsInvalidPort(t *testing.T) {
 	clearRuntimeConfigEnv(t)
-	t.Setenv(envPort, "not-a-port")
+	t.Setenv("PORT", "not-a-port")
 
 	_, err := NewRuntimeConfig()
 	if err == nil {
@@ -162,11 +162,11 @@ func TestLoadRuntimeEnvFile_MissingEnvFileIsIgnored(t *testing.T) {
 
 func TestNewRuntimeConfig_BooleansAndDefaultAdmin(t *testing.T) {
 	clearRuntimeConfigEnv(t)
-	t.Setenv(envDebug, "true")
-	t.Setenv(envSessionCookieSecure, "true")
-	t.Setenv(envDefaultAdminName, "Ops")
-	t.Setenv(envDefaultAdminEmail, "ops@example.com")
-	t.Setenv(envDefaultAdminPassword, " top secret ")
+	t.Setenv("DEBUG", "true")
+	t.Setenv("SESSION_COOKIE_SECURE", "true")
+	t.Setenv("DEFAULT_ADMIN_NAME", "Ops")
+	t.Setenv("DEFAULT_ADMIN_EMAIL", "ops@example.com")
+	t.Setenv("DEFAULT_ADMIN_PASSWORD", " top secret ")
 
 	config, err := NewRuntimeConfig()
 	if err != nil {
@@ -183,10 +183,10 @@ func TestNewRuntimeConfig_BooleansAndDefaultAdmin(t *testing.T) {
 		t.Fatalf("default admin = %q %q %q, want the trimmed env values", config.DefaultAdminName, config.DefaultAdminEmail, config.DefaultAdminPassword)
 	}
 
-	t.Setenv(envLogToStdout, "false")
-	t.Setenv(envSessionCookieSecure, "not a bool")
-	t.Setenv(envDefaultAdminName, "")
-	t.Setenv(envDefaultAdminEmail, "")
+	t.Setenv("LOG_TO_STDOUT", "false")
+	t.Setenv("SESSION_COOKIE_SECURE", "not a bool")
+	t.Setenv("DEFAULT_ADMIN_NAME", "")
+	t.Setenv("DEFAULT_ADMIN_EMAIL", "")
 	config, err = NewRuntimeConfig()
 	if err != nil {
 		t.Fatalf("NewRuntimeConfig: %v", err)
@@ -247,15 +247,15 @@ func TestParseTrustedProxiesRejectsBadEntries(t *testing.T) {
 		if err == nil {
 			t.Fatalf("parseTrustedProxies(%q) succeeded, want an error", value)
 		}
-		if !strings.Contains(err.Error(), envTrustedProxies) {
-			t.Fatalf("parseTrustedProxies(%q) error %q does not name %s", value, err, envTrustedProxies)
+		if !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
+			t.Fatalf("parseTrustedProxies(%q) error %q does not name TRUSTED_PROXIES", value, err)
 		}
 	}
 }
 
 func TestNewRuntimeConfig_TrustedProxies(t *testing.T) {
 	clearRuntimeConfigEnv(t)
-	t.Setenv(envTrustedProxies, "127.0.0.1, 10.0.0.0/8")
+	t.Setenv("TRUSTED_PROXIES", "127.0.0.1, 10.0.0.0/8")
 
 	config, err := NewRuntimeConfig()
 	if err != nil {
@@ -265,7 +265,7 @@ func TestNewRuntimeConfig_TrustedProxies(t *testing.T) {
 		t.Fatalf("TrustedProxies = %v, want 2 prefixes", config.TrustedProxies)
 	}
 
-	t.Setenv(envTrustedProxies, "nonsense")
+	t.Setenv("TRUSTED_PROXIES", "nonsense")
 	if _, err := NewRuntimeConfig(); err == nil || !strings.Contains(err.Error(), "nonsense") {
 		t.Fatalf("NewRuntimeConfig error = %v, want one naming the bad entry", err)
 	}

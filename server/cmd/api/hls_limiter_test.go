@@ -28,7 +28,7 @@ func TestConfiguredHLSMaxCPUTranscodes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(envHLSMaxCPUTranscodes, tt.raw)
+			t.Setenv("HLS_MAX_CPU_TRANSCODES", tt.raw)
 
 			got := configuredHLSMaxCPUTranscodes()
 			if got != tt.want {
@@ -54,7 +54,7 @@ func TestConfiguredHLSMaxHWTranscodes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(envHLSMaxHWTranscodes, tt.raw)
+			t.Setenv("HLS_MAX_HW_TRANSCODES", tt.raw)
 
 			got := configuredHLSMaxHWTranscodes()
 			if got != tt.want {
@@ -106,7 +106,7 @@ func TestConfiguredHLSMaxPersonalSessionsPerUser(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(envHLSMaxSessionsPerUser, tt.raw)
+			t.Setenv("HLS_MAX_SESSIONS_PER_USER", tt.raw)
 
 			got := configuredHLSMaxPersonalSessionsPerUser()
 			if got != tt.want {

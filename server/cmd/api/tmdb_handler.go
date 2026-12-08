@@ -9,7 +9,6 @@ import (
 	"igloo/cmd/internal/scanner/tmdbmatch"
 	"igloo/cmd/internal/tmdb"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -67,9 +66,8 @@ func (app *Application) SearchTmdbMovies(w http.ResponseWriter, r *http.Request)
 
 	var payload tmdbSearchRequest
 
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &payload)
+	if !ok {
 		return
 	}
 
@@ -208,15 +206,13 @@ func (app *Application) GetMovieByTmdbID(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	idParam := chi.URLParam(r, "id")
-	id, err := strconv.Atoi(idParam)
-	if err != nil || id <= 0 {
-		helpers.ErrorJSON(w, errors.New("invalid tmdb movie id"), http.StatusBadRequest)
+	id, ok := parseIDParam(w, r, "id", "invalid tmdb movie id")
+	if !ok {
 		return
 	}
 
-	movie := &tmdb.TmdbMovie{TmdbID: id}
-	err = app.Tmdb.GetTmdbMovieByID(r.Context(), movie)
+	movie := &tmdb.TmdbMovie{TmdbID: int(id)}
+	err := app.Tmdb.GetTmdbMovieByID(r.Context(), movie)
 	if err != nil {
 		// An id TMDB does not know is the reader's mistake, not an outage: answer
 		// 404 so the client words it as a missing movie rather than a failure.

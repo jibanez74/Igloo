@@ -39,7 +39,7 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *movieScanContext, report
 		}
 	}
 	if moved > 0 {
-		s.logger.Info("movie files moved", "files", moved)
+		s.Logger.Info("movie files moved", "files", moved)
 	}
 }
 
@@ -67,14 +67,14 @@ func (s *Scanner) moveMovie(ctx context.Context, scan *movieScanContext, report 
 		}
 		return true, err
 	}, func() {
-		s.invalidateCommittedMovie(move.From.ID)
+		s.InvalidateCommittedMovie(move.From.ID)
 	})
 	contextErr := ctx.Err()
 	if contextErr != nil {
 		return false
 	}
 	if err != nil {
-		s.logger.Warn("movie move failed; the file is imported as new", "from", move.From.Path, "to", move.To, "error", err)
+		s.Logger.Warn("movie move failed; the file is imported as new", "from", move.From.Path, "to", move.To, "error", err)
 		return false
 	}
 	if !moved {
@@ -86,6 +86,6 @@ func (s *Scanner) moveMovie(ctx context.Context, scan *movieScanContext, report 
 		entry.PendingRetry, entry.RetryAttempts, entry.LastAttemptAt = false, 0, sql.NullInt64{}
 	}
 	scan.setEntry(move.To, entry)
-	s.logger.Debug("movie file moved", "from", move.From.Path, "to", move.To)
+	s.Logger.Debug("movie file moved", "from", move.From.Path, "to", move.To)
 	return true
 }

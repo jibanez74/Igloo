@@ -58,7 +58,7 @@ func (s *Scanner) publish(report *scanReport) {
 
 func (s *Scanner) phase(report *scanReport, phase scanner.ScanPhase) {
 	if report.status.Phase != phase {
-		s.logger.Info("movie scan phase", "run", report.status.RunID, "phase", phase)
+		s.Logger.Info("movie scan phase", "run", report.status.RunID, "phase", phase)
 	}
 	report.status.Phase = phase
 	s.publish(report)

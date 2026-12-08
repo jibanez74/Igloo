@@ -16,7 +16,7 @@ import (
 func TestResolveMovieFileFallsBackWhenTmdbUnavailable(t *testing.T) {
 	testScanner := setupMovieScanner(t)
 
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
 	resolved, err := testScanner.scanner.resolveMovieFile(context.Background(), scanner.ScanFile{
 		Path: "/movies/Local.Only.2024.mkv",
 		Ext:  "mkv",
@@ -43,9 +43,9 @@ func TestResolveMovieFileReturnsTmdbSearchFailure(t *testing.T) {
 	testScanner := setupMovieScanner(t)
 
 	logged := &scannertest.Logger{}
-	testScanner.scanner.logger = logged
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
-	testScanner.scanner.tmdb = &stubMovieScannerTmdb{searchErr: errors.New("tmdb unavailable")}
+	testScanner.scanner.Logger = logged
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	testScanner.scanner.Tmdb = &stubMovieScannerTmdb{searchErr: errors.New("tmdb unavailable")}
 
 	path := "/movies/Search.Failed.2024.mkv"
 	resolved, err := testScanner.scanner.resolveMovieFile(context.Background(), scanner.ScanFile{
@@ -66,9 +66,9 @@ func TestResolveMovieFileDoesNotWarnWhenScanIsCanceled(t *testing.T) {
 	testScanner := setupMovieScanner(t)
 
 	logged := &scannertest.Logger{}
-	testScanner.scanner.logger = logged
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
-	testScanner.scanner.tmdb = &stubMovieScannerTmdb{searchErr: context.Canceled}
+	testScanner.scanner.Logger = logged
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	testScanner.scanner.Tmdb = &stubMovieScannerTmdb{searchErr: context.Canceled}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -98,8 +98,8 @@ func TestResolveMovieFileReturnsTmdbDetailFailure(t *testing.T) {
 		}},
 		detailErr: sql.ErrNoRows,
 	}
-	testScanner.scanner.tmdb = tmdbStub
-	testScanner.scanner.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
+	testScanner.scanner.Tmdb = tmdbStub
+	testScanner.scanner.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("3600")}
 
 	resolved, err := testScanner.scanner.resolveMovieFile(context.Background(), scanner.ScanFile{
 		Path: "/movies/Detail.Fails.2022.mkv",
@@ -128,7 +128,7 @@ func TestAmbiguousTitleYearSearches(t *testing.T) {
 		t.Run(tc.filename, func(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
-			s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			correct := tmdb.TmdbMovie{TmdbID: 2, Title: tc.full, OriginalTitle: tc.full, ReleaseDate: "2017-01-01"}
 			wrong := tmdb.TmdbMovie{TmdbID: 1, Title: tc.parsed, OriginalTitle: tc.parsed, ReleaseDate: "1980-01-01"}
 			client := &stubMovieScannerTmdb{detailMovies: map[int]tmdb.TmdbMovie{2: correct}}
@@ -144,7 +144,7 @@ func TestAmbiguousTitleYearSearches(t *testing.T) {
 				}
 				return []tmdb.TmdbMovie{wrong, correct}, nil
 			}
-			s.tmdb = client
+			s.Tmdb = client
 			resolved, err := s.resolveMovieFile(context.Background(), scanner.ScanFile{Path: tc.filename, Ext: "mkv"})
 			if err != nil {
 				t.Fatal(err)
@@ -161,7 +161,7 @@ func TestAmbiguousSearchPartialFailuresAndCancellation(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			fixture := setupMovieScanner(t)
 			s := fixture.scanner
-			s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			details := tmdb.TmdbMovie{TmdbID: 2, Title: "Blade Runner 2049"}
@@ -180,7 +180,7 @@ func TestAmbiguousSearchPartialFailuresAndCancellation(t *testing.T) {
 				}
 				return []tmdb.TmdbMovie{details}, nil
 			}
-			s.tmdb = client
+			s.Tmdb = client
 			resolved, err := s.resolveMovieFile(ctx, scanner.ScanFile{Path: "Blade.Runner.2049.mkv", Ext: "mkv"})
 			if err != nil && failure != "cancel" {
 				t.Fatal(err)
@@ -197,7 +197,7 @@ func TestAmbiguousSearchPartialFailuresAndCancellation(t *testing.T) {
 			if resolved.tmdbMovie == nil || resolved.tmdbMovie.TmdbID != 2 || len(client.detailCalls) != 1 {
 				t.Fatalf("partial search discarded candidate: %+v", resolved)
 			}
-			if failure != "duplicate" && !s.logger.(*scannertest.Logger).WarnMentions("TMDB movie search failed", "Blade.Runner.2049.mkv") {
+			if failure != "duplicate" && !s.Logger.(*scannertest.Logger).WarnMentions("TMDB movie search failed", "Blade.Runner.2049.mkv") {
 				t.Fatal("operational error was suppressed")
 			}
 		})

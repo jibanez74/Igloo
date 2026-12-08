@@ -134,15 +134,15 @@ func configuredPositiveInt(env string, fallback int) int {
 }
 
 func configuredHLSMaxCPUTranscodes() int {
-	return configuredPositiveInt(envHLSMaxCPUTranscodes, defaultHLSMaxCPUTranscodes())
+	return configuredPositiveInt("HLS_MAX_CPU_TRANSCODES", defaultHLSMaxCPUTranscodes())
 }
 
 func configuredHLSMaxHWTranscodes() int {
-	return configuredPositiveInt(envHLSMaxHWTranscodes, hlsHWTranscodeDefault)
+	return configuredPositiveInt("HLS_MAX_HW_TRANSCODES", hlsHWTranscodeDefault)
 }
 
 func configuredHLSMaxPersonalSessionsPerUser() int {
-	return configuredPositiveInt(envHLSMaxSessionsPerUser, hlsMaxPersonalSessionsPerUserDefault)
+	return configuredPositiveInt("HLS_MAX_SESSIONS_PER_USER", hlsMaxPersonalSessionsPerUserDefault)
 }
 
 // releaser returns the release closure for a permit this limiter just handed

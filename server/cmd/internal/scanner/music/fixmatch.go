@@ -64,13 +64,13 @@ func manualMatch(candidate string) *resolvedMatch {
 // FixAlbumMatch matches the album with a MusicBrainz release group, whose
 // release closest to the album's tracks it takes, or with a Spotify album.
 func (s *Scanner) FixAlbumMatch(ctx context.Context, albumID int64, provider, id string) error {
-	settings := s.lookupSettings()
+	settings := s.LookupSettings()
 	switch provider {
 	case musicProviderMusicBrainz:
-		if !settings.Enabled || s.musicBrainz == nil {
+		if !settings.Enabled || s.MusicBrainz == nil {
 			return ErrMatchProviderOff
 		}
-		return s.fixAlbumMusicBrainz(ctx, s.musicBrainz(settings.MusicBrainzURL), albumID, id)
+		return s.fixAlbumMusicBrainz(ctx, s.MusicBrainz(settings.MusicBrainzURL), albumID, id)
 	case musicProviderSpotify:
 		service := s.spotifyService(settings)
 		if service == nil {
@@ -82,7 +82,7 @@ func (s *Scanner) FixAlbumMatch(ctx context.Context, albumID int64, provider, id
 }
 
 func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzService, albumID int64, groupID string) error {
-	row, err := s.queries.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
+	row, err := s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMatchEntityNotFound
 	}
@@ -136,7 +136,7 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 		if err != nil {
 			return err
 		}
-		return saveProviderOutcome(ctx, q, s.now().UnixMilli(), musicProviderMusicBrainz, musicEntityAlbum, albumID, manualMatch(release.ID))
+		return saveProviderOutcome(ctx, q, s.Now().UnixMilli(), musicProviderMusicBrainz, musicEntityAlbum, albumID, manualMatch(release.ID))
 	}, nil)
 	if err != nil {
 		return err
@@ -146,7 +146,7 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 }
 
 func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, albumID int64, id string) error {
-	_, err := s.queries.GetMusicAlbumSpotifyLookup(ctx, albumID)
+	_, err := s.Queries.GetMusicAlbumSpotifyLookup(ctx, albumID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMatchEntityNotFound
 	}
@@ -164,7 +164,7 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 	}
 
 	var tracks []int64
-	runID := s.now().UnixMilli()
+	runID := s.Now().UnixMilli()
 	err = s.tx.Run(ctx, func(q *database.Queries) error {
 		_, err := q.GetMusicAlbumSpotifyLookup(ctx, albumID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -204,7 +204,7 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 		if err != nil {
 			return err
 		}
-		_, err = linkSpotifyTracks(ctx, q, runID, pairAlbumTracks(rows, album.Tracks, false, s.now()))
+		_, err = linkSpotifyTracks(ctx, q, runID, pairAlbumTracks(rows, album.Tracks, false, s.Now()))
 		return err
 	}, nil)
 	if err != nil {
@@ -301,17 +301,17 @@ func (s *Scanner) RefreshAlbum(ctx context.Context, albumID int64) error {
 // hands the album to the worker.
 func (s *Scanner) albumFixed(albumID int64, tracks []int64) {
 	for _, id := range tracks {
-		s.invalidateCommittedTrack(id)
+		s.InvalidateCommittedTrack(id)
 	}
 	s.noteLookupChange()
-	s.lookupsChanged()
+	s.LookupsChanged()
 	s.lookUpFirst([]int64{albumID})
 }
 
 // FixMusicianMatch matches the artist with a MusicBrainz or a Spotify artist.
 func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provider, id string) error {
-	settings := s.lookupSettings()
-	_, err := s.queries.GetMusicianLookup(ctx, musicianID)
+	settings := s.LookupSettings()
+	_, err := s.Queries.GetMusicianLookup(ctx, musicianID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMatchEntityNotFound
 	}
@@ -320,11 +320,11 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 	}
 	switch provider {
 	case musicProviderMusicBrainz:
-		if !settings.Enabled || s.musicBrainz == nil {
+		if !settings.Enabled || s.MusicBrainz == nil {
 			return ErrMatchProviderOff
 		}
 		lookupCtx, cancel := fixLookupContext(ctx)
-		artist, err := s.musicBrainz(settings.MusicBrainzURL).Artist(lookupCtx, id)
+		artist, err := s.MusicBrainz(settings.MusicBrainzURL).Artist(lookupCtx, id)
 		cancel()
 		if errors.Is(err, providerhttp.ErrNotFound) {
 			return ErrMatchUnknown
@@ -337,7 +337,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 			if err != nil {
 				return err
 			}
-			return saveProviderOutcome(ctx, q, s.now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(artist.ID))
+			return saveProviderOutcome(ctx, q, s.Now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(artist.ID))
 		})
 	case musicProviderSpotify:
 		service := s.spotifyService(settings)
@@ -354,7 +354,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 			return providerFailed(err)
 		}
 		return s.saveMusicianFix(ctx, musicianID, provider, "", func(q *database.Queries) error {
-			runID := s.now().UnixMilli()
+			runID := s.Now().UnixMilli()
 			spotifyID := sql.NullString{String: artist.ID.String(), Valid: true}
 			release, claimed, err := spotifyArtistClaim(ctx, q, musicianID, spotifyID.String)
 			if err != nil {
@@ -512,7 +512,7 @@ func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 		// No stage looks a fixed MusicBrainz artist up again: its outcome
 		// stays the fix's.
 		if musician.MatchLocked.String == musicProviderMusicBrainz && musician.MusicbrainzID.Valid {
-			err = saveProviderOutcome(ctx, q, s.now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(musician.MusicbrainzID.String))
+			err = saveProviderOutcome(ctx, q, s.Now().UnixMilli(), musicProviderMusicBrainz, musicEntityMusician, musicianID, manualMatch(musician.MusicbrainzID.String))
 			if err != nil {
 				return err
 			}
@@ -535,7 +535,7 @@ func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 // worker.
 func (s *Scanner) musicianFixed(albums []int64) {
 	s.noteLookupChange()
-	s.lookupsChanged()
+	s.LookupsChanged()
 	s.lookUpArtist(albums)
 }
 

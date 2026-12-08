@@ -30,7 +30,7 @@ type enrichmentResult struct {
 func (s *Scanner) prepareEnrichment(ctx context.Context, job enrichmentJob) enrichmentResult {
 	defer s.logSlow("slow movie enrichment", time.Now(), "path", job.file.Path)
 	result := enrichmentResult{job: job}
-	result.inspection, result.err = scanner.InspectFileMetadata(ctx, job.file.Path, nil, s.now, job.changes.QuietPeriod())
+	result.inspection, result.err = scanner.InspectFileMetadata(ctx, job.file.Path, nil, s.Now, job.changes.QuietPeriod())
 	if result.err != nil {
 		return result
 	}
@@ -68,7 +68,7 @@ func tmdbSearchTitle(path string) (string, int) {
 }
 
 func (s *Scanner) enrichMovies(ctx context.Context, scan *movieScanContext, report *scanReport, files []localFile) {
-	now := s.now()
+	now := s.Now()
 	candidates := make([]enrichmentJob, 0)
 	for _, file := range files {
 		if file.state != fileImported && file.state != fileUnchanged {
@@ -81,7 +81,7 @@ func (s *Scanner) enrichMovies(ctx context.Context, scan *movieScanContext, repo
 	}
 	// Publish the total only once there is a provider to work through it;
 	// otherwise the run ends showing a progress bar stuck at 0/N.
-	if s.tmdb == nil {
+	if s.Tmdb == nil {
 		return
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].file.Path < candidates[j].file.Path })
@@ -125,11 +125,11 @@ func (s *Scanner) recordEnrichment(report *scanReport, result enrichmentResult, 
 	isDeferred := errors.As(result.err, &deferred)
 	switch {
 	case isDeferred:
-		s.logger.Debug("deferred movie enrichment", "path", result.job.file.Path, "reason", deferred.Reason)
+		s.Logger.Debug("deferred movie enrichment", "path", result.job.file.Path, "reason", deferred.Reason)
 	case result.err != nil:
 		report.status.EnrichmentFailed++
 		report.Issue(result.job.file.Path, scanner.PhaseEnrichment, reasonEnrichment)
-		s.logger.Warn("movie enrichment failed", "path", result.job.file.Path, "error", result.err)
+		s.Logger.Warn("movie enrichment failed", "path", result.job.file.Path, "error", result.err)
 	case outcome == enrichmentUnmatched:
 		report.status.EnrichmentUnmatched++
 		report.Issue(result.job.file.Path, scanner.PhaseEnrichment, reasonUnmatched)

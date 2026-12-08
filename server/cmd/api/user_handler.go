@@ -119,8 +119,8 @@ func (app *Application) UpdateUserName(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
 	var req UpdateUserNameRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -158,8 +158,8 @@ func (app *Application) UpdateUserEmail(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req UpdateUserEmailRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -204,8 +204,8 @@ func (app *Application) UpdateUserPassword(w http.ResponseWriter, r *http.Reques
 	}
 
 	var req UpdateUserPasswordRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -270,8 +270,8 @@ func (app *Application) UpdateUserAvatar(w http.ResponseWriter, r *http.Request)
 	userID := app.userIDFromRequest(r)
 
 	var req UpdateUserAvatarRequest
-	if err := helpers.ReadJSON(w, r, &req); err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 

@@ -5,10 +5,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"net/http"
-	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 func (app *Application) GetDevices(w http.ResponseWriter, r *http.Request) {
@@ -41,16 +38,15 @@ func (app *Application) RenameDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deviceID, ok := parseDeviceID(w, r)
+	deviceID, ok := parseIDParam(w, r, "id", "invalid device id")
 	if !ok {
 		return
 	}
 
 	var request RenameDeviceRequest
 
-	err := helpers.ReadJSON(w, r, &request)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &request)
+	if !ok {
 		return
 	}
 
@@ -84,7 +80,7 @@ func (app *Application) RevokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deviceID, ok := parseDeviceID(w, r)
+	deviceID, ok := parseIDParam(w, r, "id", "invalid device id")
 	if !ok {
 		return
 	}
@@ -108,14 +104,4 @@ func (app *Application) RevokeDevice(w http.ResponseWriter, r *http.Request) {
 	app.Logger.Info("device revoked", "user_id", userID, "device_id", deviceID)
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Device revoked"})
-}
-
-func parseDeviceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		helpers.ErrorJSON(w, errors.New("invalid device id"), http.StatusBadRequest)
-		return 0, false
-	}
-
-	return id, true
 }

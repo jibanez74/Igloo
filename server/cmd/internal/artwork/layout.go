@@ -161,13 +161,17 @@ var tables = []table{
 	{name: "musicians", dir: musicianThumb.dir, list: listMusicianImages, listInFolders: listMusicianImagesInFolders},
 }
 
-// mapRows maps rows to their images, with the id of the last row and the
-// number of rows. Every row gives at least one image, so the last image is the
-// last row's.
-func mapRows[R any](rows []R, rowImages func(R) []image) ([]image, int64, int) {
+// rowImages maps one query's rows to their images, with the last row's id and
+// the number of rows; it takes the query's error and returns it unchanged. Every
+// row gives at least one image, so the last image is the last row's.
+func rowImages[R any](rows []R, err error, imagesOf func(R) []image) ([]image, int64, int, error) {
+	if err != nil {
+		return nil, 0, 0, err
+	}
+
 	var images []image
 	for _, row := range rows {
-		images = append(images, rowImages(row)...)
+		images = append(images, imagesOf(row)...)
 	}
 
 	var lastID int64
@@ -176,7 +180,7 @@ func mapRows[R any](rows []R, rowImages func(R) []image) ([]image, int64, int) {
 		lastID = images[len(images)-1].rowID
 	}
 
-	return images, lastID, len(rows)
+	return images, lastID, len(rows), nil
 }
 
 func movieImages(row database.ListMovieArtworkRow) []image {
@@ -189,35 +193,24 @@ func movieImages(row database.ListMovieArtworkRow) []image {
 }
 
 func listMovieImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListMovieArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListMovieArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingMovieArtwork(ctx, database.ListPendingMovieArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingMovieArtworkRow) []image {
+		rows, err := q.ListPendingMovieArtwork(ctx, database.ListPendingMovieArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingMovieArtworkRow) []image {
 			return movieImages(database.ListMovieArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListMovieArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, movieImages)
-	return images, lastID, n, nil
+	rows, err := q.ListMovieArtwork(ctx, params)
+	return rowImages(rows, err, movieImages)
 }
 
 func listMovieImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListMovieArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListMovieArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListMovieArtworkInFoldersRow) []image {
 		return movieImages(database.ListMovieArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func artistImages(row database.ListArtistArtworkRow) []image {
@@ -228,35 +221,24 @@ func artistImages(row database.ListArtistArtworkRow) []image {
 }
 
 func listArtistImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListArtistArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListArtistArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingArtistArtwork(ctx, database.ListPendingArtistArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingArtistArtworkRow) []image {
+		rows, err := q.ListPendingArtistArtwork(ctx, database.ListPendingArtistArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingArtistArtworkRow) []image {
 			return artistImages(database.ListArtistArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListArtistArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, artistImages)
-	return images, lastID, n, nil
+	rows, err := q.ListArtistArtwork(ctx, params)
+	return rowImages(rows, err, artistImages)
 }
 
 func listArtistImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListArtistArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListArtistArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListArtistArtworkInFoldersRow) []image {
 		return artistImages(database.ListArtistArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func showImages(row database.ListShowArtworkRow) []image {
@@ -269,35 +251,24 @@ func showImages(row database.ListShowArtworkRow) []image {
 }
 
 func listShowImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListShowArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListShowArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingShowArtwork(ctx, database.ListPendingShowArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingShowArtworkRow) []image {
+		rows, err := q.ListPendingShowArtwork(ctx, database.ListPendingShowArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingShowArtworkRow) []image {
 			return showImages(database.ListShowArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListShowArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, showImages)
-	return images, lastID, n, nil
+	rows, err := q.ListShowArtwork(ctx, params)
+	return rowImages(rows, err, showImages)
 }
 
 func listShowImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListShowArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListShowArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListShowArtworkInFoldersRow) []image {
 		return showImages(database.ListShowArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func seasonImages(row database.ListShowSeasonArtworkRow) []image {
@@ -309,35 +280,24 @@ func seasonImages(row database.ListShowSeasonArtworkRow) []image {
 }
 
 func listSeasonImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListShowSeasonArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListShowSeasonArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingShowSeasonArtwork(ctx, database.ListPendingShowSeasonArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingShowSeasonArtworkRow) []image {
+		rows, err := q.ListPendingShowSeasonArtwork(ctx, database.ListPendingShowSeasonArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingShowSeasonArtworkRow) []image {
 			return seasonImages(database.ListShowSeasonArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListShowSeasonArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, seasonImages)
-	return images, lastID, n, nil
+	rows, err := q.ListShowSeasonArtwork(ctx, params)
+	return rowImages(rows, err, seasonImages)
 }
 
 func listSeasonImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListShowSeasonArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListShowSeasonArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListShowSeasonArtworkInFoldersRow) []image {
 		return seasonImages(database.ListShowSeasonArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func episodeImages(row database.ListShowEpisodeArtworkRow) []image {
@@ -349,35 +309,24 @@ func episodeImages(row database.ListShowEpisodeArtworkRow) []image {
 }
 
 func listEpisodeImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListShowEpisodeArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListShowEpisodeArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingShowEpisodeArtwork(ctx, database.ListPendingShowEpisodeArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingShowEpisodeArtworkRow) []image {
+		rows, err := q.ListPendingShowEpisodeArtwork(ctx, database.ListPendingShowEpisodeArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingShowEpisodeArtworkRow) []image {
 			return episodeImages(database.ListShowEpisodeArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListShowEpisodeArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, episodeImages)
-	return images, lastID, n, nil
+	rows, err := q.ListShowEpisodeArtwork(ctx, params)
+	return rowImages(rows, err, episodeImages)
 }
 
 func listEpisodeImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListShowEpisodeArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListShowEpisodeArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListShowEpisodeArtworkInFoldersRow) []image {
 		return episodeImages(database.ListShowEpisodeArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func networkImages(row database.ListNetworkArtworkRow) []image {
@@ -388,35 +337,24 @@ func networkImages(row database.ListNetworkArtworkRow) []image {
 }
 
 func listNetworkImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListNetworkArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListNetworkArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingNetworkArtwork(ctx, database.ListPendingNetworkArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingNetworkArtworkRow) []image {
+		rows, err := q.ListPendingNetworkArtwork(ctx, database.ListPendingNetworkArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingNetworkArtworkRow) []image {
 			return networkImages(database.ListNetworkArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListNetworkArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, networkImages)
-	return images, lastID, n, nil
+	rows, err := q.ListNetworkArtwork(ctx, params)
+	return rowImages(rows, err, networkImages)
 }
 
 func listNetworkImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListNetworkArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListNetworkArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListNetworkArtworkInFoldersRow) []image {
 		return networkImages(database.ListNetworkArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func albumImages(row database.ListAlbumArtworkRow) []image {
@@ -434,35 +372,24 @@ func albumImages(row database.ListAlbumArtworkRow) []image {
 }
 
 func listAlbumImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListAlbumArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListAlbumArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingAlbumArtwork(ctx, database.ListPendingAlbumArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingAlbumArtworkRow) []image {
+		rows, err := q.ListPendingAlbumArtwork(ctx, database.ListPendingAlbumArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingAlbumArtworkRow) []image {
 			return albumImages(database.ListAlbumArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListAlbumArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, albumImages)
-	return images, lastID, n, nil
+	rows, err := q.ListAlbumArtwork(ctx, params)
+	return rowImages(rows, err, albumImages)
 }
 
 func listAlbumImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListAlbumArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListAlbumArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListAlbumArtworkInFoldersRow) []image {
 		return albumImages(database.ListAlbumArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 func musicianImages(row database.ListMusicianArtworkRow) []image {
@@ -478,35 +405,24 @@ func musicianImages(row database.ListMusicianArtworkRow) []image {
 }
 
 func listMusicianImages(ctx context.Context, q *database.Queries, afterID int64, pending bool) ([]image, int64, int, error) {
-	page := database.ListMusicianArtworkParams{AfterID: afterID, PageSize: pageSize}
+	params := database.ListMusicianArtworkParams{AfterID: afterID, PageSize: pageSize}
 	if pending {
-		rows, err := q.ListPendingMusicianArtwork(ctx, database.ListPendingMusicianArtworkParams(page))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		images, lastID, n := mapRows(rows, func(row database.ListPendingMusicianArtworkRow) []image {
+		rows, err := q.ListPendingMusicianArtwork(ctx, database.ListPendingMusicianArtworkParams(params))
+		return rowImages(rows, err, func(row database.ListPendingMusicianArtworkRow) []image {
 			return musicianImages(database.ListMusicianArtworkRow(row))
 		})
-		return images, lastID, n, nil
 	}
 
-	rows, err := q.ListMusicianArtwork(ctx, page)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	images, lastID, n := mapRows(rows, musicianImages)
-	return images, lastID, n, nil
+	rows, err := q.ListMusicianArtwork(ctx, params)
+	return rowImages(rows, err, musicianImages)
 }
 
 func listMusicianImagesInFolders(ctx context.Context, q *database.Queries, keys string) ([]image, error) {
 	rows, err := q.ListMusicianArtworkInFolders(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	images, _, _ := mapRows(rows, func(row database.ListMusicianArtworkInFoldersRow) []image {
+	images, _, _, err := rowImages(rows, err, func(row database.ListMusicianArtworkInFoldersRow) []image {
 		return musicianImages(database.ListMusicianArtworkRow(row))
 	})
-	return images, nil
+	return images, err
 }
 
 // providerKey names the folder of an entity matched on Spotify, whose IDs are

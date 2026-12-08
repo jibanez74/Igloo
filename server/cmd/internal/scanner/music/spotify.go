@@ -61,10 +61,10 @@ type SpotifyService interface {
 // spotifyService is the client for the credentials settings holds, nil
 // without both of them.
 func (s *Scanner) spotifyService(settings LookupSettings) SpotifyService {
-	if s.spotify == nil || settings.SpotifyClientID == "" || settings.SpotifyClientSecret == "" {
+	if s.Spotify == nil || settings.SpotifyClientID == "" || settings.SpotifyClientSecret == "" {
 		return nil
 	}
-	return s.spotify(settings.SpotifyClientID, settings.SpotifyClientSecret)
+	return s.Spotify(settings.SpotifyClientID, settings.SpotifyClientSecret)
 }
 
 // spotifyDue reports an entity whose Spotify lookup is due: one with no
@@ -155,7 +155,7 @@ func spotifyArtistClaim(ctx context.Context, q *database.Queries, musicianID int
 // kept refusing, or whose tags came to name another id since its answer,
 // waits for that answer before Spotify is asked.
 func (s *Scanner) musicBrainzFoundNone(ctx context.Context, albumID int64, now time.Time) (bool, error) {
-	row, err := s.queries.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
+	row, err := s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -178,20 +178,20 @@ type spotifyAlbumFound struct {
 
 // spotifyAlbumStage looks up the albums in ids that need it.
 func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
-	settings := s.lookupSettings()
+	settings := s.LookupSettings()
 	service := s.spotifyService(settings)
 	if service == nil {
 		return nil
 	}
-	now := s.now()
+	now := s.Now()
 	// While MusicBrainz lookups run, an album waits for MusicBrainz's answer.
-	musicBrainzOn := settings.Enabled && s.musicBrainz != nil
-	albums, err := readDue(ctx, ids, s.queries.GetMusicAlbumSpotifyLookup, func(row database.GetMusicAlbumSpotifyLookupRow) (bool, error) {
+	musicBrainzOn := settings.Enabled && s.MusicBrainz != nil
+	albums, err := readDue(ctx, ids, s.Queries.GetMusicAlbumSpotifyLookup, func(row database.GetMusicAlbumSpotifyLookupRow) (bool, error) {
 		if !needsSpotifyAlbum(row, now) {
 			return false, nil
 		}
 		if spotifyClaimed(row.SpotifyStatus, row.SpotifyReason) {
-			_, claimed, err := spotifyAlbumClaim(ctx, s.queries, row.ID, row.SpotifyCandidate.String)
+			_, claimed, err := spotifyAlbumClaim(ctx, s.Queries, row.ID, row.SpotifyCandidate.String)
 			if err != nil || claimed {
 				return false, err
 			}
@@ -218,7 +218,7 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		save: func(ctx context.Context, row database.GetMusicAlbumSpotifyLookupRow, found spotifyAlbumFound, lookupErr error) (string, bool, error) {
 			// Read when the save runs: the track query judged each wait at
 			// its own time, later than the stage's start.
-			return s.saveSpotifyAlbum(ctx, runID, s.now(), row, found, lookupErr)
+			return s.saveSpotifyAlbum(ctx, runID, s.Now(), row, found, lookupErr)
 		},
 	})
 }
@@ -371,7 +371,7 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 	var pairing albumTrackPairing
 	if pairs {
 		var err error
-		rows, err = s.queries.MusicAlbumTracksToLink(ctx, sql.NullInt64{Int64: row.ID, Valid: true})
+		rows, err = s.Queries.MusicAlbumTracksToLink(ctx, sql.NullInt64{Int64: row.ID, Valid: true})
 		if err != nil {
 			return "", false, err
 		}
@@ -492,7 +492,7 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 		return err
 	}, func() {
 		for _, id := range invalidated {
-			s.invalidateCommittedTrack(id)
+			s.InvalidateCommittedTrack(id)
 		}
 	})
 	return status, changed, err
@@ -823,22 +823,22 @@ type spotifyArtistFound struct {
 
 // spotifyArtistStage looks up the artists in ids that need it.
 func (s *Scanner) spotifyArtistStage(ctx context.Context, ids []int64) error {
-	settings := s.lookupSettings()
+	settings := s.LookupSettings()
 	service := s.spotifyService(settings)
 	if service == nil {
 		return nil
 	}
-	now := s.now()
-	keylessOn := settings.Enabled && s.musicBrainz != nil && s.audioDB != nil
-	fanartOn := settings.FanartKey != "" && s.fanart != nil
-	rows, err := readDue(ctx, ids, s.queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
+	now := s.Now()
+	keylessOn := settings.Enabled && s.MusicBrainz != nil && s.AudioDB != nil
+	fanartOn := settings.FanartKey != "" && s.Fanart != nil
+	rows, err := readDue(ctx, ids, s.Queries.GetMusicianLookup, func(row database.GetMusicianLookupRow) (bool, error) {
 		if !needsSpotifyArtist(row, keylessOn, fanartOn, now) {
 			return false, nil
 		}
 		if !spotifyClaimed(row.SpotifyStatus, row.SpotifyReason) {
 			return true, nil
 		}
-		_, claimed, err := spotifyArtistClaim(ctx, s.queries, row.ID, row.SpotifyCandidate.String)
+		_, claimed, err := spotifyArtistClaim(ctx, s.Queries, row.ID, row.SpotifyCandidate.String)
 		return !claimed, err
 	})
 	if err != nil {

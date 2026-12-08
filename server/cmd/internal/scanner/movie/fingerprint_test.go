@@ -24,17 +24,17 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "media.mkv")
 	scannertest.WriteFile(t, path, "media")
 	stub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	s.ffprobe = stub
+	s.Ffprobe = stub
 	invalidations := 0
-	s.invalidateCommittedMovie = func(int64) { invalidations++ }
+	s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 	scan := newMovieScanContext(nil)
 	file := scanner.ScanFile{Path: path, Ext: "mkv", Size: 999} // Walking size is deliberately stale.
-	s.now = time.Now
+	s.Now = time.Now
 	scanned, skipped, failures, deferred := s.processMoviesBatch(ctx, scan, []scanner.ScanFile{file})
 	if scanned != 0 || skipped != 0 || failures != 0 || deferred != 1 || stub.Calls() != 0 {
 		t.Fatalf("recent file: %d/%d/%d deferred=%d probes=%d", scanned, skipped, failures, deferred, stub.Calls())
 	}
-	s.now = func() time.Time { return time.Now().Add(time.Hour) }
+	s.Now = func() time.Time { return time.Now().Add(time.Hour) }
 	scanned, _, failures, _ = s.processMoviesBatch(ctx, scan, []scanner.ScanFile{file})
 	if scanned != 1 || failures != 0 || invalidations != 1 {
 		t.Fatalf("initial import: %d/%d invalidations=%d", scanned, failures, invalidations)
@@ -53,7 +53,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.queries.GetMovieByID(ctx, id)
+	before, err := s.Queries.GetMovieByID(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	if scanned != 1 || skipped != 0 || failures != 0 || stub.Calls() != 2 || invalidations != 2 {
 		t.Fatalf("identical bytes: %d/%d/%d probes=%d invalidations=%d", scanned, skipped, failures, stub.Calls(), invalidations)
 	}
-	after, err := s.queries.GetMovieByID(ctx, id)
+	after, err := s.Queries.GetMovieByID(ctx, id)
 	if err != nil || before.ID != after.ID || before.Title != after.Title || after.UpdatedAt == before.UpdatedAt {
 		t.Fatalf("metadata change did not retain identity and refresh technical state: %+v %+v %v", before, after, err)
 	}
@@ -131,7 +131,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM movie_file_fingerprints") != 0 {
 		t.Fatal("fingerprint foreign key did not cascade")
 	}
-	err = storeMovieFingerprint(ctx, s.queries, path, baseline.FileFingerprint)
+	err = storeMovieFingerprint(ctx, s.Queries, path, baseline.FileFingerprint)
 	missing := errors.Is(err, sql.ErrNoRows)
 	if !missing {
 		t.Fatalf("missing catalog accepted a fingerprint: %v", err)
@@ -147,9 +147,9 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "media.mkv")
 			scannertest.WriteFile(t, path, "media")
 			stub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-			s.ffprobe = stub
+			s.Ffprobe = stub
 			invalidations := 0
-			s.invalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 			scan := newMovieScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "mkv"}
 			outcome, err := s.processFile(ctx, scan, file)
@@ -172,7 +172,7 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 
 			if !identical {
 				probeFailure := errors.New("probe failed")
-				s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return nil, probeFailure }}
+				s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) { return nil, probeFailure }}
 				_, err = s.processFile(ctx, scan, file)
 				failedProbe := errors.Is(err, probeFailure)
 				if !failedProbe {
@@ -182,7 +182,7 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 				if err != nil || stored[path] != baseline || scan.movieIndex[path] != baseline || invalidations != 1 {
 					t.Fatalf("probe failure changed baseline: %v", err)
 				}
-				s.ffprobe = stub
+				s.Ffprobe = stub
 			}
 			_, err = s.tx.DB.Exec("CREATE TRIGGER fail_fingerprint BEFORE UPDATE ON movie_file_fingerprints BEGIN SELECT RAISE(ABORT,'fingerprint failure'); END")
 			if err != nil {
@@ -228,7 +228,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			ctx := context.Background()
 			path := filepath.Join(t.TempDir(), "media.mkv")
 			scannertest.WriteFile(t, path, "media")
-			s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			scan := newMovieScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "mkv"}
 			_, err := s.processFile(ctx, scan, file)
@@ -237,7 +237,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			}
 			baseline := scan.movieIndex[path]
 			invalidations := 0
-			s.invalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 			scannertest.WriteFile(t, path, "other")
 			mutate := func() {
 				scannertest.WriteFile(t, path+".new", "replacement")
@@ -247,7 +247,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 				}
 			}
 			if stage == "resolution" {
-				s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+				s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 					unlocked := s.tx.Mu.TryLock()
 					if !unlocked {
 						t.Error("probe held database mutex")
@@ -294,13 +294,13 @@ func TestCanceledFinalBatchDoesNotComplete(t *testing.T) {
 	scannertest.WriteFile(t, path, "media")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.scanContext = ctx
-	s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	s.ScanContext = ctx
+	s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		cancel()
 		return movieScannerMetadataFixture("120"), nil
 	}}
 	fixture.moviesDir.String, fixture.moviesDir.Valid = dir, true
-	s.scan(s.currentMoviesDirectory().String)
+	s.scan(s.CurrentMoviesDirectory().String)
 	if s.Status().State != scanner.StateCanceled {
 		t.Fatalf("canceled scan reported state %q", s.Status().State)
 	}

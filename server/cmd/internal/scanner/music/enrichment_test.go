@@ -73,7 +73,7 @@ func TestMusicNormalizedIdentityAndMutableMetadata(t *testing.T) {
 			// Music genres normalise case; movie genres must keep it, since
 			// TMDB names are the identity there.
 			for _, tag := range []string{"Movie", "movie"} {
-				_, err = s.queries.GetOrCreateGenre(context.Background(), database.GetOrCreateGenreParams{Tag: tag, GenreType: "movie"})
+				_, err = s.Queries.GetOrCreateGenre(context.Background(), database.GetOrCreateGenreParams{Tag: tag, GenreType: "movie"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -93,7 +93,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	tags := ffprobe.FormatTags{Title: "Track", Artist: "Artist", Album: "Album", Genre: "Rock", Date: "2022"}
 	scanTaggedTrack(t, s, scan, fixtureDir+"/one", 1, tags)
 	scanTaggedTrack(t, s, scan, fixtureDir+"/two", 1, tags)
-	err := s.queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "2000-01-01", Valid: true}})
+	err := s.Queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "2000-01-01", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	if localMusicianGenres != 1 {
 		t.Fatalf("musician genres = %d, want the track's one", localMusicianGenres)
 	}
-	genres, err := s.queries.GetGenresByMusicianID(context.Background(), 1)
+	genres, err := s.Queries.GetGenresByMusicianID(context.Background(), 1)
 	if err != nil || len(genres) != 1 {
 		t.Fatalf("distinct genres=%v %v", genres, err)
 	}
@@ -133,7 +133,7 @@ func TestMusicRelationshipsAndProviderDateFallback(t *testing.T) {
 	if restoredLocalGenres != 1 {
 		t.Fatal("local genre not restored within scan")
 	}
-	_, err = s.queries.DeleteAlbum(context.Background(), 1)
+	_, err = s.Queries.DeleteAlbum(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,11 +198,11 @@ func TestMusicUnchangedDerivedMetadataDoesNotWrite(t *testing.T) {
 	}
 	scanTaggedTrack(t, s, scan, fixtureDir+"/one", 2, tags)
 	// A provider date the track's own date wins over changes nothing either.
-	err = s.queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "1999-01-01", Valid: true}})
+	err = s.Queries.SaveMusicAlbumSpotify(context.Background(), database.SaveMusicAlbumSpotifyParams{AlbumID: 1, ReleaseDate: sql.NullString{String: "1999-01-01", Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = reconcileAlbum(context.Background(), s.queries, 1)
+	err = reconcileAlbum(context.Background(), s.Queries, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

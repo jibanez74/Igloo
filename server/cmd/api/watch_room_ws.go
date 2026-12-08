@@ -631,9 +631,8 @@ const watchRoomReadLimit = 4 << 10
 func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	roomID, err := parseRoomID(r)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
+	roomID, ok := parseIDParam(w, r, "id", "invalid room id")
+	if !ok {
 		return
 	}
 

@@ -1,19 +1,56 @@
 package scanner
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 )
 
+// StreamTables are one catalog's queries for a file's streams and chapters.
+// The movie and TV catalogs store the same columns in separate tables.
+type StreamTables struct {
+	// Kind names the catalog in error messages.
+	Kind            string
+	DeleteVideo     func(*database.Queries, context.Context, int64) error
+	DeleteAudio     func(*database.Queries, context.Context, int64) error
+	DeleteSubtitles func(*database.Queries, context.Context, int64) error
+	DeleteChapters  func(*database.Queries, context.Context, int64) error
+	InsertVideo     func(*database.Queries, context.Context, int64, VideoStreamFields) error
+	InsertAudio     func(*database.Queries, context.Context, int64, AudioStreamFields) error
+	InsertSubtitle  func(*database.Queries, context.Context, int64, SubtitleFields) error
+	InsertChapter   func(q *database.Queries, ctx context.Context, id int64, title string, startTime int64) error
+}
+
+// ReplaceStreams swaps a file's stored streams for the probed ones and returns
+// how many video streams it stored.
+func ReplaceStreams(ctx context.Context, q *database.Queries, id int64, streams []ffprobe.Stream, tables *StreamTables) (int, error) {
+	err := tables.DeleteVideo(q, ctx, id)
+	if err != nil {
+		return 0, fmt.Errorf("delete %s video streams failed: %w", tables.Kind, err)
+	}
+	err = tables.DeleteAudio(q, ctx, id)
+	if err != nil {
+		return 0, fmt.Errorf("delete %s audio streams failed: %w", tables.Kind, err)
+	}
+	err = tables.DeleteSubtitles(q, ctx, id)
+	if err != nil {
+		return 0, fmt.Errorf("delete %s subtitles failed: %w", tables.Kind, err)
+	}
+	return ClassifyStreams(streams,
+		func(v VideoStreamFields) error { return tables.InsertVideo(q, ctx, id, v) },
+		func(a AudioStreamFields) error { return tables.InsertAudio(q, ctx, id, a) },
+		func(s SubtitleFields) error { return tables.InsertSubtitle(q, ctx, id, s) })
+}
+
 // VideoStreamFields, AudioStreamFields, and SubtitleFields carry one probed
-// stream with every value converted to its column type. The movie and TV
-// catalogs store the same technical columns in separate tables, so each
-// scanner maps these onto its own sqlc params.
+// stream with every value converted to its column type.
 type VideoStreamFields struct {
 	StreamIndex    int64
 	Codec          string
@@ -77,23 +114,27 @@ func ClassifyStreams(
 	videoCount := 0
 	for _, stream := range streams {
 		var err error
+		var kind string
 		switch stream.CodecType {
 		case "video":
 			artwork := stream.Disposition.AttachedPic == 1 || helpers.IsCoverArtVideoCodec(stream.CodecName)
 			if artwork {
 				continue
 			}
+			kind = "video stream"
 			err = onVideo(videoStreamFields(stream))
 			if err == nil {
 				videoCount++
 			}
 		case "audio":
+			kind = "audio stream"
 			err = onAudio(audioStreamFields(stream))
 		case "subtitle":
+			kind = "subtitle"
 			err = onSubtitle(subtitleFields(stream))
 		}
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("insert %s failed: %w", kind, err)
 		}
 	}
 	return videoCount, nil

@@ -369,7 +369,7 @@ func TestRefreshQueryPlannerStats(t *testing.T) {
 func TestInitDB_DefaultPath(t *testing.T) {
 	tmpDir := t.TempDir()
 	changeWorkingDirectory(t, tmpDir)
-	t.Setenv(envDBPath, "")
+	t.Setenv("DB_PATH", "")
 
 	dbFile := filepath.Join(tmpDir, defaultDBPath)
 
@@ -744,7 +744,7 @@ func TestInitSettings_WarnsWhenStoredDeviceDiffersFromEnv(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := setupTestApp(t)
 			seedServerPlaybackSettings(t, app, tc.stored, 0)
-			t.Setenv(envHardwareAccelerationDevice, tc.env)
+			t.Setenv("HARDWARE_ACCELERATION_DEVICE", tc.env)
 
 			var buf bytes.Buffer
 			app.Logger = slog.New(slog.NewTextHandler(&buf, nil))
@@ -814,8 +814,8 @@ func TestInitDefaultUser_RequiresConfiguredPassword(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected missing bootstrap password to fail")
 	}
-	if !strings.Contains(err.Error(), envDefaultAdminPassword) {
-		t.Fatalf("expected error to mention %s, got %v", envDefaultAdminPassword, err)
+	if !strings.Contains(err.Error(), "DEFAULT_ADMIN_PASSWORD") {
+		t.Fatalf("expected error to mention DEFAULT_ADMIN_PASSWORD, got %v", err)
 	}
 }
 

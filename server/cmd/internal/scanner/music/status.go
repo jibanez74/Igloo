@@ -81,7 +81,7 @@ func (s *Scanner) publish(report *scanReport) {
 
 func (s *Scanner) phase(report *scanReport, phase scanner.ScanPhase) {
 	if report.status.Phase != phase {
-		s.logger.Info("music scan phase", "run", report.status.RunID, "phase", phase)
+		s.Logger.Info("music scan phase", "run", report.status.RunID, "phase", phase)
 	}
 	report.status.Phase = phase
 	s.publish(report)

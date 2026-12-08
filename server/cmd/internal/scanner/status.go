@@ -2,8 +2,9 @@ package scanner
 
 import (
 	"crypto/rand"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -301,16 +302,13 @@ func (r *Report) Publish(progress *Progress) {
 	for path := range r.active {
 		progress.ActiveFiles = append(progress.ActiveFiles, filepath.Base(path))
 	}
-	sort.Strings(progress.ActiveFiles)
+	slices.Sort(progress.ActiveFiles)
 	progress.IssueCount = len(r.issues) + len(r.carried)
 	if r.issueVersion == r.publishedIssues {
 		return
 	}
-	keys := make([]string, 0, len(r.issues))
-	for key := range r.issues {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	keys := slices.AppendSeq(make([]string, 0, len(r.issues)), maps.Keys(r.issues))
+	slices.Sort(keys)
 	limit := min(MaxPublishedIssues, len(keys))
 	progress.Issues = make([]Issue, 0, limit)
 	for _, key := range keys[:limit] {
@@ -325,11 +323,8 @@ func (r *Report) Publish(progress *Progress) {
 	// Carried issues fill what the run's own leave, so they never crowd them
 	// out of the published slice.
 	if r.carriedDirty {
-		r.carriedOrder = make([]string, 0, len(r.carried))
-		for key := range r.carried {
-			r.carriedOrder = append(r.carriedOrder, key)
-		}
-		sort.Strings(r.carriedOrder)
+		r.carriedOrder = slices.AppendSeq(make([]string, 0, len(r.carried)), maps.Keys(r.carried))
+		slices.Sort(r.carriedOrder)
 		r.carriedDirty = false
 	}
 	for _, key := range r.carriedOrder[:min(MaxPublishedIssues-limit, len(r.carriedOrder))] {

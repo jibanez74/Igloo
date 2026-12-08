@@ -29,46 +29,6 @@ const (
 	defaultTranscodeDir = "transcode"
 )
 
-// Every environment variable this package reads. Settings-owned values here are
-// first-run seeds only — once the settings row exists the database wins and the
-// value is edited from the Settings UI; the rest stay startup-driven.
-//
-// Two more are read outside it: the externalbin builds of the ffmpeg and ffprobe
-// packages each pass IGLOO_FFMPEG_PATH / IGLOO_FFPROBE_PATH to
-// mediabin.ResolveExternal, beside the binary name they override.
-const (
-	envDBPath                     = "DB_PATH"
-	envStaticDir                  = "STATIC_DIR"
-	envLogsDir                    = "LOGS_DIR"
-	envTranscodeDir               = "TRANSCODE_DIR"
-	envPort                       = "PORT"
-	envDebug                      = "DEBUG"
-	envLogToStdout                = "LOG_TO_STDOUT"
-	envSessionCookieSecure        = "SESSION_COOKIE_SECURE"
-	envTrustedProxies             = "TRUSTED_PROXIES"
-	envViteDevServer              = "VITE_DEV_SERVER"
-	envHLSMaxCPUTranscodes        = "HLS_MAX_CPU_TRANSCODES"
-	envHLSMaxHWTranscodes         = "HLS_MAX_HW_TRANSCODES"
-	envHLSMaxSessionsPerUser      = "HLS_MAX_SESSIONS_PER_USER"
-	envDefaultAdminName           = "DEFAULT_ADMIN_NAME"
-	envDefaultAdminEmail          = "DEFAULT_ADMIN_EMAIL"
-	envDefaultAdminPassword       = "DEFAULT_ADMIN_PASSWORD"
-	envTmdbAPIKey                 = "TMDB_API_KEY"
-	envSpotifyClientID            = "SPOTIFY_CLIENT_ID"
-	envSpotifyClientSecret        = "SPOTIFY_CLIENT_SECRET"
-	envEnableAppleLookups         = "ENABLE_APPLE_LOOKUPS"
-	envEnableMusicBrainz          = "ENABLE_MUSICBRAINZ"
-	envMusicBrainzURL             = "MUSICBRAINZ_URL"
-	envTheAudioDBKey              = "THEAUDIODB_API_KEY"
-	envFanartTVKey                = "FANARTTV_API_KEY"
-	envHardwareAccelerationDevice = "HARDWARE_ACCELERATION_DEVICE"
-	envEnableWatcher              = "ENABLE_WATCHER"
-	envDownloadImages             = "DOWNLOAD_IMAGES"
-	envMoviesDir                  = "MOVIES_DIR"
-	envShowsDir                   = "SHOWS_DIR"
-	envMusicDir                   = "MUSIC_DIR"
-)
-
 type RuntimeConfig struct {
 	DBPath                     string
 	StaticDir                  string
@@ -101,6 +61,10 @@ type RuntimeConfig struct {
 // envFile is the optional startup seed file, read from the working directory.
 const envFile = ".env"
 
+// Read by the settings seed and by the startup check that warns when the stored
+// device differs from it.
+const envHardwareAccelerationDevice = "HARDWARE_ACCELERATION_DEVICE"
+
 // LoadRuntimeEnvFile reports whether envFile was found and loaded.
 func LoadRuntimeEnvFile() (bool, error) {
 	err := helpers.LoadEnvFile(envFile)
@@ -119,65 +83,65 @@ func LoadRuntimeEnvFile() (bool, error) {
 // check in watch_room_ws.go — must normalize identically or one will accept a
 // value the other mangles.
 func viteDevServerURL() string {
-	return strings.TrimSuffix(strings.TrimSpace(os.Getenv(envViteDevServer)), "/")
+	return strings.TrimSuffix(strings.TrimSpace(os.Getenv("VITE_DEV_SERVER")), "/")
 }
 
 func NewRuntimeConfig() (RuntimeConfig, error) {
-	debug := envBool(envDebug, false)
+	debug := envBool("DEBUG", false)
 
 	port, err := configuredPort()
 	if err != nil {
 		return RuntimeConfig{}, err
 	}
 
-	trustedProxies, err := parseTrustedProxies(os.Getenv(envTrustedProxies))
+	trustedProxies, err := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	if err != nil {
 		return RuntimeConfig{}, err
 	}
 
 	config := RuntimeConfig{
-		DBPath:                     envString(envDBPath, defaultDBPath),
-		StaticDir:                  envString(envStaticDir, defaultStaticDir),
-		LogsDir:                    envString(envLogsDir, defaultLogsDir),
-		TranscodeDir:               envString(envTranscodeDir, defaultTranscodeDir),
+		DBPath:                     envString("DB_PATH", defaultDBPath),
+		StaticDir:                  envString("STATIC_DIR", defaultStaticDir),
+		LogsDir:                    envString("LOGS_DIR", defaultLogsDir),
+		TranscodeDir:               envString("TRANSCODE_DIR", defaultTranscodeDir),
 		Port:                       port,
 		Debug:                      debug,
-		LogToStdout:                envBool(envLogToStdout, debug),
-		SessionCookieSecure:        envBool(envSessionCookieSecure, false),
+		LogToStdout:                envBool("LOG_TO_STDOUT", debug),
+		SessionCookieSecure:        envBool("SESSION_COOKIE_SECURE", false),
 		TrustedProxies:             trustedProxies,
-		DefaultAdminName:           envString(envDefaultAdminName, defaultAdminName),
-		DefaultAdminEmail:          envString(envDefaultAdminEmail, defaultAdminEmail),
-		DefaultAdminPassword:       strings.TrimSpace(os.Getenv(envDefaultAdminPassword)),
-		TmdbAPIKey:                 strings.TrimSpace(os.Getenv(envTmdbAPIKey)),
-		SpotifyClientID:            strings.TrimSpace(os.Getenv(envSpotifyClientID)),
-		SpotifyClientSecret:        strings.TrimSpace(os.Getenv(envSpotifyClientSecret)),
-		EnableAppleLookups:         envBool(envEnableAppleLookups, true),
-		EnableMusicBrainz:          envBool(envEnableMusicBrainz, true),
-		MusicBrainzURL:             envString(envMusicBrainzURL, musicbrainz.DefaultURL),
-		TheAudioDBKey:              strings.TrimSpace(os.Getenv(envTheAudioDBKey)),
-		FanartTVKey:                strings.TrimSpace(os.Getenv(envFanartTVKey)),
+		DefaultAdminName:           envString("DEFAULT_ADMIN_NAME", defaultAdminName),
+		DefaultAdminEmail:          envString("DEFAULT_ADMIN_EMAIL", defaultAdminEmail),
+		DefaultAdminPassword:       strings.TrimSpace(os.Getenv("DEFAULT_ADMIN_PASSWORD")),
+		TmdbAPIKey:                 strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
+		SpotifyClientID:            strings.TrimSpace(os.Getenv("SPOTIFY_CLIENT_ID")),
+		SpotifyClientSecret:        strings.TrimSpace(os.Getenv("SPOTIFY_CLIENT_SECRET")),
+		EnableAppleLookups:         envBool("ENABLE_APPLE_LOOKUPS", true),
+		EnableMusicBrainz:          envBool("ENABLE_MUSICBRAINZ", true),
+		MusicBrainzURL:             envString("MUSICBRAINZ_URL", musicbrainz.DefaultURL),
+		TheAudioDBKey:              strings.TrimSpace(os.Getenv("THEAUDIODB_API_KEY")),
+		FanartTVKey:                strings.TrimSpace(os.Getenv("FANARTTV_API_KEY")),
 		HardwareAccelerationDevice: envString(envHardwareAccelerationDevice, helpers.HARDWARE_ACCELERATION_DEVICE_CPU),
-		EnableWatcher:              envBool(envEnableWatcher, false),
-		DownloadImages:             envBool(envDownloadImages, false),
-		MoviesDir:                  strings.TrimSpace(os.Getenv(envMoviesDir)),
-		ShowsDir:                   strings.TrimSpace(os.Getenv(envShowsDir)),
-		MusicDir:                   strings.TrimSpace(os.Getenv(envMusicDir)),
+		EnableWatcher:              envBool("ENABLE_WATCHER", false),
+		DownloadImages:             envBool("DOWNLOAD_IMAGES", false),
+		MoviesDir:                  strings.TrimSpace(os.Getenv("MOVIES_DIR")),
+		ShowsDir:                   strings.TrimSpace(os.Getenv("SHOWS_DIR")),
+		MusicDir:                   strings.TrimSpace(os.Getenv("MUSIC_DIR")),
 	}
 	return config, nil
 }
 
 func configuredPort() (int, error) {
-	value := strings.TrimSpace(os.Getenv(envPort))
+	value := strings.TrimSpace(os.Getenv("PORT"))
 	if value == "" {
 		return defaultAppPort, nil
 	}
 
 	port, err := strconv.Atoi(value)
 	if err != nil {
-		return 0, fmt.Errorf("invalid %s value %q: %w", envPort, value, err)
+		return 0, fmt.Errorf("invalid PORT value %q: %w", value, err)
 	}
 	if port < 1 || port > 65535 {
-		return 0, fmt.Errorf("invalid %s value %q: must be between 1 and 65535", envPort, value)
+		return 0, fmt.Errorf("invalid PORT value %q: must be between 1 and 65535", value)
 	}
 	return port, nil
 }
@@ -200,13 +164,13 @@ func parseTrustedProxies(value string) ([]netip.Prefix, error) {
 		if strings.Contains(field, "/") {
 			prefix, err := netip.ParsePrefix(field)
 			if err != nil {
-				return nil, fmt.Errorf("invalid %s entry %q: %w", envTrustedProxies, field, err)
+				return nil, fmt.Errorf("invalid TRUSTED_PROXIES entry %q: %w", field, err)
 			}
 			addr := prefix.Addr()
 			bits := prefix.Bits()
 			if addr.Is4In6() {
 				if bits < 96 {
-					return nil, fmt.Errorf("invalid %s entry %q: an IPv4-mapped prefix needs at least /96", envTrustedProxies, field)
+					return nil, fmt.Errorf("invalid TRUSTED_PROXIES entry %q: an IPv4-mapped prefix needs at least /96", field)
 				}
 				addr, bits = addr.Unmap(), bits-96
 			}
@@ -216,10 +180,10 @@ func parseTrustedProxies(value string) ([]netip.Prefix, error) {
 
 		addr, err := netip.ParseAddr(field)
 		if err != nil {
-			return nil, fmt.Errorf("invalid %s entry %q: %w", envTrustedProxies, field, err)
+			return nil, fmt.Errorf("invalid TRUSTED_PROXIES entry %q: %w", field, err)
 		}
 		if addr.Zone() != "" {
-			return nil, fmt.Errorf("invalid %s entry %q: zoned addresses are not supported", envTrustedProxies, field)
+			return nil, fmt.Errorf("invalid TRUSTED_PROXIES entry %q: zoned addresses are not supported", field)
 		}
 		addr = addr.Unmap()
 		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))

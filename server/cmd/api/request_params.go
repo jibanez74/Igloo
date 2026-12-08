@@ -74,3 +74,14 @@ func totalPages(total, perPage int64) int64 {
 	}
 	return pages
 }
+
+// readRequestJSON decodes the request body into dst and answers 400 when it
+// is not valid JSON for dst.
+func readRequestJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	err := helpers.ReadJSON(w, r, dst)
+	if err != nil {
+		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+		return false
+	}
+	return true
+}

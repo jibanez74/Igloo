@@ -56,9 +56,8 @@ type musicianMatchResult struct {
 // readMusicMatch reads and checks the match to apply.
 func readMusicMatch(w http.ResponseWriter, r *http.Request) (musicMatchRequest, bool) {
 	var payload musicMatchRequest
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &payload)
+	if !ok {
 		return payload, false
 	}
 	payload.ProviderID = strings.TrimSpace(payload.ProviderID)
@@ -241,9 +240,8 @@ func (app *Application) SearchMusicianMatches(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var payload musicianMatchSearchRequest
-	err := helpers.ReadJSON(w, r, &payload)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok = readRequestJSON(w, r, &payload)
+	if !ok {
 		return
 	}
 	name := strings.TrimSpace(payload.Name)

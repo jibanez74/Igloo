@@ -60,9 +60,8 @@ func (app *Application) UpdateTrailerPreferences(w http.ResponseWriter, r *http.
 	userID := app.userIDFromRequest(r)
 
 	var req trailerPreferencesRequest
-	err := helpers.ReadJSON(w, r, &req)
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
+	ok := readRequestJSON(w, r, &req)
+	if !ok {
 		return
 	}
 	missingField := req.Enabled == nil || req.Count == nil || req.Source == nil
@@ -72,7 +71,7 @@ func (app *Application) UpdateTrailerPreferences(w http.ResponseWriter, r *http.
 	}
 
 	prefs := preroll.Preferences{Enabled: *req.Enabled, Count: *req.Count, Source: *req.Source}
-	err = preroll.ValidatePreferences(prefs)
+	err := preroll.ValidatePreferences(prefs)
 	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return

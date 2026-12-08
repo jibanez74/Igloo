@@ -156,7 +156,7 @@ func TestFixAlbumMatchBoundsItsProviderRequest(t *testing.T) {
 
 	f.mb.groups = map[string][]musicbrainz.Release{"group-pablo": {fixedRelease("short", 3)}}
 	service := &deadlineMusicBrainz{fakeMusicBrainz: f.mb}
-	f.s.musicBrainz = func(string) MusicBrainzService { return service }
+	f.s.MusicBrainz = func(string) MusicBrainzService { return service }
 	sent := time.Now()
 	err := f.s.FixAlbumMatch(context.Background(), album.id, musicProviderMusicBrainz, "group-pablo")
 	if err != nil {
@@ -545,7 +545,7 @@ func TestAFixedReleaseKeptThroughAMissChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wait(t)
-	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
+	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
 	if err != nil || !row.MatchLocked.Valid || !row.MatchedReleaseID.Valid {
 		t.Fatalf("row = %+v (%v), want a fixed release", row, err)
 	}
@@ -568,11 +568,11 @@ func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
 	f.scan(t)
 	ctx := context.Background()
 	id := f.mbAlbum(t, "21").id
-	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
+	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.s.queries.SetMusicAlbumMatchLock(ctx, database.SetMusicAlbumMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: id})
+	_, err = f.s.Queries.SetMusicAlbumMatchLock(ctx, database.SetMusicAlbumMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,11 +584,11 @@ func TestWorkerSavesNothingForAMatchFixedDuringItsLookup(t *testing.T) {
 		t.Fatalf("release = %v", album.releaseID)
 	}
 
-	musician, err := f.s.queries.GetMusicianLookup(ctx, f.artistID(t, "Adele"))
+	musician, err := f.s.Queries.GetMusicianLookup(ctx, f.artistID(t, "Adele"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.s.queries.SetMusicianMatchLock(ctx, database.SetMusicianMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: musician.ID})
+	_, err = f.s.Queries.SetMusicianMatchLock(ctx, database.SetMusicianMatchLockParams{MatchLocked: sql.NullString{String: musicProviderSpotify, Valid: true}, ID: musician.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

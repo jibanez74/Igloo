@@ -8,11 +8,12 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/scanner"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
-func TestProcessMovieStreamsPersistsDispositions(t *testing.T) {
+func TestMovieStreamTablesPersistsDispositions(t *testing.T) {
 	testScanner := setupMovieScanner(t)
 	ctx := context.Background()
 
@@ -51,9 +52,9 @@ func TestProcessMovieStreamsPersistsDispositions(t *testing.T) {
 		},
 	)
 
-	_, err = processMovieStreams(ctx, testScanner.queries, movie.ID, fixture.Streams)
+	_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movie.ID, fixture.Streams, &movieStreamTables)
 	if err != nil {
-		t.Fatalf("process movie streams: %v", err)
+		t.Fatalf("replace movie streams: %v", err)
 	}
 
 	audioStreams, err := testScanner.queries.GetAudioStreamsByMovieID(ctx, movie.ID)
@@ -88,7 +89,7 @@ func TestProcessMovieStreamsPersistsDispositions(t *testing.T) {
 // field_order and the display-matrix rotation feed the deinterlace and remux
 // decisions, so the scanner must persist them faithfully — including the
 // difference between an explicit 0-degree matrix and no matrix at all.
-func TestProcessMovieStreamsPersistsFieldOrderAndRotation(t *testing.T) {
+func TestMovieStreamTablesPersistsFieldOrderAndRotation(t *testing.T) {
 	tests := []struct {
 		name         string
 		fieldOrder   string
@@ -144,9 +145,9 @@ func TestProcessMovieStreamsPersistsFieldOrderAndRotation(t *testing.T) {
 			fixture.Streams[0].FieldOrder = tt.fieldOrder
 			fixture.Streams[0].SideDataList = tt.sideData
 
-			_, err = processMovieStreams(ctx, testScanner.queries, movie.ID, fixture.Streams)
+			_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movie.ID, fixture.Streams, &movieStreamTables)
 			if err != nil {
-				t.Fatalf("process movie streams: %v", err)
+				t.Fatalf("replace movie streams: %v", err)
 			}
 
 			videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movie.ID)
@@ -168,7 +169,7 @@ func TestProcessMovieStreamsPersistsFieldOrderAndRotation(t *testing.T) {
 
 // The remux gate refuses Dolby Vision profile 5 by its compatibility id of 0,
 // so the scanner must keep 0 apart from a stream without a record.
-func TestProcessMovieStreamsPersistsDolbyVision(t *testing.T) {
+func TestMovieStreamTablesPersistsDolbyVision(t *testing.T) {
 	tests := []struct {
 		name              string
 		sideData          []ffprobe.StreamSideData
@@ -212,9 +213,9 @@ func TestProcessMovieStreamsPersistsDolbyVision(t *testing.T) {
 			fixture := movieScannerMetadataFixture("120")
 			fixture.Streams[0].SideDataList = tt.sideData
 
-			_, err = processMovieStreams(ctx, testScanner.queries, movieID, fixture.Streams)
+			_, err = scanner.ReplaceStreams(ctx, testScanner.queries, movieID, fixture.Streams, &movieStreamTables)
 			if err != nil {
-				t.Fatalf("process movie streams: %v", err)
+				t.Fatalf("replace movie streams: %v", err)
 			}
 
 			videoStreams, err := testScanner.queries.GetVideoStreamsByMovieID(ctx, movieID)

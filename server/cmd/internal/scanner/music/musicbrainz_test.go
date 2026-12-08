@@ -144,13 +144,13 @@ type mbFixture struct {
 func newMBFixture(t *testing.T) *mbFixture {
 	t.Helper()
 	f := &mbFixture{artFixture: newArtFixture(t), mb: &fakeMusicBrainz{}, settings: LookupSettings{Enabled: true, MusicBrainzURL: "https://musicbrainz.org"}}
-	f.s.musicBrainz = func(baseURL string) MusicBrainzService {
+	f.s.MusicBrainz = func(baseURL string) MusicBrainzService {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.baseURLs = append(f.baseURLs, baseURL)
 		return f.mb
 	}
-	f.s.lookupSettings = func() LookupSettings {
+	f.s.LookupSettings = func() LookupSettings {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.settings
@@ -364,7 +364,7 @@ func TestMusicBrainzStageLooksAgainWhenTheFallbackGroupChanges(t *testing.T) {
 	}
 	needs := func() bool {
 		t.Helper()
-		row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
+		row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -394,7 +394,7 @@ func TestMusicBrainzStageLooksAgainWhenAReleaseTagMovesToTheGroupTag(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
+	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(context.Background(), album.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +538,7 @@ func TestMusicBrainzLookupCountsEachDiscByItsFilesOrItsTagTotal(t *testing.T) {
 
 	f.scan(t)
 
-	row, err := f.s.queries.GetMusicAlbumMusicBrainzLookup(context.Background(), f.mbAlbum(t, "Greatest Hits").id)
+	row, err := f.s.Queries.GetMusicAlbumMusicBrainzLookup(context.Background(), f.mbAlbum(t, "Greatest Hits").id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -722,7 +722,7 @@ func TestMusicBrainzStageOffOrWithoutAClientSendsNothing(t *testing.T) {
 		t.Fatalf("lookups = %+v, want the local-art line kept", status)
 	}
 	f.settings.Enabled = true
-	f.s.musicBrainz = nil
+	f.s.MusicBrainz = nil
 	f.s.RequestLookups()
 	f.wait(t)
 	if calls := f.mb.requests(); len(calls) != 0 {
@@ -878,7 +878,7 @@ func TestMusicBrainzStageStopsForASettingsChange(t *testing.T) {
 	f.tracks(t, "A1", "Band", 1, ffprobe.FormatTags{})
 	f.tracks(t, "A2", "Band", 1, ffprobe.FormatTags{})
 	searched := 0
-	f.s.musicBrainz = func(string) MusicBrainzService {
+	f.s.MusicBrainz = func(string) MusicBrainzService {
 		return searchHook{fakeMusicBrainz: f.mb, after: func() {
 			searched++
 			f.mu.Lock()
@@ -906,7 +906,7 @@ func TestMusicBrainzSettingsChangeLeavesNothingToRetry(t *testing.T) {
 	f.tracks(t, "A2", "Band", 1, ffprobe.FormatTags{})
 	f.mb.err = providerhttp.ErrUnavailable
 	searched := 0
-	f.s.musicBrainz = func(string) MusicBrainzService {
+	f.s.MusicBrainz = func(string) MusicBrainzService {
 		return searchHook{fakeMusicBrainz: f.mb, after: func() {
 			searched++
 			if searched == 2 {
@@ -969,7 +969,7 @@ func TestMusicBrainzTypeIsTheLastFallback(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	err := saveAppleAlbum(ctx, f.s.queries, album.id, "album", 0)
+	err := saveAppleAlbum(ctx, f.s.Queries, album.id, "album", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -994,7 +994,7 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 		{AlbumID: 2, ReleaseID: sql.NullString{String: "r2", Valid: true}, ReleaseGroupID: sql.NullString{String: "g2", Valid: true}, ReleaseDate: sql.NullString{String: "1999-01-02", Valid: true}},
 		{AlbumID: 9},
 	} {
-		err = s.queries.SaveMusicAlbumMusicBrainz(ctx, params)
+		err = s.Queries.SaveMusicAlbumMusicBrainz(ctx, params)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1005,11 +1005,11 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 		t.Fatalf("a missing album got a row: %d %v", rows, err)
 	}
 
-	err = s.queries.ClearMusicAlbumSpotify(ctx, 1)
+	err = s.Queries.ClearMusicAlbumSpotify(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
+	err = s.Queries.ReconcileMusicAlbumProviderTotal(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1024,11 +1024,11 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
+	err = s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 3, Redundant: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = reconcileAlbum(ctx, s.queries, 3)
+	err = reconcileAlbum(ctx, s.Queries, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1038,7 +1038,7 @@ func TestMusicBrainzFallbacksSurviveADroppedMatchAndAMerge(t *testing.T) {
 		t.Fatalf("owner = %v %v %v %v, want the redundant album's release", release, group, date, err)
 	}
 	// An owner with a release of its own keeps all of its values.
-	err = s.queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
+	err = s.Queries.MoveMusicAlbumFallback(ctx, database.MoveMusicAlbumFallbackParams{Owner: 1, Redundant: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1105,7 +1105,7 @@ func TestMusicBrainzTrackCountFollowsTheRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = saveAppleAlbum(context.Background(), f.s.queries, f.mbAlbum(t, "21").id, "album", 12)
+	err = saveAppleAlbum(context.Background(), f.s.Queries, f.mbAlbum(t, "21").id, "album", 12)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1168,7 +1168,7 @@ func TestMusicBrainzKeepsAProvidersCountEqualToTheEarlierMatchs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = saveAppleAlbum(context.Background(), f.s.queries, f.mbAlbum(t, "21").id, "album", tc.appleCount)
+			err = saveAppleAlbum(context.Background(), f.s.Queries, f.mbAlbum(t, "21").id, "album", tc.appleCount)
 			if err != nil {
 				t.Fatal(err)
 			}

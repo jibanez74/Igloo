@@ -17,7 +17,7 @@ func TestMusicMetadataRealProbePersistence(t *testing.T) {
 	for _, ext := range []string{"mp3", "flac", "m4a"} {
 		t.Run(ext, func(t *testing.T) {
 			s := setupMusicScanner(t)
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			path := filepath.Join(t.TempDir(), "track."+ext)
 			scan := newMusicScanContext(nil)
 			var initialID int64
@@ -93,7 +93,7 @@ func TestMusicRealProbeReadsEachNewFormat(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.ext, func(t *testing.T) {
 			s := setupMusicScanner(t)
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			data, err := os.ReadFile(filepath.Join("testdata", "tagged."+tc.ext))
 			if err != nil {
 				t.Fatal(err)

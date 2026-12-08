@@ -46,7 +46,7 @@ func TestMissingMovieCleanupLifecycle(t *testing.T) {
 			}
 			scannertest.WriteFile(t, path, "media")
 			probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-			s.ffprobe = probe
+			s.Ffprobe = probe
 			scan := newMovieScanContext(nil)
 			imported, _, failures, _ := s.processMoviesBatch(context.Background(), scan, []scanner.ScanFile{{Path: path, Ext: "mkv"}})
 			if imported != 1 || failures != 0 {
@@ -70,7 +70,7 @@ func TestMissingMovieCleanupLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			invalidations := 0
-			s.invalidateCommittedMovie = func(id int64) {
+			s.InvalidateCommittedMovie = func(id int64) {
 				invalidations++
 				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM movies WHERE id = ?", id)
 				if count != 0 {
@@ -105,7 +105,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 			}
 			path := filepath.Join(root, "media.mkv")
 			scannertest.WriteFile(t, path, "media")
-			s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			scan := newMovieScanContext(nil)
 			imported, _, failures, _ := s.processMoviesBatch(ctx, scan, []scanner.ScanFile{{Path: path, Ext: "mkv"}})
 			if imported != 1 || failures != 0 {
@@ -179,7 +179,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			roomInvalidations := 0
-			s.invalidateDeletedWatchRooms = func(ids []int64) {
+			s.InvalidateDeletedWatchRooms = func(ids []int64) {
 				roomInvalidations++
 				if !slices.Equal(ids, []int64{11, 12}) {
 					t.Errorf("room IDs = %v", ids)
@@ -190,7 +190,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 				}
 			}
 			invalidations := 0
-			s.invalidateCommittedMovie = func(id int64) {
+			s.InvalidateCommittedMovie = func(id int64) {
 				invalidations++
 				if roomInvalidations != 1 {
 					t.Error("movie invalidation preceded room invalidation")
@@ -239,7 +239,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			s := fixture.scanner
 			var now atomic.Int64
 			now.Store(scannertest.SettledNow().UnixNano())
-			s.now = func() time.Time { return time.Unix(0, now.Load()) }
+			s.Now = func() time.Time { return time.Unix(0, now.Load()) }
 			s.waitForRetry = func(ctx context.Context, delay time.Duration) error { now.Add(int64(delay)); return ctx.Err() }
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -251,7 +251,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 			seenPath := filepath.Join(root, "a-seen.mkv")
 			triggerPath := filepath.Join(root, "b-trigger.mkv")
 			missingPath := filepath.Join(root, "c-missing.mkv")
-			s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+			s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 				return movieScannerMetadataFixture("120"), nil
 			}}
 			for _, path := range []string{seenPath, triggerPath, missingPath} {
@@ -276,8 +276,8 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s.scanContext = ctx
-			s.ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
+			s.ScanContext = ctx
+			s.Ffprobe = &scannertest.Probe{Callback: func(_ context.Context, path string) (*ffprobe.FfprobeResult, error) {
 				if path == triggerPath {
 					err := os.Remove(seenPath)
 					if err != nil {
@@ -299,7 +299,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 				return nil, errors.New("processing failed")
 			}}
 			invalidations := 0
-			s.invalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
 			s.scan(root)
 			wantRows, wantInvalidations := 2, 1
 			if scenario == "canceled" || scenario == "root replaced" {
@@ -321,7 +321,7 @@ func TestMovieCleanupCapturesConfiguredDirectory(t *testing.T) {
 	fixture := setupMovieScanner(t)
 	s := fixture.scanner
 	first, second := t.TempDir(), t.TempDir()
-	s.ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	s.Ffprobe = &scannertest.Probe{Callback: func(context.Context, string) (*ffprobe.FfprobeResult, error) {
 		return movieScannerMetadataFixture("120"), nil
 	}}
 	for _, root := range []string{first, second} {
@@ -337,7 +337,7 @@ func TestMovieCleanupCapturesConfiguredDirectory(t *testing.T) {
 		}
 	}
 	calls := 0
-	s.currentMoviesDirectory = func() sql.NullString {
+	s.CurrentMoviesDirectory = func() sql.NullString {
 		calls++
 		directory := first
 		if calls > 1 {
@@ -363,7 +363,7 @@ func TestMovieCleanupCascadesDependentRows(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "UniqueMovie.mkv")
 	scannertest.WriteFile(t, path, "media")
-	s.ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	imported, _, failures, _ := s.processMoviesBatch(context.Background(), newMovieScanContext(nil), []scanner.ScanFile{{Path: path, Ext: "mkv"}})
 	if imported != 1 || failures != 0 {
 		t.Fatal("import failed")

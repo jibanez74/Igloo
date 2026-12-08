@@ -178,7 +178,7 @@ func (art *localArt) check() error {
 // first image in its folder, then in its disc folders, else a picture a
 // track embeds. It reports whether the catalog changed.
 func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64) (artOutcome, bool, error) {
-	current, err := s.queries.GetMusicAlbumLocalCover(ctx, albumID)
+	current, err := s.Queries.GetMusicAlbumLocalCover(ctx, albumID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return artNone, false, nil
 	}
@@ -221,7 +221,7 @@ func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64
 	embeddedAttempts := 0
 	for i, source := range sources {
 		if source.embedded {
-			if s.pictures == nil || embeddedAttempts == maxEmbeddedAttempts {
+			if s.Pictures == nil || embeddedAttempts == maxEmbeddedAttempts {
 				continue
 			}
 			embeddedAttempts++
@@ -234,7 +234,7 @@ func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64
 			return artFailed, false, err
 		}
 		if err != nil {
-			s.logger.Debug("failed to copy album art", "album_id", albumID, "source", source.path, "error", err)
+			s.Logger.Debug("failed to copy album art", "album_id", albumID, "source", source.path, "error", err)
 			copyErr = errors.Join(copyErr, err)
 			isContent := errors.Is(err, helpers.ErrUnsupportedImageType) || errors.Is(err, helpers.ErrImageTooLarge)
 			retryBetter = retryBetter || !isContent
@@ -258,7 +258,7 @@ func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64
 		return artFound, changed, nil
 	}
 	if copyErr != nil {
-		s.logger.Debug("failed to copy the album's own art", "album_id", albumID, "error", copyErr)
+		s.Logger.Debug("failed to copy the album's own art", "album_id", albumID, "error", copyErr)
 	}
 	changed := s.dropMissingCopy(ctx, art, albumID, current)
 	return artFailed, changed, nil
@@ -276,7 +276,7 @@ func (s *Scanner) dropMissingCopy(ctx context.Context, art *localArt, albumID in
 	}
 	changed, err := s.saveAlbumArt(ctx, art, albumID, sql.NullString{}, sql.NullString{})
 	if err != nil {
-		s.logger.Debug("failed to drop a missing album art copy", "album_id", albumID, "error", err)
+		s.Logger.Debug("failed to drop a missing album art copy", "album_id", albumID, "error", err)
 	}
 	return changed
 }
@@ -285,7 +285,7 @@ func (s *Scanner) dropMissingCopy(ctx context.Context, art *localArt, albumID in
 // that cannot be read is an error; unreadable reports cover images that could
 // not be looked at, which the album may still have.
 func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID int64) (sources []artSource, unreadable, err error) {
-	tracks, err := s.queries.ListMusicAlbumArtTracks(ctx, sql.NullInt64{Int64: albumID, Valid: true})
+	tracks, err := s.Queries.ListMusicAlbumArtTracks(ctx, sql.NullInt64{Int64: albumID, Valid: true})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -311,7 +311,7 @@ func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID in
 	})
 
 	for _, folder := range folders {
-		owned, err := art.ownsFolder(ctx, s.queries, albumID, folder)
+		owned, err := art.ownsFolder(ctx, s.Queries, albumID, folder)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -326,7 +326,7 @@ func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID in
 		discFolders := discs[folder]
 		slices.Sort(discFolders)
 		for _, disc := range discFolders {
-			owned, err := art.ownsFolder(ctx, s.queries, albumID, disc)
+			owned, err := art.ownsFolder(ctx, s.Queries, albumID, disc)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -548,7 +548,7 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 		}
 		defer os.RemoveAll(staging)
 		extracted := filepath.Join(staging, "picture")
-		err = s.pictures.ExtractAttachedPicture(ctx, source.path, source.stream, extracted)
+		err = s.Pictures.ExtractAttachedPicture(ctx, source.path, source.stream, extracted)
 		if err != nil {
 			return localCopy{}, err
 		}
@@ -731,7 +731,7 @@ func (s *Scanner) clearAlbumArt(ctx context.Context, art *localArt, albumID int6
 func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, error) {
 	// The roots may lead elsewhere by now, through a symlink the settings
 	// do not show: check the overlap again before deleting anything.
-	_, overlaps := helpers.OverlappingLibrary(filepath.Join(art.staticDir, "local"), s.libraryDirs())
+	_, overlaps := helpers.OverlappingLibrary(filepath.Join(art.staticDir, "local"), s.LibraryDirs())
 	if overlaps {
 		return 0, errSettingsChanged
 	}
@@ -746,7 +746,7 @@ func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, err
 	if err != nil {
 		return 0, err
 	}
-	ids, err := s.queries.ListMusicAlbumsWithLocalCover(ctx)
+	ids, err := s.Queries.ListMusicAlbumsWithLocalCover(ctx)
 	if err != nil {
 		return 0, err
 	}

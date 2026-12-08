@@ -124,7 +124,7 @@ func (s *Scanner) noteProviderStop(report *scanReport, breaker *scanner.Provider
 	}
 	if !*reported {
 		*reported = true
-		s.logger.Warn("provider lookups stopped for this scan", "run", report.status.RunID, "provider", provider)
+		s.Logger.Warn("provider lookups stopped for this scan", "run", report.status.RunID, "provider", provider)
 		report.Issue("", scanner.PhaseEnrichment, reason)
 		s.publish(report)
 	}
@@ -139,7 +139,7 @@ func (s *Scanner) persistEnrichment(ctx context.Context, scan *musicScanContext,
 		return persist(qtx, txScan)
 	}, func() {
 		for id := range txScan.invalidatedTracks {
-			s.invalidateCommittedTrack(id)
+			s.InvalidateCommittedTrack(id)
 		}
 	})
 	if err != nil {

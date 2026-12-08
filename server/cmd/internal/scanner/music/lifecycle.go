@@ -20,12 +20,12 @@ const (
 
 // Start launches a scan asynchronously when configured and no music scan is running.
 func (s *Scanner) Start() scanner.StartResult {
-	return s.launcher.Start(s.currentMusicDirectory, nil, s.beginReport, s.runMusicScan)
+	return s.launcher.Start(s.CurrentMusicDirectory, nil, s.beginReport, s.runMusicScan)
 }
 
 // StartChanges applies what the library watcher saw change.
 func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
-	return s.launcher.Start(s.currentMusicDirectory, &changes, s.beginReport, s.runMusicScan)
+	return s.launcher.Start(s.CurrentMusicDirectory, &changes, s.beginReport, s.runMusicScan)
 }
 
 // runMusicScan expects beginReport to have published the run it continues.
@@ -45,10 +45,10 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		s.lookups.resume(resume)
 	}()
 	report := newScanReport(s.Status())
-	ctx := s.scanContext
+	ctx := s.ScanContext
 	stopProgressLog := scanner.StartProgressLog(scanner.ProgressLogInterval, func() {
 		status := s.Status()
-		s.logger.Info("music scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
+		s.Logger.Info("music scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
 	})
 	defer func() {
 		stopProgressLog()
@@ -59,13 +59,13 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 			// catalog with no other sign. Warn also rides the logger's severe-
 			// record flush, which is what gets this line onto disk when the
 			// cancellation came from shutdown.
-			s.logger.Warn("music library scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
+			s.Logger.Warn("music library scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
 		}
 		report.Finish(&report.status.Progress, contextErr != nil)
 		s.outstanding.Keep(&report.Report)
 		s.publish(report)
 		now := *report.status.FinishedAt
-		s.logger.Info("music scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "matched", report.status.Enriched, "enrichment_failed", report.status.EnrichmentFailed, "unmatched", report.status.EnrichmentUnmatched, "tracks_linked", report.tracksLinked())
+		s.Logger.Info("music scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "matched", report.status.Enriched, "enrichment_failed", report.status.EnrichmentFailed, "unmatched", report.status.EnrichmentUnmatched, "tracks_linked", report.tracksLinked())
 	}()
 	// fail marks a fatal error; a cancellation is reported once by the deferred
 	// finish instead.
@@ -74,11 +74,11 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		if contextErr != nil {
 			return
 		}
-		s.logger.Error("music scan failed", "phase", report.status.Phase, "error", err)
+		s.Logger.Error("music scan failed", "phase", report.status.Phase, "error", err)
 		report.status.State = scanner.StateFailed
 		report.Issue("", report.status.Phase, reason)
 	}
-	s.logger.Info("music scan phase", "run", report.status.RunID, "phase", scanner.PhaseLocal, "directory", directory)
+	s.Logger.Info("music scan phase", "run", report.status.RunID, "phase", scanner.PhaseLocal, "directory", directory)
 	paths := changes.Resolve(directory)
 	s.outstanding.Carry(&report.Report, changes, paths)
 	scanIndex, files, err := s.loadMusicScanIndex(ctx, changes, paths)
@@ -91,7 +91,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	scan.changes = changes
 	scan.root = filepath.Clean(directory)
 	scan.coverFolders = coverFolders(paths)
-	scan.appleEnabled = s.apple != nil && s.appleLookupsEnabled()
+	scan.appleEnabled = s.Apple != nil && s.AppleLookupsEnabled()
 	report.scan = scan
 	reconciliation, err := scanner.NewReconciliation(ctx, directory, files)
 	if err != nil {
@@ -109,7 +109,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	}
 
 	onError := func(path string, err error) {
-		s.logger.Warn("music discovery failed", "path", path, "error", err)
+		s.Logger.Warn("music discovery failed", "path", path, "error", err)
 		// Music has no discovery phase of its own, but a walk error is one.
 		report.Issue(path, scanner.PhaseDiscovery, scanner.ReasonDiscoveryEntry)
 	}
@@ -149,7 +149,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		return
 	}
 	if kept.Files > 0 {
-		s.logger.Warn("music cleanup kept files that looked unmounted", "directory", directory, "files", kept.Files, "mount_points", kept.MountPoints)
+		s.Logger.Warn("music cleanup kept files that looked unmounted", "directory", directory, "files", kept.Files, "mount_points", kept.MountPoints)
 		report.Kept(kept)
 	}
 	report.status.Deleted, err = s.cleanupMissingMusic(ctx, scan, reconciliation)
@@ -207,13 +207,13 @@ func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext,
 		case isDeferred:
 			report.status.Deferred++
 			report.Issue(file.Path, scanner.PhaseLocal, deferredReason)
-			s.logger.Debug("deferred track", "path", file.Path, "reason", deferred.Reason)
+			s.Logger.Debug("deferred track", "path", file.Path, "reason", deferred.Reason)
 			// The watcher re-reads the file to learn when it is quiet.
 			scan.changes.Deferred(root, file.Path, time.Time{})
 		case err != nil:
 			report.status.Failed++
 			report.Issue(file.Path, scanner.PhaseLocal, reasonFailed)
-			s.logger.Warn("failed to process track", "path", file.Path, "error", err)
+			s.Logger.Warn("failed to process track", "path", file.Path, "error", err)
 		case outcome == scanner.FileDeferred:
 			report.status.Deferred++
 			report.Issue(file.Path, scanner.PhaseLocal, deferredReason)
@@ -244,14 +244,14 @@ func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, root 
 	if existed && baseline.SHA256 != ([sha256.Size]byte{}) {
 		previous = &baseline
 	}
-	inspection, err := scanner.InspectFile(ctx, file.Path, previous, s.now, scan.changes.QuietPeriod())
+	inspection, err := scanner.InspectFile(ctx, file.Path, previous, s.Now, scan.changes.QuietPeriod())
 	if err != nil {
 		return outcome, existed, err
 	}
 	defer func() { err = errors.Join(err, inspection.Close()) }()
 	outcome = inspection.Outcome
 	if outcome == scanner.FileDeferred {
-		s.logger.Debug("deferred track", "path", file.Path, "reason", inspection.Reason, "eligible_at", inspection.EligibleAt)
+		s.Logger.Debug("deferred track", "path", file.Path, "reason", inspection.Reason, "eligible_at", inspection.EligibleAt)
 		return outcome, existed, nil
 	}
 	if outcome == scanner.FileUnchanged {
@@ -285,7 +285,7 @@ func (s *Scanner) readCatalogIDs(ctx context.Context, file scanner.ScanFile, ins
 	}
 	ids, err := itunes.ReadCatalogIDs(ctx, inspection, inspection.Fingerprint.Size)
 	if err != nil {
-		s.logger.Debug("unreadable iTunes catalog ids", "path", file.Path, "error", err)
+		s.Logger.Debug("unreadable iTunes catalog ids", "path", file.Path, "error", err)
 		return itunes.CatalogIDs{}
 	}
 	return ids
@@ -298,12 +298,12 @@ func (s *Scanner) loadMusicScanIndex(ctx context.Context, changes *scanner.Chang
 	var err error
 	if changes.Scoped() {
 		rows, err = scanner.LoadUnder(ctx, paths, func(ctx context.Context, path, lower, upper string) ([]database.ListMusicTrackScanIndexUnderRow, error) {
-			return s.queries.ListMusicTrackScanIndexUnder(ctx, database.ListMusicTrackScanIndexUnderParams{Path: path, Lower: lower, Upper: upper})
+			return s.Queries.ListMusicTrackScanIndexUnder(ctx, database.ListMusicTrackScanIndexUnderParams{Path: path, Lower: lower, Upper: upper})
 		}, func(row database.ListMusicTrackScanIndexUnderRow) database.ListMusicTrackScanIndexRow {
 			return database.ListMusicTrackScanIndexRow(row)
 		})
 	} else {
-		rows, err = s.queries.ListMusicTrackScanIndex(ctx)
+		rows, err = s.Queries.ListMusicTrackScanIndex(ctx)
 	}
 	if err != nil {
 		return nil, nil, err

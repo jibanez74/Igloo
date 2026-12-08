@@ -61,7 +61,7 @@ func TestResolveTrackFileMapsAudioMetadata(t *testing.T) {
 			},
 		},
 	}
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: metadata,
 	})
 
@@ -124,7 +124,7 @@ func TestResolveTrackFileFallsBackToFilenameAndNumericDefaults(t *testing.T) {
 	app := setupMusicScanner(t)
 
 	trackPath := filepath.Join(t.TempDir(), "No Tags.mp3")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: {
 			Format: ffprobe.Format{
 				Duration: "not-a-duration",
@@ -168,8 +168,8 @@ func TestResolveTrackFileFallsBackToFilenameAndNumericDefaults(t *testing.T) {
 	if resolved.album != nil {
 		t.Fatalf("album = %#v, want none without album tag", resolved.album)
 	}
-	if !app.logger.(*scannertest.Logger).DebugMentions("unreadable audio tag", "not-a-duration") {
-		t.Fatalf("unparsable duration was not logged: %+v", app.logger.(*scannertest.Logger).DebugEntries)
+	if !app.Logger.(*scannertest.Logger).DebugMentions("unreadable audio tag", "not-a-duration") {
+		t.Fatalf("unparsable duration was not logged: %+v", app.Logger.(*scannertest.Logger).DebugEntries)
 	}
 }
 
@@ -179,7 +179,7 @@ func TestResolveTrackFileIgnoresNegativeNumbersAndYearZero(t *testing.T) {
 	app := setupMusicScanner(t)
 
 	trackPath := filepath.Join(t.TempDir(), "Disc 2", "03 Song.mp3")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: {
 			Format:  ffprobe.Format{Tags: ffprobe.FormatTags{Title: "Song", Track: "-1", Disc: "-2/-3", Date: "0000"}},
 			Streams: []ffprobe.Stream{{CodecName: "mp3", CodecType: "audio", Channels: 2}},
@@ -206,7 +206,7 @@ func TestAudioStreamRequiredBeforeResolution(t *testing.T) {
 			s := setupMusicScanner(t)
 			metadata := testMusicMetadata()
 			metadata.Streams = streams
-			s.ffprobe = &scannertest.CountingProbe{Default: metadata}
+			s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 			scanned, _, failures := s.processMusicFixtureBatch(t, context.Background(), newMusicScanContext(nil), []scanner.ScanFile{{Path: musicDir + "/no-audio.m4a", Ext: "m4a", Size: 1}})
 			if scanned != 0 || failures != 1 {
 				t.Fatalf("scanned=%d errors=%d", scanned, failures)
@@ -217,7 +217,7 @@ func TestAudioStreamRequiredBeforeResolution(t *testing.T) {
 					t.Fatalf("%s has %d rows", table, count)
 				}
 			}
-			logs := s.logger.(*scannertest.Logger)
+			logs := s.Logger.(*scannertest.Logger)
 			if len(logs.WarnEntries) != 1 || !strings.Contains(fmt.Sprint(logs.WarnEntries[0].Args), musicDir+"/no-audio.m4a") || !strings.Contains(fmt.Sprint(logs.WarnEntries[0].Args), "no audio stream") {
 				t.Fatalf("failure logs: %+v", logs.WarnEntries)
 			}
@@ -230,7 +230,7 @@ func TestAudioWithArtworkSelectsFirstAudioStream(t *testing.T) {
 	s := setupMusicScanner(t)
 	metadata := testMusicMetadata()
 	metadata.Streams = []ffprobe.Stream{{CodecType: "video", CodecName: "mjpeg"}, {CodecType: "audio", CodecName: "aac", Channels: 2}, {CodecType: "audio", CodecName: "mp3", Channels: 1}}
-	s.ffprobe = &scannertest.CountingProbe{Default: metadata}
+	s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 	resolved, err := s.resolveTrackFile(context.Background(), "", scanner.ScanFile{Path: musicDir + "/art.m4a", Ext: "m4a", Size: 1}, itunes.CatalogIDs{})
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestAudioWithArtworkSelectsFirstAudioStream(t *testing.T) {
 		t.Fatalf("audio selection: %+v", resolved.params)
 	}
 	prepareMusicFixtures(t, []scanner.ScanFile{{Path: resolved.params.FilePath, Size: resolved.params.Size}})
-	resolved.inspection, err = scanner.InspectFile(context.Background(), resolved.params.FilePath, nil, s.now, scanner.FileQuietPeriod)
+	resolved.inspection, err = scanner.InspectFile(context.Background(), resolved.params.FilePath, nil, s.Now, scanner.FileQuietPeriod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestTrackLanguageImportAndChange(t *testing.T) {
 				metadata.Streams[0].Tags.Language = tc.stream
 				metadata.Streams = append([]ffprobe.Stream{{CodecType: "video", Tags: ffprobe.StreamTags{Language: "ita"}}}, metadata.Streams...)
 				metadata.Streams = append(metadata.Streams, ffprobe.Stream{CodecType: "audio", Tags: ffprobe.StreamTags{Language: "deu"}})
-				s.ffprobe = &scannertest.CountingProbe{Default: metadata}
+				s.Ffprobe = &scannertest.CountingProbe{Default: metadata}
 				n, _, failures := s.processMusicFixtureBatch(t, context.Background(), scan, []scanner.ScanFile{{Path: path, Ext: "m4a", Size: int64(pass + 1)}})
 				if n != 1 || failures != 0 {
 					t.Fatalf("scan %d: %d/%d", pass, n, failures)
@@ -295,7 +295,7 @@ func TestTrackLanguageImportAndChange(t *testing.T) {
 func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 	app := setupMusicScanner(t)
 	trackPath := filepath.Join(t.TempDir(), "02 Hit.opus")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: {
 			Format: ffprobe.Format{Duration: "3.0"},
 			Streams: []ffprobe.Stream{{
@@ -331,7 +331,7 @@ func TestResolveTrackFileReadsAudioStreamTagsAndSeparateTotals(t *testing.T) {
 func TestResolveTrackFileTakesCreditsFromAMultiValueArtistsTag(t *testing.T) {
 	app := setupMusicScanner(t)
 	trackPath := filepath.Join(t.TempDir(), "Wait For It.flac")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: testMusicMetadataWithTags(ffprobe.FormatTags{
 			Title: "Wait For It", Album: "Hamilton",
 			// ARTIST alone would split into a bogus "Jr." credit.
@@ -363,7 +363,7 @@ func TestResolveTrackFileTakesCreditsFromAMultiValueArtistsTag(t *testing.T) {
 func TestResolveTrackFileReadsStreamTagsOnlyForOggFamilyFiles(t *testing.T) {
 	app := setupMusicScanner(t)
 	trackPath := filepath.Join(t.TempDir(), "07 Untitled.m4a")
-	app.ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
+	app.Ffprobe = newMusicScannerFfprobeByPath(map[string]*ffprobe.FfprobeResult{
 		trackPath: {
 			Format: ffprobe.Format{Duration: "3.0", Tags: ffprobe.FormatTags{Disc: "1/-2", Track: "7/-1", TrackTotal: "12"}},
 			Streams: []ffprobe.Stream{{
