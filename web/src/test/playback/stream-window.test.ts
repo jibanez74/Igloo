@@ -412,7 +412,7 @@ describe("stream window element seeks", () => {
   it("rebases a settled element seek the session cannot serve", () => {
     const { controller, decisions } = openWindow();
 
-    controller.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
+    controller.elementSeekSettled(HLS_WINDOW, 610, 4000, nextHlsSeekInputOrder());
 
     expect(decisions).toEqual([
       { kind: "rebase", atSec: 4000, source: "element" },
@@ -422,7 +422,7 @@ describe("stream window element seeks", () => {
   it("leaves an element seek the session can serve alone", () => {
     const { controller, decisions } = openWindow();
 
-    controller.elementSeekSettled(610, 660, nextHlsSeekInputOrder());
+    controller.elementSeekSettled(HLS_WINDOW, 610, 660, nextHlsSeekInputOrder());
 
     expect(decisions).toEqual([]);
   });
@@ -462,7 +462,7 @@ describe("stream window element seeks", () => {
     const elementOrder = nextHlsSeekInputOrder();
 
     controller.seekTo(4000, 610);
-    controller.elementSeekSettled(610, 3000, elementOrder);
+    controller.elementSeekSettled(HLS_WINDOW, 610, 3000, elementOrder);
     vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
 
     expect(decisions).toEqual([
@@ -470,11 +470,26 @@ describe("stream window element seeks", () => {
     ]);
   });
 
+  // The player reports through the handler of the render before: its times
+  // were converted with that window's start. 610 to 650 fits the old session
+  // but lies before the new one, and used to rebase the new window back.
+  it("drops an element report made for a window that has been replaced", () => {
+    const { controller, decisions, commit } = openWindow();
+
+    commit({
+      windowKey: "movie:1:720p_3mbps:0:session:1190",
+      viewer: { ...hlsViewer, sessionStartSec: 1190 },
+    });
+    controller.elementSeekSettled(HLS_WINDOW, 610, 650, nextHlsSeekInputOrder());
+
+    expect(decisions).toEqual([]);
+  });
+
   it("lets an element report newer than a settling control seek replace it", () => {
     const { controller, decisions } = openWindow();
 
     controller.seekTo(4000, 610);
-    controller.elementSeekSettled(610, 3000, nextHlsSeekInputOrder());
+    controller.elementSeekSettled(HLS_WINDOW, 610, 3000, nextHlsSeekInputOrder());
     vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
 
     expect(decisions).toEqual([
@@ -711,7 +726,7 @@ describe("stream window after a mode switch", () => {
 
     controller.decodeFailure();
     controller.sessionLost(700);
-    controller.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
+    controller.elementSeekSettled(HLS_WINDOW, 610, 4000, nextHlsSeekInputOrder());
     controller.seekTo(4000, 610);
     vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
 
@@ -730,11 +745,35 @@ describe("stream window after a mode switch", () => {
       viewer: { ...hlsViewer, resolvedMode: "1080p_6mbps" },
     });
     controller.sessionLost(700);
-    controller.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
+    controller.elementSeekSettled(HLS_WINDOW, 610, 4000, nextHlsSeekInputOrder());
 
     expect(decisions).toEqual([
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
     ]);
+  });
+
+  // A decode failure can land after an unrelated window change commits and
+  // before its player is torn down: the guard belongs to the committed window.
+  it("guards the window that was committed when the stream failed", () => {
+    const { controller, decisions, commit, move } = openWindow(hevcCopyViewer);
+    const committed = "movie:1:remux:1:session:600:hevc";
+
+    commit({ windowKey: committed });
+    controller.decodeFailure();
+    controller.enterWindow(committed);
+    controller.sessionLost(700);
+    controller.elementSeekSettled(committed, 610, 4000, nextHlsSeekInputOrder());
+
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+    ]);
+
+    move({
+      windowKey: "movie:1:1080p_6mbps:1:session:600",
+      viewer: { ...hlsViewer, resolvedMode: "1080p_6mbps" },
+    });
+    controller.sessionLost(700);
+    expect(decisions.at(-1)).toEqual({ kind: "reload", atSec: 700 });
   });
 
   it("listens again once the switched-to window opens", () => {

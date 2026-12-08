@@ -354,9 +354,17 @@ export function createStreamWindowController() {
   /**
    * A settled run of seeks on the element itself (PiP, native scrubbers),
    * which would wait minutes for a segment far past the encoder. A newer
-   * control seek wins.
+   * control seek wins. `windowKey` is the reporting render's: the player
+   * reports through the handler it was last given, and one from a replaced
+   * window measured its times against that window's start.
    */
-  const elementSeekSettled = (fromSec: number, toSec: number, order: number) => {
+  const elementSeekSettled = (
+    windowKey: string,
+    fromSec: number,
+    toSec: number,
+    order: number,
+  ) => {
+    if (windowKey !== inputs?.windowKey) return;
     if (switchedAway()) return;
     if (rebaseTimer !== null && rebaseOrder > order) return;
     if (!outsideSession(toSec, fromSec)) return;

@@ -262,6 +262,30 @@ describe("useStreamWindow window change", () => {
   });
 });
 
+describe("useStreamWindow element seeks", () => {
+  it("drops a seek reported through a replaced window's handler", () => {
+    const { result, rerender, decisions, initialProps } = renderStreamWindow();
+    const replaced = result.current.elementSeekSettled;
+
+    rerender({
+      ...initialProps,
+      windowKey: "movie:7:720p_3mbps:0:session:1190",
+      viewer: viewer({ sessionStartSec: 1190 }),
+    });
+    act(() => {
+      replaced(610, 650, nextHlsSeekInputOrder());
+    });
+    expect(decisions).toEqual([]);
+
+    act(() => {
+      result.current.elementSeekSettled(1200, 650, nextHlsSeekInputOrder());
+    });
+    expect(decisions).toEqual([
+      { kind: "rebase", atSec: 650, source: "element" },
+    ]);
+  });
+});
+
 describe("useStreamWindow timers during a commit", () => {
   // A timer can fire after a render commits and before its passive effects.
   const renderWithCommitHook = (initialProps: HookProps) => {

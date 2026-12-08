@@ -187,7 +187,8 @@ export function useStreamWindow({
     capacityBusy: controller.capacityBusy,
     manifestLoaded: controller.manifestLoaded,
     seekTo: controller.seekTo,
-    elementSeekSettled: controller.elementSeekSettled,
+    elementSeekSettled: (fromSec: number, toSec: number, order: number) =>
+      controller.elementSeekSettled(windowKey, fromSec, toSec, order),
     rebasePending: controller.rebasePending,
     resetRecovery: controller.resetRecovery,
   };
