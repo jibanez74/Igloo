@@ -40,13 +40,14 @@ func isExpectedHLSStderrClose(err error) bool {
 // VideoStreamIndex and AudioStreamIndex are absolute ffprobe stream indices,
 // used as -map 0:<index>, not per-type ordinals.
 type HLSParams struct {
-	SourcePath       string
-	OutDir           string
+	SourcePath string
+	OutDir     string
+	// The remux profile copies video; every other profile encodes it.
 	Profile          string
 	VideoStreamIndex int
 	AudioStreamIndex int
 	// Device is the effective device ResolveHLSDevice picked, not the
-	// configured one. The remux profile copies video.
+	// configured one.
 	Device       string
 	CopyVideoTag string
 	CopyAudio    bool

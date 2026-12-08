@@ -161,6 +161,8 @@ func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 		profile         string
 		wantProfile     string
 		wantDevice      string
+		uploadMbps      float64
+		wantPool        hlsTranscodePool
 		wantDeinterlace bool
 		wantBT601       bool
 		wantTonemap     bool
@@ -220,13 +222,27 @@ func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 			wantDevice:    helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
 			wantCopyAudio: true,
 		},
+		{
+			name:         "a remux fallback fits the stored server upload",
+			codec:        "hevc",
+			height:       2160,
+			device:       helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
+			capabilities: &ffmpeg.Capabilities{Probed: true, Encoders: map[string]bool{"h264_nvenc": true, "aac": true}, H264NVENCRuntimeUsable: true},
+			uploadMbps:   6,
+			profile:      helpers.HLS_PROFILE_REMUX,
+			wantProfile:  helpers.HLS_PROFILE_1080P_4MBPS,
+			wantDevice:   helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
+			wantPool:     hlsTranscodePoolHardware,
+			// The fixture's AAC-LC track still copies under the transcode.
+			wantCopyAudio: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupTestApp(t)
 			if tt.device != "" {
-				seedServerPlaybackSettings(t, app, tt.device, 0)
+				seedServerPlaybackSettings(t, app, tt.device, tt.uploadMbps)
 			}
 			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}, capabilities: tt.capabilities}
 			app.FFmpeg = fake
@@ -248,7 +264,13 @@ func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 			call := assertRunHLSProfiles(t, fake, tt.wantProfile)[0]
 			must.Eq(t, "session EffectiveProfile", session.EffectiveProfile, tt.wantProfile)
 			must.Eq(t, "RunHLS Device", call.Device, tt.wantDevice)
-			must.Eq(t, "session TranscodePool", session.TranscodePool, hlsTranscodePoolCPU)
+			wantPool := tt.wantPool
+			if wantPool == hlsTranscodePoolNone {
+				wantPool = hlsTranscodePoolCPU
+			}
+			must.Eq(t, "session TranscodePool", session.TranscodePool, wantPool)
+			// Every encoder Igloo uses forces IDR frames at segment boundaries.
+			must.Eq(t, "session IndependentSegments", session.IndependentSegments, true)
 			must.Eq(t, "RunHLS Deinterlace", call.Deinterlace, tt.wantDeinterlace)
 			must.Eq(t, "RunHLS ConvertBT601", call.ConvertBT601, tt.wantBT601)
 			must.Eq(t, "RunHLS TonemapHDR", call.TonemapHDR, tt.wantTonemap)

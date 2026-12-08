@@ -41,7 +41,7 @@ func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 		Profile:    helpers.HLS_PROFILE_REMUX,
 		AudioTrack: testIntPtr(0),
 		Settings:   &database.Setting{},
-		RemuxVerdict: func() (remuxSafetyVerdict, bool) {
+		LookupRemuxVerdict: func() (remuxSafetyVerdict, bool) {
 			return remuxSafetyVerdict{}, false
 		},
 	}
@@ -65,7 +65,7 @@ func requestProfile(profile string) func(*hlsDecisionInput) {
 
 func withVerdict(verdict remuxSafetyVerdict) func(*hlsDecisionInput) {
 	return func(in *hlsDecisionInput) {
-		in.RemuxVerdict = func() (remuxSafetyVerdict, bool) { return verdict, true }
+		in.LookupRemuxVerdict = func() (remuxSafetyVerdict, bool) { return verdict, true }
 	}
 }
 
@@ -136,7 +136,7 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 			wantStatic:   true,
 		},
 		{
-			name: "RemuxOrTranscode/InterlacedFallsBackToTranscode",
+			name: "interlaced remux is refused statically",
 			edits: []func(*hlsDecisionInput){withVideo(func(v *database.VideoStream) {
 				v.FieldOrder = sql.NullString{String: "tt", Valid: true}
 			})},
@@ -221,8 +221,8 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			in := decisionTestInput(tt.edits...)
 			verdictAsked := false
-			lookup := in.RemuxVerdict
-			in.RemuxVerdict = func() (remuxSafetyVerdict, bool) {
+			lookup := in.LookupRemuxVerdict
+			in.LookupRemuxVerdict = func() (remuxSafetyVerdict, bool) {
 				verdictAsked = true
 				return lookup()
 			}

@@ -1475,7 +1475,7 @@ func (app *Application) planHLSSession(
 		IsRoom:       request.IsRoom,
 		Settings:     app.CurrentSettings(),
 		Capabilities: caps,
-		RemuxVerdict: func() (remuxSafetyVerdict, bool) {
+		LookupRemuxVerdict: func() (remuxSafetyVerdict, bool) {
 			return app.getRemuxSafetyVerdict(ctx, *source, primaryVideo.StreamIndex, fingerprint)
 		},
 	})

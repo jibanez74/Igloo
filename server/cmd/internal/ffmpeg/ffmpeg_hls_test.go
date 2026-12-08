@@ -1009,26 +1009,22 @@ func TestHLSSegmentsAreIndependent(t *testing.T) {
 		name    string
 		device  string
 		profile string
-		caps    Capabilities
 		want    bool
 	}{
 		{name: "cpu transcode", device: helpers.HARDWARE_ACCELERATION_DEVICE_CPU, want: true},
 		{
 			name:   "apple transcode",
 			device: helpers.HARDWARE_ACCELERATION_DEVICE_APPLE,
-			caps:   hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_APPLE),
 			want:   true,
 		},
 		{
 			name:   "nvidia transcode with forced-idr",
 			device: helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			caps:   hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA),
 			want:   true,
 		},
 		{
 			name:   "intel transcode with forced_idr",
 			device: helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
-			caps:   hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL),
 			want:   true,
 		},
 		{
@@ -1048,7 +1044,6 @@ func TestHLSSegmentsAreIndependent(t *testing.T) {
 			params := basicHLSParams(testHLSOutDir)
 			params.Profile = profile
 			params.Device = tt.device
-			params.Capabilities = tt.caps
 			got := HLSSegmentsAreIndependent(params)
 			must.Eq(t, "HLSSegmentsAreIndependent()", got, tt.want)
 		})

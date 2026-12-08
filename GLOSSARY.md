@@ -17,7 +17,7 @@ An **HLS session** that copies the source video instead of encoding it, allowed 
 _Avoid_: direct stream, passthrough
 
 **Remux safety verdict**:
-The stored judgment of whether a file's video can be copied into HLS segments, recorded when a full preflight of its first segments passes or fails.
+The stored judgment of whether a file's video can be copied into HLS segments, recorded when a preflight passes its full sample or finds an unsafe segment; a preflight that never completes records nothing.
 _Avoid_: remux cache, validation result
 
 **Watch room**:

@@ -36,7 +36,7 @@ type hlsDecisionInput struct {
 	Capabilities ffmpeg.Capabilities
 	// Asked only for a remux request that passes the static gate: the gate is
 	// deterministic from the stored rows and must stay ahead of the verdict.
-	RemuxVerdict func() (remuxSafetyVerdict, bool)
+	LookupRemuxVerdict func() (remuxSafetyVerdict, bool)
 }
 
 // What an HLS session streams. The video fields follow EffectiveProfile and
@@ -173,7 +173,7 @@ func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
 		return decision.withProfile(decision.FallbackProfile), nil
 	}
 
-	verdict, known := in.RemuxVerdict()
+	verdict, known := in.LookupRemuxVerdict()
 	if !known {
 		decision.NeedsRemuxPreflight = true
 		return decision.withProfile(helpers.HLS_PROFILE_REMUX), nil
