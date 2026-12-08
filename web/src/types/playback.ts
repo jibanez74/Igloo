@@ -53,7 +53,7 @@ export type PlaybackStatus =
 
 /**
  * The player's state from before an hls.js media recovery, which reloads the
- * element: that pauses it and resets its time. `timeSec` is element time, null
+ * element: that pauses it and resets its time. `timeSec` is in the title, null
  * when nothing had buffered.
  */
 export type PlaybackBeforeRecovery = {

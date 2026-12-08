@@ -9,13 +9,7 @@ import {
   MOVIE_WATCH_PROGRESS_KEY,
   PLAYBACK_SETTINGS_KEY,
 } from "@/lib/constants";
-import {
-  derivePlaybackStatus,
-  shouldRebaseHlsSession,
-  toAbsoluteDuration,
-  toAbsolutePlaybackTime,
-  toMediaPlaybackTime,
-} from "@/lib/video-playback";
+import { derivePlaybackStatus } from "@/lib/video-playback";
 import {
   resetDevicePlaybackPreferencesCache,
   setDevicePlaybackPreferences,
@@ -220,19 +214,15 @@ describe("useVideoPlaybackData", () => {
     expect(result.current.playbackStartSec).toBe(120);
     expect(result.current.requestedHlsStartSec).toBe(110);
     expect(result.current.actualHlsStartSec).toBe(110);
-    expect(result.current.hlsPlaybackOffset).toBe(10);
     expect(result.current.streamUrl).toBe(
       `/api/movies/7/hls/720p_3mbps/playlist.m3u8?playback_session=${playbackSessionId}&start=110&audio_track=0&reload=3`,
     );
-    expect(
-      toAbsolutePlaybackTime(10, result.current.playbackTiming),
-    ).toBe(120);
     expect(result.current.sessionWindowKey).toBe(
       `movie:7:720p_3mbps:0:${playbackSessionId}:110`,
     );
   });
 
-  it("keeps requested session identity while mapping playback through the measured start", () => {
+  it("keeps requested session identity while placing subtitles at the measured start", () => {
     const queryClient = createTestQueryClient();
     seedMovie(queryClient, 74, bilingualDetails());
     seedSettledPlaybackPreferences(queryClient);
@@ -247,7 +237,6 @@ describe("useVideoPlaybackData", () => {
 
     expect(result.current.requestedHlsStartSec).toBe(590);
     expect(result.current.actualHlsStartSec).toBe(590);
-    expect(result.current.hlsPlaybackOffset).toBe(10);
     expect(result.current.subtitleInfo?.url).toContain("start=590");
 
     act(() => {
@@ -256,42 +245,22 @@ describe("useVideoPlaybackData", () => {
 
     expect(result.current.requestedHlsStartSec).toBe(590);
     expect(result.current.actualHlsStartSec).toBe(581);
-    expect(result.current.hlsPlaybackOffset).toBe(19);
     expect(result.current.streamUrl).toContain("start=590");
     expect(result.current.streamUrl).not.toContain("start=581");
     expect(result.current.sessionWindowKey).toBe(
       `movie:74:remux:0:${playbackSessionId}:590`,
     );
     expect(result.current.subtitleInfo?.url).toContain("start=581");
-    expect(
-      toAbsolutePlaybackTime(19, result.current.playbackTiming),
-    ).toBe(600);
-    expect(toMediaPlaybackTime(600, result.current.playbackTiming)).toBe(19);
-    expect(toAbsoluteDuration(19, result.current.playbackTiming)).toBe(600);
-    for (const [targetTimeSec, rebases] of [
-      [580, true],
-      [581, false],
-    ] as const) {
-      expect(
-        shouldRebaseHlsSession({
-          isHlsPlayback: true,
-          targetTimeSec,
-          actualHlsStartSec: result.current.actualHlsStartSec,
-          currentVideoTimeSec: 600,
-        }),
-      ).toBe(rebases);
-    }
 
-    const timingAfterMeasurement = result.current.playbackTiming;
+    const subtitleAfterMeasurement = result.current.subtitleInfo;
     act(() => {
       result.current.handleActualHlsStart(581);
     });
-    expect(result.current.playbackTiming).toBe(timingAfterMeasurement);
+    expect(result.current.subtitleInfo).toBe(subtitleAfterMeasurement);
 
     rerender({ search: fullSearch({ ...search, start: 500 }) });
     expect(result.current.requestedHlsStartSec).toBe(490);
     expect(result.current.actualHlsStartSec).toBe(490);
-    expect(result.current.hlsPlaybackOffset).toBe(10);
     expect(result.current.subtitleInfo?.url).toContain("start=490");
   });
 

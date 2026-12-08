@@ -16,7 +16,6 @@ import {
   buildStreamUrl,
   buildSubtitleTrackInfo,
   clampPlaybackTime,
-  hlsPlaybackOffsetSec,
   hlsStartTimeSec,
 } from "@/lib/video-playback";
 import {
@@ -160,11 +159,6 @@ export function useVideoPlaybackData({
     reportedActualStart?.sessionWindowKey === sessionWindowKey
       ? reportedActualStart.startSec
       : requestedHlsStartSec;
-  const hlsPlaybackOffset = hlsPlaybackOffsetSec(
-    isHlsPlayback,
-    playbackStartSec,
-    actualHlsStartSec,
-  );
   const transcodeModes =
     availableModes?.filter((m) => m.type === "transcode") ?? [];
   const hevcFallbackMode =
@@ -190,7 +184,6 @@ export function useVideoPlaybackData({
     availableModes?.some((m) => m.id === "direct") ?? false;
   const playbackTiming = {
     isHlsPlayback,
-    actualHlsStartSec,
     mediaDurationSec,
   };
   const subtitleInfo = buildSubtitleTrackInfo({
@@ -274,7 +267,6 @@ export function useVideoPlaybackData({
     playbackStartSec,
     requestedHlsStartSec,
     actualHlsStartSec,
-    hlsPlaybackOffset,
     streamUrl,
     subtitleInfo,
     playbackTiming,

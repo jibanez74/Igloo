@@ -1,6 +1,5 @@
 import {
   HLS_CAPACITY_RETRY_MAX_ATTEMPTS,
-  HLS_SEEK_SETTLE_MS,
   HLS_SESSION_LOST_INCIDENT_WINDOW_MS,
   HLS_SESSION_LOST_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
@@ -8,9 +7,7 @@ import {
   MEDIA_ERR_SRC_NOT_SUPPORTED,
 } from "@/lib/constants";
 import {
-  nextHlsSeekInputOrder,
   shouldDirectPlayFallback,
-  shouldRebaseHlsSession,
   type DirectPlayFallbackTrigger,
 } from "@/lib/video-playback";
 import type { PlaybackBeforeRecovery, StreamModeId } from "@/types/playback";
@@ -18,8 +15,8 @@ import type { PlaybackBeforeRecovery, StreamModeId } from "@/types/playback";
 /** What the caller does next. Times are absolute seconds in the title. */
 export type StreamWindowDecision =
   /**
-   * This mode cannot play the file. `before` is the player's own report (in
-   * element time) from before an hls.js recovery reset the element.
+   * This mode cannot play the file. `before` is the player's own report from
+   * before an hls.js recovery reset the element.
    */
   | {
       kind: "switch-mode";
@@ -30,7 +27,7 @@ export type StreamWindowDecision =
   /** Request the stream again; at `atSec` when its session was lost there. */
   | { kind: "reload"; atSec: number | null }
   /** Open a window at `atSec`: the seek left what this session can serve. */
-  | { kind: "rebase"; atSec: number; source: "controls" | "element" }
+  | { kind: "rebase"; atSec: number }
   | {
       kind: "give-up";
       cause: "player" | "session-lost" | "capacity";
@@ -40,15 +37,11 @@ export type StreamWindowDecision =
 /** A viewer's own stream; a watch room's stream has none of this. */
 export type ViewerStreamInputs = {
   isHls: boolean;
-  /** Where the HLS session's timeline starts in the title. */
-  sessionStartSec: number;
   resolvedMode: StreamModeId;
   techLoaded: boolean;
   directAvailable: boolean;
   /** Set only for a stream that declared an HEVC copy. */
   hevcCopyFallbackMode: StreamModeId | undefined;
-  /** True while the element settles a viewer seek newer than `order`. */
-  newerElementSeekPending: (order: number) => boolean;
 };
 
 /** The committed render's facts; `enterWindow` moves the window itself. */
@@ -71,8 +64,8 @@ export type StreamWindowController = ReturnType<
 >;
 
 /**
- * Decides what happens to one stream when its player reports trouble or the
- * viewer seeks. Fallback, session recovery, capacity retry and rebase
+ * Decides what happens to one stream when its player reports trouble or a
+ * seek it cannot serve. Fallback, session recovery, capacity retry and rebase
  * pre-empt each other here.
  */
 export function createStreamWindowController() {
@@ -101,13 +94,6 @@ export function createStreamWindowController() {
   let recoveryAttempts = 0;
   let lastRecoveryAt = 0;
   let recoveryTimer: number | null = null;
-
-  // A control seek waits until quiet for HLS_SEEK_SETTLE_MS: a drag used to
-  // rebase (and start a transcode) on every step. The latest input wins, not
-  // the first timer, since this and the player's settle window overlap.
-  let rebaseTimer: number | null = null;
-  let rebaseTargetSec = 0;
-  let rebaseOrder = 0;
 
   const setView = (next: Partial<StreamWindowView>) => {
     const merged = { ...view, ...next };
@@ -139,12 +125,6 @@ export function createStreamWindowController() {
     recoveryTimer = null;
   };
 
-  const cancelRebase = () => {
-    if (rebaseTimer === null) return;
-    window.clearTimeout(rebaseTimer);
-    rebaseTimer = null;
-  };
-
   const resetRecovery = () => {
     recoveryAttempts = 0;
     lastRecoveryAt = 0;
@@ -165,7 +145,6 @@ export function createStreamWindowController() {
     hevcFallbackAttempted = false;
     capacityAttempts = 0;
     cancelCapacityRetry();
-    cancelRebase();
     setView({ waitingForCapacity: false });
   };
 
@@ -177,7 +156,6 @@ export function createStreamWindowController() {
     switchedFromKey = inputs?.windowKey ?? null;
     // A waiting session retry would navigate back to the failed mode.
     resetRecovery();
-    cancelRebase();
     decide({ kind: "switch-mode", mode, cause, before });
   };
 
@@ -319,64 +297,11 @@ export function createStreamWindowController() {
     setView({ waitingForCapacity: false });
   };
 
-  const outsideSession = (targetSec: number, currentSec: number) => {
-    const viewer = inputs?.viewer;
-    return (
-      !!viewer &&
-      shouldRebaseHlsSession({
-        isHlsPlayback: viewer.isHls,
-        targetTimeSec: targetSec,
-        actualHlsStartSec: viewer.sessionStartSec,
-        currentVideoTimeSec: currentSec,
-      })
-    );
+  /** A settled seek the player's HLS session cannot serve. */
+  const seekOutsideSession = (atSec: number) => {
+    if (!inputs?.viewer || switchedAway()) return;
+    decide({ kind: "rebase", atSec });
   };
-
-  /**
-   * A seek from the page's controls. True when the session cannot serve the
-   * target: the element stays put and a rebase follows once the controls
-   * settle. False drops a far target the same drag passed through.
-   */
-  const seekTo = (targetSec: number, currentSec: number): boolean => {
-    cancelRebase();
-    if (!outsideSession(targetSec, currentSec)) return false;
-
-    rebaseTargetSec = targetSec;
-    rebaseOrder = nextHlsSeekInputOrder();
-    rebaseTimer = window.setTimeout(() => {
-      rebaseTimer = null;
-      // The element's own report decides.
-      if (inputs?.viewer?.newerElementSeekPending(rebaseOrder)) return;
-      if (switchedAway()) return;
-      decide({ kind: "rebase", atSec: rebaseTargetSec, source: "controls" });
-    }, HLS_SEEK_SETTLE_MS);
-    return true;
-  };
-
-  /**
-   * A settled run of seeks on the element itself (PiP, native scrubbers),
-   * which would wait minutes for a segment far past the encoder. A newer
-   * control seek wins. `windowKey` is the reporting render's: the player
-   * reports through the handler it was last given, and one from a replaced
-   * window measured its times against that window's start.
-   */
-  const elementSeekSettled = (
-    windowKey: string,
-    fromSec: number,
-    toSec: number,
-    order: number,
-  ) => {
-    if (windowKey !== inputs?.windowKey) return;
-    if (switchedAway()) return;
-    if (rebaseTimer !== null && rebaseOrder > order) return;
-    if (!outsideSession(toSec, fromSec)) return;
-
-    cancelRebase();
-    decide({ kind: "rebase", atSec: toSec, source: "element" });
-  };
-
-  /** A rebase is settling: the old session's time must not move the playhead. */
-  const rebasePending = () => rebaseTimer !== null;
 
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
@@ -390,7 +315,6 @@ export function createStreamWindowController() {
   const dispose = () => {
     cancelCapacityRetry();
     cancelRecoveryRetry();
-    cancelRebase();
   };
 
   return {
@@ -403,9 +327,7 @@ export function createStreamWindowController() {
     sessionLost,
     capacityBusy,
     manifestLoaded,
-    seekTo,
-    elementSeekSettled,
-    rebasePending,
+    seekOutsideSession,
     resetRecovery,
     subscribe,
     getView,

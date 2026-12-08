@@ -1,5 +1,12 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { Ref, RefObject } from "react";
 import type Hls from "hls.js";
 import type { ErrorData } from "hls.js";
 import type { Events } from "hls.js";
@@ -26,8 +33,8 @@ import {
 import { loadHlsLight } from "@/lib/hls-loader";
 import { prefersNativeHLS } from "@/lib/playback";
 import {
-  nextHlsSeekInputOrder,
   releaseResponseBody,
+  shouldRebaseHlsSession,
 } from "@/lib/video-playback";
 import { clearTimeoutRef, cn } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
@@ -38,7 +45,20 @@ export type SubtitleTrackInfo = {
   srclang: string;
 };
 
+export type VideoPlayerHandle = {
+  /**
+   * Moves to `sec`. A target the HLS session cannot serve is held instead:
+   * the element stays put and `onSeekOutsideSession` follows.
+   */
+  seek: (sec: number) => void;
+};
+
+/**
+ * Every time in and out is seconds in the title. An HLS element's own clock
+ * starts at its session's start, which only the player knows exactly.
+ */
 type VideoPlayerProps = {
+  ref?: Ref<VideoPlayerHandle>;
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
   isHlsSource: boolean;
@@ -55,8 +75,9 @@ type VideoPlayerProps = {
   onPlay?: () => void;
   onPause?: () => void;
   onEnded?: () => void;
-  onTimeUpdate?: (time: number) => void;
-  onDurationChange?: (duration: number) => void;
+  onTimeUpdate?: (sec: number) => void;
+  /** Where the loaded stream ends. */
+  onDurationChange?: (sec: number) => void;
   onNativeError?: (
     code: number | null | undefined,
     beforeRecovery?: PlaybackBeforeRecovery,
@@ -69,26 +90,21 @@ type VideoPlayerProps = {
   onDecodeFailure?: (beforeRecovery?: PlaybackBeforeRecovery) => boolean;
   subtitleTrack?: SubtitleTrackInfo | null;
   startSec?: number;
-  requestedStartSec?: number;
-  /**
-   * With it the player places the start itself (target − measured start), so
-   * a later offset change does not rebuild the source.
-   */
-  startTargetSec?: number;
-  onStartApplied?: (time: number) => void;
-  onSessionLost?: (currentTime: number) => void;
+  /** Where the HLS session was asked to start; its manifest says where it did. */
+  sessionStartSec?: number;
+  onStartApplied?: (sec: number) => void;
+  onSessionLost?: (sec: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
   onManifestLoaded?: () => void;
   /** Differs from the request when the remux safety gate forced a transcode. */
   onEffectiveProfile?: (profileId: string) => void;
   onActualStart?: (startSec: number) => void;
   /**
-   * Includes seeks the page never issued (PiP, native scrubbers); a run
-   * reports once after `HLS_SEEK_SETTLE_MS`. `order` is 0 for a run that
-   * only nudged playback.
+   * A settled run of seeks, from `seek` or the element itself (PiP, native
+   * scrubbers), that ended where the HLS session cannot serve. A run reports
+   * once after `HLS_SEEK_SETTLE_MS`; the latest seek in it is the target.
    */
-  onHlsSeeking?: (fromTime: number, toTime: number, order: number) => void;
-  pendingHlsSeekOrderRef?: RefObject<number | null>;
+  onSeekOutsideSession?: (sec: number) => void;
 };
 
 // hls.js loads in its own chunk, so its ErrorTypes enum is named here by
@@ -176,7 +192,7 @@ function manifestHeadersFromNetworkDetails(
 
 function parseManifestMetadata(
   headers: ManifestHeaders | null,
-  requestedStartSec: number | undefined,
+  requestedStartSec: number,
 ): ManifestMetadata {
   const effectiveProfile =
     readManifestHeader(headers, HLS_EFFECTIVE_PROFILE_HEADER)?.trim() || null;
@@ -187,7 +203,6 @@ function parseManifestMetadata(
 
   if (
     !rawActualStart ||
-    requestedStartSec === undefined ||
     !Number.isFinite(requestedStartSec) ||
     requestedStartSec < 0
   ) {
@@ -226,16 +241,14 @@ function isPastEndSegment(headers: ManifestHeaders | null): boolean {
   );
 }
 
-function publishHlsSeekOrder(
-  target: RefObject<number | null> | undefined,
-  order: number | null,
-) {
-  if (target) {
-    target.current = order;
-  }
-}
+type SeekRun = {
+  targetSec: number;
+  /** A target from `seek` the session cannot serve: the element stayed put. */
+  held: boolean;
+};
 
 export default function VideoPlayer({
+  ref,
   videoRef,
   src,
   isHlsSource,
@@ -253,16 +266,14 @@ export default function VideoPlayer({
   onDecodeFailure,
   subtitleTrack = null,
   startSec = 0,
-  requestedStartSec,
-  startTargetSec,
+  sessionStartSec = 0,
   onStartApplied,
   onSessionLost,
   onCapacityBusy,
   onManifestLoaded,
   onEffectiveProfile,
   onActualStart,
-  onHlsSeeking,
-  pendingHlsSeekOrderRef,
+  onSeekOutsideSession,
 }: VideoPlayerProps) {
   const hlsRef = useRef<Hls | null>(null);
   // Nothing buffered since the spent recovery started, so the playhead is still
@@ -270,29 +281,29 @@ export default function VideoPlayer({
   const mediaRecoverySnapshotRef = useRef<PlaybackBeforeRecovery | undefined>(
     undefined,
   );
-  // Never set while a seek is pending: during a drag currentTime is the last
-  // pending target, and measuring from it let chained seeks walk far past the
-  // encoder without tripping the rebase rule.
+  // Where the loaded source's clock starts in the title: the requested
+  // session start until the manifest names the measured one. Kept per source,
+  // so the old source's reports during a swap use its own start.
+  const sourceOriginRef = useRef(0);
+  const titleTime = (elementSec: number) =>
+    sourceOriginRef.current + elementSec;
+  const elementStartSec = useEffectEvent(() =>
+    Math.max(0, startSec - sourceOriginRef.current),
+  );
+  // Element time. Never set while a seek is pending: during a drag
+  // currentTime is the last pending target, and measuring from it let chained
+  // seeks walk far past the encoder without tripping the rebase rule.
   const settledTimeRef = useRef<number | null>(null);
   // Reporting every step would rebase once per 120 s of travel, each one a
-  // transcode.
-  const hlsSeekReportTimerRef = useRef<number | null>(null);
-  const hlsSeekTargetRef = useRef(0);
-  const hlsSeekOrderRef = useRef(0);
-  // The timer reads current values: an actual-start correction changes them
-  // without changing the source.
-  const hlsSeekReportRef = useRef({
-    onHlsSeeking,
-    startSec,
-    pendingHlsSeekOrderRef,
-  });
+  // transcode. One run takes the page's seeks and the element's alike, so the
+  // viewer's latest seek wins whichever source it came from.
+  const seekRunRef = useRef<SeekRun | null>(null);
+  const seekRunTimerRef = useRef<number | null>(null);
+  // The timer reads current values.
+  const seekReportRef = useRef({ onSeekOutsideSession, startSec });
   useEffect(() => {
-    hlsSeekReportRef.current = {
-      onHlsSeeking,
-      startSec,
-      pendingHlsSeekOrderRef,
-    };
-  }, [onHlsSeeking, startSec, pendingHlsSeekOrderRef]);
+    seekReportRef.current = { onSeekOutsideSession, startSec };
+  }, [onSeekOutsideSession, startSec]);
   // Loading must be re-armed on the next seek, or a jump back past the back
   // buffer never fetches again.
   const hlsLoadStoppedAtEndRef = useRef(false);
@@ -320,52 +331,95 @@ export default function VideoPlayer({
     }, MOVIE_BUFFERING_SPINNER_DELAY_MS);
   };
 
-  const reportHlsSeek = () => {
-    const { onHlsSeeking: report, startSec: sourceStart } =
-      hlsSeekReportRef.current;
-    const order = hlsSeekOrderRef.current;
-    hlsSeekOrderRef.current = 0;
-    publishHlsSeekOrder(hlsSeekReportRef.current.pendingHlsSeekOrderRef, null);
-    // Before the source settles, its built-for start is where the viewer is.
-    report?.(
-      settledTimeRef.current ?? sourceStart,
-      hlsSeekTargetRef.current,
-      order,
+  // Before the source settles, the start it was built for is where the
+  // viewer is.
+  const restingSec = () => {
+    const settled = settledTimeRef.current;
+    return settled === null ? seekReportRef.current.startSec : titleTime(settled);
+  };
+
+  const outsideSession = (targetSec: number, fromSec: number) =>
+    shouldRebaseHlsSession({
+      isHlsPlayback: isHlsSource,
+      targetTimeSec: targetSec,
+      actualHlsStartSec: sourceOriginRef.current,
+      currentVideoTimeSec: fromSec,
+    });
+
+  const reportSeekRun = () => {
+    clearTimeoutRef(seekRunTimerRef);
+    const run = seekRunRef.current;
+    seekRunRef.current = null;
+    if (!run) return;
+    // A held target was judged when it was chosen.
+    if (!run.held && !outsideSession(run.targetSec, restingSec())) return;
+    seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
+  };
+
+  const startSeekRun = (run: SeekRun) => {
+    seekRunRef.current = run;
+    clearTimeoutRef(seekRunTimerRef);
+    seekRunTimerRef.current = window.setTimeout(
+      reportSeekRun,
+      HLS_SEEK_SETTLE_MS,
     );
   };
 
-  const dropHlsSeekReport = () => {
-    clearTimeoutRef(hlsSeekReportTimerRef);
-    hlsSeekOrderRef.current = 0;
-    publishHlsSeekOrder(hlsSeekReportRef.current.pendingHlsSeekOrderRef, null);
+  const elementSeeking = (elementSec: number) => {
+    const targetSec = titleTime(elementSec);
+    // hls.js nudging a stall moves a fraction of a second: not the viewer, so
+    // it must not replace a target the viewer is waiting on.
+    const nudge =
+      Math.abs(targetSec - restingSec()) < HLS_SEEK_NUDGE_TOLERANCE_SEC;
+    if (nudge && seekRunRef.current?.held) return;
+    startSeekRun({ targetSec, held: false });
   };
 
-  const scheduleHlsSeekReport = (targetTime: number) => {
-    hlsSeekTargetRef.current = targetTime;
-    // hls.js nudging a stall moves a fraction of a second: not the viewer.
-    const restingTime =
-      settledTimeRef.current ?? hlsSeekReportRef.current.startSec;
-    const viewerSeek =
-      Math.abs(targetTime - restingTime) >= HLS_SEEK_NUDGE_TOLERANCE_SEC;
-    if (viewerSeek) {
-      hlsSeekOrderRef.current = nextHlsSeekInputOrder();
-      publishHlsSeekOrder(
-        hlsSeekReportRef.current.pendingHlsSeekOrderRef,
-        hlsSeekOrderRef.current,
-      );
-    }
-    clearTimeoutRef(hlsSeekReportTimerRef);
-    hlsSeekReportTimerRef.current = window.setTimeout(() => {
-      hlsSeekReportTimerRef.current = null;
-      reportHlsSeek();
-    }, HLS_SEEK_SETTLE_MS);
-  };
+  useImperativeHandle(ref, () => ({
+    seek: (sec: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const held =
+        isHlsSource &&
+        onSeekOutsideSession !== undefined &&
+        outsideSession(sec, titleTime(video.currentTime));
+      if (held) {
+        startSeekRun({ targetSec: sec, held: true });
+        return;
+      }
+      if (seekRunRef.current?.held) {
+        clearTimeoutRef(seekRunTimerRef);
+        seekRunRef.current = null;
+      }
+      video.currentTime = Math.max(0, sec - sourceOriginRef.current);
+    },
+  }));
 
-  // The new source is the page's answer to a pending seek: drop its report.
+  const reportHeldSeek = useEffectEvent(() => {
+    if (seekRunRef.current?.held) reportSeekRun();
+  });
+
+  // The new source answers an element seek. At commit: a timer firing before
+  // the passive effects would reach the next window's inputs.
+  useLayoutEffect(() => {
+    return () => {
+      clearTimeoutRef(seekRunTimerRef);
+      if (!seekRunRef.current?.held) seekRunRef.current = null;
+    };
+  }, [src]);
+
+  // A held target is still the viewer's latest choice, so a reload reports it
+  // at once rather than drop it; a mode switch ignores it, since this runs
+  // before the switched-to window is entered.
+  // The cleanup also drops a run armed by a `seeking` event the old source
+  // fired after the commit.
   useEffect(() => {
+    reportHeldSeek();
     return () => {
       clearBufferingIndicator();
-      dropHlsSeekReport();
+      if (seekRunRef.current?.held) return;
+      clearTimeoutRef(seekRunTimerRef);
+      seekRunRef.current = null;
     };
   }, [src]);
 
@@ -373,8 +427,8 @@ export default function VideoPlayer({
     onError(message);
   });
 
-  const handleStartApplied = useEffectEvent((time: number) => {
-    onStartApplied?.(time);
+  const handleStartApplied = useEffectEvent((elementSec: number) => {
+    onStartApplied?.(titleTime(elementSec));
   });
 
   // `paused` turns false at play(), so a press still waiting is caught too.
@@ -397,7 +451,8 @@ export default function VideoPlayer({
 
   const applyStartTime = useEffectEvent((video: HTMLVideoElement) => {
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
-    const nextTime = duration > 0 ? Math.min(startSec, duration) : startSec;
+    const start = elementStartSec();
+    const nextTime = duration > 0 ? Math.min(start, duration) : start;
     video.currentTime = nextTime;
     handleStartApplied(nextTime);
   });
@@ -412,8 +467,11 @@ export default function VideoPlayer({
   );
 
   const reportManifestMetadata = useEffectEvent(
-    (headers: ManifestHeaders | null): ManifestMetadata => {
-      const metadata = parseManifestMetadata(headers, requestedStartSec);
+    (headers: ManifestHeaders | null) => {
+      const metadata = parseManifestMetadata(headers, sessionStartSec);
+      if (metadata.actualStartSec !== null) {
+        sourceOriginRef.current = metadata.actualStartSec;
+      }
 
       if (onManifestLoaded) {
         onManifestLoaded();
@@ -424,19 +482,11 @@ export default function VideoPlayer({
       if (metadata.actualStartSec !== null && onActualStart) {
         onActualStart(metadata.actualStartSec);
       }
-      return metadata;
     },
   );
 
-  const currentStartSec = useEffectEvent(() => startSec);
+  const currentSessionStartSec = useEffectEvent(() => sessionStartSec);
 
-  const hlsLoadStartSec = useEffectEvent(
-    (measuredActualStartSec: number | null) =>
-      startTargetSec === undefined || measuredActualStartSec === null
-        ? startSec
-        : Math.max(0, startTargetSec - measuredActualStartSec),
-  );
-  const hlsSourceStartKey = startTargetSec ?? startSec;
   const needsNativeManifestPreflight =
     isHlsSource &&
     (onCapacityBusy !== undefined ||
@@ -446,10 +496,10 @@ export default function VideoPlayer({
       onSessionLost !== undefined);
 
   // Rate limits and budgets live in lib/stream-window.ts.
-  const reportSessionLost = useEffectEvent((currentTime: number): boolean => {
+  const reportSessionLost = useEffectEvent((sec: number): boolean => {
     if (!onSessionLost) return false;
 
-    onSessionLost(currentTime);
+    onSessionLost(sec);
     return true;
   });
 
@@ -476,10 +526,10 @@ export default function VideoPlayer({
   // hls.js source lifecycle. The start stays in the deps deliberately: the
   // playlist URL can stay identical while the resume target changes (any seek
   // inside the rewind buffer keeps start=0 in the URL), and rebuilding is
-  // what applies that seek. It is the absolute target when the parent gives
-  // one: the offset also moves when the first manifest reports the measured
-  // actual start, and rebuilding for that aborted the first segment and
-  // fetched the manifest, the MediaSource and the segment again.
+  // what applies that seek. It is the target in the title, not the element
+  // offset: the offset also moves when the first manifest reports the
+  // measured actual start, and rebuilding for that aborted the first segment
+  // and fetched the manifest, the MediaSource and the segment again.
   // The cleanup calls disposeHls() -> hls.destroy(), which removes every listener
   // registered below; the rule does not model destroy().
   // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
@@ -489,6 +539,7 @@ export default function VideoPlayer({
     if (!isHlsSource || prefersNativeHLS) return;
 
     settledTimeRef.current = null;
+    sourceOriginRef.current = currentSessionStartSec();
     mediaRecoverySnapshotRef.current = undefined;
     let cancelled = false;
     let disposeHls: (() => void) | null = null;
@@ -527,7 +578,7 @@ export default function VideoPlayer({
           autoStartLoad: false,
           // Always explicit: hls.js's -1 joins a live EVENT playlist (a copy
           // session until FFmpeg finishes) at its edge, tens of seconds in.
-          startPosition: currentStartSec(),
+          startPosition: elementStartSec(),
         });
         hlsRef.current = hls;
         hlsLoadStoppedAtEndRef.current = false;
@@ -553,7 +604,6 @@ export default function VideoPlayer({
         // The manifest names the profile the server ran and the measured start.
         // Loading waits for both events in either order: hls.js fires
         // MANIFEST_PARSED before our header read, which placed resumes wrong.
-        let measuredActualStartSec: number | null = null;
         let loadStarted = false;
         let manifestRead = false;
         let levelsParsed = false;
@@ -561,18 +611,15 @@ export default function VideoPlayer({
           if (!manifestRead || !levelsParsed) return;
           manifestRead = false;
           levelsParsed = false;
-          const loadStart = hlsLoadStartSec(measuredActualStartSec);
+          const loadStart = elementStartSec();
           loadStarted = true;
           hls.startLoad(loadStart);
           if (loadStart > 0) handleStartApplied(loadStart);
         };
         hls.on(Hls.Events.MANIFEST_LOADED, (_event, data) => {
-          const metadata = reportManifestMetadata(
+          reportManifestMetadata(
             manifestHeadersFromNetworkDetails(data.networkDetails),
           );
-          if (metadata.actualStartSec !== null) {
-            measuredActualStartSec = metadata.actualStartSec;
-          }
           manifestRead = true;
           startLoadWhenReady();
         });
@@ -605,7 +652,7 @@ export default function VideoPlayer({
         // Before anything buffered a bare startLoad() joins the live edge, so
         // restart at this source's start.
         const restartLoad = () => {
-          hls.startLoad(fragmentBuffered ? -1 : currentStartSec());
+          hls.startLoad(fragmentBuffered ? -1 : elementStartSec());
         };
         // One report per instance: requests still in flight fail too, and each
         // report used to spend the recovery budget.
@@ -613,7 +660,7 @@ export default function VideoPlayer({
         const reportLost = (): boolean => {
           if (sessionLostReported) return true;
           const reported = fragmentBuffered
-            ? reportSessionLost(video.currentTime)
+            ? reportSessionLost(titleTime(video.currentTime))
             : reportSessionLostAtStart();
           sessionLostReported = reported;
           return reported;
@@ -701,12 +748,12 @@ export default function VideoPlayer({
             // reattach. Read the playhead before the detach resets it.
             const resumeAt = video.currentTime;
             mediaRecoverySnapshotRef.current = {
-              timeSec: fragmentBuffered ? resumeAt : null,
+              timeSec: fragmentBuffered ? titleTime(resumeAt) : null,
               playing: !video.paused && !video.ended,
             };
             hls.recoverMediaError();
             if (loadStarted) {
-              hls.startLoad(resumeAt > 0 ? resumeAt : currentStartSec());
+              hls.startLoad(resumeAt > 0 ? resumeAt : elementStartSec());
             }
             return;
           }
@@ -750,7 +797,7 @@ export default function VideoPlayer({
       carryPlayRequest(video);
       disposeHls?.();
     };
-  }, [isHlsSource, src, hlsSourceStartKey, videoRef]);
+  }, [isHlsSource, src, startSec, videoRef]);
 
   // No `startSec` dep: the direct URL is constant, so a start change seeks
   // rather than refetching from byte 0. Native HLS gets a new `src`.
@@ -760,6 +807,7 @@ export default function VideoPlayer({
     if (isHlsSource && !prefersNativeHLS) return;
 
     settledTimeRef.current = null;
+    sourceOriginRef.current = isHlsSource ? currentSessionStartSec() : 0;
     const assignSource = () => {
       video.src = src;
       void resumePlayRequest(video);
@@ -927,8 +975,8 @@ export default function VideoPlayer({
             const video = e.currentTarget;
             scheduleBufferingIndicator();
             resumeHlsLoadAfterEnd(video);
-            if (isHlsSource && onHlsSeeking) {
-              scheduleHlsSeekReport(video.currentTime);
+            if (isHlsSource && onSeekOutsideSession) {
+              elementSeeking(video.currentTime);
             }
           }}
           onPlaying={clearBufferingIndicator}
@@ -944,11 +992,13 @@ export default function VideoPlayer({
             if (!video.seeking) {
               settledTimeRef.current = video.currentTime;
             }
-            onTimeUpdate?.(video.currentTime);
+            // The old session's time must not move a held target back.
+            if (seekRunRef.current?.held) return;
+            onTimeUpdate?.(titleTime(video.currentTime));
           }}
           onDurationChange={
             onDurationChange
-              ? (e) => onDurationChange(e.currentTarget.duration)
+              ? (e) => onDurationChange(titleTime(e.currentTarget.duration))
               : undefined
           }
           onError={(e) => {
@@ -972,7 +1022,7 @@ export default function VideoPlayer({
                 if (nativeHls && onSessionLost) {
                   const position =
                     video.readyState >= HTMLMediaElement.HAVE_METADATA
-                      ? video.currentTime
+                      ? titleTime(video.currentTime)
                       : startSec;
                   onSessionLost(position);
                   return;
