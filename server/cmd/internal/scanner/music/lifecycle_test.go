@@ -440,9 +440,11 @@ func (s *Scanner) scanChanges(directory string, changes scanner.Changes) {
 // for so far and hands their requests over.
 func recordLookups(t *testing.T, s *Scanner) func() []lookupRequest {
 	t.Helper()
+	// A finished scan may have resumed a pass that still reads run.
+	scannertest.WaitForGroup(t, s.launcher.Wait, 5*time.Second, "music lookups")
 	var mu sync.Mutex
 	var requests []lookupRequest
-	s.lookups.run = func(_ context.Context, request lookupRequest) lookupRequest {
+	s.lookups.run =func(_ context.Context, request lookupRequest) lookupRequest {
 		mu.Lock()
 		defer mu.Unlock()
 		requests = append(requests, request)
