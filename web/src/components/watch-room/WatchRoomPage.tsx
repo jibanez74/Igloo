@@ -47,9 +47,7 @@ import {
 import { showInfo } from "@/lib/toast-helpers";
 import { getWatchRoom } from "@/lib/api";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
-import { useHlsCapacityRetry } from "@/hooks/useHlsCapacityRetry";
-import { useHlsSessionKeepalive } from "@/hooks/useHlsSessionKeepalive";
-import { useHlsSessionRecovery } from "@/hooks/useHlsSessionRecovery";
+import { useStreamWindow } from "@/hooks/useStreamWindow";
 import { cn } from "@/lib/utils";
 import DeleteWatchRoomDialog from "@/components/watch-room/DeleteWatchRoomDialog";
 import EditWatchRoomMembersDialog from "@/components/watch-room/EditWatchRoomMembersDialog";
@@ -210,26 +208,26 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   // Recovery rebuilds the player; the connection re-applies the room's state,
   // so participants are not thrown back to the start.
-  const { waitingForCapacity, handleCapacityBusy, notifyManifestLoaded } =
-    useHlsCapacityRetry({
-      streamWindowKey,
-      onRetry: () => setStreamReloadKey((prev) => prev + 1),
-      onMaxAttempts: setPlaybackError,
-    });
-
-  const { handleSessionLost, recoveryAttempt } = useHlsSessionRecovery({
-    onRecover: () => setStreamReloadKey((prev) => prev + 1),
-    onMaxAttempts: () =>
-      setPlaybackError(
-        "The playback session expired. Reload to keep watching.",
-      ),
-  });
-
-  // Nothing refreshes the TTL while everyone is paused.
-  useHlsSessionKeepalive({
-    enabled: isHlsRoom && !playbackError && !waitingForCapacity,
+  // Its keepalive matters here: nothing else refreshes the TTL while everyone
+  // is paused.
+  const streamWindow = useStreamWindow({
+    windowKey: streamWindowKey,
     streamUrl,
+    isHls: isHlsRoom,
+    active: !playbackError,
+    onDecision: (decision) => {
+      if (decision.kind === "reload") {
+        setStreamReloadKey((prev) => prev + 1);
+      } else if (decision.kind === "give-up") {
+        setPlaybackError(
+          decision.cause === "session-lost"
+            ? "The playback session expired. Reload to keep watching."
+            : decision.message,
+        );
+      }
+    },
   });
+  const { waitingForCapacity, recoveryAttempt } = streamWindow;
 
   const playVideo = async () => {
     const video = videoRef.current;
@@ -419,9 +417,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             subtitleTrack={subtitleTrack}
             waitingForCapacity={waitingForCapacity}
             reconnecting={connectionState === "reconnecting"}
-            onSessionLost={handleSessionLost}
-            onCapacityBusy={handleCapacityBusy}
-            onManifestLoaded={notifyManifestLoaded}
+            onSessionLost={streamWindow.sessionLost}
+            onCapacityBusy={streamWindow.capacityBusy}
+            onManifestLoaded={streamWindow.manifestLoaded}
             videoRef={videoRef}
             playing={playing}
             currentTime={currentTime}

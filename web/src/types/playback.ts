@@ -51,6 +51,16 @@ export type PlaybackStatus =
   | { kind: "modeUnavailable"; modeLabel: string }
   | { kind: "error"; message: string };
 
+/**
+ * The player's state from before an hls.js media recovery, which reloads the
+ * element: that pauses it and resets its time. `timeSec` is element time, null
+ * when nothing had buffered.
+ */
+export type PlaybackBeforeRecovery = {
+  timeSec: number | null;
+  playing: boolean;
+};
+
 export type UpNextItem = {
   title: string;
   stillUrl: string | null;

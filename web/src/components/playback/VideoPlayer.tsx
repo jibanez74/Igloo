@@ -30,16 +30,12 @@ import {
   releaseResponseBody,
 } from "@/lib/video-playback";
 import { clearTimeoutRef, cn } from "@/lib/utils";
+import type { PlaybackBeforeRecovery } from "@/types/playback";
 
 export type SubtitleTrackInfo = {
   url: string;
   label: string;
   srclang: string;
-};
-
-export type PlaybackBeforeRecovery = {
-  timeSec: number | null;
-  playing: boolean;
 };
 
 type VideoPlayerProps = {
