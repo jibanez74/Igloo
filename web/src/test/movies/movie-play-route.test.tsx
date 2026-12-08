@@ -94,6 +94,20 @@ const MOVIE_ID = 7;
 const PLAY_PATH = `/movies/${MOVIE_ID}/play`;
 const FRESH_SEARCH = "mode=direct&audio_track=0&subtitle_track=off&start=0";
 
+function setMediaError(video: HTMLVideoElement, code: number) {
+  Object.defineProperty(video, "error", { configurable: true, value: { code } });
+}
+
+function failMedia(video: HTMLVideoElement, code: number) {
+  setMediaError(video, code);
+  act(() => {
+    video.dispatchEvent(new Event("error"));
+  });
+}
+
+const searchOf = (router: { state: { location: { search: unknown } } }) =>
+  router.state.location.search as Record<string, unknown>;
+
 function renderMovieRoute(search: string) {
   return renderRoute(`${PLAY_PATH}?${search}`, {
     wrapper: (children) => (
@@ -347,7 +361,7 @@ describe("movie play route trailer pre-roll", () => {
       warmed.dispatchEvent(new Event("error"));
     });
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("remux");
     });
 
@@ -451,7 +465,7 @@ describe("movie play route trailer pre-roll", () => {
 
     fireEvent.keyDown(document.body, { key: "Home" });
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.start).toBe(0);
     });
 
@@ -474,7 +488,7 @@ describe("movie play route trailer pre-roll", () => {
 
     reportCanPlay(await movieVideo());
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.autoplay).toBeUndefined();
     });
 
@@ -500,7 +514,7 @@ describe("movie play route trailer pre-roll", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
     expect(prerollRegion()).toBeNull();
-    const search = router.state.location.search as Record<string, unknown>;
+    const search = searchOf(router);
     expect(search.start).toBe(900);
   });
 
@@ -575,7 +589,7 @@ describe("movie play route resume offer", () => {
     );
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const search = router.state.location.search as Record<string, unknown>;
+    const search = searchOf(router);
     expect(search.start).toBe(900);
     expect(
       requestsTo(fetchMock, `/api/movies/${MOVIE_ID}/watch-progress`, "DELETE"),
@@ -620,7 +634,7 @@ describe("movie play route resume offer", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
 
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.start).toBe(1500);
     });
   });
@@ -912,10 +926,7 @@ describe("movie play route play button", () => {
       MEDIA_ERR_DECODE: 3,
       MEDIA_ERR_SRC_NOT_SUPPORTED,
     });
-    Object.defineProperty(video, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_SRC_NOT_SUPPORTED },
-    });
+    setMediaError(video, MEDIA_ERR_SRC_NOT_SUPPORTED);
     await act(async () => {
       video.dispatchEvent(new Event("error"));
       rejectPlay(
@@ -924,7 +935,7 @@ describe("movie play route play button", () => {
     });
 
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("remux");
     });
     expect(screen.queryByText("Playback failed")).toBeNull();
@@ -1051,16 +1062,10 @@ describe("movie play route HEVC copy", () => {
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
 
-    Object.defineProperty(video, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_DECODE },
-    });
-    act(() => {
-      video.dispatchEvent(new Event("error"));
-    });
+    failMedia(video, MEDIA_ERR_DECODE);
 
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("1080p_8mbps");
       expect(search.start).toBe(900);
     });
@@ -1080,15 +1085,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    const fail = (code: number) => {
-      Object.defineProperty(video, "error", {
-        configurable: true,
-        value: { code },
-      });
-      act(() => {
-        video.dispatchEvent(new Event("error"));
-      });
-    };
+    const fail = (code: number) => failMedia(video, code);
 
     // The first lost session retries at once; the second waits its turn.
     fail(2); // MEDIA_ERR_NETWORK
@@ -1096,7 +1093,7 @@ describe("movie play route HEVC copy", () => {
     fail(2); // MEDIA_ERR_NETWORK
     fail(MEDIA_ERR_DECODE);
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("1080p_8mbps");
     });
 
@@ -1106,7 +1103,7 @@ describe("movie play route HEVC copy", () => {
           setTimeout(resolve, HLS_SESSION_LOST_MIN_INTERVAL_MS + 300),
         ),
     );
-    const search = router.state.location.search as Record<string, unknown>;
+    const search = searchOf(router);
     expect(search.mode).toBe("1080p_8mbps");
   });
 
@@ -1117,15 +1114,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    const fail = (code: number) => {
-      Object.defineProperty(video, "error", {
-        configurable: true,
-        value: { code },
-      });
-      act(() => {
-        video.dispatchEvent(new Event("error"));
-      });
-    };
+    const fail = (code: number) => failMedia(video, code);
     const remuxManifests = () =>
       manifestUrls(fetchMock).filter((url) => url.pathname.includes("/remux/"));
 
@@ -1155,11 +1144,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    const setError = (code: number) =>
-      Object.defineProperty(video, "error", {
-        configurable: true,
-        value: { code },
-      });
+    const setError = (code: number) => setMediaError(video, code);
 
     // Both land before the page renders the transcode.
     act(() => {
@@ -1170,11 +1155,11 @@ describe("movie play route HEVC copy", () => {
     });
 
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("1080p_8mbps");
     });
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
-    const search = router.state.location.search as Record<string, unknown>;
+    const search = searchOf(router);
     expect(search.mode).toBe("1080p_8mbps");
     expect(
       manifestUrls(fetchMock).filter((url) => url.pathname.includes("/remux/")),
@@ -1191,10 +1176,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    Object.defineProperty(video, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_DECODE },
-    });
+    setMediaError(video, MEDIA_ERR_DECODE);
     Object.defineProperty(video, "paused", {
       configurable: true,
       get: () => !playing,
@@ -1204,7 +1186,7 @@ describe("movie play route HEVC copy", () => {
       video.dispatchEvent(new Event("error"));
     });
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("1080p_8mbps");
     });
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
@@ -1226,14 +1208,7 @@ describe("movie play route HEVC copy", () => {
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
     await screen.findByText(/remux unavailable/i);
-    Object.defineProperty(video, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_DECODE },
-    });
-
-    act(() => {
-      video.dispatchEvent(new Event("error"));
-    });
+    failMedia(video, MEDIA_ERR_DECODE);
 
     expect(
       (await screen.findAllByText(/Your browser couldn't play this stream\./)).length,
@@ -1258,16 +1233,10 @@ describe("movie play route HEVC copy", () => {
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
 
-    Object.defineProperty(video, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_DECODE },
-    });
-    act(() => {
-      video.dispatchEvent(new Event("error"));
-    });
+    failMedia(video, MEDIA_ERR_DECODE);
 
     await waitFor(() => {
-      const search = router.state.location.search as Record<string, unknown>;
+      const search = searchOf(router);
       expect(search.mode).toBe("720p_3mbps");
     });
     expect(screen.queryByText("Playback failed")).toBeNull();
@@ -1281,18 +1250,12 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
 
-    Object.defineProperty(video, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_DECODE },
-    });
-    act(() => {
-      video.dispatchEvent(new Event("error"));
-    });
+    failMedia(video, MEDIA_ERR_DECODE);
 
     expect(
       await screen.findByText("The browser could not decode this video stream."),
     ).toBeInTheDocument();
-    const search = router.state.location.search as Record<string, unknown>;
+    const search = searchOf(router);
     expect(search.mode).toBe("1080p_8mbps");
   });
 });

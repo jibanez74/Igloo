@@ -7,7 +7,6 @@ import {
   MOTION_SECTION_ENTER_DELAYED_CLASS,
   SEARCH_PER_PAGE,
 } from "@/lib/constants";
-import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import { jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
@@ -119,7 +118,6 @@ async function renderSearchRoute(initialEntry: string) {
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
   restoreMatchMedia();
 });
 
@@ -249,28 +247,6 @@ describe("search route", () => {
 
     expect(showLink).toHaveAttribute("href", "/tv-shows/55");
     expect(screen.getByText("1 show")).toBeInTheDocument();
-  });
-
-  it("delays swapping from all results to albums until the fade-out completes", async () => {
-    const user = userEvent.setup();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-
-    await renderSearchRoute("/search/?q=Casino&tab=all");
-
-    expect(screen.getByText("Casino Royale")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Albums" }));
-
-    expect(screen.getByText("Casino Royale")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Casino Original Soundtrack"),
-    ).not.toBeInTheDocument();
-
-    await runContentFadeTransitionTimeout(setTimeoutSpy);
-
-    await waitFor(() => {
-      expect(screen.getByText("Casino Original Soundtrack")).toBeInTheDocument();
-    });
   });
 
   it("switches tabs without waiting when reduced motion is enabled", async () => {

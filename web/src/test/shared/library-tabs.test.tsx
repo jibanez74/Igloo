@@ -2,7 +2,7 @@ import { createRef, useState } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Disc3, Grid3X3 } from "lucide-react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import LibraryTabs, { type LibraryTab } from "@/components/shared/LibraryTabs";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
 import {
@@ -42,10 +42,6 @@ function Harness({
     </LibraryTabs>
   );
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("LibraryTabs", () => {
   it("renders one labelled trigger per tab, its icon hidden, and the ref on its trigger", () => {

@@ -101,7 +101,6 @@ async function renderSettingsRoute(
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
   restoreMatchMedia();
 
   if (originalStartViewTransition === undefined) {

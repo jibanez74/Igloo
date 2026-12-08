@@ -279,7 +279,6 @@ describe("useYouTubePlayer API script", () => {
       expect(document.querySelector(scriptSelector)).not.toBe(second);
     } finally {
       document.querySelectorAll('script[src*="youtube.com/iframe_api"]').forEach((node) => node.remove());
-      vi.useRealTimers();
     }
   });
 });

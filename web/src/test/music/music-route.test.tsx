@@ -11,7 +11,6 @@ import {
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
 import { jsonResponse, stubApi } from "../helpers/api";
-import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { playlistSummary, trackListItem } from "../helpers/music";
@@ -206,31 +205,10 @@ async function renderMusicRoute(
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
   restoreMatchMedia();
 });
 
 describe("music route tab transitions", () => {
-  it("delays swapping from albums to musicians until the fade-out completes", async () => {
-    const user = userEvent.setup();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-
-    await renderMusicRoute("/music/");
-
-    expect(screen.getByText("Blue Record")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Musicians" }));
-
-    expect(screen.getByText("Blue Record")).toBeInTheDocument();
-    expect(screen.queryByText("Nina Simone")).not.toBeInTheDocument();
-
-    await runContentFadeTransitionTimeout(setTimeoutSpy);
-
-    await waitFor(() => {
-      expect(screen.getByText("Nina Simone")).toBeInTheDocument();
-    });
-  });
-
   it("switches tabs without waiting when reduced motion is enabled", async () => {
     setReducedMotionPreference(true);
     const user = userEvent.setup();

@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
 import {
   AUTH_USER_KEY,
-  DETAIL_PAGE_CONTENT_ENTER_CLASS,
   PLAYBACK_SETTINGS_KEY,
 } from "@/lib/constants";
 import type { ApiResponseType } from "@/types/api";
@@ -28,11 +27,7 @@ import {
 } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
-import {
-  getDetailMotionWrappers,
-  getHeroMotionWrapper,
-  getLowerMotionWrapper,
-} from "../helpers/motion";
+import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
 
 beforeEach(() => {
   localStorage.clear();
@@ -375,32 +370,7 @@ describe("movie details route motion", () => {
       .closest("time");
     expect(runtime).toHaveAttribute("datetime", "PT116M");
 
-    const wrappers = getDetailMotionWrappers(container);
-    const heroWrapper = getHeroMotionWrapper(container);
-    const lowerWrapper = getLowerMotionWrapper(container);
-    const backdropWrapper = wrappers.find(
-      (element) =>
-        element !== heroWrapper &&
-        element !== lowerWrapper &&
-        element.className.startsWith(DETAIL_PAGE_CONTENT_ENTER_CLASS) &&
-        !element.className.includes("delay-"),
-    );
-
-    expect(wrappers).toHaveLength(3);
-    expect(backdropWrapper).toBeDefined();
-    expect(heroWrapper?.className).toContain("delay-75 motion-reduce:delay-0");
-    expect(lowerWrapper?.className).toContain(
-      "delay-150 motion-reduce:delay-0",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:animate-none",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:opacity-100",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:translate-y-0",
-    );
+    expectThreeStageStagger(container);
   });
 
   it("replays the detail-page stagger when navigating between movie ids on the same route", async () => {
@@ -413,26 +383,11 @@ describe("movie details route motion", () => {
       screen.getByText("Arrival overview for motion verification."),
     ).toBeInTheDocument();
 
-    const firstHeroWrapper = getHeroMotionWrapper(container);
-    expect(firstHeroWrapper).toBeDefined();
-
-    await act(async () => {
-      await router.navigate({
-        to: "/movies/$id",
-        params: { id: "58" },
-      });
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: /Heat/i, level: 1 }),
-      ).toBeInTheDocument();
-    });
-
-    const secondHeroWrapper = getHeroMotionWrapper(container);
-
-    expect(secondHeroWrapper).toBeDefined();
-    expect(secondHeroWrapper).not.toBe(firstHeroWrapper);
+    await expectStaggerReplay(
+      container,
+      () => router.navigate({ to: "/movies/$id", params: { id: "58" } }),
+      () => expect(screen.getByRole("heading", { name: /Heat/i, level: 1 })).toBeInTheDocument(),
+    );
     expect(
       screen.getByText("Heat overview after navigating to a different movie."),
     ).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 import { shouldDirectPlayFallback } from "@/lib/video-playback";
@@ -61,9 +61,6 @@ function hookProps(video: HTMLVideoElement, onFallback: () => void): HookProps {
 }
 
 describe("useDirectPlayFallback", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
 
   it("falls back exactly once when no metadata arrives within the timeout", async () => {
     vi.useFakeTimers();

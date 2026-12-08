@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import UpNextOverlay from "@/components/playback/UpNextOverlay";
 import type { UpNextItem } from "@/types/playback";
 
@@ -16,10 +16,6 @@ function item(overrides: Partial<UpNextItem> = {}): UpNextItem {
 describe("UpNextOverlay", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("names the next episode, focuses Play now, and counts down to it", async () => {

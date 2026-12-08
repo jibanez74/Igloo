@@ -47,7 +47,7 @@ type MockVideoPlayerProps = {
 };
 
 // Records what the room actually hands the player, so the recovery wiring can
-// be asserted rather than assumed (audit H9).
+// be asserted rather than assumed.
 const lastVideoPlayerProps: { current: MockVideoPlayerProps | null } = {
   current: null,
 };
@@ -324,22 +324,10 @@ function buildRoom(overrides: Partial<WatchRoomDetailType> = {}): WatchRoomDetai
     movie_id: 22,
     movie_title: "Arrival",
     movie_poster: null,
-    owner: {
-      id: 1,
-      name: "Room Owner",
-      avatar: null,
-    },
+    owner: { id: 1, name: "Room Owner", avatar: null },
     members: [
-      {
-        id: 1,
-        name: "Room Owner",
-        avatar: null,
-      },
-      {
-        id: 2,
-        name: "Invited Guest",
-        avatar: null,
-      },
+      { id: 1, name: "Room Owner", avatar: null },
+      { id: 2, name: "Invited Guest", avatar: null },
     ],
     playback_mode: "direct",
     audio_track: 0,
@@ -350,24 +338,130 @@ function buildRoom(overrides: Partial<WatchRoomDetailType> = {}): WatchRoomDetai
   };
 }
 
-function renderRoomPage(room: WatchRoomDetailType) {
-  // One envelope per room, as React Query hands back the same data object
-  // until a refetch replaces it.
-  const roomEnvelope = { error: false, data: { room } };
-  useQueryMock.mockImplementation(() => ({
-    data: roomEnvelope,
-    isPending: false,
-    isError: false,
-  }));
-  joinWatchRoomMock.mockImplementation(async (id: number) => ({
-    error: false,
-    data: {
-      room_id: id,
-      joined: true,
-    },
-  }));
+const guestRoom = () => buildRoom({ is_owner: false });
 
+const loaded = (data: unknown) => ({ data, isPending: false, isError: false });
+
+function renderRoomPage(room: WatchRoomDetailType) {
+  // The same data until a refetch replaces it, in a new result object on
+  // every read, as React Query hands them out.
+  const roomEnvelope = { error: false, data: { room } };
+  useQueryMock.mockImplementation(() => loaded(roomEnvelope));
   return renderWithQueryClient(<WatchRoomPageContent roomId={room.id} />);
+}
+
+function renderRoomQueryError(status: number, message: string) {
+  useQueryMock.mockImplementation(() =>
+    loaded({ error: true, message, status }),
+  );
+  renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+}
+
+async function waitForSocket(count = 1) {
+  await waitFor(() => {
+    expect(FakeWebSocket.instances).toHaveLength(count);
+  });
+  return FakeWebSocket.instances[count - 1];
+}
+
+async function waitForJoin() {
+  await waitFor(() => {
+    expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
+  });
+}
+
+function playback(
+  type: "room_snapshot" | "playback_changed",
+  paused: boolean,
+  positionSec: number,
+  extra: Record<string, unknown> = {},
+  updatedAt = "2026-04-18T12:00:00Z",
+) {
+  return {
+    type,
+    room_id: 7,
+    playback: { paused, position_sec: positionSec, updated_at: updatedAt },
+    ...extra,
+  };
+}
+
+const lastSent = (socket: FakeWebSocket) =>
+  JSON.parse(socket.sentMessages.at(-1) ?? "{}");
+
+const sent = (socket: FakeWebSocket) =>
+  socket.sentMessages
+    .map(message => JSON.parse(message) as { type: string; position_sec?: number })
+    .filter(message => message.type !== "ping");
+
+function pressKey(key: string) {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(event);
+  return event;
+}
+
+function stubPlay(play: () => Promise<void>) {
+  const video = mockVideoController.element!;
+  Object.defineProperty(video, "play", { configurable: true, value: vi.fn(play) });
+  return video;
+}
+
+// One wait for both, so a second socket that opens before the video mounts
+// still fails it.
+async function waitForSocketAndVideo() {
+  await waitFor(() => {
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(mockVideoController.element).not.toBeNull();
+  });
+  return FakeWebSocket.instances[0];
+}
+
+// Closes the socket with setTimeout stubbed, runs the reconnect it scheduled
+// (the timeout `isReconnect` accepts) and returns every matching delay
+// scheduled meanwhile, so a duplicate timer shows.
+function closeAndRunReconnect(
+  socket: FakeWebSocket,
+  isReconnect: (timeout: number) => boolean,
+) {
+  let reconnect: (() => void) | undefined;
+  const delays: number[] = [];
+  const setTimeoutSpy = vi
+    .spyOn(window, "setTimeout")
+    .mockImplementation((handler: TimerHandler, timeout?: number) => {
+      if (
+        typeof handler === "function" &&
+        typeof timeout === "number" &&
+        isReconnect(timeout)
+      ) {
+        reconnect = handler as () => void;
+        delays.push(timeout);
+      }
+      return 1 as unknown as ReturnType<typeof window.setTimeout>;
+    });
+  try {
+    act(() => socket.serverClose());
+    if (!reconnect) {
+      throw new Error("Expected a reconnect to be scheduled.");
+    }
+    act(() => reconnect!());
+  } finally {
+    setTimeoutSpy.mockRestore();
+  }
+  return delays;
+}
+
+// Under fake timers: drops the socket and lets the first reconnect (one
+// second later) start.
+async function dropAndReconnect(socket: FakeWebSocket) {
+  await act(async () => {
+    socket.serverClose();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
 }
 
 describe("WatchRoomPageContent", () => {
@@ -382,6 +476,10 @@ describe("WatchRoomPageContent", () => {
     navigateMock.mockReset();
     useQueryMock.mockReset();
     joinWatchRoomMock.mockReset();
+    joinWatchRoomMock.mockImplementation(async (id: number) => ({
+      error: false,
+      data: { room_id: id, joined: true },
+    }));
     deleteWatchRoomMock.mockReset();
     getWatchRoomMock.mockReset();
     // Any test that reconnects re-reads the room: answer as the real helper
@@ -398,11 +496,9 @@ describe("WatchRoomPageContent", () => {
   afterEach(() => {
     globalThis.WebSocket = originalWebSocket;
     prefersCoarse.value = false;
-    vi.useRealTimers();
   });
 
-  // Music used to keep playing under the room: the video page and trailers
-  // paused it, the room never did.
+  // The video page and trailers pause music, so the room must too.
   it("pauses music and takes its keyboard shortcuts from the moment it mounts", () => {
     useQueryMock.mockImplementation(() => ({
       data: undefined,
@@ -421,16 +517,12 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("does not send a redundant join message when the websocket opens", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    await waitForJoin();
+    const socket = await waitForSocket();
 
-    expect(FakeWebSocket.instances[0].sentMessages).toEqual([]);
+    expect(socket.sentMessages).toEqual([]);
   });
 
   it("shows the unavailable state for invalid parsed route ids", async () => {
@@ -460,25 +552,14 @@ describe("WatchRoomPageContent", () => {
 
   it("waits for the media to be ready before applying synced playback", async () => {
     mockVideoController.readyState = 0;
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    await waitForJoin();
+    const socket = await waitForSocket();
 
-    FakeWebSocket.instances[0].emitMessage({
-      type: "room_snapshot",
-      room_id: 7,
-      playback: {
-        paused: false,
-        position_sec: 37,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-      connected_user_ids: [1, 2],
-    });
+    socket.emitMessage(
+      playback("room_snapshot", false, 37, { connected_user_ids: [1, 2] }),
+    );
 
     expect(mockVideoController.currentTime).toBe(0);
     expect(mockVideoController.playCalls).toBe(0);
@@ -500,40 +581,22 @@ describe("WatchRoomPageContent", () => {
 
   it("holds seek shortcuts until the media has a timeline", async () => {
     mockVideoController.readyState = 0;
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
+    await waitForJoin();
 
-    const event = new KeyboardEvent("keydown", {
-      key: "l",
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(event);
-
-    expect(event.defaultPrevented).toBe(false);
+    expect(pressKey("l").defaultPrevented).toBe(false);
   });
 
   // The Play button works before the stream loads (the press takes over the
   // join snapshot), so the shortcut does too.
   it("plays from the keyboard before the media has loaded, as the button does", async () => {
     mockVideoController.readyState = 0;
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
+    await waitForJoin();
 
-    const event = new KeyboardEvent("keydown", {
-      key: "k",
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(event);
-
-    expect(event.defaultPrevented).toBe(true);
+    expect(pressKey("k").defaultPrevented).toBe(true);
     await waitFor(() => {
       expect(mockVideoController.playCalls).toBe(1);
     });
@@ -541,18 +604,11 @@ describe("WatchRoomPageContent", () => {
 
   it("allows playback keyboard shortcuts once the media can play", async () => {
     mockVideoController.readyState = 3;
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
+    await waitForJoin();
 
-    const event = new KeyboardEvent("keydown", {
-      key: "k",
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(event);
+    const event = pressKey("k");
 
     await waitFor(() => {
       expect(event.defaultPrevented).toBe(true);
@@ -564,7 +620,7 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("lists the keyboard shortcuts for screen readers", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
     await screen.findByTestId("video-player");
 
@@ -576,17 +632,12 @@ describe("WatchRoomPageContent", () => {
   it("drops the shortcut list on a touch-first device and keeps the shortcuts bound", async () => {
     prefersCoarse.value = true;
     mockVideoController.readyState = 3;
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
     await screen.findByTestId("video-player");
     expect(screen.queryByText(/Keyboard shortcuts:/)).not.toBeInTheDocument();
 
-    const event = new KeyboardEvent("keydown", {
-      key: "k",
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(event);
+    pressKey("k");
 
     await waitFor(() => {
       expect(mockVideoController.playCalls).toBe(1);
@@ -594,13 +645,9 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("updates connected members and announces presence changes", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
-    const socket = FakeWebSocket.instances[0];
+    const socket = await waitForSocket();
     socket.emitMessage({
       type: "room_snapshot",
       room_id: 7,
@@ -611,27 +658,18 @@ describe("WatchRoomPageContent", () => {
       expect(screen.getByText("1 connected now")).toBeInTheDocument();
     });
 
-    const membersPanel = screen.getByText("People in this room").closest("aside");
-    if (!membersPanel) {
-      throw new Error("members panel was not rendered");
-    }
-    const ownerRow = within(membersPanel).getByText("Room Owner").closest("li");
-    const guestRow = within(membersPanel).getByText("Invited Guest").closest("li");
-    if (!ownerRow || !guestRow) {
-      throw new Error("member rows were not rendered");
-    }
+    const membersPanel = screen.getByText("People in this room").closest("aside")!;
+    const ownerRow = within(membersPanel).getByText("Room Owner").closest("li")!;
+    const guestRow = within(membersPanel).getByText("Invited Guest").closest("li")!;
 
     expect(within(ownerRow).getByText("Connected")).toBeInTheDocument();
     expect(within(guestRow).getByText("Away")).toBeInTheDocument();
 
+    const guest = { id: 2, name: "Invited Guest", avatar: null };
     socket.emitMessage({
       type: "member_joined",
       room_id: 7,
-      member: {
-        id: 2,
-        name: "Invited Guest",
-        avatar: null,
-      },
+      member: guest,
       connected_user_ids: [1, 2],
     });
 
@@ -644,11 +682,7 @@ describe("WatchRoomPageContent", () => {
     socket.emitMessage({
       type: "member_left",
       room_id: 7,
-      member: {
-        id: 2,
-        name: "Invited Guest",
-        avatar: null,
-      },
+      member: guest,
       connected_user_ids: [1],
     });
 
@@ -692,7 +726,7 @@ describe("WatchRoomPageContent", () => {
 
   // An invitee leaves for good from the header; the owner never sees it.
   it("offers an invitee Leave room as an outline removal", () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
     const leave = screen.getByRole("button", { name: "Leave watch room for Arrival" });
     expect(leave).toHaveAttribute("data-variant", "outline-destructive");
@@ -707,115 +741,58 @@ describe("WatchRoomPageContent", () => {
 
   it("sends playback events for local play, pause, and seek controls", async () => {
     const user = userEvent.setup();
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
-    const socket = FakeWebSocket.instances[0];
-    for (const name of [
-      `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`,
-      "Play playback",
-      `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
-      "Fullscreen",
-    ]) {
+    const socket = await waitForSocket();
+    const rewind = `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`;
+    const forward = `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`;
+    for (const name of [rewind, "Play playback", forward, "Fullscreen"]) {
       expect(screen.getByRole("button", { name })).toHaveClass(
         ...MOTION_PLAYER_CHROME_BUTTON_CLASS.split(" "),
       );
     }
 
-    await user.click(screen.getByRole("button", { name: /play playback/i }));
-
-    await waitFor(() => {
-      expect(JSON.parse(socket.sentMessages.at(-1) ?? "{}")).toEqual({
-        type: "play",
-        position_sec: 0,
+    for (const [button, message] of [
+      [/play playback/i, { type: "play", position_sec: 0 }],
+      [forward, { type: "seek", position_sec: MOVIE_SEEK_STEP_SEC }],
+      [/pause playback/i, { type: "pause", position_sec: MOVIE_SEEK_STEP_SEC }],
+      [rewind, { type: "seek", position_sec: 0 }],
+    ] as const) {
+      await user.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => {
+        expect(lastSent(socket)).toEqual(message);
       });
-    });
-
-    await user.click(
-      screen.getByRole("button", {
-        name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
-      }),
-    );
-
-    await waitFor(() => {
-      expect(JSON.parse(socket.sentMessages.at(-1) ?? "{}")).toEqual({
-        type: "seek",
-        position_sec: MOVIE_SEEK_STEP_SEC,
-      });
-    });
-
-    await user.click(screen.getByRole("button", { name: /pause playback/i }));
-
-    await waitFor(() => {
-      expect(JSON.parse(socket.sentMessages.at(-1) ?? "{}")).toEqual({
-        type: "pause",
-        position_sec: MOVIE_SEEK_STEP_SEC,
-      });
-    });
-
-    await user.click(
-      screen.getByRole("button", {
-        name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`,
-      }),
-    );
-
-    await waitFor(() => {
-      expect(JSON.parse(socket.sentMessages.at(-1) ?? "{}")).toEqual({
-        type: "seek",
-        position_sec: 0,
-      });
-    });
+    }
   });
 
   it("sends heartbeat pings while the realtime socket stays open", async () => {
     const callbacks: { heartbeat?: () => void } = {};
-    const setIntervalSpy = vi
-      .spyOn(window, "setInterval")
-      .mockImplementation((handler: TimerHandler) => {
-        if (typeof handler === "function") {
-          callbacks.heartbeat = handler as () => void;
-        }
-        return 1 as unknown as ReturnType<typeof window.setInterval>;
-      });
-    const clearIntervalSpy = vi
-      .spyOn(window, "clearInterval")
-      .mockImplementation(() => undefined);
-
-    try {
-      renderRoomPage(buildRoom({ is_owner: false }));
-
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(1);
-        expect(callbacks.heartbeat).toBeDefined();
-      });
-
-      const socket = FakeWebSocket.instances[0];
-      const heartbeat = callbacks.heartbeat;
-      if (!heartbeat) {
-        throw new Error("Expected heartbeat callback to be registered.");
+    vi.spyOn(window, "setInterval").mockImplementation((handler: TimerHandler) => {
+      if (typeof handler === "function") {
+        callbacks.heartbeat = handler as () => void;
       }
-      heartbeat();
+      return 1 as unknown as ReturnType<typeof window.setInterval>;
+    });
+    vi.spyOn(window, "clearInterval").mockImplementation(() => undefined);
 
-      expect(JSON.parse(socket.sentMessages.at(-1) ?? "{}")).toEqual({
-        type: "ping",
-      });
-    } finally {
-      setIntervalSpy.mockRestore();
-      clearIntervalSpy.mockRestore();
-    }
+    renderRoomPage(guestRoom());
+
+    await waitFor(() => {
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(callbacks.heartbeat).toBeDefined();
+    });
+    callbacks.heartbeat!();
+
+    expect(lastSent(FakeWebSocket.instances[0])).toEqual({ type: "ping" });
   });
 
   it("ignores malformed websocket messages and reconnects after an unintentional close", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
     await waitFor(() => {
       expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
       expect(FakeWebSocket.instances).toHaveLength(1);
     });
-
     const firstSocket = FakeWebSocket.instances[0];
     firstSocket.emitRawMessage("{not json");
     firstSocket.emitMessage({
@@ -828,30 +805,7 @@ describe("WatchRoomPageContent", () => {
       expect(screen.getByText("2 connected now")).toBeInTheDocument();
     });
 
-    const callbacks: { reconnect?: () => void } = {};
-    const setTimeoutSpy = vi
-      .spyOn(window, "setTimeout")
-      .mockImplementation((handler: TimerHandler, timeout?: number) => {
-        if (timeout === 1000 && typeof handler === "function") {
-          callbacks.reconnect = handler as () => void;
-        }
-        return 1 as unknown as ReturnType<typeof window.setTimeout>;
-      });
-
-    try {
-      act(() => {
-        firstSocket.serverClose();
-      });
-      const reconnect = callbacks.reconnect;
-      if (!reconnect) {
-        throw new Error("Expected reconnect callback to be registered.");
-      }
-      act(() => {
-        reconnect();
-      });
-    } finally {
-      setTimeoutSpy.mockRestore();
-    }
+    closeAndRunReconnect(firstSocket, (timeout) => timeout === 1000);
 
     await waitFor(() => {
       expect(joinWatchRoomMock).toHaveBeenCalledTimes(2);
@@ -863,12 +817,9 @@ describe("WatchRoomPageContent", () => {
   it("gives up on a socket whose handshake hangs and connects again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     FakeWebSocket.hang = true;
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-    const hung = FakeWebSocket.instances[0];
+    const hung = await waitForSocket();
     expect(hung.readyState).toBe(FakeWebSocket.CONNECTING);
 
     // Short of the timeout, the page is still waiting on it. The margin is
@@ -901,7 +852,7 @@ describe("WatchRoomPageContent", () => {
 
   it("leaves a socket that opened in time alone", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
     expect(await screen.findByText("Realtime sync connected")).toBeInTheDocument();
 
     await act(async () => {
@@ -913,59 +864,22 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("keeps reconnecting with capped backoff after more than five consecutive failures", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
-
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    renderRoomPage(guestRoom());
+    await waitForSocket();
 
     // Subsequent sockets never fire "open", so every close below counts as
     // a consecutive connection failure and the backoff must keep growing.
     FakeWebSocket.autoOpen = false;
 
     const scheduledDelays: number[] = [];
-
     for (let failure = 1; failure <= 7; failure++) {
-      const socket = FakeWebSocket.instances.at(-1);
-      if (!socket) {
-        throw new Error("Expected an active socket.");
-      }
-
-      const callbacks: { reconnect?: () => void } = {};
-      const setTimeoutSpy = vi
-        .spyOn(window, "setTimeout")
-        .mockImplementation((handler: TimerHandler, timeout?: number) => {
-          if (
-            typeof handler === "function" &&
-            typeof timeout === "number" &&
-            timeout >= 1000
-          ) {
-            callbacks.reconnect = handler as () => void;
-            scheduledDelays.push(timeout);
-          }
-          return 1 as unknown as ReturnType<typeof window.setTimeout>;
-        });
-
-      try {
-        act(() => {
-          socket.serverClose();
-        });
-        const reconnect = callbacks.reconnect;
-        if (!reconnect) {
-          throw new Error(
-            `Expected a reconnect to be scheduled after failure ${failure}.`,
-          );
-        }
-        act(() => {
-          reconnect();
-        });
-      } finally {
-        setTimeoutSpy.mockRestore();
-      }
-
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(failure + 1);
-      });
+      scheduledDelays.push(
+        ...closeAndRunReconnect(
+          FakeWebSocket.instances.at(-1)!,
+          (timeout) => timeout >= 1000,
+        ),
+      );
+      await waitForSocket(failure + 1);
     }
 
     expect(scheduledDelays).toEqual([
@@ -974,25 +888,13 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("only hard-seeks a playing room when it drifts past the sync threshold", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
-
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocket();
     mockVideoController.currentTime = 10;
 
     // Playing, a drift below the 1.5s threshold is left alone: every hard
     // seek stutters.
-    FakeWebSocket.instances[0].emitMessage({
-      type: "playback_changed",
-      room_id: 7,
-      playback: {
-        paused: false,
-        position_sec: 10.8,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-    });
+    socket.emitMessage(playback("playback_changed", false, 10.8));
 
     await waitFor(() => {
       expect(mockVideoController.playCalls).toBe(1);
@@ -1003,38 +905,20 @@ describe("WatchRoomPageContent", () => {
   // A paused member left up to 1.5 s off showed the room's time over its own
   // frame, and its next Play moved the whole room back by the difference.
   it("puts a paused member exactly on the room's position", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
-
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocket();
     mockVideoController.currentTime = 10;
 
-    FakeWebSocket.instances[0].emitMessage({
-      type: "playback_changed",
-      room_id: 7,
-      playback: {
-        paused: true,
-        position_sec: 10.8,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-    });
+    socket.emitMessage(playback("playback_changed", true, 10.8));
 
     await waitFor(() => {
       expect(mockVideoController.currentTime).toBe(10.8);
     });
 
     // Drift far past the threshold: the player must hard-seek.
-    FakeWebSocket.instances[0].emitMessage({
-      type: "playback_changed",
-      room_id: 7,
-      playback: {
-        paused: true,
-        position_sec: 40,
-        updated_at: "2026-04-18T12:00:05Z",
-      },
-    });
+    socket.emitMessage(
+      playback("playback_changed", true, 40, {}, "2026-04-18T12:00:05Z"),
+    );
 
     await waitFor(() => {
       expect(mockVideoController.currentTime).toBe(40);
@@ -1044,67 +928,31 @@ describe("WatchRoomPageContent", () => {
   it("compensates for time elapsed between receiving a sync and media readiness", async () => {
     const baseNow = Date.now();
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(baseNow);
+    mockVideoController.readyState = 0;
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocket();
 
-    try {
-      mockVideoController.readyState = 0;
-      renderRoomPage(buildRoom({ is_owner: false }));
+    socket.emitMessage(playback("playback_changed", false, 50));
 
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(1);
-      });
+    // Media takes two (mocked) seconds to become ready; the applied
+    // position must include that elapsed time.
+    nowSpy.mockReturnValue(baseNow + 2000);
+    mockVideoController.setReadyState(4);
 
-      FakeWebSocket.instances[0].emitMessage({
-        type: "playback_changed",
-        room_id: 7,
-        playback: {
-          paused: false,
-          position_sec: 50,
-          updated_at: "2026-04-18T12:00:00Z",
-        },
-      });
-
-      // Media takes two (mocked) seconds to become ready; the applied
-      // position must include that elapsed time.
-      nowSpy.mockReturnValue(baseNow + 2000);
-      mockVideoController.setReadyState(4);
-
-      await waitFor(() => {
-        expect(mockVideoController.currentTime).toBe(52);
-        expect(mockVideoController.playCalls).toBe(1);
-      });
-    } finally {
-      nowSpy.mockRestore();
-    }
+    await waitFor(() => {
+      expect(mockVideoController.currentTime).toBe(52);
+      expect(mockVideoController.playCalls).toBe(1);
+    });
   });
 
   it("surfaces an autoplay-permission error when the browser blocks synced play", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
-
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-      expect(mockVideoController.element).not.toBeNull();
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocketAndVideo();
+    stubPlay(async () => {
+      throw new DOMException("play blocked", "NotAllowedError");
     });
 
-    const video = mockVideoController.element;
-    if (!video) {
-      throw new Error("Expected mock video element.");
-    }
-    Object.defineProperty(video, "play", {
-      configurable: true,
-      value: vi.fn(async () => {
-        throw new DOMException("play blocked", "NotAllowedError");
-      }),
-    });
-
-    FakeWebSocket.instances[0].emitMessage({
-      type: "playback_changed",
-      room_id: 7,
-      playback: {
-        paused: false,
-        position_sec: 30,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-    });
+    socket.emitMessage(playback("playback_changed", false, 30));
 
     await waitFor(() => {
       expect(
@@ -1114,7 +962,7 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("broadcasts a pause to the room when local playback ends", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
     await waitFor(() => {
       expect(FakeWebSocket.instances).toHaveLength(1);
@@ -1126,9 +974,8 @@ describe("WatchRoomPageContent", () => {
       mockVideoController.onEnded?.();
     });
 
-    const socket = FakeWebSocket.instances[0];
     await waitFor(() => {
-      expect(JSON.parse(socket.sentMessages.at(-1) ?? "{}")).toEqual({
+      expect(lastSent(FakeWebSocket.instances[0])).toEqual({
         type: "pause",
         position_sec: 118,
       });
@@ -1136,42 +983,26 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("closes the socket intentionally on unmount without scheduling a reconnect", async () => {
-    const { unmount } = renderRoomPage(buildRoom({ is_owner: false }));
-
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-    const socket = FakeWebSocket.instances[0];
-
+    const { unmount } = renderRoomPage(guestRoom());
+    const socket = await waitForSocket();
     const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-    try {
-      unmount();
 
-      expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
-      const reconnectSchedules = setTimeoutSpy.mock.calls.filter(
-        ([, timeout]) => typeof timeout === "number" && timeout >= 1000,
-      );
-      expect(reconnectSchedules).toHaveLength(0);
-    } finally {
-      setTimeoutSpy.mockRestore();
-    }
+    unmount();
+
+    expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
+    const reconnectSchedules = setTimeoutSpy.mock.calls.filter(
+      ([, timeout]) => typeof timeout === "number" && timeout >= 1000,
+    );
+    expect(reconnectSchedules).toHaveLength(0);
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
   it("redirects invited members gracefully when the room_deleted event arrives", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
+    await waitForJoin();
+    const socket = await waitForSocket();
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
-    FakeWebSocket.instances[0].emitMessage({
-      type: "room_deleted",
-      room_id: 7,
-    });
+    socket.emitMessage({ type: "room_deleted", room_id: 7 });
 
     await waitFor(() => {
       expect(showInfoMock).toHaveBeenCalledWith(
@@ -1183,23 +1014,18 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("drops the closed room from this viewer's cache when room_deleted arrives", async () => {
-    const { queryClient } = renderRoomPage(buildRoom({ is_owner: false }));
+    const { queryClient } = renderRoomPage(guestRoom());
     queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
       error: false,
-      data: { room: buildRoom({ is_owner: false }) },
+      data: { room: guestRoom() },
     });
     queryClient.setQueryData([WATCH_ROOMS_KEY], {
       error: false,
       data: { rooms: [{ id: 7 }, { id: 8 }] },
     });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    const socket = await waitForSocket();
 
-    FakeWebSocket.instances[0].emitMessage({
-      type: "room_deleted",
-      room_id: 7,
-    });
+    socket.emitMessage({ type: "room_deleted", room_id: 7 });
 
     await waitFor(() => {
       expect(navigateMock).toHaveBeenCalledWith({ to: "/", replace: true });
@@ -1219,13 +1045,7 @@ describe("WatchRoomPageContent", () => {
     [403, "access denied"],
     [404, "404 - The resource you requested was not found."],
   ])("words a %i on the room query as gone or not invited", async (status, message) => {
-    useQueryMock.mockImplementation(() => ({
-      data: { error: true, message, status },
-      isPending: false,
-      isError: false,
-    }));
-
-    renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+    renderRoomQueryError(status, message);
 
     expect(screen.getByText("Watch room unavailable")).toBeInTheDocument();
     expect(
@@ -1236,25 +1056,13 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("keeps the server's message for any other client error", async () => {
-    useQueryMock.mockImplementation(() => ({
-      data: { error: true, message: "The room is being rebuilt.", status: 409 },
-      isPending: false,
-      isError: false,
-    }));
-
-    renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+    renderRoomQueryError(409, "The room is being rebuilt.");
 
     expect(screen.getByText("The room is being rebuilt.")).toBeInTheDocument();
   });
 
   it("words a server error itself instead of showing the server's text", async () => {
-    useQueryMock.mockImplementation(() => ({
-      data: { error: true, message: "failed to get watch room", status: 500 },
-      isPending: false,
-      isError: false,
-    }));
-
-    renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+    renderRoomQueryError(500, "failed to get watch room");
 
     expect(
       screen.getByText("This watch room could not be loaded or you do not have access to it."),
@@ -1262,26 +1070,15 @@ describe("WatchRoomPageContent", () => {
     expect(screen.queryByText("failed to get watch room")).not.toBeInTheDocument();
   });
 
-  // A join that throws (offline, a proxy dropping the request) used to end
-  // syncing until the page was reloaded; it now waits and tries again.
+  // A join that throws (offline, a proxy dropping the request) must not end
+  // syncing until the page is reloaded; the page waits and tries again.
   it("keeps reconnecting when joining the room throws", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    useQueryMock.mockImplementation(() => ({
-      data: {
-        error: false,
-        data: {
-          room: buildRoom({ is_owner: false }),
-        },
-      },
-      isPending: false,
-      isError: false,
-    }));
     joinWatchRoomMock.mockRejectedValueOnce(new Error("Network offline"));
-    joinWatchRoomMock.mockImplementation(async (id: number) => ({
-      error: false,
-      data: { room_id: id, joined: true },
-    }));
-
+    // A new but equal room on every read: the retry must not hang on identity.
+    useQueryMock.mockImplementation(() =>
+      loaded({ error: false, data: { room: guestRoom() } }),
+    );
     renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
 
     expect(
@@ -1297,9 +1094,7 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => {
       expect(joinWatchRoomMock).toHaveBeenCalledTimes(2);
     });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    await waitForSocket();
     expect(await screen.findByText("Realtime sync connected")).toBeInTheDocument();
     expect(navigateMock).not.toHaveBeenCalled();
   });
@@ -1307,9 +1102,7 @@ describe("WatchRoomPageContent", () => {
   it("fits inside the shell and lists only people under its people heading", async () => {
     const { container } = renderRoomPage(buildRoom({ movie_poster: "/arrival.jpg" }));
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
+    await waitForJoin();
 
     // The shell already adds its header and padding; a min-h-screen root
     // made the page scroll past its content.
@@ -1322,11 +1115,9 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("renders the real volume control without crashing", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
+    renderRoomPage(guestRoom());
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
+    await waitForJoin();
 
     expect(
       screen.getByRole("group", { name: /volume control/i }),
@@ -1337,9 +1128,8 @@ describe("WatchRoomPageContent", () => {
     expect(screen.getByText(/arrival/i)).toBeInTheDocument();
   });
 
-  // Fullscreen took the whole room page: the header stayed on screen, the
-  // video kept its card's width and the transport row fell below the screen.
-  // The player card alone is what goes fullscreen.
+  // The player card alone goes fullscreen: taking the whole page left the
+  // header on screen and pushed the transport row below it.
   it("takes only the player card fullscreen, transport row included", async () => {
     const user = userEvent.setup();
     const requested: Element[] = [];
@@ -1460,9 +1250,7 @@ describe("WatchRoomPageContent", () => {
     mockVideoController.readyState = 3;
     const user = userEvent.setup();
     renderRoomPage(buildRoom({ is_owner: true }));
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
+    await waitForJoin();
 
     const video = screen.getByTestId("video-player");
     const player = video.closest("section")!;
@@ -1477,12 +1265,7 @@ describe("WatchRoomPageContent", () => {
     await user.click(screen.getByRole("button", { name: "Exit expanded view" }));
     expect(player).not.toHaveClass("fixed");
 
-    const press = new KeyboardEvent("keydown", {
-      key: "f",
-      bubbles: true,
-      cancelable: true,
-    });
-    document.body.dispatchEvent(press);
+    pressKey("f");
     await waitFor(() => {
       expect(player).toHaveClass("fixed", "inset-0");
     });
@@ -1493,9 +1276,7 @@ describe("WatchRoomPageContent", () => {
   it("redirects only once for owner-initiated deletion", async () => {
     deleteWatchRoomMock.mockResolvedValue({
       error: false,
-      data: {
-        deleted: true,
-      },
+      data: { deleted: true },
     });
 
     const user = userEvent.setup();
@@ -1512,12 +1293,8 @@ describe("WatchRoomPageContent", () => {
       return Promise.resolve();
     });
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    await waitForJoin();
+    const socket = await waitForSocket();
 
     await user.click(
       screen.getByRole("button", { name: /close watch room for arrival/i }),
@@ -1534,17 +1311,13 @@ describe("WatchRoomPageContent", () => {
       );
     });
 
-    expect(navigateMock).toHaveBeenCalledTimes(1);
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/", replace: true });
+    expect(navigateMock).toHaveBeenCalledExactlyOnceWith({ to: "/", replace: true });
     expect(roomCachedWhenLeaving).toBeDefined();
     await waitFor(() => {
       expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toBeUndefined();
     });
 
-    FakeWebSocket.instances[0].emitMessage({
-      type: "room_deleted",
-      room_id: 7,
-    });
+    socket.emitMessage({ type: "room_deleted", room_id: 7 });
 
     expect(navigateMock).toHaveBeenCalledTimes(1);
     expect(showInfoMock).not.toHaveBeenCalled();
@@ -1552,25 +1325,10 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("rejoins and replaces the realtime connection when the mounted page switches rooms", async () => {
-    let currentRoom = buildRoom({ id: 7, is_owner: false });
-
-    useQueryMock.mockImplementation(() => ({
-      data: {
-        error: false,
-        data: {
-          room: currentRoom,
-        },
-      },
-      isPending: false,
-      isError: false,
-    }));
-    joinWatchRoomMock.mockImplementation(async (id: number) => ({
-      error: false,
-      data: {
-        room_id: id,
-        joined: true,
-      },
-    }));
+    let currentRoom = guestRoom();
+    useQueryMock.mockImplementation(() =>
+      loaded({ error: false, data: { room: currentRoom } }),
+    );
 
     // The route keys the page on the room id, as here.
     const view = renderWithQueryClient(
@@ -1580,11 +1338,7 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => {
       expect(joinWatchRoomMock).toHaveBeenNthCalledWith(1, 7);
     });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
-    const firstSocket = FakeWebSocket.instances[0];
+    const firstSocket = await waitForSocket();
     expect(firstSocket.url).toContain("/api/watch-rooms/7/ws");
     expect(navigateMock).not.toHaveBeenCalled();
 
@@ -1601,11 +1355,7 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => {
       expect(joinWatchRoomMock).toHaveBeenNthCalledWith(2, 8);
     });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(2);
-    });
-
-    const secondSocket = FakeWebSocket.instances[1];
+    const secondSocket = await waitForSocket(2);
     expect(firstSocket.readyState).toBe(FakeWebSocket.CLOSED);
     expect(secondSocket.url).toContain("/api/watch-rooms/8/ws");
     expect(secondSocket.readyState).toBe(FakeWebSocket.OPEN);
@@ -1614,41 +1364,19 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("does not rejoin or recreate the socket when the same room gets a new object reference", async () => {
-    let currentRoom = buildRoom({ id: 7, is_owner: false });
-
-    useQueryMock.mockImplementation(() => ({
-      data: {
-        error: false,
-        data: {
-          room: currentRoom,
-        },
-      },
-      isPending: false,
-      isError: false,
-    }));
-    joinWatchRoomMock.mockImplementation(async (id: number) => ({
-      error: false,
-      data: {
-        room_id: id,
-        joined: true,
-      },
-    }));
+    let currentRoom = guestRoom();
+    useQueryMock.mockImplementation(() =>
+      loaded({ error: false, data: { room: currentRoom } }),
+    );
 
     const view = renderWithQueryClient(
       <WatchRoomPageContent roomId={currentRoom.id} />,
     );
 
-    await waitFor(() => {
-      expect(joinWatchRoomMock).toHaveBeenCalledWith(7);
-    });
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-
-    const firstSocket = FakeWebSocket.instances[0];
+    await waitForJoin();
+    const firstSocket = await waitForSocket();
 
     currentRoom = buildRoom({
-      id: 7,
       is_owner: false,
       movie_title: "Arrival: Director's Cut",
     });
@@ -1666,8 +1394,8 @@ describe("WatchRoomPageContent", () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
-  // Before this the room passed no recovery props at all, so a fragment 404 or
-  // a capacity 503 went straight to a dead "Stream error" (audit H9).
+  // Without recovery props a fragment 404 or a capacity 503 goes straight to
+  // a dead "Stream error".
   it("wires HLS recovery for a transcoding room", async () => {
     renderRoomPage(buildRoom({ playback_mode: "720p_3mbps" }));
 
@@ -1680,30 +1408,32 @@ describe("WatchRoomPageContent", () => {
     expect(typeof props?.onCapacityBusy).toBe("function");
   });
 
-  it("exhausts the capacity budget across successive reload URLs", async () => {
-    renderRoomPage(buildRoom({ playback_mode: "720p_3mbps" }));
-
-    await screen.findByTestId("video-player");
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-    const socket = FakeWebSocket.instances[0];
-
-    for (let attempt = 1; attempt <= HLS_CAPACITY_RETRY_MAX_ATTEMPTS; attempt++) {
-      act(() => {
-        lastVideoPlayerProps.current?.onCapacityBusy?.(0);
-      });
+  // Reports `fail` once per allowed attempt, each reloading the stream.
+  async function useUpRecovery(
+    maxAttempts: number,
+    fail: () => void,
+    afterReload = () => {},
+  ) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      act(fail);
       await waitFor(() => {
         expect(lastVideoPlayerProps.current?.src).toContain(
           `reload=${attempt}`,
         );
       });
+      afterReload();
     }
+  }
 
+  it("exhausts the capacity budget across successive reload URLs", async () => {
+    renderRoomPage(buildRoom({ playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+
+    const busy = () => lastVideoPlayerProps.current?.onCapacityBusy?.(0);
+    await useUpRecovery(HLS_CAPACITY_RETRY_MAX_ATTEMPTS, busy);
     const exhaustedSrc = lastVideoPlayerProps.current?.src;
-    act(() => {
-      lastVideoPlayerProps.current?.onCapacityBusy?.(0);
-    });
+    act(busy);
 
     await waitFor(() => {
       expect(
@@ -1719,80 +1449,55 @@ describe("WatchRoomPageContent", () => {
   });
 
   // Pressing Pause while a play is still pending (or a stream reload) rejects
-  // that play with AbortError. It used to show "Playback failed" and switch
-  // the keepalive and media session off.
+  // that play with AbortError, which is not a playback failure.
   it("does not report a local play that was cut short", async () => {
     const user = userEvent.setup();
-    renderRoomPage(buildRoom({ is_owner: false }));
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-      expect(mockVideoController.element).not.toBeNull();
-    });
-    const socket = FakeWebSocket.instances[0];
-    Object.defineProperty(mockVideoController.element, "play", {
-      configurable: true,
-      value: vi.fn(async () => {
-        throw new DOMException(
-          "The play() request was interrupted by a call to pause().",
-          "AbortError",
-        );
-      }),
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocketAndVideo();
+    stubPlay(async () => {
+      throw new DOMException(
+        "The play() request was interrupted by a call to pause().",
+        "AbortError",
+      );
     });
 
     await user.click(screen.getByRole("button", { name: /play playback/i }));
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/playback failed/i)).toBeNull();
-    expect(socket.sentMessages.map((message) => JSON.parse(message).type)).not.toContain("play");
+    expect(sent(socket).map((message) => message.type)).not.toContain("play");
   });
 
-  // The room's join snapshot waits for the media to load. A Play pressed
-  // meanwhile used to be paused by it at loadedmetadata (the snapshot said the
-  // room was paused), so the press was lost. The press is newer: the room's
-  // position still applies, its paused state does not.
+  // The room's join snapshot waits for the media to load, and must not pause
+  // a Play pressed meanwhile: the press is newer, so the room's position
+  // still applies but its paused state does not.
   it("lets a Play pressed before the stream loads win over the join snapshot", async () => {
     const user = userEvent.setup();
     mockVideoController.readyState = 0;
-    renderRoomPage(buildRoom({ is_owner: false }));
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-      expect(mockVideoController.element).not.toBeNull();
-    });
-    const socket = FakeWebSocket.instances[0];
-    socket.emitMessage({
-      type: "room_snapshot",
-      room_id: 7,
-      playback: {
-        paused: true,
-        position_sec: 30,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-    });
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocketAndVideo();
+    socket.emitMessage(playback("room_snapshot", true, 30));
 
     // A real pending play: it resolves once the media can play, and a pause
     // in between rejects it.
-    const video = mockVideoController.element!;
     let settlePlay: (() => void) | null = null;
     const pause = vi.fn(() => {
       mockVideoController.paused = true;
     });
+    const video = stubPlay(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          mockVideoController.paused = false;
+          settlePlay = () => {
+            if (mockVideoController.paused) {
+              reject(new DOMException("interrupted by pause()", "AbortError"));
+              return;
+            }
+            resolve();
+          };
+        }),
+    );
     Object.defineProperty(video, "pause", { configurable: true, value: pause });
-    Object.defineProperty(video, "play", {
-      configurable: true,
-      value: vi.fn(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            mockVideoController.paused = false;
-            settlePlay = () => {
-              if (mockVideoController.paused) {
-                reject(new DOMException("interrupted by pause()", "AbortError"));
-                return;
-              }
-              resolve();
-            };
-          }),
-      ),
-    });
 
     await user.click(screen.getByRole("button", { name: /play playback/i }));
     act(() => {
@@ -1807,47 +1512,27 @@ describe("WatchRoomPageContent", () => {
     // The room was paused there: no time passed in it while the media loaded.
     expect(mockVideoController.currentTime).toBe(30);
     await waitFor(() => {
-      const play = socket.sentMessages
-        .map((message) => JSON.parse(message))
-        .find((message) => message.type === "play");
+      const play = sent(socket).find((message) => message.type === "play");
       expect(play?.position_sec).toBe(30);
     });
   });
 
   it("keeps an interrupted synced play pending without the permission message", async () => {
-    renderRoomPage(buildRoom({ is_owner: false }));
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-      expect(mockVideoController.element).not.toBeNull();
-    });
-    const video = mockVideoController.element!;
-    Object.defineProperty(video, "play", {
-      configurable: true,
-      value: vi.fn(async () => {
-        throw new DOMException("interrupted by a new load", "AbortError");
-      }),
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocketAndVideo();
+    const video = stubPlay(async () => {
+      throw new DOMException("interrupted by a new load", "AbortError");
     });
 
-    FakeWebSocket.instances[0].emitMessage({
-      type: "playback_changed",
-      room_id: 7,
-      playback: {
-        paused: false,
-        position_sec: 30,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-    });
+    socket.emitMessage(playback("playback_changed", false, 30));
     await waitFor(() => {
       expect(video.play).toHaveBeenCalled();
     });
     expect(screen.queryByText(/press play to continue syncing/i)).toBeNull();
 
     // The replacement source can play: the pending state is applied then.
-    Object.defineProperty(video, "play", {
-      configurable: true,
-      value: vi.fn(async () => {
-        mockVideoController.paused = false;
-      }),
+    stubPlay(async () => {
+      mockVideoController.paused = false;
     });
     act(() => {
       mockVideoController.setReadyState(4);
@@ -1857,25 +1542,15 @@ describe("WatchRoomPageContent", () => {
     });
   });
 
-  // A recovery rebuilds the player at the start of the stream, paused. The
-  // room's state used to be cleared once applied, so nothing put the viewer
-  // back, and their next Play pulled the whole room to the start.
+  // A recovery rebuilds the player at the start of the stream, paused, so the
+  // room's state must be applied again: otherwise the viewer's next Play
+  // pulls the whole room to the start.
   it("re-applies the room's playback state to a reloaded stream", async () => {
     renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
     await screen.findByTestId("video-player");
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    const socket = await waitForSocket();
 
-    FakeWebSocket.instances[0].emitMessage({
-      type: "playback_changed",
-      room_id: 7,
-      playback: {
-        paused: false,
-        position_sec: 30,
-        updated_at: "2026-04-18T12:00:00Z",
-      },
-    });
+    socket.emitMessage(playback("playback_changed", false, 30));
     await waitFor(() => {
       expect(mockVideoController.paused).toBe(false);
     });
@@ -1906,9 +1581,7 @@ describe("WatchRoomPageContent", () => {
     const user = userEvent.setup();
     renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
     await screen.findByTestId("video-player");
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
+    await waitForSocket();
 
     await user.click(screen.getByRole("button", { name: /play playback/i }));
     await user.click(
@@ -1938,39 +1611,23 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("exhausts fragment-loss recovery across successive reload URLs", async () => {
-    const nowSpy = vi.spyOn(Date, "now");
     let now = 10_000;
-    nowSpy.mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     renderRoomPage(buildRoom({ playback_mode: "720p_3mbps" }));
-
     await screen.findByTestId("video-player");
-    await waitFor(() => {
-      expect(FakeWebSocket.instances).toHaveLength(1);
-    });
-    const socket = FakeWebSocket.instances[0];
+    const socket = await waitForSocket();
 
-    for (let attempt = 1; attempt <= HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
-      act(() => {
-        lastVideoPlayerProps.current?.onSessionLost?.(30);
-      });
-      await waitFor(() => {
-        expect(lastVideoPlayerProps.current?.src).toContain(
-          `reload=${attempt}`,
-        );
-      });
+    const lost = () => lastVideoPlayerProps.current?.onSessionLost?.(30);
+    await useUpRecovery(HLS_SESSION_LOST_MAX_ATTEMPTS, lost, () => {
       now += HLS_SESSION_LOST_MIN_INTERVAL_MS;
-    }
-
+    });
     const announcements = await screen.findAllByText(
       "Playback interrupted, reloading the stream…",
     );
     expect(announcements.length).toBeGreaterThan(0);
 
     const exhaustedSrc = lastVideoPlayerProps.current?.src;
-    act(() => {
-      lastVideoPlayerProps.current?.onSessionLost?.(30);
-    });
-
+    act(lost);
     await waitFor(() => {
       expect(
         screen.getByText(
@@ -1985,7 +1642,6 @@ describe("WatchRoomPageContent", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(FakeWebSocket.instances[0]).toBe(socket);
     expect(socket.readyState).toBe(FakeWebSocket.OPEN);
-    nowSpy.mockRestore();
   });
 
   it("leaves HLS recovery off for a direct room", async () => {
@@ -1997,30 +1653,63 @@ describe("WatchRoomPageContent", () => {
   });
 
   describe("membership and sync", () => {
-    const sent = (socket: FakeWebSocket) =>
-      socket.sentMessages
-        .map(message => JSON.parse(message) as { type: string; position_sec?: number })
-        .filter(message => message.type !== "ping");
+    const at = (second: number) =>
+      `2026-04-14T12:00:${String(second).padStart(2, "0")}Z`;
 
-    async function openRoom(room = buildRoom({ is_owner: false })) {
+    async function openRoom(room = guestRoom()) {
       const rendered = renderRoomPage(room);
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(1);
-      });
-      const socket = FakeWebSocket.instances[0];
+      const socket = await waitForSocket();
       await act(async () => {
-        socket.emitMessage({
-          type: "room_snapshot",
-          room_id: 7,
-          playback: { paused: true, position_sec: 0, updated_at: "2026-04-14T12:00:00Z" },
-          connected_user_ids: [1, 2],
-        });
+        socket.emitMessage(
+          playback("room_snapshot", true, 0, { connected_user_ids: [1, 2] }, at(0)),
+        );
       });
       return { ...rendered, socket };
     }
 
-    // The server sends a command back to everyone, its sender included. Before,
-    // the page announced its own press and could snap back to it.
+    async function clickOwnerClose() {
+      await act(async () => {
+        screen.getByRole("button", { name: "Close watch room for Arrival" }).click();
+      });
+      await act(async () => {
+        screen.getByRole("button", { name: "Close room" }).click();
+      });
+    }
+
+    // Signed in as the invited guest (user 2): joins, takes a paused
+    // snapshot at 50 s with both members connected, then drops and
+    // reconnects; returns the second socket.
+    async function rejoinAsGuest() {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      useQueryMock.mockImplementation((options: { queryKey: unknown[] }) =>
+        loaded(
+          options.queryKey[0] === AUTH_USER_KEY
+            ? { error: false, data: { user: { id: 2, name: "Invited Guest" } } }
+            : { error: false, data: { room: guestRoom() } },
+        ),
+      );
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+      const first = await waitForSocket();
+      await act(async () => {
+        first.emitMessage(
+          playback("room_snapshot", true, 50, { connected_user_ids: [1, 2] }, at(0)),
+        );
+      });
+      expect(mockVideoController.currentTime).toBe(50);
+
+      await dropAndReconnect(first);
+      return waitForSocket(2);
+    }
+
+    const forgottenSnapshot = (extra: Record<string, unknown> = {}) => ({
+      type: "room_snapshot",
+      room_id: 7,
+      playback: { paused: true, position_sec: 0, updated_at: "2026-04-14T12:01:00Z" },
+      ...extra,
+    });
+
+    // The server sends a command back to everyone, its sender included, and
+    // the sender must neither announce its own press nor snap back to it.
     it("follows its own echo without announcing it, and announces another member's", async () => {
       const user = userEvent.setup();
       const { socket } = await openRoom();
@@ -2031,22 +1720,14 @@ describe("WatchRoomPageContent", () => {
       });
 
       await act(async () => {
-        socket.emitMessage({
-          type: "playback_changed",
-          room_id: 7,
-          playback: { paused: false, position_sec: 0.05, updated_at: "2026-04-14T12:00:01Z" },
-        });
+        socket.emitMessage(playback("playback_changed", false, 0.05, {}, at(1)));
       });
       // The first announcer speaks the room's sync, the second its recovery.
       const syncAnnouncer = () => screen.getAllByTestId("live-announcer")[0];
       expect(syncAnnouncer()).not.toHaveTextContent("Playing Arrival");
 
       await act(async () => {
-        socket.emitMessage({
-          type: "playback_changed",
-          room_id: 7,
-          playback: { paused: true, position_sec: 4, updated_at: "2026-04-14T12:00:05Z" },
-        });
+        socket.emitMessage(playback("playback_changed", true, 4, {}, at(5)));
       });
       await waitFor(() => {
         expect(syncAnnouncer()).toHaveTextContent("Paused Arrival");
@@ -2066,17 +1747,13 @@ describe("WatchRoomPageContent", () => {
       const playCalls = mockVideoController.playCalls;
 
       await act(async () => {
-        socket.emitMessage({
-          type: "playback_changed",
-          room_id: 7,
-          playback: { paused: false, position_sec: 0, updated_at: "2026-04-14T12:00:01Z" },
-        });
+        socket.emitMessage(playback("playback_changed", false, 0, {}, at(1)));
       });
       expect(mockVideoController.playCalls).toBe(playCalls);
       expect(mockVideoController.paused).toBe(true);
     });
 
-    // Scrubbing used to send a seek for every input event, each broadcast to
+    // Scrubbing must not send a seek for every input event, each broadcast to
     // the whole room.
     it("sends a run of seeks to the room once, at the last position", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -2161,65 +1838,56 @@ describe("WatchRoomPageContent", () => {
       expect(within(player).getByRole("status")).toHaveTextContent(warning);
     });
 
-    it("keeps a playback error when the socket drops", async () => {
-      const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    // Opens the room with the stream check answering `status`; the test
+    // reports the player's error itself, right before its assertions.
+    async function openWithStreamStatus(status: number) {
+      const fetchMock = vi.fn(async () => new Response(null, { status }));
       vi.stubGlobal("fetch", fetchMock);
-      try {
-        const { socket } = await openRoom();
-        const playerProps = lastVideoPlayerProps.current as unknown as {
+      const opened = await openRoom();
+      // Reads the player's current handler, as the page would call it.
+      const reportError = (message: string) => {
+        const { onError } = lastVideoPlayerProps.current as unknown as {
           onError: (message: string | null) => void;
         };
-
         act(() => {
-          playerProps.onError("The browser could not decode this video stream.");
+          onError(message);
         });
-        expect(screen.getByRole("alert")).toHaveTextContent(
-          "The browser could not decode this video stream.",
-        );
+      };
+      return { ...opened, fetchMock, reportError };
+    }
 
-        await act(async () => {
-          socket.serverClose();
-        });
-        expect(screen.getByRole("alert")).toHaveTextContent(
-          "The browser could not decode this video stream.",
-        );
-      } finally {
-        vi.unstubAllGlobals();
-      }
+    it("keeps a playback error when the socket drops", async () => {
+      const decodeError = "The browser could not decode this video stream.";
+      const { socket, reportError } = await openWithStreamStatus(200);
+      reportError(decodeError);
+      expect(screen.getByRole("alert")).toHaveTextContent(decodeError);
+
+      await act(async () => {
+        socket.serverClose();
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(decodeError);
     });
 
     it("explains a 409 from the room's stream as tracks that no longer match", async () => {
-      const fetchMock = vi.fn(async () => new Response(null, { status: 409 }));
-      vi.stubGlobal("fetch", fetchMock);
-      try {
-        await openRoom();
-        const playerProps = lastVideoPlayerProps.current as unknown as {
-          onError: (message: string | null) => void;
-        };
+      const { fetchMock, reportError } = await openWithStreamStatus(409);
+      reportError("This video format or stream is not supported by the browser.");
 
-        act(() => {
-          playerProps.onError("This video format or stream is not supported by the browser.");
-        });
-
-        await waitFor(() => {
-          expect(screen.getByRole("alert")).toHaveTextContent(
-            /file changed since the room was made/i,
-          );
-        });
-        expect(fetchMock).toHaveBeenCalledWith(
-          "/api/watch-rooms/7/stream",
-          expect.objectContaining({ method: "HEAD" }),
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          /file changed since the room was made/i,
         );
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/watch-rooms/7/stream",
+        expect.objectContaining({ method: "HEAD" }),
+      );
     });
 
     it("writes members_changed into the room and the rooms list", async () => {
       const { queryClient, socket } = await openRoom();
       queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
         error: false,
-        data: { room: buildRoom({ is_owner: false }) },
+        data: { room: guestRoom() },
       });
       queryClient.setQueryData([WATCH_ROOMS_KEY], {
         error: false,
@@ -2249,7 +1917,7 @@ describe("WatchRoomPageContent", () => {
       const { queryClient, socket } = await openRoom();
       queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
         error: false,
-        data: { room: buildRoom({ is_owner: false }) },
+        data: { room: guestRoom() },
       });
 
       await act(async () => {
@@ -2279,12 +1947,7 @@ describe("WatchRoomPageContent", () => {
       const { socket } = await openRoom();
       joinWatchRoomMock.mockResolvedValue({ error: true, status, message: "access denied" });
 
-      await act(async () => {
-        socket.serverClose();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
+      await dropAndReconnect(socket);
 
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith({ to: "/", replace: true });
@@ -2298,12 +1961,7 @@ describe("WatchRoomPageContent", () => {
       const { socket } = await openRoom();
       joinWatchRoomMock.mockResolvedValue({ error: true, status: 401, message: "Unauthorized" });
 
-      await act(async () => {
-        socket.serverClose();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
+      await dropAndReconnect(socket);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(20_000);
       });
@@ -2316,55 +1974,9 @@ describe("WatchRoomPageContent", () => {
     // A room left empty forgets its place (server restart, or this viewer was
     // its last connection). Back alone, the viewer puts it back, as IglooTV does.
     it("puts a forgotten room back where this viewer was when it rejoins alone", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      useQueryMock.mockImplementation((options: { queryKey: unknown[] }) =>
-        options.queryKey[0] === AUTH_USER_KEY
-          ? {
-              data: { error: false, data: { user: { id: 2, name: "Invited Guest" } } },
-              isPending: false,
-              isError: false,
-            }
-          : {
-              data: { error: false, data: { room: buildRoom({ is_owner: false }) } },
-              isPending: false,
-              isError: false,
-            },
-      );
-      joinWatchRoomMock.mockImplementation(async (id: number) => ({
-        error: false,
-        data: { room_id: id, joined: true },
-      }));
-      renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(1);
-      });
+      const socket = await rejoinAsGuest();
       await act(async () => {
-        FakeWebSocket.instances[0].emitMessage({
-          type: "room_snapshot",
-          room_id: 7,
-          playback: { paused: true, position_sec: 50, updated_at: "2026-04-14T12:00:00Z" },
-          connected_user_ids: [1, 2],
-        });
-      });
-      expect(mockVideoController.currentTime).toBe(50);
-
-      await act(async () => {
-        FakeWebSocket.instances[0].serverClose();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(2);
-      });
-      const socket = FakeWebSocket.instances[1];
-      await act(async () => {
-        socket.emitMessage({
-          type: "room_snapshot",
-          room_id: 7,
-          playback: { paused: true, position_sec: 0, updated_at: "2026-04-14T12:01:00Z" },
-          connected_user_ids: [2],
-        });
+        socket.emitMessage(forgottenSnapshot({ connected_user_ids: [2] }));
       });
 
       expect(mockVideoController.currentTime).toBe(50);
@@ -2387,19 +1999,12 @@ describe("WatchRoomPageContent", () => {
       const { queryClient, socket } = await openRoom();
       queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
         error: false,
-        data: { room: buildRoom({ is_owner: false }) },
+        data: { room: guestRoom() },
       });
       expect(getWatchRoomMock).not.toHaveBeenCalled();
 
-      await act(async () => {
-        socket.serverClose();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(2);
-      });
+      await dropAndReconnect(socket);
+      await waitForSocket(2);
 
       await waitFor(() => {
         expect(
@@ -2416,20 +2021,15 @@ describe("WatchRoomPageContent", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       getWatchRoomMock.mockResolvedValue({ error: true, status: 502, message: "Bad Gateway" });
       const { queryClient, socket } = await openRoom();
-      const loaded = { error: false, data: { room: buildRoom({ is_owner: false }) } };
-      queryClient.setQueryData([WATCH_ROOM_KEY, 7], loaded);
+      const loadedRoom = { error: false, data: { room: guestRoom() } };
+      queryClient.setQueryData([WATCH_ROOM_KEY, 7], loadedRoom);
 
-      await act(async () => {
-        socket.serverClose();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
+      await dropAndReconnect(socket);
       await waitFor(() => {
         expect(getWatchRoomMock).toHaveBeenCalledWith(7);
       });
 
-      expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(loaded);
+      expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(loadedRoom);
       expect(screen.getByText("Realtime sync connected")).toBeInTheDocument();
     });
 
@@ -2444,12 +2044,7 @@ describe("WatchRoomPageContent", () => {
       );
       const { socket } = await openRoom(buildRoom({ is_owner: true }));
 
-      await act(async () => {
-        screen.getByRole("button", { name: "Close watch room for Arrival" }).click();
-      });
-      await act(async () => {
-        screen.getByRole("button", { name: "Close room" }).click();
-      });
+      await clickOwnerClose();
       await act(async () => {
         socket.emitMessage({ type: "room_deleted", room_id: 7 });
         socket.serverClose();
@@ -2481,12 +2076,7 @@ describe("WatchRoomPageContent", () => {
       );
       const { socket } = await openRoom(buildRoom({ is_owner: true }));
 
-      await act(async () => {
-        screen.getByRole("button", { name: "Close watch room for Arrival" }).click();
-      });
-      await act(async () => {
-        screen.getByRole("button", { name: "Close room" }).click();
-      });
+      await clickOwnerClose();
       await act(async () => {
         socket.serverClose();
       });
@@ -2502,16 +2092,12 @@ describe("WatchRoomPageContent", () => {
       expect(navigateMock).not.toHaveBeenCalled();
     });
 
-    // Pausing while a reload's new source has no metadata read its playhead,
-    // 0, and paused the whole room at the start of the film.
+    // Pausing while a reload's new source has no metadata must not read its
+    // playhead, 0, and pause the whole room at the start of the film.
     it("pauses the room where it is while a reloaded stream has not loaded", async () => {
       const { socket } = await openRoom();
       await act(async () =>
-        socket.emitMessage({
-          type: "playback_changed",
-          room_id: 7,
-          playback: { paused: false, position_sec: 300, updated_at: "2026-04-14T12:00:00Z" },
-        }),
+        socket.emitMessage(playback("playback_changed", false, 300, {}, at(0))),
       );
       await screen.findByRole("button", { name: "Pause playback" });
 
@@ -2539,33 +2125,28 @@ describe("WatchRoomPageContent", () => {
 
     it("announces the same sync twice when it happens twice", async () => {
       const { socket } = await openRoom();
-      const playing = (position: number) => ({
-        type: "playback_changed",
-        room_id: 7,
-        playback: {
-          paused: false,
-          position_sec: position,
-          updated_at: "2026-04-14T12:00:00Z",
-        },
-      });
       const announcerKey = () =>
         screen
           .getAllByTestId("live-announcer")
           .find((node) => node.textContent === "Playing Arrival")
           ?.getAttribute("data-announcement-key");
 
-      await act(async () => socket.emitMessage(playing(5)));
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", false, 5, {}, at(0))),
+      );
       const first = announcerKey();
       expect(first).toBeTruthy();
 
       // Same words: only a new key makes the announcer speak them again.
-      await act(async () => socket.emitMessage(playing(9)));
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", false, 9, {}, at(0))),
+      );
       expect(announcerKey()).toBeTruthy();
       expect(announcerKey()).not.toBe(first);
     });
 
-    // A stream reload leaves the element paused without a pause event, so the
-    // button kept saying Pause and a press on it changed nothing.
+    // A stream reload leaves the element paused without a pause event; the
+    // button must then offer Play, or a press on it changes nothing.
     it("shows Play after a Pause pressed on an element that was already paused", async () => {
       const user = userEvent.setup();
       await openRoom();
@@ -2581,10 +2162,8 @@ describe("WatchRoomPageContent", () => {
     });
 
     it("keeps backing off from a socket that opens and drops at once", async () => {
-      renderRoomPage(buildRoom({ is_owner: false }));
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(1);
-      });
+      renderRoomPage(guestRoom());
+      await waitForSocket();
 
       const delays: number[] = [];
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -2593,85 +2172,24 @@ describe("WatchRoomPageContent", () => {
         await act(async () => {
           await Promise.resolve();
         });
-        const callbacks: { reconnect?: () => void } = {};
-        const spy = vi
-          .spyOn(window, "setTimeout")
-          .mockImplementation((handler: TimerHandler, timeout?: number) => {
-            if (
-              typeof handler === "function" &&
-              typeof timeout === "number" &&
-              timeout >= 1000 &&
-              timeout < 10_000
-            ) {
-              callbacks.reconnect = handler as () => void;
-              delays.push(timeout);
-            }
-            return 1 as unknown as ReturnType<typeof window.setTimeout>;
-          });
-        try {
-          act(() => socket.serverClose());
-          act(() => callbacks.reconnect?.());
-        } finally {
-          spy.mockRestore();
-        }
-        await waitFor(() => {
-          expect(FakeWebSocket.instances).toHaveLength(attempt + 1);
-        });
+        delays.push(
+          ...closeAndRunReconnect(
+            socket,
+            (timeout) => timeout >= 1000 && timeout < 10_000,
+          ),
+        );
+        await waitForSocket(attempt + 1);
       }
 
       expect(delays).toEqual([1000, 2000, 4000]);
     });
 
     it("never takes a snapshot that does not list who is here as being alone", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      useQueryMock.mockImplementation((options: { queryKey: unknown[] }) =>
-        options.queryKey[0] === AUTH_USER_KEY
-          ? {
-              data: { error: false, data: { user: { id: 2, name: "Invited Guest" } } },
-              isPending: false,
-              isError: false,
-            }
-          : {
-              data: { error: false, data: { room: buildRoom({ is_owner: false }) } },
-              isPending: false,
-              isError: false,
-            },
-      );
-      joinWatchRoomMock.mockImplementation(async (id: number) => ({
-        error: false,
-        data: { room_id: id, joined: true },
-      }));
-      renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(1);
-      });
-      await act(async () => {
-        FakeWebSocket.instances[0].emitMessage({
-          type: "room_snapshot",
-          room_id: 7,
-          playback: { paused: true, position_sec: 50, updated_at: "2026-04-14T12:00:00Z" },
-          connected_user_ids: [1, 2],
-        });
-      });
-
-      await act(async () => {
-        FakeWebSocket.instances[0].serverClose();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
-      await waitFor(() => {
-        expect(FakeWebSocket.instances).toHaveLength(2);
-      });
-      const socket = FakeWebSocket.instances[1];
+      const socket = await rejoinAsGuest();
       // A forgotten room again, but without the list of who is connected:
       // others may be there, so this viewer must not overwrite the room.
       await act(async () => {
-        socket.emitMessage({
-          type: "room_snapshot",
-          room_id: 7,
-          playback: { paused: true, position_sec: 0, updated_at: "2026-04-14T12:01:00Z" },
-        });
+        socket.emitMessage(forgottenSnapshot());
       });
 
       expect(sent(socket)).toEqual([]);

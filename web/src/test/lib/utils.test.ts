@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MOTION_DURATIONS_MS,
   SHADOW_SCALE,
@@ -7,9 +7,6 @@ import {
 import { clearTimeoutRef, cn, isEditableTarget } from "@/lib/utils";
 
 describe("clearTimeoutRef", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
 
   it("cancels the pending timer and empties the ref", () => {
     vi.useFakeTimers();
@@ -31,7 +28,6 @@ describe("clearTimeoutRef", () => {
 
     expect(clearTimeoutSpy).toHaveBeenCalledWith(0);
     expect(ref.current).toBeNull();
-    clearTimeoutSpy.mockRestore();
   });
 
   it("does nothing for an empty ref", () => {
@@ -40,7 +36,6 @@ describe("clearTimeoutRef", () => {
     clearTimeoutRef({ current: null });
 
     expect(clearTimeoutSpy).not.toHaveBeenCalled();
-    clearTimeoutSpy.mockRestore();
   });
 });
 

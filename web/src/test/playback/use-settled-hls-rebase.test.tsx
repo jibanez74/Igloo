@@ -1,15 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSettledHlsRebase } from "@/hooks/useSettledHlsRebase";
 import { HLS_SEEK_SETTLE_MS } from "@/lib/constants";
 import { nextHlsSeekInputOrder } from "@/lib/video-playback";
 
 beforeEach(() => {
   vi.useFakeTimers();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 function renderSettledRebase(

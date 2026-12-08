@@ -9,7 +9,9 @@ import { trackTimers } from "./helpers/leftover-timers";
 // Mirrors the testTimeout headroom set for the same reason in vite.config.ts.
 configure({ asyncUtilTimeout: 10000 });
 
+// Runs after each file's own afterEach hooks.
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.clearAllMocks();
 });

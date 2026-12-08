@@ -337,10 +337,6 @@ describe("request deadline", () => {
     return fetchMock;
   }
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("resolves a timeout envelope once a request goes unanswered too long", async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

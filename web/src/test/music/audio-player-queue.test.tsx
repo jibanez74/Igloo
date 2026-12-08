@@ -80,33 +80,43 @@ function renderQueue(rawTracks: PlayableTrackData[], startTrackId: number) {
   fireEvent.click(screen.getByRole("button", { name: "start queue" }));
 }
 
-describe("playTrackFromList", () => {
-  beforeEach(() => {
-    stubMediaElement();
-  });
+// Fresh for every test, so no test can change another's inputs.
+let alabaster: PlayableTrackData;
+let basalt: PlayableTrackData;
+let chalk: PlayableTrackData;
+let playlistInfo: { cover: string | null; title: string; musician: string | null };
 
-  const alabaster = rawTrack({
+beforeEach(() => {
+  stubMediaElement();
+  alabaster = rawTrack({
     id: 1,
     title: "Alabaster",
     albumTitle: "Stone Record",
     musician: "The Band",
     cover: "/covers/stone.jpg",
   });
-  const basalt = rawTrack({
+  basalt = rawTrack({
     id: 2,
     title: "Basalt",
     albumTitle: "Dark Record",
     musician: "Other Band",
     cover: null,
   });
-  const chalk = rawTrack({
+  chalk = rawTrack({
     id: 3,
     title: "Chalk",
     albumTitle: "White Record",
     musician: "Third Band",
     cover: "/covers/white.jpg",
   });
+  playlistInfo = {
+    cover: "/covers/playlist.jpg",
+    title: "Road Trip",
+    musician: null,
+  };
+});
 
+describe("playTrackFromList", () => {
   it("queues the deduped list starting at the chosen track", () => {
     // The duplicate Alabaster entry must be dropped from the queue.
     renderQueue([alabaster, basalt, chalk, alabaster], 2);
@@ -352,38 +362,6 @@ describe("playTrackFromList", () => {
 });
 
 describe("shuffleQueue", () => {
-  beforeEach(() => {
-    stubMediaElement();
-  });
-
-  const alabaster = rawTrack({
-    id: 1,
-    title: "Alabaster",
-    albumTitle: "Stone Record",
-    musician: "The Band",
-    cover: "/covers/stone.jpg",
-  });
-  const basalt = rawTrack({
-    id: 2,
-    title: "Basalt",
-    albumTitle: "Dark Record",
-    musician: "Other Band",
-    cover: null,
-  });
-  const chalk = rawTrack({
-    id: 3,
-    title: "Chalk",
-    albumTitle: "White Record",
-    musician: "Third Band",
-    cover: "/covers/white.jpg",
-  });
-
-  const playlistInfo = {
-    cover: "/covers/playlist.jpg",
-    title: "Road Trip",
-    musician: null,
-  };
-
   function ShuffleHarness({
     rawTracks,
     withMetadata,
@@ -495,16 +473,6 @@ describe("shuffleQueue", () => {
 // that a load finishing after the user moved on is discarded, and that a
 // reshuffle leaves the part of the queue already played alone.
 describe("extendQueue", () => {
-  beforeEach(() => {
-    stubMediaElement();
-  });
-
-  const playlistInfo = {
-    cover: "/covers/playlist.jpg",
-    title: "Road Trip",
-    musician: null,
-  };
-
   // Starting a queue opens the fullscreen player, a modal that aria-hides the
   // rest of the tree — including this harness. The buttons are still in the DOM
   // and still clickable, but getByRole cannot name an element inside an
@@ -678,10 +646,6 @@ describe("extendQueue", () => {
 // asks this between requests, so it has to turn false for every way the
 // queue can end.
 describe("isQueueLive", () => {
-  beforeEach(() => {
-    stubMediaElement();
-  });
-
   const playlistInfo = { cover: null, title: "Road Trip", musician: null };
   const track = (id: number) =>
     rawTrack({ id, title: `Song ${id}`, albumTitle: null, musician: "Band", cover: null });
@@ -732,10 +696,6 @@ describe("isQueueLive", () => {
 });
 
 describe("artwork reset", () => {
-  beforeEach(() => {
-    stubMediaElement();
-  });
-
   // Turning image downloads off removes the server's copies, which the queue
   // holds the URLs of outside the query cache.
   it("replaces the queue's downloaded covers without stopping playback", async () => {

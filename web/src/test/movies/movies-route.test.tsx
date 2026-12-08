@@ -169,7 +169,6 @@ async function renderMoviesRoute(
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
   restoreMatchMedia();
 });
 

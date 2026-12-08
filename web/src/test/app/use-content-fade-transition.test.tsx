@@ -89,7 +89,6 @@ function HookHarness({
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
 
   restoreMatchMedia();
 });

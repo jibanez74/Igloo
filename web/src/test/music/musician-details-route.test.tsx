@@ -1,18 +1,13 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DETAIL_PAGE_CONTENT_ENTER_CLASS } from "@/lib/constants";
 import { musicianDetailsQueryOpts } from "@/lib/query-opts";
 import type { MusicianDetailsResponseType, MusicianTrackType } from "@/types/music";
 import { countFetchRequests, stubApi, type StubApiRoute } from "../helpers/api";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
-import {
-  getDetailMotionWrappers,
-  getHeroMotionWrapper,
-  getLowerMotionWrapper,
-} from "../helpers/motion";
+import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
 import {
   audioPlayerActionsMock,
   audioPlayerNowPlayingMock,
@@ -557,31 +552,7 @@ describe("musician details route motion", () => {
       await screen.findByRole("heading", { name: "The Band" }),
     ).toBeInTheDocument();
 
-    const wrappers = getDetailMotionWrappers(container);
-    const heroWrapper = getHeroMotionWrapper(container);
-    const lowerWrapper = getLowerMotionWrapper(container);
-    const backdropWrapper = wrappers.find(
-      (element) =>
-        element !== heroWrapper &&
-        element !== lowerWrapper &&
-        element.className === DETAIL_PAGE_CONTENT_ENTER_CLASS,
-    );
-
-    expect(wrappers).toHaveLength(3);
-    expect(backdropWrapper).toBeDefined();
-    expect(heroWrapper?.className).toContain("delay-75 motion-reduce:delay-0");
-    expect(lowerWrapper?.className).toContain(
-      "delay-150 motion-reduce:delay-0",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:animate-none",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:opacity-100",
-    );
-    expect(DETAIL_PAGE_CONTENT_ENTER_CLASS).toContain(
-      "motion-reduce:translate-y-0",
-    );
+    expectThreeStageStagger(container, { exactBackdrop: true });
   });
 
   it("replays the detail-page stagger when navigating between musician ids on the same route", async () => {
@@ -592,26 +563,11 @@ describe("musician details route motion", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Alabaster")).toBeInTheDocument();
 
-    const firstHeroWrapper = getHeroMotionWrapper(container);
-    expect(firstHeroWrapper).toBeDefined();
-
-    await act(async () => {
-      await router.navigate({
-        to: "/music/musician/$id",
-        params: { id: "21" },
-      });
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: "The Soloist" }),
-      ).toBeInTheDocument();
-    });
-
-    const secondHeroWrapper = getHeroMotionWrapper(container);
-
-    expect(secondHeroWrapper).toBeDefined();
-    expect(secondHeroWrapper).not.toBe(firstHeroWrapper);
+    await expectStaggerReplay(
+      container,
+      () => router.navigate({ to: "/music/musician/$id", params: { id: "21" } }),
+      () => expect(screen.getByRole("heading", { name: "The Soloist" })).toBeInTheDocument(),
+    );
     expect(screen.getByText("Silver Path")).toBeInTheDocument();
     expect(screen.queryByText("Alabaster")).not.toBeInTheDocument();
   });

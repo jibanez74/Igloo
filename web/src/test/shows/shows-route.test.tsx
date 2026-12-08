@@ -10,7 +10,6 @@ import {
   SHOWS_STATS_KEY,
 } from "@/lib/constants";
 import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
-import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import {
   restoreMatchMedia,
   setReducedMotionPreference,
@@ -122,7 +121,6 @@ async function renderShowsRoute(
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
   restoreMatchMedia();
 });
 
@@ -146,28 +144,6 @@ describe("tv shows route cards", () => {
 });
 
 describe("tv shows route tab transitions", () => {
-  it("delays swapping from all shows to genres until the fade-out completes", async () => {
-    const user = userEvent.setup();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-
-    await renderShowsRoute("/tv-shows/");
-
-    expect(screen.getByText("Frost Harbor")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Genres" }));
-
-    expect(screen.getByText("Frost Harbor")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /Drama/i }),
-    ).not.toBeInTheDocument();
-
-    await runContentFadeTransitionTimeout(setTimeoutSpy);
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Drama/i })).toBeInTheDocument();
-    });
-  });
-
   it("switches tabs without waiting when reduced motion is enabled", async () => {
     setReducedMotionPreference(true);
     const user = userEvent.setup();

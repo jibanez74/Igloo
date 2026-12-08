@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
@@ -290,8 +290,6 @@ describe("endless shuffle queue on an exhausted library", () => {
     expect(vi.mocked(getShuffleTracks).mock.calls.length).toBe(
       callsWhenExhausted,
     );
-
-    infoSpy.mockRestore();
   });
 
   it("resumes refilling when a new shuffle is started after exhaustion", async () => {
@@ -332,8 +330,6 @@ describe("endless shuffle queue on an exhausted library", () => {
         callsBeforeRestart,
       ),
     );
-
-    infoSpy.mockRestore();
   });
 });
 
@@ -580,10 +576,6 @@ describe("a pending Shuffle all / Play all", () => {
     infoSpy = vi.spyOn(toast, "info");
   });
 
-  afterEach(() => {
-    infoSpy.mockRestore();
-  });
-
   const expectNoPlayer = () => {
     expect(screen.queryByText(/^Track \d+ of \d+$/)).toBeNull();
     expect(document.querySelector("audio")).toBeNull();
@@ -734,7 +726,5 @@ describe("a stale shuffle refill", () => {
 
     await waitFor(() => expect(call).toBeGreaterThanOrEqual(4));
     expect(infoSpy).not.toHaveBeenCalled();
-
-    infoSpy.mockRestore();
   });
 });

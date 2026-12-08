@@ -29,43 +29,142 @@ const successfulUpdate = {
   data: { watched: false },
 };
 
+type SaverOptions = Parameters<typeof useWatchProgressSaver>[0];
+type SaverProps = Partial<
+  Pick<SaverOptions, "enabled" | "playing" | "fallbackDurationSec">
+>;
+
+// Movie 7, playing, at 300 s of 1000 s unless the options say otherwise.
+// `media` builds the ref on every render, as a page reading it from props
+// would hand over a new object each time.
+function renderSaver({
+  time = 300,
+  duration = 1000,
+  media = () => movieMediaRef(7),
+  ...initialProps
+}: SaverProps & {
+  time?: number;
+  duration?: number;
+  media?: () => SaverOptions["media"];
+} = {}) {
+  const currentTimeRef = { current: time };
+  const durationRef = { current: duration };
+  const view = renderHook(
+    (props: SaverProps) =>
+      useWatchProgressSaver({
+        media: media(),
+        playing: true,
+        currentTimeRef,
+        durationRef,
+        ...props,
+      }),
+    { initialProps: initialProps },
+  );
+  return { ...view, currentTimeRef, durationRef };
+}
+
+type Saver = ReturnType<typeof renderSaver>["result"];
+
+// Starts a pause save and waits until its request is out.
+async function startPauseSave(result: Saver) {
+  let pauseSave!: Promise<void>;
+  act(() => {
+    pauseSave = result.current.handlePauseSave();
+  });
+  await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
+  // Wrapped, so awaiting this helper does not wait for the save itself.
+  return { pauseSave };
+}
+
+function startFlush(result: Saver) {
+  let exitSave!: Promise<void>;
+  act(() => {
+    exitSave = result.current.flushProgress();
+  });
+  return exitSave;
+}
+
+function stubKeepalive() {
+  const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function pagehide() {
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+}
+
+function hideTab({ thenPagehide = false } = {}) {
+  const visibilitySpy = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("hidden");
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (thenPagehide) window.dispatchEvent(new Event("pagehide"));
+  });
+  visibilitySpy.mockRestore();
+}
+
+// The arguments of an ordinary save of movie 7.
+function saveOf(
+  progressSec: number,
+  sequence: number,
+  { durationSec = 1000, sessionId = expect.any(String) as unknown } = {},
+) {
+  return [
+    { kind: "movie", id: 7 },
+    progressSec,
+    durationSec,
+    sessionId,
+    sequence,
+    expect.any(AbortSignal),
+  ];
+}
+
+// The body of a keepalive save.
+function keepaliveOf(
+  progressSec: number,
+  sequence: number,
+  { durationSec = 1000, sessionId = expect.any(String) as unknown } = {},
+) {
+  return {
+    progress_sec: progressSec,
+    duration_sec: durationSec,
+    save_session_id: sessionId,
+    save_sequence: sequence,
+  };
+}
+
+const keepaliveRequest = (path = "/api/movies/7/watch-progress") => [
+  path,
+  expect.objectContaining({ method: "PUT", keepalive: true }),
+];
+
 describe("watch progress saver", () => {
   it("saves nothing while disabled, not even on exit or tab hide", async () => {
     vi.useFakeTimers();
-    try {
-      const fetchMock = vi.fn(() => jsonResponse(successfulUpdate));
-      vi.stubGlobal("fetch", fetchMock);
-      const currentTimeRef = { current: 300 };
-      const durationRef = { current: 1000 };
-      const { result } = renderHook(() =>
-        useWatchProgressSaver({
-          media: movieMediaRef(7),
-          playing: true,
-          currentTimeRef,
-          durationRef,
-          enabled: false,
-        }),
-      );
+    const fetchMock = vi.fn(() => jsonResponse(successfulUpdate));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderSaver({ enabled: false });
 
-      await act(async () => {
-        vi.advanceTimersByTime(60_000);
-      });
-      await act(async () => {
-        await result.current.handlePauseSave();
-        await result.current.handleEndedSave();
-        await result.current.flushProgress();
-      });
-      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-      await act(async () => {
-        document.dispatchEvent(new Event("visibilitychange"));
-        window.dispatchEvent(new Event("pagehide"));
-      });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    await act(async () => {
+      await result.current.handlePauseSave();
+      await result.current.handleEndedSave();
+      await result.current.flushProgress();
+    });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("pagehide"));
+    });
 
-      expect(updateMediaWatchProgress).not.toHaveBeenCalled();
-      expect(fetchMock).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(updateMediaWatchProgress).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("queues the exit snapshot after an in-flight save", async () => {
@@ -73,28 +172,11 @@ describe("watch progress saver", () => {
     updateMediaWatchProgress
       .mockReturnValueOnce(firstSave.promise)
       .mockResolvedValueOnce(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result, currentTimeRef } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
-
+    const { pauseSave } = await startPauseSave(result);
     currentTimeRef.current = 450;
-    let exitSave!: Promise<void>;
-    act(() => {
-      exitSave = result.current.flushProgress();
-    });
+    const exitSave = startFlush(result);
     expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
 
     firstSave.resolve(successfulUpdate);
@@ -104,25 +186,15 @@ describe("watch progress saver", () => {
     );
     await exitSave;
 
-    const saveSessionId = updateMediaWatchProgress.mock.calls[0]?.[3];
-    expect(saveSessionId).toEqual(expect.any(String));
+    const sessionId = updateMediaWatchProgress.mock.calls[0]?.[3];
+    expect(sessionId).toEqual(expect.any(String));
     expect(updateMediaWatchProgress).toHaveBeenNthCalledWith(
       1,
-      { kind: "movie", id: 7 },
-      300,
-      1000,
-      saveSessionId,
-      1,
-      expect.any(AbortSignal),
+      ...saveOf(300, 1, { sessionId }),
     );
     expect(updateMediaWatchProgress).toHaveBeenNthCalledWith(
       2,
-      { kind: "movie", id: 7 },
-      450,
-      1000,
-      saveSessionId,
-      2,
-      expect.any(AbortSignal),
+      ...saveOf(450, 2, { sessionId }),
     );
   });
 
@@ -131,74 +203,38 @@ describe("watch progress saver", () => {
     const timeoutSpy = vi
       .spyOn(AbortSignal, "timeout")
       .mockReturnValue(deadline.signal);
-    try {
-      // The request settles only when its deadline aborts it, as apiRequest
-      // resolves an aborted fetch as a failure envelope.
-      updateMediaWatchProgress
-        .mockImplementationOnce(
-          (...args: unknown[]) =>
-            new Promise((resolve) => {
-              (args[5] as AbortSignal).addEventListener("abort", () =>
-                resolve({ error: true, message: "timed out" }),
-              );
-            }),
-        )
-        .mockResolvedValueOnce(successfulUpdate);
-      const currentTimeRef = { current: 300 };
-      const durationRef = { current: 1000 };
-      const { result } = renderHook(() =>
-        useWatchProgressSaver({
-          media: movieMediaRef(7),
-          playing: true,
-          currentTimeRef,
-          durationRef,
-        }),
-      );
+    // The request settles only when its deadline aborts it, as apiRequest
+    // resolves an aborted fetch as a failure envelope.
+    updateMediaWatchProgress
+      .mockImplementationOnce(
+        (...args: unknown[]) =>
+          new Promise((resolve) => {
+            (args[5] as AbortSignal).addEventListener("abort", () =>
+              resolve({ error: true, message: "timed out" }),
+            );
+          }),
+      )
+      .mockResolvedValueOnce(successfulUpdate);
+    const { result, currentTimeRef } = renderSaver();
 
-      act(() => {
-        void result.current.handlePauseSave();
-      });
-      await waitFor(() =>
-        expect(updateMediaWatchProgress).toHaveBeenCalledOnce(),
-      );
-      expect(timeoutSpy).toHaveBeenCalledWith(WATCH_PROGRESS_SAVE_TIMEOUT_MS);
+    await startPauseSave(result);
+    expect(timeoutSpy).toHaveBeenCalledWith(WATCH_PROGRESS_SAVE_TIMEOUT_MS);
 
-      currentTimeRef.current = 450;
-      let exitSave!: Promise<void>;
-      act(() => {
-        exitSave = result.current.flushProgress();
-      });
-      expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
+    currentTimeRef.current = 450;
+    const exitSave = startFlush(result);
+    expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
 
-      deadline.abort();
-      await exitSave;
-      expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(
-        { kind: "movie", id: 7 },
-        450,
-        1000,
-        expect.any(String),
-        2,
-        expect.any(AbortSignal),
-      );
-    } finally {
-      timeoutSpy.mockRestore();
-    }
+    deadline.abort();
+    await exitSave;
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(450, 2));
   });
 
   it("addresses an episode's own watch-progress route", async () => {
     updateMediaWatchProgress.mockResolvedValueOnce(successfulUpdate);
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: episodeMediaRef(70103),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result, currentTimeRef } = renderSaver({
+      media: () => episodeMediaRef(70103),
+    });
 
     await act(async () => {
       await result.current.handlePauseSave();
@@ -213,207 +249,86 @@ describe("watch progress saver", () => {
     );
 
     currentTimeRef.current = 320;
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/shows/episodes/70103/watch-progress",
-        expect.objectContaining({ method: "PUT", keepalive: true }),
+        ...keepaliveRequest("/api/shows/episodes/70103/watch-progress"),
       ),
     );
     expect(requestBody(fetchMock).save_sequence).toBe(2);
   });
 
   it("uses a keepalive request on pagehide without saving again on unmount", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { unmount } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { unmount } = renderSaver();
 
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
 
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/movies/7/watch-progress",
-        expect.objectContaining({
-          method: "PUT",
-          keepalive: true,
-        }),
-      ),
+      expect(fetchMock).toHaveBeenCalledWith(...keepaliveRequest()),
     );
-    expect(requestBody(fetchMock)).toEqual({
-      progress_sec: 300,
-      duration_sec: 1000,
-      save_session_id: expect.any(String),
-      save_sequence: 1,
-    });
+    expect(requestBody(fetchMock)).toEqual(keepaliveOf(300, 1));
 
     unmount();
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(updateMediaWatchProgress).not.toHaveBeenCalled();
   });
 
-  it("saves with a keepalive request when the tab is hidden", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+  it.each([
+    [
+      "saves with a keepalive request when the tab is hidden",
+      {},
+      () => hideTab(),
+      1000,
+    ],
+    [
+      "falls back to the tech-details duration when the video has none yet",
+      { duration: 0, fallbackDurationSec: 5400 },
+      pagehide,
+      5400,
+    ],
+  ] as const)("%s", async (_name, options, leave, durationSec) => {
+    const fetchMock = stubKeepalive();
+    renderSaver(options);
 
-    const visibilitySpy = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    visibilitySpy.mockRestore();
+    leave();
 
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/movies/7/watch-progress",
-        expect.objectContaining({
-          method: "PUT",
-          keepalive: true,
-        }),
-      ),
+      expect(fetchMock).toHaveBeenCalledWith(...keepaliveRequest()),
     );
-    expect(requestBody(fetchMock)).toEqual({
-      progress_sec: 300,
-      duration_sec: 1000,
-      save_session_id: expect.any(String),
-      save_sequence: 1,
-    });
+    expect(requestBody(fetchMock)).toEqual(
+      keepaliveOf(300, 1, { durationSec }),
+    );
   });
 
   it("dedupes hidden-then-pagehide into a single keepalive save", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    renderSaver();
 
-    const visibilitySpy = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new Event("pagehide"));
-    });
-    visibilitySpy.mockRestore();
+    hideTab({ thenPagehide: true });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  });
-
-  it("falls back to the tech-details duration when the video has none yet", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 0 };
-    renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-        fallbackDurationSec: 5400,
-      }),
-    );
-
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
-
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/movies/7/watch-progress",
-        expect.objectContaining({
-          method: "PUT",
-          keepalive: true,
-        }),
-      ),
-    );
-    expect(requestBody(fetchMock)).toEqual({
-      progress_sec: 300,
-      duration_sec: 5400,
-      save_session_id: expect.any(String),
-      save_sequence: 1,
-    });
   });
 
   it("dispatches a captured lifecycle snapshot while an ordinary save is unresolved", async () => {
     const firstSave = deferred<typeof successfulUpdate>();
     updateMediaWatchProgress.mockReturnValueOnce(firstSave.promise);
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result, currentTimeRef } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
-
+    const { pauseSave } = await startPauseSave(result);
     currentTimeRef.current = 450;
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
     currentTimeRef.current = 600;
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/api/movies/7/watch-progress",
-      expect.objectContaining({
-        keepalive: true,
-      }),
+      expect.objectContaining({ keepalive: true }),
     );
-    const saveSessionId = updateMediaWatchProgress.mock.calls[0]?.[3];
+    const sessionId = updateMediaWatchProgress.mock.calls[0]?.[3];
     expect(updateMediaWatchProgress).toHaveBeenCalledWith(
-      { kind: "movie", id: 7 },
-      300,
-      1000,
-      saveSessionId,
-      1,
-      expect.any(AbortSignal),
+      ...saveOf(300, 1, { sessionId }),
     );
-    expect(requestBody(fetchMock)).toEqual({
-      progress_sec: 450,
-      duration_sec: 1000,
-      save_session_id: saveSessionId,
-      save_sequence: 2,
-    });
+    expect(requestBody(fetchMock)).toEqual(keepaliveOf(450, 2, { sessionId }));
 
     firstSave.resolve(successfulUpdate);
     await pauseSave;
@@ -422,29 +337,12 @@ describe("watch progress saver", () => {
   it("waits for a pending save of the same position before the exit resolves", async () => {
     const pauseRequest = deferred<typeof successfulUpdate>();
     updateMediaWatchProgress.mockReturnValueOnce(pauseRequest.promise);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
-
+    const { pauseSave } = await startPauseSave(result);
     let exitResolved = false;
-    let exitSave!: Promise<void>;
-    act(() => {
-      exitSave = result.current.flushProgress().then(() => {
-        exitResolved = true;
-      });
+    const exitSave = startFlush(result).then(() => {
+      exitResolved = true;
     });
     await act(async () => {});
     expect(exitResolved).toBe(false);
@@ -462,80 +360,29 @@ describe("watch progress saver", () => {
     updateMediaWatchProgress
       .mockReturnValueOnce(pauseRequest.promise)
       .mockResolvedValueOnce(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
-
-    let exitSave!: Promise<void>;
-    act(() => {
-      exitSave = result.current.flushProgress();
-    });
+    const { pauseSave } = await startPauseSave(result);
+    const exitSave = startFlush(result);
     pauseRequest.resolve({ error: true, message: "offline" });
     await pauseSave;
     await exitSave;
 
     expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2);
-    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(
-      { kind: "movie", id: 7 },
-      300,
-      1000,
-      expect.any(String),
-      2,
-      expect.any(AbortSignal),
-    );
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(300, 2));
   });
 
   it("sends one keepalive for a position whose ordinary save is unfinished", async () => {
     const pauseRequest = deferred<typeof successfulUpdate>();
     updateMediaWatchProgress.mockReturnValueOnce(pauseRequest.promise);
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
-
-    const visibilitySpy = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden");
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new Event("pagehide"));
-    });
-    visibilitySpy.mockRestore();
+    const { pauseSave } = await startPauseSave(result);
+    hideTab({ thenPagehide: true });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(requestBody(fetchMock)).toEqual({
-      progress_sec: 300,
-      duration_sec: 1000,
-      save_session_id: expect.any(String),
-      save_sequence: 2,
-    });
+    expect(requestBody(fetchMock)).toEqual(keepaliveOf(300, 2));
 
     pauseRequest.resolve(successfulUpdate);
     await pauseSave;
@@ -544,27 +391,11 @@ describe("watch progress saver", () => {
   it("keeps a keepalive's report when an older save of that position fails", async () => {
     const pauseRequest = deferred<{ error: true; message: string }>();
     updateMediaWatchProgress.mockReturnValueOnce(pauseRequest.promise);
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    const { pauseSave } = await startPauseSave(result);
+    pagehide();
     expect(fetchMock).toHaveBeenCalledOnce();
 
     pauseRequest.resolve({ error: true, message: "offline" });
@@ -578,16 +409,7 @@ describe("watch progress saver", () => {
 
   it("does not count a save skipped for an unknown duration as reported", async () => {
     updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 0 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result, durationRef } = renderSaver({ duration: 0 });
 
     await act(async () => {
       await result.current.handlePauseSave();
@@ -599,30 +421,14 @@ describe("watch progress saver", () => {
       await result.current.flushProgress();
     });
 
-    expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
-    expect(updateMediaWatchProgress).toHaveBeenCalledWith(
-      { kind: "movie", id: 7 },
-      300,
-      1000,
-      expect.any(String),
-      1,
-      expect.any(AbortSignal),
+    expect(updateMediaWatchProgress).toHaveBeenCalledExactlyOnceWith(
+      ...saveOf(300, 1),
     );
   });
 
   it("does not count a keepalive skipped for an unknown duration as reported", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 0 };
-    renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { durationRef } = renderSaver({ duration: 0 });
 
     await act(async () => {
       window.dispatchEvent(new Event("pagehide"));
@@ -635,54 +441,23 @@ describe("watch progress saver", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(requestBody(fetchMock)).toEqual({
-      progress_sec: 300,
-      duration_sec: 1000,
-      save_session_id: expect.any(String),
-      save_sequence: 1,
-    });
+    expect(requestBody(fetchMock)).toEqual(keepaliveOf(300, 1));
   });
 
   it("saves progress above the 30-second floor", async () => {
     updateMediaWatchProgress.mockResolvedValueOnce(successfulUpdate);
-    const currentTimeRef = { current: 45 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result } = renderSaver({ time: 45 });
 
     await act(async () => {
       await result.current.handlePauseSave();
     });
 
-    expect(updateMediaWatchProgress).toHaveBeenCalledWith(
-      { kind: "movie", id: 7 },
-      45,
-      1000,
-      expect.any(String),
-      1,
-      expect.any(AbortSignal),
-    );
+    expect(updateMediaWatchProgress).toHaveBeenCalledWith(...saveOf(45, 1));
   });
 
   it("reports nothing from a page that never played", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: false,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result } = renderSaver({ playing: false });
 
     const visibilitySpy = vi
       .spyOn(document, "visibilityState", "get")
@@ -703,18 +478,8 @@ describe("watch progress saver", () => {
     // A paused tab left open while the viewer went on watching elsewhere: its
     // stale position must not overwrite the newer progress.
     updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result, currentTimeRef } = renderSaver();
 
     await act(async () => {
       await result.current.handlePauseSave();
@@ -739,16 +504,7 @@ describe("watch progress saver", () => {
 
   it("reports a position moved since the last save, even while paused", async () => {
     updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: false,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result, currentTimeRef } = renderSaver({ playing: false });
 
     // The end is reported even without a play seen here, which gives the
     // page a last reported position to measure the next one from.
@@ -761,30 +517,14 @@ describe("watch progress saver", () => {
     });
 
     expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2);
-    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(
-      { kind: "movie", id: 7 },
-      450,
-      1000,
-      expect.any(String),
-      2,
-      expect.any(AbortSignal),
-    );
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(450, 2));
   });
 
   it("retries a position whose save failed", async () => {
     updateMediaWatchProgress
       .mockResolvedValueOnce({ error: true, message: "offline" })
       .mockResolvedValueOnce(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result } = renderSaver();
 
     await act(async () => {
       await result.current.handlePauseSave();
@@ -794,14 +534,7 @@ describe("watch progress saver", () => {
     });
 
     expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2);
-    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(
-      { kind: "movie", id: 7 },
-      300,
-      1000,
-      expect.any(String),
-      2,
-      expect.any(AbortSignal),
-    );
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(300, 2));
   });
 
   it("retries a position whose keepalive save failed", async () => {
@@ -810,26 +543,13 @@ describe("watch progress saver", () => {
       .mockResolvedValueOnce(new Response("{}", { status: 500 }))
       .mockResolvedValueOnce(new Response("{}"));
     vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    renderSaver();
 
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     // Let the failed response settle before the next lifecycle event.
     await act(async () => {});
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
@@ -839,16 +559,7 @@ describe("watch progress saver", () => {
       error: false as const,
       data: { watched: true },
     });
-    const currentTimeRef = { current: 999.8 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result } = renderSaver({ time: 999.8 });
 
     await act(async () => {
       await result.current.handlePauseSave();
@@ -856,83 +567,43 @@ describe("watch progress saver", () => {
     });
 
     expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2);
-    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(
-      { kind: "movie", id: 7 },
-      1000,
-      1000,
-      expect.any(String),
-      2,
-      expect.any(AbortSignal),
-    );
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(1000, 2));
   });
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
 
   it("skips interval saves while the position has not moved", async () => {
     vi.useFakeTimers();
-    try {
-      updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-      const currentTimeRef = { current: 300 };
-      const durationRef = { current: 1000 };
-      renderHook(() =>
-        useWatchProgressSaver({
-          media: movieMediaRef(7),
-          playing: true,
-          currentTimeRef,
-          durationRef,
-        }),
-      );
+    updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
+    const { currentTimeRef } = renderSaver();
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(15_000);
-      });
-      expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
+    await advance(15_000);
+    expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
 
-      // Buffering: still playing, no time has passed in the media.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-      expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
+    // Buffering: still playing, no time has passed in the media.
+    await advance(30_000);
+    expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
 
-      currentTimeRef.current = 315;
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(15_000);
-      });
-      expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    currentTimeRef.current = 315;
+    await advance(15_000);
+    expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2);
   });
 
   it("stops the interval save once saving is turned off", async () => {
     vi.useFakeTimers();
-    try {
-      updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-      const currentTimeRef = { current: 300 };
-      const durationRef = { current: 1000 };
-      const { rerender } = renderHook(
-        ({ enabled }: { enabled: boolean }) =>
-          useWatchProgressSaver({
-            media: movieMediaRef(7),
-            playing: true,
-            currentTimeRef,
-            durationRef,
-            enabled,
-          }),
-        { initialProps: { enabled: true } },
-      );
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(15_000);
-      });
-      expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
+    updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
+    const { rerender, currentTimeRef } = renderSaver({ enabled: true });
+    await advance(15_000);
+    expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
 
-      rerender({ enabled: false });
-      currentTimeRef.current = 400;
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-      expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
+    rerender({ enabled: false });
+    currentTimeRef.current = 400;
+    await advance(60_000);
+    expect(updateMediaWatchProgress).toHaveBeenCalledOnce();
   });
 
   // The trailer pre-roll plays while saving is off; that playback is not the
@@ -940,19 +611,7 @@ describe("watch progress saver", () => {
   // reports nothing on exit.
   it("does not count playback while saving was off as having played", async () => {
     updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result, rerender } = renderHook(
-      ({ enabled, playing }: { enabled: boolean; playing: boolean }) =>
-        useWatchProgressSaver({
-          media: movieMediaRef(7),
-          playing,
-          currentTimeRef,
-          durationRef,
-          enabled,
-        }),
-      { initialProps: { enabled: false, playing: true } },
-    );
+    const { result, rerender } = renderSaver({ enabled: false, playing: true });
 
     rerender({ enabled: true, playing: false });
     await act(async () => {
@@ -963,26 +622,11 @@ describe("watch progress saver", () => {
   });
 
   it("uses a tech-details duration that arrives after mount", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 0 };
-    const { rerender } = renderHook(
-      ({ fallbackDurationSec }: { fallbackDurationSec?: number }) =>
-        useWatchProgressSaver({
-          media: movieMediaRef(7),
-          playing: true,
-          currentTimeRef,
-          durationRef,
-          fallbackDurationSec,
-        }),
-      { initialProps: {} },
-    );
+    const fetchMock = stubKeepalive();
+    const { rerender } = renderSaver({ duration: 0 });
 
     rerender({ fallbackDurationSec: 5400 });
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     expect(requestBody(fetchMock)).toMatchObject({ duration_sec: 5400 });
@@ -990,16 +634,7 @@ describe("watch progress saver", () => {
 
   it("reports a position one second past the last save", async () => {
     updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const { result, currentTimeRef } = renderSaver();
 
     await act(async () => {
       await result.current.flushProgress();
@@ -1021,36 +656,17 @@ describe("watch progress saver", () => {
     updateMediaWatchProgress
       .mockReturnValueOnce(firstSave.promise)
       .mockReturnValueOnce(secondSave.promise);
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetchMock);
-    const currentTimeRef = { current: 300 };
-    const durationRef = { current: 1000 };
-    const { result } = renderHook(() =>
-      useWatchProgressSaver({
-        media: movieMediaRef(7),
-        playing: true,
-        currentTimeRef,
-        durationRef,
-      }),
-    );
+    const fetchMock = stubKeepalive();
+    const { result, currentTimeRef } = renderSaver();
 
-    let pauseSave!: Promise<void>;
-    act(() => {
-      pauseSave = result.current.handlePauseSave();
-    });
-    await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledOnce());
+    const { pauseSave } = await startPauseSave(result);
     currentTimeRef.current = 400;
-    let exitSave!: Promise<void>;
-    act(() => {
-      exitSave = result.current.flushProgress();
-    });
+    const exitSave = startFlush(result);
     firstSave.resolve(successfulUpdate);
     await pauseSave;
     await waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2));
 
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    pagehide();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     expect(requestBody(fetchMock)).toMatchObject({ progress_sec: 400 });
 

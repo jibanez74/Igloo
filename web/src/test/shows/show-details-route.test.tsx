@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { DETAIL_PAGE_CONTENT_ENTER_CLASS } from "@/lib/constants";
 import { showDetailsQueryOpts } from "@/lib/query-opts";
 import {
   countFetchRequests,
@@ -12,11 +11,7 @@ import {
 } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
-import {
-  getDetailMotionWrappers,
-  getHeroMotionWrapper,
-  getLowerMotionWrapper,
-} from "../helpers/motion";
+import { expectThreeStageStagger } from "../helpers/motion";
 import { SHOW_ID, seasonEpisodes, showDetails } from "../helpers/show-details";
 
 type MockOptions = {
@@ -270,21 +265,7 @@ describe("show details route", () => {
       await screen.findByRole("heading", { level: 1, name: /Frost Harbor/ }),
     ).toBeInTheDocument();
 
-    const wrappers = getDetailMotionWrappers(container);
-    const heroWrapper = getHeroMotionWrapper(container);
-    const lowerWrapper = getLowerMotionWrapper(container);
-    const backdropWrapper = wrappers.find(
-      element =>
-        element !== heroWrapper &&
-        element !== lowerWrapper &&
-        element.className.startsWith(DETAIL_PAGE_CONTENT_ENTER_CLASS) &&
-        !element.className.includes("delay-"),
-    );
-
-    expect(wrappers).toHaveLength(3);
-    expect(backdropWrapper).toBeDefined();
-    expect(heroWrapper?.className).toContain("delay-75 motion-reduce:delay-0");
-    expect(lowerWrapper?.className).toContain("delay-150 motion-reduce:delay-0");
+    expectThreeStageStagger(container);
   });
 
   it("excludes specials from the season and episode tallies", async () => {
@@ -384,8 +365,6 @@ describe("show details route", () => {
       String(call[0]).includes("same key"),
     );
     expect(duplicateKeyWarnings).toEqual([]);
-
-    errorSpy.mockRestore();
   });
 });
 

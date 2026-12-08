@@ -22,7 +22,6 @@ function IdleControlsHarness({ active, idleMs }: IdleControlsHarnessProps) {
 
 afterEach(() => {
   vi.clearAllTimers();
-  vi.useRealTimers();
 });
 
 describe("useIdleControls", () => {
