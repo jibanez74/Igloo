@@ -10,7 +10,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, type LucideProps } from "lucide-react";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { Spinner } from "@/components/ui/spinner";
-import VideoPlayer from "@/components/playback/VideoPlayer";
+import VideoPlayer, {
+  type VideoPlayerHandle,
+} from "@/components/playback/VideoPlayer";
 import ResumeDialog from "@/components/playback/ResumeDialog";
 import PlayerControls from "@/components/playback/PlayerControls";
 import PrerollPlayer from "@/components/playback/PrerollPlayer";
@@ -30,9 +32,6 @@ import {
   displayedMediaDuration,
   isInterruptedPlayError,
   isSourceFailurePlayError,
-  toAbsoluteDuration,
-  toAbsolutePlaybackTime,
-  toMediaPlaybackTime,
 } from "@/lib/video-playback";
 import {
   markNextEpisodesStale,
@@ -121,6 +120,7 @@ export default function VideoPlaybackPage({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playerRef = useRef<VideoPlayerHandle>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const prerollSkipButtonRef = useRef<HTMLButtonElement>(null);
   const currentTimeRef = useRef(0);
@@ -211,8 +211,6 @@ export default function VideoPlaybackPage({
     isHlsPlayback,
     playbackStartSec,
     requestedHlsStartSec,
-    actualHlsStartSec,
-    hlsPlaybackOffset,
     streamUrl,
     subtitleInfo,
     playbackTiming,
@@ -362,10 +360,7 @@ export default function VideoPlaybackPage({
     const video = videoRef.current;
     const wasPlaying =
       (before?.playing ?? false) || (!!video && !video.paused && !video.ended);
-    const timeSec =
-      before?.timeSec == null
-        ? currentTimeRef.current
-        : toAbsolutePlaybackTime(before.timeSec, playbackTiming);
+    const timeSec = before?.timeSec ?? currentTimeRef.current;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
@@ -397,8 +392,9 @@ export default function VideoPlaybackPage({
           navigateToPlaybackPosition(decision.atSec, { forceReload: true });
           return;
         case "rebase":
-          // A control seek retracted it when the viewer made it.
-          if (decision.source === "element") retractUpNext();
+          // A seek from outside the page (PiP, a native scrubber) has not
+          // retracted it.
+          retractUpNext();
           navigateToPlaybackPosition(decision.atSec);
           return;
         case "give-up":
@@ -411,7 +407,6 @@ export default function VideoPlaybackPage({
       playbackSessionId,
       videoRef,
       positionSec: () => currentTimeRef.current,
-      sessionStartSec: actualHlsStartSec,
       resolvedMode,
       techLoaded,
       directAvailable: directPlayAvailable,
@@ -481,22 +476,17 @@ export default function VideoPlaybackPage({
   };
 
   const seek = (newTime: number) => {
-    const video = videoRef.current;
-    if (!video) return;
+    const player = playerRef.current;
+    if (!player) return;
     const t = clampTime(newTime);
 
     // Seeking off the end means staying: the countdown must not fire.
     retractUpNext();
 
-    // The element stays put while a rebase settles, so later steps only move
-    // the pending target, which the controls show and relative seeks build on.
-    const rebasing = streamWindow.seekTo(
-      t,
-      toAbsolutePlaybackTime(video.currentTime, playbackTiming),
-    );
-    if (!rebasing) {
-      video.currentTime = toMediaPlaybackTime(t, playbackTiming);
-    }
+    // A target the session cannot serve is held while its rebase settles, so
+    // later steps only move it; the controls show it and relative seeks build
+    // on it.
+    player.seek(t);
     setPlayhead(t);
   };
 
@@ -679,6 +669,7 @@ export default function VideoPlaybackPage({
 
   const videoPlayer = (
     <VideoPlayer
+      ref={playerRef}
       videoRef={videoRef}
       src={streamUrl}
       isHlsSource={isHlsPlayback}
@@ -700,51 +691,31 @@ export default function VideoPlaybackPage({
         setEnded(true);
         void handleEndedSave();
       }}
-      onTimeUpdate={(time) => {
-        // The old session must not snap back a pending rebase target.
-        if (streamWindow.rebasePending()) return;
-        setPlayhead(toAbsolutePlaybackTime(time, playbackTiming));
-      }}
-      onDurationChange={(nextDuration) => {
-        const absoluteDuration = toAbsoluteDuration(
-          nextDuration,
+      onTimeUpdate={setPlayhead}
+      onDurationChange={(streamEndSec) => {
+        const nextDuration = displayedMediaDuration(
+          streamEndSec,
           playbackTiming,
         );
-        durationRef.current = absoluteDuration;
-        setDuration(absoluteDuration);
+        durationRef.current = nextDuration;
+        setDuration(nextDuration);
       }}
       onNativeError={streamWindow.nativeError}
       onDecodeFailure={streamWindow.decodeFailure}
       subtitleTrack={subtitleInfo}
-      startSec={isHlsPlayback ? hlsPlaybackOffset : playbackStartSec}
-      requestedStartSec={requestedHlsStartSec}
-      startTargetSec={isHlsPlayback ? playbackStartSec : undefined}
-      // An HLS start lands on the target by construction; the measured start
-      // may not have reached the timing yet.
-      onStartApplied={(time) =>
-        setPlayhead(
-          isHlsPlayback
-            ? playbackStartSec
-            : toAbsolutePlaybackTime(time, playbackTiming),
-        )
-      }
-      onSessionLost={(time) =>
-        streamWindow.sessionLost(toAbsolutePlaybackTime(time, playbackTiming))
-      }
+      startSec={playbackStartSec}
+      sessionStartSec={requestedHlsStartSec}
+      onStartApplied={setPlayhead}
+      onSessionLost={streamWindow.sessionLost}
       onCapacityBusy={streamWindow.capacityBusy}
       onManifestLoaded={streamWindow.manifestLoaded}
       onEffectiveProfile={(profile) =>
         setReportedProfile({ streamWindowKey: sessionWindowKey, profile })
       }
       onActualStart={handleActualHlsStart}
-      onHlsSeeking={(fromTime, toTime, order) =>
-        streamWindow.elementSeekSettled(
-          toAbsolutePlaybackTime(fromTime, playbackTiming),
-          clampTime(toAbsolutePlaybackTime(toTime, playbackTiming)),
-          order,
-        )
+      onSeekOutsideSession={(sec) =>
+        streamWindow.seekOutsideSession(clampTime(sec))
       }
-      pendingHlsSeekOrderRef={streamWindow.pendingElementSeekOrderRef}
     />
   );
 

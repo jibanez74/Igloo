@@ -21,10 +21,7 @@ import type { PlaybackMediaRef } from "@/types/playback";
  * A viewer's own stream: it can fall back to another mode, rebase on a far
  * seek, and its HLS session is stopped when the viewer leaves.
  */
-type ViewerStream = Omit<
-  ViewerStreamInputs,
-  "isHls" | "newerElementSeekPending"
-> & {
+type ViewerStream = Omit<ViewerStreamInputs, "isHls"> & {
   media: PlaybackMediaRef;
   playbackSessionId: string;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -61,8 +58,6 @@ export function useStreamWindow({
 }: StreamWindowOptions) {
   const [controller] = useState(createStreamWindowController);
   const view = useSyncExternalStore(controller.subscribe, controller.getView);
-  // Written by the player while its element settles a viewer seek.
-  const pendingElementSeekOrderRef = useRef<number | null>(null);
 
   // At commit, as an effect event would be: a stall or retry timer that fires
   // before the passive effects must see the mode the viewer just chose.
@@ -70,18 +65,13 @@ export function useStreamWindow({
     controller.sync({
       windowKey,
       onDecision,
-      viewer: viewer && {
-        ...viewer,
-        isHls,
-        newerElementSeekPending: (order) =>
-          (pendingElementSeekOrderRef.current ?? 0) > order,
-      },
+      viewer: viewer && { ...viewer, isHls },
     });
   });
 
   // Passive, so the window changes in the flush that tears the old player
-  // down: until then its reports, a settling element seek among them, are
-  // still the failed stream's.
+  // down: until then its reports, a settling seek among them, are still the
+  // failed stream's.
   useEffect(() => {
     controller.enterWindow(windowKey);
   }, [controller, windowKey]);
@@ -179,17 +169,13 @@ export function useStreamWindow({
   return {
     waitingForCapacity: view.waitingForCapacity,
     recoveryAttempt: view.recoveryAttempt,
-    pendingElementSeekOrderRef,
     nativeError: controller.nativeError,
     playerError: controller.playerError,
     decodeFailure: controller.decodeFailure,
     sessionLost: controller.sessionLost,
     capacityBusy: controller.capacityBusy,
     manifestLoaded: controller.manifestLoaded,
-    seekTo: controller.seekTo,
-    elementSeekSettled: (fromSec: number, toSec: number, order: number) =>
-      controller.elementSeekSettled(windowKey, fromSec, toSec, order),
-    rebasePending: controller.rebasePending,
+    seekOutsideSession: controller.seekOutsideSession,
     resetRecovery: controller.resetRecovery,
   };
 }

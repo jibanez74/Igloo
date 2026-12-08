@@ -5,12 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import {
   DIRECT_PLAY_STALL_TIMEOUT_MS,
-  HLS_SEEK_SETTLE_MS,
   HLS_SESSION_KEEPALIVE_INTERVAL_MS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
 } from "@/lib/constants";
 import type { StreamWindowDecision } from "@/lib/stream-window";
-import { nextHlsSeekInputOrder } from "@/lib/video-playback";
 
 type HookProps = Parameters<typeof useStreamWindow>[0];
 type Viewer = NonNullable<HookProps["viewer"]>;
@@ -36,7 +34,6 @@ function viewer(overrides: Partial<Viewer> = {}): Viewer {
     playbackSessionId: SESSION_ID,
     videoRef: { current: document.createElement("video") },
     positionSec: () => 900,
-    sessionStartSec: 600,
     resolvedMode: "720p_3mbps",
     techLoaded: true,
     directAvailable: true,
@@ -49,7 +46,7 @@ const directPlay = (overrides: Partial<Viewer> = {}): Partial<HookProps> => ({
   windowKey: "movie:7:direct:0:session:0",
   streamUrl: "/api/movies/7/stream",
   isHls: false,
-  viewer: viewer({ resolvedMode: "direct", sessionStartSec: 0, ...overrides }),
+  viewer: viewer({ resolvedMode: "direct", ...overrides }),
 });
 
 function renderStreamWindow(overrides: Partial<HookProps> = {}) {
@@ -164,41 +161,26 @@ describe("useStreamWindow view", () => {
     const later: StreamWindowDecision[] = [];
 
     act(() => {
-      result.current.seekTo(4000, 610);
+      result.current.capacityBusy(1);
     });
     rerender({
       ...initialProps,
       onDecision: (decision) => later.push(decision),
     });
-    await advance(HLS_SEEK_SETTLE_MS);
+    await advance(1000);
 
     expect(decisions).toEqual([]);
-    expect(later).toEqual([
-      { kind: "rebase", atSec: 4000, source: "controls" },
-    ]);
+    expect(later).toEqual([{ kind: "reload", atSec: null }]);
   });
 
   it("drops what was still waiting on unmount", async () => {
     const { result, unmount, decisions } = renderStreamWindow();
 
     act(() => {
-      result.current.seekTo(4000, 610);
       result.current.capacityBusy(1);
     });
     unmount();
     await advance(10_000);
-
-    expect(decisions).toEqual([]);
-  });
-
-  it("yields a control seek to a newer seek the player is settling", async () => {
-    const { result, decisions } = renderStreamWindow();
-
-    act(() => {
-      result.current.seekTo(4000, 610);
-    });
-    result.current.pendingElementSeekOrderRef.current = nextHlsSeekInputOrder();
-    await advance(HLS_SEEK_SETTLE_MS);
 
     expect(decisions).toEqual([]);
   });
@@ -226,9 +208,7 @@ describe("useStreamWindow window change", () => {
         const streamWindow = useStreamWindow(props);
         // Runs in the commit, before any passive effect.
         useLayoutEffect(() => {
-          duringCommit?.(() =>
-            streamWindow.elementSeekSettled(610, 4000, nextHlsSeekInputOrder()),
-          );
+          duringCommit?.(() => streamWindow.seekOutsideSession(4000));
         });
         return streamWindow;
       },
@@ -252,37 +232,9 @@ describe("useStreamWindow window change", () => {
 
     // Once the old player is gone, the new stream's seeks count again.
     act(() => {
-      result.current.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
+      result.current.seekOutsideSession(4000);
     });
-    expect(decisions.at(-1)).toEqual({
-      kind: "rebase",
-      atSec: 4000,
-      source: "element",
-    });
-  });
-});
-
-describe("useStreamWindow element seeks", () => {
-  it("drops a seek reported through a replaced window's handler", () => {
-    const { result, rerender, decisions, initialProps } = renderStreamWindow();
-    const replaced = result.current.elementSeekSettled;
-
-    rerender({
-      ...initialProps,
-      windowKey: "movie:7:720p_3mbps:0:session:1190",
-      viewer: viewer({ sessionStartSec: 1190 }),
-    });
-    act(() => {
-      replaced(610, 650, nextHlsSeekInputOrder());
-    });
-    expect(decisions).toEqual([]);
-
-    act(() => {
-      result.current.elementSeekSettled(1200, 650, nextHlsSeekInputOrder());
-    });
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: 650, source: "element" },
-    ]);
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 4000 });
   });
 });
 

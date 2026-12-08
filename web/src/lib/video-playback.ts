@@ -39,7 +39,6 @@ type PlaybackStatusArgs = {
 
 type PlaybackTimingOptions = {
   isHlsPlayback: boolean;
-  actualHlsStartSec: number;
   mediaDurationSec?: number;
 };
 
@@ -198,43 +197,6 @@ export function hlsStartTimeSec(isHlsPlayback: boolean, startSec: number) {
     : 0;
 }
 
-export function hlsPlaybackOffsetSec(
-  isHlsPlayback: boolean,
-  startSec: number,
-  actualHlsStartSec: number,
-) {
-  return isHlsPlayback ? Math.max(0, startSec - actualHlsStartSec) : 0;
-}
-
-export function toAbsolutePlaybackTime(
-  timeSec: number,
-  { isHlsPlayback, actualHlsStartSec }: PlaybackTimingOptions,
-) {
-  return isHlsPlayback ? actualHlsStartSec + timeSec : timeSec;
-}
-
-export function toMediaPlaybackTime(
-  timeSec: number,
-  { isHlsPlayback, actualHlsStartSec }: PlaybackTimingOptions,
-) {
-  return isHlsPlayback ? Math.max(0, timeSec - actualHlsStartSec) : timeSec;
-}
-
-export function toAbsoluteDuration(
-  durationSec: number,
-  {
-    isHlsPlayback,
-    actualHlsStartSec,
-    mediaDurationSec,
-  }: PlaybackTimingOptions,
-) {
-  if (!isHlsPlayback) return durationSec;
-  if (mediaDurationSec && mediaDurationSec > 0) {
-    return mediaDurationSec;
-  }
-  return actualHlsStartSec + durationSec;
-}
-
 export function displayedMediaDuration(
   durationSec: number,
   { isHlsPlayback, mediaDurationSec }: PlaybackTimingOptions,
@@ -312,17 +274,6 @@ export function shouldRebaseHlsSession({
       targetTimeSec >
         currentVideoTimeSec + HLS_FORWARD_REBASE_THRESHOLD_SEC)
   );
-}
-
-let hlsSeekInputOrder = 0;
-
-/**
- * Page seeks and element seeks (PiP, native scrubber) settle on overlapping
- * windows, so the newer input wins, not the first timer to fire.
- */
-export function nextHlsSeekInputOrder(): number {
-  hlsSeekInputOrder += 1;
-  return hlsSeekInputOrder;
 }
 
 export type DirectPlayFallbackTrigger = number | "stall";

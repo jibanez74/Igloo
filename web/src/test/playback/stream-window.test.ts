@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HLS_CAPACITY_RETRY_MAX_ATTEMPTS,
-  HLS_FORWARD_REBASE_THRESHOLD_SEC,
-  HLS_SEEK_SETTLE_MS,
   HLS_SESSION_LOST_INCIDENT_WINDOW_MS,
   HLS_SESSION_LOST_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
@@ -15,29 +13,24 @@ import {
   type StreamWindowInputs,
   type ViewerStreamInputs,
 } from "@/lib/stream-window";
-import { nextHlsSeekInputOrder } from "@/lib/video-playback";
 
 beforeEach(() => {
   vi.useFakeTimers();
 });
 
 const HLS_WINDOW = "movie:1:720p:0:session:600";
-const FAR_SEC = 600 + HLS_FORWARD_REBASE_THRESHOLD_SEC + 1;
 
 const hlsViewer: ViewerStreamInputs = {
   isHls: true,
-  sessionStartSec: 600,
   resolvedMode: "720p_3mbps",
   techLoaded: true,
   directAvailable: true,
   hevcCopyFallbackMode: undefined,
-  newerElementSeekPending: () => false,
 };
 
 const directViewer: ViewerStreamInputs = {
   ...hlsViewer,
   isHls: false,
-  sessionStartSec: 0,
   resolvedMode: "direct",
 };
 
@@ -300,87 +293,10 @@ describe("stream window capacity retry", () => {
   });
 });
 
-// The seek bar seeks on every pointer move, so a rebase that went out at once
-// rebased (and started a transcode) mid-drag, and on every ~10 s of travel
-// back past the new session's start.
-describe("stream window control seeks", () => {
-  it("leaves a seek the session can serve to the element", () => {
+describe("stream window dispose", () => {
+  it("drops its timers", () => {
     const { controller, decisions } = openWindow();
 
-    expect(controller.seekTo(660, 610)).toBe(false);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(controller.rebasePending()).toBe(false);
-    expect(decisions).toEqual([]);
-  });
-
-  it.each([
-    ["before the session's start", 599, 610],
-    ["far past the playhead", FAR_SEC + 10, 610],
-  ])("rebases a seek %s once the controls settle", (_name, target, current) => {
-    const { controller, decisions } = openWindow();
-
-    expect(controller.seekTo(target, current)).toBe(true);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS - 1);
-    expect(decisions).toEqual([]);
-    expect(controller.rebasePending()).toBe(true);
-
-    vi.advanceTimersByTime(1);
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: target, source: "controls" },
-    ]);
-    expect(controller.rebasePending()).toBe(false);
-  });
-
-  it("never rebases direct play", () => {
-    const { controller, decisions } = openWindow(directViewer);
-
-    expect(controller.seekTo(4000, 10)).toBe(false);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([]);
-  });
-
-  it("rebases a run of seeks once, to where the run ended", () => {
-    const { controller, decisions } = openWindow();
-
-    for (const target of [3980, 3970, 3960, 3950]) {
-      controller.seekTo(target, 610);
-      vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS - 1);
-    }
-    vi.advanceTimersByTime(1);
-
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: 3950, source: "controls" },
-    ]);
-  });
-
-  it("drops a far target the same drag came back from", () => {
-    const { controller, decisions } = openWindow();
-
-    controller.seekTo(4000, 610);
-    controller.seekTo(620, 610);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([]);
-    expect(controller.rebasePending()).toBe(false);
-  });
-
-  it("drops a pending rebase when the stream window changes", () => {
-    const { controller, decisions, move } = openWindow();
-
-    controller.seekTo(4000, 610);
-    move({ windowKey: "movie:1:1080p:0:session:600" });
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([]);
-    expect(controller.rebasePending()).toBe(false);
-  });
-
-  it("drops its timers on dispose", () => {
-    const { controller, decisions } = openWindow();
-
-    controller.seekTo(4000, 610);
     controller.capacityBusy(1);
     controller.sessionLost(42);
     controller.sessionLost(42);
@@ -389,113 +305,25 @@ describe("stream window control seeks", () => {
 
     expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
   });
-
-  it("decides with the inputs current when the timer fires", () => {
-    const { controller, decisions, move } = openWindow();
-    const later: StreamWindowDecision[] = [];
-
-    controller.seekTo(4000, 610);
-    move({ onDecision: (decision) => later.push(decision) });
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([]);
-    expect(later).toEqual([
-      { kind: "rebase", atSec: 4000, source: "controls" },
-    ]);
-  });
 });
 
-// The page's controls and the element's own seeks settle in overlapping
-// windows. The first timer to fire used to decide: a far click followed by a
-// picture-in-picture scrub rebased to the click, and a drag's settled report
-// cancelled a far click made after it.
-describe("stream window element seeks", () => {
-  it("rebases a settled element seek the session cannot serve", () => {
+// The player settles a run of seeks (from the controls or the element) and
+// reports one the session cannot serve; the window decides whether it rebases.
+describe("stream window seeks outside the session", () => {
+  it("rebases at the seek's target", () => {
     const { controller, decisions } = openWindow();
 
-    controller.elementSeekSettled(HLS_WINDOW, 610, 4000, nextHlsSeekInputOrder());
+    controller.seekOutsideSession(4000);
 
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: 4000, source: "element" },
-    ]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
   });
 
-  it("leaves an element seek the session can serve alone", () => {
-    const { controller, decisions } = openWindow();
+  it("leaves a watch room's stream where the room put it", () => {
+    const { controller, decisions } = openWindow(null);
 
-    controller.elementSeekSettled(HLS_WINDOW, 610, 660, nextHlsSeekInputOrder());
+    controller.seekOutsideSession(4000);
 
     expect(decisions).toEqual([]);
-  });
-
-  it("yields a control seek to an element seek the viewer made after it", () => {
-    let elementOrder = 0;
-    const { controller, decisions } = openWindow({
-      ...hlsViewer,
-      newerElementSeekPending: (order) => elementOrder > order,
-    });
-
-    controller.seekTo(4000, 610);
-    elementOrder = nextHlsSeekInputOrder();
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([]);
-    expect(controller.rebasePending()).toBe(false);
-  });
-
-  it("rebases a control seek over an element seek made before it", () => {
-    const elementOrder = nextHlsSeekInputOrder();
-    const { controller, decisions } = openWindow({
-      ...hlsViewer,
-      newerElementSeekPending: (order) => elementOrder > order,
-    });
-
-    controller.seekTo(4000, 610);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: 4000, source: "controls" },
-    ]);
-  });
-
-  it("ignores an element report older than a control seek still settling", () => {
-    const { controller, decisions } = openWindow();
-    const elementOrder = nextHlsSeekInputOrder();
-
-    controller.seekTo(4000, 610);
-    controller.elementSeekSettled(HLS_WINDOW, 610, 3000, elementOrder);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: 4000, source: "controls" },
-    ]);
-  });
-
-  // The player reports through the handler of the render before: its times
-  // were converted with that window's start. 610 to 650 fits the old session
-  // but lies before the new one, and used to rebase the new window back.
-  it("drops an element report made for a window that has been replaced", () => {
-    const { controller, decisions, commit } = openWindow();
-
-    commit({
-      windowKey: "movie:1:720p_3mbps:0:session:1190",
-      viewer: { ...hlsViewer, sessionStartSec: 1190 },
-    });
-    controller.elementSeekSettled(HLS_WINDOW, 610, 650, nextHlsSeekInputOrder());
-
-    expect(decisions).toEqual([]);
-  });
-
-  it("lets an element report newer than a settling control seek replace it", () => {
-    const { controller, decisions } = openWindow();
-
-    controller.seekTo(4000, 610);
-    controller.elementSeekSettled(HLS_WINDOW, 610, 3000, nextHlsSeekInputOrder());
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-
-    expect(decisions).toEqual([
-      { kind: "rebase", atSec: 3000, source: "element" },
-    ]);
   });
 });
 
@@ -732,28 +560,12 @@ describe("stream window after a mode switch", () => {
     ]);
   });
 
-  it("cancels a control seek still settling", () => {
-    const { controller, decisions } = openWindow(hevcCopyViewer);
-
-    controller.seekTo(4000, 610);
-    controller.decodeFailure();
-
-    // At once: the playhead follows the element again while the switch loads.
-    expect(controller.rebasePending()).toBe(false);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
-    expect(decisions).toEqual([
-      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
-    ]);
-  });
-
   it("ignores the failed stream's lost sessions and seeks", () => {
     const { controller, decisions } = openWindow(hevcCopyViewer);
 
     controller.decodeFailure();
     controller.sessionLost(700);
-    controller.elementSeekSettled(HLS_WINDOW, 610, 4000, nextHlsSeekInputOrder());
-    controller.seekTo(4000, 610);
-    vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
+    controller.seekOutsideSession(4000);
 
     expect(decisions).toEqual([
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
@@ -770,7 +582,7 @@ describe("stream window after a mode switch", () => {
       viewer: { ...hlsViewer, resolvedMode: "1080p_6mbps" },
     });
     controller.sessionLost(700);
-    controller.elementSeekSettled(HLS_WINDOW, 610, 4000, nextHlsSeekInputOrder());
+    controller.seekOutsideSession(4000);
 
     expect(decisions).toEqual([
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
@@ -787,7 +599,7 @@ describe("stream window after a mode switch", () => {
     controller.decodeFailure();
     controller.enterWindow(committed);
     controller.sessionLost(700);
-    controller.elementSeekSettled(committed, 610, 4000, nextHlsSeekInputOrder());
+    controller.seekOutsideSession(4000);
 
     expect(decisions).toEqual([
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },

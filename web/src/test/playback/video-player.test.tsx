@@ -8,7 +8,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import VideoPlayer from "@/components/playback/VideoPlayer";
+import VideoPlayer, {
+  type VideoPlayerHandle,
+} from "@/components/playback/VideoPlayer";
+import { useStreamWindow } from "@/hooks/useStreamWindow";
+import type { StreamWindowDecision } from "@/lib/stream-window";
 import {
   HLS_CAPACITY_RETRY_FALLBACK_SEC,
   HLS_JS_LOAD_TIMEOUT_MS,
@@ -1198,7 +1202,7 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     async (_case, header, expected) => {
       const onActualStart = vi.fn();
       await renderHls({
-        requestedStartSec: 590,
+        sessionStartSec: 590,
         onActualStart,
       });
 
@@ -1218,7 +1222,7 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     const onEffectiveProfile = vi.fn();
     const onActualStart = vi.fn();
     await renderHls({
-      requestedStartSec: 590,
+      sessionStartSec: 590,
       onEffectiveProfile,
       onActualStart,
     });
@@ -1233,16 +1237,16 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     expect(onActualStart).toHaveBeenCalledWith(581);
   });
 
-  // A player whose local start follows the actual start it reports, the
-  // way the playback page wires it.
-  // `freshOnActualStart` hands a new callback on every render, as an inline
-  // arrow on the page would.
+  // Wired as the playback page wires it: the target and the requested
+  // session start in the title, and an actual-start handler that re-renders
+  // the parent. `freshOnActualStart` hands a new callback on every render, as
+  // an inline arrow on the page would.
   function ActualStartHarness({
     freshOnActualStart = false,
     ...props
   }: Partial<PlayerProps> & { freshOnActualStart?: boolean }) {
     const videoRef = useRef<HTMLVideoElement>(null);
-    const [actualStartSec, setActualStartSec] = useState(590);
+    const [, setActualStartSec] = useState(590);
     return (
       <VideoPlayer
         videoRef={videoRef}
@@ -1250,8 +1254,8 @@ describe("VideoPlayer HLS capability and effective profile", () => {
         isHlsSource
         title="Test Movie"
         onError={vi.fn()}
-        startSec={600 - actualStartSec}
-        requestedStartSec={590}
+        startSec={600}
+        sessionStartSec={590}
         onActualStart={
           freshOnActualStart
             ? (nextStartSec) =>
@@ -1278,12 +1282,7 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     "starts loading from %s without rebuilding for it",
     async (_case, header, expectedStart, parsedFirst) => {
       const onStartApplied = vi.fn();
-      render(
-        <ActualStartHarness
-          startTargetSec={600}
-          onStartApplied={onStartApplied}
-        />,
-      );
+      render(<ActualStartHarness onStartApplied={onStartApplied} />);
       await waitFor(() => {
         expect(fakeHlsInstances).toHaveLength(1);
       });
@@ -1310,24 +1309,21 @@ describe("VideoPlayer HLS capability and effective profile", () => {
       expect(fakeHlsInstances).toHaveLength(1);
       expect(hls.destroyed).toBe(false);
       expect(hls.startLoadPositions).toEqual([expectedStart]);
-      expect(onStartApplied).toHaveBeenCalledWith(expectedStart);
+      // Either way the start lands on the target.
+      expect(onStartApplied).toHaveBeenCalledExactlyOnceWith(600);
     },
   );
 
-  it("rebuilds at most once when an earlier actual start changes the local offset", async () => {
+  it("never rebuilds for a measured start the parent re-renders on", async () => {
     render(<ActualStartHarness freshOnActualStart />);
     await waitFor(() => {
       expect(fakeHlsInstances).toHaveLength(1);
     });
 
     loadWithHeaders(fakeHlsInstances[0], { "X-Igloo-Actual-Start": "581" });
-    await waitFor(() => {
-      expect(fakeHlsInstances).toHaveLength(2);
-    });
-
-    loadWithHeaders(fakeHlsInstances[1], { "X-Igloo-Actual-Start": "581" });
     await act(async () => {});
-    expect(fakeHlsInstances).toHaveLength(2);
+
+    expect(fakeHlsInstances).toHaveLength(1);
   });
 });
 
@@ -1449,7 +1445,7 @@ describe("VideoPlayer native HLS manifest preflight", () => {
 
     const { video } = renderPlayer({
       ...nativeHls,
-      requestedStartSec: 590,
+      sessionStartSec: 590,
       onEffectiveProfile,
       onActualStart,
     });
@@ -1481,7 +1477,7 @@ describe("VideoPlayer native HLS manifest preflight", () => {
           isHlsSource
           title="Test Movie"
           onError={vi.fn()}
-          requestedStartSec={590}
+          sessionStartSec={590}
           onActualStart={vi.fn()}
         />
       </StrictMode>,
@@ -1521,7 +1517,7 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     );
     const { videoRef, rerender } = renderPlayer({
       ...nativeHls,
-      requestedStartSec: 590,
+      sessionStartSec: 590,
       onActualStart: vi.fn(),
     });
     await waitFor(() => {
@@ -1529,7 +1525,7 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     });
     const firstSignal = fetchMock.mock.calls[0][1]?.signal as AbortSignal;
 
-    rerender({ src: secondSrc, requestedStartSec: 700 });
+    rerender({ src: secondSrc, sessionStartSec: 700 });
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
@@ -1594,7 +1590,7 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     const { video } = renderPlayer({
       ...nativeHls,
       onActualStart: vi.fn(),
-      requestedStartSec: 590,
+      sessionStartSec: 590,
     });
 
     await waitFor(() => {
@@ -1638,27 +1634,143 @@ describe("VideoPlayer native HLS manifest preflight", () => {
 // came to rest. Otherwise a far seek waits minutes for a segment the encoder
 // has not reached. A run of seeks is reported once it settles: reporting each
 // step of a drag would rebase, and start a transcode, once per 120 s of travel.
+// Element times below are seconds on the element's clock; the session starts
+// at 990 in the title, so element 10 is 1000 in the title.
+function setPlayhead(video: HTMLElement, currentTime: number, seeking = false) {
+  Object.defineProperty(video, "currentTime", {
+    configurable: true,
+    writable: true,
+    value: currentTime,
+  });
+  Object.defineProperty(video, "seeking", {
+    configurable: true,
+    value: seeking,
+  });
+}
+
+function playTo(video: HTMLElement, time: number) {
+  setPlayhead(video, time);
+  fireEvent(video, new Event("timeupdate"));
+}
+
+const sessionSrc =
+  "/api/movies/1/hls/1080p_8mbps/playlist.m3u8?playback_session=uuid&start=990";
+
+async function renderSessionPlayer(props: Partial<PlayerProps> = {}) {
+  vi.useFakeTimers();
+  const playerRef = createRef<VideoPlayerHandle>();
+  const onSeekOutsideSession = vi.fn();
+  const result = renderPlayer({
+    ref: playerRef,
+    src: sessionSrc,
+    isHlsSource: true,
+    startSec: 1000,
+    sessionStartSec: 990,
+    onSeekOutsideSession,
+    ...props,
+  });
+  await act(async () => {});
+  setPlayhead(result.video, 0);
+  const seek = (sec: number) => {
+    act(() => {
+      playerRef.current?.seek(sec);
+    });
+  };
+  return { ...result, onSeekOutsideSession, seek };
+}
+
+describe("VideoPlayer title time", () => {
+  it("reports times from the session's requested start until the manifest names one", async () => {
+    const onTimeUpdate = vi.fn();
+    const onDurationChange = vi.fn();
+    const { video } = await renderSessionPlayer({ onTimeUpdate, onDurationChange });
+
+    playTo(video, 12);
+    Object.defineProperty(video, "duration", { configurable: true, value: 300 });
+    fireEvent(video, new Event("durationchange"));
+
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(1002);
+    expect(onDurationChange).toHaveBeenLastCalledWith(1290);
+  });
+
+  it("reports times from the measured start once the manifest names it", async () => {
+    const onTimeUpdate = vi.fn();
+    const { video } = await renderSessionPlayer({ onTimeUpdate });
+
+    act(() => {
+      fakeHlsInstances[0].trigger(
+        "hlsManifestLoaded",
+        manifestHeaders({ "X-Igloo-Actual-Start": "981" }),
+      );
+    });
+    playTo(video, 19);
+
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(1000);
+  });
+
+  it("reports a lost session and a pre-recovery playhead in the title", async () => {
+    const onSessionLost = vi.fn();
+    const onDecodeFailure = vi.fn(() => true);
+    const { video } = await renderSessionPlayer({ onSessionLost, onDecodeFailure });
+    const hls = fakeHlsInstances[0];
+
+    act(() => {
+      hls.trigger("hlsFragBuffered", {});
+    });
+    setPlayhead(video, 50);
+    act(() => {
+      hls.trigger("hlsError", {
+        type: "mediaError",
+        details: "bufferAppendError",
+        fatal: true,
+      });
+      hls.trigger("hlsError", {
+        type: "mediaError",
+        details: "bufferAppendError",
+        fatal: true,
+      });
+      hls.trigger("hlsError", {
+        type: "networkError",
+        details: "fragLoadError",
+        fatal: false,
+        response: { code: 404 },
+      });
+    });
+
+    expect(onDecodeFailure).toHaveBeenCalledWith({ timeSec: 1040, playing: false });
+    expect(onSessionLost).toHaveBeenCalledWith(1040);
+  });
+
+  it("judges a seek before the session against the measured start", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    act(() => {
+      fakeHlsInstances[0].trigger(
+        "hlsManifestLoaded",
+        manifestHeaders({ "X-Igloo-Actual-Start": "981" }),
+      );
+    });
+
+    seek(985);
+    expect(video.currentTime).toBe(4);
+    seek(980);
+    await advance(HLS_SEEK_SETTLE_MS);
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(980);
+  });
+
+  it("moves the element to a target the session can serve", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(1050);
+    await advance(HLS_SEEK_SETTLE_MS);
+
+    expect(video.currentTime).toBe(60);
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+});
+
 describe("VideoPlayer HLS seek reporting", () => {
-  const hlsSrc =
-    "/api/movies/1/hls/1080p_8mbps/playlist.m3u8?playback_session=uuid&start=990";
-  const laterSrc = hlsSrc.replace("start=990", "start=3990");
-
-  function setPlayhead(video: HTMLElement, currentTime: number, seeking: boolean) {
-    Object.defineProperty(video, "currentTime", {
-      configurable: true,
-      writable: true,
-      value: currentTime,
-    });
-    Object.defineProperty(video, "seeking", {
-      configurable: true,
-      value: seeking,
-    });
-  }
-
-  function playTo(video: HTMLElement, time: number) {
-    setPlayhead(video, time, false);
-    fireEvent(video, new Event("timeupdate"));
-  }
+  const laterSrc = sessionSrc.replace("start=990", "start=3990");
 
   function seekTo(video: HTMLElement, time: number) {
     setPlayhead(video, time, true);
@@ -1666,57 +1778,44 @@ describe("VideoPlayer HLS seek reporting", () => {
   }
 
   function settleAt(video: HTMLElement, time: number) {
-    setPlayhead(video, time, false);
+    setPlayhead(video, time);
     fireEvent(video, new Event("seeked"));
   }
 
   // Lets the element go quiet for long enough that the pending run is reported.
   const settleSeeks = () => advance(HLS_SEEK_SETTLE_MS);
 
-  async function renderSeekingPlayer(props: Partial<PlayerProps> = {}) {
-    vi.useFakeTimers();
-    const onHlsSeeking = vi.fn();
-    const result = renderPlayer({
-      src: hlsSrc,
-      isHlsSource: true,
-      startSec: 10,
-      onHlsSeeking,
-      ...props,
-    });
-    await act(async () => {});
-    return { ...result, onHlsSeeking };
-  }
-
   it("reports a seek before playback settles from the start the source was built for", async () => {
-    const { video, onHlsSeeking } = await renderSeekingPlayer();
+    const { video, onSeekOutsideSession } = await renderSessionPlayer();
 
-    seekTo(video, 4000);
+    seekTo(video, 3010);
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenCalledWith(10, 4000, expect.any(Number));
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
-  it("reports a seek from the playhead playback last settled at", async () => {
-    const { video, onHlsSeeking } = await renderSeekingPlayer();
+  it("measures a seek from the playhead playback last settled at", async () => {
+    const { video, onSeekOutsideSession } = await renderSessionPlayer();
 
-    playTo(video, 42);
-    seekTo(video, 4000);
+    // 1190 is more than 120 s past the start, but not past 1140.
+    playTo(video, 150);
+    seekTo(video, 200);
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenCalledWith(42, 4000, expect.any(Number));
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
   it("waits for the element to go quiet before reporting", async () => {
-    const { video, onHlsSeeking } = await renderSeekingPlayer();
+    const { video, onSeekOutsideSession } = await renderSessionPlayer();
 
-    seekTo(video, 4000);
+    seekTo(video, 3010);
     await advance(HLS_SEEK_SETTLE_MS - 1);
 
-    expect(onHlsSeeking).not.toHaveBeenCalled();
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
-  it("reports a run of seeks once, from the resting point to where it ended", async () => {
-    const { video, onHlsSeeking } = await renderSeekingPlayer();
+  it("reports a run of seeks once, to where it ended", async () => {
+    const { video, onSeekOutsideSession } = await renderSessionPlayer();
 
     playTo(video, 42);
     seekTo(video, 100);
@@ -1728,114 +1827,293 @@ describe("VideoPlayer HLS seek reporting", () => {
     seekTo(video, 220);
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenCalledExactlyOnceWith(42, 220, expect.any(Number));
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1210);
   });
 
   it("moves the resting point once a seek completes", async () => {
-    const { video, onHlsSeeking } = await renderSeekingPlayer();
+    const { video, onSeekOutsideSession } = await renderSessionPlayer();
 
     playTo(video, 42);
     seekTo(video, 100);
     settleAt(video, 100);
-    seekTo(video, 160);
+    // 1190 is past 1032 + 120 but not past 1090 + 120.
+    seekTo(video, 200);
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenLastCalledWith(100, 160, expect.any(Number));
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
   it("measures a new source from its own start, not the previous source's playhead", async () => {
-    const { video, rerender, onHlsSeeking } = await renderSeekingPlayer();
+    const { video, rerender, onSeekOutsideSession } = await renderSessionPlayer();
     playTo(video, 2500);
 
-    rerender({ src: laterSrc, startSec: 12 });
+    rerender({ src: laterSrc, startSec: 4000, sessionStartSec: 3990 });
     await act(async () => {});
     seekTo(video, 15);
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenLastCalledWith(12, 15, expect.any(Number));
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
-  it("drops a seek the source change already answered", async () => {
-    const { video, rerender, onHlsSeeking } = await renderSeekingPlayer();
-    seekTo(video, 4000);
+  it("drops an element seek the source change already answered", async () => {
+    const { video, rerender, onSeekOutsideSession } = await renderSessionPlayer();
+    seekTo(video, 3010);
 
-    rerender({ src: laterSrc });
+    rerender({ src: laterSrc, startSec: 4000, sessionStartSec: 3990 });
     await act(async () => {});
     await settleSeeks();
 
-    expect(onHlsSeeking).not.toHaveBeenCalled();
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
   it("reports seeks on native HLS too", async () => {
     nativeHlsSupport.supported = true;
-    const { video, onHlsSeeking } = await renderSeekingPlayer();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("#EXTM3U")));
+    const { video, onSeekOutsideSession } = await renderSessionPlayer();
 
-    seekTo(video, 4000);
+    seekTo(video, 3010);
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenCalledWith(10, 4000, expect.any(Number));
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
-  // The page holds its own controls' rebases for the same window, so the two
-  // are ordered by when the viewer made them, not by which timer fires first.
-  it("orders each run by the viewer's latest seek and publishes it until the report", async () => {
-    const pendingHlsSeekOrderRef = { current: null as number | null };
-    const { video, onHlsSeeking } = await renderSeekingPlayer({
-      pendingHlsSeekOrderRef,
+  // The element would wait minutes for a segment far past the encoder.
+  it("holds a far seek from the page: the element stays and the report follows", async () => {
+    const onTimeUpdate = vi.fn();
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer({
+      onTimeUpdate,
     });
 
-    playTo(video, 42);
-    seekTo(video, 400);
-    const firstOrder = pendingHlsSeekOrderRef.current;
-    expect(firstOrder).toBeGreaterThan(0);
-    seekTo(video, 600);
-    const latestOrder = pendingHlsSeekOrderRef.current ?? 0;
-    expect(latestOrder).toBeGreaterThan(firstOrder ?? 0);
+    seek(4000);
+    expect(video.currentTime).toBe(0);
+    // The old session's time must not move the held target back.
+    playTo(video, 3);
+    expect(onTimeUpdate).not.toHaveBeenCalled();
 
     await settleSeeks();
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+    playTo(video, 4);
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(994);
+  });
 
-    expect(onHlsSeeking).toHaveBeenCalledExactlyOnceWith(42, 600, latestOrder);
-    expect(pendingHlsSeekOrderRef.current).toBeNull();
+  it("holds a seek before the session's start", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(900);
+    await settleSeeks();
+
+    expect(video.currentTime).toBe(0);
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(900);
+  });
+
+  // A drag seeks on every pointer move; each rebase is a new session.
+  it("reports a drag of held seeks once, to where it ended", async () => {
+    const { seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    for (const target of [3980, 3970, 3960, 3950]) {
+      seek(target);
+      await advance(HLS_SEEK_SETTLE_MS - 1);
+    }
+    await advance(1);
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(3950);
+  });
+
+  it("drops a held target when the drag comes back into the session", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    seek(1050);
+    await settleSeeks();
+
+    expect(video.currentTime).toBe(60);
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
+  // The page's seeks and the element's own (PiP, native scrubbers) used to
+  // settle on separate timers, and the first to fire decided.
+  it("lets an element seek made after a held seek replace it", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    seekTo(video, 2010);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(3000);
+  });
+
+  it("lets a held seek replace an element seek made before it", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seekTo(video, 2010);
+    seek(4000);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
   // hls.js moves the playhead a fraction of a second to get past a stall or a
   // buffer gap; that must not outrank a far click the viewer is waiting on.
-  it("leaves a nudge unordered", async () => {
-    const pendingHlsSeekOrderRef = { current: null as number | null };
-    const { video, onHlsSeeking } = await renderSeekingPlayer({
-      pendingHlsSeekOrderRef,
-    });
+  it("keeps a held target through a nudge", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
 
     playTo(video, 42);
+    seek(4000);
     seekTo(video, 42.3);
-    expect(pendingHlsSeekOrderRef.current).toBeNull();
     await settleSeeks();
 
-    expect(onHlsSeeking).toHaveBeenCalledExactlyOnceWith(42, 42.3, 0);
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
-  it("withdraws the published order when the source changes", async () => {
-    const pendingHlsSeekOrderRef = { current: null as number | null };
-    const { video, rerender } = await renderSeekingPlayer({
-      pendingHlsSeekOrderRef,
+  // A reload (capacity retry, lost session) does not answer the seek, and
+  // dropping it lost the viewer's position.
+  it("reports a held target at once when the source is replaced", async () => {
+    const { seek, rerender, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    rerender({ src: `${sessionSrc}&reload=1` });
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+    await settleSeeks();
+    expect(onSeekOutsideSession).toHaveBeenCalledOnce();
+  });
+
+  it("drops a held target on unmount", async () => {
+    const { seek, unmount, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    unmount();
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
+  it("never holds or reports a direct-play seek", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer({
+      src: "/api/movies/1/stream",
+      isHlsSource: false,
+      sessionStartSec: 0,
     });
-    seekTo(video, 4000);
-    expect(pendingHlsSeekOrderRef.current).not.toBeNull();
 
-    rerender({ src: laterSrc });
-    await act(async () => {});
-
-    expect(pendingHlsSeekOrderRef.current).toBeNull();
-  });
-
-  it("never reports a direct-play seek", async () => {
-    vi.useFakeTimers();
-    const onHlsSeeking = vi.fn();
-    const { video } = renderPlayer({ onHlsSeeking });
-
+    seek(4000);
+    expect(video.currentTime).toBe(4000);
     seekTo(video, 4000);
     await settleSeeks();
 
-    expect(onHlsSeeking).not.toHaveBeenCalled();
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
+  // A watch room's stream keeps the room's start.
+  it("moves the element for any seek without an outside-session consumer", async () => {
+    const { video, seek } = await renderSessionPlayer({
+      onSeekOutsideSession: undefined,
+    });
+
+    seek(4000);
+
+    expect(video.currentTime).toBe(3010);
+  });
+});
+
+// The player reports a held seek in the effect that loads the new source,
+// which runs before its parent's stream window enters the new window.
+describe("VideoPlayer held seek and its stream window", () => {
+  type HarnessProps = {
+    windowKey: string;
+    src: string;
+    decisions: StreamWindowDecision[];
+    playerRef: React.RefObject<VideoPlayerHandle | null>;
+  };
+
+  function StreamWindowHarness({ windowKey, src, decisions, playerRef }: HarnessProps) {
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const streamWindow = useStreamWindow({
+      windowKey,
+      streamUrl: src,
+      isHls: true,
+      active: true,
+      onDecision: (decision) => decisions.push(decision),
+      viewer: {
+        media: { kind: "movie", id: 1 },
+        playbackSessionId: "uuid",
+        videoRef,
+        positionSec: () => 1000,
+        resolvedMode: "remux",
+        techLoaded: true,
+        directAvailable: false,
+        hevcCopyFallbackMode: "1080p_8mbps",
+      },
+    });
+    return (
+      <VideoPlayer
+        ref={playerRef}
+        videoRef={videoRef}
+        src={src}
+        isHlsSource
+        title="Test Movie"
+        onError={streamWindow.playerError}
+        onDecodeFailure={streamWindow.decodeFailure}
+        startSec={1000}
+        sessionStartSec={990}
+        onSeekOutsideSession={streamWindow.seekOutsideSession}
+      />
+    );
+  }
+
+  async function renderHarness() {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("")));
+    const decisions: StreamWindowDecision[] = [];
+    const playerRef = createRef<VideoPlayerHandle>();
+    const props = {
+      windowKey: "movie:1:remux:0:uuid:990:hevc",
+      src: sessionSrc,
+      decisions,
+      playerRef,
+    };
+    const result = render(<StreamWindowHarness {...props} />);
+    await act(async () => {});
+    setPlayhead(
+      screen.getByLabelText<HTMLVideoElement>("Video player for Test Movie"),
+      0,
+    );
+    act(() => {
+      playerRef.current?.seek(4000);
+    });
+    const rerender = (next: Partial<HarnessProps>) =>
+      result.rerender(<StreamWindowHarness {...props} {...next} />);
+    return { decisions, rerender };
+  }
+
+  it("drops a seek held when the stream switches mode", async () => {
+    const { decisions, rerender } = await renderHarness();
+    const hls = fakeHlsInstances[0];
+    const mediaError = {
+      type: "mediaError",
+      details: "bufferAppendError",
+      fatal: true,
+    };
+
+    act(() => {
+      hls.trigger("hlsError", mediaError);
+      hls.trigger("hlsError", mediaError);
+    });
+    rerender({
+      windowKey: "movie:1:1080p_8mbps:0:uuid:990",
+      src: sessionSrc.replace("1080p_8mbps", "1080p_8mbps&switched=1"),
+    });
+    await advance(HLS_SEEK_SETTLE_MS);
+
+    expect(decisions).toEqual([
+      expect.objectContaining({ kind: "switch-mode", mode: "1080p_8mbps" }),
+    ]);
+  });
+
+  it("rebases a seek held across a reload of the same window", async () => {
+    const { decisions, rerender } = await renderHarness();
+
+    rerender({ src: `${sessionSrc}&reload=1` });
+
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
   });
 });
