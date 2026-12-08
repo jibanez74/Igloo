@@ -411,9 +411,16 @@ export default function VideoPlayer({
   // A held target is still the viewer's latest choice, so a reload reports it
   // at once rather than drop it; a mode switch ignores it, since this runs
   // before the switched-to window is entered.
+  // The cleanup also drops a run armed by a `seeking` event the old source
+  // fired after the commit.
   useEffect(() => {
     reportHeldSeek();
-    return clearBufferingIndicator;
+    return () => {
+      clearBufferingIndicator();
+      if (seekRunRef.current?.held) return;
+      clearTimeoutRef(seekRunTimerRef);
+      seekRunRef.current = null;
+    };
   }, [src]);
 
   const reportError = useEffectEvent((message: string) => {

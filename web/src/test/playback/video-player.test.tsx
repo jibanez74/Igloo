@@ -2134,6 +2134,22 @@ describe("VideoPlayer held seek and its stream window", () => {
 
   // Passive effects run after paint, so the old source's timer can fire once
   // the next window's inputs are committed.
+  it("drops an element seek the old source fires as the next window commits", async () => {
+    const { decisions, rerender, video } = await renderHarness();
+
+    rerender({
+      windowKey: "movie:1:1080p_8mbps:0:uuid:990",
+      src: sessionSrc.replace("1080p_8mbps", "1080p_8mbps&quality=1"),
+      duringCommit: () => {
+        setPlayhead(video, 3010, true);
+        fireEvent(video, new Event("seeking"));
+      },
+    });
+    await advance(HLS_SEEK_SETTLE_MS);
+
+    expect(decisions).toEqual([]);
+  });
+
   it("drops an element seek whose timer fires as the next window commits", async () => {
     const { decisions, rerender, video } = await renderHarness();
     setPlayhead(video, 3010, true);
