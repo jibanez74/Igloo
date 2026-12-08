@@ -559,7 +559,7 @@ describe("stream window direct-play fallback", () => {
     expect(decisions).toEqual([]);
   });
 
-  it("leaves a watch room's errors to the room", () => {
+  it("never falls back for a stream with no viewer of its own", () => {
     const { controller, decisions } = openWindow(undefined);
 
     controller.nativeError(MEDIA_ERR_DECODE);

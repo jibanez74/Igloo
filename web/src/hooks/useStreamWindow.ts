@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -10,29 +9,26 @@ import { DIRECT_PLAY_STALL_TIMEOUT_MS } from "@/lib/constants";
 import {
   createStreamWindowController,
   type StreamWindowDecision,
+  type ViewerStreamInputs,
 } from "@/lib/stream-window";
 import { clearTimeoutRef } from "@/lib/utils";
 import { stopHlsPlaybackSession } from "@/lib/video-playback";
 import { useHlsSessionKeepalive } from "@/hooks/useHlsSessionKeepalive";
-import type { PlaybackMediaRef, StreamModeId } from "@/types/playback";
+import type { PlaybackMediaRef } from "@/types/playback";
 
 /**
  * A viewer's own stream: it can fall back to another mode, rebase on a far
  * seek, and its HLS session is stopped when the viewer leaves.
  */
-type ViewerStream = {
+type ViewerStream = Omit<
+  ViewerStreamInputs,
+  "isHls" | "newerElementSeekPending"
+> & {
   media: PlaybackMediaRef;
   playbackSessionId: string;
   videoRef: RefObject<HTMLVideoElement | null>;
   /** Where the viewer is, for a session the keepalive finds lost. */
   positionSec: () => number;
-  /** Where the HLS session's timeline starts in the title. */
-  sessionStartSec: number;
-  resolvedMode: StreamModeId;
-  techLoaded: boolean;
-  directAvailable: boolean;
-  /** Set only for a stream that declared an HEVC copy. */
-  hevcCopyFallbackMode: StreamModeId | undefined;
 };
 
 type StreamWindowOptions = {
@@ -67,19 +63,16 @@ export function useStreamWindow({
   // Written by the player while its element settles a viewer seek.
   const pendingElementSeekOrderRef = useRef<number | null>(null);
 
-  // A layout effect: a player report or a timer can run before a passive
-  // effect does, and would be judged against the previous window.
-  useLayoutEffect(() => {
+  // A passive effect, so the window changes in the same flush that tears the
+  // old stream's player down: until then its reports, a settling element seek
+  // among them, are still judged against the window that made them.
+  useEffect(() => {
     controller.sync({
       windowKey,
       onDecision,
       viewer: viewer && {
+        ...viewer,
         isHls,
-        sessionStartSec: viewer.sessionStartSec,
-        resolvedMode: viewer.resolvedMode,
-        techLoaded: viewer.techLoaded,
-        directAvailable: viewer.directAvailable,
-        hevcCopyFallbackMode: viewer.hevcCopyFallbackMode,
         newerElementSeekPending: (order) =>
           (pendingElementSeekOrderRef.current ?? 0) > order,
       },

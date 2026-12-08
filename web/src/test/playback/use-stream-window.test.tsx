@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import {
@@ -199,6 +200,64 @@ describe("useStreamWindow view", () => {
     await advance(HLS_SEEK_SETTLE_MS);
 
     expect(decisions).toEqual([]);
+  });
+});
+
+describe("useStreamWindow window change", () => {
+  // The old player lives until the passive effects run. A seek it was still
+  // settling used to reach the switched-to window and rebase it again.
+  it("judges a report made before the old player is torn down against the old window", () => {
+    const decisions: StreamWindowDecision[] = [];
+    let duringCommit: ((report: () => void) => void) | undefined;
+    const failed: HookProps = {
+      windowKey: "movie:7:remux:0:session:600:hevc",
+      streamUrl: HLS_URL,
+      isHls: true,
+      active: true,
+      onDecision: (decision) => decisions.push(decision),
+      viewer: viewer({
+        resolvedMode: "remux",
+        hevcCopyFallbackMode: "1080p_6mbps",
+      }),
+    };
+    const { result, rerender } = renderHook(
+      (props: HookProps) => {
+        const streamWindow = useStreamWindow(props);
+        // Runs in the commit, before any passive effect.
+        useLayoutEffect(() => {
+          duringCommit?.(() =>
+            streamWindow.elementSeekSettled(610, 4000, nextHlsSeekInputOrder()),
+          );
+        });
+        return streamWindow;
+      },
+      { initialProps: failed },
+    );
+
+    act(() => {
+      result.current.decodeFailure();
+    });
+    duringCommit = (report) => report();
+    rerender({
+      ...failed,
+      windowKey: "movie:7:1080p_6mbps:0:session:600",
+      viewer: viewer({ resolvedMode: "1080p_6mbps" }),
+    });
+    duringCommit = undefined;
+
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+    ]);
+
+    // Once the window has changed, the new stream's seeks count again.
+    act(() => {
+      result.current.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
+    });
+    expect(decisions.at(-1)).toEqual({
+      kind: "rebase",
+      atSec: 4000,
+      source: "element",
+    });
   });
 });
 
