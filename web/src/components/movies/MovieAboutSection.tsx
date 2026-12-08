@@ -26,8 +26,7 @@ export default function MovieAboutSection({
   const hasBudget = budget != null && budget > 0;
   const hasRevenue = revenue != null && revenue > 0;
 
-  // An unmatched movie has none of these; a heading over nothing reads as
-  // missing content.
+  // A heading over nothing reads as missing content.
   if (!companyNames && !statusLabel && !languageLabel && !hasBudget && !hasRevenue) {
     return null;
   }

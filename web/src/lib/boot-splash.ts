@@ -3,16 +3,9 @@ import { SPLASH_REMOVE_DELAY_MS } from "@/lib/constants";
 const SPLASH_ID = "initial-splash";
 
 /**
- * Hands the page over from the pre-hydration splash to the rendered app.
- *
- * Marks the document ready (which `boot.css` turns into the splash's opacity
- * fade and `pointer-events: none`), hides the splash from assistive tech so
- * its `role="status"` is not announced beside `AppLoadingScreen`, and removes
- * the node once the fade ends. The removal is never cancelled: a watchdog
- * timer runs it even if `transitionend` never fires (reduced motion, a
- * backgrounded tab), and the whole function is idempotent so a remount can
- * call it again without re-arming anything. A splash that lingered used to
- * block every click, because its removal lived in an effect cleanup.
+ * Idempotent, and the removal is never cancelled: a watchdog runs it even if
+ * `transitionend` never fires (reduced motion, a background tab):
+ * AppLoadingScreen waits for the node to go before it announces.
  */
 export function dismissBootSplash() {
   const root = document.documentElement;

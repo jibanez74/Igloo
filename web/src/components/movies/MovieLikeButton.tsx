@@ -55,8 +55,7 @@ export default function MovieLikeButton({
         return;
       }
       queryClient.setQueryData(likeKey, likeStatusResponse(res.data.is_liked));
-      // Keep the movie grid mounted — do not invalidate MOVIES_LIBRARY_KEY (refetch was
-      // stealing focus / scrolling). Liked tab list only refetches when that query is active.
+      // Not MOVIES_LIBRARY_KEY: its refetch stole focus and scrolled the grid.
       void queryClient.invalidateQueries({ queryKey: [MOVIES_LIKED_KEY] });
     },
   });

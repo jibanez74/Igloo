@@ -61,7 +61,6 @@ import type {
 } from "@/types/movies";
 import type { CastSectionItem } from "@/components/shared/CastSection";
 
-// The stored year, else the release date's; the page and its head both show it.
 function movieReleaseYear(movie: LibraryMovieDetailsMovieType) {
   return (
     unwrapInt(movie.year) ?? catalogYear(unwrapString(movie.release_date))
@@ -125,8 +124,7 @@ function libraryCastToCastSection(
   }));
 }
 
-// One skeleton serves the router's pending view, while the loader waits, and
-// the guard's, so the two cannot drift apart (design-system §3.4).
+// The router's pending view and the guard's, so they cannot drift (§3.4).
 function MovieDetailsSkeleton() {
   return <DetailSkeleton label="Loading movie details" withActions />;
 }
@@ -135,9 +133,7 @@ function MovieDetailsPage() {
   const { id } = Route.useParams();
   const movieId = parseRouteId(id);
 
-  // A malformed id never reaches the API: the query options disable
-  // themselves for the zero sentinel, and the page goes straight to
-  // not-found rather than sitting on a skeleton.
+  // A malformed id disables the query (zero sentinel): straight to not-found.
   const { data, isPending, isError, refetch } = useQuery(
     libraryMovieDetailsQueryOpts(movieId ?? 0),
   );
@@ -207,9 +203,8 @@ function LibraryMovieDetailsContent({
     userPlaybackPrefs,
   );
 
-  // Null until the user saves the Playback Settings dialog. Before a save the
-  // play link tracks the smart default as queries load; after a save the
-  // choice is only re-resolved against the current streams, never replaced.
+  // Null until saved; after a save the choice is only re-resolved against the
+  // current streams, never replaced.
   const [savedSettings, setSavedSettings] = useState<PlaybackSettings | null>(
     null,
   );
@@ -235,8 +230,7 @@ function LibraryMovieDetailsContent({
   const releaseDateStr = unwrapString(movie.release_date);
   const overview = unwrapString(movie.overview);
   const runTimeMins = unwrapInt(movie.run_time);
-  // critic_rating holds TMDB's vote_average (the scanner's only source for
-  // it), so the hero shows it as the TMDB badge every other page uses.
+  // critic_rating holds TMDB's vote_average.
   const tmdbVoteAverage = unwrapFloat(movie.critic_rating);
   const certification = unwrapString(movie.certification);
   const language = unwrapString(movie.language);

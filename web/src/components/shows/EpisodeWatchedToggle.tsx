@@ -19,16 +19,12 @@ type EpisodeWatchedToggleProps = {
   seasonNumber: number;
   episodeId: number;
   watched: boolean;
-  /** "S1 E3" — names the episode in the accessible label. */
   episodeCode: string;
 };
 
 /**
- * Marks one episode watched or unwatched. The season list is the source of
- * truth on the page, so the toggle updates its own row of that cached payload
- * optimistically (the row re-renders at once), restores only that row on
- * failure (another row's toggle may be in flight), and refreshes every watch
- * query that shows the episode once the server has answered.
+ * Updates and restores only its own cached row: another row's toggle may be
+ * in flight.
  */
 export default function EpisodeWatchedToggle({
   showId,
@@ -40,8 +36,7 @@ export default function EpisodeWatchedToggle({
   const queryClient = useQueryClient();
   const seasonKey = showSeasonEpisodesQueryOpts(showId, seasonNumber).queryKey;
 
-  // The cached row of this episode, read fresh each time so the other rows
-  // keep whatever their own toggles wrote meanwhile.
+  // Read fresh, so other rows keep what their toggles wrote meanwhile.
   const episodeRow = () => {
     const season = queryClient.getQueryData(seasonKey);
     return season?.error === false
@@ -73,7 +68,6 @@ export default function EpisodeWatchedToggle({
     });
   };
 
-  // With no cached row to restore, the season refetches instead.
   const rollback = (previous: EpisodeWatchState | undefined) => {
     if (previous) {
       setEpisodeRow(previous);
@@ -108,8 +102,6 @@ export default function EpisodeWatchedToggle({
       }
 
       setEpisodeWatched(res.data.watched);
-      // The season rows, the episode's own progress entry and Home's
-      // continue-watching row all show this episode's state.
       void refreshWatchQueries(queryClient, episodeMediaRef(episodeId), {
         refetchType: "active",
       });

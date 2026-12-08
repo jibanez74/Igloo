@@ -14,17 +14,12 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 
 type WatchRoomInviteePickerProps = {
-  /** Loads the user list only while the dialog holding the picker is open. */
   enabled: boolean;
   selectedUserIds: number[];
   onSelectedUserIdsChange: (ids: number[]) => void;
   description: string;
 };
 
-/**
- * The searchable list of people a watch room can invite, with the picked ones
- * as removable chips. Creating a room and editing its invitees share it.
- */
 export default function WatchRoomInviteePicker({
   enabled,
   selectedUserIds,

@@ -29,7 +29,6 @@ export default function ShowAboutSection({
   companies,
 }: ShowAboutSectionProps) {
   const companyNames = companies.map(pc => pc.name).join(", ");
-  // The original name is only worth a row when it differs from the title shown.
   const originalNameLabel = trimmedOrNull(originalName);
   const showOriginalName =
     originalNameLabel != null && originalNameLabel !== name;
@@ -67,9 +66,8 @@ export default function ShowAboutSection({
               return (
                 <li key={network.id} className="flex items-center gap-1.5">
                   {logoUrl !== "" && (
-                    // TMDB's network marks are drawn for white backgrounds, so
-                    // the dark theme gives them a light plate; the padding is
-                    // always on so a theme switch moves nothing.
+                    // Network marks are drawn for white; the padding is always
+                    // on so a theme switch moves nothing.
                     <span className="inline-flex shrink-0 items-center rounded-sm px-1 py-0.5 dark:bg-white/90">
                       <img
                         src={logoUrl}

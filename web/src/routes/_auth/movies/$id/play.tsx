@@ -16,12 +16,10 @@ import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 const PLAY_MOVIE_FALLBACK_HEAD = routeHead("Playing Movie");
 
 export const Route = createFileRoute("/_auth/movies/$id/play")({
-  // The player fills the window: no sidebar, header or page padding.
   staticData: { immersive: true },
   validateSearch: playSearchSchema,
-  // The loader reads the start only to build the redirect for a URL without a
-  // mode. Keyed on it otherwise, every HLS rebase (a new start) reran the
-  // loader and the head for nothing.
+  // The start only builds the no-mode redirect: keyed on it always, every HLS
+  // rebase reran the loader and the head.
   loaderDeps: ({ search }) =>
     search.mode === undefined
       ? { mode: search.mode, start: search.start }
@@ -49,8 +47,7 @@ export const Route = createFileRoute("/_auth/movies/$id/play")({
       });
     }
 
-    // Cache only: a URL that already carries a mode starts playback without
-    // waiting on the details, so a cold load titles the tab generically.
+    // Cache only: a URL with a mode starts without waiting on the details.
     const details = context.queryClient.getQueryData(
       libraryMovieDetailsQueryOpts(movieId).queryKey,
     );
@@ -71,8 +68,7 @@ function PlayMoviePage() {
   const { id } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  // 0 for a malformed id disables the details query, which then never leaves
-  // pending, so the id itself makes the page not found, like an unknown movie.
+  // A malformed id's disabled query never leaves pending.
   const parsedId = parseRouteId(id);
   const movieId = parsedId ?? 0;
 
@@ -86,8 +82,7 @@ function PlayMoviePage() {
     Boolean(isError || data?.error || (data && !movie));
 
   return (
-    // Keyed on the movie: the player's refs and state belong to one media
-    // item, and the router reuses the component when only the param changes.
+    // Keyed: the router reuses the component when only the param changes.
     <VideoPlaybackPage
       key={movieId}
       media={movieMediaRef(movieId)}

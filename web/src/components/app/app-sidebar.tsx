@@ -61,15 +61,12 @@ type NavItem = {
   exact?: boolean;
 };
 
-// Library routes carry required search params; linking with their defaults
-// keeps the sidebar href identical to what the loader would redirect to.
+// Same href the loader would redirect to.
 const NAV_DEFAULT_SEARCH: Partial<Record<string, object>> = {
   "/movies": MOVIES_INDEX_DEFAULT_SEARCH,
   "/tv-shows": SHOWS_INDEX_DEFAULT_SEARCH,
 };
 
-// In reading order: Home, then the libraries under their own heading, then
-// Settings at the foot of the column, next to the account it belongs with.
 const HOME_ITEM: NavItem = { title: "Home", url: "/", icon: Home, exact: true };
 const LIBRARY_ITEMS: NavItem[] = [
   { title: "Movies", url: "/movies", icon: Film },
@@ -101,14 +98,12 @@ export default function AppSidebar({
   const user = authUserFrom(userData);
   const theme = useSyncExternalStore(subscribeTheme, getActiveTheme);
   const nextTheme = theme === "dark" ? "light" : "dark";
-  // The fixed mini player spans the full width, so on desktop the sidebar
-  // column stops above it and the account block stays clickable. The mobile
-  // sheet opens over the bar and ignores this className.
+  // The sidebar stops above the full-width mini player so the account block
+  // stays clickable.
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
   const currentPath = routerState.location.pathname;
   const collapsed = !isMobile && state === "collapsed";
 
-  // Close the mobile sidebar when navigating on a mobile screen
   const handleNavClick = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -183,8 +178,7 @@ export default function AppSidebar({
       )}
       {...props}
     >
-      {/* The header is as tall as the app header beside it, so the two
-          bottom borders meet in one line. */}
+      {/* As tall as the app header, so the two bottom borders meet. */}
       <SidebarHeader className="h-14 shrink-0 flex-row items-center border-b border-sidebar-border px-4 py-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
         <Link
           to="/"
@@ -205,7 +199,6 @@ export default function AppSidebar({
         </Link>
       </SidebarHeader>
 
-      {/* Main Navigation */}
       <SidebarContent
         role="navigation"
         aria-label="Main navigation"
@@ -220,8 +213,8 @@ export default function AppSidebar({
         <SidebarGroup>
           <SidebarGroupLabel id={LIBRARY_LABEL_ID}>Library</SidebarGroupLabel>
           <SidebarGroupContent>
-            {/* Named by its heading when that shows, and by itself when the
-                column is collapsed and the heading is gone. */}
+            {/* Named by itself when the column is collapsed and the heading
+               is gone. */}
             <SidebarMenu
               aria-labelledby={collapsed ? undefined : LIBRARY_LABEL_ID}
               aria-label={collapsed ? "Library" : undefined}
@@ -238,7 +231,6 @@ export default function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
 
-      {/* Who is signed in, and what belongs to them. */}
       <SidebarFooter className="border-t border-sidebar-border p-2">
         <SidebarMenu>
           <SidebarMenuItem>
@@ -327,7 +319,6 @@ export default function AppSidebar({
         </SidebarMenu>
       </SidebarFooter>
 
-      {/* Rail for collapse handle */}
       <SidebarRail />
     </Sidebar>
   );

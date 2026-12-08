@@ -26,11 +26,7 @@ function setTrackLiked(ids: number[], trackId: number, isLiked: boolean) {
   return isLiked ? [...without, trackId] : without;
 }
 
-/**
- * Shared like/unlike controller for a track. The liked-ids cache is the single
- * source of liked state for track rows and the audio player. Mutations are
- * keyed per track so duplicate controls share their pending state.
- */
+/** Keyed per track so duplicate controls share their pending state. */
 function useTrackLikeToggle(trackId: number) {
   const queryClient = useQueryClient();
   const mutationKey = [TRACK_LIKE_MUTATION_KEY, trackId] as const;
@@ -138,12 +134,7 @@ function useTrackLikeToggle(trackId: number) {
   };
 }
 
-/**
- * Render-ready state for a like button. Every like control must derive its
- * disabled/aria state from here so duplicate controls stay consistent — use
- * aria-disabled (never native disabled) to keep the button in the focus order
- * while pending.
- */
+/** Every like control derives its state here; aria-disabled, never disabled. */
 export function useLikeButtonState(trackId: number, trackTitle: string) {
   const { isLiked, isReady, isStatusPending, isPending, toggle } =
     useTrackLikeToggle(trackId);

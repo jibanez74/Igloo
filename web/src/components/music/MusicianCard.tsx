@@ -42,7 +42,6 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
         className="block rounded-xl outline-hidden"
         aria-label={`${name}, ${pluralize(album_count, "album")}, ${pluralize(track_count, "track")}`}
       >
-        {/* Musician thumbnail - circular; fallback to User icon on load error */}
         <div className="relative mx-auto mb-3 aspect-square w-full max-w-32 overflow-hidden rounded-full bg-muted">
           {showThumb ? (
             <img
@@ -64,7 +63,6 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
           )}
         </div>
 
-        {/* Musician info */}
         <div className="text-center">
           <h3 className="truncate text-sm font-semibold text-foreground">{name}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -76,8 +74,6 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
   );
 }
 
-// Authored beside the card it mirrors (design-system §3.4): the same padded
-// surface, round thumb and centred text bars.
 export function MusicianCardSkeleton() {
   return (
     <div

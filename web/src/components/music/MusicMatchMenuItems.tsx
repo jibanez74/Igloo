@@ -4,16 +4,10 @@ import type { useMusicMatchActions } from "@/hooks/useMusicMatchActions";
 
 type MusicMatchMenuItemsProps = {
   actions: ReturnType<typeof useMusicMatchActions>;
-  /** The provider an admin fixed the match on; null while it is automatic. */
   locked: string | null;
   onFixMatch: () => void;
 };
 
-/**
- * The admin "More options" entries an album and an artist share: Fix match
- * opens the picker, Refresh metadata looks the entity up again, and Reset to
- * automatic, shown only for a fixed match, unlocks it.
- */
 export default function MusicMatchMenuItems({
   actions,
   locked,

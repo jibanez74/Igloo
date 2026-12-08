@@ -17,7 +17,6 @@ import {
 } from "@/lib/media-session";
 
 type VideoMediaSessionOptions = {
-  /** Read for its playback rate; a YouTube surface has none and plays at 1×. */
   videoRef?: RefObject<HTMLVideoElement | null>;
   title: string;
   artist?: string;
@@ -35,9 +34,8 @@ type VideoMediaSessionOptions = {
 const DEFAULT_SEEK_STEP_SEC = 10;
 
 /**
- * timeupdate fires ~4x/sec; the OS extrapolates position from the last report,
- * so re-reporting is only needed when the position drifts beyond what a seek
- * would explain or when duration/rate/play-state change.
+ * The OS extrapolates from the last report: resend on drift, or when
+ * duration, rate or play state change.
  */
 const MEDIA_SESSION_POSITION_MIN_DELTA_SEC = 5;
 
@@ -112,11 +110,8 @@ export function useVideoMediaSession({
     },
   );
 
-  // This surface's claim on the OS media controls (see lib/media-session):
-  // the full action set replaces music's, and letting go clears the session
-  // only while this surface still holds it, so music can take it back. Held
-  // for as long as the surface is enabled: a title or artwork change only
-  // replaces the metadata, so the play state and timeline stay published.
+  // Held while the surface is enabled: a metadata change only replaces the
+  // metadata, so the play state and timeline stay published.
   const [sessionToken] = useState(() => Symbol("video"));
   const sessionOwner = useSyncExternalStore(
     subscribeMediaSessionOwner,
@@ -148,8 +143,7 @@ export function useVideoMediaSession({
     return () => releaseMediaSession(sessionToken);
   }, [enabled, sessionToken]);
 
-  // Music played over this video and then closed: the controls are free
-  // again, and the surface still on screen takes them back.
+  // Music played over this video and closed: take the controls back.
   useEffect(() => {
     if (enabled && sessionFree && mediaSessionSupported()) claimSession();
   }, [enabled, sessionFree]);
@@ -177,9 +171,8 @@ export function useVideoMediaSession({
   } | null>(null);
 
   useEffect(() => {
-    // Re-run on (re)gaining the session too: a claim cleared whatever timeline
-    // the previous owner left, so the next report must not be skipped as
-    // redundant.
+    // A claim cleared the previous owner's timeline, so the next report must
+    // not be skipped as redundant.
     if (!enabled || !ownsSession) {
       lastReportedPositionRef.current = null;
       return;

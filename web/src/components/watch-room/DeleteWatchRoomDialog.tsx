@@ -41,7 +41,7 @@ export default function DeleteWatchRoomDialog({
 
     try {
       const res = await deleteWatchRoom(roomId);
-      // Signed out meanwhile: the next reader's cache and page are not ours.
+      // The next reader's cache and page are not ours.
       if (sessionEndedSince(session)) return;
       if (res.error) {
         onDeleteError?.();
@@ -53,8 +53,7 @@ export default function DeleteWatchRoomDialog({
         );
         deleteSucceeded = true;
 
-        // onDeleted leaves the room's page when the dialog sits on it, which
-        // has to happen before the room's own cache entry goes.
+        // The page must leave before the room's cache entry goes.
         try {
           await forgetWatchRoom(queryClient, roomId, onDeleted);
         } catch (error) {

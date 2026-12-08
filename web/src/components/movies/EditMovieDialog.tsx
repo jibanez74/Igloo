@@ -263,17 +263,15 @@ export default function EditMovieDialog({
   );
 }
 
-// An identify or a manual edit changes what every movie list, search result,
-// continue-watching row and watch room shows of the movie, not just this page.
-// The page's head takes the title from its loader data, which only changes on
-// a router load, so wait for the details refetch, then reload that route.
+// The page's head takes the title from loader data, so wait for the details
+// refetch, then reload that route.
 async function refreshMovieDetails(
   queryClient: QueryClient,
   router: ReturnType<typeof useRouter>,
   movieId: number,
 ) {
   invalidateLibraryQueries(queryClient, "movies");
-  // Join the details refetch the line above started rather than restart it.
+  // Join the refetch the line above started rather than restart it.
   await queryClient.invalidateQueries(
     { queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey },
     { cancelRefetch: false },
@@ -298,7 +296,7 @@ function TmdbTab({
   async function handleApply(selectedId: number) {
     const session = sessionStamp();
     const res = await identifyMovie(movieId, selectedId);
-    // Signed out meanwhile: the next reader's cache and page are not ours.
+    // The next reader's cache and page are not ours.
     if (sessionEndedSince(session)) return;
     if (res.error) {
       showActionFailed("identify movie", res);
@@ -361,7 +359,7 @@ function ManualTab({
 
     const session = sessionStamp();
     const res = await updateMovieMetadata(movieId, body);
-    // Signed out meanwhile: the next reader's cache and page are not ours.
+    // The next reader's cache and page are not ours.
     if (sessionEndedSince(session)) return;
     // updateMovieMetadata resolves an envelope and never rejects, so this clears on
     // both outcomes; `finally` would bail the React Compiler out of the component.

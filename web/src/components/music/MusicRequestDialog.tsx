@@ -55,24 +55,11 @@ type MusicRequestDialogProps<T extends MusicRequestResult> = {
   getTitleSuffix: (result: T) => string;
   renderDetails?: (result: T) => ReactNode;
   renderResultMeta?: (result: T) => ReactNode;
-  /**
-   * The lines describing the thing itself and where it was found, after the
-   * requester — falsy entries are dropped.
-   */
   buildDetailLines: (result: T) => (string | null)[];
-  /**
-   * A chance to handle the result without sending a request; return true when
-   * it did. Albums already in the library open instead of being requested.
-   */
+  /** Return true when handled; albums already in the library open instead. */
   interceptConfirm?: (result: T) => boolean;
 };
 
-/**
- * "Request Album" / "Request Track": search, pick one result, and file it in
- * the admin notification queue. Albums are searched on MusicBrainz, then on
- * Spotify when MusicBrainz finds none; tracks on Spotify. The two differ only
- * in what they call the thing and which lines describe it.
- */
 export default function MusicRequestDialog<T extends MusicRequestResult>({
   open,
   onOpenChange,
@@ -113,7 +100,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
       title: copy.notificationTitle,
       message: lines.join("\n"),
     });
-    // Signed out meanwhile: the next reader's page is not ours to toast on.
+    // The next reader's page is not ours to toast on.
     if (sessionEndedSince(session)) return;
 
     if (response.error) {
@@ -121,7 +108,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
       return;
     }
 
-    // An admin's own bell shows the request without waiting for its poll.
+    // An admin's own bell shows it without waiting for its poll.
     invalidateNotifications(queryClient);
     showCreated(
       copy.toastTitle,

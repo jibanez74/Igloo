@@ -6,13 +6,9 @@ export type DetailSkipLink = {
 };
 
 type DetailSkipLinksProps = {
-  /** The page title anchor, always first. */
   titleHref: string;
   titleLabel: string;
-  /**
-   * Section anchors in page order. A section that is not rendered passes
-   * `false` so the list reads exactly what is on the page.
-   */
+  /** `false` for a section that is not rendered. */
   sections: (DetailSkipLink | false)[];
 };
 

@@ -10,9 +10,7 @@ import type {
 } from "@tanstack/react-query";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
-/** Handed to onMutate so an optimistic write can check after its awaits. */
 export type MutationSession = {
-  /** Whether the session the mutation started in has ended since. */
   ended: () => boolean;
 };
 
@@ -37,37 +35,22 @@ export type SessionMutationOptions<
   ) => Promise<TOnMutateResult> | TOnMutateResult;
 };
 
-// No stamp only when the caller's own onMutate threw or rejected. Its
-// callbacks then run unfenced: no current onMutate can fail after an await,
-// so the session is still the one the mutation began in.
+// No stamp only when the caller's onMutate threw or rejected: its callbacks
+// run unfenced. Current callers can fail only before awaiting.
 function endedFor(wrapped: SessionContext<unknown> | undefined) {
   return wrapped !== undefined && sessionEndedSince(wrapped.session);
 }
 
 /**
- * useMutation, fenced to the session it started in.
+ * An in-flight request still runs its callbacks after sign-out, writing into
+ * the next account's cache. These drop once the session ended.
  *
- * Signing out clears the query and mutation caches, but a request already in
- * flight still resolves, and TanStack still runs its onSuccess / onError /
- * onSettled: they would write the previous account's data into the next
- * account's cache, toast on the login page, or navigate the next reader away
- * from it. This stamps the session when the mutation starts and drops those
- * callbacks once it has ended (useEndSession's sessionStamp /
- * sessionEndedSince).
- *
- * onMutate gets a third argument for the one window the wrapper cannot cover:
- * an optimistic write after `await queryClient.cancelQueries(...)` must return
- * early when `session.ended()`, or it lands in the next account's cache.
- *
- * The fence is checked as each callback starts. A callback that awaits (a
- * refetch, a navigation) and then toasts, writes or navigates takes
+ * An optimistic onMutate must return early when `session.ended()` after its
+ * await. A callback that awaits and then toasts, writes or navigates takes
  * `sessionStamp()` at its start and checks `sessionEndedSince` after the
- * await, as must code after `await mutation.mutateAsync(...)`, which resolves
- * even when the callbacks were dropped.
- *
- * Per-call `mutate(vars, { onSuccess })` callbacks need no fence: TanStack
- * runs them only while the calling component is mounted, and signing out
- * unmounts the authenticated shell.
+ * await, as must code after `mutateAsync`, which resolves anyway. Per-call
+ * `mutate(vars, { onSuccess })` needs no fence: TanStack skips them once the
+ * caller unmounts, and sign-out unmounts the shell.
  */
 export function useSessionMutation<
   TData = unknown,
@@ -94,7 +77,7 @@ export function useSessionMutation<
   return useMutation<TData, TError, TVariables, SessionContext<TOnMutateResult>>({
     ...options,
     onMutate: async (variables, context) => {
-      // Taken before anything awaits, so a sign-out during onMutate counts.
+      // Before anything awaits, so a sign-out during onMutate counts.
       const session = sessionStamp();
       const result = await onMutate?.(variables, context, {
         ended: () => sessionEndedSince(session),

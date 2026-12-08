@@ -10,13 +10,8 @@ import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import type { LatestMovieType } from "@/types/movies";
 
 type MovieCardProps = {
-  /**
-   * Any movie row: the library list, a playlist, a search result or the home
-   * rail. The card draws these four fields and nothing else.
-   */
   movie: Pick<LatestMovieType, "id" | "title" | "poster_path" | "year">;
   watchProgress?: { progressSec: number; durationSec: number };
-  /** The card's own menu, where a list offers actions on its movies. */
   actions?: ReactNode;
 };
 
@@ -34,8 +29,6 @@ export default function MovieCard({
   const releaseYear = unwrapInt(year);
   const ariaTitle = releaseYear == null ? title : `${title} ${releaseYear}`;
 
-  // A saved position makes the play action a resume, the same wording the
-  // episode cards beside it in Continue Watching use.
   const hasProgress =
     watchProgress !== undefined && watchProgress.durationSec > 0;
   const detailsLabel = hasProgress

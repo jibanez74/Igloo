@@ -42,11 +42,8 @@ import {
 import { isApiFailure } from "@/lib/is-api-failure";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 
-// Every query a scan or a bulk change to one library can leave stale: its
-// lists, details, statistics and playlists, the search results that list its
-// items, and the rows elsewhere that show them (continue watching; the watch
-// room list's and an open room's movie title and poster; a person page's
-// "in your library" credits and links).
+// Everything a scan can leave stale, including rows elsewhere that show its
+// items (continue watching, watch rooms, person pages).
 const LIBRARY_QUERY_KEYS = {
   movies: [
     MOVIES_STATS_KEY,
@@ -104,18 +101,12 @@ const LIBRARY_QUERY_KEYS = {
 
 export type Library = keyof typeof LIBRARY_QUERY_KEYS;
 
-/** Capitalised, singular: it opens the toast copy and is lowercased mid-sentence. */
 const REFRESH_TOAST_NOUNS: Record<Library, string> = {
   movies: "Movie",
   music: "Music",
   shows: "Show",
 };
 
-/**
- * Marks every query under the library's keys stale; active ones refetch on
- * their own, unless `refetchType` is "none", which leaves each to refetch at
- * its next mount or window focus.
- */
 export function invalidateLibraryQueries(
   queryClient: QueryClient,
   library: Library,
@@ -130,12 +121,7 @@ export function invalidateLibraryQueries(
 
 const artworkResetListeners = new Set<() => void>();
 
-/**
- * Calls `listener` whenever library artwork may have changed its URLs
- * (invalidateArtworkQueries, notifyArtworkChanged), for state that holds
- * image URLs outside the query cache, such as the audio queue. Returns the
- * unsubscribe function.
- */
+/** For image URLs held outside the query cache, such as the audio queue. */
 export function onArtworkReset(listener: () => void) {
   artworkResetListeners.add(listener);
   return () => {
@@ -143,13 +129,6 @@ export function onArtworkReset(listener: () => void) {
   };
 }
 
-/**
- * Marks stale every query that shows library artwork: each library's, which
- * include the person pages, whose photos and credits come from the libraries
- * too. A settings save that stops serving the downloaded copies calls it,
- * since the cached image URLs point at files the server deletes or no longer
- * serves; the onArtworkReset listeners then refresh the URLs they hold.
- */
 export function invalidateArtworkQueries(queryClient: QueryClient) {
   for (const library of Object.keys(LIBRARY_QUERY_KEYS) as Library[]) {
     invalidateLibraryQueries(queryClient, library);
@@ -157,22 +136,13 @@ export function invalidateArtworkQueries(queryClient: QueryClient) {
   notifyArtworkChanged();
 }
 
-/**
- * Tells the onArtworkReset listeners that artwork URLs may have changed, as
- * when a music lookup pass replaced covers and deleted their old files; the
- * caller refreshes the queries itself.
- */
 export function notifyArtworkChanged() {
   for (const listener of artworkResetListeners) {
     listener();
   }
 }
 
-/**
- * Drops the library's inactive queries and refetches the active ones,
- * rejecting if any refetch fails or lands on an API error envelope, so the
- * caller's toast reflects what the user will actually see.
- */
+/** Rejects on an API error envelope too, so the toast matches the screen. */
 async function refreshLibraryQueries(queryClient: QueryClient, library: Library) {
   await Promise.all(
     LIBRARY_QUERY_KEYS[library].map(async key => {
@@ -197,10 +167,8 @@ async function refreshLibraryQueries(queryClient: QueryClient, library: Library)
 }
 
 /**
- * Refreshes a library's cache with the shared success/failure toasts. Never
- * throws, so component handlers can reset their UI state with plain
- * sequential code instead of a `finally` block (which bails React Compiler
- * out of the whole component).
+ * Never throws, so handlers need no `finally`, which bails React Compiler out
+ * of the whole component.
  */
 export async function refreshLibraryWithToasts(
   queryClient: QueryClient,

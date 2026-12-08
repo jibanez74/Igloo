@@ -14,11 +14,6 @@ type CrewDisclosureProps = {
   credits: CrewDisclosureCredit[];
 };
 
-/**
- * "Show all crew" toggle under a key-crew summary. The expanded list grows
- * the page rather than scrolling inside it (the window is the one scroller,
- * design-system §3.1), laid out in columns so a long crew stays short.
- */
 export default function CrewDisclosure({ credits }: CrewDisclosureProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -38,8 +33,7 @@ export default function CrewDisclosure({ credits }: CrewDisclosureProps) {
         {expanded ? "Show less" : "Show all crew"}
       </Button>
       {expanded && (
-        /* role kept because Tailwind's list-none strips list semantics in
-           Safari. */
+        // list-none strips list semantics in Safari, hence the role.
         <ul
           id="crew-full-list"
           role="list"

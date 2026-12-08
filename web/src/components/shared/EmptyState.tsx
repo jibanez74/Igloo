@@ -3,19 +3,14 @@ import type { LucideProps } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type EmptyStateProps = {
-  /** Lucide icon rendered inside the gradient bubble. */
   icon: ComponentType<LucideProps>;
   title: string;
   description?: ReactNode;
-  /** Optional call-to-action (e.g. a Button) rendered below the description. */
   action?: ReactNode;
-  /** Wrap the state in the muted, bordered card surface (used for in-list empties). */
   bordered?: boolean;
   className?: string;
 };
 
-// Shared empty-state presentation: centered gradient bubble + icon + copy + optional CTA.
-// Keeps the "no content yet" treatment consistent across the app.
 export default function EmptyState({
   icon: Icon,
   title,

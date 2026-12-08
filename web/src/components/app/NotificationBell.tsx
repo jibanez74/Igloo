@@ -68,25 +68,17 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
 
-  // Only administrators receive requests; the server answers everyone else
-  // with an empty queue, so their bell has nothing to poll for.
+  // Only administrators receive requests; everyone else gets an empty queue.
   const { data: authData } = useQuery(authUserQueryOpts());
   const isAdmin = authUserFrom(authData)?.is_admin ?? false;
-  // A disabled query keeps its cached count, so a reader who stops being an
-  // administrator would keep the last badge. Only a confirmed answer zeroes
-  // it: a failed auth check keeps what was shown.
+  // A disabled query keeps its cached count; only a confirmed answer zeroes it.
   const confirmedNonAdmin = authData?.error === false && !isAdmin;
 
-  // Both queries return the `{ error, data }` envelope as query data, so narrow
-  // on `error === false` before reading the success shape (like every other
-  // query consumer). An error envelope surfaces as `showRefreshError`, not a
-  // thrown query error.
   const { data: countEnvelope, isError: countIsError } = useQuery({
     ...unreadNotificationCountQueryOpts(),
     enabled: isAdmin,
   });
 
-  // Only fetch the full list while the panel is open.
   const {
     data: listEnvelope,
     isError: listIsError,
@@ -98,8 +90,8 @@ export default function NotificationBell() {
   const freshListData =
     listEnvelope?.error === false ? listEnvelope.data : undefined;
 
-  // A failed refresh keeps showing the previous list and badge instead of
-  // flashing empty.
+  // A failed refresh keeps the previous list and badge instead of flashing
+  // empty.
   const shownCount = useLastSuccess(countEnvelope, NOTIFICATIONS_UNREAD_COUNT_KEY);
   const shownList = useLastSuccess(listEnvelope, NOTIFICATIONS_KEY);
 
@@ -129,7 +121,6 @@ export default function NotificationBell() {
       data: { unread_count: freshListData.unread_count },
     });
   }, [freshListData, queryClient]);
-
 
   const markReadMutation = useSessionMutation({
     mutationFn: (id: number) => markNotificationRead(id),

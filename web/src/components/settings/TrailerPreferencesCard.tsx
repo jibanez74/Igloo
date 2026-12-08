@@ -33,7 +33,6 @@ import { apiErrorMessage } from "@/lib/is-api-failure";
 import { showActionFailed } from "@/lib/toast-helpers";
 import type { TrailerPreferencesData, TrailerSource } from "@/types/playback";
 
-/** Explains that this card writes to the account rather than the browser. */
 const ACCOUNT_SCOPE_DESCRIPTION =
   "Play a few trailers before a movie starts from the beginning, like a cinema. Saved to your account, so it follows you across browsers and devices.";
 const ACCOUNT_SAVED_SUFFIX = "Saved to your account.";
@@ -42,7 +41,6 @@ const TMDB_UNAVAILABLE_HINT =
 
 type SaveVariables = {
   prefs: TrailerPreferencesData;
-  /** What changed, spoken once the save lands. */
   announcement: string;
 };
 
@@ -57,12 +55,6 @@ function isTrailerSource(value: string): value is TrailerSource {
   return TRAILER_SOURCE_OPTIONS.some((option) => option.value === value);
 }
 
-/**
- * Settings → Playback, "Trailers before movies": the account-scoped pre-roll
- * preferences (design-system §3.7). Every change saves at once with an
- * optimistic update; LiveAnnouncer confirms the save, a failure toasts and
- * rolls the control back.
- */
 export default function TrailerPreferencesCard() {
   const queryClient = useQueryClient();
   const prefsQuery = trailerPreferencesQueryOpts();
@@ -172,9 +164,8 @@ export default function TrailerPreferencesCard() {
               <SelectTrigger
                 id={countId}
                 variant="inset" size="lg"
-                // Not `disabled`, for the reason the switch above is not:
-                // the list hands focus back to a trigger that could not
-                // take it while the save was still in flight.
+                // Not `disabled`: the list hands focus back to its trigger mid-
+                // save.
                 busy={saving}
               >
                 <SelectValue />

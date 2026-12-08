@@ -3,21 +3,13 @@ import { FieldHint } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 
 type PlaybackFieldProps = {
-  /** The control's id; the label points at it. */
   htmlFor: string;
   label: string;
-  /** The hint's id, for the control's `aria-describedby`. */
   hintId: string;
   hint: string;
-  /** The control, then anything that depends on its value. */
   children: ReactNode;
 };
 
-/**
- * One field row inside a playback settings card: a single label, its help,
- * then the control (design-system §3.7). `PlaybackSection` is the row for
- * read-only values, which have a heading and no control.
- */
 export default function PlaybackField({
   htmlFor,
   label,

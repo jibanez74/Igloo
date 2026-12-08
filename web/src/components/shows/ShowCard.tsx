@@ -11,10 +11,7 @@ type ShowCardProps = {
   show: LatestShowType;
 };
 
-// A show has no single thing to play (episodes do), so this card passes no
-// play link - like InTheatersCard; the details page's hero picks the episode.
-// It does prefetch its detail query on hover and focus, as every media card
-// with a detail query does.
+// A show has nothing single to play, so no play link.
 export default function ShowCard({ show }: ShowCardProps) {
   const { id, name, poster_path, premiere_year } = show;
   const queryClient = useQueryClient();

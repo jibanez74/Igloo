@@ -12,15 +12,9 @@ import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 type MusicMatchEntity = {
   kind: "album" | "musician";
   id: number;
-  /** The album's title or the artist's name, for the toasts. */
   label: string;
 };
 
-/**
- * The admin menu's Refresh metadata and Reset to automatic for an album or an
- * artist. Both hand the entity to the music worker ahead of its other work;
- * a reset also drops the fixed match at once, so the music queries go stale.
- */
 export function useMusicMatchActions({ kind, id, label }: MusicMatchEntity) {
   const queryClient = useQueryClient();
   const noun = kind === "album" ? "album" : "artist";

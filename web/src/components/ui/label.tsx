@@ -3,7 +3,6 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 type LabelProps = React.ComponentProps<"label"> & {
-  /** `muted` for a label that sits under a section title of its own. */
   tone?: "default" | "muted";
 };
 

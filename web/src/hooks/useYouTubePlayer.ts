@@ -14,11 +14,7 @@ type UseYouTubePlayerOptions = {
   controls?: boolean;
   onError?: (error: YT.PlayerError) => void;
   onEnd?: () => void;
-  /**
-   * When the browser refuses the autoplay (a cold page load has no user
-   * activation), mute and play again: muted autoplay is always allowed. The
-   * caller reads `isMuted` to offer an Unmute control.
-   */
+  /** A cold load has no user activation; muted autoplay is always allowed. */
   muteOnAutoplayBlocked?: boolean;
 };
 
@@ -99,8 +95,7 @@ function markYouTubeApiScriptFailed(script: HTMLScriptElement | null) {
   script?.setAttribute(YOUTUBE_IFRAME_API_ERROR_ATTR, "true");
 }
 
-// A script marked failed (an error event or a load that timed out) never
-// fires `load` again, so a retry needs a fresh one.
+// A failed script never fires `load` again, so a retry needs a fresh one.
 function shouldReplaceYouTubeApiScript(script: HTMLScriptElement) {
   return script.getAttribute(YOUTUBE_IFRAME_API_ERROR_ATTR) === "true";
 }
@@ -127,8 +122,8 @@ function loadYouTubeAPI(): Promise<void> {
       `script[src="${YOUTUBE_IFRAME_API_SRC}"]`,
     );
 
-    // Reads `activeScript` when it fires, so a replaced script is the one
-    // marked failed and the next retry replaces it in turn.
+    // Reads `activeScript` when it fires, so the replaced script is marked
+    // failed.
     apiLoadTimeoutId = window.setTimeout(() => {
       markYouTubeApiScriptFailed(activeScript);
       rejectApiLoad(new Error("Timed out loading the YouTube player API."));
@@ -172,8 +167,7 @@ function loadYouTubeAPI(): Promise<void> {
   });
 }
 
-// The embed's getters throw once its iframe is gone (a destroy racing a
-// tick), so every read falls back instead.
+// The getters throw once the iframe is gone (a destroy racing a tick).
 function readPlayer<T>(
   player: YT.Player | null,
   read: (player: YT.Player) => T,
@@ -197,20 +191,15 @@ const getPlayerMuted = (player: YT.Player | null) =>
   readPlayer(player, (p) => p.isMuted(), false);
 
 /**
- * Whether the viewer has the trailer going. BUFFERING says nothing either
- * way (every seek passes through it, paused or playing), so it keeps what
- * the player was doing: read as paused, a seek while playing announced
- * "Paused", flickered the button and made Space play; read as playing, a
- * seek while paused did the same the other way.
+ * BUFFERING keeps the previous intent: every seek passes through it, and
+ * reading it either way flickered the button and announced the wrong state.
  */
 function isPlayingIntent(state: YT.PlayerState | null, wasPlaying: boolean) {
   if (state === window.YT.PlayerState.BUFFERING) return wasPlaying;
   return state === window.YT.PlayerState.PLAYING;
 }
 
-// The embed's getters answer from the last state its iframe posted, so for
-// a moment after a write they still report the old volume or mute; the tick
-// leaves those to the write until the iframe has caught up.
+// The getters answer from the iframe's last post, so they lag a write.
 const LOCAL_AUDIO_WRITE_SETTLE_MS = 1000;
 
 type YouTubePlayerState = {
@@ -252,7 +241,6 @@ export function useYouTubePlayer(
   const { videoId, autoplay = true, controls = true } = options;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // Re-runs the init effect the moment the container node mounts.
   const [containerReady, setContainerReady] = useState(false);
   const setContainerRef = (node: HTMLDivElement | null) => {
     containerRef.current = node;
@@ -307,9 +295,8 @@ export function useYouTubePlayer(
     const adoptAudio =
       Date.now() - lastAudioWriteAtRef.current >= LOCAL_AUDIO_WRITE_SETTLE_MS;
 
-    // Bails out when nothing moved (paused, or a stalled tick), so the
-    // surface does not re-render four times a second for nothing. Volume and
-    // mute are read too: the embed can change them without telling us.
+    // Bails out when nothing moved. Volume and mute are read too: the embed can
+    // change them without telling us.
     setPlayerState(previous => {
       const nextDuration =
         reportedDuration > 0 ? reportedDuration : previous.duration;
@@ -346,9 +333,8 @@ export function useYouTubePlayer(
   });
 
   const handlePlayerReady = useEffectEvent((event: YT.PlayerEvent) => {
-    // Only now: before onReady the embed has none of its control methods
-    // (seekTo, setVolume, playVideo, …), so a shortcut pressed while the
-    // trailer loaded threw a TypeError.
+    // Only now: before onReady the embed has no control methods, so an early
+    // shortcut threw a TypeError.
     playerRef.current = event.target;
     setPlayerState(previous => ({
       ...previous,
@@ -371,8 +357,7 @@ export function useYouTubePlayer(
           : { ...previous, isPlaying: playing };
       });
 
-      // Tracking runs through a buffering spell too: the position still moves
-      // when a seek lands.
+      // Through buffering too: the position still moves when a seek lands.
       if (
         state === window.YT.PlayerState.PLAYING ||
         state === window.YT.PlayerState.BUFFERING
@@ -389,8 +374,7 @@ export function useYouTubePlayer(
     },
   );
 
-  // Takes the instance being disposed so a late cleanup cannot clobber a
-  // newer player a subsequent effect run already put in the ref.
+  // So a late cleanup cannot clobber a newer player already in the ref.
   const clearPlayerRef = useEffectEvent((player: YT.Player) => {
     if (playerRef.current === player) {
       playerRef.current = null;
@@ -428,8 +412,7 @@ export function useYouTubePlayer(
 
   const handleAutoplayBlocked = useEffectEvent((event: YT.PlayerEvent) => {
     if (!options.muteOnAutoplayBlocked) return;
-    // A local write like any other, so the tick does not read it back as
-    // unmuted before the iframe reports it.
+    // A local write, so the tick does not read it back as unmuted.
     lastAudioWriteAtRef.current = Date.now();
     event.target.mute();
     event.target.playVideo();
@@ -446,8 +429,7 @@ export function useYouTubePlayer(
     }
 
     let mounted = true;
-    // One muted retry per player: if the browser refuses even that, the
-    // reader keeps the Play button rather than a loop of retries.
+    // One muted retry per player, never a loop.
     let mutedFallbackUsed = false;
     let createdPlayer: YT.Player | null = null;
     let readyTimeoutId: number | null = null;
@@ -477,7 +459,7 @@ export function useYouTubePlayer(
 
       if (!mounted || !containerRef.current) return;
 
-      // Include reloadKey so a retry mounts a fresh element for the new player.
+      // So a retry mounts a fresh element for the new player.
       const elementId = `${playerId}-${reloadKey}`;
       const playerDiv = document.createElement("div");
       playerDiv.id = elementId;
@@ -523,9 +505,8 @@ export function useYouTubePlayer(
 
         createdPlayer = player;
 
-        // Watchdog: if the embed never reaches `onReady` (e.g. the YouTube
-        // iframe is blocked by an ad blocker or a network issue), surface an
-        // actionable error instead of an indefinite loading spinner.
+        // An embed that never reaches `onReady` (ad blocker, network) shows an
+        // error instead of an endless spinner.
         readyTimeoutId = window.setTimeout(() => {
           if (!mounted) return;
           setPlayerState(previous =>
@@ -621,8 +602,7 @@ export function useYouTubePlayer(
     player.setVolume(clampedVol);
     let nextIsMuted = currentPlayerState.isMuted;
 
-    // Muted by the hook's own state too: the getter can still answer from
-    // before a mute pressed a moment ago.
+    // The getter can still answer from before a mute a moment ago.
     if (clampedVol > 0 && (currentPlayerState.isMuted || getPlayerMuted(player))) {
       player.unMute();
       nextIsMuted = false;

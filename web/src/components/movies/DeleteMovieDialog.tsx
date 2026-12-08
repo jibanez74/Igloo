@@ -37,7 +37,7 @@ export default function DeleteMovieDialog({
     const session = sessionStamp();
     try {
       const res = await deleteMovie(movieId, deleteFile);
-      // Signed out meanwhile: the next reader's cache and page are not ours.
+      // The next reader's cache and page are not ours.
       if (sessionEndedSince(session)) return;
 
       if (res.error) {
@@ -57,15 +57,12 @@ export default function DeleteMovieDialog({
     });
     showDeleted(`"${movieTitle}"`);
     onOpenChange(false);
-    // Leave the details page before invalidating, so its queries for the
-    // deleted movie are no longer active and never refetch into a 404.
+    // Leave first, so the deleted movie's queries never refetch into a 404.
     try {
       await navigate({ to: "/" });
     } catch {
       // A failed navigation leaves the reader here; the lists still go stale.
     }
-    // Every movie list can hold the deleted title, and so can search,
-    // Home's continue-watching row and the watch rooms.
     invalidateLibraryQueries(queryClient, "movies");
   }
 

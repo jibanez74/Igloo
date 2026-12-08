@@ -1,14 +1,6 @@
 import type { MovieDetailsType } from "@/types/movies";
 
-/**
- * Picks the parental certification (PG, PG-13, R, ...) out of a TMDB
- * `release_dates` payload. Prefers the US certification; otherwise falls back to
- * the first non-empty certification from any country. Returns null when none is
- * available.
- *
- * Mirrors the server's `TmdbMovie.Certification()` so in-theaters movies read the
- * same as library movies.
- */
+/** Mirrors the server's `TmdbMovie.Certification()`: US first, else any. */
 export function pickTmdbCertification(
   releaseDates: MovieDetailsType["release_dates"] | undefined,
 ): string | null {

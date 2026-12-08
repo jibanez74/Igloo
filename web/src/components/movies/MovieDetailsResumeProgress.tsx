@@ -8,12 +8,6 @@ type MovieDetailsResumeProgressProps = {
   movieId: number;
 };
 
-/**
- * Thin watch-progress strip under the hero metadata (Netflix-style
- * "1 hr 35 min left"). Renders nothing when the movie is unwatched, finished,
- * or marked watched — Play behavior is unchanged (the in-player ResumeDialog
- * still offers resume vs start over).
- */
 export default function MovieDetailsResumeProgress({
   movieId,
 }: MovieDetailsResumeProgressProps) {

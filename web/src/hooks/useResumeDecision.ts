@@ -8,10 +8,8 @@ type ResumeDecision =
   | { status: "dismissed" };
 
 type ResumeDecisionOptions = {
-  /** Identity of the media being played; a change resets the decision. */
   mediaKey: string;
   start: number;
-  /** An up-next hand-off that plays on its own, never interrupted. */
   autoplay: boolean;
   playing: boolean;
   watchProgressPending: boolean;
@@ -23,17 +21,9 @@ const PENDING: ResumeDecision = { status: "pending" };
 const DISMISSED: ResumeDecision = { status: "dismissed" };
 
 /**
- * Decides once per media item whether to offer resuming from saved progress.
- *
- * A page that opens mid-media (a restored tab, a reload, Back into the player,
- * a chapter link) offers it only when the saved position is clearly further
- * along than the URL's start, which is the last seek rather than the last
- * position; the alternative is then playing from that start, not starting over.
- *
- * The decision is a snapshot taken when the watch-progress query first
- * resolves and is latched afterwards, so background refetches (window focus,
- * stale-time expiry) and progress saved during the current playback can never
- * re-open the dialog mid-playback.
+ * The URL's start is the last seek, not the last position, so mid-media it is
+ * offered only when saved progress is clearly further. Latched at the first
+ * resolve, so refetches never re-open the dialog mid-playback.
  */
 export function useResumeDecision({
   mediaKey,
@@ -57,8 +47,7 @@ export function useResumeDecision({
 
   if (effectiveDecision.status === "pending") {
     if (playing) {
-      // The user started playback before the progress query resolved; the
-      // dialog must never interrupt playback that is already running.
+      // Never interrupt playback that is already running.
       setDecision(DISMISSED);
       effectiveDecision = DISMISSED;
     } else if (!watchProgressPending) {
@@ -81,14 +70,12 @@ export function useResumeDecision({
   const dismissResumeDecision = () => setDecision(DISMISSED);
 
   return {
-    /** True until the saved-progress snapshot has been taken. */
     resumeDecisionPending: effectiveDecision.status === "pending",
     resumeDialogOpen: effectiveDecision.status === "show",
     resumeTargetSec:
       effectiveDecision.status === "show"
         ? effectiveDecision.resumeTargetSec
         : null,
-    /** The URL's start the dialog offers instead of starting over, if any. */
     playFromSec:
       effectiveDecision.status === "show" && effectiveDecision.startSec > 0
         ? effectiveDecision.startSec

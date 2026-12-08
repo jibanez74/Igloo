@@ -2,10 +2,8 @@ import { lazy, Suspense } from "react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { routeHead } from "@/lib/route-head";
 
-// The component gallery exists in development only. Vite replaces
-// `import.meta.env.DEV` with a literal, so a production build drops the
-// import and the gallery's modules with it; the route itself stays so the
-// generated route tree is the same in every mode, and sends visitors home.
+// Vite drops the import in production; the route stays so the generated
+// route tree is the same in every mode.
 const Gallery = import.meta.env.DEV
   ? lazy(() => import("@/components/gallery/Gallery"))
   : null;

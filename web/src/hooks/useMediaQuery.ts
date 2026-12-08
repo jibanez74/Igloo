@@ -5,10 +5,6 @@ function queryMatches(query: string): boolean {
   return window.matchMedia(query).matches;
 }
 
-/**
- * Whether a CSS media query matches, kept in sync as it changes. False where
- * matchMedia is unavailable (no window, or a bare test DOM).
- */
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => queryMatches(query));
 

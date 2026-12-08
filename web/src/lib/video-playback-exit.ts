@@ -20,23 +20,18 @@ type PlaybackExitSyncOptions = {
   onSaveError: () => void;
 };
 
-// The lists that show this media's progress alongside it, and so must not keep
-// the pre-playback position. Home's continue-watching row carries both kinds;
-// an episode also sits in its season's episode rows. Every caller that
-// refreshes or clears watch progress reads the set from here - a reset that
-// skipped continue-watching left an episode resumable on Home.
+// Every progress refresh or reset reads this set: one that skipped continue
+// watching left an episode resumable on Home.
 export function watchListQueryKeys(media: PlaybackMediaRef) {
   return media.kind === "movie"
     ? [[CONTINUE_WATCHING_KEY]]
     : [[CONTINUE_WATCHING_KEY], [SHOW_SEASON_EPISODES_KEY]];
 }
 
-// An episode's entry carries `next_episode`, the episode after it with this
-// user's progress, which the up-next card resumes from. A change to one
-// episode's progress therefore dates the entry of the episode before it,
-// which the caller cannot name, so every cached episode is marked stale.
-// Nothing refetches here: a play page refetches its entry when it mounts,
-// and the episode playing now keeps the entry it is showing.
+// An entry's `next_episode` carries that episode's resume position, so saving
+// an episode stales the entry of the one before it, which the caller cannot
+// name: every cached episode is marked stale. No refetch: the playing episode
+// keeps the entry it shows.
 export function markNextEpisodesStale(
   queryClient: QueryClient,
   media: PlaybackMediaRef,
@@ -48,11 +43,8 @@ export function markNextEpisodesStale(
   });
 }
 
-// Every watch-related cache must refresh on exit: the media's own
-// watch-progress entry (staleTime 30s) feeds the Resume dialog when the play
-// page is reopened right away, plus the lists above. Exit refetches the lists
-// even while inactive, since the page being returned to is not mounted yet; a
-// toggle on a mounted page passes "active" so it only marks the rest stale.
+// Exit refetches the lists even while inactive, since the page being returned
+// to is not mounted yet; a mounted toggle passes "active".
 export function refreshWatchQueries(
   queryClient: QueryClient,
   media: PlaybackMediaRef,

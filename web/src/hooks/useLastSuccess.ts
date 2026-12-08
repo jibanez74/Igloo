@@ -1,17 +1,9 @@
 import { useState } from "react";
 
 /**
- * A query's envelope as a surface already in use should see it: the latest
- * success for the same `key` stands in for a failure that comes after it.
- *
- * The fetch helpers never throw, so React Query caches a failed request's
- * `{ error: true }` envelope as data, and a background refetch that fails (a
- * window focus or a reconnect while the server restarts) replaces good data
- * with it. A player deriving "not found" or "playback failed" from that
- * envelope tore down the film being watched. Before any success for the key
- * the envelope passes through unchanged, so a first load still reports its
- * failure: the route components outlive a change of item, and the next
- * episode must never be shown as the one that just ended.
+ * A failed background refetch caches its envelope over good data, which tore
+ * down the film being watched. The last success is reused only for its own
+ * `key`, so the next episode's failed first load never shows the last one.
  */
 export function useLastSuccess<T extends { error: boolean }>(
   data: T | undefined,

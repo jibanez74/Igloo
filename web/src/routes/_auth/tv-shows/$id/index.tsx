@@ -48,10 +48,8 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
     const showId = parseRouteId(params.id);
     if (showId == null) return { show: null };
 
-    // A URL naming its season (a reload, a shared link, the trailer's return
-    // link) starts that season's episodes beside the details instead of after
-    // them; the query() below joins the request already in flight.
-    // A cached season is used as it is, as below.
+    // A URL naming its season starts its episodes beside the details; query()
+    // below joins the request in flight.
     if (season != null) {
       void context.queryClient.query({
         ...showSeasonEpisodesQueryOpts(showId, season),
@@ -73,10 +71,7 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
         }
       : null;
 
-    // Resolve the season here rather than in the component so the page paints
-    // complete: the URL's season when it exists, else the first in the order
-    // the API returned (specials sort last, so that is season one for a normal
-    // show).
+    // Resolved here so the page paints complete.
     const seasons = details.data?.seasons ?? [];
     if (seasons.length === 0) return { show };
 
@@ -85,8 +80,6 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
         ? season
         : seasons[0].season_number;
 
-    // A URL naming a season the show lacks is rewritten to the one shown, so
-    // the address bar, the trailer return link and the tab strip all agree.
     if (season != null && season !== selected) {
       throw redirect({
         to: "/tv-shows/$id",
@@ -96,8 +89,6 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
       });
     }
 
-    // A season switch keeps the page and lets the episode list show its own
-    // loading state; entering the page waits so the hero's Play arrives with it.
     await loadOnEntry(cause, [
       context.queryClient.query({
         ...showSeasonEpisodesQueryOpts(showId, selected),
@@ -115,8 +106,7 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
 function showCastToCastSection(
   cast: ShowDetailsDataType["cast"],
 ): CastSectionItem[] {
-  // Keyed on credit_id, not artist_id: TMDB aggregate credits can give one
-  // artist several roles on the same show.
+  // credit_id: TMDB can give one artist several roles on a show.
   return cast.map(c => ({
     key: c.credit_id,
     personId: c.tmdb_id,
@@ -127,8 +117,7 @@ function showCastToCastSection(
   }));
 }
 
-// One skeleton serves the router's pending view, while the loader waits, and
-// the guard's, so the two cannot drift apart (design-system §3.4).
+// The router's pending view and the guard's, so they cannot drift (§3.4).
 function ShowDetailsSkeleton() {
   return (
     <DetailSkeleton label="Loading show details" withActions>
@@ -141,9 +130,7 @@ function ShowDetailsPage() {
   const { id } = Route.useParams();
   const showId = parseRouteId(id);
 
-  // A malformed id never reaches the API: the query options disable
-  // themselves for the zero sentinel, and the page goes straight to
-  // not-found rather than sitting on a skeleton.
+  // A malformed id disables the query (zero sentinel): straight to not-found.
   const { data, isPending, isError, refetch } = useQuery(
     showDetailsQueryOpts(showId ?? 0),
   );
@@ -190,8 +177,6 @@ function ShowDetailsContent({
     extra_videos,
   } = payload;
 
-  // The selected season is URL state. An out-of-range season in the URL falls
-  // back to the first season rather than rendering an empty list.
   const selectedSeason =
     season != null && seasons.some(s => s.season_number === season)
       ? season
@@ -213,9 +198,7 @@ function ShowDetailsContent({
   const castForSection = showCastToCastSection(cast);
   const youtubeExtraVideos = prepareYouTubeExtrasForDisplay(extra_videos);
 
-  // Specials are excluded from both tallies: TMDB's season and episode counts
-  // cover the numbered run only, so counting season zero would compare a local
-  // "3 seasons" against a TMDB "2".
+  // TMDB's counts cover the numbered run only.
   const numberedSeasons = seasons.filter(s => s.season_number > 0);
   const availableEpisodeCount = numberedSeasons.reduce(
     (total, s) => total + s.available_episode_count,
@@ -296,7 +279,6 @@ function ShowDetailsContent({
           seasons={seasons}
           selectedSeason={selectedSeason}
           onSelectSeason={seasonNumber => {
-            // replace: true so paging through seasons does not stack history.
             void navigate({
               search: { season: seasonNumber },
               replace: true,
@@ -310,8 +292,6 @@ function ShowDetailsContent({
 
         <ExtraVideosSection
           videos={youtubeExtraVideos}
-          // Carry the season back, or returning from a trailer would reset a
-          // viewer who had paged to season four down to season one.
           returnTo={
             seasons.length > 0
               ? `/tv-shows/${showId}?season=${selectedSeason}`

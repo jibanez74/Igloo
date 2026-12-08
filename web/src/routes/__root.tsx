@@ -10,10 +10,9 @@ type RouterContextType = {
   queryClient: QueryClient;
 };
 
-// Defaults every route inherits. HeadContent keeps only the deepest title and
-// one meta per name, so a child route's head overrides these, and a route that
-// sets nothing (or is still loading or failed) shows them. The robots noindex
-// is static in index.html, where crawlers that never run JS still see it.
+// HeadContent keeps the deepest title and one meta per name, so children
+// override these. The robots noindex is static in index.html for non-JS
+// crawlers.
 const ROOT_HEAD = {
   meta: [
     { title: APP_NAME },

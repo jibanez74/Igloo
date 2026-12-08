@@ -168,19 +168,14 @@ function hardwareOptionLabel(device: HardwareAccelerationDevice) {
 }
 
 /**
- * What new transcodes actually run on, from the saved settings rather than
- * the form: the env value only seeds a fresh database, and the startup probe
- * can refuse the stored device, so the dropdown alone can mislead. A stored
- * device the server runs is confirmed; one it refused is a standing
- * condition, so the notice is destructive for as long as it lasts (§3.7).
- * A cap below the catalog is named because it changes which modes a 4K file
- * offers; the server decides which devices are capped.
+ * From the saved settings, not the form: the env value only seeds a fresh
+ * database and the startup probe can refuse the stored device. A refusal is a
+ * standing condition (§3.7).
  */
 function EffectiveDeviceNotice({
   id,
   settings,
 }: {
-  /** So the select it sits under can name it in `aria-describedby`. */
   id: string;
   settings: PlaybackSettingsType;
 }) {
@@ -212,7 +207,6 @@ function EffectiveDeviceNotice({
   );
 }
 
-/** The server-wide half of the page: admin-only, and the only part that saves. */
 function formFromSettings(
   settings: PlaybackSettingsType,
 ): UpdatePlaybackSettingsRequest {
@@ -263,8 +257,7 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
         showActionFailed("save playback settings", res);
         return;
       }
-      // The PUT echoes the same envelope the GET returns, so the response is
-      // the authoritative catalog -- no merge, no refetch.
+      // The PUT echoes the GET's envelope: no merge, no refetch.
       queryClient.setQueryData(playbackSettingsQueryOpts().queryKey, res);
       showSuccess("Playback settings saved");
     },
@@ -344,9 +337,8 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
               onChange={event =>
                 handleServerUploadMbpsChange(event.target.value)
               }
-              // Busy (read-only) rather than disabled while the form saves:
-              // Enter in this field is what submitted it, and a disabled
-              // field would drop the focus it holds.
+              // Busy, not disabled: Enter here submitted, and disabling drops
+              // focus.
               busy={updateMutation.isPending}
               aria-invalid={serverUploadMbpsInvalid ? "true" : undefined}
               aria-describedby={
@@ -372,8 +364,6 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
             >
               <SelectTrigger
                 id={hardwareDeviceId}
-                // The help, then what the chosen mode does, then what the
-                // server really runs: all three sit around the select.
                 aria-describedby={`${hardwareDeviceId}-description ${hardwareDeviceId}-mode ${hardwareDeviceId}-in-force`}
                 variant="inset"
                 size="lg"
@@ -406,9 +396,7 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
             />
           </PlaybackField>
         </CardContent>
-        {/* Inside the card, so the one Save bar on this page is visibly the
-            Server card's: the device and account cards above save as they
-            change (design-system §3.7). */}
+        {/* Inside the card: the cards above save as they change (§3.7). */}
         <CardFooter className="block p-0">
           <SettingsSaveBar
             title="Server playback settings"

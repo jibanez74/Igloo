@@ -10,9 +10,7 @@ type InTheatersCardProps = {
   movie: TheaterMovieType;
 };
 
-// An unreleased title is not in the library, so there is nothing to play and
-// no detail query to prefetch: the card is the poster, its TMDB score and a
-// link to the TMDB-backed details page.
+// Unreleased: nothing to play and no detail query to prefetch.
 export default function InTheatersCard({ movie }: InTheatersCardProps) {
   const { id, title, poster_path, vote_average, release_date } = movie;
 

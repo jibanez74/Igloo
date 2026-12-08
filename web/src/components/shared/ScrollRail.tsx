@@ -19,19 +19,11 @@ import { getPrefersReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 type ScrollRailProps = {
-  /** Lowercase noun for the arrow names: "Scroll cast left". */
   label: string;
-  /**
-   * Make the single child the scroller instead of wrapping it in a div, so a
-   * `<ul>` keeps its list role, label and focusability.
-   */
+  /** Makes the child the scroller, so a `<ul>` keeps its list role. */
   asChild?: boolean;
-  /** Extra scroller classes: gaps, snap, bottom padding, a focus ring. */
   className?: string;
-  /**
-   * Where the edges stop above the scroller's bottom padding, so the fades
-   * never cover the scrollbar. Mirrors the scroller's `pb-*`.
-   */
+  /** Mirrors the scroller's `pb-*`, so the fades never cover the scrollbar. */
   edgeInsetClassName?: string;
   children: ReactNode;
 };
@@ -42,12 +34,7 @@ const SCROLL_PAGE_FRACTION = 0.8;
 // Sub-pixel scroll positions would otherwise flicker an edge on and off.
 const EDGE_TOLERANCE_PX = 1;
 
-/**
- * Which sides of a horizontal scroller still have content past the edge.
- * Re-measured on scroll, on any resize of the scroller or its items, when
- * items are added or removed, and on window resize, so an item that loads in
- * later reveals its edge too.
- */
+/** Re-measured on scroll, resize and child changes, so late items show. */
 function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
   const [edges, setEdges] = useState<ScrollEdges>({ start: false, end: false });
 
@@ -100,15 +87,8 @@ function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
 }
 
 /**
- * A horizontal rail on the shell's viewport bleed (design-system §3.2) that
- * says when there is more: an edge fade on each side that still overflows,
- * and prev/next arrows that appear on hover and on focus-within. The arrows
- * are left out on a touch-first device, where swiping is the affordance and
- * two more tab stops would only be noise.
- *
- * Both arrows stay rendered while either side overflows; the exhausted one is
- * `aria-disabled` and inert rather than removed, so a keyboard user who pages
- * to the end does not lose focus with the button.
+ * No arrows on touch-first devices. The exhausted arrow stays rendered as
+ * `aria-disabled`, so a keyboard user paging to the end keeps focus.
  */
 export default function ScrollRail({
   label,
@@ -117,8 +97,7 @@ export default function ScrollRail({
   edgeInsetClassName = "bottom-4",
   children,
 }: ScrollRailProps) {
-  // Typed as a div ref for the plain scroller; with `asChild` the Slot hands
-  // it the child element instead, which the edge math only needs as an
+  // With `asChild` the Slot hands this the child; the edge math only needs an
   // HTMLElement.
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const { start, end } = useScrollEdges(scrollerRef);

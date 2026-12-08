@@ -49,7 +49,6 @@ export const Route = createFileRoute("/_auth/tv-shows/")({
     deps: { allPage, sort, tab, genreId, genresPage },
   }) => {
     const { queryClient } = context;
-    // The stats sit above every tab; the rest warms only the tab on show.
     const promises: Promise<unknown>[] = [
       queryClient.query({ ...showsStatsQueryOpts(), staleTime: "static" }),
     ];
@@ -182,10 +181,6 @@ function TvShowsPage() {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// More dropdown
-// ---------------------------------------------------------------------------
 
 function MoreMenu() {
   const [menuOpen, setMenuOpen] = useState(false);

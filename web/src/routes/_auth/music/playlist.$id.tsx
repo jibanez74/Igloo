@@ -28,8 +28,7 @@ import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import InfiniteListFooter from "@/components/shared/InfiniteListFooter";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 
-// Lazy load DraggableTrackList to reduce initial bundle size
-// This component includes the heavy @dnd-kit packages
+// Lazy: @dnd-kit is heavy.
 const DraggableTrackList = lazy(() => import("@/components/music/DraggableTrackList"));
 import {
   playlistDetailsQueryOpts,
@@ -65,10 +64,8 @@ import { listenHead, routeHead } from "@/lib/route-head";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { PlaylistDetailResponseType, PlaylistTrackType } from "@/types/music";
 
-// A playlist row already carries every field the player needs, including the
-// per-track album/artist. Keep it as PlayableTrackData and hand that to the
-// player alongside the queue, or a mixed playlist shows the playlist's own name
-// and cover for every track.
+// Kept per track, or a mixed playlist shows the playlist's own name and cover
+// for every track.
 function playlistTrackToPlayableData(
   track: PlaylistTrackType,
 ): PlayableTrackData {
@@ -86,7 +83,6 @@ function playlistTrackToPlayableData(
   };
 }
 
-// The observer's result once its query has no fetch in flight.
 function whenIdle<TResult extends { isFetching: boolean }>(observer: {
   getCurrentResult: () => TResult;
   subscribe: (listener: (result: TResult) => void) => () => void;
@@ -128,10 +124,7 @@ export const Route = createFileRoute("/_auth/music/playlist/$id")({
     const id = parseRouteId(params.id);
     if (id == null) return { playlist: null };
 
-    // The first tracks page starts beside the details so the list rarely
-    // spins after the page paints. Its pages throw, and retry a server
-    // failure, so the loader does not wait on them: the list's own spinner
-    // and alert cover them.
+    // Its pages throw and retry, so the loader does not wait on them.
     void context.queryClient
       .infiniteQuery(playlistTracksInfiniteQueryOpts(id))
       .catch(noop);
@@ -155,8 +148,7 @@ export const Route = createFileRoute("/_auth/music/playlist/$id")({
   component: PlaylistPage,
 });
 
-// One skeleton serves the router's pending view, while the loader waits, and
-// the guard's, so the two cannot drift apart (design-system §3.4).
+// The router's pending view and the guard's, so they cannot drift (§3.4).
 function PlaylistDetailsSkeleton() {
   return <MusicDetailSkeleton variant="playlist" />;
 }
@@ -165,9 +157,7 @@ function PlaylistPage() {
   const { id } = Route.useParams();
   const playlistId = parseRouteId(id);
 
-  // A malformed id never reaches the API: the query options disable
-  // themselves for the zero sentinel, and the guard rejects the link before
-  // it looks at the query state.
+  // A malformed id disables the query (zero sentinel); the guard rejects it.
   const { data, isPending, isError, refetch } = useQuery(
     playlistDetailsQueryOpts(playlistId ?? 0),
   );
@@ -197,8 +187,6 @@ type PlaylistContentProps = {
 function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const queryClient = useQueryClient();
   const audioPlayer = useAudioPlayerActions();
-  // The rest of the playlist downloading behind playback that has already
-  // started — a progress hint on the buttons, not a block on using them.
   const [isLoadingRest, setIsLoadingRest] = useState(false);
 
   const { playlist, track_count, duration, is_owner, can_edit, owner, artwork } = data;
@@ -209,7 +197,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   );
   const description = unwrapString(playlist.description);
 
-  // Infinite query for tracks
   const {
     data: tracksData,
     error: tracksError,
@@ -222,15 +209,10 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
-  // Flatten all pages into a single array
   const allTracks = tracksData?.pages.flatMap((page) => page.tracks) ?? [];
-  // A later page that fails keeps the pages already shown and offers its own
-  // retry below them; only a list with nothing to show fails as a whole.
+  // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
 
-  // Remove track mutation. The header's count, duration and artwork come
-  // from the details query, so it refreshes with the tracks and the
-  // playlists list.
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) =>
       removeTrackFromPlaylist(playlistId, trackId),
@@ -247,8 +229,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     },
   });
 
-  // The menu can be reopened while a removal is in flight; asking again for
-  // the same track would only fail once the first one lands.
+  // A second removal of the same track would only fail once the first lands.
   const removeTrack = (trackId: number) => {
     if (
       removeTrackMutation.isPending &&
@@ -259,15 +240,12 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     removeTrackMutation.mutate(trackId);
   };
 
-  // The order a drag dropped, shown until the server answers. It is set in
-  // the same render the drag ends in, so the drop animation lands on the new
-  // slot (the mutation's own state reaches React a tick later).
+  // Set in the render the drag ends in, so the drop animation lands on the new
+  // slot.
   const [dropOrder, setDropOrder] = useState<number[] | null>(null);
 
-  // Reorder tracks mutation. Scoped so consecutive drags save in order, and
-  // pending until the refetch lands, so the server's order takes over from
-  // the dropped one without a flash of the old order. The details and the
-  // playlists list refetch too: their artwork follows the playlist's order.
+  // Scoped so drags save in order; pending until the refetch lands, so the old
+  // order never flashes.
   const reorderMutation = useSessionMutation({
     mutationFn: (trackIds: number[]) =>
       reorderPlaylistTracks(playlistId, trackIds),
@@ -285,46 +263,20 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const reorderTracks = (trackIds: number[]) => {
     setDropOrder(trackIds);
     reorderMutation.mutate(trackIds, {
-      // Only the latest drag's callback runs; a refused order falls back to
-      // the refetched server order here.
       onSettled: () =>
         setDropOrder((current) => (current === trackIds ? null : current)),
     });
   };
 
-  // The tracks list is an infinite query, so allTracks only holds the pages the
-  // user has scrolled into, while the header buttons promise the playlist's
-  // full track_count. Drain the rest in the background: on a long playlist this
-  // is dozens of sequential round trips, and making the first note wait on them
-  // is worse than starting with what is already here.
-  //
-  // fetchNextPage resolves with the updated observer result, so the loop reads
-  // hasNextPage off that instead of the stale value captured in this closure.
-  // Called without throwOnError it never rejects (TanStack swallows the
-  // error; useVirtualizedInfiniteLoader passes throwOnError to get a
-  // rejection instead), so a failed page shows up as isFetchNextPageError on
-  // that result, which ends the loop. A 5xx page resolves only after its
-  // retries.
-  //
-  // An edit while the drain runs (a removal or a reorder) refetches the
-  // tracks, and that refetch cancels the page in flight: fetchNextPage then
-  // resolves with the pages the refetch reloaded, no more than before. That
-  // round changed the data, so the loop goes on from what the refetch left.
-  // A round that adds no page and changes nothing ends it, so the loop cannot
-  // spin. Before each page the drain waits out a fetch someone else started
-  // (that refetch, or the list loading its own next page), which asking for
-  // a page now would cancel.
-  //
-  // isWanted is asked before every page: once the queue these pages are for
-  // has been replaced, stopped or signed out of, nothing will use them, so
-  // the drain ends there instead of fetching the rest.
-  //
-  // Leaving the page must not end it: the queue still plays and still needs
-  // them. The page's own observer goes away on unmount, and a query left with
-  // no observers cancels the page in flight (its queryFn reads the signal),
-  // which would end the drain short and toast a failure that never happened.
-  // So the drain subscribes its own observer for as long as it runs. It is
-  // disabled so subscribing never refetches; fetchNextPage ignores enabled.
+  // Drains the remaining pages after playback started.
+  // - fetchNextPage without throwOnError never rejects: read hasNextPage and
+  //   isFetchNextPageError off its result, not this closure.
+  // - An edit's refetch cancels the page in flight; a round that adds nothing
+  //   and changes nothing ends the loop. Wait out others' fetches first, or
+  //   asking for a page cancels them.
+  // - Its own disabled observer keeps the query alive after unmount: with none
+  //   the page in flight is cancelled and a false failure toasts. Disabled so
+  //   subscribing never refetches; fetchNextPage ignores enabled.
   const loadRemainingTracks = async (isWanted: () => boolean) => {
     const drain = new InfiniteQueryObserver(queryClient, {
       ...playlistTracksInfiniteQueryOpts(playlistId),
@@ -352,16 +304,13 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     const pages = result.data?.pages ?? [];
     return {
       tracks: pages.flatMap((page) => page.tracks),
-      // The server's count as of the last page: an edit during the drain
-      // changes it from the track_count this page was rendered with.
+      // An edit during the drain changes it from the rendered track_count.
       total: pages.at(-1)?.total ?? track_count,
       complete: result.data !== undefined && !result.hasNextPage,
     };
   };
 
-  // playQueue/shuffleQueue instead of playTrack: these header buttons are
-  // explicit "start over" entry points and must restart even when the first
-  // track is already the current one (playTrack toggles in that case).
+  // Not playTrack: these restart even when the first track is current.
   const startPlaylistQueue = async (shuffle: boolean) => {
     const action = shuffle ? "shuffle playlist" : "play playlist";
 
@@ -370,9 +319,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       return;
     }
 
-    // A playlist may hold the same track at two positions. The player finds the
-    // current track with findIndex, so a repeated id would make next/prev jump
-    // back to the first copy — dedupe as playTrackFromList does.
+    // The player finds the current track with findIndex: a repeated id would
+    // jump next/prev back to the first copy.
     const loaded = dedupeById(allTracks.map(playlistTrackToPlayableData));
     const albumInfo = { cover: coverUrl, title: playlist.name, musician: null };
     const audioTracks = loaded.map(convertToAudioTrack);
@@ -389,13 +337,10 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     const { tracks, total, complete } = await loadRemainingTracks(isLive);
     setIsLoadingRest(false);
 
-    // The reader moved on while the pages loaded: extendQueue would drop these
-    // anyway, and a shortfall toast would be about a queue they already left.
+    // The reader left this queue: no shortfall toast about it.
     if (!isLive()) return;
 
-    // reshuffleTail: the button said "Shuffle all N", so the tracks that only
-    // arrived now have to be mixed through the part the user has not reached
-    // yet, not tacked onto the end in a block.
+    // "Shuffle all N": late tracks mix through the unplayed part, not the end.
     audioPlayer.extendQueue(
       dedupeById(tracks.map(playlistTrackToPlayableData)),
       queueId,
@@ -437,7 +382,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
         ]}
       />
 
-      {/* Header section */}
       <header className={MUSIC_DETAIL_HERO_ROW_CLASS}>
         <MusicDetailArt
           variant="playlist"
@@ -446,9 +390,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           name={playlist.name}
         />
 
-        {/* Playlist info */}
         <div className="flex max-w-full min-w-0 flex-1 flex-col overflow-hidden text-center lg:text-left">
-          {/* Name */}
           <h1
             id="playlist-name"
             tabIndex={-1}
@@ -461,14 +403,12 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
             {playlist.name}
           </h1>
 
-          {/* Description */}
           {description && (
             <p className="mt-2 line-clamp-2 text-sm text-muted-foreground sm:mt-3 sm:line-clamp-none sm:text-base md:max-w-2xl">
               {description}
             </p>
           )}
 
-          {/* Stats row */}
           <ul
             className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-muted-foreground sm:gap-x-4 sm:text-sm lg:justify-start lg:text-base"
             aria-label="Playlist statistics"
@@ -494,8 +434,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
             )}
           </ul>
 
-          {/* The spinner only reports the rest of the playlist arriving
-              behind playback that has already started. */}
           {track_count > 0 && (
             <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
               <PlayShuffleButtons
@@ -519,7 +457,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
         </div>
       </header>
 
-      {/* Tracks section */}
       <section aria-labelledby="tracks-heading">
         <h2
           id="tracks-heading"
@@ -589,21 +526,17 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
 type PlaylistTracksListProps = {
   playlistId: number;
   tracks: PlaylistTrackType[];
-  /** The playlist's whole length, loaded or not. */
   totalTracks: number;
   canEdit: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: FetchNextPage;
   loadMoreError: string | null;
-  /** A dropped order still being saved; null once the server's order is back. */
   dropOrder: number[] | null;
   onRemoveTrack: (trackId: number) => void;
   onReorderTracks: (trackIds: number[]) => void;
 };
 
-// Threshold for using draggable list vs virtualized list
-// Using draggable list for smaller playlists for better UX
 const DRAGGABLE_TRACK_LIMIT = 200;
 
 function PlaylistTracksList({
@@ -621,8 +554,7 @@ function PlaylistTracksList({
 }: PlaylistTracksListProps) {
   const audioPlayer = useAudioPlayerActions();
 
-  // The dropped order applies only while it still names exactly these tracks;
-  // a removal landing meanwhile falls back to the server's list.
+  // A removal landing meanwhile falls back to the server's list.
   const trackMap = new Map(tracks.map((track) => [track.id, track]));
   const orderedTracks =
     dropOrder !== null &&
@@ -633,9 +565,7 @@ function PlaylistTracksList({
           .filter((track): track is PlaylistTrackType => track !== undefined)
       : tracks;
 
-  // playTrackFromList, not playTrack: it keeps the same toggle-on-repeat-click
-  // contract but queues the raw rows, so each track keeps its own cover and
-  // artist as the queue advances instead of inheriting the playlist's.
+  // Raw rows keep each track's own cover and artist as the queue advances.
   const handlePlayTrack = (track: PlaylistTrackType) => {
     audioPlayer.playTrackFromList(
       orderedTracks.map(playlistTrackToPlayableData),
@@ -643,7 +573,6 @@ function PlaylistTracksList({
     );
   };
 
-  // Use draggable list for smaller playlists that user can edit
   const useDraggableList = canEdit && orderedTracks.length <= DRAGGABLE_TRACK_LIMIT && !hasNextPage;
 
   if (useDraggableList) {
@@ -673,7 +602,6 @@ function PlaylistTracksList({
     );
   }
 
-  // Use virtualized list for large playlists or read-only
   return (
     <VirtualizedPlaylistTracksList
       playlistId={playlistId}
@@ -730,7 +658,7 @@ function VirtualizedPlaylistTracksList({
       className={DETAIL_TRACK_LIST_CONTAINER_CLASS}
       label="Playlist tracks"
       count={tracks.length}
-      // A removal can land before track_count catches up, hence the max.
+      // A removal can land before track_count catches up.
       setSize={Math.max(totalTracks, tracks.length)}
       onChange={onChange}
       renderRow={(index) => {

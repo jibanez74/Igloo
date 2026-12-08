@@ -11,8 +11,8 @@ type AppBootProps = {
 };
 
 export default function AppBoot({ queryClient }: AppBootProps) {
-  // No cleanup on purpose: the splash must go once React has painted, and a
-  // StrictMode or HMR remount in the fade window must not cancel that.
+  // No cleanup on purpose: a StrictMode or HMR remount in the fade window must
+  // not cancel the splash's removal.
   useEffect(() => {
     applyTheme(getStoredTheme());
     dismissBootSplash();

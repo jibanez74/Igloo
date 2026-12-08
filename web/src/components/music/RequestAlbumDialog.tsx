@@ -20,8 +20,6 @@ export default function RequestAlbumDialog({
 }: RequestAlbumDialogProps) {
   const navigate = useNavigate();
 
-  // An album the library already has is not worth an admin's attention, so
-  // picking it opens the album instead of filing a request.
   function openExistingAlbum(result: AlbumSearchResultType) {
     if (!result.already_in_library) return false;
 

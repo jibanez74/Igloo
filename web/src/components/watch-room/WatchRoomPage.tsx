@@ -87,8 +87,6 @@ type WatchRoomPageProps = {
 export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
-  // The player card, not the page, is what goes fullscreen: the header and
-  // the members column are page chrome a viewer leaves behind.
   const playerRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
@@ -101,8 +99,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [streamReloadKey, setStreamReloadKey] = useState(0);
-  // Joining a room is choosing to watch it: music steps aside from the
-  // start, through the room's loading and error states too.
+  // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
   const {
@@ -112,15 +109,12 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     toggleFullscreen,
     exitFullscreenIfActive,
   } = useVideoFullscreen({ containerRef: playerRef, videoRef });
-  // Never the video's own WebKit fullscreen: it would hide the room's
-  // transport row and its reconnecting warning, so a browser without element
-  // fullscreen gets the expanded player card instead.
+  // Never WebKit's video fullscreen: it hides the transport row and the
+  // reconnecting warning.
   const togglePlayerFullscreen = () =>
     void toggleFullscreen({ videoFallback: false });
 
   const queryClient = useQueryClient();
-  // The query keeps the loaded room through a failed refetch (see
-  // watchRoomQueryOpts), so the page never tears down a room in progress.
   const { data, isPending, isError } = useQuery(watchRoomQueryOpts(roomId));
   const { data: authUserData } = useQuery(authUserQueryOpts());
   const selfUserId = authUserFrom(authUserData)?.id ?? null;
@@ -131,8 +125,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const streamUrl = room
     ? watchRoomStreamUrl(room.id, room.playback_mode, streamReloadKey)
     : "";
-  // Reload changes only the source URL. Keeping it out of this key prevents a
-  // player rebuild from replenishing either recovery budget.
+  // Reload changes only the URL, so a rebuild cannot replenish the budgets.
   const streamWindowKey = room ? `${room.id}:${room.playback_mode}` : "";
   const posterUrl =
     room?.movie_poster != null
@@ -163,8 +156,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onPlayingChange: setPlaying,
     onMembersChanged: members =>
       setWatchRoomMembers(queryClient, roomId, members),
-    // Only a re-read that loads replaces the members; one that fails leaves
-    // the roster as it is.
     onReconnected: () => {
       const session = sessionStamp();
       void getWatchRoom(roomId).then(res => {
@@ -172,9 +163,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         setWatchRoomMembers(queryClient, roomId, res.data.room.members);
       });
     },
-    // The owner closed the room, or this viewer is no longer in it: leave,
-    // and drop it from this viewer's cache so Home's list and the room's
-    // loader cannot offer it again.
+    // Drop it from the cache so Home and the loader cannot offer it again.
     onRoomEnded: reason => {
       if (reason === "deleted") {
         showInfo("Watch room closed", `"${movieTitle}" is no longer available.`);
@@ -190,9 +179,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
   });
 
-  // The player only says the stream failed. A room whose tracks no longer
-  // match its file answers 409, which only reloading the room will not fix,
-  // so the page asks the stream route itself.
+  // A 409 (tracks no longer match the file) is not fixed by a reload, so ask
+  // the stream route.
   const handlePlayerError = (message: string) => {
     setPlaybackError(message);
     if (!room) return;
@@ -220,11 +208,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       })
     : null;
 
-  // Room HLS sessions can be evicted or refused exactly like personal ones, and
-  // until now a room had no recovery at all: a fragment 404 or a capacity 503
-  // went straight to a dead "Stream error" (audit H9). Recovery rebuilds the
-  // player; the connection then re-applies the room's last known state to the
-  // new source, so participants are not thrown back to the start.
+  // Recovery rebuilds the player; the connection re-applies the room's state,
+  // so participants are not thrown back to the start.
   const { waitingForCapacity, handleCapacityBusy, notifyManifestLoaded } =
     useHlsCapacityRetry({
       streamWindowKey,
@@ -240,8 +225,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       ),
   });
 
-  // Rooms keep a long TTL but nothing refreshes it while every participant is
-  // paused, so without this a paused room can be evicted mid-film.
+  // Nothing refreshes the TTL while everyone is paused.
   useHlsSessionKeepalive({
     enabled: isHlsRoom && !playbackError && !waitingForCapacity,
     streamUrl,
@@ -259,10 +243,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       clearPendingPlayback();
       sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, video.currentTime);
     } catch (error) {
-      // Cut short, not failed: a Pause (this viewer's or the room's) or a
-      // stream reload interrupted the pending play. Nothing played, so
-      // nothing is broadcast. A failed source is reported by the player's
-      // error event.
+      // Nothing played, so nothing is broadcast; the error event reports
+      // failures.
       if (isInterruptedPlayError(error) || isSourceFailurePlayError(error)) {
         return;
       }
@@ -274,12 +256,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    // A stream reload (recovery, capacity retry) leaves the element paused
-    // without a `pause` event, so the controls would keep showing Pause.
+    // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    // Until the new source has metadata its playhead reads 0: the room is
-    // paused where it was, and that state waits for the source to load.
+    // Before metadata the playhead reads 0; the paused state waits for the
+    // load.
     const unloaded = video.readyState < HTMLMediaElement.HAVE_METADATA;
     const position = unloaded
       ? (roomPosition() ?? video.currentTime)
@@ -292,9 +273,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     }
   };
 
-  // The viewer's intent, not just the element: a stream reload leaves the
-  // element paused while the controls still show Pause, and a press there
-  // must pause the room, not play it again.
+  // The viewer's intent: after a reload the controls show Pause on a paused
+  // element, and a press must pause the room.
   const togglePlay = async () => {
     const video = videoRef.current;
     if (!video) return;
@@ -343,8 +323,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     containerRef,
     videoRef,
     enabled: !!room,
-    // Escape leaves fullscreen or the expanded view even while the stream is
-    // still loading or has failed, when the other shortcuts stand down.
+    // Escape works even while loading or failed.
     fullscreenActive: playerFullscreenMode,
     onTogglePlay: () => void togglePlay(),
     onSeekBackward: seekBackward,
@@ -355,8 +334,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   });
   const { showShortcutHints } = useShortcutHints();
 
-  // Returned so the delete dialog waits for the page to go before it drops
-  // the room's cache entry.
+  // So the delete dialog waits for the page before dropping the cache entry.
   const handleRoomExit = () => {
     closeRoomConnection();
     return navigate({ to: "/", replace: true });
@@ -367,8 +345,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   }
 
   if (isError || data?.error || !room) {
-    // A room the server refuses (403 "access denied") or cannot find (404)
-    // reads the same to the viewer: it is gone or was never theirs.
     const unreachable =
       data?.error && (data.status === 403 || data.status === 404);
     return (
@@ -417,9 +393,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       )}
 
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
-        {/* Fullscreen and the expanded view cover the page without leaving
-            it, so the header's buttons must not take focus (or open a dialog)
-            behind the player. */}
+        {/* Covered by fullscreen without leaving the page, so the header must
+           not take focus behind the player. */}
         <WatchRoomHeader
           inert={playerFullscreenMode}
           room={room}
@@ -526,7 +501,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 }
 
 type WatchRoomHeaderProps = {
-  /** True while the player card is fullscreen or expanded over the page. */
   inert: boolean;
   room: WatchRoomDetailType;
   connectedCount: number;
@@ -638,7 +612,6 @@ function WatchRoomHeader({
         >
           {CONNECTION_STATE_LABELS[connectionState]}
         </span>
-        {/* Presence is only known while the socket is live. */}
         {connectionState === "live" ? (
           <span className="rounded-full border border-border bg-background/60 px-3 py-1">
             {connectedCount} connected now
@@ -650,7 +623,6 @@ function WatchRoomHeader({
 }
 
 type WatchRoomPlayerPanelProps = {
-  /** The element that goes fullscreen or expands. */
   playerRef: RefObject<HTMLElement | null>;
   room: WatchRoomDetailType;
   posterUrl: string | null;
@@ -666,7 +638,6 @@ type WatchRoomPlayerPanelProps = {
   isFullscreen: boolean;
   isImmersiveViewport: boolean;
   waitingForCapacity: boolean;
-  /** The room's socket is reconnecting: local controls won't reach it. */
   reconnecting: boolean;
   onSessionLost: (currentTime: number) => void;
   onCapacityBusy: (retryAfterSec: number) => void;
@@ -718,15 +689,10 @@ function WatchRoomPlayerPanel({
     <section
       ref={playerRef}
       className={cn(
-        // Fullscreen, the card fills the screen exactly: a definite height
-        // lets the video take what the transport row leaves, and keeps that
-        // row (and its Exit button) on screen.
+        // A definite height keeps the transport row (and Exit) on screen.
         "flex flex-col overflow-hidden rounded-2xl border border-border bg-card/90 [&:-webkit-full-screen]:fixed [&:-webkit-full-screen]:inset-0 [&:-webkit-full-screen]:h-screen [&:-webkit-full-screen]:w-screen [&:fullscreen]:fixed [&:fullscreen]:inset-0 [&:fullscreen]:h-screen [&:fullscreen]:w-screen",
-        // Opaque, on the theme like the movie player's chrome; the video
-        // area brings its own black.
         playerFullscreenMode && "rounded-none border-0 bg-background",
-        // Where the browser has no element fullscreen, the card covers the
-        // window instead (the hook locks the page's scroll).
+        // No element fullscreen: cover the window (the hook locks scroll).
         isImmersiveViewport && "fixed inset-0 z-modal h-dvh w-full",
       )}
     >
@@ -764,8 +730,7 @@ function WatchRoomPlayerPanel({
           </p>
         )}
 
-        {/* The header's sync chip says this, but the header is behind the
-            player while it is fullscreen. */}
+        {/* The header's chip is behind the player in fullscreen. */}
         {playerFullscreenMode && reconnecting && (
           <p
             className="border-t border-border px-4 py-3 text-sm text-destructive sm:px-5"
@@ -816,7 +781,6 @@ function WatchRoomPlayerPanel({
             </div>
 
             <div className="flex items-center gap-4">
-              {/* Below sm the progress bar prints both times itself. */}
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
                 {formatTimecode(currentTime, {
                   forceHours: duration >= 3600,
@@ -862,7 +826,6 @@ type WatchRoomMembersPanelProps = {
   members: WatchRoomMemberType[];
   ownerId: number;
   connectedUserIds: number[];
-  /** False while reconnecting: the last presence the room sent is stale. */
   presenceKnown: boolean;
 };
 

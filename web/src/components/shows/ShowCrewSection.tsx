@@ -9,9 +9,6 @@ type ShowCrewSectionProps = {
   crew: ShowCrewCreditType[];
 };
 
-/** Creators are billed first, then the aggregate crew behind a disclosure —
- *  the show analogue of the movie key-crew section. A show with crew but no
- *  creators has no billed summary, so its heading is "Crew". */
 export default function ShowCrewSection({
   creators,
   crew,

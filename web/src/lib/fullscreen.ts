@@ -72,7 +72,6 @@ export function canRequestElementFullscreen(el: HTMLElement): boolean {
   );
 }
 
-// Permissive heuristic: accept either the standard or WebKit fullscreen flag.
 export function isDocumentFullscreenEntryLikely(): boolean {
   const doc = document as WebkitDocument;
   if (document.fullscreenEnabled || doc.webkitFullscreenEnabled) {
@@ -100,7 +99,6 @@ export function tryWebKitVideoEnterFullscreen(video: HTMLVideoElement): boolean 
   }
 }
 
-// Whether the element is in WebKit video-only fullscreen right now.
 export function isWebKitVideoFullscreen(video: HTMLVideoElement): boolean {
   return (video as WebkitHTMLVideoElement).webkitDisplayingFullscreen === true;
 }
@@ -119,15 +117,12 @@ export function tryWebKitVideoExitFullscreen(video: HTMLVideoElement): boolean {
 }
 
 type FullscreenToggleState = {
-  /** Any fullscreen chrome is showing: document, WebKit video or expanded view. */
   chromeFullscreenMode: boolean;
-  /** The browser's own fullscreen (document or WebKit video). */
   isFullscreen: boolean;
-  /** The in-page expanded view a browser without element fullscreen gets. */
+  /** The in-page view a browser without element fullscreen gets. */
   isImmersiveViewport: boolean;
 };
 
-/** The fullscreen toggle's name, which says which of the two ways out it is. */
 export function fullscreenToggleLabel({
   chromeFullscreenMode,
   isFullscreen,

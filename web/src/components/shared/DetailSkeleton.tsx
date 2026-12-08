@@ -10,21 +10,13 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-// Hero placeholders sit on the skeleton's muted band; a foreground tint shows
-// against it in both themes, where bg-background/50 vanished in light
-// (design-system §3.4).
+// bg-background/50 vanished in light (§3.4).
 const HERO_PLACEHOLDER_CLASS = "bg-foreground/10";
 
 type DetailSkeletonProps = {
-  /** Spoken loading label, e.g. "Loading movie details". */
   label: string;
-  /**
-   * Mirrors the real hero: with actions it reserves the button row, without
-   * them it takes the same extra bottom padding `DetailHero` applies, so
-   * content arrival shifts nothing either way (design-system §3.4).
-   */
+  /** Mirrors DetailHero's padding either way, so arrival shifts nothing. */
   withActions: boolean;
-  /** Placeholder geometry for sections below the overview, page-specific. */
   children?: ReactNode;
 };
 

@@ -87,10 +87,8 @@ type AccountErrorField =
 
 type AccountErrors = Partial<Record<AccountErrorField, string>>;
 
-/** The avatar an optimistic URL change wrote, and the one it replaced. */
 type AvatarRollback = { optimistic: string; previous: string | null };
 
-/** Shown when the confirmation field holds anything but the word itself. */
 const DELETE_CONFIRM_ERROR = "Type DELETE exactly, in capital letters.";
 
 const MAX_AVATAR_SIZE = 20 * 1024 * 1024;
@@ -111,13 +109,9 @@ function AccountSettings() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const deleteAccountButtonRef = useRef<HTMLButtonElement | null>(null);
-  // "Save profile" disables itself while it saves and once nothing is left
-  // to save; focus then goes to the name it has just saved.
   const profileFormRef = useRef<HTMLFormElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   useFocusHandoff(profileFormRef, nameInputRef);
-  // "Set URL" and "Update password" disable themselves only while they
-  // save; the field each one saves takes focus for that time and keeps it.
   const avatarUrlRowRef = useRef<HTMLDivElement | null>(null);
   const avatarUrlInputRef = useRef<HTMLInputElement | null>(null);
   useFocusHandoff(avatarUrlRowRef, avatarUrlInputRef);
@@ -140,7 +134,6 @@ function AccountSettings() {
 
   const user = authUserFrom(userData);
 
-  // Form input state (controlled inputs)
   const [name, setName] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -170,7 +163,6 @@ function AccountSettings() {
     setErrors(current => ({ ...current, [field]: undefined }));
   };
 
-  // Name update mutation
   const updateNameMutation = useSessionMutation({
     mutationFn: (newName: string) => updateUserName(newName),
     onError: (err) => {
@@ -194,7 +186,6 @@ function AccountSettings() {
     },
   });
 
-  // Email update mutation
   const updateEmailMutation = useSessionMutation({
     mutationFn: (newEmail: string) => updateUserEmail(newEmail),
     onError: (err) => {
@@ -231,12 +222,10 @@ function AccountSettings() {
     }) => updateUserPassword(currentPassword, newPassword),
     onSuccess: res => {
       if (res.error) {
-        // A 401 is the current password refused, and the server words a
-        // refusal of the new one around it ("new password must be…"). Any
-        // other failure is about neither field, so the toast alone says it.
+        // A 401 is the current password refused; the server words a refusal
+        // of the new one as "new password must be…". Others are the toast's.
         const message = apiErrorMessage(res, "Failed to update password.");
-        // Focus moves only while it is still in the form: a reader who moved
-        // on while the change ran keeps their place.
+        // A reader who moved on while the change ran keeps their place.
         const focus =
           passwordFormRef.current?.contains(document.activeElement) ?? false;
         if (/^new password/i.test(message)) {
@@ -265,10 +254,8 @@ function AccountSettings() {
     },
   });
 
-  // A refused change leaves the server's user as it was, so the cached one
-  // stays right too; only the optimistic avatar needs undoing. It is undone
-  // on the user cached now, and only while it still shows: a name change or
-  // upload that saved meanwhile stays.
+  // Undone only while the optimistic avatar still shows: a save meanwhile
+  // stays.
   const restoreAvatar = (rollback: AvatarRollback | undefined) => {
     const current = queryClient.getQueryData(authKey);
     if (
@@ -284,7 +271,6 @@ function AccountSettings() {
     });
   };
 
-  // Avatar URL update mutation with optimistic updates
   const updateAvatarUrlMutation = useSessionMutation({
     mutationFn: (avatar: string) => updateUserAvatar(avatar),
     onMutate: async (newAvatar, _context, session) => {
@@ -327,15 +313,13 @@ function AccountSettings() {
         clearError("avatarUrl");
         showSuccess("Avatar updated successfully");
         setAvatarUrl("");
-        // The server's copy replaces the optimistic one: it is what was
-        // stored, and the admin user list shows it too.
+        // The stored copy replaces the optimistic one; the admin list shows it
+        // too.
         setSignedInUser(queryClient, res.data.user);
       }
     },
   });
 
-  // Avatar upload mutation: the server returns the user with the stored
-  // avatar, which replaces the cached one.
   const uploadAvatarMutation = useSessionMutation({
     mutationFn: (file: File) => uploadUserAvatar(file),
     onError: (err) => {
@@ -399,8 +383,7 @@ function AccountSettings() {
       } catch {
         // The mutation reports its own error; a valid name change can still save.
       }
-      // mutateAsync resolves even when the session ended under it. The name
-      // change would then start in the next session, with its cookie.
+      // mutateAsync resolves even when the session ended under it.
       if (sessionEndedSince(session)) return;
     }
     if (trimmedName !== user.name) {
@@ -545,12 +528,10 @@ function AccountSettings() {
 
   const getAvatarUrl = () => user?.avatar || null;
 
-  // Show loading state while fetching user data
   if (isLoading) {
     return <SettingsLoadingCard label="Loading user information..." />;
   }
 
-  // Show error state if user data failed to load
   if (userData?.error || !user) {
     return (
       <SettingsErrorCard
@@ -566,7 +547,6 @@ function AccountSettings() {
 
   return (
     <SettingsPage>
-      {/* Profile information */}
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={User}
@@ -635,7 +615,6 @@ function AccountSettings() {
         </CardContent>
       </Card>
 
-      {/* Avatar */}
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={ImageIcon}
@@ -643,7 +622,6 @@ function AccountSettings() {
           description="Update your profile picture."
         />
         <CardContent className="max-w-2xl space-y-6">
-          {/* Current Avatar */}
           <div className="flex items-center gap-4">
             {getAvatarUrl() ? (
               <Avatar className="size-20">
@@ -668,10 +646,8 @@ function AccountSettings() {
 
           <Separator className="bg-accent/50" />
 
-          {/* Upload Avatar */}
           <div className="space-y-2">
-            {/* Two labels name the file input: this one and the button-like
-                one over it, so its name is "Upload image Choose file". */}
+            {/* Two labels name the input: "Upload image Choose file". */}
             <Label htmlFor={avatarUploadId} tone="muted">
               Upload image
             </Label>
@@ -685,9 +661,8 @@ function AccountSettings() {
                   type="file"
                   accept={ALLOWED_AVATAR_TYPES.join(",")}
                   onChange={handleUploadAvatar}
-                  // Not `disabled` while it uploads: the file dialog hands
-                  // focus back to this input, which could not keep it. A
-                  // press is ignored instead, and so is a dropped file.
+                  // Not `disabled`: the file dialog hands focus back to this
+                  // input.
                   aria-disabled={uploadAvatarMutation.isPending || undefined}
                   onClick={event => {
                     if (uploadAvatarMutation.isPending) event.preventDefault();
@@ -730,7 +705,6 @@ function AccountSettings() {
             )}
           </div>
 
-          {/* Set Avatar URL */}
           <div className="space-y-2">
             <Label htmlFor={avatarUrlId} tone="muted">
               Image URL
@@ -777,7 +751,6 @@ function AccountSettings() {
         </CardContent>
       </Card>
 
-      {/* Change password */}
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={Lock}
@@ -785,12 +758,8 @@ function AccountSettings() {
           description="Update the password you sign in with."
         />
         <CardContent className="max-w-2xl">
-          {/*
-            Standard change-password form (current + new + confirm) with the
-            hidden username field below for password managers. Chrome's verbose
-            "multiple forms" advisory here is the expected change-password
-            heuristic — not actionable.
-          */}
+          {/* Chrome's "multiple forms" advisory is the expected change-password
+             heuristic; the hidden username is for password managers. */}
           <form
             ref={passwordFormRef}
             onSubmit={handleUpdatePassword}
@@ -870,17 +839,13 @@ function AccountSettings() {
         </CardContent>
       </Card>
 
-      {/* Profile PIN */}
       <ProfilePinCard />
 
-      {/* Quick Connect */}
       <QuickConnectApproveCard />
 
-      {/* Devices */}
       <DevicesCard />
 
-      {/* Danger Zone — hidden for admins: the server rejects admin
-          self-deletion, so there is no action to offer. */}
+      {/* The server rejects admin self-deletion. */}
       {!user.is_admin && (
       <>
       <Card surface="danger" className={MOTION_SETTINGS_SURFACE_CLASS}>
@@ -910,7 +875,6 @@ function AccountSettings() {
         </CardContent>
       </Card>
 
-      {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={handleDeleteDialogOpenChange}>
         <DialogContent
           onCloseAutoFocus={event => {
@@ -925,8 +889,7 @@ function AccountSettings() {
               account and remove all associated data.
             </DialogDescription>
           </DialogHeader>
-          {/* A form, so Enter in its one field confirms once DELETE is
-              typed; the submit button is disabled until then. */}
+          {/* A form, so Enter confirms once DELETE is typed. */}
           <form
             noValidate
             className="space-y-4 py-2"

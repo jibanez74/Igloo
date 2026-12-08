@@ -37,9 +37,7 @@ export type SubtitleTrackInfo = {
   srclang: string;
 };
 
-/** Where the viewer was when hls.js started a media recovery. */
 export type PlaybackBeforeRecovery = {
-  /** The element's time, or null before anything buffered. */
   timeSec: number | null;
   playing: boolean;
 };
@@ -47,20 +45,14 @@ export type PlaybackBeforeRecovery = {
 type VideoPlayerProps = {
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
-  /** True when `src` is an HLS playlist rather than a direct-play file. */
   isHlsSource: boolean;
   /**
-   * Opt-in, owned by the consumer: plays the replacement when this component
-   * swaps the element's source while it is playing or a `play()` is still
-   * pending. Tearing a source down rejects that play with AbortError and
-   * leaves the element paused (without a `pause` event), so the viewer's
-   * press would otherwise be dropped. The player sets it at the teardown and
-   * clears it when the next source plays; the consumer clears it to withdraw
-   * the play, as a Pause pressed in between must.
+   * Tearing a source down rejects a pending play with AbortError and leaves
+   * the element paused without a `pause` event, so the press would be lost.
+   * The player sets this at teardown; the consumer clears it on Pause.
    */
   carriedPlayRef?: RefObject<boolean>;
   title: string;
-  /** Artwork shown in the frame until the first video frame paints. */
   posterUrl?: string | null;
   isFullscreen?: boolean;
   onError: (message: string) => void;
@@ -69,64 +61,37 @@ type VideoPlayerProps = {
   onEnded?: () => void;
   onTimeUpdate?: (time: number) => void;
   onDurationChange?: (duration: number) => void;
-  /**
-   * The element's own error. `beforeRecovery` is set when an hls.js media
-   * recovery of this source is still spent (see `onDecodeFailure`).
-   */
   onNativeError?: (
     code: number | null | undefined,
     beforeRecovery?: PlaybackBeforeRecovery,
   ) => void;
   /**
-   * An hls.js stream failed to decode after its media recovery. Returning
-   * true means the parent handled it (by switching the stream), so no error
-   * is reported. The element's own decode errors go to `onNativeError`.
-   * `beforeRecovery` is where the viewer was when the recovery started: the
-   * recovery reloads the element, which pauses it and resets its time.
+   * An hls.js decode failure after its media recovery (the element's own
+   * decode errors go to `onNativeError`). True when handled. `beforeRecovery`: the recovery
+   * reloads the element, which pauses it and resets its time.
    */
   onDecodeFailure?: (beforeRecovery?: PlaybackBeforeRecovery) => boolean;
   subtitleTrack?: SubtitleTrackInfo | null;
   startSec?: number;
-  /** Requested absolute start that identifies the current HLS session. */
   requestedStartSec?: number;
   /**
-   * The absolute position an hls.js source should start at. With it the
-   * player places the start itself from the manifest's measured actual start
-   * (`startSec` = target − actual), so the parent's offset changing after
-   * that report does not rebuild the source; without it, as before, any
-   * `startSec` change rebuilds.
+   * With it the player places the start itself (target − measured start), so
+   * a later offset change does not rebuild the source.
    */
   startTargetSec?: number;
   onStartApplied?: (time: number) => void;
   onSessionLost?: (currentTime: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
-  /**
-   * Reports that a manifest loaded, which is what tells a capacity-busy
-   * consumer its stream is no longer queued behind the transcode limiter.
-   */
   onManifestLoaded?: () => void;
-  /**
-   * Reports the profile the server actually ran, which differs from the
-   * requested one whenever the remux safety gate forced a transcode.
-   */
+  /** Differs from the request when the remux safety gate forced a transcode. */
   onEffectiveProfile?: (profileId: string) => void;
-  /** Reports the validated absolute start measured for the HLS media. */
   onActualStart?: (startSec: number) => void;
   /**
-   * Reports where a run of seeks on an HLS source ended, in session time,
-   * measured from where playback last settled — including seeks the page
-   * never issued, such as a picture-in-picture or native fullscreen scrubber.
-   * A drag, a scrub, or held-down keys report once, after the element has
-   * been quiet for `HLS_SEEK_SETTLE_MS`. `order` is the run's latest viewer
-   * seek in `nextHlsSeekInputOrder` order, or 0 when the run only nudged
-   * playback (`HLS_SEEK_NUDGE_TOLERANCE_SEC`).
+   * Includes seeks the page never issued (PiP, native scrubbers); a run
+   * reports once after `HLS_SEEK_SETTLE_MS`. `order` is 0 for a run that
+   * only nudged playback.
    */
   onHlsSeeking?: (fromTime: number, toTime: number, order: number) => void;
-  /**
-   * Holds the order of the latest viewer seek in a run still waiting for its
-   * report, or null when none is, so a rebase the page is holding for its own
-   * controls can yield to a seek made after it.
-   */
   pendingHlsSeekOrderRef?: RefObject<number | null>;
 };
 
@@ -138,29 +103,19 @@ const HLS_MEDIA_ERROR = "mediaError" as ErrorData["type"];
 /* eslint-enable @typescript-eslint/no-unsafe-enum-assignment */
 
 /**
- * A 503 is answered deliberately and after the server already waited (a segment
- * long-polls for up to 120 s, a manifest parks for a transcode permit), with
- * its own Retry-After, and the error handler below retries it on its own
- * budget. Left to hls.js, every attempt hid four more: a capacity refusal
- * stayed silent for about 90 s, and a segment the encoder never reached took
- * about 40 minutes to be reported.
+ * The server already waited and sent its own Retry-After; left to hls.js,
+ * each attempt hid four more (a capacity refusal stayed silent ~90 s).
  */
 const HLS_PLAYLIST_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([503]);
 /**
- * A segment 500 also means FFmpeg died, which every retry answers the same way
- * and only the rebase's new manifest request replaces. A manifest or level 500
- * keeps hls.js's retries: the server replaces a failed session on the next
- * manifest request, so a retry can succeed.
+ * A segment 500 means FFmpeg died: only a rebase helps. A manifest or level
+ * 500 keeps hls.js's retries, since the server replaces a failed session.
  */
 const HLS_FRAGMENT_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([
   500, 503,
 ]);
 
-/**
- * hls.js keeps its own retry defaults; only the budgets are ours. The server
- * answers a segment request by long-polling and sending nothing until it has
- * an answer, so time-to-first-byte needs the same budget as the whole load.
- */
+/** The segment long-poll sends nothing until answered, so TTFB = whole load. */
 function loadPolicyForTimeout(
   timeoutMs: number,
   serverDecidedStatuses: ReadonlySet<number>,
@@ -265,13 +220,8 @@ function retryAfterSecFromHeaders(headers: ManifestHeaders | null): number {
 }
 
 /**
- * Whether a segment 404 is the end of the media rather than a lost session.
- * The server marks the 404 only when FFmpeg exited cleanly without writing
- * the file: a synthesized transcode playlist can list one or two segments
- * more than FFmpeg produces when a source's audio outlasts its video. The
- * segment index cannot tell the two apart — an unmarked 404 on the last
- * listed segment after an idle eviction is a lost session — so the marker is
- * the only signal used.
+ * Only the server's marker counts: a transcode playlist can list a segment
+ * or two past FFmpeg's output, and an unmarked 404 is a lost session.
  */
 function isPastEndSegment(headers: ManifestHeaders | null): boolean {
   return (
@@ -319,32 +269,22 @@ export default function VideoPlayer({
   pendingHlsSeekOrderRef,
 }: VideoPlayerProps) {
   const hlsRef = useRef<Hls | null>(null);
-  // Where the viewer was when the current hls.js instance's spent media
-  // recovery started. No fragment has buffered since (that re-arms the
-  // recovery and clears this), so the playhead cannot have moved on from it.
-  // A ref so the element's own error, which can end the stream instead of
-  // hls.js's second report, carries it too.
+  // Nothing buffered since the spent recovery started, so the playhead is still
+  // here. A ref so the element's own error can carry it too.
   const mediaRecoverySnapshotRef = useRef<PlaybackBeforeRecovery | undefined>(
     undefined,
   );
-  // Where playback last came to rest in the current source: set by timeupdate
-  // outside a seek and by seeked, never while a seek is pending. A drag or a
-  // run of key presses reads currentTime as the previous pending target, so
-  // measuring from it let chained seeks walk far past what the encoder had
-  // produced without ever tripping the rebase rule. Null until the source
-  // settles; each source effect clears it.
+  // Never set while a seek is pending: during a drag currentTime is the last
+  // pending target, and measuring from it let chained seeks walk far past the
+  // encoder without tripping the rebase rule.
   const settledTimeRef = useRef<number | null>(null);
-  // A run of seeks — a slider drag, a native scrubber, held-down keys — is
-  // reported once, from the settled point to wherever it ended, after the
-  // element has been quiet for HLS_SEEK_SETTLE_MS. Reporting every step would
-  // rebase the session once per 120 s of travel, and each rebase starts a
+  // Reporting every step would rebase once per 120 s of travel, each one a
   // transcode.
   const hlsSeekReportTimerRef = useRef<number | null>(null);
   const hlsSeekTargetRef = useRef(0);
   const hlsSeekOrderRef = useRef(0);
-  // The timer fires after later renders, so it reads the current handler,
-  // start, and order ref rather than the ones the seek event closed over: an
-  // actual-start correction changes the first two without changing the source.
+  // The timer reads current values: an actual-start correction changes them
+  // without changing the source.
   const hlsSeekReportRef = useRef({
     onHlsSeeking,
     startSec,
@@ -357,9 +297,8 @@ export default function VideoPlayer({
       pendingHlsSeekOrderRef,
     };
   }, [onHlsSeeking, startSec, pendingHlsSeekOrderRef]);
-  // True after a past-the-end segment 404 stopped hls.js loading. Loading has
-  // to be re-armed on the next seek, or a jump back past the back buffer
-  // never fetches again; a seek into the same tail just re-enters the branch.
+  // Loading must be re-armed on the next seek, or a jump back past the back
+  // buffer never fetches again.
   const hlsLoadStoppedAtEndRef = useRef(false);
 
   const resumeHlsLoadAfterEnd = (video: HTMLVideoElement) => {
@@ -369,8 +308,6 @@ export default function VideoPlayer({
     hls.startLoad(video.currentTime);
   };
 
-  // Mid-playback buffering indicator: shown only after a short delay so
-  // sub-perceptual stalls never flash a spinner.
   const [showBuffering, setShowBuffering] = useState(false);
   const bufferingDelayTimerRef = useRef<number | null>(null);
 
@@ -393,8 +330,7 @@ export default function VideoPlayer({
     const order = hlsSeekOrderRef.current;
     hlsSeekOrderRef.current = 0;
     publishHlsSeekOrder(hlsSeekReportRef.current.pendingHlsSeekOrderRef, null);
-    // Before the source settles, the start it was built for is where the
-    // viewer is.
+    // Before the source settles, its built-for start is where the viewer is.
     report?.(
       settledTimeRef.current ?? sourceStart,
       hlsSeekTargetRef.current,
@@ -410,9 +346,7 @@ export default function VideoPlayer({
 
   const scheduleHlsSeekReport = (targetTime: number) => {
     hlsSeekTargetRef.current = targetTime;
-    // hls.js nudging a stalled playhead or skipping a buffer gap moves it a
-    // fraction of a second; that is not the viewer, so it is not ordered
-    // against their seeks.
+    // hls.js nudging a stall moves a fraction of a second: not the viewer.
     const restingTime =
       settledTimeRef.current ?? hlsSeekReportRef.current.startSec;
     const viewerSeek =
@@ -431,9 +365,7 @@ export default function VideoPlayer({
     }, HLS_SEEK_SETTLE_MS);
   };
 
-  // A source change (e.g. an HLS session rebase) must not inherit a stale
-  // spinner, a pending show timer, or an unreported seek from the previous
-  // stream: the new source is the page's answer to that seek.
+  // The new source is the page's answer to a pending seek: drop its report.
   useEffect(() => {
     return () => {
       clearBufferingIndicator();
@@ -449,10 +381,8 @@ export default function VideoPlayer({
     onStartApplied?.(time);
   });
 
-  // `paused` turns false the moment play() is called, before any data
-  // arrives, so it also catches a press still waiting on the old source.
-  // Cleared only once applied, so a rebuild cancelled before attaching passes
-  // the play on to the next one.
+  // `paused` turns false at play(), so a press still waiting is caught too.
+  // Cleared only once applied, so a cancelled rebuild passes it on.
   const carryPlayRequest = useEffectEvent((video: HTMLVideoElement) => {
     if (carriedPlayRef && !video.paused) {
       carriedPlayRef.current = true;
@@ -476,8 +406,6 @@ export default function VideoPlayer({
     handleStartApplied(nextTime);
   });
 
-  // Returns false when no onCapacityBusy consumer exists so the caller can
-  // fall through to the regular fatal-error handling.
   const handleCapacityBusy = useEffectEvent(
     (headers: ManifestHeaders | null): boolean => {
       if (!onCapacityBusy) return false;
@@ -504,12 +432,8 @@ export default function VideoPlayer({
     },
   );
 
-  // The latest start in the source's local time; the parent recomputes it
-  // when the manifest's measured actual start arrives.
   const currentStartSec = useEffectEvent(() => startSec);
 
-  // Where an hls.js source starts loading: the target less the measured
-  // actual start when the manifest named one, else the parent's offset.
   const hlsLoadStartSec = useEffectEvent(
     (measuredActualStartSec: number | null) =>
       startTargetSec === undefined || measuredActualStartSec === null
@@ -525,10 +449,7 @@ export default function VideoPlayer({
       onActualStart !== undefined ||
       onSessionLost !== undefined);
 
-  // Rate limiting and the max-attempt budget live in useHlsSessionRecovery
-  // (the onSessionLost consumer); this component only reports the event.
-  // Returns false when no consumer exists so the caller can fall through to
-  // the regular fatal-error handling, matching handleCapacityBusy.
+  // Rate limits and budgets live in useHlsSessionRecovery.
   const reportSessionLost = useEffectEvent((currentTime: number): boolean => {
     if (!onSessionLost) return false;
 
@@ -536,12 +457,8 @@ export default function VideoPlayer({
     return true;
   });
 
-  // A source that has buffered nothing has no playhead of its own yet:
-  // `currentTime` still reads 0, the new session's start. Reporting that sent
-  // each recovery to the start of the failed window, which is ten seconds
-  // before its target (the resume rewind), so a 404 that kept coming back
-  // walked the film backwards. The start this source was built for is the
-  // position the viewer was actually at.
+  // Nothing buffered: currentTime reads 0, ten seconds before the target (the
+  // resume rewind), so a repeating 404 walked the film backwards.
   const reportSessionLostAtStart = useEffectEvent((): boolean =>
     reportSessionLost(startSec),
   );
@@ -585,8 +502,7 @@ export default function VideoPlayer({
         const { default: Hls } = await loadHlsLight();
         if (cancelled) return;
         if (!Hls.isSupported()) {
-          // Neither Media Source Extensions nor native HLS: without this the
-          // player would sit blank with no explanation at all.
+          // Neither MSE nor native HLS: the player would otherwise sit blank.
           reportError(
             "This browser cannot play streamed video (no Media Source Extensions support).",
           );
@@ -610,14 +526,11 @@ export default function VideoPlayer({
             HLS_FRAGMENT_SERVER_DECIDED_STATUSES,
           ),
           backBufferLength: HLS_JS_BACK_BUFFER_LENGTH_SEC,
-          // Loading starts once the manifest has been both read and parsed
-          // (see startLoadWhenReady below), so it knows where the session
-          // really begins.
+          // Started once the manifest is read and parsed, so it knows the real
+          // start.
           autoStartLoad: false,
-          // Always explicit, 0 included: hls.js's default (-1) joins a live
-          // playlist at its edge, and a copy session's playlist is a live
-          // EVENT one until FFmpeg finishes, so a play from the start began
-          // tens of seconds in.
+          // Always explicit: hls.js's -1 joins a live EVENT playlist (a copy
+          // session until FFmpeg finishes) at its edge, tens of seconds in.
           startPosition: currentStartSec(),
         });
         hlsRef.current = hls;
@@ -626,8 +539,7 @@ export default function VideoPlayer({
         disposeHls = () => {
           window.clearTimeout(networkRecoveryTimer);
           hls.destroy();
-          // A late dispose must not clobber a newer instance a subsequent
-          // effect run already put in the ref, nor that instance's snapshot.
+          // A late dispose must not clobber a newer instance or its snapshot.
           if (hlsRef.current === hls) {
             hlsRef.current = null;
             mediaRecoverySnapshotRef.current = undefined;
@@ -636,29 +548,21 @@ export default function VideoPlayer({
 
         hls.loadSource(src);
         hls.attachMedia(video);
-        // Not earlier: attaching assigns the MediaSource (and with
-        // ManagedMediaSource calls load()), which aborts any pending play.
+        // Not earlier: attaching (ManagedMediaSource calls load()) aborts a
+        // pending play.
         hls.once(Hls.Events.MEDIA_ATTACHED, () => {
           void resumePlayRequest(video);
         });
 
-        // The manifest response names the profile the server really ran. The
-        // request URL cannot: a remux request that fails the safety gate is
-        // still served from the /hls/remux/ path. It also carries the
-        // measured actual start, which places the first load. Every manifest
-        // counts, including one fetched again by the network recovery below.
-        // Loading waits for both events, in whichever order they come:
-        // hls.js's own MANIFEST_LOADED listener parses the levels and fires
-        // MANIFEST_PARSED before ours has read the header, so starting at
-        // MANIFEST_PARSED alone placed every resume from the requested start.
+        // The manifest names the profile the server ran and the measured start.
+        // Loading waits for both events in either order: hls.js fires
+        // MANIFEST_PARSED before our header read, which placed resumes wrong.
         let measuredActualStartSec: number | null = null;
-        // Whether the gate below has started loading at least once.
         let loadStarted = false;
         let manifestRead = false;
         let levelsParsed = false;
         const startLoadWhenReady = () => {
           if (!manifestRead || !levelsParsed) return;
-          // A manifest fetched again (network recovery) gates again.
           manifestRead = false;
           levelsParsed = false;
           const loadStart = hlsLoadStartSec(measuredActualStartSec);
@@ -681,10 +585,8 @@ export default function VideoPlayer({
           startLoadWhenReady();
         });
 
-        // Every way the server reports that a session no longer exists. It
-        // 404s the playlist handler as well as the segment handler, and hls.js
-        // surfaces those as manifest/level errors — matching only the fragment
-        // detail sent them to the error screen instead of into recovery.
+        // The server 404s the playlist handler too, which hls.js reports as
+        // manifest/level errors.
         const sessionLostDetails: ErrorData["details"][] = [
           Hls.ErrorDetails.FRAG_LOAD_ERROR,
           Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
@@ -694,8 +596,7 @@ export default function VideoPlayer({
           Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
           Hls.ErrorDetails.LEVEL_LOAD_ERROR,
         ];
-        // Failures that leave no manifest at all. A level playlist that
-        // fails can be retried by startLoad(), which reloads it; these cannot.
+        // A failed level playlist can be retried by startLoad(); these cannot.
         const manifestDetails: ErrorData["details"][] = [
           Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
           Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT,
@@ -705,17 +606,13 @@ export default function VideoPlayer({
         let networkRecoveryAttempts = 0;
         let segmentNotReadyRetries = 0;
         let fragmentBuffered = false;
-        // A bare startLoad() resumes from the playhead only once something has
-        // buffered; before that it falls back to the live edge of a copy
-        // session's playlist, so a retry that early restarts at the start this
-        // source was built for.
+        // Before anything buffered a bare startLoad() joins the live edge, so
+        // restart at this source's start.
         const restartLoad = () => {
           hls.startLoad(fragmentBuffered ? -1 : currentStartSec());
         };
-        // One report per instance: a lost session fails the requests that
-        // are still in flight too, and the page replaces this instance after
-        // the first report. Reporting each of them used to spend the
-        // recovery budget on a single failure.
+        // One report per instance: requests still in flight fail too, and each
+        // report used to spend the recovery budget.
         let sessionLostReported = false;
         const reportLost = (): boolean => {
           if (sessionLostReported) return true;
@@ -726,10 +623,8 @@ export default function VideoPlayer({
           return reported;
         };
 
-        // A fragment that buffers proves the stream recovered, so the one-shot
-        // budgets above are for consecutive failures rather than for the life
-        // of the instance: a session that stalls once an hour can recover each
-        // time instead of dying on the second incident.
+        // Budgets are for consecutive failures, so an hourly stall recovers
+        // each time.
         hls.on(Hls.Events.FRAG_BUFFERED, () => {
           fragmentBuffered = true;
           mediaRecoveryAttempted = false;
@@ -741,11 +636,9 @@ export default function VideoPlayer({
         hls.on(Hls.Events.ERROR, (_event: Events.ERROR, data: ErrorData) => {
           const responseCode = data.response?.code;
 
-          // Checked ahead of the session-lost rule below, which would
-          // otherwise rebase the session three times over a segment that
-          // cannot exist and then report the film as unrecoverable. hls.js
-          // only signals end of stream after buffering the last listed
-          // segment, so the player asks for it directly.
+          // Before the session-lost rule, which would rebase three times over a
+          // segment that cannot exist. hls.js only ends the stream after the
+          // last segment.
           if (
             responseCode === 404 &&
             data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
@@ -780,10 +673,8 @@ export default function VideoPlayer({
 
           if (!data.fatal) return;
 
-          // 503 on a fragment is not a failure: the server long-polled and the
-          // encoder still had not reached that segment. hls.js has exhausted
-          // its own retries by the time this is fatal, so give it a bounded
-          // number of fresh attempts before calling the stream dead.
+          // A fragment 503 is the long-poll timing out before the encoder got
+          // there.
           if (
             responseCode === 503 &&
             data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR
@@ -799,10 +690,7 @@ export default function VideoPlayer({
             return;
           }
 
-          // A 500 on a segment means FFmpeg died partway through. The server
-          // replaces a failed session on the next manifest request, so a
-          // rebase at the playhead gets a working one; the recovery budget
-          // stops a failure that repeats at the same point.
+          // FFmpeg died: the next manifest request gets a fresh session.
           if (
             responseCode === 500 &&
             data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
@@ -813,11 +701,8 @@ export default function VideoPlayer({
 
           if (data.type === HLS_MEDIA_ERROR && !mediaRecoveryAttempted) {
             mediaRecoveryAttempted = true;
-            // hls.js stops loading on a fatal error before this listener
-            // runs, and with autoStartLoad off nothing restarts it after the
-            // media is reattached, so the stream would stall. Resume at the
-            // playhead, read before the detach resets it. Before the first
-            // manifest the gate still starts loading itself.
+            // With autoStartLoad off nothing restarts loading after the
+            // reattach. Read the playhead before the detach resets it.
             const resumeAt = video.currentTime;
             mediaRecoverySnapshotRef.current = {
               timeSec: fragmentBuffered ? resumeAt : null,
@@ -830,18 +715,10 @@ export default function VideoPlayer({
             return;
           }
 
-          // hls.js's documented recovery for a fatal network error. Only for
-          // requests that never got an answer, meaning a timeout or a dropped
-          // connection. A status code means the server decided something, and
-          // the cases worth retrying are the ones handled above; blindly
-          // reloading the rest would just hide a definite failure behind a
-          // second identical response. A timeout carries no response, but a
-          // dropped connection reports status 0 (the XHR loader passes
-          // xhr.status through), and hls.js never retries a 0 while the
-          // browser thinks it is online. So a server restart used to land
-          // straight on the error screen. The backoff gives a restarting
-          // server time to come back, and once it has, the next request 404s
-          // and the session-lost rule rebases.
+          // Only requests that got no answer (timeout, status 0): a status
+          // means the server decided. hls.js never retries a 0 while online, so
+          // a server restart hit the error screen; the backoff lets it come
+          // back.
           if (
             data.type === HLS_NETWORK_ERROR &&
             (responseCode === undefined || responseCode === 0) &&
@@ -852,9 +729,7 @@ export default function VideoPlayer({
             networkRecoveryAttempts += 1;
             window.clearTimeout(networkRecoveryTimer);
             networkRecoveryTimer = window.setTimeout(() => {
-              // Nothing is loaded without a manifest, so startLoad() has
-              // nothing to resume; fetching the source again does. A timed
-              // out manifest is no different from a dropped one.
+              // Without a manifest startLoad() has nothing to resume.
               if (manifestDetails.includes(data.details)) {
                 hls.loadSource(src);
               } else {
@@ -881,11 +756,8 @@ export default function VideoPlayer({
     };
   }, [isHlsSource, src, hlsSourceStartKey, videoRef]);
 
-  // Native source lifecycle: direct play, and built-in HLS on browsers without
-  // Media Source Extensions (iPhone Safari). No
-  // `startSec` dep — the direct URL is a constant, so a start change must
-  // seek (the effect below) rather than tear down the source and refetch
-  // from byte 0 (audit D10). Native HLS start changes arrive as a new `src`.
+  // No `startSec` dep: the direct URL is constant, so a start change seeks
+  // rather than refetching from byte 0. Native HLS gets a new `src`.
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !src) return;
@@ -908,20 +780,16 @@ export default function VideoPlayer({
 
     let cancelled = false;
     const controller = new AbortController();
-    // Cleared in both exits below; `finally` would bail React Compiler out of
-    // the whole component.
+    // Cleared in both exits: `finally` would bail React Compiler out.
     let timeoutId: number | undefined;
 
     void (async () => {
       try {
-        // React Strict Mode immediately cleans up and re-runs effects once in
-        // development. Defer the request until that probe mount can cancel so
-        // it cannot issue a duplicate manifest preflight.
+        // Let Strict Mode's probe mount cancel first: no duplicate preflight.
         await Promise.resolve();
         if (cancelled) return;
 
-        // A stalled manifest connection would otherwise leave native playback
-        // sourceless forever; aborting drops into the catch fallback below.
+        // A stalled manifest connection would leave native playback sourceless.
         timeoutId = window.setTimeout(
           () => controller.abort(),
           HLS_JS_LOAD_TIMEOUT_MS,
@@ -938,9 +806,7 @@ export default function VideoPlayer({
           response.status === 503 && handleCapacityBusy(response.headers);
         if (handledCapacityFailure) return;
 
-        // A 404 manifest is a dead session, the same signal the hls.js error
-        // handler routes to onSessionLost. Handing it to the native player
-        // instead would surface only a generic media error.
+        // The native player would surface only a generic media error.
         const handledLostSession =
           response.status === 404 && reportSessionLostAtStart();
         if (handledLostSession) return;
@@ -954,8 +820,7 @@ export default function VideoPlayer({
       } catch {
         window.clearTimeout(timeoutId);
         if (!cancelled) {
-          // Metadata is advisory. Let the native player use its existing
-          // loading and error behavior when the preflight itself fails.
+          // Metadata is advisory.
           assignSource();
         }
       }
@@ -971,10 +836,8 @@ export default function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || startSec <= 0) return;
-    // hls.js owns the initial seek (startLoad at the manifest gate) and fires
-    // onStartApplied there; don't compete with it. Gated on
-    // source type because hlsRef is assigned asynchronously and is still
-    // null when this effect runs on a fresh hls.js mount.
+    // hls.js owns the initial seek. Gated on source type: hlsRef is still null
+    // on a fresh hls.js mount.
     if (isHlsSource && !prefersNativeHLS) return;
     if (hlsRef.current) return;
 
@@ -995,9 +858,7 @@ export default function VideoPlayer({
     };
   }, [isHlsSource, startSec, src, videoRef]);
 
-  // The subtitleTrack object gets a new reference on every parent render;
-  // key on the URL which uniquely identifies the active subtitle so the
-  // effect only re-runs when the subtitle actually changes.
+  // The track object changes every render; the URL identifies it.
   const subtitleUrl = subtitleTrack?.url ?? null;
   const subtitleTrackRef = useRef(subtitleTrack);
   useEffect(() => {
@@ -1077,9 +938,8 @@ export default function VideoPlayer({
           onPlaying={clearBufferingIndicator}
           onCanPlay={clearBufferingIndicator}
           onSeeked={(e) => {
-            // A seek completes only once the element has data at its target,
-            // so a run that lands before its report is measured from there and
-            // does not rebase, and start a transcode, for a seek that played.
+            // Complete only with data at the target, so a run that already
+            // played does not rebase.
             settledTimeRef.current = e.currentTarget.currentTime;
             clearBufferingIndicator();
           }}
@@ -1109,16 +969,11 @@ export default function VideoPlayer({
                 );
                 return;
               case MediaError.MEDIA_ERR_NETWORK: {
-                // A native HLS engine (iPhone Safari) reports a segment 404
-                // from an evicted or stopped session only as a network error,
-                // so it goes through the same rebase as hls.js's 404s. The
-                // recovery budget bounds a real outage, which then ends on
-                // the page's own error.
+                // Native HLS (iPhone Safari) reports a segment 404 only as a
+                // network error.
                 const video = e.currentTarget;
                 const nativeHls = isHlsSource && prefersNativeHLS;
                 if (nativeHls && onSessionLost) {
-                  // Nothing loaded yet: the start this source was built for
-                  // is where the viewer is, as reportSessionLostAtStart says.
                   const position =
                     video.readyState >= HTMLMediaElement.HAVE_METADATA
                       ? video.currentTime

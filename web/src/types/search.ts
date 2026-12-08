@@ -2,9 +2,8 @@ import type { components } from "./openapi.gen";
 
 type Schema = components["schemas"];
 
-// `data` payloads of the /api/search/* endpoints. Aliased from the named *Data
-// schemas, never from the envelopes: an envelope inherits JsonSuccess.data's
-// open index signature, which silently disables property checking.
+// Never alias an envelope: JsonSuccess.data's index signature disables
+// property checking.
 export type SearchAllResponseType = Schema["SearchAllData"];
 export type SearchMoviesResponseType = Schema["MovieSearchData"];
 export type SearchShowsResponseType = Schema["ShowSearchData"];
@@ -20,10 +19,8 @@ export type SearchTab =
   | "musicians"
   | "tracks";
 
-/** A category tab: each one pages through `/api/search/{tab}`. */
 export type PagedSearchTab = Exclude<SearchTab, "all">;
 
-/** Each category's `data` payload, keyed by its tab (and path segment). */
 export type SearchCategoryData = {
   movies: SearchMoviesResponseType;
   shows: SearchShowsResponseType;

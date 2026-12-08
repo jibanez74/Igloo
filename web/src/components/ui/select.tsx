@@ -22,9 +22,6 @@ function SelectValue({
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
 
-// The trigger takes the field looks that have a production use. Glass has
-// none, and the inset trigger sits flat on its card where the inset Input
-// keeps a hairline shadow: both are as the Settings forms are drawn today.
 const SELECT_TRIGGER_VARIANTS = {
   filled: FIELD_VARIANTS.filled,
   inset: `${FIELD_VARIANTS.inset} shadow-none`,
@@ -38,9 +35,8 @@ type SelectTriggerProps = Omit<
   variant?: keyof typeof SELECT_TRIGGER_VARIANTS
   size?: FieldSize
   /**
-   * A save of this select is in flight: it stays focusable, so the list can
-   * hand focus back, says so with `aria-disabled` and shows it
-   * (design-system §3.7). The caller ignores a change meanwhile.
+   * Stays focusable so the list can hand focus back (§3.7). The caller must
+   * ignore a change meanwhile.
    */
   busy?: boolean
 }
@@ -76,10 +72,8 @@ function SelectTrigger({
   )
 }
 
-// The list is portalled to the body, with no way to send it elsewhere: it is
-// positioned `fixed`, and inside an element with a transform (a centred
-// dialog, say) `fixed` is measured from that element, so the list opens away
-// from its field.
+// Always portalled: `fixed` inside a transformed ancestor (a centred dialog)
+// would open the list away from its field.
 function SelectContent({
   className,
   children,

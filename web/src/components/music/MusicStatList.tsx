@@ -3,7 +3,6 @@ import { Clock, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatDuration } from "@/lib/format";
 
-/** The labelled row of stat pills under an album or musician title. */
 export default function MusicStatList({
   label,
   children,
@@ -21,7 +20,6 @@ export default function MusicStatList({
   );
 }
 
-/** One stat pill: a muted icon beside its value, inside the list item. */
 export function MusicStatChip({
   icon: Icon,
   children,
@@ -39,11 +37,7 @@ export function MusicStatChip({
   );
 }
 
-/**
- * The total-duration pill. `aria-label` does not reliably name a `<time>`
- * (§1.7), so the spoken words are an sr-only span and the formatted value is
- * hidden from assistive tech.
- */
+/** `aria-label` does not reliably name a `<time>` (§1.7). */
 export function MusicDurationChip({ ms }: { ms: number }) {
   const duration = formatDuration(ms);
 

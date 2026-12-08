@@ -14,12 +14,10 @@ type LeaveWatchRoomDialogProps = {
   onOpenChange: (open: boolean) => void;
   onLeaveStart?: () => void;
   onLeaveError?: () => void;
-  /** Runs before the room's cache entry goes, so its page can leave first. */
   onLeft?: () => void | Promise<void>;
   restoreFocusRef?: RefObject<HTMLElement | null>;
 };
 
-/** An invitee leaves a room for good: it drops off their list on every device. */
 export default function LeaveWatchRoomDialog({
   roomId,
   movieTitle,
@@ -42,7 +40,7 @@ export default function LeaveWatchRoomDialog({
 
     try {
       const res = await leaveWatchRoom(roomId);
-      // Signed out meanwhile: the next reader's cache and page are not ours.
+      // The next reader's cache and page are not ours.
       if (sessionEndedSince(session)) return;
       if (res.error) {
         onLeaveError?.();

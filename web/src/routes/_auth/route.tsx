@@ -20,8 +20,8 @@ export const Route = createFileRoute("/_auth")({
     if (!res.error) return;
 
     if (res.status === 401) {
-      // The session is gone: like a logout, the login page skips asking again
-      // and forgets what this session cached (useForgetEndedSession).
+      // Like a logout: the login page skips asking and forgets the session's
+      // cache.
       throw redirect({
         to: "/login",
         search: { redirect: location.href },
@@ -29,36 +29,25 @@ export const Route = createFileRoute("/_auth")({
       });
     }
 
-    // No answer about the session at all (offline, the server down, a proxy
-    // error): a signed-in reader must not be sent to log in for it.
+    // No answer (offline, server down): a signed-in reader must not log in
+    // again.
     throw new ApiFailureError(res);
   },
-  // Boot waits here, before the shell exists, so this one route keeps the
-  // full-screen splash; the routes inside the shell pend in its content area.
+  // Boot waits before the shell exists, so this route keeps the splash.
   pendingComponent: AppLoadingScreen,
   errorComponent: AppLoadError,
-  // Only the layout is split off. The error card must render when the server
-  // cannot be reached, so it cannot wait on a chunk from that server: a
-  // failed chunk makes the router reload the page onto the browser's offline
-  // screen.
+  // The error card must render with the server unreachable: a failed chunk
+  // reloads the page onto the browser's offline screen.
   codeSplitGroupings: [["component"]],
   component: AuthLayout,
 });
 
 /**
- * The user this navigation runs as. A signed-in user checked within the last
- * minute (STALE_1M) is answered from the cache, so a navigation or hover
- * preload does not wait on the session before its own loaders start. Past
- * that, or with no signed-in entry (boot, a failure, an invalidated entry),
- * the guard waits for the server: with the server down that check is what
- * fails first and shows AppLoadError, before a route chunk that cannot load
- * makes the router reload onto the browser's offline page. Within the minute
- * that can still happen: a server lost then, and a section whose code has not
- * loaded yet, reload onto the offline page. A session that ends within the
- * minute is caught by the first request that hears its 401
- * (onSessionExpired). A session that is ending always asks: if the way to
- * /login is superseded, the guard must not keep the shell on the cached user
- * while the expiry handler ignores 401s.
+ * Cached for a minute (STALE_1M) so navigations do not wait on the session;
+ * past that the server check fails first and shows AppLoadError before an
+ * unloadable chunk. A session that is ending always asks: if the way to
+ * /login is superseded, the cached user would keep the shell while the
+ * expiry handler ignores 401s.
  */
 async function signedInUser(queryClient: QueryClient) {
   const options = authUserQueryOpts();
@@ -72,10 +61,8 @@ async function signedInUser(queryClient: QueryClient) {
   return queryClient.query(authUserQueryOpts({ revalidate: true }));
 }
 
-// The music player lives with the shell, not above the router: the login
-// page never loads it, and signing out (which leaves the shell) takes it down
-// with the session. It wraps everything here so ending a session from the
-// shell (useSignOutOnSessionExpiry) can stop it first.
+// Under the shell: login never loads the player, and ending a session from
+// the shell can stop it first.
 function AuthLayout() {
   return (
     <AudioPlayerProvider>

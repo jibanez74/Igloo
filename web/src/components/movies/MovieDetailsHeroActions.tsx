@@ -74,7 +74,7 @@ const emptyWatchProgress = (): WatchProgressType => ({
   updated_at: null,
 });
 
-/** The cached progress with `watched` set; marking watched clears the position, as the server does. */
+/** Marking watched clears the position, as the server does. */
 function withWatched(
   previous: ApiResponseType<WatchProgressType> | undefined,
   watched: boolean,
@@ -157,7 +157,6 @@ export default function MovieDetailsHeroActions({
         return;
       }
 
-      // The server's answer is the state that holds.
       queryClient.setQueryData(watchProgressKey, previous =>
         withWatched(previous, res.data.watched),
       );
@@ -169,8 +168,7 @@ export default function MovieDetailsHeroActions({
   });
 
   return (
-    // Below `sm` the four actions are a 2x2 grid, so none of them can wrap
-    // onto a lonely third row or clip at the edge (design-system §3.2).
+    // Below `sm` a 2x2 grid, so no action wraps alone or clips (§3.2).
     <div className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-3 lg:justify-start">
       <Link
         ref={playButtonRef}

@@ -31,9 +31,7 @@ type TmdbMoviePickerProps = {
   showTmdbIdInput?: boolean;
 };
 
-// A prefilled title (Edit Movie) is focused with the caret at its end, which
-// scrolls a long title so its start is hidden. Select it from the end back to
-// the start instead: the field shows the beginning, and typing replaces it.
+// Selected from the end back, so a long prefilled title shows its start.
 const selectTitleFromStart = (event: FocusEvent<HTMLInputElement>) => {
   const input = event.currentTarget;
   if (input.value.length > 0) {

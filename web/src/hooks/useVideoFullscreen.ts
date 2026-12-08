@@ -20,11 +20,7 @@ type VideoFullscreenOptions = {
 type FullscreenMode = "none" | "document" | "webkitVideo" | "immersiveViewport";
 
 type ToggleFullscreenOptions = {
-  /**
-   * Whether a browser without element fullscreen may take the video element
-   * fullscreen on its own. The trailer pre-roll turns this off: the element
-   * there is the movie warming up underneath, not what the viewer is watching.
-   */
+  /** Off for the pre-roll: its element is the movie warming up underneath. */
   videoFallback?: boolean;
 };
 
@@ -34,7 +30,6 @@ export function useVideoFullscreen({
 }: VideoFullscreenOptions) {
   const [fullscreenMode, setFullscreenModeState] =
     useState<FullscreenMode>("none");
-  // Read by the event handlers and toggles, which run between renders.
   const fullscreenModeRef = useRef<FullscreenMode>("none");
   const setFullscreenMode = (mode: FullscreenMode) => {
     fullscreenModeRef.current = mode;
@@ -68,11 +63,8 @@ export function useVideoFullscreen({
     };
   }, []);
 
-  // The WebKit video-only fullscreen events fire on the <video>, which mounts
-  // after a room loads or a pre-roll ends, and is replaced on a source swap,
-  // while videoRef stays the same object. Listening on the document in the
-  // capture phase reaches whichever element is current (capture runs for
-  // events that do not bubble), so no mount is ever missed.
+  // WebKit video-only fullscreen events fire on the <video>, which mounts late
+  // and is replaced on a source swap; document capture reaches the current one.
   useEffect(() => {
     const isOurVideo = (event: Event) =>
       videoRef.current !== null && event.target === videoRef.current;
@@ -103,15 +95,11 @@ export function useVideoFullscreen({
     };
   }, [isImmersiveViewport]);
 
-  // A video torn down inside WebKit video-only fullscreen (a playback error
-  // replacing the player) fires its end event on a detached node, which
-  // never reaches the document listener. Watching for that video to leave
-  // the document clears the mode as it goes, so the controls never offer to
-  // exit a fullscreen that has already ended.
+  // A video torn down in WebKit video-only fullscreen fires its end event on a
+  // detached node, so its leaving the document clears the mode.
   useEffect(() => {
     if (fullscreenMode !== "webkitVideo") return;
     const video = videoRef.current;
-    // Gone before this effect ran: nothing would wake an observer.
     if (!video?.isConnected) {
       setFullscreenMode("none");
       return;
@@ -126,9 +114,6 @@ export function useVideoFullscreen({
     return () => observer.disconnect();
   }, [fullscreenMode, videoRef]);
 
-  // Should the mode still read "webkitVideo" with no video in fullscreen,
-  // pressing the fullscreen toggle, or Escape, only clears it. Returns
-  // whether it did.
   const dropStaleWebKitVideoMode = (): boolean => {
     if (fullscreenModeRef.current !== "webkitVideo") return false;
     const video = videoRef.current;
@@ -137,9 +122,7 @@ export function useVideoFullscreen({
     return true;
   };
 
-  // The container is what goes fullscreen; the video element only matters
-  // for the WebKit video-only paths, and it is absent while the trailer
-  // pre-roll plays, which must still be able to go fullscreen.
+  // The container goes fullscreen; the video is absent during the pre-roll.
   const toggleFullscreen = async ({
     videoFallback = true,
   }: ToggleFullscreenOptions = {}) => {

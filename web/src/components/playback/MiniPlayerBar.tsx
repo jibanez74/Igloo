@@ -29,9 +29,7 @@ type MiniPlayerBarProps = {
   transport: Omit<PlayerTransportProps, "variant" | "playPauseButtonRef">;
 };
 
-// The docked bar shown while the fullscreen view is minimized. Carries
-// data-audio-player so the global shortcuts treat its buttons as player
-// chrome (Space pauses, Enter still activates the focused control).
+// data-audio-player: the global shortcuts treat its buttons as player chrome.
 export default function MiniPlayerBar({
   track,
   artist,
@@ -56,8 +54,8 @@ export default function MiniPlayerBar({
       )}
     >
       <div className="mx-auto max-w-7xl px-4 py-3">
-        {/* Below `sm` the like and close buttons give way so the title keeps
-            room to read; both stay reachable from the fullscreen view. */}
+        {/* Below `sm` like and close give way; the fullscreen view keeps
+           them. */}
         <div className="flex items-center gap-3 sm:gap-4">
           <button
             ref={expandButtonRef}

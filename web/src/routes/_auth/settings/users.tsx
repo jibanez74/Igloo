@@ -82,9 +82,7 @@ function hasDuplicateEmail(
   });
 }
 
-// Shared name/email validation for the create and edit user dialogs. Inputs are
-// already trimmed; `ignoredUserId` excludes the edited user from the duplicate
-// check. Returns only the fields that failed.
+// Inputs are already trimmed; `ignoredUserId` skips the edited user.
 function validateNameEmail(
   users: AdminUserType[],
   name: string,
@@ -203,8 +201,8 @@ function UsersSettings() {
         return;
       }
       showSuccess("User deleted successfully");
-      // Out of the list now, not at the next refetch: the dialog is about to
-      // close, and focus must not return to a row that is going away.
+      // Now, not at the refetch: focus must not return to a row that is going
+      // away.
       queryClient.setQueryData(adminUsersQueryOpts().queryKey, current =>
         current?.error === false
           ? {
@@ -773,8 +771,7 @@ function DeleteUserDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* A form, so Enter in its one field confirms once DELETE is typed;
-            the submit button is disabled until then. */}
+        {/* A form, so Enter confirms once DELETE is typed. */}
         <form
           noValidate
           className="space-y-4 py-2"

@@ -12,24 +12,15 @@ type RadioCardProps = Omit<
   ComponentProps<"input">,
   "aria-labelledby" | "checked" | "children" | "className" | "id" | "type"
 > & {
-  /** The radio's id; its label is `${id}-label`. */
   id: string
   checked: boolean
-  /** The card's wrapper: `li` when the group is a list. */
   as?: "div" | "li"
-  /** What the card says, inside the radio's label. */
   children: ReactNode
-  /** Content under the label that is not part of the radio's name. */
   footer?: ReactNode
   className?: string
 }
 
-/**
- * A radio drawn as a whole card: the native input is kept, out of sight, so
- * the group has the browser's arrow-key behaviour, and the card is its label,
- * so a click anywhere on it picks it. The picked card is tinted and the
- * focused one ringed.
- */
+/** The native input stays (out of sight) for the browser's arrow keys. */
 function RadioCard({
   id,
   checked,

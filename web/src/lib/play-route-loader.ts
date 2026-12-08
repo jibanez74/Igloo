@@ -23,19 +23,13 @@ import type { PlaybackMediaRef } from "@/types/playback";
 type PlayRouteLoaderArgs = {
   queryClient: QueryClient;
   media: PlaybackMediaRef;
-  /** Warms the media's own header query alongside the playback ones. */
   ensureDetails: () => Promise<unknown>;
-  /** The start and autoplay flag arrive only when the URL has no mode. */
   deps: Partial<Pick<PlaySearchParams, "mode" | "start" | "autoplay">>;
 };
 
 /**
- * The play routes' shared loader. A URL that already carries a mode warms the
- * caches without blocking navigation and resolves to nothing. A URL without
- * one resolves the player's default settings from the file, the device and
- * the server catalog, and returns the canonical search the route should
- * redirect to; null means the defaults could not be resolved and the page
- * should render as is (the component reports the failure).
+ * Resolves the canonical search to redirect to when the URL has no mode;
+ * null means the page renders as is and reports the failure itself.
  */
 export async function loadPlayRoute({
   queryClient,
@@ -45,11 +39,8 @@ export async function loadPlayRoute({
 }: PlayRouteLoaderArgs): Promise<PlaySearchParams | null> {
   if (deps.mode !== undefined) {
     if (deps.mode !== "direct") preloadHlsLight();
-    // The player waits for technical details before requesting media
-    // (audit D16), so warm the caches for URLs that already carry a mode —
-    // but without blocking navigation, or the player skeleton would not
-    // render until every query resolves. The component's own queries join
-    // these in-flight fetches; errors surface through them.
+    // Warm without blocking navigation, or the player skeleton would wait for
+    // every query; the component's own queries join these fetches.
     void (async () => {
       const authRes = await queryClient.query({
         ...authUserQueryOpts(),

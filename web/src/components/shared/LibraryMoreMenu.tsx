@@ -19,13 +19,10 @@ import { cn } from "@/lib/utils";
 type LibraryMoreMenuProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Exposed so a dialog opened from the menu can return focus to the trigger. */
   triggerRef?: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
 };
 
-// The "More options" dropdown beside a library page's stats. The page decides
-// what goes in it; every page has at least RefreshLibraryMenuItem.
 export default function LibraryMoreMenu({
   open,
   onOpenChange,
@@ -54,7 +51,6 @@ export default function LibraryMoreMenu({
 
 type RefreshLibraryMenuItemProps = {
   library: Library;
-  /** Called once the refresh settles, so the owning menu can close. */
   onSettled: () => void;
 };
 
@@ -81,9 +77,7 @@ export function RefreshLibraryMenuItem({
     <DropdownMenuItem
       disabled={refreshingLibrary}
       onSelect={event => {
-        // Keep the menu open while the async refresh runs so the
-        // spinner/disabled state stays perceivable; it closes when the
-        // refresh settles (see handleRefreshLibrary).
+        // Stays open so the pending state is perceivable; closes on settle.
         event.preventDefault();
         if (refreshingLibrary) return;
         void handleRefreshLibrary();
@@ -100,12 +94,7 @@ export function RefreshLibraryMenuItem({
 }
 
 type RequestMediaMenuItemProps = {
-  /** "Request Album" — also the item's accessible name while it is enabled. */
   label: string;
-  /**
-   * Names the search in the reason a disabled item gives: its provider, or
-   * "Album" for Request Album, which MusicBrainz or Spotify can answer.
-   */
   provider: "TMDB" | "Spotify" | "Album";
   available: boolean;
   statusLoading: boolean;
@@ -113,19 +102,10 @@ type RequestMediaMenuItemProps = {
 };
 
 /**
- * "Request Album" / "Request Movie": the menu item that asks an admin for
- * something the library does not have. It is disabled until the provider's
- * status says the search works, and it says why in three places a reader might
- * look — the accessible name, the tooltip, and an sr-only tail — because a
- * disabled menu item otherwise announces nothing but its label.
- *
- * Disabled means `aria-disabled` and a guarded `onSelect`, not Radix's
- * `disabled`: that one takes the item out of the arrow-key order and gives it
- * `pointer-events: none`, so neither focus nor hover could ever show the
- * tooltip.
- *
- * The page owns the status query rather than this item: mounted inside the
- * dropdown, the fetch would not start until the menu opened.
+ * Disabled as `aria-disabled` plus a guarded `onSelect`, not Radix's
+ * `disabled`, which drops it from the arrow-key order and hover, so the
+ * tooltip could never show. The page owns the status query: inside the
+ * dropdown the fetch would wait for the menu to open.
  */
 export function RequestMediaMenuItem({
   label,
@@ -139,10 +119,8 @@ export function RequestMediaMenuItem({
     ? `${provider} search status is still loading.`
     : `${provider} search is unavailable on this server.`;
 
-  // The reason is already in the name, so the tooltip only shows it. It sits
-  // beside the menu: above, it would cover the items over this one. It stays
-  // mounted, switched off once the item is available, so a status that answers
-  // while the item has focus does not remount the item and drop that focus.
+  // Beside the menu, not above it, where it would cover the items. Kept mounted
+  // so a status that lands while the item has focus does not drop it.
   return (
     <Tooltip label={reason} side="left" disabled={!disabled}>
       <DropdownMenuItem

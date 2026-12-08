@@ -164,16 +164,7 @@ import {
   STALE_THEATERS,
 } from "@/lib/query-client";
 
-// ============================================================================
-// Auth & user
-// ============================================================================
-
-/**
- * Pass `{ revalidate: true }` where the answer must come from the network
- * (staleTime 0): the login page, and the shell's guard when it holds no
- * signed-in user. Everything else, the guard's later navigations included,
- * reuses the entry while it is fresh (60 s).
- */
+/** `revalidate` for the login page and the guard without a signed-in user. */
 export function authUserQueryOpts(options?: { revalidate?: boolean }) {
   return queryOptions({
     queryKey: [AUTH_USER_KEY],
@@ -182,17 +173,13 @@ export function authUserQueryOpts(options?: { revalidate?: boolean }) {
   });
 }
 
-/** The signed-in user, or null while the query loads or when it failed. */
 export function authUserFrom(
   res: ApiResponseType<{ user: AuthUser }> | undefined,
 ): AuthUser | null {
   return res?.error === false ? (res.data?.user ?? null) : null;
 }
 
-/**
- * Writes the user an account mutation returned into the shared auth entry,
- * and marks the admin user list stale, which shows the same row.
- */
+/** The admin user list shows the same row, so it goes stale too. */
 export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
   queryClient.setQueryData(authUserQueryOpts().queryKey, {
     error: false,
@@ -203,11 +190,7 @@ export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
   });
 }
 
-/**
- * The current user's plaintext profile PIN (session-only endpoint). Fetched on
- * demand when the user reveals the PIN in account settings — always refetch so
- * a stale PIN is never shown, and never kept once nothing shows it.
- */
+/** Always refetched and never kept, so a stale PIN is never shown. */
 export function userPinQueryOpts() {
   return queryOptions({
     queryKey: [USER_PIN_KEY],
@@ -228,10 +211,6 @@ export function trailerPreferencesQueryOpts() {
   });
 }
 
-// ============================================================================
-// Devices (Quick Connect)
-// ============================================================================
-
 export function devicesQueryOpts() {
   return queryOptions({
     queryKey: [DEVICES_KEY],
@@ -240,10 +219,6 @@ export function devicesQueryOpts() {
     staleTime: freshFor(STALE_30S),
   });
 }
-
-// ============================================================================
-// Notifications
-// ============================================================================
 
 export function notificationsQueryOpts() {
   return queryOptions({
@@ -254,7 +229,6 @@ export function notificationsQueryOpts() {
   });
 }
 
-/** Marks the notification list and the bell's unread count stale. */
 export function invalidateNotifications(queryClient: QueryClient) {
   void queryClient.invalidateQueries({
     queryKey: notificationsQueryOpts().queryKey,
@@ -270,14 +244,9 @@ export function unreadNotificationCountQueryOpts() {
     queryFn: ({ signal }) =>
       apiRequest<UnreadNotificationCountResponseType>("/api/notifications/unread-count", { signal }),
     staleTime: freshFor(STALE_30S),
-    // Poll so the bell badge reflects new requests without a manual refresh.
     refetchInterval: 30_000,
   });
 }
-
-// ============================================================================
-// Home & external catalogs (latest, continue watching, TMDB, Spotify)
-// ============================================================================
 
 export function latestMoviesQueryOpts() {
   return queryOptions({
@@ -309,9 +278,6 @@ export function latestAlbumsQueryOpts() {
   });
 }
 
-// Progress changes with every playback session, so keep this as fresh as the
-// per-movie watch-progress query (STALE_30S). Movies and episodes arrive
-// together, already merged and ordered by the server.
 export function continueWatchingQueryOpts() {
   return queryOptions({
     queryKey: [CONTINUE_WATCHING_KEY],
@@ -331,7 +297,7 @@ export function inTheatersQueryOpts() {
   });
 }
 
-// A TMDB in-theater movie, not a library one (libraryMovieDetailsQueryOpts).
+// A TMDB in-theater movie, not a library one.
 export function movieDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [MOVIE_DETAILS_KEY, id],
@@ -368,10 +334,6 @@ export function spotifyStatusQueryOpts() {
     staleTime: freshFor(STALE_CATALOG),
   });
 }
-
-// ============================================================================
-// Movies library
-// ============================================================================
 
 export function libraryMovieDetailsQueryOpts(id: number) {
   return queryOptions({
@@ -466,11 +428,8 @@ export function movieLikeStatusQueryOpts(movieId: number) {
 }
 
 /**
- * The trailer queue for one play. Never retried: a failed or slow request
- * resolves to an error envelope the player treats as "no trailers". Static
- * while the play lasts, so a window focus, reconnect or invalidation cannot
- * swap the queue under the trailer playing; never kept once the play
- * unmounts, so the next play draws a fresh random queue.
+ * Never retried (a failure means "no trailers"), static while the play lasts
+ * so nothing swaps the queue mid-trailer, never kept so each play draws anew.
  */
 export function moviePrerollQueryOpts(movieId: number) {
   return queryOptions({
@@ -487,10 +446,6 @@ export function moviePrerollQueryOpts(movieId: number) {
   });
 }
 
-// ============================================================================
-// TV shows library
-// ============================================================================
-
 export function showDetailsQueryOpts(id: number) {
   return queryOptions({
     queryKey: [SHOW_DETAILS_KEY, id],
@@ -501,14 +456,8 @@ export function showDetailsQueryOpts(id: number) {
   });
 }
 
-// Season episodes are fetched per selection rather than embedded in the details
-// payload: a long-running show holds hundreds of episodes with overview text,
-// and the page renders one season at a time. Embedding only the default season
-// was considered and declined: episodes carry the reader's watch progress, so
-// the details would turn per-user and go stale on every watch change, and the
-// round trip it saves happens only on a cold load, since intent preloading
-// runs both requests before the click. Specials are season zero, so the guard
-// is >= 0.
+// Not embedded in the details: episodes carry the reader's progress, so the
+// details would turn per-user. Specials are season zero, hence >= 0.
 export function showSeasonEpisodesQueryOpts(
   showId: number,
   seasonNumber: number,
@@ -582,28 +531,15 @@ export function showEpisodeQueryOpts(episodeId: number) {
   });
 }
 
-// ============================================================================
-// Playback (movies and episodes share one pipeline)
-// ============================================================================
-
-/**
- * Either technical-details payload: the player reads the streams and the file
- * through playbackTechnicalFile, so the two shapes share one query.
- */
 type PlaybackTechnicalDetailsType =
   | MovieTechnicalDetailsResponse
   | ShowEpisodeTechnicalDetailsDataType;
 
-/** The file half of either technical-details payload. */
 export function playbackTechnicalFile(data: PlaybackTechnicalDetailsType) {
   return "movie" in data ? data.movie : data.file;
 }
 
-/**
- * Technical details for whatever the player is playing. The movie branch
- * shares movieTechnicalDetailsQueryOpts' key so a details page that already
- * fetched the streams warms the player.
- */
+/** Shares the movie key, so a details page that fetched it warms the player. */
 export function mediaTechnicalDetailsQueryOpts(media: PlaybackMediaRef) {
   return queryOptions<ApiResponseType<PlaybackTechnicalDetailsType>>({
     queryKey:
@@ -621,8 +557,6 @@ export function mediaTechnicalDetailsQueryOpts(media: PlaybackMediaRef) {
   });
 }
 
-// Progress changes with every playback session, so keep it as fresh as the
-// resume dialog needs; the exit sync invalidates it explicitly.
 export function mediaWatchProgressQueryOpts(media: PlaybackMediaRef) {
   return queryOptions<ApiResponseType<WatchProgressType>>({
     queryKey: mediaWatchProgressQueryKey(media),
@@ -642,10 +576,6 @@ export function mediaWatchProgressQueryKey(media: PlaybackMediaRef) {
 export function movieWatchProgressQueryOpts(id: number) {
   return mediaWatchProgressQueryOpts(movieMediaRef(id));
 }
-
-// ============================================================================
-// Music (albums, tracks, musicians, stats)
-// ============================================================================
 
 export function albumDetailsQueryOpts(id: number) {
   return queryOptions({
@@ -669,13 +599,8 @@ export function albumsPaginatedQueryOpts(
   });
 }
 
-// Refetching an infinite list replays every page it holds, one request after
-// another: after scrolling a large library, dozens per window focus. These
-// lists change through scans and playlist edits, which invalidate them, so
-// they skip the focus refetch. A page cannot hold a failure envelope, so their
-// pages unwrap it and throw ApiFailureError: a failed page is a query error
-// (retried, then offered again) and never ends the list early. With no
-// envelope cached they take a plain staleTime.
+// A refetch replays every page held, so no focus refetch (scans and edits
+// invalidate). Pages cannot hold a failure envelope, so they throw instead.
 const INFINITE_LIST_CACHE = {
   staleTime: STALE_LIST,
   refetchOnWindowFocus: false,
@@ -702,11 +627,6 @@ export function likedTrackIdsQueryOpts() {
   });
 }
 
-/**
- * Starts the liked-ids query beside a page that lists tracks, so each row's
- * heart is ready when the page paints instead of a round trip later. Nothing
- * waits on it: a failure leaves the hearts disabled, as before.
- */
 export function warmLikedTrackIds(queryClient: QueryClient) {
   void queryClient.query(likedTrackIdsQueryOpts()).catch(noop);
 }
@@ -752,10 +672,6 @@ export function musicStatsQueryOpts() {
     staleTime: freshFor(STALE_LIST),
   });
 }
-
-// ============================================================================
-// Playlists (music + movie)
-// ============================================================================
 
 export function playlistsQueryOpts() {
   return queryOptions({
@@ -805,11 +721,8 @@ export function moviePlaylistsQueryOpts() {
   });
 }
 
-// The picker in AddToPlaylistDialog reads the library's own playlists list
-// under its own key, so it shares the cache with that library's Playlists tab,
-// and keeps only what it shows: the name, whether the viewer may add to it,
-// and how many items it holds. A failed load selects null, so the picker can
-// tell it from a library with no playlists.
+// Shares the library Playlists tab's cache. A failed load selects null, so
+// the picker can tell it from a library with no playlists.
 export function playlistPickerQueryOpts(kind: PlaylistKind) {
   return queryOptions({
     queryKey: [kind === "music" ? PLAYLISTS_KEY : MOVIE_PLAYLISTS_KEY],
@@ -867,10 +780,6 @@ export function moviePlaylistMoviesQueryOpts(
   });
 }
 
-// ============================================================================
-// People (cast and crew, with their credits in the libraries)
-// ============================================================================
-
 export function personQueryOpts(id: number) {
   return queryOptions({
     queryKey: [PERSON_KEY, id],
@@ -879,10 +788,6 @@ export function personQueryOpts(id: number) {
     staleTime: freshFor(STALE_CATALOG),
   });
 }
-
-// ============================================================================
-// Settings
-// ============================================================================
 
 export function settingsQueryOpts() {
   return queryOptions({
@@ -902,8 +807,7 @@ export function generalSettingsQueryOpts() {
   });
 }
 
-// Server-owned playback data (transcode catalog + admin settings). Per-device
-// preferences are not fetched -- see src/lib/playback-preferences.ts.
+// Per-device preferences live in playback-preferences.ts.
 export function playbackSettingsQueryOpts() {
   return queryOptions({
     queryKey: [PLAYBACK_SETTINGS_KEY],
@@ -914,16 +818,11 @@ export function playbackSettingsQueryOpts() {
   });
 }
 
-/** The settings a playbackSettingsQueryOpts result carries; null while loading or after a failure. */
 export function playbackSettingsFromResponse(
   res: ApiResponseType<PlaybackSettingsResponseType> | undefined,
 ): PlaybackSettingsType | null {
   return res?.error === false ? (res.data?.settings ?? null) : null;
 }
-
-// ============================================================================
-// Admin
-// ============================================================================
 
 export function adminUsersQueryOpts() {
   return queryOptions({
@@ -934,10 +833,7 @@ export function adminUsersQueryOpts() {
   });
 }
 
-// ============================================================================
-// Search (FTS5-backed). All factories disable themselves for empty queries so
-// the loader/component can call them unconditionally.
-// ============================================================================
+// Search factories disable themselves for empty queries.
 
 export function searchAllQueryOpts(q: string) {
   const trimmed = q.trim();
@@ -969,10 +865,6 @@ export function searchCategoryQueryOpts<K extends PagedSearchTab>(
   });
 }
 
-// ============================================================================
-// Watch rooms
-// ============================================================================
-
 export function watchRoomsQueryOpts() {
   return queryOptions({
     queryKey: [WATCH_ROOMS_KEY],
@@ -985,11 +877,8 @@ export function watchRoomsQueryOpts() {
 export function watchRoomQueryOpts(id: number) {
   return queryOptions({
     queryKey: [WATCH_ROOM_KEY, id],
-    // A refetch that fails for a moment (a window focus while the server
-    // restarts) keeps the room it already has: cached as data, the failure
-    // tore down a room in progress, and the members updates written into the
-    // cache had no room to land in. Only the server saying the room is gone
-    // or not this viewer's (404, 403) replaces it.
+    // A momentary refetch failure keeps the room in progress; only 404/403 from
+    // the server replace it.
     queryFn: async ({ signal, client, queryKey }) => {
       const res = await getWatchRoom(id, signal);
       if (!res.error || res.status === 403 || res.status === 404) return res;
@@ -1003,11 +892,8 @@ export function watchRoomQueryOpts(id: number) {
 }
 
 /**
- * Drops a closed watch room from the cache: out of the rooms list at once,
- * then its own entry, so the room's loader can never serve it again. The
- * room's page observes that entry, and removing it there makes the page
- * refetch the deleted room, so `leaveRoomPage` (when the page is open) runs
- * in between.
+ * Out of the rooms list first, then its own entry; `leaveRoomPage` runs in
+ * between, since removing the entry makes an open page refetch the room.
  */
 export async function forgetWatchRoom(
   queryClient: QueryClient,
@@ -1037,10 +923,6 @@ export async function forgetWatchRoom(
   }
 }
 
-/**
- * Writes a room's new member list into its cached detail and its row in the
- * rooms list, after the owner changed it (here or on another device).
- */
 export function setWatchRoomMembers(
   queryClient: QueryClient,
   roomId: number,
@@ -1080,12 +962,8 @@ export function watchRoomInviteUsersQueryOpts(enabled: boolean = true) {
   });
 }
 
-// ============================================================================
-// Library scan status: one report per library in one response. Unlike the
-// queries above this throws a failure envelope (ApiFailureError), so a failed
-// poll is a query error that keeps the last reports on screen rather than
-// cached data that replaces them.
-// ============================================================================
+// Throws the failure envelope, so a failed poll keeps the last reports on
+// screen instead of replacing them.
 
 export const scanStatusQueryOpts = () =>
   queryOptions({

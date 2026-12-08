@@ -69,7 +69,6 @@ export const Route = createFileRoute("/_auth/movies/")({
     deps: { allPage, sort, tab, genreId, genresPage, playlistsView, playlistsPage },
   }) => {
     const { queryClient } = context;
-    // The stats sit above every tab; the rest warms only the tab on show.
     const promises: Promise<unknown>[] = [
       queryClient.query({ ...moviesStatsQueryOpts(), staleTime: "static" }),
     ];
@@ -208,8 +207,7 @@ function MoviesPage() {
     );
   }
 
-  // Opened from the More menu, the menu returns focus to its trigger; only
-  // the playlists toolbar's Liked button moves it to Back to playlists.
+  // From the More menu, the menu returns focus to its trigger.
   const openPlaylists = (view: MoviesSearchParams["playlistsView"]) =>
     fade.runTransition({
       shouldAnimate: tab !== "playlists",
@@ -269,10 +267,6 @@ function MoviesPage() {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// More dropdown
-// ---------------------------------------------------------------------------
 
 type MoreMenuProps = {
   onOpenLikedMovies: () => void;
@@ -341,8 +335,7 @@ function LikedMovies({ back }: { back: LikedViewBack }) {
   const { playlistsPage: page, sort } = Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const queryOpts = likedMoviesQueryOpts(page, MOVIES_PER_PAGE, sort);
-  // The same key LibraryAllTab runs below, so TanStack serves both from one
-  // request; the page reads it only for the count beside the back link.
+  // The same key LibraryAllTab runs, so both share one request.
   const { data, isLoading } = useQuery(queryOpts);
   const total = data?.error === false ? data.data.total : 0;
 

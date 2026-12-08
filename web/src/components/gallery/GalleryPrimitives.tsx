@@ -52,8 +52,6 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-// One row per look. The label is what the row is called on the page; the
-// pill is the accent variant in the pill shape.
 const BUTTON_ROWS = [
   { label: "default", variant: "default", shape: "default" },
   { label: "accent", variant: "accent", shape: "default" },
@@ -134,8 +132,6 @@ function ButtonsSection() {
         </a>
       </GalleryRow>
 
-      {/* Looks call sites once assembled from classes, now variants. The
-          quiet second action (Cancel, Reset) is plain `outline`. */}
       <GalleryRow label="call-site recipes">
         <Button
           variant="ghost-muted"
@@ -633,8 +629,7 @@ function NavigationSection() {
   );
 }
 
-// One sample per entry of the scales in src/lib/theme-tokens.ts. `data-token`
-// names the utility, so the visual spec can read back what it computes to.
+// `data-token` names the utility, so the visual spec can read its value back.
 function TokensSection() {
   return (
     <GallerySection id="tokens" title="Elevation, layers, durations">
@@ -710,7 +705,6 @@ const SECTIONS = [
 ] as const;
 
 type GalleryPrimitivesProps = {
-  /** Render this section alone; an unknown id renders none. */
   only?: string;
 };
 

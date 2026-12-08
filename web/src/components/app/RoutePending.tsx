@@ -1,11 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
 
-/**
- * The router's default pending view (design-system §3.4): shown in the shell's
- * content area when a route's loader outlasts `pendingMs` and the route has no
- * skeleton of its own, so the sidebar and header stay put. Boot keeps the
- * full-screen `AppLoadingScreen`, which the `_auth` layout sets for itself.
- */
+/** In the content area, so the sidebar and header stay put (§3.4). */
 export default function RoutePending() {
   return (
     <div

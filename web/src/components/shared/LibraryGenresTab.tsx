@@ -39,19 +39,10 @@ import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
 import type { SortOrder } from "@/types/api";
 
-
-// One tile geometry whether or not a genre is selected: the grid used to swap
-// from tall cards to compact chips on selection and re-flow every tile.
-// Columns follow the room left beside the sidebar, which appears at md: a tile
-// stays wide enough to show its backdrop. Phones get the shorter tile, so a
-// selected genre's results are not pushed a screen away.
+// One tile geometry, selected or not, so the grid never re-flows.
 const GENRE_TILE_GRID_CLASS =
   "mb-5 grid grid-cols-3 gap-2 lg:grid-cols-5 xl:grid-cols-7";
 const GENRE_TILE_HEIGHT_CLASS = "h-20 sm:h-24";
-/**
- * One genre tile: the page maps its API row (movie_count, show_count, …) onto
- * `count`, and passes the row's backdrop path (null when the genre has none).
- */
 export type LibraryGenre = {
   genre_id: number;
   genre_tag: string;
@@ -68,9 +59,7 @@ type LibraryGenresTabProps<
 > = {
   genresQueryOpts: LibraryQueryOptions<TGenresData, TGenresKey>;
   getGenres: (data: TGenresData) => LibraryGenre[];
-  /** Accessible name of the genre list, e.g. "Movie genres". */
   genresListLabel: string;
-  /** The selected genre's items; disabled by the page while no genre is selected. */
   itemsQueryOpts: LibraryQueryOptions<TData, TKey>;
   getItems: (data: TData) => TItem[];
   renderCard: (item: TItem) => ReactNode;
@@ -80,7 +69,6 @@ type LibraryGenresTabProps<
   perPage: number;
   noun: LibraryNoun;
   emptyIcon: LucideIcon;
-  /** Where focus lands after "Clear" if the genre's own button is gone: the tab trigger. */
   fallbackFocusRef: RefObject<HTMLButtonElement | null>;
   onSelectGenre: (genreId: number) => void;
   onClearGenre: () => void;
@@ -88,10 +76,6 @@ type LibraryGenresTabProps<
   onSortToggle: () => void;
 };
 
-// The genre facet of a library page: a grid of genre tiles, and once one is
-// pressed, a paginated grid of its items beneath. Clearing the filter returns
-// focus to the tile that was selected, so keyboard users are not dropped at
-// the top of the document.
 export default function LibraryGenresTab<
   TItem extends { id: number },
   TData extends LibraryPageData & Record<string, unknown>,
@@ -158,9 +142,7 @@ export default function LibraryGenresTab<
     );
   }, [fallbackFocusRef, genreId]);
 
-  // Same guard as LibraryAllTab: the API does not clamp the page, so an
-  // out-of-range genresPage answers with no items but a positive total, and the
-  // empty state below carries no pagination to escape from.
+  // The API does not clamp the page (see LibraryAllTab).
   useEffect(() => {
     if (totalPages > 0 && genresPage > totalPages) {
       onPageChange(totalPages);
@@ -170,8 +152,7 @@ export default function LibraryGenresTab<
   const getAnnouncement = () => {
     if (!hasSelectedGenre) return undefined;
     if (itemsLoading) return undefined;
-    // The error alert speaks for itself (role="alert"); an empty list here
-    // would announce "none in this genre" over it.
+    // An empty-list announcement would speak over the error alert.
     if (itemsError || isApiFailure(itemsRes)) return undefined;
     if (items.length === 0) return `No ${noun.plural} in this genre`;
     return `Showing ${items.length} ${nounForCount(items.length, noun)}, page ${genresPage} of ${totalPages}`;
@@ -313,11 +294,7 @@ type GenreTileProps = {
   buttonRef: Ref<HTMLButtonElement>;
 };
 
-// A media tile, not a Button look: a backdrop from the genre with the name and
-// count over a band at the bottom (design-system §3.2). The band is opaque
-// behind the text and fades out above it, so the text keeps its contrast on any
-// image; pressed, the band turns primary and the image stays above it. A raw
-// <button> because the whole tile is the control.
+// The band is opaque behind the text, so it keeps its contrast on any image.
 function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProps) {
   const backdropUrl = buildTmdbImageUrl(genre.backdrop_path, TMDB_TILE_BACKDROP_SIZE);
   const { showPoster: showBackdrop, onError } = usePosterFallback(backdropUrl);
@@ -379,8 +356,8 @@ function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProp
           <span
             className={cn(
               "mt-0.5 text-xs",
-              // /85 keeps the 12 px count above AA on the primary band in
-              // both themes; /70 measured 3.74:1 in light.
+              // /85 keeps the 12 px count above AA on the primary band; /70 was
+              // 3.74:1.
               selected ? "text-primary-foreground/85" : "text-white/80",
             )}
           >
@@ -392,7 +369,6 @@ function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProp
   );
 }
 
-// Mirrors the genre-tile grid above: ten tile-sized boxes.
 export function LibraryGenresTabSkeleton() {
   return (
     <SkeletonStatus label="Loading genres">

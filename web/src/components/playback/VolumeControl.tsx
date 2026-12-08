@@ -32,10 +32,6 @@ type VolumeAction = {
   isMuted: boolean;
 };
 
-/**
- * The speaker for a volume level from 0 to 1: crossed out when silent, then
- * one, two or three waves. Shared by every volume control.
- */
 export function VolumeLevelIcon({
   level,
   muted,
@@ -90,7 +86,6 @@ export default function VolumeControl({
   const panelId = `${controlId}-volume-panel`;
   const muteLabel = withShortcut(isMuted ? "Unmute" : "Mute", "M");
 
-  // Sync with media element (audio or video)
   useEffect(() => {
     const media = mediaRef.current;
     if (!media) return;
@@ -173,9 +168,8 @@ export default function VolumeControl({
 
     document.addEventListener("pointerdown", handleDocumentPointerDown);
     document.addEventListener("focusin", handleDocumentFocusIn);
-    // Capture phase: the open panel's Escape is spent here, before the page's
-    // playback shortcuts (bubble-phase document listeners registered earlier)
-    // see it and also leave fullscreen or the expanded view.
+    // Capture phase: the panel's Escape is spent before the page's shortcuts
+    // also leave fullscreen.
     document.addEventListener("keydown", handleDocumentKeyDown, true);
 
     return () => {

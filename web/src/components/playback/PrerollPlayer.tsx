@@ -24,38 +24,23 @@ import { buildYouTubeThumbnailUrl } from "@/lib/youtube-thumb-url";
 import type { PrerollTrailer } from "@/types/playback";
 
 type PrerollPlayerProps = {
-  /** The queue; undefined while it is still being fetched. */
   trailers: PrerollTrailer[] | undefined;
-  /** The queue request failed or timed out: the movie starts at once. */
   loadFailed: boolean;
   chromeFullscreenMode: boolean;
   controlsVisible: boolean;
   isFullscreen: boolean;
   isImmersiveViewport: boolean;
-  /**
-   * The "Skip trailer" button, the pre-roll's primary control. The page
-   * also hands it to the resume dialog as its focus-restore target, since
-   * the dialog closes (and restores focus) after the pre-roll has appeared.
-   */
+  /** Also the resume dialog's restore target: it closes after this appears. */
   skipButtonRef: RefObject<HTMLButtonElement | null>;
-  /** The pre-roll is over, by any route; the movie starts. */
   onFinish: () => void;
-  /**
-   * The last trailer is in its final seconds: prepare the movie stream now
-   * so it starts promptly, without having held a transcode slot all along.
-   */
+  /** Prepares the movie stream without holding a transcode slot all along. */
   onWarmup: () => void;
   onShowControls: () => void;
   onToggleFullscreen: () => void;
   onExitFullscreen: () => void;
 };
 
-/**
- * The trailer pre-roll: a phase inside the movie player that plays the
- * queued YouTube trailers in turn, with its own chrome in place of the
- * movie's. It stands over the (not yet, or just barely, mounted) movie
- * surface, so Back still leaves the whole play session in one step.
- */
+/** Stands over the movie surface, so Back leaves the session in one step. */
 export default function PrerollPlayer({
   trailers,
   loadFailed,
@@ -73,11 +58,8 @@ export default function PrerollPlayer({
   const queue = usePrerollQueue({ trailers, loadFailed });
   const { loading, done, current, position, total, isLast } = queue;
   const warmupFiredRef = useRef(false);
-  // An embed error arrives twice: through onError, which skips the trailer,
-  // and as the hook's error state. An error state on a trailer that reported
-  // no code means the player itself is unavailable (the API never loaded, or
-  // the ready watchdog fired), which ends the pre-roll instead of costing a
-  // watchdog timeout per trailer.
+  // An error state on a trailer that reported no code means the player itself
+  // is unavailable: end the pre-roll rather than pay a watchdog per trailer.
   const codeErrorKeyRef = useRef<string | null>(null);
   const { showShortcutHints, withShortcut } = useShortcutHints();
 
@@ -106,9 +88,7 @@ export default function PrerollPlayer({
     },
   });
 
-  // The OS media controls belong to the trailer while it plays (the movie's
-  // own claim is off for the pre-roll): left to the paused music, a headset
-  // Play would resume the music over the trailer.
+  // Left to the paused music, a headset Play would resume it over the trailer.
   useVideoMediaSession({
     title: current?.title ?? "Trailer",
     artworkUrl: buildYouTubeThumbnailUrl(current?.youtube_key) || null,
@@ -136,8 +116,8 @@ export default function PrerollPlayer({
 
   const warmup = useEffectEvent(onWarmup);
   useEffect(() => {
-    // YouTube reports a duration of 0 until the metadata loads; without a
-    // known duration there is no warm-up and the movie starts cold instead.
+    // YouTube reports 0 until metadata loads; with no known duration the
+    // movie gets no warm-up.
     if (!isLast || !isReady || duration <= 0 || warmupFiredRef.current) return;
     if (duration - currentTime > PREROLL_MOVIE_WARMUP_SEC) return;
     warmupFiredRef.current = true;
@@ -196,8 +176,7 @@ export default function PrerollPlayer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // The button removes itself once pressed, so focus moves on to the
-  // pre-roll's primary control rather than falling to the document (§1.7).
+  // The button removes itself, so focus moves to the primary control (§1.7).
   const handleUnmute = () => {
     unmute();
     skipButtonRef.current?.focus({ preventScroll: true });
@@ -254,7 +233,7 @@ export default function PrerollPlayer({
         ) : null}
         {current ? (
           <div className="relative aspect-video max-h-full w-full max-w-6xl bg-black">
-            {/* Inert: the embed's iframe is not a Tab stop (see trailer.tsx). */}
+            {/* Inert: the embed's iframe is not a Tab stop. */}
             <div ref={containerRef} className="size-full" inert />
             {!isReady ? (
               <div
@@ -265,11 +244,8 @@ export default function PrerollPlayer({
                 <span className="sr-only">Loading trailer</span>
               </div>
             ) : null}
-            {/*
-              A pointer convenience over the embedded player: toggling here
-              keeps focus and the keyboard in this document instead of the
-              YouTube iframe. The footer play button is the keyboard route.
-            */}
+            {/* Pointer only: keeps focus out of the iframe; the footer button
+               is the keyboard route. */}
             {/* react-doctor-disable-next-line react-doctor/click-events-have-key-events, react-doctor/no-static-element-interactions */}
             <div
               aria-hidden="true"

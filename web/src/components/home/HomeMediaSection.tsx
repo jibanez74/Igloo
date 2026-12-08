@@ -20,17 +20,13 @@ type HomeMediaSectionProps<T> = {
   items: T[];
   isPending?: boolean;
   errorMessage: string | undefined;
-  /** The query's refetch, rendered as Try again under the error. */
   onRetry?: () => void;
   loadingLabel?: string;
   emptyTitle: string;
   emptyDescription: string;
   emptyIcon: LucideIcon;
-  /** Singular noun for the item count ("movie", "album") — pluralized here. */
   countNoun: string;
-  /** The width of one card in the rail. */
   itemClassName: string;
-  /** Where the whole of this row's library lives; drawn as "See all". */
   seeAllLink?: LinkProps;
   getKey: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => ReactNode;
@@ -87,10 +83,8 @@ export default function HomeMediaSection<T>({
           >
             {title}
           </h2>
-          {/* The section's aria-describedby text. It stays out of sight: the
-              count pill, the error alert and the empty state already say the
-              same thing where the eye lands, and the page read it four times
-              over. */}
+          {/* Out of sight: the pill, the alert and the empty state already
+             say it, and the page read it four times over. */}
           <p id={sectionSummaryId} className="sr-only">
             {sectionSummary}
           </p>
@@ -123,10 +117,8 @@ export default function HomeMediaSection<T>({
       ) : errorMessage ? (
         <SectionErrorAlert message={errorMessage} onRetry={onRetry} />
       ) : items.length > 0 ? (
-        // One row that scrolls sideways, however many cards it holds. It is
-        // still a list named by the heading: Orca names the row when focus
-        // tabs into its first card, which it does not do for the region
-        // alone. Focusable so the keyboard can scroll it.
+        // Still a list named by the heading: Orca names the row on tabbing into
+        // its first card, not for the region alone.
         <ScrollRail label={title.toLowerCase()} asChild>
           <ul
             role="list"

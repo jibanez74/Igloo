@@ -93,22 +93,17 @@ function formFromSettings(
 type ValidatedField = "static_dir" | "transcode_dir" | "musicbrainz_url";
 
 /**
- * A save the server refused. The form that sent it may have unmounted while
- * it was pending (a tab round trip), and a form mounted since holds the
- * optimistic copy as its saved state, so the refusal is recorded where
- * whichever form is mounted when it lands can see it.
+ * The form that sent it may have unmounted (a tab round trip), so the refusal
+ * is recorded where any mounted form can see it.
  */
 type RefusedSave = {
   id: number;
   message: string;
   field: ValidatedField | null;
-  /** Whether the rollback changed the cached settings at all. */
   rollsBack: boolean;
 };
 
-// Every mounted form sees a save in flight, including one mounted after it
-// started (a tab round trip): its fields stay read-only until it lands, so
-// no second save can overlap the first.
+// Every mounted form sees a save in flight, so no second save can overlap.
 const SAVE_GENERAL_SETTINGS_KEY = ["save-general-settings"] as const;
 
 const refusedSaveQueryOpts = () =>
@@ -201,18 +196,15 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const [validationMessage, setValidationMessage] = useState("");
   const [validationField, setValidationField] = useState<string | null>(null);
   const [confirmingImageRemoval, setConfirmingImageRemoval] = useState(false);
-  // A refused save rolls the cache back to what it held before. The form
-  // matches the optimistic copy it is synced to, so it would read as clean
-  // and follow the rollback, losing the edits the server refused. A refusal
-  // recorded before this form mounted is not this form's to handle.
+  // The form is synced to the optimistic copy, so it would follow the rollback
+  // and lose the refused edits. Earlier refusals are not this form's.
   const { data: refusedSave } = useQuery(refusedSaveQueryOpts());
   const [handledRefusal, setHandledRefusal] = useState(
     () => refusedSave?.id ?? 0,
   );
   const [keepEditsThroughRollback, setKeepEditsThroughRollback] =
     useState(false);
-  // Closing the confirmation returns focus to what submitted the form, or,
-  // once a successful save has disabled Save, to the switch it was about.
+  // Once a save disabled Save, focus returns to the switch it was about.
   const imageRemovalReturnRef = useRef<HTMLElement | null>(null);
   const downloadImagesSwitchRef = useRef<HTMLButtonElement>(null);
   const [, startTransition] = useTransition();
@@ -221,16 +213,12 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
 
   if (refusedSave && refusedSave.id !== handledRefusal) {
     setHandledRefusal(refusedSave.id);
-    // The server names the directory it refused; that field is marked as
-    // the form's own validation would mark it. Every form is read-only while
-    // the save is in flight, so the refused value is still the one shown.
+    // Forms are read-only in flight, so the refused value is still shown.
     if (refusedSave.field) {
       setValidationMessage(refusedSave.message);
       setValidationField(refusedSave.field);
     }
-    // The rollback lands with the refusal or after it, never before (they
-    // are written in one notification), and the sync below adopts it
-    // without following it.
+    // The rollback lands with the refusal or after it, never before.
     if (refusedSave.rollsBack) setKeepEditsThroughRollback(true);
   } else if (settings !== syncedSettings) {
     const formIsClean = !isDirty;
@@ -245,8 +233,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   }
 
   const settingsKey = generalSettingsQueryOpts().queryKey;
-  // Rolls the optimistic copy back and records the refusal, both in one
-  // notification so the mounted form sees them in the same render.
+  // One notification, so the mounted form sees both in the same render.
   const refuse = (
     message: string,
     snapshot: Parameters<typeof restoreOptimistic>[2],
@@ -305,8 +292,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         return;
       }
 
-      // The PUT answers with the saved settings, so the cache takes them
-      // as they are rather than refetching.
       queryClient.setQueryData(settingsKey, {
         error: false,
         message: res.message,
@@ -315,9 +300,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         },
       });
 
-      // The server points the images back at their providers before it
-      // answers a save that stops serving its downloaded copies, so the
-      // cached library pages refetch them.
+      // The server points images back at their providers before answering.
       const previous =
         snapshot?.previous?.error === false
           ? snapshot.previous.data.settings
@@ -329,9 +312,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
       if (dropsCopies) {
         invalidateArtworkQueries(queryClient);
       }
-      // Searches read the saved settings at once, so the request menus ask
-      // again whether they are available: Request Track needs Spotify, and
-      // Request Album MusicBrainz or Spotify.
+      // Request Track needs Spotify; Request Album MusicBrainz or Spotify.
       const spotifyChanged =
         previous?.spotify_client_id !== saved.spotify_client_id ||
         previous?.spotify_client_secret !== saved.spotify_client_secret;
@@ -362,8 +343,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
     setForm(current => ({ ...current, [field]: value }));
   };
 
-  // Editing the flagged field drops its error, including when the edit
-  // restores the saved value and leaves Reset with nothing to do.
+  // Also when the edit restores the saved value and Reset has nothing to do.
   const clearFieldError = (field: string) => {
     if (validationField !== field) return;
     setValidationField(null);
@@ -452,8 +432,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
 
     setValidationMessage("");
     setValidationField(null);
-    // The server deletes the downloaded artwork when downloads are turned
-    // off, so that save waits for a confirmation.
+    // The server deletes downloaded artwork when downloads are turned off.
     const turnsDownloadsOff =
       syncedSettings.download_images && !form.download_images;
     if (turnsDownloadsOff) {
@@ -467,10 +446,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   };
 
   return (
-    // Deliberately one form with a single "Save Settings" action. Its masked
-    // API-key fields (type="password" in SecretInput) trip Chrome's
-    // password-manager "multiple forms" heuristic (a benign verbose advisory,
-    // not an error); splitting the form would break the single-save UX.
+    // One form on purpose: Chrome's "multiple forms" advisory on the masked
+    // keys is benign, and splitting would break the single save.
     <SettingsPage as="form" onSubmit={handleSubmit} noValidate>
       <Card
         className={MOTION_SETTINGS_SURFACE_CLASS}
@@ -692,7 +669,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
 
 type ServiceSectionProps = {
   title: string;
-  /** What the service adds, for one whose fields all share it. */
   description?: string;
   children: ReactNode;
 };
@@ -711,7 +687,6 @@ type SecretInputProps = {
   id: string;
   name: string;
   label: string;
-  /** What leaving the field blank means; it clears the value by default. */
   hint?: string;
   value: string;
   onChange: (value: string) => void;
@@ -743,9 +718,8 @@ function SecretInput({
           type={visible ? "text" : "password"}
           value={value}
           onChange={event => onChange(event.target.value)}
-          // Busy (read-only) rather than disabled while the form saves:
-          // Enter in this field is what submitted it, and a disabled field
-          // would drop the focus it holds.
+          // Busy, not disabled: Enter here submitted, and disabling drops
+          // focus.
           busy={disabled}
           aria-describedby={descriptionId}
           autoComplete="off"
@@ -777,7 +751,6 @@ type TextInputProps = {
   id: string;
   name: string;
   label: string;
-  /** What the field takes, read out with it. */
   hint: string;
   value: string;
   onChange: (value: string) => void;
@@ -786,13 +759,11 @@ type TextInputProps = {
   inputMode?: "text" | "url";
   required?: boolean;
   invalid?: boolean;
-  /** The Save bar's status line, which holds this field's error message. */
   statusId: string;
 };
 
 type PathInputProps = Omit<TextInputProps, "hint" | "inputMode">;
 
-/** A directory the server writes to. */
 function PathInput(props: PathInputProps) {
   return (
     <TextInput
@@ -818,9 +789,7 @@ function TextInput({
 }: TextInputProps) {
   const descriptionId = `${id}-description`;
 
-  // content-start: beside a taller cell, such as a switch card, the stretched
-  // rows would grow the icon's wrapper past the input and drop the icon
-  // below it.
+  // content-start: a stretched row beside a taller cell drops the icon below.
   return (
     <div className="grid content-start gap-2">
       <div>
@@ -855,9 +824,8 @@ function TextInput({
   );
 }
 
-/** Whether value is an absolute http or https address, as the server requires. */
-// URL leaves search and hash empty for a bare "?" or "#", which the server
-// refuses too: its path would land after them.
+// URL leaves search and hash empty for a bare "?" or "#", hence the regex; the
+// server refuses those too, as its path would land after them.
 function isHttpAddress(value: string) {
   if (!URL.canParse(value) || /[?#]/.test(value)) return false;
   const url = new URL(value);

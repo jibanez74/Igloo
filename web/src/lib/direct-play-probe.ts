@@ -4,13 +4,11 @@ import type {
   PlaybackVideoStreamType,
 } from "@/types/playback";
 
-/** Result of `HTMLMediaElement.canPlayType`: `""` | `"maybe"` | `"probably"`. */
 export type CanPlayProbe = (typeString: string) => string;
 
 /**
- * ffprobe H.264 profile names → RFC 6381 `avc1` profile + constraint-flag
- * prefix (PPCC). ffprobe does not expose constraint bits, so each entry uses
- * the interoperable convention muxers and browsers agree on.
+ * ffprobe does not expose constraint bits, so each entry uses the convention
+ * muxers and browsers agree on.
  */
 const H264_PROFILE_PREFIXES: Record<string, string> = {
   "constrained baseline": "4240",
@@ -25,7 +23,6 @@ const H264_PROFILE_PREFIXES: Record<string, string> = {
   "high 4:4:4 predictive": "F400",
 };
 
-/** ffprobe AAC profile names → RFC 6381 audio codec strings. */
 const AAC_PROFILE_CODECS: Record<string, string> = {
   lc: "mp4a.40.2",
   "he-aac": "mp4a.40.5",
@@ -36,9 +33,8 @@ type ProbeVideoInfo = Pick<PlaybackVideoStreamType, "codec_profile" | "codec_lev
 type ProbeAudioInfo = Pick<PlaybackAudioStreamType, "codec" | "codec_profile">;
 
 function audioCodecString(audio: ProbeAudioInfo | undefined): string | undefined {
-  // mp3/flac/opus tokens inside video/mp4 get inconsistent canPlayType answers
-  // across browsers; omitting them keeps the probe from falsely narrowing —
-  // the static audio allowlist still governs those codecs.
+  // Browsers answer mp3/flac/opus inside video/mp4 inconsistently; the static
+  // audio allowlist governs those.
   if (audio?.codec.toLowerCase() !== "aac") return undefined;
 
   const profile = unwrapNormalizedString(audio.codec_profile);
@@ -47,15 +43,8 @@ function audioCodecString(audio: ProbeAudioInfo | undefined): string | undefined
 }
 
 /**
- * Builds the MIME type string a `canPlayType` probe should ask about for a
- * direct-play candidate. Callers only reach this after the static rules have
- * confirmed an H.264 family codec in an MP4 container.
- *
- * When the profile is unmappable or the level is missing, this returns the
- * bare `video/mp4` — `canPlayType` answers `"maybe"` for it, so the probe adds
- * no narrowing when it has nothing reliable to say. Never guess a profile:
- * guessing low would widen eligibility relative to reality, and guessing high
- * would spuriously refuse valid files.
+ * Never guess a profile: low would widen eligibility, high would refuse valid
+ * files. With no usable profile or level this returns the bare `video/mp4`.
  */
 export function buildDirectPlayTypeString(
   video: ProbeVideoInfo,
@@ -75,11 +64,8 @@ export function buildDirectPlayTypeString(
 }
 
 /**
- * Creates a `canPlayType` probe backed by a lazily created `<video>` element.
- * A plain injectable function on purpose — module-load IIFEs (like
- * `prefersNativeHLS`) cannot be unit-tested. When no element can be created
- * (no DOM), the probe reports `"maybe"`: a non-probing environment must not
- * spuriously refuse, and it cannot widen because the static rules still apply.
+ * Without a DOM it reports "maybe": it must not refuse, and the static rules
+ * still apply.
  */
 export function createCanPlayProbe(
   createElement: () => Pick<HTMLVideoElement, "canPlayType"> | null = () =>

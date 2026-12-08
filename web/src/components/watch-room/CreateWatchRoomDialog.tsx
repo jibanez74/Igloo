@@ -135,9 +135,8 @@ export default function CreateWatchRoomDialog({
         return;
       }
 
-      // The callback starts in its own session (useSessionMutation checks);
-      // a sign-out during this refetch must still stop the toast and the
-      // navigation away from the login page.
+      // A sign-out during this refetch must still stop the toast and
+      // navigation.
       const session = sessionStamp();
       await queryClient.invalidateQueries({
         queryKey: watchRoomsQueryOpts().queryKey,
@@ -181,10 +180,8 @@ export default function CreateWatchRoomDialog({
     mutation.mutate();
   };
 
-  // Until technical details resolve, getAvailableModes optimistically keeps
-  // `direct`, so submitting early would post a mode the source may not
-  // support. PlaybackSettingsDialog gates its save the same way. The presets
-  // section below says why the button is disabled while this holds.
+  // getAvailableModes keeps `direct` until technical details resolve, so an
+  // early submit could post an unsupported mode.
   const createDisabled =
     mutation.isPending ||
     inviteUsersPending ||
@@ -224,9 +221,6 @@ export default function CreateWatchRoomDialog({
                 Room playback presets
               </h3>
               {techPending && !techLoaded ? (
-                // The presets are unknown until the metadata lands, and
-                // creation is blocked meanwhile — say so rather than leave a
-                // disabled button with no stated reason.
                 <p
                   role="status"
                   className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"

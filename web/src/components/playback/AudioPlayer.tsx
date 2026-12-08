@@ -12,9 +12,7 @@ import { playMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
 type AudioPlayerProps = {
   track: TrackType | null;
   tracks: TrackType[];
-  // Played tracks trimmed from the front of an endless queue; added back into
-  // the "Track N of M" counter so it never jumps backwards. Finite queues
-  // never trim, so the default keeps the counter untouched.
+  // Added back into "Track N of M", so the counter never jumps backwards.
   trimmedCount?: number;
   albumCover: string | null;
   albumTitle: string;
@@ -30,8 +28,6 @@ type AudioPlayerProps = {
   isKeyboardSuspended?: boolean;
 };
 
-// "Previous" restarts the current track instead of navigating once playback
-// has passed this many seconds.
 const RESTART_THRESHOLD_SECONDS = 3;
 const PREVIOUS_TRACK_ARIA_LABEL = "Previous track";
 
@@ -65,11 +61,8 @@ export default function AudioPlayer({
 
   const artist = musicianName || albumTitle;
 
-  // The dialog's accessible name already announces the current track on open, so
-  // the live region stays silent on first render and only speaks on subsequent
-  // play/pause toggles and track changes. We compare against the previous render
-  // (adjusting state during render, per the React "you might not need an effect"
-  // guidance) rather than seeding the live region with content on mount.
+  // The dialog's name already announces the track on open, so the live region
+  // speaks only on later changes.
   const [announcement, setAnnouncement] = useState("");
   const [lastState, setLastState] = useState<{
     trackId: TrackType["id"] | null;
@@ -82,9 +75,7 @@ export default function AudioPlayer({
     isPlaying !== lastState.isPlaying
   ) {
     if (currentTrackId !== lastState.trackId) {
-      // The <audio> element persists across track changes, so the old track's
-      // position/duration would otherwise show until the new track's
-      // timeupdate/durationchange events fire.
+      // The <audio> persists, so the old position would show until new events.
       setCurrentTime(0);
       setDuration(0);
     }
@@ -106,8 +97,6 @@ export default function AudioPlayer({
   const hasPrevious = currentIndex > 0;
   const hasNext = currentIndex < tracks.length - 1 && currentIndex !== -1;
   const nextAriaLabel = hasNext ? "Next track" : "No next track";
-  // Mirrors playPrevious(): past the restart threshold (or with no previous
-  // track) the button restarts the current track instead of navigating.
   const previousAriaLabel =
     hasPrevious && currentTime <= RESTART_THRESHOLD_SECONDS
       ? PREVIOUS_TRACK_ARIA_LABEL
@@ -115,7 +104,6 @@ export default function AudioPlayer({
   const playPauseAriaLabel = isPlaying ? "Pause" : "Play";
   const streamUrl = track ? `/api/music/tracks/${track.id}/stream` : null;
 
-  // Seek relative to the current position, clamped to the track bounds.
   const seekBy = (offsetSeconds: number) => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -127,9 +115,7 @@ export default function AudioPlayer({
     );
   };
 
-  // Spotify-style previous: within the first few seconds go to the previous
-  // track; otherwise (or when there is no previous track) restart the current
-  // one. The button therefore never needs to be disabled.
+  // Restarts past the threshold, so the button never needs to be disabled.
   const playPrevious = () => {
     const audio = audioRef.current;
 
@@ -169,10 +155,7 @@ export default function AudioPlayer({
     return () => window.clearTimeout(timer);
   }, [isExpanded]);
 
-  // Effects below key on currentTrackId (and other primitives) rather than the
-  // track object: queue rebuilds allocate fresh track objects for the same
-  // track, and object-identity deps would tear down and re-register handlers
-  // for no behavioral reason.
+  // Effects key on primitives: queue rebuilds allocate fresh track objects.
   const trackTitle = track?.title ?? null;
 
   useAudioMediaSession({
@@ -263,8 +246,7 @@ export default function AudioPlayer({
   }, [audioRef, currentTrackId]);
 
   const handleTogglePlay = () => {
-    // While loading the button is aria-disabled (never `disabled`, which
-    // would drop it from the VoiceOver focus order) — guard here instead.
+    // aria-disabled while loading (never `disabled`, which VoiceOver skips).
     if (isLoading) return;
     toggleMediaPlayback(audioRef.current);
   };
@@ -324,8 +306,7 @@ export default function AudioPlayer({
         )}
       </audio>
 
-      {/* Rendered outside the dialog so track changes and play/pause are
-          still announced while the player is minimized. */}
+      {/* Outside the dialog, so changes are announced while minimized. */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>

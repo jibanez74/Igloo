@@ -3,24 +3,18 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type MusicianBioProps = {
-  /** The biography, whose paragraphs are separated by blank lines. */
   text: string;
 };
 
-/**
- * A musician's biography, clamped to four lines with a "Show more" button
- * when it is longer. The clamp only hides the overflow, so a screen reader
- * reads the whole text either way; the button says whether it is expanded and
- * which text it controls.
- */
+/** The clamp only hides overflow, so a screen reader reads it all anyway. */
 export default function MusicianBio({ text }: MusicianBioProps) {
   const id = useId();
   const textRef = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
 
-  // Measured while clamped, as the width changes: an expanded text never
-  // overflows, and its button must stay to collapse it again.
+  // Measured while clamped: expanded text never overflows, and its button must
+  // stay to collapse it.
   useLayoutEffect(() => {
     const element = textRef.current;
     if (!element || expanded) return;

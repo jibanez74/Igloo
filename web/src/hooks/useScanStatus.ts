@@ -21,13 +21,8 @@ type ScanStatusOptions = {
   background?: boolean;
 };
 
-// Polls every library's scan report, in one request, every two seconds while
-// any of them runs and every ten seconds otherwise (or while the report keeps
-// failing), pausing in hidden tabs. In the background, off the libraries page,
-// idle reports are polled once a minute, so a scan started elsewhere or a run
-// of watcher-detected changes is still noticed on any route. Each library's
-// report then refreshes that library's queries on its own; see
-// useLibraryScanRefresh.
+// 2 s while any scan runs, 10 s otherwise; in the background off the libraries
+// page, idle reports once a minute, so scans started elsewhere are noticed.
 export function useScanStatus({ enabled = true, background = false }: ScanStatusOptions = {}) {
   const visible = useSyncExternalStore(subscribeVisibility, isVisible);
   const query = useQuery({
@@ -36,10 +31,8 @@ export function useScanStatus({ enabled = true, background = false }: ScanStatus
     refetchOnMount: "always",
     refetchInterval: query => {
       if (!visible) return false;
-      // A failing report (the server restarting, the session gone) keeps its
-      // last "running" data; retrying that every two seconds for as long as
-      // the failure lasts helps nobody, so it backs off to ten seconds, also
-      // in the background, where a scan it shows running may finish.
+      // A failing report keeps its last "running" data; back off rather than
+      // retry every two seconds.
       if (query.state.status === "error") return 10_000;
       if (anyRunning(query.state.data)) return 2_000;
       return background ? 60_000 : 10_000;
@@ -53,29 +46,18 @@ export function useScanStatus({ enabled = true, background = false }: ScanStatus
   return query;
 }
 
-// The music library's background lookups count as running too, so their
-// progress line moves at the scan's pace.
 function anyRunning(statuses: ScanStatuses | undefined) {
   if (statuses === undefined) return false;
   const scanning = Object.values(statuses).some(status => status.state === "running");
   return scanning || statuses.music.lookups.state === "running";
 }
 
-// While a lookup pass runs, the music lists refresh at most this often.
 const LOOKUP_REFRESH_MS = 15_000;
 
-// The music worker changes album covers after the scan run that started it
-// has ended, so the scan's own refresh never sees those changes. The lists
-// refresh when a pass ends, at most every LOOKUP_REFRESH_MS while one runs
-// and changes the catalog, and when the revision moves between two reports
-// of the same finished run with the worker idle in both: a pass that ran
-// entirely between two polls.
-//
-// A pass may also replace covers whose files it deletes, which the audio
-// queue holds outside the query cache. The queue refreshes them whenever a
-// report finds the scan and the worker both idle at a revision it has not
-// refreshed at, however many runs and passes ended between polls; never
-// mid-pass, at the throttled list refreshes.
+// The music worker changes covers after its scan ended, so the scan's refresh
+// never sees them. Lists refresh at a pass's end, throttled while it runs, and
+// when the revision moved with the worker idle in both polls. The audio queue
+// refreshes its cover URLs only once scan and worker are both idle.
 function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: number) {
   const queryClient = useQueryClient();
   const previous = useRef<{ runId: string; scanState: string; lookups: string; revision: number; listedAt: number; listedRevision: number; coveredRevision: number } | null>(null);
@@ -96,8 +78,7 @@ function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: n
     const ended = last.lookups !== "idle" && lookups === "idle";
     const due = lookups === "running" && revision !== last.listedRevision && now - last.listedAt >= LOOKUP_REFRESH_MS;
     const passBetweenPolls = runId === last.runId && scanState !== "running" && last.scanState !== "running" && last.lookups === "idle" && lookups === "idle" && moved;
-    // The queue reads album details through the cache, so they are marked
-    // stale before it is told, or it would read the covers the pass deleted.
+    // Before the queue is told, or it reads the covers the pass deleted.
     if (!ended && !due && !passBetweenPolls) {
       if (coverDue) {
         void queryClient.invalidateQueries({ queryKey: [ALBUM_DETAILS_KEY], refetchType: "none" });
@@ -109,18 +90,12 @@ function useMusicLookupsRefresh(status: MusicScanStatus | undefined, polledAt: n
     current.listedRevision = revision;
     invalidateLibraryQueries(queryClient, "music");
     if (coverDue) notifyArtworkChanged();
-    // polledAt re-runs this on every poll: an unchanged report keeps its
-    // reference, and the throttle still needs to see time pass.
+    // An unchanged report keeps its reference; the throttle still needs time.
   }, [queryClient, status, runId, scanState, lookups, revision, polledAt]);
 }
 
-// A new catalog revision refreshes the library's statistics; a new run, phase
-// or terminal state of a library scan refreshes its lists. A run of
-// watcher-detected changes is often one file and over within a poll, and
-// several can finish between two polls, so the report seen may not be the run
-// that changed anything. Such runs refresh the lists once one has ended and the
-// revision, which counts every change across runs, moved since the last
-// refresh. Each library keeps its own baselines.
+// Watcher runs are often one file and several can end between polls, so the
+// lists refresh once a run ended and the revision moved since the last refresh.
 function useLibraryScanRefresh(status: ScanStatusLike | undefined, library: Library, statsKey: string) {
   const queryClient = useQueryClient();
   const revision = status?.catalog_revision ?? 0;
@@ -130,15 +105,9 @@ function useLibraryScanRefresh(status: ScanStatusLike | undefined, library: Libr
   const watcherRun = status?.scope === "changes";
   const settledRevision = watcherRun && state !== "running" ? revision : undefined;
 
-  // The first report sets the baseline. The server keeps the last run's id,
-  // phase and revision after it ends, so refetching on that report would
-  // replay every library query right after the pages loaded them. The client
-  // cannot tell whether the run it describes ended before or after those
-  // loads, so the first report marks the library stale without refetching:
-  // what is on screen refetches at its next mount or window focus, and only
-  // work reported after the baseline refetches at once. A list still loading
-  // when that report lands keeps the answer it is given: its success clears
-  // the mark (as it always did), a window of milliseconds at boot.
+  // The server keeps the last run's id and revision, so the first report only
+  // sets the baseline and marks stale without refetching; otherwise every
+  // library query would replay right after the pages loaded.
   const seenRevision = useRef<number | null>(null);
   useEffect(() => {
     if (status === undefined) return;
@@ -173,9 +142,7 @@ function useLibraryScanRefresh(status: ScanStatusLike | undefined, library: Libr
     if (!runId) return;
     if (watcherRun) {
       if (settledRevision === undefined || settledRevision === listedRevision.current) return;
-      // A finished run's report whose revision moves after it was listed
-      // shows the music worker's changes, which useMusicLookupsRefresh
-      // refreshes at its own pace; only another run's report is news here.
+      // A finished run's later revision moves are useMusicLookupsRefresh's.
       if (runId === listedRun.current) return;
       listedRevision.current = settledRevision;
       listedRun.current = runId;

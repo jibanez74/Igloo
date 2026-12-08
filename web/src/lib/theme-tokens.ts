@@ -1,29 +1,18 @@
-// The single machine-readable source of truth for the igloo theme
-// (docs/design-system.md §2.4). Every themed color lives here as OKLCH + hex,
-// beside the elevation, layer and duration scales;
-// scripts/generate-theme.ts renders these into the marked blocks in
-// src/assets/styles.css, src/assets/boot.css, and index.html. After editing
-// this module, run `bun run generate:theme`. src/test/shared/theme-drift.test.ts
-// fails if the generated blocks or the OKLCH↔hex pairs fall out of sync.
-//
-// OKLCH values carry enough decimals to round-trip exactly to their hex
-// through src/test/helpers/color.ts oklchToHex — keep that property when editing.
+// The theme's single source (§2.4). After editing, run `bun run
+// generate:theme`; theme-drift.test.ts fails on drift. OKLCH values must
+// round-trip exactly to their hex.
 
 export type ThemeName = "light" | "dark";
 
 export interface ThemeToken {
-  /** CSS value emitted into styles.css (usually `oklch(L C H)`). */
   value: string;
-  /** Uppercase #RRGGBB equivalent; omitted for values with alpha. */
   hex?: string;
-  /** Emitted as the inline comment after the declaration. */
   comment?: string;
 }
 
-// Duplicated pre-boot by the generated anti-flash script in index.html.
+// Duplicated by the generated anti-flash script in index.html.
 export const THEME_STORAGE_KEY = "igloo-theme";
 
-/** Non-color tokens that only exist on :root (shared by both themes). */
 export const ROOT_ONLY_TOKENS: Record<string, ThemeToken> = {
   "--radius": { value: "0.625rem" },
 };
@@ -417,12 +406,7 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
   },
 };
 
-/**
- * Elevation that differs by theme, as box-shadow values on :root and .dark.
- * A surface floating on the canvas (mini player, Now Playing art, the up-next
- * card, media dialogs) casts a 50% black shadow in dark; on the light canvas
- * that reads as a haze, so light gets 15%.
- */
+/** 50% black reads as a haze on the light canvas, so light gets 15%. */
 export const ELEVATION_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
   light: {
     "--elevation-floating": { value: "0 25px 50px -12px rgb(0 0 0 / 15%)" },
@@ -432,65 +416,39 @@ export const ELEVATION_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
   },
 };
 
-// The scales below are the same in both themes. Each becomes a Tailwind theme
-// key, and so a utility: `shadow-floating`, `z-modal`, `duration-micro`.
-
-/** `shadow-<name>`. Values may point at a per-theme elevation token. */
 export const SHADOW_SCALE = {
   floating: "var(--elevation-floating)",
-  // The glacier glow under a primary control: the geometry of Tailwind's
-  // `shadow-lg`, in `primary` at 12%. A hint of light under the control,
-  // not a halo around it.
   glow: "0 10px 15px -3px color-mix(in oklab, var(--primary) 12%, transparent), 0 4px 6px -4px color-mix(in oklab, var(--primary) 12%, transparent)",
 } as const;
 
-/**
- * `text-<name>`: font sizes below Tailwind's scale. The size only: the line
- * height is inherited unless the class names one (`text-2xs/4`).
- */
+/** The size only: line height is inherited unless named (`text-2xs/4`). */
 export const FONT_SIZE_SCALE = {
-  /** Count badges and the smallest meta chips. */
   "2xs": "0.625rem",
 } as const;
 
-/** `tracking-<name>`: letter spacing past Tailwind's `tracking-widest`. */
 export const TRACKING_SCALE = {
-  /** The spaced uppercase eyebrow over a hero heading. */
   eyebrow: "0.2em",
 } as const;
 
-/**
- * `z-<name>`: the layers that stack across the whole app. Stacking inside one
- * component (a badge over its poster) stays a plain `z-10`.
- */
+/** App-wide layers only; stacking inside one component stays a plain `z-10`. */
 export const Z_INDEX_SCALE = {
-  /** App chrome pinned over the page: the header, the mini player. */
   chrome: 40,
-  /** Dialogs, sheets and the full-window player. */
   modal: 50,
-  /** Menus, selects and popovers, which may open from inside a modal. */
+  /** Above modal: menus may open from inside one. */
   popover: 60,
 } as const;
 
-/** `duration-<name>`, in milliseconds (docs/design-system.md §1.5). */
 export const MOTION_DURATIONS_MS = {
-  /** Hovers and anchored popups. */
   micro: 150,
-  /** Modal surfaces and whole-surface tints. */
   standard: 200,
-  /** Page and section entrances. */
   page: 300,
 } as const;
 
-/** boot.css-only colors that aren't styles.css tokens. */
 export const BOOT_COLORS = {
-  /** #initial-splash secondary line ("Starting Igloo..."). */
   splashMessage: { light: "#64748B", dark: "#94A3B8" },
-  /** Alpha of the glacier radial tint over the body canvas gradient. */
   glacierTintAlpha: { light: 0.06, dark: 0.1 },
 } as const;
 
-/** Hex of an opaque token; throws if the token is missing or alpha-only. */
 export function tokenHex(theme: ThemeName, name: string): string {
   const token = THEME_TOKENS[theme][name];
   if (!token?.hex) {

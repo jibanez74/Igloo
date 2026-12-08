@@ -32,8 +32,7 @@ export default function ContinueWatching() {
     ? apiErrorMessage(data, "Couldn’t load what you’re watching.")
     : undefined;
 
-  // The home route loader awaits this query, so the section renders populated
-  // or not at all — never a loading block that collapses (layout shift).
+  // The loader awaits this query: never a block that collapses (layout shift).
   if (isPending) return null;
   if (!errorMessage && items.length === 0) return null;
 
@@ -49,7 +48,7 @@ export default function ContinueWatching() {
       emptyIcon={Play}
       countNoun="title"
       itemClassName={HOME_RAIL_POSTER_ITEM_CLASS}
-      // A movie and an episode can share an id, so the kind is part of the key.
+      // A movie and an episode can share an id.
       getKey={item => `${item.kind}-${item.id}`}
       renderItem={renderCard}
     />

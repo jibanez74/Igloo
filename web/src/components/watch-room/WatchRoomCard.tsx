@@ -22,7 +22,6 @@ type Props = {
   room: WatchRoomType;
 };
 
-// Avatar stack and text summary have separate limits so the card stays compact.
 const WATCH_ROOM_MEMBER_AVATAR_LIMIT = 4;
 const WATCH_ROOM_MEMBER_NAME_LIMIT = 3;
 
@@ -58,8 +57,7 @@ export default function WatchRoomCard({ room }: Props) {
       )}
       aria-label={`Watch room: ${room.movie_title}`}
     >
-      {/* self-start keeps the 2:3 box from stretching to the card's height,
-          which cropped the poster to a 64 px column. */}
+      {/* self-start, or the 2:3 box stretches and crops the poster. */}
       <div className="relative aspect-2/3 w-16 shrink-0 self-start overflow-hidden rounded-lg bg-muted">
         {posterUrl ? (
           <img

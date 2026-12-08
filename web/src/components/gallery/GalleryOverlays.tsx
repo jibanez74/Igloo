@@ -32,9 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-// Each stage renders one overlay already open, built the way production call
-// sites build it today (their className overrides included), so the baseline
-// is what readers see and a later variant has to reproduce it exactly.
+// Built as production call sites build them, className overrides included.
 
 const noop = () => {};
 
@@ -205,7 +203,6 @@ type GalleryOverlayStageProps = {
   name: string;
 };
 
-/** One open overlay on an otherwise empty page; an unknown name shows none. */
 export default function GalleryOverlayStage({
   name,
 }: GalleryOverlayStageProps) {

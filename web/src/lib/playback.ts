@@ -39,10 +39,7 @@ import type {
   PlaybackSettingsType,
 } from "@/types/settings";
 
-/**
- * Parses a bandwidth field's text into Mbps. Blank means "no value"; anything
- * unparseable is treated the same way, so a half-typed number never commits.
- */
+/** Blank or unparseable is null, so a half-typed number never commits. */
 export function parseMbpsInput(value: string): number | null {
   const trimmed = value.trim();
   if (trimmed === "") return null;
@@ -54,19 +51,12 @@ type PlaybackModeOption = {
   id: StreamModeId;
 };
 
-/**
- * What the default-resolution logic needs: this device's stored preferences
- * plus the server-owned catalog it is measured against. They arrive from
- * different places (localStorage and the API) but answer one question, so they
- * travel together -- passing the device half alone would silently disable the
- * download-speed recommendation.
- */
+/** Travel together: the device half alone disables the speed recommendation. */
 export type PlaybackDefaultsInput = DevicePlaybackPreferences & {
   profiles: readonly PlaybackProfileType[];
   serverUploadMbps: number | null;
 };
 
-/** Combines this device's preferences with the server's playback settings. */
 export function playbackDefaultsInput(
   device: DevicePlaybackPreferences,
   server: PlaybackSettingsType | null | undefined,
@@ -85,16 +75,11 @@ type PlaybackSettingsInput = Omit<PlaybackSettings, "subtitleTrack"> & {
 const BROWSER_COMPATIBLE_VIDEO_CODECS = ["h264", "h.264", "avc", "avc1"];
 const BROWSER_COMPATIBLE_AUDIO_CODECS = ["aac", "mp3", "opus", "vorbis", "flac"];
 /**
- * Direct play is MP4-only by design. Neither Chrome nor Firefox plays Matroska
- * in a <video> element — it stalls silently at 0ms with no MediaError — so do
- * NOT add video/x-matroska here. video/webm and video/ogg were dead entries:
- * WebM cannot carry H.264 (the only allowed video codec) and .ogv is not a
- * valid scanner extension. See "Direct Play Eligibility and Fallback" in
- * docs/ffmpeg.md.
+ * MP4 only: Chrome and Firefox stall silently on Matroska in <video> with no
+ * MediaError, so do NOT add video/x-matroska (docs/ffmpeg.md).
  */
 const BROWSER_COMPATIBLE_MIME_TYPES = ["video/mp4"];
 
-/** The fMP4 H.264/AAC output every HLS profile produces; hls.js asks MSE the same. */
 const HLS_MSE_PROBE_TYPE = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
 
 type NativeHlsEnvironment = {
@@ -103,11 +88,9 @@ type NativeHlsEnvironment = {
 };
 
 /**
- * True only when the browser reports native HLS and Media Source Extensions
- * cannot play the stream. Reporting native HLS is not enough: Chrome does too
- * (since ~v141), and handing it the manifest would bypass every hls.js
- * recovery rule in docs/ffmpeg.md. Only classic `MediaSource` counts, so
- * iPhone Safari (ManagedMediaSource only) keeps its native engine.
+ * Chrome also reports native HLS (since ~v141), which would bypass every
+ * hls.js recovery rule. Only classic `MediaSource` counts, so iPhone Safari
+ * (ManagedMediaSource only) keeps its native engine.
  */
 export function shouldPreferNativeHls({
   canPlayType,
@@ -120,11 +103,6 @@ export function shouldPreferNativeHls({
   return !mediaSource?.isTypeSupported(HLS_MSE_PROBE_TYPE);
 }
 
-/**
- * True when HLS goes to the browser's own engine instead of hls.js (see
- * `shouldPreferNativeHls`). Evaluated once at module load; false in
- * non-browser environments.
- */
 export const prefersNativeHLS = (() => {
   if (typeof document === "undefined") return false;
   const v = document.createElement("video");
@@ -134,11 +112,6 @@ export const prefersNativeHLS = (() => {
   });
 })();
 
-/**
- * This browser's HEVC copy capability (see `detectHevcCopyCapability`),
- * asked of the engine `prefersNativeHLS` picked. Evaluated once at module
- * load; none in non-browser environments.
- */
 export const browserHevcCopy: HevcCopyCapability = (() => {
   if (typeof document === "undefined") return NO_HEVC_COPY;
   const v = document.createElement("video");
@@ -153,7 +126,6 @@ export const browserHevcCopy: HevcCopyCapability = (() => {
   });
 })();
 
-/** The only track direct play can deliver: the container's first audio stream. */
 const DIRECT_PLAY_AUDIO_TRACK = 0;
 
 const DEFAULT_PLAYBACK_SETTINGS: PlaybackSettings = {
@@ -164,7 +136,7 @@ const DEFAULT_PLAYBACK_SETTINGS: PlaybackSettings = {
 
 const COVER_ART_CODECS = ["mjpeg", "png", "gif", "bmp"];
 
-/** First real video stream, skipping embedded cover art (mjpeg/png/gif/bmp). */
+/** Skips embedded cover art (mjpeg/png/gif/bmp). */
 export function getPrimaryVideoStream(
   streams: PlaybackVideoStreamType[] | undefined,
 ): PlaybackVideoStreamType | undefined {
@@ -188,7 +160,6 @@ function isContainerDirectPlayable(mimeType: string): boolean {
   return BROWSER_COMPATIBLE_MIME_TYPES.includes(mimeType.toLowerCase());
 }
 
-/** Video fields the direct-play eligibility rules consult. */
 export type DirectPlayVideoInfo = Pick<
   PlaybackVideoStreamType,
   | "codec"
@@ -203,10 +174,8 @@ export type DirectPlayVideoInfo = Pick<
 
 const NON_BROWSER_H264_PROFILE_MARKERS = ["10", "4:2:2", "422", "4:4:4", "444"];
 /**
- * The only pixel formats browsers decode for H.264: 8-bit 4:2:0. An allowlist
- * rather than a marker denylist because substring matching misreads 8-bit
- * names — `nv12` contains "12" and `yuv410p` contains "10". Keep in sync with
- * browserSafeH264PixelFormats in the Go server (hls_session.go).
+ * An allowlist: substring markers misread `nv12` and `yuv410p`. Keep in sync
+ * with browserSafeH264PixelFormats (server/cmd/api/hls_session.go).
  */
 const BROWSER_SAFE_H264_PIXEL_FORMATS = [
   "yuv420p",
@@ -216,12 +185,9 @@ const BROWSER_SAFE_H264_PIXEL_FORMATS = [
 ];
 
 /**
- * Browsers cannot decode 10-bit, 4:2:2 or 4:4:4 H.264 even though the codec
- * name passes the allowlist. Mirrors the server's
- * isBrowserSafeH264RemuxCandidate rules (server/cmd/api/hls_session.go) —
- * kept as an explicit static rule even though the canPlayType probe usually
- * catches these, because the watch-room server relies on the same rules and
- * cannot probe. Audit §3.3 (D2).
+ * Mirrors isBrowserSafeH264RemuxCandidate (server/cmd/api/hls_session.go).
+ * Kept though the probe usually catches these: the watch-room server cannot
+ * probe.
  */
 function isBrowserSafeH264(video: DirectPlayVideoInfo): boolean {
   const bitDepth = unwrapInt(video.bit_depth);
@@ -240,8 +206,7 @@ function isBrowserSafeH264(video: DirectPlayVideoInfo): boolean {
     return false;
   }
 
-  // Browsers do not deinterlace, so both direct play and remux would display
-  // combed frames; only the transcode path applies yadif.
+  // Browsers do not deinterlace; only the transcode applies yadif.
   const fieldOrder = unwrapNormalizedString(video.field_order);
   if (fieldOrder && INTERLACED_FIELD_ORDERS.includes(fieldOrder)) {
     return false;
@@ -250,18 +215,15 @@ function isBrowserSafeH264(video: DirectPlayVideoInfo): boolean {
   return true;
 }
 
-/** Audio fields the direct-play eligibility rules consult. */
 export type DirectPlayAudioInfo = Pick<
   PlaybackAudioStreamType,
   "codec" | "codec_profile" | "is_default"
 >;
 
 /**
- * Whether direct play can guarantee which audio stream the browser decodes:
- * refuse on ambiguity, not on absence. With no `default` flags at all,
- * browsers follow container track order, so the first stream is the one that
- * plays. Mirrors directPlayAudioSelectionUnambiguous in the Go server
- * (watch_room_handler.go) — keep the two in sync. Audit §6.2 (D8).
+ * Refuse on ambiguity, not absence: without `default` flags browsers play the
+ * first stream. Mirrors directPlayAudioSelectionUnambiguous
+ * (watch_room_handler.go); keep them in sync.
  */
 export function directPlayAudioSelectionEligible(
   audioStreams: Pick<PlaybackAudioStreamType, "is_default">[],
@@ -273,52 +235,24 @@ export function directPlayAudioSelectionEligible(
 }
 
 type AvailableModesArgs = {
-  /**
-   * The primary video stream. When absent while `videoStreamsLoaded` is
-   * false, all non-transcode modes are offered (metadata still in flight);
-   * when absent while it is true, the movie has no playable video stream and
-   * direct/remux are refused (audit D17).
-   */
+  /** Absent once streams loaded: no playable video, so direct/remux refused. */
   video?: DirectPlayVideoInfo;
-  /**
-   * Whether technical details have loaded, so an absent `video` means "no
-   * playable video stream" rather than "unknown".
-   */
   videoStreamsLoaded: boolean;
-  /**
-   * Audio streams in `stream_index` order. Only the FIRST stream can affect
-   * direct-play eligibility: direct play serves the raw container, and the
-   * browser decodes the container's first audio track.
-   */
+  /** In `stream_index` order; direct play decodes only the first. */
   audioStreams?: DirectPlayAudioInfo[];
   mimeType?: string;
-  /**
-   * The server's `max_transcode_height` (Settings → Playback): the tallest
-   * profile the device new transcodes run on can serve. Software encoding
-   * is capped at 1080p, and offering 2160p there advertises a stream the
-   * server lowers anyway. Absent while the settings are still loading.
-   */
+  /** Software encoding is capped at 1080p; absent while settings load. */
   maxTranscodeHeight?: number;
-  /** Injectable for tests; defaults to a real `canPlayType` probe. */
   canPlay?: CanPlayProbe;
-  /**
-   * What this client can do with a copied HEVC stream. Defaults to the
-   * browser's own (`browserHevcCopy`); a watch room passes `NO_HEVC_COPY`,
-   * since the server never copies HEVC into a room.
-   */
+  /** A watch room passes `NO_HEVC_COPY`: the server never copies HEVC there. */
   hevcCopy?: HevcCopyCapability;
 };
 
 const defaultCanPlayProbe = createCanPlayProbe();
 
 /**
- * Available stream modes for the source. Without `video`, all modes are
- * returned (e.g. before technical details load). With codecs, filters direct /
- * remux / transcode per browser and resolution rules.
- *
- * Invariant relied on by `resolveModeForAudioTrack`: direct requires a playable
- * video codec, audio codec and container while remux requires only the video
- * codec, so remux is available whenever direct is.
+ * `resolveModeForAudioTrack` relies on remux being available whenever direct
+ * is: direct needs video, audio and container, remux only the video.
  */
 export function getAvailableModes(args: AvailableModesArgs) {
   const { video, audioStreams, mimeType } = args;
@@ -334,24 +268,16 @@ export function getAvailableModes(args: AvailableModesArgs) {
         isContainerDirectPlayable(mimeType ?? "") &&
         directPlayAudioSelectionEligible(audioStreams ?? []);
       if (!staticRulesPass) return false;
-      // The probe may only narrow eligibility, never widen it: the watch-room
-      // server enforces the same direct ⊂ remux invariant from the static
-      // rules alone and cannot ask a browser. Keep this an AND, never an OR.
-      // See "Direct Play Eligibility and Fallback" in docs/ffmpeg.md.
+      // The probe may only narrow, never widen: the watch-room server enforces
+      // direct ⊂ remux from the static rules alone. Keep this an AND.
       const canPlay = args.canPlay ?? defaultCanPlayProbe;
       const typeString = buildDirectPlayTypeString(video, audioStreams?.[0]);
       return canPlay(typeString) !== "";
     }
     if (m.type === "remux") {
       if (!video) return !args.videoStreamsLoaded;
-      // Remux copies the video stream untouched, so it needs the same
-      // browser-safety rules as direct play: the server refuses to copy 10-bit,
-      // 4:2:2 and 4:4:4 H.264 and silently falls back to a full transcode.
-      // Offering remux for those advertises a mode the server never runs.
-      // This also keeps direct ⊂ remux, which the audio-track upgrade in
-      // `resolveModeForAudioTrack` depends on. HEVC is copied only for a
-      // request declaring it (`hlsVideoCodecsFor`), so remux is offered for
-      // HEVC exactly when that declaration would be sent.
+      // The server refuses to copy 10-bit, 4:2:2 and 4:4:4 H.264, so remux
+      // takes the same rules (and keeps direct ⊂ remux). HEVC only if declared.
       return (
         copiesH264(video) ||
         remuxCopiesHevc(video, args.hevcCopy ?? browserHevcCopy)
@@ -363,9 +289,8 @@ export function getAvailableModes(args: AvailableModesArgs) {
     return sourceHeight > 0 && m.maxHeight <= sourceHeight && withinServerCap;
   });
 
-  // A source below every transcode tier still gets the lowest one when
-  // nothing else plays it, and when its only copy is HEVC: a browser that
-  // then fails to decode the copy needs a transcode to fall back to.
+  // Even below every tier, the lowest one stays when nothing else plays it or
+  // its only copy is HEVC, so a failed decode has a transcode to fall back to.
   if (
     !video ||
     copiesH264(video) ||
@@ -378,16 +303,13 @@ export function getAvailableModes(args: AvailableModesArgs) {
   return fallbackMode ? [...availableModes, fallbackMode] : availableModes;
 }
 
-/** Whether remux copies this source's video as H.264. */
 function copiesH264(video: DirectPlayVideoInfo): boolean {
   return isVideoDirectPlayable(video.codec) && isBrowserSafeH264(video);
 }
 
 /**
- * The `video_codecs` value an HLS request for this mode and source carries:
- * `hevc` for a remux of an HEVC source this browser can take as a copy (the
- * rule `getAvailableModes` offers remux by), otherwise none. Transcodes always
- * encode H.264, so they never carry it and keep their session key.
+ * `video_codecs=hevc` only for a remux this browser can take as a copy;
+ * transcodes never carry it, so they keep their session key.
  */
 export function hlsVideoCodecsFor(
   mode: StreamModeId,
@@ -399,10 +321,8 @@ export function hlsVideoCodecsFor(
 }
 
 /**
- * Direct play serves the raw container, so the browser always decodes the
- * container's first audio track and any other selection would be silently
- * ignored. Upgrading to remux keeps the video stream copied while letting the
- * server map the chosen track. Safe unconditionally — see `getAvailableModes`.
+ * Direct play always decodes the first audio track, so another choice
+ * upgrades to remux. Safe unconditionally (see `getAvailableModes`).
  */
 export function resolveModeForAudioTrack(
   mode: StreamModeId,
@@ -414,7 +334,6 @@ export function resolveModeForAudioTrack(
   return mode;
 }
 
-/** Counterpart to `resolveModeForAudioTrack` for when the mode is the choice being made. */
 export function resolveAudioTrackForMode(
   mode: StreamModeId,
   audioTrack: number,
@@ -576,18 +495,11 @@ export function formatPlaybackAudioLabel(
   return `Track ${index + 1} · ${channels}`;
 }
 
-/** A stream mode's display label, or the raw id for a mode the list lacks. */
 export function streamModeLabel(mode: string): string {
   return STREAM_MODES.find(m => m.id === mode)?.label ?? mode;
 }
 
-/**
- * Player-badge label for direct play. Whenever direct play is actually
- * chosen, the audible stream is ordinal 0 of the stream_index-ordered rows
- * (see directPlayAudioSelectionEligible), so its language can be named with
- * certainty (audit D9). Falls back to the generic mode label when the
- * language is unknown.
- */
+/** Direct play's audible stream is always ordinal 0, so it can be named. */
 export function directPlayModeLabel(
   audioStreams: PlaybackAudioStreamType[] | undefined,
 ): string {
@@ -600,12 +512,6 @@ export function directPlayModeLabel(
   return `${base} — ${langName} audio`;
 }
 
-/**
- * The label for a resolved mode before any HLS profile has been reported:
- * direct play names its audio language (see directPlayModeLabel), every other
- * mode its list label. Pass the audio streams only once technical details
- * have loaded.
- */
 export function playbackModeLabel(
   mode: StreamModeId,
   audioStreams: PlaybackAudioStreamType[] | undefined,
@@ -616,11 +522,8 @@ export function playbackModeLabel(
 }
 
 /**
- * Player-badge label for an HLS session, given the profile the server reports
- * it actually ran. The requested profile is only a request: the remux safety
- * gate can fall back to a transcode after the manifest URL is already fixed, so
- * the badge must describe the effective profile or it misreports a full
- * transcode as a stream copy (audit H3).
+ * The remux safety gate can fall back to a transcode after the URL is fixed,
+ * so the badge must describe the profile the server reports.
  */
 export function effectiveModeLabel(
   requestedMode: StreamModeId,

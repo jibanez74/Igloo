@@ -9,27 +9,14 @@ type HlsSessionKeepaliveOptions = {
   enabled: boolean;
   streamUrl: string;
   /**
-   * Makes every ping refresh-only. The server then never recreates an evicted
-   * session and answers 404 instead, which is reported once per stream URL so
-   * the caller can rebase at its playhead. Without it a ping recreates a
-   * missing session at the stream URL's start, which suits a watch room: its
-   * stream always starts at 0 and the room sync restores the position.
+   * Makes pings refresh-only: an evicted session answers 404, reported once
+   * per URL, instead of being recreated at the window start. Watch rooms omit
+   * it: their stream starts at 0 and the room sync restores the position.
    */
   onSessionLost?: () => void;
 };
 
-/**
- * Keeps the server-side HLS session alive while the ready player is rendered.
- *
- * hls.js stops fetching once its buffer is full, and a paused tab fetches
- * nothing at all, so without this the session's short idle TTL would evict a
- * still-open player. Refetching the manifest refreshes the TTL through the
- * same path as regular playback traffic. A session already evicted (after OS
- * sleep, say) must not simply be recreated at the window start for a personal
- * stream: the playhead may be far past it, and a transcode would then encode
- * from the window start while the player waits. Those pings are refresh-only
- * and report the loss instead.
- */
+/** hls.js stops fetching on a full buffer, so the idle TTL would evict. */
 export function useHlsSessionKeepalive({
   enabled,
   streamUrl,
@@ -49,17 +36,14 @@ export function useHlsSessionKeepalive({
     const pingUrl = refreshOnly
       ? `${streamUrl}${streamUrl.includes("?") ? "&" : "?"}${HLS_KEEPALIVE_QUERY_PARAM}=1`
       : streamUrl;
-    // Aborted on cleanup. A ping still in flight when the player unmounts
-    // used to reach the server after the page's stop request and, since a
-    // manifest request recreates a missing session, start an orphan that
-    // transcoded until its idle TTL ran out.
+    // A ping landing after the page's stop request would recreate the session
+    // as an orphan transcode.
     const controller = new AbortController();
     let inFlight = false;
     let lostReported = false;
 
     const ping = async () => {
-      // A manifest request can wait on the server for tens of seconds, so a
-      // slow ping must not stack a second one behind it.
+      // A manifest request can wait tens of seconds; do not stack pings.
       if (inFlight) return;
       inFlight = true;
       let status: number | null = null;
@@ -68,8 +52,6 @@ export function useHlsSessionKeepalive({
           credentials: "include",
           signal: controller.signal,
         });
-        // Only the request matters. Releasing the body frees the connection
-        // instead of leaving the playlist unread.
         await releaseResponseBody(response);
         status = response.status;
       } catch {

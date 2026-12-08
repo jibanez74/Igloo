@@ -47,8 +47,7 @@ const SETTINGS_HEAD = routeHead(
 export const Route = createFileRoute("/_auth/settings")({
   head: () => SETTINGS_HEAD,
   beforeLoad: async ({ context, location }) => {
-    // The shell's guard has just read this entry and stops on any failure,
-    // so an error cannot reach here.
+    // The shell's guard just read this entry and stops on any failure.
     const authData = await context.queryClient.query({
       ...authUserQueryOpts(),
       staleTime: "static",
@@ -96,10 +95,7 @@ function SettingsLayout() {
     });
   };
 
-  // Five tabs: two columns on a phone (the odd one spanning both), then from
-  // `@md` five equal tabs filling the content width, and only from `@2xl` the
-  // library pages' fit-to-content card. A 2+2+1 card beside empty space at
-  // tablet width read as orphaned.
+  // A 2+2+1 card beside empty space at tablet width read as orphaned.
   const isCompactLayout = visibleTabs.length <= 2;
   const tabsListClassName = isCompactLayout
     ? cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-2")
@@ -112,13 +108,12 @@ function SettingsLayout() {
     : cn(
         LIBRARY_TAB_TRIGGER_CLASS,
         // Five labelled tabs fit a 28rem container only with the tighter
-        // padding; the library padding returns with the fit-to-content card.
+        // padding.
         "last:col-span-2 @md:px-1.5 @md:last:col-span-1 @2xl:px-4",
       );
 
   return (
     <div className="@container min-w-0">
-      {/* The description names only what this person's tabs hold. */}
       <PageHeader
         icon={Settings}
         title="Settings"
@@ -129,7 +124,6 @@ function SettingsLayout() {
         }
       />
 
-      {/* Tabs */}
       <Tabs value={currentTab} onValueChange={handleTabChange}>
         <TabsList className={tabsListClassName}>
           {visibleTabs.map(tab => {
@@ -140,8 +134,7 @@ function SettingsLayout() {
                 value={tab.id}
                 className={tabsTriggerClassName}
               >
-                {/* The trigger's own gap spaces the icon, as on the library
-                    tabs; a margin on top of it doubled the gap. */}
+                {/* The trigger's gap spaces the icon; a margin doubled it. */}
                 <Icon
                   className="size-4 shrink-0 max-[360px]:hidden"
                   aria-hidden="true"

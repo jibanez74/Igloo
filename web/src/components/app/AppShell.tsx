@@ -18,12 +18,7 @@ function handleSkipToContent() {
 }
 
 export default function AppShell({ children }: PropsWithChildren) {
-  // The minimized audio player is a fixed bottom bar; reserve space for it so
-  // the last rows of any page stay reachable while music plays.
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
-  // A player route asks for the whole window (`staticData.immersive`): the
-  // sidebar, the header and the page padding step aside, and the page keeps
-  // the one main landmark.
   const immersive = useMatches({
     select: matches => matches.some(match => match.staticData.immersive === true),
   });
@@ -34,8 +29,8 @@ export default function AppShell({ children }: PropsWithChildren) {
         id="main"
         tabIndex={-1}
         data-immersive="true"
-        // At least the window, and taller when the page is: a player fills
-        // it exactly, and a longer page (a watch room on a phone) scrolls.
+        // At least the window: a player fills it exactly, a longer page
+        // scrolls.
         className="flex min-h-svh min-w-0 flex-col bg-background focus:outline-hidden"
       >
         {children}
@@ -61,15 +56,14 @@ export default function AppShell({ children }: PropsWithChildren) {
           <Header />
         </header>
 
-        {/* The header above is the banner; only page content is main, so
-            "Skip to page content" lands past the search bar. */}
+        {/* Only page content is main, so "Skip to page content" lands past the
+           search bar. */}
         <main
           id="main"
           tabIndex={-1}
           className={cn(
-            // overflow-x-clip (not hidden/auto): clipping must not create a
-            // scroll container, or sticky elements inside pages stop sticking
-            // to the window scroll.
+            // overflow-x-clip, not hidden/auto: a scroll container breaks
+            // sticky.
             "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip px-4 py-6 focus:outline-hidden sm:px-6 lg:px-8",
             isMiniPlayerVisible && MINI_PLAYER_CLEARANCE_PADDING_CLASS,
           )}

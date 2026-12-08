@@ -1,27 +1,12 @@
-// The Igloo brand glyph, shared by the app icons (scripts/generate-icons.ts
-// renders favicon.svg and the PNG/ICO rasters from it) and the in-app
-// BrandMark component, so the tab icon and the sidebar can never diverge.
-// Pure data only: this module is compiled under both tsconfig.app.json and
-// tsconfig.node.json.
+// Pure data: compiled under both tsconfig.app.json and tsconfig.node.json.
 
-/** The icon canvas: the glyph plus the margins a tile needs around it. */
 export const BRAND_MARK_VIEWBOX = "0 0 64 64";
 
-/**
- * The glyph's own bounds (x 10–54, y 21–45), for inline use where the parent
- * supplies the tile and the mark should fill its box like the icon fills its
- * tile.
- */
 export const BRAND_MARK_GLYPH_VIEWBOX = "10 21 44 24";
 
 /**
- * An igloo on a 64-unit canvas: a semicircular dome (radius 22, centred at
- * (32, 43)) on a 2-unit ground course, spanning x 10–54 and y 21–45, with an
- * arched doorway notched out of its base. Ice-block seams — one horizontal
- * course line and staggered vertical joints, each 4 units so they hold a
- * pixel at 16 px — are cut through the dome as
- * `evenodd` holes that never overlap each other, so the same path reads on any
- * background. At 16 px the seams fade and only the hut silhouette remains.
+ * The seams are non-overlapping `evenodd` holes, 4 units wide so they hold a
+ * pixel at 16 px, so the path reads on any background.
  */
 export const BRAND_MARK_PATH = [
   // Dome + ground course, with the doorway (x 26.5–37.5, apex y 35) on the base edge.

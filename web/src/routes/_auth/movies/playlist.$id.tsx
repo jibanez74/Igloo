@@ -58,8 +58,6 @@ export const Route = createFileRoute("/_auth/movies/playlist/$id")({
         staleTime: "static",
       }),
     ]);
-    // A page or sort change starts the list without waiting for it; the
-    // details were loaded on entry, so the title does not wait either.
     const details = await detailsLoad;
 
     return {
@@ -83,9 +81,7 @@ function MoviePlaylistPage() {
   const { id } = Route.useParams();
   const playlistId = parseRouteId(id);
 
-  // A malformed id never reaches the API: the query options disable
-  // themselves for the zero sentinel, and the guard rejects the link before
-  // it looks at the query state.
+  // A malformed id disables the query (zero sentinel); the guard rejects it.
   const { data, isPending, isError, refetch } = useQuery(
     moviePlaylistDetailsQueryOpts(playlistId ?? 0),
   );
@@ -121,9 +117,8 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
   const { playlist, movie_count, is_owner, can_edit, owner } = data;
   const desc = unwrapString(playlist.description);
 
-  // Removal is reversible (the movie page adds it back), so it asks nothing
-  // and reports through a toast. The list, this header's count and the
-  // Playlists tab's card all carry the count, so all three refresh.
+  // Reversible, so no confirmation. The list, the header count and the
+  // Playlists card all carry the count.
   const removeMutation = useSessionMutation({
     mutationFn: (movieId: number) =>
       removeMovieFromMoviePlaylist(playlistId, movieId),
@@ -134,10 +129,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
       }
       showRemoved("Movie", "from playlist");
       await invalidatePlaylistContents(queryClient, "movie", [playlistId]);
-      // When the menu closed before the card left, focus went back to its
-      // trigger and has now gone with it (the menu itself covers the other
-      // order). Keep a keyboard user on the page rather than at the top of
-      // the document: the heading is the skip-link target the music page uses.
+      // Focus left with the card's menu trigger: keep it on the page.
       if (document.activeElement === document.body) {
         headingRef.current?.focus();
       }
@@ -255,10 +247,8 @@ function MoviePlaylistsBackLink() {
   );
 }
 
-// Authored beside the layout it mirrors (design-system §3.4): the header's
-// icon, title and count, the toolbar strip LibraryAllTab reserves in every
-// state, then the poster grid. The back link is real: it works while loading.
-// It is both the router's pending view and the guard's skeleton.
+// The router's pending view and the guard's (§3.4). The back link works
+// while loading.
 function MoviePlaylistSkeleton() {
   return (
     <div className="min-w-0">

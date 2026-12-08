@@ -15,49 +15,37 @@ import TrackActionsMenu from "@/components/music/TrackActionsMenu";
 import type { TrackItemVariant } from "@/types/music";
 
 export type TrackItemProps = {
-  // Core track data
   id: number;
   title: string;
   duration: number;
 
-  // Optional display data
   trackIndex?: number;
-  // Spotify's explicit-lyrics flag for a paired track.
   explicit?: boolean;
   subtitle?: string;
   genres?: string[];
-  // The album cover for the row's thumbnail. Leave it out for no thumbnail
-  // (the album page, where every row would repeat the cover above the list);
-  // null draws the placeholder tile, so a list's titles stay aligned.
+  // Omit for no thumbnail; null draws the placeholder so titles stay aligned.
   coverUrl?: string | null;
 
-  // Navigation data (for actions menu)
   albumId?: number | null;
   musicianId?: number | null;
 
-  // Variant and state
   variant: TrackItemVariant;
   isPlaying?: boolean;
   isCurrentTrack?: boolean;
 
-  // Actions
   onPlay: () => void;
   showActionsMenu?: boolean;
 
-  // Playlist-specific props
   canRemoveFromPlaylist?: boolean;
   onRemoveFromPlaylist?: () => void;
 
-  // Drag and drop props
   isDraggable?: boolean;
   isDragging?: boolean;
   dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 };
 
-// A 40 px cover at the start of a row. It repeats what the row's text already
-// says, so it is hidden from assistive tech. 40 px sits inside the two text
-// lines' height, so the row keeps VIRTUAL_LIST_TRACK_HEIGHT. Below `sm` the
-// row gives it up: the title needs that room beside the row's controls.
+// 40 px fits inside the two text lines, so the row keeps
+// VIRTUAL_LIST_TRACK_HEIGHT.
 function TrackCover({ coverUrl }: { coverUrl: string | null }) {
   const { showPoster, onError } = usePosterFallback(coverUrl ?? "");
 
@@ -122,9 +110,8 @@ export default function TrackItem({
         : null
       : (subtitle ?? null);
 
-  // Every row offers its actions menu (Add to Playlist at least) unless the
-  // caller opts out; the album and musician pages pass only the link that
-  // leads somewhere else, so a row never links back to the page it is on.
+  // The album and musician pages pass only links elsewhere, so a row never
+  // links back to its own page.
   const shouldShowActions = showActionsMenu ?? true;
 
   const handleLikeClick = (e: React.MouseEvent) => {
@@ -132,10 +119,7 @@ export default function TrackItem({
     likeButton.toggle();
   };
 
-  // The play button is always there, but a list of filled buttons shouts, so
-  // it is quiet (an unfilled, muted icon) until the row is hovered or the
-  // button focused. The current track keeps the filled button, and so does
-  // every row where nothing hovers (`pointer-coarse:`).
+  // Quiet until hover or focus: a list of filled buttons shouts.
   const playButtonClassName = cn(
     "flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-primary/90",
     FOCUS_VISIBLE_RING_CLASS,
@@ -155,7 +139,6 @@ export default function TrackItem({
       )}
       aria-current={isCurrentTrack || undefined}
     >
-      {/* Drag handle - only for draggable items */}
       {isDraggable && (
         <Button
           variant="ghost-muted"
@@ -168,7 +151,6 @@ export default function TrackItem({
         </Button>
       )}
 
-      {/* Track index - only for album variant */}
       {variant === "album" && trackIndex != null && (
         <span className="w-8 shrink-0 text-center font-mono text-sm">
           {isPlaying ? (
@@ -188,7 +170,6 @@ export default function TrackItem({
 
       {coverUrl !== undefined && <TrackCover coverUrl={coverUrl} />}
 
-      {/* Track info */}
       <div className="min-w-0 flex-1">
         <p
           className={cn(
@@ -208,11 +189,8 @@ export default function TrackItem({
           )}
         </p>
 
-        {/* Second line: genres for album, subtitle for others; below `sm` the
-            duration joins it (or stands alone) so the title keeps its room
-            beside the row's controls. Exactly one duration is in the
-            accessibility tree at any width: this one is `sm:hidden`, the
-            right-hand one `hidden sm:inline`. */}
+        {/* Exactly one duration is in the accessibility tree at any width: this
+           one is `sm:hidden`, the right-hand one `hidden sm:inline`. */}
         {(secondLine !== null || durationLabel) && (
           <p
             className={cn(
@@ -232,12 +210,10 @@ export default function TrackItem({
         )}
       </div>
 
-      {/* Duration */}
       <span className="hidden shrink-0 text-sm text-muted-foreground tabular-nums sm:inline">
         {durationLabel}
       </span>
 
-      {/* Like button */}
       <Button
         variant="ghost-destructive"
         size="icon-sm"
@@ -261,7 +237,6 @@ export default function TrackItem({
         />
       </Button>
 
-      {/* Actions menu */}
       {shouldShowActions && (
         <TrackActionsMenu
           trackId={id}
@@ -273,7 +248,6 @@ export default function TrackItem({
         />
       )}
 
-      {/* Play button - always on right. */}
       {/* eslint-disable-next-line no-restricted-syntax -- quiet at rest,
           filled on row hover, focus, touch or the current track: the
           row-play behaviour of docs/design-system.md §3.5, no Button variant. */}

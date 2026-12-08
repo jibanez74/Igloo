@@ -17,10 +17,7 @@ type ProgressBarVariant =
 type ProgressBarProps = {
   currentTime: number;
   duration: number;
-  /**
-   * Duration for the readouts when it is known before the element reports
-   * one (the catalog length of an HLS stream). Seek geometry keeps `duration`.
-   */
+  /** For the readouts only (an HLS stream's catalog length). */
   displayedDuration?: number;
   onSeek: (newTime: number) => void;
   variant: ProgressBarVariant;
@@ -28,10 +25,8 @@ type ProgressBarProps = {
   resetKey?: string | number;
 };
 
-// Names the slider's wrapping group for assistive technology.
 const GROUP_LABEL = "Playback progress";
 
-// Variant-specific styles
 const variantStyles: Record<
   ProgressBarVariant,
   {
@@ -43,10 +38,8 @@ const variantStyles: Record<
     timesLayout: "below" | "inline";
   }
 > = (() => {
-  // Shared pieces the variants compose. All bars carry the whole-group
-  // focus-within variant of the single ring recipe (design-system §1.7);
-  // thumbs are bg-foreground — every variant sits on a themed panel, so the
-  // over-media white/black exception (§1.2) does not apply here.
+  // Every variant sits on a themed panel, so the over-media exception (§1.2)
+  // does not apply to the thumbs.
   const barBase = cn("relative rounded-full bg-muted", CARD_FOCUS_WITHIN_RING_CLASS);
   const thumbBase =
     "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
@@ -74,7 +67,7 @@ const variantStyles: Record<
     mobile: {
       container: "mt-2 sm:hidden",
       bar: cn("h-1", barBase),
-      thumb: "", // No thumb on mobile for cleaner look
+      thumb: "",
       timeText: cn("text-xs", timeTextBase),
       showTimes: true,
       timesLayout: "below",
@@ -109,24 +102,18 @@ export default function ProgressBar({
   resetKey,
 }: ProgressBarProps) {
   const styles = variantStyles[variant];
-  // While the user is scrubbing, the media element's currentTime lags behind
-  // (seeks are async), so the displayed position follows the pending scrub
-  // value instead of snapping back to the stale currentTime prop.
-  // Held only while a pointer drags the thumb. A change without one (an iOS
-  // VoiceOver adjust, which this native input exists for) has no release to
-  // wait for, so its value lasts until the playhead next moves; held until
-  // blur, it froze the bar while playback went on.
+  // Seeks are async, so a drag shows its pending value. Held only during a
+  // pointer drag: an iOS VoiceOver adjust has no release, and holding until
+  // blur froze the bar while playback went on.
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const [pointerScrubbing, setPointerScrubbing] = useState(false);
   const [prevCurrentTime, setPrevCurrentTime] = useState(currentTime);
-  // Object.is: a NaN playhead (no metadata yet) must not count as a change on
-  // every render, or this adjustment re-renders forever.
+  // Object.is: a NaN playhead must not count as a change every render.
   if (!Object.is(currentTime, prevCurrentTime)) {
     setPrevCurrentTime(currentTime);
     if (!pointerScrubbing && scrubTime !== null) setScrubTime(null);
   }
-  // When the playing media changes (e.g. track auto-advance mid-drag), a
-  // pending scrub value belongs to the old media and must not carry over.
+  // A pending scrub belongs to the old media (auto-advance mid-drag).
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
   if (resetKey !== prevResetKey) {
     setPrevResetKey(resetKey);
@@ -217,9 +204,8 @@ export default function ProgressBar({
           )}
         />
       )}
-      {/* A transparent native range input handles all interaction: unlike a
-          custom role="slider" div, it stays operable with iOS VoiceOver's
-          adjustable gestures, which never reach pointer or keydown handlers. */}
+      {/* A native range input, unlike a role="slider" div, stays operable with
+         iOS VoiceOver's adjustable gestures. */}
       <input
         type="range"
         min={0}
@@ -254,10 +240,8 @@ export default function ProgressBar({
     displayedDuration > 0
       ? displayedDuration
       : safeDuration;
-  // The readout follows the playhead even before the element can seek (an
-  // HLS stream labelled with its catalog length), so it never sits at 0:00
-  // while playback moves. It is not capped at the label: a stream can run
-  // past its catalog length.
+  // Follows the playhead before the element can seek, and is not capped: a
+  // stream can run past its catalog length.
   const readoutTime = isSeekable
     ? safeCurrentTime
     : clampToRange(currentTime, 0, Number.POSITIVE_INFINITY);
@@ -297,8 +281,7 @@ export default function ProgressBar({
           className={cn(
             "flex justify-between",
             variant === "mobile" ? "mt-1" : "mt-2",
-            // The video player's transport row carries the readout from `sm`
-            // up; below it there is no room there, so the bar shows it.
+            // The transport row carries the readout from `sm` up.
             variant === "video" && "sm:hidden",
           )}
         >

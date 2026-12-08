@@ -65,7 +65,6 @@ import { buildYouTubeThumbnailUrl } from "@/lib/youtube-thumb-url";
 const TRAILER_FALLBACK_HEAD = routeHead("Trailer");
 
 export const Route = createFileRoute("/_auth/trailer")({
-  // The player fills the window: no sidebar, header or page padding.
   staticData: { immersive: true },
   validateSearch: trailerSearchSchema,
   loaderDeps: ({ search }) => ({
@@ -74,8 +73,7 @@ export const Route = createFileRoute("/_auth/trailer")({
     videoKey: search.videoKey,
   }),
   loader: async ({ context, deps }) => {
-    // Titled only when the page itself shows this movie's trailer, so every
-    // other case skips the movie lookup the page would not make either.
+    // Skips the movie lookup the page would not make either.
     if (
       deps.mediaType !== "movie" ||
       !deps.tmdbId ||
@@ -110,7 +108,7 @@ function handleDialogEscapeKeyDown(event: KeyboardEvent) {
   void exitDocumentFullscreen();
 }
 
-/** The level an Unmute at volume 0 restores, on YouTube's 0–100 scale. */
+/** On YouTube's 0–100 scale. */
 const UNMUTE_DEFAULT_VOLUME = 50;
 
 type DialogView =
@@ -159,18 +157,16 @@ function TrailerPage() {
     } catch {
       await navigate({ to: "/" });
     }
-    // After the navigation settles and the dialog (with its focus trap) has
-    // gone; focused any earlier, a slow destination loader left the trap in
-    // place to pull focus back, and focus then fell to the body.
+    // After the dialog's focus trap is gone: earlier, a slow loader left the
+    // trap to pull focus back, which then fell to the body.
     window.setTimeout(() => {
       document.getElementById("main")?.focus({ preventScroll: true });
     }, 0);
   };
   const close = () => void handleClose();
 
-  // YouTube's own controls stay off: Igloo's footer is the one set of
-  // controls, and the click catcher over the frame keeps focus (and so the
-  // shortcuts and Escape) in this document rather than in the iframe.
+  // YouTube's controls stay off; the click catcher keeps focus out of the
+  // iframe.
   const {
     containerRef: playerContainerRef,
     isReady,
@@ -221,8 +217,7 @@ function TrailerPage() {
     };
   }, []);
 
-  // The dialog already fills the window, so a browser without element
-  // fullscreen has no expanded view to fall back to, only this notice.
+  // The dialog already fills the window: no expanded view to fall back to.
   const toggleFullscreen = () => {
     const el = containerRef.current;
     if (!el) return;
@@ -245,8 +240,7 @@ function TrailerPage() {
     });
   };
 
-  // At volume 0 the mute flag alone brings nothing back, so unmuting there
-  // also restores a level.
+  // At volume 0 the mute flag alone brings nothing back.
   const toggleAudio = () => {
     if (volume === 0) {
       setVolume(UNMUTE_DEFAULT_VOLUME);
@@ -273,8 +267,7 @@ function TrailerPage() {
     onToggleFullscreen: toggleFullscreen,
   });
 
-  // The trailer takes the OS media controls from the paused music, which a
-  // headset Play would otherwise resume over it.
+  // Left to the paused music, a headset Play would resume it over the trailer.
   useVideoMediaSession({
     title,
     artworkUrl: buildYouTubeThumbnailUrl(trailerKey) || null,
@@ -300,10 +293,8 @@ function TrailerPage() {
     focusPrimaryControl();
   };
 
-  // Every view renders into the same dialog, so Radix's open auto-focus runs
-  // for the first view only. A later swap (the player failing, a retry, the
-  // movie finishing loading) unmounts the focused control and would strand
-  // focus on the dialog container, so each new view takes focus the same way.
+  // Radix's open auto-focus runs for the first view only; a swap would strand
+  // focus on the dialog container.
   const focusPrimaryControlOnViewChange = useEffectEvent(focusPrimaryControl);
   const previousDialogViewRef = useRef(dialogView);
   useEffect(() => {
@@ -366,8 +357,8 @@ function TrailerPage() {
             icon={AlertCircle}
             tone="destructive"
             heading="Unable to Load Trailer"
-            // The UI owns these words (design-system §3.4): the server
-            // answers a lowercase constant, which is not copy.
+            // The server answers a lowercase constant, which is not copy
+            // (§3.4).
             message={
               data?.error && data.status === 404
                 ? "We couldn’t find that movie on TMDB."
@@ -408,8 +399,7 @@ function TrailerPage() {
       titleIsDialogTitle
       subtitle="Now Playing"
       closeRef={closeButtonRef}
-      // Without the shortcut list there is nothing to describe; saying so
-      // keeps Radix from warning about a missing description.
+      // Saying so keeps Radix from warning about a missing description.
       describedByShortcuts={showShortcutHints}
       before={
         <>
@@ -428,17 +418,12 @@ function TrailerPage() {
       }
     >
       <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
-        {/* Bounded by the height as well, so the controls below stay on a
-            short window instead of being pushed off its bottom. */}
+        {/* Bounded by height too, so the controls stay on a short window. */}
         <div className="relative aspect-video max-h-full w-full max-w-6xl bg-black">
-          {/* Inert: the embed's iframe is not a Tab stop, so focus, the
-              shortcuts and Escape never leave this document for it. */}
+          {/* Inert: the embed's iframe is not a Tab stop. */}
           <div ref={playerContainerRef} className="size-full" inert />
-          {/*
-            A pointer convenience over the embedded player: toggling here keeps
-            focus and the keyboard in this document instead of the YouTube
-            iframe. The footer play button is the keyboard route.
-          */}
+          {/* Pointer only: keeps focus out of the iframe; the footer button
+             is the keyboard route. */}
           {/* react-doctor-disable-next-line react-doctor/click-events-have-key-events, react-doctor/no-static-element-interactions */}
           <div
             aria-hidden="true"
@@ -605,15 +590,12 @@ type TrailerDialogProps = {
   titleIsDialogTitle?: boolean;
   subtitle?: string;
   closeRef?: RefObject<HTMLButtonElement | null>;
-  /** False when the view has no description at all (see the player view). */
   describedByShortcuts?: boolean;
-  /** Rendered ahead of the header: announcers and the sr-only description. */
   before?: ReactNode;
   children: ReactNode;
 };
 
-// The one dialog every view renders into, so the way out never moves between
-// loading, an error, a missing trailer and the player itself.
+// One dialog for every view, so the way out never moves.
 function TrailerDialog({
   containerRef,
   title,
@@ -670,7 +652,6 @@ type TrailerMessageProps = {
   tone: "destructive" | "muted";
   heading: string;
   message: string | null;
-  /** The view's first control, which takes focus when the view appears. */
   primaryRef: RefObject<HTMLButtonElement | null>;
   primary: TrailerAction;
   secondary?: TrailerAction;
@@ -681,7 +662,6 @@ const MESSAGE_TONE_CLASSES = {
   muted: { badge: "bg-muted", icon: "text-muted-foreground" },
 } as const;
 
-// A view that explains why there is no trailer and offers the ways on.
 function TrailerMessage({
   icon: Icon,
   tone,
@@ -738,19 +718,13 @@ function TrailerMessage({
 
 type TrailerHeaderProps = {
   title: string;
-  /** The player view names the dialog from the header; other views name it
-   *  from their own heading and show the title as plain text here. */
   titleIsDialogTitle: boolean;
-  /** "Now Playing" under the player; the other views have no second line,
-   *  since without a movie the title is already just "Trailer". */
   subtitle?: string;
   closeLabel: string;
   closeRef?: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 };
 
-// Every trailer view wears the same header, so the way out never moves
-// between loading, an error, a missing trailer and the player itself.
 function TrailerHeader({
   title,
   titleIsDialogTitle,
