@@ -15,7 +15,6 @@ func TestSeekLandingArgsRepeatTheSessionSeek(t *testing.T) {
 	for _, startSec := range []float64{1790, 120.5} {
 		session := basicHLSParams(testHLSOutDir)
 		session.Profile = helpers.HLS_PROFILE_REMUX
-		session.CopyVideo = true
 		session.StartSec = startSec
 		session.VideoStreamIndex = 2
 		sessionArgs := hlsArgs(t, session)

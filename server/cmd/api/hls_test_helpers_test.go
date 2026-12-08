@@ -247,7 +247,14 @@ func createTestHLSSessionWithAudio(
 	if err != nil {
 		return nil, err
 	}
-	return app.createHLSSession(ctx, &source, profile, audioTrack, audioProfile, helpers.HLSVideoCodecs{}, nil, playbackSession, effectiveStartSec, isRoom, 0)
+	return app.createHLSSession(ctx, &source, hlsSessionRequest{
+		Profile:         profile,
+		AudioTrack:      audioTrack,
+		AudioProfile:    audioProfile,
+		PlaybackSession: playbackSession,
+		StartSec:        effectiveStartSec,
+		IsRoom:          isRoom,
+	}, 0)
 }
 
 // createTestHLSSessionWithVideoCodecs is createTestHLSSession for a personal
@@ -264,7 +271,13 @@ func createTestHLSSessionWithVideoCodecs(
 	if err != nil {
 		return nil, err
 	}
-	return app.createHLSSession(ctx, &source, profile, audioTrack, nil, videoCodecs, nil, testPlaybackSessionID, effectiveStartSec, false, 0)
+	return app.createHLSSession(ctx, &source, hlsSessionRequest{
+		Profile:         profile,
+		AudioTrack:      audioTrack,
+		VideoCodecs:     videoCodecs,
+		PlaybackSession: testPlaybackSessionID,
+		StartSec:        effectiveStartSec,
+	}, 0)
 }
 
 // holdHLSTranscodePermit takes one permit from a pool for the rest of the
@@ -300,19 +313,13 @@ func hlsRunPlan(fixture fmp4testutil.Fixture) fakeFFmpegRunPlan {
 	}
 }
 
-// assertRunHLSProfiles stops the test unless fake ran FFmpeg once per wanted
-// profile, in order, copying video exactly for remux, and returns the calls.
 func assertRunHLSProfiles(t *testing.T, fake *fakeFFmpeg, want ...string) []ffmpeg.HLSParams {
 	t.Helper()
 
 	calls := fake.Calls()
 	must.Eq(t, "RunHLS call count", len(calls), len(want))
 	for i, call := range calls {
-		wantCopy := want[i] == helpers.HLS_PROFILE_REMUX
-		matches := call.Profile == want[i] && call.CopyVideo == wantCopy
-		if !matches {
-			t.Fatalf("RunHLS call %d = profile %q CopyVideo %v, want %q CopyVideo %v", i, call.Profile, call.CopyVideo, want[i], wantCopy)
-		}
+		must.Eq(t, fmt.Sprintf("RunHLS call %d profile", i), call.Profile, want[i])
 	}
 	return calls
 }

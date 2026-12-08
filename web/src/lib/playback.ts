@@ -175,7 +175,7 @@ export type DirectPlayVideoInfo = Pick<
 const NON_BROWSER_H264_PROFILE_MARKERS = ["10", "4:2:2", "422", "4:4:4", "444"];
 /**
  * An allowlist: substring markers misread `nv12` and `yuv410p`. Keep in sync
- * with browserSafeH264PixelFormats (server/cmd/api/hls_session.go).
+ * with browserSafeH264PixelFormats (server/cmd/api/hls_decision.go).
  */
 const BROWSER_SAFE_H264_PIXEL_FORMATS = [
   "yuv420p",
@@ -185,7 +185,7 @@ const BROWSER_SAFE_H264_PIXEL_FORMATS = [
 ];
 
 /**
- * Mirrors isBrowserSafeH264RemuxCandidate (server/cmd/api/hls_session.go).
+ * Mirrors isBrowserSafeH264RemuxCandidate (server/cmd/api/hls_decision.go).
  * Kept though the probe usually catches these: the watch-room server cannot
  * probe.
  */

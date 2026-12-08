@@ -40,15 +40,17 @@ func isExpectedHLSStderrClose(err error) bool {
 // VideoStreamIndex and AudioStreamIndex are absolute ffprobe stream indices,
 // used as -map 0:<index>, not per-type ordinals.
 type HLSParams struct {
-	SourcePath       string
-	OutDir           string
+	SourcePath string
+	OutDir     string
+	// The remux profile copies video; every other profile encodes it.
 	Profile          string
 	VideoStreamIndex int
 	AudioStreamIndex int
-	HWDevice         string
-	CopyVideo        bool
-	CopyVideoTag     string
-	CopyAudio        bool
+	// Device is the effective device ResolveHLSDevice picked, not the
+	// configured one.
+	Device       string
+	CopyVideoTag string
+	CopyAudio    bool
 	// Nil keeps the legacy CopyAudio/AAC-stereo arguments.
 	AudioProfile    *helpers.HLSResolvedAudioProfile
 	StartSec        float64
@@ -66,7 +68,7 @@ var hlsEncoderByDevice = map[string]string{
 }
 
 func hlsCopiesVideo(p HLSParams) bool {
-	return p.CopyVideo || p.Profile == helpers.HLS_PROFILE_REMUX
+	return p.Profile == helpers.HLS_PROFILE_REMUX
 }
 
 func hlsVideoEncoder(hwDevice string) string {
@@ -94,8 +96,7 @@ func HLSSegmentsAreIndependent(p HLSParams) bool {
 	if hlsCopiesVideo(p) {
 		return false
 	}
-	deviceDecision := ResolveHLSDevice(p.HWDevice, p.Capabilities)
-	return hlsEncoderForcesIDR(hlsVideoEncoder(deviceDecision.Effective))
+	return hlsEncoderForcesIDR(hlsVideoEncoder(p.Device))
 }
 
 // Slowest common rate on purpose: overestimating the frame duration only drops a
@@ -162,8 +163,7 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	args := []string{"-nostdin", "-nostats", "-y"}
 	args = append(args, hlsProbeArgs()...)
 
-	deviceDecision := ResolveHLSDevice(p.HWDevice, p.Capabilities)
-	hwLower := deviceDecision.Effective
+	hwLower := p.Device
 	useNvidiaCUDAFilters := !copyVideo && hwLower == helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA &&
 		p.Capabilities.SupportsNvidiaCUDAFilters(p.TonemapHDR)
 	useIntelQSVScale := !copyVideo &&

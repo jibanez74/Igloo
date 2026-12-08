@@ -101,7 +101,6 @@ func TestExternalSeekLandingMatroskaBFramesLandsAGOPEarly(t *testing.T) {
 	params := basicHLSParams(t.TempDir())
 	params.SourcePath = source
 	params.Profile = helpers.HLS_PROFILE_REMUX
-	params.CopyVideo = true
 	params.CopyAudio = true
 	params.StartSec = 10
 	runExternalHLSAndWait(t, f, params)

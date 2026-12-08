@@ -1,0 +1,25 @@
+# Igloo
+
+A self-hosted media center: a home server that catalogs a library and streams it to browsers and TV clients.
+
+## Playback
+
+**HLS session**:
+One FFmpeg run that writes a stream of a single title for one viewer or one **Watch room**, starting at a given position.
+_Avoid_: transcode job, stream
+
+**HLS playback decision**:
+What an **HLS session** streams (profile, tracks, device, and whether video and audio are copied or encoded), decided from the stored streams, the request, the server's settings and its FFmpeg build.
+_Avoid_: playback choice
+
+**Remux**:
+An **HLS session** that copies the source video instead of encoding it, allowed only for a source whose stored streams pass the remux checks and whose segments pass a preflight or a stored **Remux safety verdict**.
+_Avoid_: direct stream, passthrough
+
+**Remux safety verdict**:
+The stored judgment of whether a file's video can be copied into HLS segments, recorded when a preflight passes its full sample or finds an unsafe segment; a preflight that never completes records nothing.
+_Avoid_: remux cache, validation result
+
+**Watch room**:
+A shared, synchronized viewing of one title by several viewers; when it streams over HLS, they all share one **HLS session**.
+_Avoid_: party, group session

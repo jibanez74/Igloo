@@ -68,7 +68,7 @@ export function isHevcCodec(codec: string): boolean {
 }
 
 /**
- * Mirrors isHEVCRemuxCandidate in server/cmd/api/hls_session.go; keep them in
+ * Mirrors isHEVCRemuxCandidate in server/cmd/api/hls_decision.go; keep them in
  * sync. Absent fields do not reject.
  */
 export function isRemuxSafeHevc(video: HevcCopyVideoInfo): boolean {
