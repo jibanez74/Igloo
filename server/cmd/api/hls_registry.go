@@ -231,14 +231,9 @@ func (r *hlsSessionRegistry) get(key string) *HLSSession {
 	return session
 }
 
-// A personal session is refreshed only while still the cached one, so a
-// window retired meanwhile is not brought back.
+// For personal sessions; roomAsset refreshes rooms. Only while still the cached
+// one, so a window retired meanwhile is not brought back.
 func (r *hlsSessionRegistry) refresh(key string, session *HLSSession) bool {
-	if session != nil && session.IsRoom {
-		r.sessions.Set(key, session, hlsRoomSessionTTL)
-		return true
-	}
-
 	r.personalMu.Lock()
 	defer r.personalMu.Unlock()
 
@@ -619,6 +614,14 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, 
 		}
 		if found {
 			return existing, nil
+		}
+		// liveRoom may have waited on a failed session's teardown, and a
+		// deletion meanwhile must not start FFmpeg.
+		r.roomMu.Lock()
+		deleted := r.roomDeletedLocked(roomID)
+		r.roomMu.Unlock()
+		if deleted {
+			return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
 		}
 
 		created, createErr := create()

@@ -579,8 +579,11 @@ func TestHLSRegistryRefresh_PersonalAndRoomTTLs(t *testing.T) {
 
 	before := time.Now()
 	r.sessions.Set(personalKey, personalSession, time.Minute)
+	r.sessions.Set(roomKey, &HLSSession{Media: movieRef(5), FileID: 5, IsRoom: true}, time.Minute)
 	r.refresh(personalKey, personalSession)
-	r.refresh(roomKey, &HLSSession{Media: movieRef(5), FileID: 5, IsRoom: true})
+	_, found, err := r.roomAsset(9)
+	must.NoErr(t, err, "roomAsset")
+	must.Eq(t, "room session found", found, true)
 	after := time.Now()
 
 	items := r.sessions.Items()
