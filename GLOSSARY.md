@@ -12,6 +12,10 @@ _Avoid_: transcode job, stream
 What an **HLS session** streams (profile, tracks, device, and whether video and audio are copied or encoded), decided from the stored streams, the request, the server's settings and its FFmpeg build.
 _Avoid_: playback choice
 
+**Stream window**:
+The stretch of a viewer's playback that one stream serves: one title in one mode, with one audio track, from one start. Changing the mode or track, or seeking where the **HLS session** cannot follow, opens a new one; mode fallbacks and capacity retries are counted per window.
+_Avoid_: playback window, stream session
+
 **Remux**:
 An **HLS session** that copies the source video instead of encoding it, allowed only for a source whose stored streams pass the remux checks and whose segments pass a preflight or a stored **Remux safety verdict**.
 _Avoid_: direct stream, passthrough

@@ -10,9 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, type LucideProps } from "lucide-react";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { Spinner } from "@/components/ui/spinner";
-import VideoPlayer, {
-  type PlaybackBeforeRecovery,
-} from "@/components/playback/VideoPlayer";
+import VideoPlayer from "@/components/playback/VideoPlayer";
 import ResumeDialog from "@/components/playback/ResumeDialog";
 import PlayerControls from "@/components/playback/PlayerControls";
 import PrerollPlayer from "@/components/playback/PrerollPlayer";
@@ -28,12 +26,10 @@ import {
 import {
   clampPlaybackTime,
   createPlaybackSessionId,
-  stopHlsPlaybackSession,
   derivePlaybackStatus,
   displayedMediaDuration,
   isInterruptedPlayError,
   isSourceFailurePlayError,
-  shouldRebaseHlsSession,
   toAbsoluteDuration,
   toAbsolutePlaybackTime,
   toMediaPlaybackTime,
@@ -48,8 +44,6 @@ import {
 import {
   MOTION_MEDIA_OVERLAY_ENTER_CLASS,
   MOTION_PLAYER_CHROME_PANEL_CLASS,
-  MEDIA_ERR_DECODE,
-  MEDIA_ERR_SRC_NOT_SUPPORTED,
   MOVIE_CONTROLS_IDLE_MS,
   MOVIE_SEEK_STEP_SEC,
   MOVIE_VOLUME_STEP,
@@ -60,7 +54,7 @@ import {
   UP_NEXT_COUNTDOWN_SEC,
 } from "@/lib/constants";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
-import { clearTimeoutRef, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   playbackSettingsToPlaySearch,
   type PlaySearchParams,
@@ -72,20 +66,12 @@ import { useVideoFullscreen } from "@/hooks/useVideoFullscreen";
 import { useVideoPlaybackKeyboard } from "@/hooks/useVideoPlaybackKeyboard";
 import { useIdleControls } from "@/hooks/useIdleControls";
 import { useWatchProgressSaver } from "@/hooks/useWatchProgressSaver";
-import { useDirectPlayFallback } from "@/hooks/useDirectPlayFallback";
-import { useHevcCopyFallback } from "@/hooks/useHevcCopyFallback";
-import { useHlsCapacityRetry } from "@/hooks/useHlsCapacityRetry";
-import { useHlsSessionKeepalive } from "@/hooks/useHlsSessionKeepalive";
-import { useHlsSessionRecovery } from "@/hooks/useHlsSessionRecovery";
-import { useSettledHlsRebase } from "@/hooks/useSettledHlsRebase";
+import { useStreamWindow } from "@/hooks/useStreamWindow";
 import { useVideoPlaybackData } from "@/hooks/useVideoPlaybackData";
 import { useResumeDecision } from "@/hooks/useResumeDecision";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import type {
-  PlaybackMediaRef,
-  StreamModeId,
-  UpNextItem,
-} from "@/types/playback";
+import type { StreamWindowDecision } from "@/lib/stream-window";
+import type { PlaybackMediaRef, UpNextItem } from "@/types/playback";
 
 type ChapterAnnouncement = {
   key: number;
@@ -139,15 +125,11 @@ export default function VideoPlaybackPage({
   const prerollSkipButtonRef = useRef<HTMLButtonElement>(null);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
-  const hlsStopCleanupTimerRef = useRef<number | null>(null);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
   const pendingAutoPlayOnLoadRef = useRef(search.autoplay === true);
   // Set, the element sits paused without a `pause` event, so the controls show
   // Pause and a Pause press must withdraw it.
   const carriedPlayRef = useRef(false);
-  // onError follows onNativeError synchronously; a consumed error must not
-  // raise the error screen.
-  const fallbackConsumedErrorRef = useRef(false);
 
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -294,40 +276,6 @@ export default function VideoPlaybackPage({
     setUpNextDismissed(false);
   };
 
-  useEffect(() => {
-    if (!isHlsPlayback) return;
-
-    clearTimeoutRef(hlsStopCleanupTimerRef);
-
-    let stopped = false;
-    const stopSession = (keepalive: boolean) => {
-      if (stopped) return;
-      stopped = true;
-      void stopHlsPlaybackSession({ kind, id }, playbackSessionId, {
-        keepalive,
-      });
-    };
-
-    const scheduleStopSession = () => {
-      if (stopped || hlsStopCleanupTimerRef.current !== null) return;
-      hlsStopCleanupTimerRef.current = window.setTimeout(() => {
-        hlsStopCleanupTimerRef.current = null;
-        stopSession(false);
-      }, 0);
-    };
-
-    const handlePageHide = (event: PageTransitionEvent) => {
-      if (event.persisted) return;
-      stopSession(true);
-    };
-
-    window.addEventListener("pagehide", handlePageHide);
-    return () => {
-      window.removeEventListener("pagehide", handlePageHide);
-      scheduleStopSession();
-    };
-  }, [isHlsPlayback, kind, id, playbackSessionId]);
-
   const displayedDuration = displayedMediaDuration(duration, playbackTiming);
 
   const savedProgress =
@@ -391,79 +339,35 @@ export default function VideoPlaybackPage({
     }));
   };
 
-  // Until the new window renders, an old stream's report would rebase it in the
-  // failed mode. Cleared once the window moved on.
-  const switchedFromWindowRef = useRef<string | null>(null);
-  const switchedAway = () => switchedFromWindowRef.current === sessionWindowKey;
-  useEffect(() => {
-    if (switchedFromWindowRef.current !== sessionWindowKey) {
-      switchedFromWindowRef.current = null;
+  const switchModeAfterFailure = ({
+    mode,
+    cause,
+    before,
+  }: Extract<StreamWindowDecision, { kind: "switch-mode" }>) => {
+    const label = streamModeLabel(mode);
+    // The server may have refused the copy and transcoded H.264.
+    const copied = !effectiveProfile || effectiveProfile === "remux";
+    let notice = `This file can't be played directly by your browser. Switched to ${label}.`;
+    if (cause === "hevc-copy") {
+      notice = copied
+        ? `Your browser couldn't play this file's HEVC video. Switched to ${label}.`
+        : `Your browser couldn't play this stream. Switched to ${label}.`;
     }
-  }, [sessionWindowKey]);
-
-  const pendingHlsSeekOrderRef = useRef<number | null>(null);
-  const {
-    requestRebase,
-    cancelRebase,
-    isRebasePending,
-    isRebasePendingAfter,
-  } = useSettledHlsRebase({
-    resetKey: sessionWindowKey,
-    onRebase: (targetTimeSec) => {
-      if (switchedAway()) return;
-      navigateToPlaybackPosition(targetTimeSec);
-    },
-    newerElementSeekPending: (requestOrder) =>
-      (pendingHlsSeekOrderRef.current ?? 0) > requestOrder,
-  });
-
-  const { handleSessionLost, resetRecovery, recoveryAttempt } =
-    useHlsSessionRecovery({
-      onRecover: (currentTimeSec) =>
-        navigateToPlaybackPosition(currentTimeSec, { forceReload: true }),
-      onMaxAttempts: setPlaybackError,
-    });
-
-  const { waitingForCapacity, handleCapacityBusy, notifyManifestLoaded } =
-    useHlsCapacityRetry({
-      streamWindowKey: sessionWindowKey,
-      onRetry: () => setStreamReloadKey((prev) => prev + 1),
-      onMaxAttempts: setPlaybackError,
-    });
-
-  const reportSessionLost = (currentTimeSec: number) => {
-    if (switchedAway()) return;
-    handleSessionLost(currentTimeSec);
-  };
-
-  // `at` is the viewer's state from before an hls.js recovery reset the
-  // element.
-  const switchModeAfterFailure = (
-    mode: StreamModeId,
-    notice: string,
-    {
-      keepPlayIntent = false,
-      at,
-    }: {
-      keepPlayIntent?: boolean;
-      at?: { timeSec: number | null; playing: boolean };
-    } = {},
-  ) => {
     setFallbackAnnouncement((prev) => ({
       key: prev.key + 1,
       text: notice,
     }));
     showInfo("Switched playback mode", notice);
-    // A waiting session retry would navigate back to the failed mode.
-    switchedFromWindowRef.current = sessionWindowKey;
-    resetRecovery();
-    cancelRebase();
     // The auto-resume effect is keyed on the stream window and re-fires.
     const video = videoRef.current;
     const wasPlaying =
-      (at?.playing ?? false) || (!!video && !video.paused && !video.ended);
-    const timeSec = at?.timeSec ?? currentTimeRef.current;
-    if (!keepPlayIntent || wasPlaying) {
+      (before?.playing ?? false) || (!!video && !video.paused && !video.ended);
+    const timeSec =
+      before?.timeSec == null
+        ? currentTimeRef.current
+        : toAbsolutePlaybackTime(before.timeSec, playbackTiming);
+    // A failed direct play always starts; an HEVC copy keeps the play intent.
+    if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
     }
     onNavigateSearch((prev) => ({
@@ -475,52 +379,46 @@ export default function VideoPlaybackPage({
     }));
   };
 
-  const { handleNativeError: handleDirectPlayFallbackError } =
-    useDirectPlayFallback({
-      streamWindowKey: sessionWindowKey,
+  const streamWindow = useStreamWindow({
+    windowKey: sessionWindowKey,
+    streamUrl,
+    isHls: isHlsPlayback,
+    active: playerMounted,
+    onDecision: (decision) => {
+      switch (decision.kind) {
+        case "switch-mode":
+          switchModeAfterFailure(decision);
+          return;
+        case "reload":
+          if (decision.atSec === null) {
+            setStreamReloadKey((prev) => prev + 1);
+            return;
+          }
+          navigateToPlaybackPosition(decision.atSec, { forceReload: true });
+          return;
+        case "rebase":
+          // A control seek retracted it when the viewer made it.
+          if (decision.source === "element") retractUpNext();
+          navigateToPlaybackPosition(decision.atSec);
+          return;
+        case "give-up":
+          setPlaybackError(decision.message);
+          return;
+      }
+    },
+    viewer: {
+      media,
+      playbackSessionId,
       videoRef,
-      isHlsPlayback,
+      positionSec: () => currentTimeRef.current,
+      sessionStartSec: actualHlsStartSec,
       resolvedMode,
       techLoaded,
       directAvailable: directPlayAvailable,
-      playerMounted,
-      onFallback: () =>
-        switchModeAfterFailure(
-          "remux",
-          `This file can't be played directly by your browser. Switched to ${streamModeLabel("remux")}.`,
-        ),
-    });
-
-  const { handleDecodeFailure: handleHevcDecodeFailure } =
-    useHevcCopyFallback({
-      streamWindowKey: sessionWindowKey,
-      hevcCopyDeclared: hevcCopyDeclared && hevcFallbackMode !== undefined,
-      onFallback: (beforeRecovery) => {
-        if (!hevcFallbackMode) return;
-        const label = streamModeLabel(hevcFallbackMode);
-        // The server may have refused the copy and transcoded H.264.
-        const copied = !effectiveProfile || effectiveProfile === "remux";
-        switchModeAfterFailure(
-          hevcFallbackMode,
-          copied
-            ? `Your browser couldn't play this file's HEVC video. Switched to ${label}.`
-            : `Your browser couldn't play this stream. Switched to ${label}.`,
-          {
-            keepPlayIntent: true,
-            at: beforeRecovery && {
-              timeSec:
-                beforeRecovery.timeSec === null
-                  ? null
-                  : toAbsolutePlaybackTime(
-                      beforeRecovery.timeSec,
-                      playbackTiming,
-                    ),
-              playing: beforeRecovery.playing,
-            },
-          },
-        );
-      },
-    });
+      hevcCopyFallbackMode: hevcCopyDeclared ? hevcFallbackMode : undefined,
+    },
+  });
+  const { waitingForCapacity, recoveryAttempt } = streamWindow;
 
   const playVideo = async () => {
     const video = videoRef.current;
@@ -586,55 +484,20 @@ export default function VideoPlaybackPage({
     const video = videoRef.current;
     if (!video) return;
     const t = clampTime(newTime);
-    const currentVideoTime = toAbsolutePlaybackTime(
-      video.currentTime,
-      playbackTiming,
-    );
-    const rebase = shouldRebaseHlsSession({
-      isHlsPlayback,
-      targetTimeSec: t,
-      actualHlsStartSec,
-      currentVideoTimeSec: currentVideoTime,
-    });
 
     // Seeking off the end means staying: the countdown must not fire.
     retractUpNext();
 
     // The element stays put while a rebase settles, so later steps only move
     // the pending target, which the controls show and relative seeks build on.
-    if (rebase) {
-      requestRebase(t);
-      setPlayhead(t);
-      return;
+    const rebasing = streamWindow.seekTo(
+      t,
+      toAbsolutePlaybackTime(video.currentTime, playbackTiming),
+    );
+    if (!rebasing) {
+      video.currentTime = toMediaPlaybackTime(t, playbackTiming);
     }
-
-    // Back in range: drop a far target the same drag passed through.
-    cancelRebase();
-    video.currentTime = toMediaPlaybackTime(t, playbackTiming);
     setPlayhead(t);
-  };
-
-  // Element seeks (PiP, native scrubbers) write currentTime directly and would
-  // wait minutes for a segment far past the encoder, so they rebase too, once
-  // per settled run. seek()'s own rebases never land here. The newer input
-  // wins.
-  const handleHlsSeeking = (fromTime: number, toTime: number, order: number) => {
-    if (switchedAway()) return;
-    const supersededByControls = isRebasePendingAfter(order);
-    if (supersededByControls) return;
-
-    const targetTime = clampTime(toAbsolutePlaybackTime(toTime, playbackTiming));
-    const rebase = shouldRebaseHlsSession({
-      isHlsPlayback,
-      targetTimeSec: targetTime,
-      actualHlsStartSec,
-      currentVideoTimeSec: toAbsolutePlaybackTime(fromTime, playbackTiming),
-    });
-    if (!rebase) return;
-
-    cancelRebase();
-    retractUpNext();
-    navigateToPlaybackPosition(targetTime);
   };
 
   const seekForward = () => seek(currentTime + MOVIE_SEEK_STEP_SEC);
@@ -662,14 +525,6 @@ export default function VideoPlaybackPage({
       // overwrite the progress being offered.
       enabled: !prerollActive && !resumeDecisionPending && !resumeDialogOpen,
     });
-
-  // Paused while waiting for capacity: a refresh-only ping would read the
-  // missing session as lost.
-  useHlsSessionKeepalive({
-    enabled: isHlsPlayback && playerMounted && !waitingForCapacity,
-    streamUrl,
-    onSessionLost: () => reportSessionLost(currentTimeRef.current),
-  });
 
   useBlocker({
     enableBeforeUnload: false,
@@ -741,22 +596,6 @@ export default function VideoPlaybackPage({
     reportedProfile?.streamWindowKey === sessionWindowKey
       ? reportedProfile.profile
       : null;
-
-  // Decides only whether a fallback consumed the error; onError reports it
-  // otherwise. A decode error under hls.js also takes the HEVC fallback.
-  const handleNativePlaybackError = (
-    code: number | null | undefined,
-    beforeRecovery?: PlaybackBeforeRecovery,
-  ) => {
-    const decodeIncompatible =
-      code === MEDIA_ERR_DECODE || code === MEDIA_ERR_SRC_NOT_SUPPORTED;
-    if (
-      handleDirectPlayFallbackError(code) ||
-      (decodeIncompatible && handleHevcDecodeFailure(beforeRecovery))
-    ) {
-      fallbackConsumedErrorRef.current = true;
-    }
-  };
 
   // As with the resume dialog: Space/K would swallow "Play now"'s activation.
   const keyboardShortcutsEnabled =
@@ -847,13 +686,7 @@ export default function VideoPlaybackPage({
       title={title}
       posterUrl={posterUrl}
       isFullscreen={chromeFullscreenMode}
-      onError={(msg) => {
-        if (fallbackConsumedErrorRef.current) {
-          fallbackConsumedErrorRef.current = false;
-          return;
-        }
-        setPlaybackError(msg);
-      }}
+      onError={streamWindow.playerError}
       onPlay={() => {
         setPlaying(true);
         retractUpNext();
@@ -869,7 +702,7 @@ export default function VideoPlaybackPage({
       }}
       onTimeUpdate={(time) => {
         // The old session must not snap back a pending rebase target.
-        if (isRebasePending()) return;
+        if (streamWindow.rebasePending()) return;
         setPlayhead(toAbsolutePlaybackTime(time, playbackTiming));
       }}
       onDurationChange={(nextDuration) => {
@@ -880,8 +713,8 @@ export default function VideoPlaybackPage({
         durationRef.current = absoluteDuration;
         setDuration(absoluteDuration);
       }}
-      onNativeError={handleNativePlaybackError}
-      onDecodeFailure={handleHevcDecodeFailure}
+      onNativeError={streamWindow.nativeError}
+      onDecodeFailure={streamWindow.decodeFailure}
       subtitleTrack={subtitleInfo}
       startSec={isHlsPlayback ? hlsPlaybackOffset : playbackStartSec}
       requestedStartSec={requestedHlsStartSec}
@@ -896,16 +729,22 @@ export default function VideoPlaybackPage({
         )
       }
       onSessionLost={(time) =>
-        reportSessionLost(toAbsolutePlaybackTime(time, playbackTiming))
+        streamWindow.sessionLost(toAbsolutePlaybackTime(time, playbackTiming))
       }
-      onCapacityBusy={handleCapacityBusy}
-      onManifestLoaded={notifyManifestLoaded}
+      onCapacityBusy={streamWindow.capacityBusy}
+      onManifestLoaded={streamWindow.manifestLoaded}
       onEffectiveProfile={(profile) =>
         setReportedProfile({ streamWindowKey: sessionWindowKey, profile })
       }
       onActualStart={handleActualHlsStart}
-      onHlsSeeking={handleHlsSeeking}
-      pendingHlsSeekOrderRef={pendingHlsSeekOrderRef}
+      onHlsSeeking={(fromTime, toTime, order) =>
+        streamWindow.elementSeekSettled(
+          toAbsolutePlaybackTime(fromTime, playbackTiming),
+          clampTime(toAbsolutePlaybackTime(toTime, playbackTiming)),
+          order,
+        )
+      }
+      pendingHlsSeekOrderRef={streamWindow.pendingElementSeekOrderRef}
     />
   );
 
@@ -949,7 +788,7 @@ export default function VideoPlaybackPage({
         onBack={handleBack}
         onRetry={() => {
           if (techError) void refetchTech();
-          resetRecovery();
+          streamWindow.resetRecovery();
           carriedPlayRef.current = false;
           setPlaybackError(null);
           setPlaying(false);
