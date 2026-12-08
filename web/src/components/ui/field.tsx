@@ -30,8 +30,8 @@ type TextFieldProps = React.ComponentProps<typeof Input> & {
   id: string;
   label: React.ReactNode;
   labelTone?: React.ComponentProps<typeof Label>["tone"];
-  hint?: React.ReactNode;
-  error?: React.ReactNode;
+  hint?: string;
+  error?: string;
 };
 
 /** The §3.7 order: label, hint, input, error. Other props go to the input. */
