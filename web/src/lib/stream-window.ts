@@ -51,6 +51,7 @@ export type ViewerStreamInputs = {
   newerElementSeekPending: (order: number) => boolean;
 };
 
+/** The committed render's facts; `enterWindow` moves the window itself. */
 export type StreamWindowInputs = {
   /** Mode, tracks, session and start: a change is a new stream window. */
   windowKey: string;
@@ -79,7 +80,10 @@ export function createStreamWindowController() {
   let view: StreamWindowView = { waitingForCapacity: false, recoveryAttempt: 0 };
   const listeners = new Set<() => void>();
 
-  // Until the switched-to window renders, the failed stream's late reports
+  // The window whose player is live. It trails `inputs.windowKey` from a
+  // commit until the old player is torn down.
+  let enteredKey: string | null = null;
+  // Until the switched-to window is entered, the failed stream's late reports
   // would rebase or recover it in the failed mode.
   let switchedFromKey: string | null = null;
   // The player's error follows its native error synchronously; one a fallback
@@ -121,8 +125,7 @@ export function createStreamWindowController() {
     inputs?.onDecision(decision);
   };
 
-  const switchedAway = () =>
-    switchedFromKey !== null && switchedFromKey === inputs?.windowKey;
+  const switchedAway = () => switchedFromKey !== null;
 
   const cancelCapacityRetry = () => {
     if (capacityTimer === null) return;
@@ -149,11 +152,15 @@ export function createStreamWindowController() {
   };
 
   const sync = (next: StreamWindowInputs) => {
-    const windowChanged = inputs?.windowKey !== next.windowKey;
     inputs = next;
-    if (!windowChanged) return;
+  };
 
-    if (switchedFromKey !== next.windowKey) switchedFromKey = null;
+  /** The player for `windowKey` is now the live one. */
+  const enterWindow = (windowKey: string) => {
+    if (enteredKey === windowKey) return;
+    enteredKey = windowKey;
+
+    if (switchedFromKey !== windowKey) switchedFromKey = null;
     directFallbackAttempted = false;
     hevcFallbackAttempted = false;
     capacityAttempts = 0;
@@ -378,6 +385,7 @@ export function createStreamWindowController() {
 
   return {
     sync,
+    enterWindow,
     nativeError,
     playerError,
     decodeFailure,

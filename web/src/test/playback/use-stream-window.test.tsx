@@ -7,6 +7,7 @@ import {
   DIRECT_PLAY_STALL_TIMEOUT_MS,
   HLS_SEEK_SETTLE_MS,
   HLS_SESSION_KEEPALIVE_INTERVAL_MS,
+  HLS_SESSION_LOST_MIN_INTERVAL_MS,
 } from "@/lib/constants";
 import type { StreamWindowDecision } from "@/lib/stream-window";
 import { nextHlsSeekInputOrder } from "@/lib/video-playback";
@@ -249,7 +250,7 @@ describe("useStreamWindow window change", () => {
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
     ]);
 
-    // Once the window has changed, the new stream's seeks count again.
+    // Once the old player is gone, the new stream's seeks count again.
     act(() => {
       result.current.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
     });
@@ -258,6 +259,76 @@ describe("useStreamWindow window change", () => {
       atSec: 4000,
       source: "element",
     });
+  });
+});
+
+describe("useStreamWindow timers during a commit", () => {
+  // A timer can fire after a render commits and before its passive effects.
+  const renderWithCommitHook = (initialProps: HookProps) => {
+    const duringCommit: { run?: () => void } = {};
+    const rendered = renderHook(
+      (props: HookProps) => {
+        const streamWindow = useStreamWindow(props);
+        useLayoutEffect(() => {
+          duringCommit.run?.();
+        });
+        return streamWindow;
+      },
+      { initialProps },
+    );
+    return { ...rendered, duringCommit };
+  };
+
+  it("never falls back from direct play once the viewer chose an HLS mode", () => {
+    const decisions: StreamWindowDecision[] = [];
+    const direct: HookProps = {
+      windowKey: "",
+      streamUrl: "",
+      isHls: false,
+      active: true,
+      onDecision: (decision) => decisions.push(decision),
+      ...directPlay(),
+    };
+    const { rerender, duringCommit } = renderWithCommitHook(direct);
+
+    duringCommit.run = () => {
+      vi.advanceTimersByTime(DIRECT_PLAY_STALL_TIMEOUT_MS);
+    };
+    rerender({
+      ...direct,
+      windowKey: "movie:7:720p_3mbps:0:session:0",
+      streamUrl: HLS_URL,
+      isHls: true,
+      viewer: viewer(),
+    });
+
+    expect(decisions).toEqual([]);
+  });
+
+  it("runs a spaced session retry through the render just committed", () => {
+    const earlier: StreamWindowDecision[] = [];
+    const later: StreamWindowDecision[] = [];
+    const props: HookProps = {
+      windowKey: "movie:7:720p_3mbps:0:session:600",
+      streamUrl: HLS_URL,
+      isHls: true,
+      active: true,
+      onDecision: (decision) => earlier.push(decision),
+      viewer: viewer(),
+    };
+    const { result, rerender, duringCommit } = renderWithCommitHook(props);
+
+    act(() => {
+      result.current.sessionLost(900);
+      result.current.sessionLost(900);
+    });
+    duringCommit.run = () => {
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    };
+    rerender({ ...props, onDecision: (decision) => later.push(decision) });
+
+    expect(earlier).toEqual([{ kind: "reload", atSec: 900 }]);
+    expect(later).toEqual([{ kind: "reload", atSec: 900 }]);
   });
 });
 

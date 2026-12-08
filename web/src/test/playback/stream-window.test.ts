@@ -56,11 +56,17 @@ function openWindow(viewer: ViewerStreamInputs | undefined = hlsViewer) {
     viewer,
   };
   controller.sync(inputs);
-  const move = (next: Partial<StreamWindowInputs>) => {
+  controller.enterWindow(inputs.windowKey);
+  /** A render commits its facts; the window follows with the old player. */
+  const commit = (next: Partial<StreamWindowInputs>) => {
     inputs = { ...inputs, ...next };
     controller.sync(inputs);
   };
-  return { controller, decisions, move };
+  const move = (next: Partial<StreamWindowInputs>) => {
+    commit(next);
+    controller.enterWindow(inputs.windowKey);
+  };
+  return { controller, decisions, commit, move };
 }
 
 const reloads = (decisions: StreamWindowDecision[]) =>
@@ -547,6 +553,16 @@ describe("stream window direct-play fallback", () => {
     ]);
   });
 
+  // The stall timer can fire between the commit and the old player's teardown.
+  it("never falls back once the viewer's own mode change is committed", () => {
+    const { controller, decisions, commit } = openWindow(directViewer);
+
+    commit({ windowKey: "movie:1:720p_3mbps:0:session:0", viewer: hlsViewer });
+    controller.directPlayStalled();
+
+    expect(decisions).toEqual([]);
+  });
+
   it("never falls back before direct play was decided", () => {
     const { controller, decisions } = openWindow({
       ...directViewer,
@@ -698,6 +714,23 @@ describe("stream window after a mode switch", () => {
     controller.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
     controller.seekTo(4000, 610);
     vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS);
+
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+    ]);
+  });
+
+  // The old player lives from the commit until the passive effects run.
+  it("still ignores the failed stream once the next window is committed but not entered", () => {
+    const { controller, decisions, commit } = openWindow(hevcCopyViewer);
+
+    controller.decodeFailure();
+    commit({
+      windowKey: "movie:1:1080p_6mbps:0:session:600",
+      viewer: { ...hlsViewer, resolvedMode: "1080p_6mbps" },
+    });
+    controller.sessionLost(700);
+    controller.elementSeekSettled(610, 4000, nextHlsSeekInputOrder());
 
     expect(decisions).toEqual([
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },

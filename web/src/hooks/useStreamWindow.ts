@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -63,10 +64,9 @@ export function useStreamWindow({
   // Written by the player while its element settles a viewer seek.
   const pendingElementSeekOrderRef = useRef<number | null>(null);
 
-  // A passive effect, so the window changes in the same flush that tears the
-  // old stream's player down: until then its reports, a settling element seek
-  // among them, are still judged against the window that made them.
-  useEffect(() => {
+  // At commit, as an effect event would be: a stall or retry timer that fires
+  // before the passive effects must see the mode the viewer just chose.
+  useLayoutEffect(() => {
     controller.sync({
       windowKey,
       onDecision,
@@ -78,6 +78,13 @@ export function useStreamWindow({
       },
     });
   });
+
+  // Passive, so the window changes in the flush that tears the old player
+  // down: until then its reports, a settling element seek among them, are
+  // still the failed stream's.
+  useEffect(() => {
+    controller.enterWindow(windowKey);
+  }, [controller, windowKey]);
 
   useEffect(() => {
     return () => {
