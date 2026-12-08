@@ -254,6 +254,38 @@ func TestHLSRegistryGetOrCreateRoom_StoppedRoomRefusesCreation(t *testing.T) {
 	}
 }
 
+// A room deleted while its failed session is being torn down must not start
+// FFmpeg for a replacement.
+func TestHLSRegistryGetOrCreateRoom_DeletedDuringFailedTeardownRefusesCreation(t *testing.T) {
+	r := newTestHLSRegistry(t)
+	const roomID = int64(7)
+	failed := &HLSSession{IsRoom: true, TempDir: t.TempDir(), Exited: true, ExitErr: errors.New("ffmpeg died")}
+	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, failed)
+	r.sessions.SetDefault(roomHLSSessionKey(roomID), failed)
+
+	var created atomic.Bool
+	result := make(chan error, 1)
+	go func() {
+		_, err := r.getOrCreateRoom(context.Background(), roomID, func() (*HLSSession, error) {
+			created.Store(true)
+			return &HLSSession{IsRoom: true, TempDir: t.TempDir()}, nil
+		})
+		result <- err
+	}()
+
+	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
+	r.markRoomsDeleted([]int64{roomID})
+	releaseCleanup()
+
+	err := waitForHLSSessionCleanupResult(t, result)
+	if !errors.Is(err, errWatchRoomDeleted) {
+		t.Fatalf("err = %v, want errWatchRoomDeleted", err)
+	}
+	if created.Load() {
+		t.Fatal("a room deleted during teardown started a session")
+	}
+}
+
 func TestHLSRegistryRetireSuperseded_KeepsCurrentWindow(t *testing.T) {
 	r := newTestHLSRegistry(t)
 
