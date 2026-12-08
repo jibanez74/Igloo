@@ -4,7 +4,6 @@ import {
   useEffect,
   useId,
   useEffectEvent,
-  useCallback,
 } from "react";
 import type { RefCallback } from "react";
 import { clampPlaybackTime } from "@/lib/video-playback";
@@ -253,14 +252,12 @@ export function useYouTubePlayer(
   const { videoId, autoplay = true, controls = true } = options;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // Boolean state mirrors whether the container node is attached, so the init
-  // effect re-runs the moment the DOM node mounts (the node lives in a ref so we
-  // can mutate it directly; state only exists to re-trigger the effect).
+  // Re-runs the init effect the moment the container node mounts.
   const [containerReady, setContainerReady] = useState(false);
-  const setContainerRef = useCallback((node: HTMLDivElement | null) => {
+  const setContainerRef = (node: HTMLDivElement | null) => {
     containerRef.current = node;
     setContainerReady(node != null);
-  }, []);
+  };
   const playerRef = useRef<YT.Player | null>(null);
   const playerId = `yt-player-${useId().replace(/:/g, "")}`;
   const progressIntervalRef = useRef<number | null>(null);

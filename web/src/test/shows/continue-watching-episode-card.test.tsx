@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ContinueWatchingEpisodeCard from "@/components/shows/ContinueWatchingEpisodeCard";
-import type { ContinueWatchingEpisodeItemType } from "@/types";
+import type { ContinueWatchingEpisodeItemType } from "@/types/home";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 import { linkSearch } from "../helpers/router-link-mock";

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuickConnectApproveCard from "@/components/settings/QuickConnectApproveCard";
 import { DEVICES_KEY } from "@/lib/constants";
 import { forgetEndedSession } from "@/lib/session";
-import type { DeviceType } from "@/types";
+import type { DeviceType } from "@/types/devices";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
 const lookupQuickConnectMock = vi.fn();
@@ -16,7 +16,10 @@ const showActionFailedMock = vi.fn();
 vi.mock("@/lib/api", () => ({
   lookupQuickConnect: (...args: unknown[]) => lookupQuickConnectMock(...args),
   approveQuickConnect: (...args: unknown[]) => approveQuickConnectMock(...args),
-  getDevices: (...args: unknown[]) => getDevicesMock(...args),
+  apiRequest: (endpoint: string) =>
+    endpoint === "/api/devices"
+      ? getDevicesMock()
+      : Promise.reject(new Error(`unexpected ${endpoint}`)),
 }));
 
 vi.mock("@/lib/toast-helpers", () => ({

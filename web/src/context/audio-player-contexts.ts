@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { AudioPlayerActions, AudioPlayerNowPlaying } from "@/types";
+import type { AudioPlayerActions, AudioPlayerNowPlaying } from "@/types/audio-player";
 
 // The player's contexts, apart from the provider that fills them: a hook
 // that only reads one (useEndSession on the login page) must not pull in the

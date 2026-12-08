@@ -7,7 +7,7 @@ import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
 import { TMDB_POSTER_SIZE } from "@/lib/constants";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
-import type { LatestMovieType } from "@/types";
+import type { LatestMovieType } from "@/types/movies";
 
 type MovieCardProps = {
   /**

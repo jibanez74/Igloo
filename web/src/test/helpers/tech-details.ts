@@ -2,7 +2,7 @@
 // /api/movies/{id}/technical-details): a 1080p H.264 video, an English AAC
 // stereo track and an English SubRip subtitle. Override any field per test.
 
-import type { AudioStreamType, SubtitleType, VideoStreamType } from "@/types";
+import type { AudioStreamType, SubtitleType, VideoStreamType } from "@/types/movies";
 import { nullableInt64, nullableString } from "./fixtures";
 
 export function videoStream(

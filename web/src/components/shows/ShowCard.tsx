@@ -5,7 +5,7 @@ import { TMDB_POSTER_SIZE } from "@/lib/constants";
 import { showDetailsQueryOpts } from "@/lib/query-opts";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
-import type { LatestShowType } from "@/types";
+import type { LatestShowType } from "@/types/shows";
 
 type ShowCardProps = {
   show: LatestShowType;

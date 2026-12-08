@@ -1,4 +1,4 @@
-import type { PlaybackProfileType } from "@/types";
+import type { PlaybackProfileType } from "@/types/settings";
 
 const HEADROOM_FACTOR = 0.8;
 

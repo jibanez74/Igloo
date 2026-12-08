@@ -65,7 +65,7 @@ import { routeHead } from "@/lib/route-head";
 import { loadOnEntry } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
-import type { SortOrder } from "@/types";
+import type { SortOrder } from "@/types/api";
 
 const MOVIES_HEAD = routeHead(
   "Movies",

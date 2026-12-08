@@ -2,18 +2,22 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { getLikedTrackIds, toggleLikeTrack } from "@/lib/api";
+import { toggleLikeTrack } from "@/lib/api";
 import { showActionFailed } from "@/lib/toast-helpers";
+import { likedTrackIds as likedIds } from "@/test/helpers/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 import { stubMediaElement } from "../helpers/dom";
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn(),
-  toggleLikeTrack: vi.fn(),
-  recordPlayEvent: vi.fn().mockResolvedValue({ error: false, data: {} }),
-}));
+const likedIdsRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, mockApiRequest } = await import("../helpers/api");
+  return {
+    ...(await mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: likedIdsRequest })),
+    toggleLikeTrack: vi.fn(),
+    recordPlayEvent: vi.fn().mockResolvedValue({ error: false, data: {} }),
+  };
+});
 
 vi.mock("@/lib/toast-helpers", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
@@ -45,10 +49,6 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
-}
-
-function likedIds(ids: number[]) {
-  return { error: false as const, data: { liked_track_ids: ids } };
 }
 
 function PlayerHarness() {
@@ -86,8 +86,8 @@ describe("audio player like button", () => {
   });
 
   it("disables the action until the liked state is known", async () => {
-    const likedQuery = deferred<Awaited<ReturnType<typeof getLikedTrackIds>>>();
-    vi.mocked(getLikedTrackIds).mockReturnValue(likedQuery.promise);
+    const likedQuery = deferred<ReturnType<typeof likedIds>>();
+    likedIdsRequest.mockReturnValue(likedQuery.promise);
     renderPlayer();
 
     const loadingButton = await screen.findByRole("button", {
@@ -107,7 +107,7 @@ describe("audio player like button", () => {
   });
 
   it("shows an unliked heart in both layouts when the track is not liked", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([]));
+    likedIdsRequest.mockResolvedValue(likedIds([]));
     renderPlayer();
 
     // Playback opens the expanded dialog.
@@ -129,7 +129,7 @@ describe("audio player like button", () => {
   });
 
   it("shows a liked heart when the track is in the liked ids", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([TRACK_ID]));
+    likedIdsRequest.mockResolvedValue(likedIds([TRACK_ID]));
     renderPlayer();
 
     const button = await screen.findByRole("button", { name: REMOVE_LABEL });
@@ -137,7 +137,7 @@ describe("audio player like button", () => {
   });
 
   it("optimistically flips the heart and calls the toggle endpoint", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([]));
+    likedIdsRequest.mockResolvedValue(likedIds([]));
     const toggle = deferred<Awaited<ReturnType<typeof toggleLikeTrack>>>();
     vi.mocked(toggleLikeTrack).mockReturnValue(toggle.promise);
     renderPlayer();
@@ -161,7 +161,7 @@ describe("audio player like button", () => {
   });
 
   it("rolls back the heart and shows a toast when the toggle fails", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([]));
+    likedIdsRequest.mockResolvedValue(likedIds([]));
     vi.mocked(toggleLikeTrack).mockRejectedValue(new Error("network down"));
     renderPlayer();
 
@@ -178,7 +178,7 @@ describe("audio player like button", () => {
   });
 
   it("shares pending state when the player layout changes", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([]));
+    likedIdsRequest.mockResolvedValue(likedIds([]));
     const toggle = deferred<Awaited<ReturnType<typeof toggleLikeTrack>>>();
     vi.mocked(toggleLikeTrack).mockReturnValue(toggle.promise);
     renderPlayer();

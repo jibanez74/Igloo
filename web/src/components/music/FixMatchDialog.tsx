@@ -22,10 +22,10 @@ import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { showActionFailed, showUpdated } from "@/lib/toast-helpers";
 import type {
   AlbumSearchResultType,
-  ApiResponseType,
   MusicMatchProvider,
   MusicianMatchResultType,
-} from "@/types";
+} from "@/types/music";
+import type { ApiResponseType } from "@/types/api";
 
 /** What a Fix match dialog fixes: an album or an artist of the library. */
 export type FixMatchTarget =

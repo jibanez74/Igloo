@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProfilePinCard from "@/components/settings/ProfilePinCard";
-import type { AuthUser } from "@/types";
+import type { AuthUser } from "@/types/user";
 import { authUser, authUserData } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 
@@ -13,12 +13,16 @@ const showSuccessMock = vi.fn();
 const showActionFailedMock = vi.fn();
 const showValidationErrorMock = vi.fn();
 
-vi.mock("@/lib/api", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
-  getAuthUser: (...args: unknown[]) => getAuthUserMock(...args),
-  getUserPin: (...args: unknown[]) => getUserPinMock(...args),
-  updateUserPin: (...args: unknown[]) => updateUserPinMock(...args),
-}));
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
+  return {
+    ...(await mockApiRequest(importOriginal, {
+      "/api/auth/user": () => getAuthUserMock(),
+      "/api/user/pin": () => getUserPinMock(),
+    })),
+    updateUserPin: (...args: unknown[]) => updateUserPinMock(...args),
+  };
+});
 
 vi.mock("@/lib/toast-helpers", () => ({
   showSuccess: (...args: unknown[]) => showSuccessMock(...args),

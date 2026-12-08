@@ -1,7 +1,8 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import PlaylistCard from "@/components/shared/PlaylistCard";
-import type { MoviePlaylistSummaryType, PlaylistSummaryType } from "@/types";
+import type { MoviePlaylistSummaryType } from "@/types/movies";
+import type { PlaylistSummaryType } from "@/types/music";
 import { nullableInt64, nullableString, userSummary } from "@/test/helpers/fixtures";
 import { playlistSummary } from "@/test/helpers/music";
 import { renderWithQueryClient } from "@/test/helpers/render";

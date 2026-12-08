@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import MovieDetailsResumeProgress from "@/components/movies/MovieDetailsResumeProgress";
 import { movieMediaRef } from "@/lib/media-ref";
 import { mediaWatchProgressQueryKey } from "@/lib/query-opts";
-import type { WatchProgressType } from "@/types";
+import type { WatchProgressType } from "@/types/playback";
 import { stubApi } from "../helpers/api";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 

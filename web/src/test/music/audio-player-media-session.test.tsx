@@ -15,18 +15,15 @@ import {
   MOTION_PLAYER_CHROME_BUTTON_CLASS,
   MOTION_PLAYER_CHROME_ENTER_CLASS,
 } from "@/lib/constants";
-import type { TrackType } from "@/types";
+import type { TrackType } from "@/types/music";
 import { nullableInt64 } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 import { stubMediaElement } from "../helpers/dom";
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-}));
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
+  return mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds() });
+});
 
 const prefersCoarse = vi.hoisted(() => ({ value: false }));
 vi.mock("@/hooks/use-coarse-pointer", () => ({

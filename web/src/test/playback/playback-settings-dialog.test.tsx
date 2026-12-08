@@ -7,11 +7,8 @@ import {
   MOVIE_TECHNICAL_DETAILS_KEY,
   PLAYBACK_SETTINGS_SUMMARY_LOADING,
 } from "@/lib/constants";
-import type {
-  ApiResponseType,
-  MovieTechnicalDetailsResponse,
-  SubtitleType,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { MovieTechnicalDetailsResponse, SubtitleType } from "@/types/movies";
 import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {

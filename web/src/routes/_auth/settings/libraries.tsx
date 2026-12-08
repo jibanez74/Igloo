@@ -43,7 +43,8 @@ import {
 } from "@/lib/constants";
 import { trimmedOrNull } from "@/lib/nullable";
 import { cn } from "@/lib/utils";
-import type { ApiResponseType, SettingsType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { SettingsType } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 

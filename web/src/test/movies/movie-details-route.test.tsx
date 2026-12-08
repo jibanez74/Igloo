@@ -6,12 +6,12 @@ import {
   DETAIL_PAGE_CONTENT_ENTER_CLASS,
   PLAYBACK_SETTINGS_KEY,
 } from "@/lib/constants";
+import type { ApiResponseType } from "@/types/api";
 import type {
-  ApiResponseType,
   LibraryMovieDetailsResponse,
   MovieTechnicalDetailsResponse,
-  WatchProgressType,
-} from "@/types";
+} from "@/types/movies";
+import type { WatchProgressType } from "@/types/playback";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetDevicePlaybackPreferencesCache,

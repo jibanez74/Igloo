@@ -3,10 +3,9 @@ import type {
   MoviePlaylistSummaryType,
   MovieTechnicalDetailsResponse,
   MoviesLibraryListItemType,
-  PlaybackSettingsType,
-  WatchProgressType,
-  PrerollTrailer,
-} from "../../src/types";
+} from "../../src/types/movies";
+import type { PlaybackSettingsType } from "../../src/types/settings";
+import type { WatchProgressType, PrerollTrailer } from "../../src/types/playback";
 import { nullableFloat64, nullableInt64, nullableString } from "../e2e-api";
 
 /** The movie mock-api-server.ts serves to the mocked player specs. */

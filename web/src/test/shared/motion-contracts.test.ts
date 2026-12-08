@@ -13,8 +13,6 @@ import {
   CONTENT_FADE_TRANSITION_MS,
   DETAIL_PAGE_CONTENT_ENTER_CLASS,
   MOTION_CONTROL_THUMB_TRANSFORM_CLASS,
-  MOTION_DURATION_MICRO_MS,
-  MOTION_DURATION_PAGE_MS,
   MOTION_DURATION_STANDARD_MS,
   MOTION_LOADING_STATE_CLASS,
   MOTION_MEDIA_OVERLAY_ENTER_CLASS,
@@ -35,17 +33,7 @@ import {
   MOTION_TRACK_ROW_CLASS,
 } from "@/lib/constants";
 import * as constants from "@/lib/constants";
-import { MOTION_DURATIONS_MS } from "@/lib/theme-tokens";
-
-/** The `duration-<name>` utility of a duration on the motion scale. */
-function durationClass(durationMs: number) {
-  const name = Object.entries(MOTION_DURATIONS_MS).find(
-    ([, value]) => value === durationMs,
-  )?.[0];
-  if (!name) throw new Error(`${durationMs}ms is not on the motion scale`);
-
-  return `duration-${name}`;
-}
+import { THEME_SWITCH_CLASS } from "@/lib/theme";
 
 function findInlineMotionViolations(name: string, source: string) {
   const violations: string[] = [];
@@ -179,11 +167,16 @@ function findButtonTransitionOverrides(name: string, source: string) {
 }
 
 describe("motion contracts", () => {
-  it("exports shared duration tokens", () => {
-    expect(MOTION_DURATION_MICRO_MS).toBe(150);
-    expect(MOTION_DURATION_STANDARD_MS).toBe(200);
-    expect(MOTION_DURATION_PAGE_MS).toBe(300);
+  it("fades content over the standard duration", () => {
     expect(CONTENT_FADE_TRANSITION_MS).toBe(MOTION_DURATION_STANDARD_MS);
+  });
+
+  it("cross-fades a theme switch for as long as theme.ts waits", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/assets/styles.css"), "utf8");
+    const rule = new RegExp(`html\\.${THEME_SWITCH_CLASS} \\*::after \\{([^}]*)\\}`);
+    const times = css.match(rule)?.[1].match(/\b[\d.]+m?s\b/g) ?? [];
+    expect(times).toHaveLength(5);
+    expect(new Set(times)).toEqual(new Set([`${MOTION_DURATION_STANDARD_MS}ms`]));
   });
 
   it("keeps existing contracts reduced-motion safe", () => {
@@ -222,19 +215,19 @@ describe("motion contracts", () => {
       "motion-reduce:transition-none",
     );
     expect(MOTION_MICRO_OPACITY_CLASS).toContain(
-      durationClass(MOTION_DURATION_MICRO_MS),
+      "duration-micro",
     );
     expect(MOTION_MICRO_COLORS_CLASS).toContain(
       "motion-reduce:transition-none",
     );
     expect(MOTION_MICRO_COLORS_CLASS).toContain(
-      durationClass(MOTION_DURATION_MICRO_MS),
+      "duration-micro",
     );
     expect(MOTION_PROGRESS_FILL_CLASS).toContain(
       "motion-reduce:transition-none",
     );
     expect(MOTION_PROGRESS_FILL_CLASS).toContain(
-      durationClass(MOTION_DURATION_MICRO_MS),
+      "duration-micro",
     );
     expect(MOTION_PROGRESS_THUMB_REVEAL_CLASS).toBe(
       MOTION_MICRO_OPACITY_CLASS,
@@ -243,13 +236,13 @@ describe("motion contracts", () => {
       "motion-reduce:transition-none",
     );
     expect(MOTION_CONTROL_THUMB_TRANSFORM_CLASS).toContain(
-      durationClass(MOTION_DURATION_STANDARD_MS),
+      "duration-standard",
     );
     expect(MOTION_SETTINGS_SURFACE_CLASS).toContain(
       "motion-reduce:transition-none",
     );
     expect(MOTION_SETTINGS_SURFACE_CLASS).toContain(
-      durationClass(MOTION_DURATION_STANDARD_MS),
+      "duration-standard",
     );
     expect(MOTION_TRACK_ROW_CLASS).toContain(
       "motion-reduce:transition-none",
@@ -279,7 +272,7 @@ describe("motion contracts", () => {
       "motion-reduce:translate-y-0",
     );
     expect(MOTION_MEDIA_OVERLAY_ENTER_CLASS).toContain(
-      durationClass(MOTION_DURATION_STANDARD_MS),
+      "duration-standard",
     );
     expect(MOTION_PLAYER_CHROME_ENTER_CLASS).toContain(
       "motion-reduce:animate-none",
@@ -291,19 +284,19 @@ describe("motion contracts", () => {
       "motion-reduce:translate-y-0",
     );
     expect(MOTION_PLAYER_CHROME_ENTER_CLASS).toContain(
-      durationClass(MOTION_DURATION_STANDARD_MS),
+      "duration-standard",
     );
     expect(MOTION_PLAYER_CHROME_BUTTON_CLASS).toBe(MOTION_MICRO_CONTROL_CLASS);
     expect(MOTION_PAGE_ENTER_CLASS).toContain("motion-reduce:animate-none");
     expect(MOTION_PAGE_ENTER_CLASS).toContain("motion-reduce:translate-y-0");
     expect(MOTION_PAGE_ENTER_CLASS).toContain(
-      durationClass(MOTION_DURATION_PAGE_MS),
+      "duration-page",
     );
     expect(MOTION_SECTION_ENTER_CLASS).toContain(
       "motion-reduce:animate-none",
     );
     expect(MOTION_SECTION_ENTER_CLASS).toContain(
-      durationClass(MOTION_DURATION_STANDARD_MS),
+      "duration-standard",
     );
     expect(MOTION_SECTION_ENTER_DELAYED_CLASS).toContain("delay-75");
     expect(MOTION_SECTION_ENTER_DELAYED_CLASS).toContain(

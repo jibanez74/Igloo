@@ -53,10 +53,7 @@ import {
   showActionFailed,
   showSuccess,
 } from "@/lib/toast-helpers";
-import type {
-  GeneralSettingsType,
-  UpdateGeneralSettingsRequest,
-} from "@/types";
+import type { GeneralSettingsType, UpdateGeneralSettingsRequest } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 

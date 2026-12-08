@@ -1,5 +1,5 @@
 import { vi, type Mock } from "vitest";
-import type { AudioPlayerActions, AudioPlayerNowPlaying } from "@/types";
+import type { AudioPlayerActions, AudioPlayerNowPlaying } from "@/types/audio-player";
 
 // A stand-in for both audio player hooks, for route and component tests that
 // render without an AudioPlayerProvider. Point the hooks at this module:

@@ -3,7 +3,7 @@ import type { Page, Response } from "@playwright/test";
 
 import { STREAM_MODES } from "../src/lib/constants";
 import { getPrimaryVideoStream } from "../src/lib/playback";
-import type { PlaybackVideoStreamType } from "../src/types";
+import type { PlaybackVideoStreamType } from "../src/types/playback";
 import { loginPageViaApi } from "./e2e-auth";
 import { intEnv, requireRealInstance } from "./e2e-env";
 import {

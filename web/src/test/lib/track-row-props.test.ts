@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { trackRowProps } from "@/lib/track-row-props";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 
 function track(overrides: Partial<PlayableTrackData> = {}): PlayableTrackData {
   return {

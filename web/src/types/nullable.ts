@@ -1,14 +1,7 @@
-export type NullableString = {
-  String: string;
-  Valid: boolean;
-};
+import type { components } from "./openapi.gen";
 
-export type NullableInt64 = {
-  Int64: number;
-  Valid: boolean;
-};
+export type NullableString = components["schemas"]["SqlNullString"];
 
-export type NullableFloat64 = {
-  Float64: number;
-  Valid: boolean;
-};
+export type NullableInt64 = components["schemas"]["SqlNullInt64"];
+
+export type NullableFloat64 = components["schemas"]["SqlNullFloat64"];

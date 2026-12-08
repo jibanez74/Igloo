@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AudioPlayerNowPlayingContext } from "@/context/audio-player-contexts";
-import type { PlaybackSettingsType } from "@/types";
+import type { PlaybackSettingsType } from "@/types/settings";
 import { jsonResponse, requestURL } from "../helpers/api";
 import { authUser, playbackSettings } from "../helpers/fixtures";
 import { renderRoute } from "../helpers/render-route";

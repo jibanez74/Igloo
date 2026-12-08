@@ -14,7 +14,7 @@ import { unwrapString } from "@/lib/nullable";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { SimpleMusicianType } from "@/types";
+import type { SimpleMusicianType } from "@/types/music";
 
 type MusicianCardProps = {
   musician: SimpleMusicianType;

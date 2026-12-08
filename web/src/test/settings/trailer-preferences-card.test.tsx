@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TrailerPreferencesCard from "@/components/settings/TrailerPreferencesCard";
 import { BUSY_CONTROL_CLASS, LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
-import type { TrailerPreferencesData } from "@/types";
+import type { TrailerPreferencesData } from "@/types/playback";
 import { mutationSettled, renderAcrossSessions } from "../helpers/session";
 import { renderWithQueryClient } from "../helpers/render";
 
@@ -14,11 +14,15 @@ const getTmdbStatusMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  getTrailerPreferences: (...args: unknown[]) =>
-    getTrailerPreferencesMock(...args),
+  apiRequest: (endpoint: string) => {
+    if (endpoint === "/api/tmdb/status") return getTmdbStatusMock();
+    if (endpoint === "/api/user/preferences/trailers") {
+      return getTrailerPreferencesMock();
+    }
+    return Promise.reject(new Error(`unexpected ${endpoint}`));
+  },
   updateTrailerPreferences: (...args: unknown[]) =>
     updateTrailerPreferencesMock(...args),
-  getTmdbStatus: (...args: unknown[]) => getTmdbStatusMock(...args),
 }));
 
 vi.mock("@/lib/toast-helpers", () => ({

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DETAIL_PAGE_CONTENT_ENTER_CLASS } from "@/lib/constants";
 import { musicianDetailsQueryOpts } from "@/lib/query-opts";
-import type { MusicianDetailsResponseType, MusicianTrackType } from "@/types";
+import type { MusicianDetailsResponseType, MusicianTrackType } from "@/types/music";
 import { countFetchRequests, stubApi, type StubApiRoute } from "../helpers/api";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";

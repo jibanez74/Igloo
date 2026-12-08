@@ -54,21 +54,12 @@ export type TheaterMovieType = components["schemas"]["TheaterMovie"];
 // Library movie details (from GET /api/movies/details/{id}) - full movie object (nullable fields use Go nullable wrappers)
 export type LibraryMovieDetailsMovieType = components["schemas"]["Movie"];
 
-// Library cast row (GET /api/movies/details/:id cast array)
-export type LibraryMovieCastType = components["schemas"]["MovieCastCredit"];
-
 // Library crew row (GET /api/movies/details/:id crew array)
 export type LibraryMovieCrewType = components["schemas"]["MovieCrewCredit"];
-
-// Library genre row (GET /api/movies/details/:id genres array)
-export type LibraryMovieGenreType = components["schemas"]["MovieGenre"];
 
 // Library production company row (GET /api/movies/details/:id production_companies array)
 export type LibraryMovieProductionCompanyType =
   components["schemas"]["MovieProductionCompany"];
-
-// Library extra video (GET /api/movies/details/:id extra_videos array)
-export type LibraryMovieExtraVideoType = components["schemas"]["ExtraVideo"];
 
 // Full response from GET /api/movies/details/:id
 export type LibraryMovieDetailsResponse =

@@ -5,7 +5,7 @@ import HomeMediaSection from "@/components/home/HomeMediaSection";
 import InTheatersCard from "@/components/home/InTheatersCard";
 import { HOME_RAIL_POSTER_ITEM_CLASS } from "@/lib/constants";
 import { parseCatalogDate } from "@/lib/format";
-import type { TheaterMovieType } from "@/types";
+import type { TheaterMovieType } from "@/types/movies";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 export default function MoviesInTheaters() {

@@ -4,11 +4,9 @@ import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
 import { AUTH_USER_KEY, NOTIFICATIONS_UNREAD_COUNT_KEY } from "@/lib/constants";
-import type {
-  ApiResponseType,
-  CreateNotificationResponseType,
-  TmdbSearchResultType,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { CreateNotificationResponseType } from "@/types/notifications";
+import type { TmdbSearchResultType } from "@/types/movies";
 import { authUserData } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 

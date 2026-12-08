@@ -16,7 +16,7 @@ import {
   PLAYER_ICON_BUTTON_CLASS,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import type { TrackType } from "@/types";
+import type { TrackType } from "@/types/music";
 
 type NowPlayingDialogProps = {
   track: TrackType;

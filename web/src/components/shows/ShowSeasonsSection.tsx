@@ -10,7 +10,7 @@ import {
 } from "@/lib/constants";
 import { seasonLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { ShowSeasonSummaryType } from "@/types";
+import type { ShowSeasonSummaryType } from "@/types/shows";
 
 type ShowSeasonsSectionProps = {
   showId: number;

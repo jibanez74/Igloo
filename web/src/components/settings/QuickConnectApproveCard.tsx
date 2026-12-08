@@ -17,12 +17,12 @@ import { devicesQueryOpts } from "@/lib/query-opts";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
 import { describedBy } from "@/lib/utils";
 import { useFocusHandoff } from "@/hooks/useFocusHandoff";
+import type { ApiResponseType } from "@/types/api";
 import type {
-  ApiResponseType,
   DeviceType,
   DevicesListResponseType,
   QuickConnectLookupType,
-} from "@/types";
+} from "@/types/devices";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const CODE_LENGTH = 6;

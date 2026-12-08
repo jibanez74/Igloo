@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ChapterMenu from "@/components/playback/ChapterMenu";
-import type { ChapterType } from "@/types";
+import type { ChapterType } from "@/types/movies";
 
 function makeChapter(overrides: Partial<ChapterType>): ChapterType {
   return {

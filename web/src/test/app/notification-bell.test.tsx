@@ -4,12 +4,12 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import NotificationBell from "@/components/app/NotificationBell";
 import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants";
 import { authUserQueryOpts } from "@/lib/query-opts";
+import type { ApiResponseType } from "@/types/api";
 import type {
-  ApiResponseType,
   NotificationListItemType,
   NotificationsListResponseType,
   UnreadNotificationCountResponseType,
-} from "@/types";
+} from "@/types/notifications";
 import { authUser } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
@@ -24,15 +24,13 @@ const toastMocks = vi.hoisted(() => ({
   showActionFailed: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
   return {
-    ...actual,
-    getNotifications: (...args: unknown[]) => apiMocks.getNotifications(...args),
-    getUnreadNotificationCount: (...args: unknown[]) =>
-      apiMocks.getUnreadNotificationCount(...args),
+    ...(await mockApiRequest(importOriginal, {
+      "/api/notifications": () => apiMocks.getNotifications(),
+      "/api/notifications/unread-count": () => apiMocks.getUnreadNotificationCount(),
+    })),
     markNotificationRead: (...args: unknown[]) =>
       apiMocks.markNotificationRead(...args),
     markAllNotificationsRead: (...args: unknown[]) =>

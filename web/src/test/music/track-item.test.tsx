@@ -2,23 +2,26 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import TrackActionsMenu from "@/components/music/TrackActionsMenu";
 import TrackItem from "@/components/music/TrackItem";
-import { getLikedTrackIds, toggleLikeTrack } from "@/lib/api";
+import { toggleLikeTrack } from "@/lib/api";
 import {
   LIKED_TRACK_IDS_KEY,
   MOTION_TRACK_PLAY_BUTTON_CLASS,
   MOTION_TRACK_ROW_CLASS,
 } from "@/lib/constants";
+import { likedTrackIds as likedIds } from "@/test/helpers/api";
 import { expectNoClass } from "@/test/helpers/dom";
 import { renderWithQueryClient } from "@/test/helpers/render";
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-  toggleLikeTrack: vi.fn(),
-}));
+const likedIdsRequest = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ error: false, data: { liked_track_ids: [] } }),
+);
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, mockApiRequest } = await import("../helpers/api");
+  return {
+    ...(await mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: likedIdsRequest })),
+    toggleLikeTrack: vi.fn(),
+  };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -41,10 +44,6 @@ function expectButtonTransition(button: HTMLElement) {
   expect(
     [...button.classList].filter(name => /^transition(-|$)/.test(name)),
   ).toEqual([BUTTON_TRANSITION_CLASS]);
-}
-
-function likedIds(ids: number[]) {
-  return { error: false as const, data: { liked_track_ids: ids } };
 }
 
 describe("TrackItem motion", () => {
@@ -93,8 +92,8 @@ describe("TrackItem motion", () => {
 
 describe("TrackItem like button", () => {
   it("stays focusable while liked status loads", async () => {
-    const status = deferred<Awaited<ReturnType<typeof getLikedTrackIds>>>();
-    vi.mocked(getLikedTrackIds).mockReturnValue(status.promise);
+    const status = deferred<ReturnType<typeof likedIds>>();
+    likedIdsRequest.mockReturnValue(status.promise);
 
     renderWithQueryClient(
       <TrackItem
@@ -127,7 +126,7 @@ describe("TrackItem like button", () => {
   // The row's icons share one look: ghost buttons resting in the muted
   // colour. A liked heart keeps the destructive colour as its state.
   it("draws the like toggle as a row icon whose colour is its state", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([7]));
+    likedIdsRequest.mockResolvedValue(likedIds([7]));
 
     renderWithQueryClient(
       <TrackItem
@@ -155,7 +154,7 @@ describe("TrackItem like button", () => {
   });
 
   it("toggles the cached liked ids through the shared mutation", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([]));
+    likedIdsRequest.mockResolvedValue(likedIds([]));
     vi.mocked(toggleLikeTrack).mockResolvedValue({
       error: false,
       data: { track_id: 7, is_liked: true },
@@ -189,7 +188,7 @@ describe("TrackItem like button", () => {
   });
 
   it("rolls back only the failed track when another toggle succeeds", async () => {
-    vi.mocked(getLikedTrackIds).mockResolvedValue(likedIds([]));
+    likedIdsRequest.mockResolvedValue(likedIds([]));
     const firstToggle = deferred<Awaited<ReturnType<typeof toggleLikeTrack>>>();
     const secondToggle = deferred<Awaited<ReturnType<typeof toggleLikeTrack>>>();
     vi.mocked(toggleLikeTrack).mockImplementation(trackId =>
@@ -247,7 +246,7 @@ describe("TrackItem like button", () => {
   });
 
   it("refetches canonical ids when the cache is invalid at success", async () => {
-    vi.mocked(getLikedTrackIds)
+    likedIdsRequest
       .mockResolvedValueOnce(likedIds([]))
       .mockResolvedValueOnce(likedIds([7]));
     const toggle = deferred<Awaited<ReturnType<typeof toggleLikeTrack>>>();
@@ -283,7 +282,7 @@ describe("TrackItem like button", () => {
     });
 
     await waitFor(() => {
-      expect(getLikedTrackIds).toHaveBeenCalledTimes(2);
+      expect(likedIdsRequest).toHaveBeenCalledTimes(2);
       expect(queryClient.getQueryData([LIKED_TRACK_IDS_KEY])).toEqual(
         likedIds([7]),
       );

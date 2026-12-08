@@ -1,20 +1,23 @@
+import type { ContinueWatchingItemType } from "../src/types/home";
+import type { DeviceType } from "../src/types/devices";
 import type {
-  ContinueWatchingItemType,
-  DeviceType,
   GeneralSettingsType,
+  PlaybackSettingsType,
+  SettingsType,
+} from "../src/types/settings";
+import type {
   LatestShowType,
+  ShowEpisodePlaybackDataType,
+  ShowEpisodeTechnicalDetailsDataType,
+} from "../src/types/shows";
+import type {
   MovieGenresDataType,
   MoviePlaylistsListResponseType,
   MovieTechnicalDetailsResponse,
-  MusicStatsType,
-  NotificationTitle,
-  PlaybackSettingsType,
-  SettingsType,
-  ShowEpisodePlaybackDataType,
-  ShowEpisodeTechnicalDetailsDataType,
-  WatchProgressType,
-  TrailerPreferencesData,
-} from "../src/types";
+} from "../src/types/movies";
+import type { MusicStatsType } from "../src/types/music";
+import type { NotificationTitle } from "../src/types/notifications";
+import type { WatchProgressType, TrailerPreferencesData } from "../src/types/playback";
 import {
   apiResponse,
   nullableFloat64,

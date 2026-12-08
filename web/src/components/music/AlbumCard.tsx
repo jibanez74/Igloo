@@ -20,7 +20,7 @@ import {
 import { unwrapString } from "@/lib/nullable";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { cn } from "@/lib/utils";
-import type { SimpleAlbumType } from "@/types";
+import type { SimpleAlbumType } from "@/types/music";
 
 type AlbumCardProps = {
   album: SimpleAlbumType;

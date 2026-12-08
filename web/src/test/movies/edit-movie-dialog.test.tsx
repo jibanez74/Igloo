@@ -8,7 +8,8 @@ import {
   MOVIES_LIBRARY_KEY,
   SEARCH_CATEGORY_KEYS,
 } from "@/lib/constants";
-import type { ApiResponseType, LibraryMovieDetailsMovieType, TmdbSearchResultType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { LibraryMovieDetailsMovieType, TmdbSearchResultType } from "@/types/movies";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {

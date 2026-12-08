@@ -7,7 +7,7 @@ import { apiResponse, fulfillJSON, pagedList, nullableFloat64, nullableInt64, nu
 import { mockApi } from "./e2e-mock-api";
 import { expectPageHasNoHorizontalScroll, tabTo, VIEWPORTS } from "./e2e-layout";
 import type { PersonData } from "../src/types/people";
-import type { LibraryMovieDetailsResponse } from "../src/types";
+import type { LibraryMovieDetailsResponse } from "../src/types/movies";
 
 const movie: LibraryMovieDetailsResponse = {
   movie: { id: 711, title: "Library Movie", adult: false, tmdb_id: nullableInt64(10), imdb_id: nullableString(), poster_path: nullableString(), backdrop_path: nullableString(), language: nullableString("en"), year: nullableInt64(2024), release_date: nullableString("2024-01-01"), overview: nullableString("Movie overview."), tag_line: nullableString(), certification: nullableString(), critic_rating: nullableFloat64(), audience_rating: nullableFloat64(), revenue: nullableFloat64(), budget: nullableFloat64(), run_time: nullableInt64(100), duration: nullableFloat64(6000) },

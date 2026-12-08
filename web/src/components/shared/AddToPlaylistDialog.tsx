@@ -28,7 +28,7 @@ import {
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
-import type { ApiFailureType } from "@/types";
+import type { ApiFailureType } from "@/types/api";
 
 const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = {
   music: ListMusic,

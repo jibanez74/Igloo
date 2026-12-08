@@ -15,7 +15,8 @@ import { PLAYLIST_COLLAGE_SIZE, playlistArtUrls } from "@/lib/playlist-art";
 import { unwrapString } from "@/lib/nullable";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
-import type { MoviePlaylistSummaryType, PlaylistSummaryType } from "@/types";
+import type { MoviePlaylistSummaryType } from "@/types/movies";
+import type { PlaylistSummaryType } from "@/types/music";
 
 /**
  * What differs between a music and a movie playlist card, by `content_type`.

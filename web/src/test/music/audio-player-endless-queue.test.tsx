@@ -6,17 +6,17 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import type { TrackListItemType } from "@/types";
+import type { TrackListItemType } from "@/types/music";
 import { stubMediaElement } from "../helpers/dom";
 
 vi.mock("@/lib/api", () => ({
   getShuffleTracks: vi.fn(),
   getTracksPaginated: vi.fn(),
   recordPlayEvent: vi.fn(),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
+  apiRequest: (endpoint: string) =>
+    endpoint === "/api/music/tracks/liked-ids"
+      ? Promise.resolve({ error: false, data: { liked_track_ids: [] } })
+      : Promise.reject(new Error(`unexpected ${endpoint}`)),
   toggleLikeTrack: vi.fn(),
 }));
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PrerollPlayer from "@/components/playback/PrerollPlayer";
 import { PREROLL_MOVIE_WARMUP_SEC } from "@/lib/constants";
-import type { PrerollTrailer } from "@/types";
+import type { PrerollTrailer } from "@/types/playback";
 
 type FakeYouTubePlayer = {
   isReady: boolean;

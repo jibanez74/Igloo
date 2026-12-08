@@ -7,10 +7,8 @@ import {
   DIALOG_SCROLL_CONTENT_CLASS,
   MOVIE_TECHNICAL_DETAILS_KEY,
 } from "@/lib/constants";
-import type {
-  ApiResponseType,
-  MovieTechnicalDetailsResponse,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { MovieTechnicalDetailsResponse } from "@/types/movies";
 import { jsonResponse } from "../helpers/api";
 import {
   nullableFloat64,

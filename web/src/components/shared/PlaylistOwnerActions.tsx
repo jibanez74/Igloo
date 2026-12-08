@@ -14,7 +14,7 @@ import {
 } from "@/lib/playlist-kinds";
 import { showActionFailed, showDeleted } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 
 type PlaylistOwnerActionsProps = {
   kind: PlaylistKind;

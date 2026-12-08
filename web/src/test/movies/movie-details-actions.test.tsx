@@ -11,11 +11,9 @@ import {
   MOVIE_PLAYLISTS_KEY,
   MOVIE_WATCH_PROGRESS_KEY,
 } from "@/lib/constants";
-import type {
-  ApiResponseType,
-  LibraryMovieDetailsMovieType,
-  WatchProgressType,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { LibraryMovieDetailsMovieType } from "@/types/movies";
+import type { WatchProgressType } from "@/types/playback";
 import { stubApi } from "../helpers/api";
 import { moviePlaylistSummary } from "../helpers/movies";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";

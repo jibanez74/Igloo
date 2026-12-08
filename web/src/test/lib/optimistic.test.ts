@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { restoreOptimistic, writeOptimistically } from "@/lib/optimistic";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 import { createTestQueryClient } from "../helpers/render";
 
 type Liked = ApiResponseType<{ is_liked: boolean }>;

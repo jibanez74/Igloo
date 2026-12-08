@@ -13,7 +13,8 @@ import { catalogYear, pluralize } from "@/lib/format";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { handleRadioListKey } from "@/lib/radio-list";
-import type { ApiResponseType, TmdbSearchMoviesRequest, TmdbSearchResultType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { TmdbSearchMoviesRequest, TmdbSearchResultType } from "@/types/movies";
 
 type TmdbMoviePickerProps = {
   confirmLabel: string;

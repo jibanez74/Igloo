@@ -87,7 +87,7 @@ import { Button } from "@/components/ui/button";
 import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import RequestAlbumDialog from "@/components/music/RequestAlbumDialog";
 import RequestTrackDialog from "@/components/music/RequestTrackDialog";
-import type { TrackListItemType, VirtualItem } from "@/types";
+import type { TrackListItemType, VirtualItem } from "@/types/music";
 import {
   musicSearchSchema,
   type MusicSearchParams,

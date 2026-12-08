@@ -30,7 +30,7 @@ import { unwrapInt, unwrapString } from "@/lib/nullable";
 import { showSeasonEpisodesQueryOpts } from "@/lib/query-opts";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
-import type { ShowEpisodeType } from "@/types";
+import type { ShowEpisodeType } from "@/types/shows";
 
 type ShowSeasonEpisodeListProps = {
   showId: number;

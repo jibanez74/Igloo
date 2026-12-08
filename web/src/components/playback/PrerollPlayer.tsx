@@ -21,7 +21,7 @@ import { fullscreenToggleLabel } from "@/lib/fullscreen";
 import { shouldIgnorePlayerShortcut } from "@/lib/player-shortcuts";
 import { cn } from "@/lib/utils";
 import { buildYouTubeThumbnailUrl } from "@/lib/youtube-thumb-url";
-import type { PrerollTrailer } from "@/types";
+import type { PrerollTrailer } from "@/types/playback";
 
 type PrerollPlayerProps = {
   /** The queue; undefined while it is still being fetched. */

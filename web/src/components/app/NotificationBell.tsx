@@ -32,10 +32,7 @@ import {
 } from "@/lib/query-opts";
 import { showActionFailed } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
-import type {
-  NotificationListItemType,
-  NotificationTitle,
-} from "@/types";
+import type { NotificationListItemType, NotificationTitle } from "@/types/notifications";
 
 const NOTIFICATION_TITLE_LABELS: Partial<Record<string, string>> = {
   [NOTIFICATION_TITLES.MOVIE_REQUEST]: "Movie request",

@@ -19,7 +19,8 @@ import {
 } from "@/lib/query-opts";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
-import type { ContinueWatchingItemType, LatestMovieType } from "@/types";
+import type { ContinueWatchingItemType } from "@/types/home";
+import type { LatestMovieType } from "@/types/movies";
 
 type Featured = {
   /** Why this title is here, above its name. */

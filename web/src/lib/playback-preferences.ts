@@ -15,7 +15,7 @@ import {
   STREAM_MODES,
   SUBTITLE_OFF_VALUE,
 } from "./constants";
-import type { DevicePlaybackPreferences } from "@/types";
+import type { DevicePlaybackPreferences } from "@/types/playback";
 
 // device-playback-preferences.test.ts pins the format.
 export const PLAYBACK_PREFERENCES_STORAGE_PREFIX = "igloo-playback-prefs:";

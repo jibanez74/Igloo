@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { usePrerollQueue } from "@/hooks/usePrerollQueue";
-import type { PrerollTrailer } from "@/types";
+import type { PrerollTrailer } from "@/types/playback";
 
 type HookProps = Parameters<typeof usePrerollQueue>[0];
 

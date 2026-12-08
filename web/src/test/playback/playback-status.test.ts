@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { derivePlaybackStatus } from "@/lib/video-playback";
-import type { StreamModeId } from "@/types";
+import type { StreamModeId } from "@/types/playback";
 
 describe("derivePlaybackStatus", () => {
   it.each<StreamModeId>(["direct", "720p_3mbps"])(

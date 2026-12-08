@@ -8,7 +8,8 @@ import {
   WATCH_ROOM_KEY,
   WATCH_ROOMS_KEY,
 } from "@/lib/constants";
-import type { ApiResponseType, WatchRoomType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { WatchRoomType } from "@/types/watch-rooms";
 import { renderWithQueryClient } from "@/test/helpers/render";
 
 const deleteWatchRoomMock = vi.fn();
@@ -49,15 +50,18 @@ vi.mock("@/components/ui/avatar", () => ({
   ),
 }));
 
-vi.mock("@/lib/api", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
-  deleteWatchRoom: (...args: unknown[]) => deleteWatchRoomMock(...args),
-  leaveWatchRoom: (...args: unknown[]) => leaveWatchRoomMock(...args),
-  updateWatchRoomMembers: (...args: unknown[]) =>
-    updateWatchRoomMembersMock(...args),
-  getWatchRoomInviteUsers: (...args: unknown[]) =>
-    getWatchRoomInviteUsersMock(...args),
-}));
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
+  return {
+    ...(await mockApiRequest(importOriginal, {
+      "/api/users": () => getWatchRoomInviteUsersMock(),
+    })),
+    deleteWatchRoom: (...args: unknown[]) => deleteWatchRoomMock(...args),
+    leaveWatchRoom: (...args: unknown[]) => leaveWatchRoomMock(...args),
+    updateWatchRoomMembers: (...args: unknown[]) =>
+      updateWatchRoomMembersMock(...args),
+  };
+});
 
 vi.mock("@/lib/toast-helpers", async () => {
   const actual =

@@ -62,11 +62,8 @@ import { cn } from "@/lib/utils";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { parseRouteId } from "@/lib/route-id";
 import { listenHead, routeHead } from "@/lib/route-head";
-import type {
-  PlayableTrackData,
-  PlaylistDetailResponseType,
-  PlaylistTrackType,
-} from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
+import type { PlaylistDetailResponseType, PlaylistTrackType } from "@/types/music";
 
 // A playlist row already carries every field the player needs, including the
 // per-track album/artist. Keep it as PlayableTrackData and hand that to the

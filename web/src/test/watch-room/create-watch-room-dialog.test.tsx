@@ -9,13 +9,15 @@ import {
   WATCH_ROOM_INVITE_USERS_KEY,
   WATCH_ROOMS_KEY,
 } from "@/lib/constants";
+import type { ApiResponseType } from "@/types/api";
 import type {
-  ApiResponseType,
   CreateWatchRoomResponseType,
-  MovieTechnicalDetailsResponse,
   WatchRoomInviteUsersResponseType,
-} from "@/types";
-import type { SubtitleType } from "@/types/movies";
+} from "@/types/watch-rooms";
+import type {
+  MovieTechnicalDetailsResponse,
+  SubtitleType,
+} from "@/types/movies";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
@@ -61,15 +63,13 @@ vi.mock("@tanstack/react-router", async () =>
   }),
 );
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
   return {
-    ...actual,
+    ...(await mockApiRequest(importOriginal, {
+      "/api/movies/22/technical-details": () => getMovieTechnicalDetailsMock(),
+    })),
     createWatchRoom: (...args: unknown[]) => createWatchRoomMock(...args),
-    getMovieTechnicalDetails: (...args: unknown[]) =>
-      getMovieTechnicalDetailsMock(...args),
   };
 });
 

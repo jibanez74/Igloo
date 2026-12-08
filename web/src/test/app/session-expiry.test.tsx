@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AudioPlayerActionsContext } from "@/context/audio-player-contexts";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { getNotifications } from "@/lib/api";
+import { apiRequest } from "@/lib/api";
 import { authUserQueryOpts } from "@/lib/query-opts";
 import { beginEndingSession, forgetEndedSession } from "@/lib/session";
 import type { AudioPlayerActions } from "@/types/audio-player";
@@ -109,7 +109,7 @@ describe("a session that ends while the shell is open", () => {
 
     server.auth = "unauthorized";
     await act(async () => {
-      await Promise.all([getNotifications(), getNotifications(), getNotifications()]);
+      await Promise.all([1, 2, 3].map(() => apiRequest("/api/notifications")));
     });
 
     await waitFor(() => {

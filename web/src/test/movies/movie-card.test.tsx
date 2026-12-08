@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import MovieCard from "@/components/movies/MovieCard";
-import type { LatestMovieType } from "@/types";
+import type { LatestMovieType } from "@/types/movies";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 

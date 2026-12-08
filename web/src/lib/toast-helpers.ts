@@ -7,7 +7,7 @@
 
 import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/is-api-failure";
-import type { ApiFailureType } from "@/types";
+import type { ApiFailureType } from "@/types/api";
 
 // ============================================================================
 // Success Toasts

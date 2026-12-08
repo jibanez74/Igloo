@@ -36,7 +36,7 @@ import {
 } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
 import { loadOnEntry } from "@/lib/route-loads";
-import type { SortOrder } from "@/types";
+import type { SortOrder } from "@/types/api";
 
 const TV_SHOWS_HEAD = routeHead(
   "TV Shows",

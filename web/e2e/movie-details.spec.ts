@@ -5,8 +5,8 @@ import type {
   AddMoviesToPlaylistRequest,
   LibraryMovieDetailsResponse,
   MovieTechnicalDetailsResponse,
-  WatchProgressType,
-} from "../src/types";
+} from "../src/types/movies";
+import type { WatchProgressType } from "../src/types/playback";
 import {
   apiResponse,
   fulfillJSON,

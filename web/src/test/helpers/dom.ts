@@ -12,11 +12,20 @@ const realMatchMedia = window.matchMedia;
  * every other query answer false. Pair with `restoreMatchMedia` in `afterEach`.
  */
 export function setReducedMotionPreference(prefersReducedMotion: boolean) {
+  setMatchingMediaQueries(
+    ...(prefersReducedMotion ? ["(prefers-reduced-motion: reduce)"] : []),
+  );
+}
+
+/**
+ * Makes the given media queries match and every other query not. Pair with
+ * `restoreMatchMedia` in `afterEach`.
+ */
+export function setMatchingMediaQueries(...queries: string[]) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
-      matches:
-        query === "(prefers-reduced-motion: reduce)" && prefersReducedMotion,
+      matches: queries.includes(query),
       media: query,
       onchange: null,
       addEventListener: vi.fn(),

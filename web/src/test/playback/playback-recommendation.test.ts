@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { recommendedProfileId } from "@/lib/playback-recommendation";
-import type { PlaybackProfileType } from "@/types";
+import type { PlaybackProfileType } from "@/types/settings";
 
 const PROFILES: PlaybackProfileType[] = [
   { id: "240p_1mbps", label: "240p · 1 Mbps", height: 240, video_mbps: 1 },

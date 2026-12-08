@@ -16,7 +16,7 @@ import DeleteWatchRoomDialog from "@/components/watch-room/DeleteWatchRoomDialog
 import EditWatchRoomMembersDialog from "@/components/watch-room/EditWatchRoomMembersDialog";
 import LeaveWatchRoomDialog from "@/components/watch-room/LeaveWatchRoomDialog";
 import { cn, getInitials } from "@/lib/utils";
-import type { WatchRoomType } from "@/types";
+import type { WatchRoomType } from "@/types/watch-rooms";
 
 type Props = {
   room: WatchRoomType;

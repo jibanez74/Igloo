@@ -35,7 +35,7 @@ import type {
   LibraryMovieCrewType,
   LibraryMovieProductionCompanyType,
   MovieDetailsType,
-} from "@/types";
+} from "@/types/movies";
 
 export const Route = createFileRoute("/_auth/movies/in-theaters/$id")({
   // Loaded up front so the head has the title. A failure envelope (TMDB not

@@ -4,20 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import { getAlbumDetails } from "@/lib/api";
 import { convertToAudioTrack } from "@/lib/audio-utils";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
-import type { PlayableTrackData } from "@/types";
+import type { PlayableTrackData } from "@/types/audio-player";
 import { stubMediaElement } from "../helpers/dom";
 
-vi.mock("@/lib/api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-  getAlbumDetails: vi.fn(),
-}));
+const albumDetails = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
+  return mockApiRequest(importOriginal, {
+    [LIKED_TRACK_IDS_URL]: () => likedTrackIds(),
+    "/api/music/albums/details/1": albumDetails,
+    "/api/music/albums/details/2": albumDetails,
+  });
+});
 
 function rawTrack({
   id,
@@ -739,12 +739,17 @@ describe("artwork reset", () => {
   // Turning image downloads off removes the server's copies, which the queue
   // holds the URLs of outside the query cache.
   it("replaces the queue's downloaded covers without stopping playback", async () => {
-    vi.mocked(getAlbumDetails).mockImplementation(async id => ({
+    albumDetails.mockImplementation((endpoint: string) => ({
       error: false,
       data: {
-        album: { cover: { String: `https://i.scdn.co/image/album-${id}`, Valid: true } },
-      } as unknown as Awaited<ReturnType<typeof getAlbumDetails>>["data"],
-    }) as Awaited<ReturnType<typeof getAlbumDetails>>);
+        album: {
+          cover: {
+            String: `https://i.scdn.co/image/album-${endpoint.split("/").pop()}`,
+            Valid: true,
+          },
+        },
+      },
+    }));
     const stone = rawTrack({
       id: 1,
       title: "Alabaster",
@@ -781,7 +786,9 @@ describe("artwork reset", () => {
 
     // The next album's cover was refreshed too, before its track came up.
     await waitFor(() => {
-      expect(getAlbumDetails).toHaveBeenCalledWith(2, expect.anything());
+      expect(albumDetails).toHaveBeenCalledWith("/api/music/albums/details/2", {
+        signal: expect.any(AbortSignal),
+      });
     });
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     await waitFor(() => {

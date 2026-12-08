@@ -18,7 +18,7 @@ import {
   MOVIE_SEEK_STEP_SEC,
   AUTH_USER_KEY,
 } from "@/lib/constants";
-import type { WatchRoomDetailType } from "@/types";
+import type { WatchRoomDetailType } from "@/types/watch-rooms";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 

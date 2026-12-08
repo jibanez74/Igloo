@@ -36,7 +36,7 @@ import {
   subtitleTrackFromPlaySearch,
   type PlaySearchParams,
 } from "@/lib/route-search";
-import type { PlaybackMediaRef, PlaybackSettings, StreamModeId } from "@/types";
+import type { PlaybackMediaRef, PlaybackSettings, StreamModeId } from "@/types/playback";
 
 type UseVideoPlaybackDataArgs = {
   media: PlaybackMediaRef;

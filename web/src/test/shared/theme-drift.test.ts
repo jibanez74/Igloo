@@ -43,7 +43,7 @@ describe("theme-tokens.ts is internally consistent", () => {
     }
   });
 
-  it("THEME_COLORS derives from the canvas tokens", () => {
+  it("THEME_COLORS matches the canvas tokens", () => {
     expect(THEME_COLORS.dark).toBe(THEME_TOKENS.dark["--background"].hex);
     expect(THEME_COLORS.light).toBe(THEME_TOKENS.light["--background"].hex);
   });

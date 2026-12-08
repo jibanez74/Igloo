@@ -9,7 +9,7 @@ import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { pluralize } from "@/lib/format";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { handleRadioListKey } from "@/lib/radio-list";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 
 /**
  * Deliberately not shared with `movies/TmdbMoviePicker`, which looks similar

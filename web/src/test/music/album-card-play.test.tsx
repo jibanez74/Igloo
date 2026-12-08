@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AlbumCard from "@/components/music/AlbumCard";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { getAlbumDetails } from "@/lib/api";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse, albumTrack, simpleAlbum } from "../helpers/music";
@@ -14,15 +13,17 @@ const showActionFailedMock = vi.fn();
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
 );
-vi.mock("@/lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  getAlbumDetails: vi.fn(),
-  getLikedTrackIds: vi.fn().mockResolvedValue({
-    error: false,
-    data: { liked_track_ids: [] },
-  }),
-  recordPlayEvent: vi.fn(),
-}));
+const albumDetails = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async importOriginal => {
+  const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
+  return {
+    ...(await mockApiRequest(importOriginal, {
+      [LIKED_TRACK_IDS_URL]: () => likedTrackIds(),
+      "/api/music/albums/details/42": albumDetails,
+    })),
+    recordPlayEvent: vi.fn(),
+  };
+});
 vi.mock("@/lib/toast-helpers", async () => ({
   ...(await vi.importActual<typeof import("@/lib/toast-helpers")>(
     "@/lib/toast-helpers",
@@ -74,7 +75,7 @@ describe("an album card's pending play", () => {
 
   beforeEach(() => {
     stubMediaElement();
-    vi.mocked(getAlbumDetails).mockImplementation(
+    albumDetails.mockImplementation(
       () =>
         new Promise((resolve) => {
           resolveAlbum = resolve;
@@ -91,7 +92,7 @@ describe("an album card's pending play", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Play Blue Record by The Band" }),
     );
-    await waitFor(() => expect(getAlbumDetails).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(albumDetails).toHaveBeenCalledTimes(1));
   };
 
   // Resolves the held album and waits for the card to finish with it: its

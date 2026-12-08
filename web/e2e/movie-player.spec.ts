@@ -1,6 +1,6 @@
 import { expect, test } from "./e2e-test";
 import type { Page, Route } from "@playwright/test";
-import type { MovieTechnicalDetailsResponse } from "../src/types";
+import type { MovieTechnicalDetailsResponse } from "../src/types/movies";
 import { gateRoute, nullableString, readJSON } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { requireMockApi } from "./e2e-env";

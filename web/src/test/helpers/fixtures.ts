@@ -2,7 +2,8 @@
 // payload and the server playback settings, which appear across the mocked API
 // responses.
 
-import type { AuthUser, PlaybackSettingsType, UserSummaryType } from "@/types";
+import type { AuthUser, UserSummaryType } from "@/types/user";
+import type { PlaybackSettingsType } from "@/types/settings";
 
 // null or "" is the invalid (SQL NULL) form; a test that needs a valid empty
 // string writes the literal.

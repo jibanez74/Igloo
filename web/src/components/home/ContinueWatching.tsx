@@ -5,7 +5,7 @@ import HomeMediaSection from "@/components/home/HomeMediaSection";
 import MovieCard from "@/components/movies/MovieCard";
 import ContinueWatchingEpisodeCard from "@/components/shows/ContinueWatchingEpisodeCard";
 import { HOME_RAIL_POSTER_ITEM_CLASS } from "@/lib/constants";
-import type { ContinueWatchingItemType } from "@/types";
+import type { ContinueWatchingItemType } from "@/types/home";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const renderCard = (item: ContinueWatchingItemType) => {

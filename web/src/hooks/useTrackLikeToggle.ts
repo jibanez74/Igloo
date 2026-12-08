@@ -8,7 +8,7 @@ import { toggleLikeTrack } from "@/lib/api";
 import { LIKED_TRACKS_KEY } from "@/lib/constants";
 import { likedTrackIdsQueryOpts } from "@/lib/query-opts";
 import { showActionFailed } from "@/lib/toast-helpers";
-import type { ApiResponseType } from "@/types";
+import type { ApiResponseType } from "@/types/api";
 
 type LikedTrackIdsPayload = { liked_track_ids: number[] };
 const TRACK_LIKE_MUTATION_KEY = "track-like-toggle";

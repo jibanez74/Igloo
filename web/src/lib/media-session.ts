@@ -27,8 +27,16 @@ export type MediaSessionHandlers = Partial<
 let owner: symbol | null = null;
 const listeners = new Set<() => void>();
 
-function mediaSessionSupported() {
+export function mediaSessionSupported() {
   return typeof navigator !== "undefined" && "mediaSession" in navigator;
+}
+
+/**
+ * MediaMetadata artwork wants absolute URLs: absolute covers pass through and
+ * /api paths resolve against the origin.
+ */
+export function absoluteArtworkUrl(url: string | null | undefined) {
+  return url ? new URL(url, window.location.origin).toString() : null;
 }
 
 function setOwner(next: symbol | null) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pickTmdbCertification } from "@/lib/tmdb-certification";
-import type { MovieDetailsType } from "@/types";
+import type { MovieDetailsType } from "@/types/movies";
 
 type ReleaseDates = MovieDetailsType["release_dates"];
 

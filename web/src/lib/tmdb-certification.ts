@@ -1,4 +1,4 @@
-import type { MovieDetailsType } from "@/types";
+import type { MovieDetailsType } from "@/types/movies";
 
 /**
  * Picks the parental certification (PG, PG-13, R, ...) out of a TMDB

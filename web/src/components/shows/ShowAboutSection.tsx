@@ -3,7 +3,7 @@ import { TMDB_LOGO_SIZE } from "@/lib/constants";
 import { formatDate, formatLanguageName } from "@/lib/format";
 import { trimmedOrNull, unwrapString } from "@/lib/nullable";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
-import type { ShowNetworkType, ShowProductionCompanyType } from "@/types";
+import type { ShowNetworkType, ShowProductionCompanyType } from "@/types/shows";
 
 type ShowAboutSectionProps = {
   name: string;

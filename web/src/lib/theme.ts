@@ -9,7 +9,7 @@
 
 import { MOTION_DURATION_STANDARD_MS } from "./constants";
 import { getPrefersReducedMotion } from "./motion";
-import { THEME_STORAGE_KEY, tokenHex } from "./theme-tokens";
+import { THEME_STORAGE_KEY } from "./theme-tokens";
 
 type Theme = "light" | "dark";
 
@@ -18,10 +18,11 @@ export { THEME_STORAGE_KEY };
 /** Enables the theme cross-fade while present on <html>; see styles.css. */
 export const THEME_SWITCH_CLASS = "theme-switching";
 
-// Matches the generated <meta name="theme-color"> values (the canvas tokens).
+// The canvas tokens, as in the generated <meta name="theme-color">. Literals,
+// so THEME_TOKENS stays out of the bundle; theme-drift.test.ts pins them.
 export const THEME_COLORS: Record<Theme, string> = {
-  dark: tokenHex("dark", "--background"),
-  light: tokenHex("light", "--background"),
+  dark: "#0A1322",
+  light: "#F2F7FC",
 };
 
 /** Reads the stored theme, defaulting to "dark" when absent or invalid. */

@@ -2,7 +2,7 @@ import PersonLink from "@/components/shared/PersonLink";
 import CrewDisclosure from "@/components/shared/CrewDisclosure";
 import { DETAIL_SECTION_HEADING_CLASS } from "@/lib/constants";
 import { crewSectionLabels } from "@/lib/crew";
-import type { ShowCrewCreditType, ShowPersonType } from "@/types";
+import type { ShowCrewCreditType, ShowPersonType } from "@/types/shows";
 
 type ShowCrewSectionProps = {
   creators: ShowPersonType[];

@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import PlaybackStatusView from "@/components/playback/PlaybackStatus";
-import type { PlaybackStatus } from "@/types";
+import type { PlaybackStatus } from "@/types/playback";
 
 function renderStatus(
   status: Exclude<PlaybackStatus, { kind: "ready" }>,

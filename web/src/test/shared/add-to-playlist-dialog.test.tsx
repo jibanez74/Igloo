@@ -10,11 +10,9 @@ import {
   PLAYLISTS_KEY,
 } from "@/lib/constants";
 import type { PlaylistKind } from "@/lib/playlist-kinds";
-import type {
-  ApiResponseType,
-  MoviePlaylistsListResponseType,
-  PlaylistsListResponseType,
-} from "@/types";
+import type { ApiResponseType } from "@/types/api";
+import type { MoviePlaylistsListResponseType } from "@/types/movies";
+import type { PlaylistsListResponseType } from "@/types/music";
 import { moviePlaylistSummary } from "../helpers/movies";
 import { playlistSummary } from "../helpers/music";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
@@ -27,17 +25,16 @@ const showAddedMock = vi.fn();
 const showInfoMock = vi.fn();
 const showActionFailedMock = vi.fn();
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
+vi.mock("@/lib/api", async importOriginal => {
+  const { mockApiRequest } = await import("../helpers/api");
   return {
-    ...actual,
+    ...(await mockApiRequest(importOriginal, {
+      "/api/music/playlists": () => getPlaylistsMock(),
+      "/api/movies/playlists": () => getMoviePlaylistsMock(),
+    })),
     addTracksToPlaylist: (...args: unknown[]) => addTracksToPlaylistMock(...args),
     addMoviesToMoviePlaylist: (...args: unknown[]) =>
       addMoviesToMoviePlaylistMock(...args),
-    getPlaylists: () => getPlaylistsMock(),
-    getMoviePlaylists: () => getMoviePlaylistsMock(),
   };
 });
 

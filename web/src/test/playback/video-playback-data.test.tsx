@@ -20,11 +20,8 @@ import {
   resetDevicePlaybackPreferencesCache,
   setDevicePlaybackPreferences,
 } from "@/lib/playback-preferences";
-import type {
-  AuthUser,
-  DevicePlaybackPreferences,
-  StreamModeId,
-} from "@/types";
+import type { AuthUser } from "@/types/user";
+import type { DevicePlaybackPreferences, StreamModeId } from "@/types/playback";
 import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
 import {
   authUserData,

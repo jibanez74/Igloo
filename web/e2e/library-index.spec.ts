@@ -4,9 +4,8 @@ import { MOVIES_PER_PAGE, SHOWS_PER_PAGE } from "../src/lib/constants";
 import type {
   MovieGenreWithCountType,
   MoviesLibraryListItemType,
-  ShowGenreWithCountType,
-  ShowLibraryItemType,
-} from "../src/types";
+} from "../src/types/movies";
+import type { ShowGenreWithCountType, ShowLibraryItemType } from "../src/types/shows";
 import {
   apiResponse,
   expectApiRequest,

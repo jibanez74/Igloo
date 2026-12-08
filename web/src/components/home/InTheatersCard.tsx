@@ -4,7 +4,7 @@ import TmdbScoreBadge from "@/components/shared/TmdbScoreBadge";
 import { TMDB_POSTER_SIZE } from "@/lib/constants";
 import { catalogYear } from "@/lib/format";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
-import type { TheaterMovieType } from "@/types";
+import type { TheaterMovieType } from "@/types/movies";
 
 type InTheatersCardProps = {
   movie: TheaterMovieType;

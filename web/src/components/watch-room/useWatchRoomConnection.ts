@@ -26,7 +26,7 @@ import type {
   WatchRoomMemberType,
   WatchRoomPlaybackStateType,
   WatchRoomServerEventType,
-} from "@/types";
+} from "@/types/watch-rooms";
 import { clearTimeoutRef } from "@/lib/utils";
 
 const MAX_RECONNECT_DELAY_MS = 16_000;
