@@ -242,11 +242,12 @@ func initTestRuntime(app *Application) {
 	app.initRuntimeCaches()
 	app.WatchRoomHub = NewWatchRoomHub()
 	app.HLS = newHLSSessionRegistry(hlsRegistryConfig{
-		Logger:           app.Logger,
-		Wait:             app.Wait,
-		TranscodeRoot:    app.hlsTranscodeRoot,
-		MaxCPUTranscodes: 100,
-		MaxHWTranscodes:  100,
+		Logger:                     app.Logger,
+		Wait:                       app.Wait,
+		TranscodeRoot:              app.hlsTranscodeRoot,
+		MaxCPUTranscodes:           100,
+		MaxHWTranscodes:            100,
+		MaxPersonalSessionsPerUser: hlsMaxPersonalSessionsPerUserDefault,
 	})
 }
 

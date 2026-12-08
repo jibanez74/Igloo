@@ -207,8 +207,6 @@ func TestStopHLSSessions_RefusesRoomPublication(t *testing.T) {
 // it without OnEvicted, so its FFmpeg used to outlive the teardown.
 func TestStopHLSSessions_StopsASessionThatExpiredBeforeTheSweep(t *testing.T) {
 	app := setupTestApp(t)
-	// The harness cache has no eviction hook; this needs production's.
-	app.initRuntimeCaches()
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	app.HLS.sessions.Set("expired", session, time.Millisecond)
 	time.Sleep(5 * time.Millisecond)

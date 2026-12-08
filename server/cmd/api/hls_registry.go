@@ -62,14 +62,10 @@ type hlsRegistryConfig struct {
 }
 
 func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
-	maxPersonalPerUser := config.MaxPersonalSessionsPerUser
-	if maxPersonalPerUser < 1 {
-		maxPersonalPerUser = hlsMaxPersonalSessionsPerUserDefault
-	}
 	r := &hlsSessionRegistry{
 		reservations:       make(map[int64]int),
 		replacing:          make(map[hlsPlaybackWindow]int),
-		maxPersonalPerUser: maxPersonalPerUser,
+		maxPersonalPerUser: config.MaxPersonalSessionsPerUser,
 		tombstones:         cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep),
 		cpuLimiter:         newHLSTranscodeLimiter(hlsTranscodePoolCPU, config.MaxCPUTranscodes),
 		hwLimiter:          newHLSTranscodeLimiter(hlsTranscodePoolHardware, config.MaxHWTranscodes),
@@ -80,12 +76,15 @@ func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
 	r.shutdownCtx, r.beginShutdown = context.WithCancel(context.Background())
 
 	// Eviction tears a session down off the sweep goroutine; CleanupOnce
-	// dedupes with explicit removals. Every Set picks its own TTL.
+	// dedupes with explicit removals. Every Set picks its own TTL. The hook
+	// holds the wait group, not the registry, so the cache's janitor cannot
+	// keep the registry alive.
+	wait := config.Wait
 	r.sessions = cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep)
 	r.sessions.OnEvicted(func(_ string, val interface{}) {
 		session, ok := val.(*HLSSession)
 		if ok {
-			r.wait.Go(func() {
+			wait.Go(func() {
 				cleanupHLSSession(session)
 			})
 		}
@@ -695,7 +694,7 @@ func (r *hlsSessionRegistry) roomAsset(roomID int64) (*HLSSession, bool, error) 
 		return nil, false, nil
 	}
 
-	r.refresh(key, session)
+	r.sessions.Set(key, session, hlsRoomSessionTTL)
 	return session, true, nil
 }
 

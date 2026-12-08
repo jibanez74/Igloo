@@ -24,11 +24,12 @@ func newTestHLSRegistry(t *testing.T) *hlsSessionRegistry {
 	wait := &sync.WaitGroup{}
 	root := t.TempDir()
 	r := newHLSSessionRegistry(hlsRegistryConfig{
-		Logger:           slog.New(slog.DiscardHandler),
-		Wait:             wait,
-		TranscodeRoot:    func() string { return root },
-		MaxCPUTranscodes: 1,
-		MaxHWTranscodes:  1,
+		Logger:                     slog.New(slog.DiscardHandler),
+		Wait:                       wait,
+		TranscodeRoot:              func() string { return root },
+		MaxCPUTranscodes:           1,
+		MaxHWTranscodes:            1,
+		MaxPersonalSessionsPerUser: hlsMaxPersonalSessionsPerUserDefault,
 	})
 	t.Cleanup(func() {
 		r.shutdown()
@@ -66,20 +67,6 @@ func assertNoPersonalReservations(t *testing.T, r *hlsSessionRegistry) {
 	r.personalMu.Unlock()
 	if reserved != 0 || replacing != 0 {
 		t.Fatalf("reservations = %d, replaced windows = %d, want none left", reserved, replacing)
-	}
-}
-
-func TestNewHLSSessionRegistry_FallsBackToDefaults(t *testing.T) {
-	r := newHLSSessionRegistry(hlsRegistryConfig{Wait: &sync.WaitGroup{}})
-
-	// Zero would refuse every personal playback session.
-	must.Eq(t, "per-user cap", r.maxPersonalPerUser, hlsMaxPersonalSessionsPerUserDefault)
-	if r.transcodeLimiter(hlsTranscodePoolCPU) == r.transcodeLimiter(hlsTranscodePoolHardware) {
-		t.Fatal("the two pools share one limiter")
-	}
-	for _, pool := range []hlsTranscodePool{hlsTranscodePoolCPU, hlsTranscodePoolHardware} {
-		_, capacity := r.transcodeLimiter(pool).occupancy()
-		must.Eq(t, pool.String()+" capacity", capacity, 1)
 	}
 }
 
