@@ -14,13 +14,11 @@ import (
 	"igloo/cmd/internal/musicbrainz"
 )
 
-// Defaults for the bootstrap administrator created when no admin exists.
 const (
 	defaultAdminName  = "Admin"
 	defaultAdminEmail = "admin@sample.com"
 )
 
-// Defaults for the paths and port used when the environment says nothing.
 const (
 	defaultAppPort      = 8080
 	defaultDBPath       = "db/igloo.db"
@@ -58,14 +56,11 @@ type RuntimeConfig struct {
 	MusicDir                   string
 }
 
-// envFile is the optional startup seed file, read from the working directory.
 const envFile = ".env"
 
-// Read by the settings seed and by the startup check that warns when the stored
-// device differs from it.
+// Read by the settings seed and by the startup check that warns on a mismatch.
 const envHardwareAccelerationDevice = "HARDWARE_ACCELERATION_DEVICE"
 
-// LoadRuntimeEnvFile reports whether envFile was found and loaded.
 func LoadRuntimeEnvFile() (bool, error) {
 	err := helpers.LoadEnvFile(envFile)
 	if errors.Is(err, os.ErrNotExist) {
@@ -77,11 +72,8 @@ func LoadRuntimeEnvFile() (bool, error) {
 	return true, nil
 }
 
-// viteDevServerURL returns the configured Vite dev server origin, trimmed and
-// without a trailing slash, or "" when the process is not in dev mode. Both
-// readers — the SPA fallback in static_handler.go and the watch-room origin
-// check in watch_room_ws.go — must normalize identically or one will accept a
-// value the other mangles.
+// Both the SPA fallback and the watch-room origin check use this; they must
+// normalize identically.
 func viteDevServerURL() string {
 	return strings.TrimSuffix(strings.TrimSpace(os.Getenv("VITE_DEV_SERVER")), "/")
 }
@@ -146,11 +138,8 @@ func configuredPort() (int, error) {
 	return port, nil
 }
 
-// parseTrustedProxies reads TRUSTED_PROXIES: reverse proxy addresses, each an
-// IP or a CIDR, separated by commas or spaces. A bare IP trusts that one
-// address. An IPv4-mapped IPv6 address folds to IPv4, the form the client IP
-// middleware compares peers in. A bad entry fails startup rather than leaving
-// the proxy untrusted without a word.
+// An IPv4-mapped IPv6 address folds to IPv4, the form the client IP middleware
+// compares. A bad entry fails startup.
 func parseTrustedProxies(value string) ([]netip.Prefix, error) {
 	fields := strings.FieldsFunc(value, func(r rune) bool {
 		return r == ',' || unicode.IsSpace(r)

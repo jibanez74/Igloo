@@ -16,10 +16,6 @@ import (
 	"igloo/cmd/internal/scanner/musicmatch"
 )
 
-// appleAlbum is an Apple pass candidate: the local album with its title and
-// album artist, the Apple collection ids its files carry, the one most of
-// them carry first, whether more files carry that one than any other, and
-// the collection the album already matched, zero until it has.
 type appleAlbum struct {
 	id          int64
 	title       string
@@ -29,11 +25,8 @@ type appleAlbum struct {
 	matched     int64
 }
 
-// enrichFromApple settles the albums whose files carry Apple collection ids,
-// a page of candidates at a time: it asks Apple for the page's collections,
-// up to itunes.MaxLookupIDs per request and each at most once per scan, then
-// settles each album in its own transaction. An album with a collection Apple
-// did not answer for waits for the next scan; a tripped breaker ends the pass.
+// An album whose collection Apple did not answer for waits for the next scan;
+// a tripped breaker ends the pass.
 func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, report *scanReport) error {
 	if !s.appleReady(scan) {
 		return nil
@@ -44,8 +37,8 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 	}
 	report.status.EnrichmentTotal += int(total)
 	s.publish(report)
-	// answers holds Apple's answer for every collection asked about this
-	// scan: the collection, or nil when Apple no longer lists it.
+	// A nil answer means Apple no longer lists the collection; a failed request
+	// leaves its ids absent, so their albums wait for the next scan.
 	answers := make(map[int64]*itunes.Album)
 	var after int64
 	for !scan.appleBreaker.Stopped {
@@ -99,8 +92,6 @@ func (s *Scanner) enrichFromApple(ctx context.Context, scan *musicScanContext, r
 	return nil
 }
 
-// askAppleForCollections records Apple's answer for each collection id. A
-// failed request leaves its ids unanswered.
 func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanContext, ids []int64, answers map[int64]*itunes.Album) error {
 	for chunk := range slices.Chunk(ids, itunes.MaxLookupIDs) {
 		if scan.appleBreaker.Stopped {
@@ -128,16 +119,11 @@ func (s *Scanner) askAppleForCollections(ctx context.Context, scan *musicScanCon
 	return nil
 }
 
-// settleAppleAlbum records Apple's answer for one album. Its collection is the
-// one it already matched, else the one more of its files carry than any
-// other when Apple lists it, else one its files carry that Apple lists as
-// the album itself (appleFallback), as a re-bought album's new files do
-// beside the old ones. Its pending tracks pair by the Apple track id each file carries,
-// against every listed collection the album's files name. An album Apple
-// lists no such collection for is left to the background worker's providers.
+// A listed collection the album itself matches (appleFallback) stands in for
+// one its files carry, as a re-bought album's new files sit beside the old
+// ones. An album with no such collection is left to the background providers.
 func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, album appleAlbum, answers map[int64]*itunes.Album) error {
-	// An unmatched album listed with hints that are gone by now, deleted
-	// with its tracks after the page was read, has nothing left to settle.
+	// The album may have been deleted after the page was read.
 	if album.matched == 0 && len(album.collections) == 0 {
 		return nil
 	}
@@ -207,15 +193,10 @@ func (s *Scanner) settleAppleAlbum(ctx context.Context, scan *musicScanContext, 
 	return nil
 }
 
-// appleFallback reports whether a listed collection that no more than as
-// many files carry as any other may stand for the album: one with the
-// album's title core, edition notes aside, the same single, live and
-// soundtrack notes, and the album's artist. A stray purchase retagged into
-// the album, a single or a song from a compilation, even one titled as the
-// album, must not take the album's type, count and cover, or merge it into
-// the local album holding that collection. A title with no letter or digit
-// (Key reads "+" and "&" alike) or with nothing Key keeps, a blank artist,
-// and Various Artists, whose compilations share titles, match nothing.
+// A stray purchase retagged into the album (a single, a compilation song, even
+// one titled as the album) must not take its type, count and cover or merge
+// into it. A title with no letter or digit, a blank artist and Various Artists
+// match nothing.
 func appleFallback(album appleAlbum, collection *itunes.Album) bool {
 	local, remote := musicmatch.ParseTitle(album.title), musicmatch.ParseTitle(collection.Name)
 	title, artist := musicmatch.Key(local.Core), musicmatch.Key(album.artist)
@@ -224,15 +205,10 @@ func appleFallback(album appleAlbum, collection *itunes.Album) bool {
 		remote.Single == local.Single && remote.Live == local.Live && remote.Soundtrack == local.Soundtrack
 }
 
-// hasLetterOrDigit reports whether text holds a letter or a digit.
 func hasLetterOrDigit(text string) bool {
 	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
-// claimAppleAlbum matches the album to an Apple collection and returns the
-// album that holds it: a collection another local album already holds merges
-// this album into that one, or that one into this when albumKeepingCollection
-// says so.
 func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, txScan *musicScanContext, albumID int64, collection itunes.Album) (int64, error) {
 	appleID := sql.NullInt64{Int64: collection.ID, Valid: true}
 	owner, err := qtx.GetAlbumByAppleID(ctx, appleID)
@@ -269,13 +245,9 @@ func (s *Scanner) claimAppleAlbum(ctx context.Context, qtx *database.Queries, tx
 	return owner, saveAppleOutcome(ctx, qtx, txScan, musicEntityAlbum, owner, &resolvedMatch{status: musicStatusMatched})
 }
 
-// albumKeepingCollection returns the owner and the redundant album of a
-// merge into the album that holds the collection. A merge deletes the
-// redundant album with its title, artist and match lock, so the album the
-// collection's files make takes it from a holder whose last track left (its
-// files came back under another title or artist), unless only the holder's
-// match is fixed; an album an admin fixed takes it from a holder whose match
-// is not fixed, or that has no tracks. Otherwise the holder stays the owner.
+// The merge deletes the redundant album's title, artist and match lock. A fixed
+// album takes the collection from an unfixed or empty holder, an unfixed one
+// only from an unfixed, empty holder.
 func albumKeepingCollection(ctx context.Context, qtx *database.Queries, holder, albumID int64, appleID sql.NullInt64) (int64, int64, error) {
 	lock, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
 	if err != nil {
@@ -308,9 +280,6 @@ func albumKeepingCollection(ctx context.Context, qtx *database.Queries, holder, 
 	return albumID, holder, nil
 }
 
-// pairAppleTracks settles the album's tracks that have no outcome: a file
-// whose Apple track id a listed collection holds is that catalog track, and
-// any other file is unmatched.
 func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicScanContext, albumID int64, catalog map[int64]itunes.Track) error {
 	rows, err := qtx.MusicAlbumTracksToPairApple(ctx, sql.NullInt64{Int64: albumID, Valid: true})
 	if err != nil {
@@ -339,10 +308,8 @@ func pairAppleTracks(ctx context.Context, qtx *database.Queries, txScan *musicSc
 	return nil
 }
 
-// recordAppleNotListed records that Apple lists none of the album's
-// collections; the background worker's providers look it up instead. The
-// outcome's candidate names the collections asked about, so the album is
-// asked about again only once its files carry another.
+// The candidate names the collections asked about, so the album is asked again
+// only once its files carry another.
 func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanContext, albumID int64, collections []int64, countKey string) error {
 	asked := make([]string, len(collections))
 	for i, id := range collections {
@@ -369,9 +336,8 @@ func (s *Scanner) recordAppleNotListed(ctx context.Context, scan *musicScanConte
 	return nil
 }
 
-// appleAlbumGone reports whether the album was deleted after the pass read
-// it, as an administrator can while the pass waits on Apple. Read inside the
-// settle's transaction, the answer holds for that transaction's writes.
+// An administrator can delete the album while the pass waits on Apple; read
+// inside the settle's transaction.
 func appleAlbumGone(ctx context.Context, qtx *database.Queries, albumID int64) (bool, error) {
 	_, err := qtx.GetMusicAlbumMatchLock(ctx, albumID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -380,12 +346,10 @@ func appleAlbumGone(ctx context.Context, qtx *database.Queries, albumID int64) (
 	return false, err
 }
 
-// appleReady reports whether lookups may still go to Apple this scan.
 func (s *Scanner) appleReady(scan *musicScanContext) bool {
 	return scan.appleEnabled && !scan.appleBreaker.Stopped
 }
 
-// noteAppleStop reports the Apple breaker tripping once per scan.
 func (s *Scanner) noteAppleStop(scan *musicScanContext, report *scanReport) {
 	s.noteProviderStop(report, scan.appleBreaker, &scan.appleStopReported, musicProviderApple, reasonAppleStopped)
 }

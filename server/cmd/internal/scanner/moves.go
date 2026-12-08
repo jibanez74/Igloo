@@ -8,9 +8,8 @@ import (
 	"igloo/cmd/internal/database"
 )
 
-// moveKey is what a rename, or a move within one filesystem, keeps of a file:
-// its inode, size and modification time. The device is left out, since
-// device numbers change across reboots.
+// moveKey is what a rename keeps of a file: inode, size and mtime. The device
+// is left out because device numbers change across reboots.
 type moveKey struct {
 	inode string
 	size  int64
@@ -22,18 +21,15 @@ func moveKeyOf(fingerprint FileFingerprint) (moveKey, bool) {
 	return moveKey{inode: fingerprint.Inode, size: fingerprint.Size, mtime: fingerprint.MtimeNS}, known
 }
 
-// Move is a cataloged file found again under a new path.
 type Move struct {
 	From CatalogFile
 	To   string
 }
 
-// MovedFrom pairs a file the catalog does not hold at path with the cataloged
-// file of this run it is, found again after a rename or a move within the
-// library: the one with the same inode, size and modification time, among
-// those the walk has not seen at their own paths and not already moved. A
-// file that cannot be stat'ed, and a key two such cataloged files share,
-// pair with nothing. MoveConfirmed checks that the file left its old path.
+// MovedFrom pairs a file the catalog lacks at path with the cataloged file of
+// this run that has the same inode, size and mtime among those not seen at
+// their own paths nor already moved. Unstat-able files and keys shared by two
+// cataloged files pair with nothing.
 func (r *Reconciliation) MovedFrom(path string) (Move, bool) {
 	if r.moves == nil {
 		r.moves = make(map[moveKey][]int)
@@ -55,8 +51,8 @@ func (r *Reconciliation) MovedFrom(path string) (Move, bool) {
 	if !known {
 		return Move{}, false
 	}
-	// Seen and moved candidates are filtered here rather than when the index
-	// is built: music pairs each batch while the walk is still seeing files.
+	// Filtered here, not at index build: music pairs each batch while the walk
+	// is still seeing files.
 	var pair []CatalogFile
 	for _, index := range r.moves[key] {
 		file := r.candidates[index]
@@ -75,12 +71,9 @@ func (r *Reconciliation) MovedFrom(path string) (Move, bool) {
 	return Move{From: pair[0], To: path}, true
 }
 
-// MoveConfirmed re-keys a cataloged file to the path MovedFrom found it under,
-// through rekey inside a transaction, once its old path is confirmed missing,
-// and confirms that again immediately before commit, as DeleteConfirmed does:
-// a file still at its old path was copied or linked, not moved. A committed
-// move takes the file out of the cleanup and counts toward the report's
-// catalog changes.
+// MoveConfirmed re-keys inside a transaction once the old path is confirmed
+// missing, and confirms again right before commit, as DeleteConfirmed does: a
+// file still at its old path was copied or linked, not moved.
 func (r *Reconciliation) MoveConfirmed(
 	ctx context.Context,
 	tx TxRunner,

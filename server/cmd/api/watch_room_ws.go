@@ -22,18 +22,15 @@ const watchRoomPositionDriftFloor = 0.0
 
 const (
 	watchRoomWriteTimeout = 5 * time.Second
-	// Deep enough to absorb legitimate broadcast bursts (e.g. several
-	// members seeking rapidly at once) without evicting a healthy client
-	// whose writer is momentarily behind; a truly stalled consumer stops
-	// draining entirely and still overflows it.
+	// Deep enough for broadcast bursts without evicting a healthy but momentarily
+	// slow writer; a stalled consumer still overflows it.
 	watchRoomSendBufferSize = 256
 )
 
-// Vars rather than consts so tests can shrink them.
 var (
 	watchRoomReadTimeout = 60 * time.Second
-	// Must be shorter than watchRoomReadTimeout so pongs keep idle
-	// connections alive even when the client's JS timers are throttled.
+	// Must be shorter than watchRoomReadTimeout so pongs survive throttled
+	// client timers.
 	watchRoomPingInterval = 40 * time.Second
 )
 
@@ -57,11 +54,9 @@ type watchRoomServerEvent struct {
 	ConnectedUserIDs []int64                 `json:"connected_user_ids,omitempty"`
 }
 
-// watchRoomClientAuth records how a socket authenticated, so revoking that
-// credential (logout, device revocation, a password change) can close it. A
-// socket outlives the request that opened it, and nothing else re-checks it.
+// Lets revoking the credential (logout, device revocation, password change) close
+// the socket, which outlives its request and is never re-checked otherwise.
 type watchRoomClientAuth struct {
-	// deviceID is set for a device bearer token, 0 for a cookie session.
 	deviceID       int64
 	sessionToken   string
 	sessionVersion int64
@@ -93,15 +88,13 @@ type watchRoomSession struct {
 	state        watchRoomPlaybackState
 }
 
-// WatchRoomHub holds every open room socket. Each change to a room's state
-// queues its events while still holding mu: enqueue never blocks, and queueing
-// under the lock is what keeps every client's events in the order the hub
-// applied them.
+// Events are queued while holding mu: enqueue never blocks, and queueing under
+// the lock keeps each client's events in hub order.
 type WatchRoomHub struct {
 	mu       sync.Mutex
 	sessions map[int64]*watchRoomSession
-	// closed is set by Shutdown; a socket that finishes its upgrade after it
-	// is refused, so the shutdown wait cannot hang on it.
+	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
+	// shutdown wait cannot hang.
 	closed bool
 }
 
@@ -146,10 +139,8 @@ func (hub *WatchRoomHub) getOrCreateSession(roomID int64) *watchRoomSession {
 	return session
 }
 
-// broadcastLocked queues payload for every open client in the session but
-// sender; a nil sender reaches everyone. A client already closed (revoked,
-// evicted) is skipped: its read loop removes it shortly, and what it was last
-// told stays its last word. The caller holds hub.mu.
+// Skips closed clients, whose queue writePump still flushes, so what they were
+// last told (room_access_revoked) stays last. Caller holds hub.mu.
 func broadcastLocked(session *watchRoomSession, sender *watchRoomClient, payload watchRoomServerEvent) {
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -163,10 +154,8 @@ func broadcastLocked(session *watchRoomSession, sender *watchRoomClient, payload
 	}
 }
 
-// connect registers the client, queues its snapshot, and tells the others
-// when this is the user's first connection, all under one lock hold, so no
-// playback change can reach the client ahead of its snapshot. It reports
-// false once the hub has shut down.
+// Registers, queues the snapshot and announces, in one lock hold, so no playback
+// change reaches the client ahead of its snapshot. False once the hub has shut down.
 func (hub *WatchRoomHub) connect(roomID int64, client *watchRoomClient) bool {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -193,8 +182,6 @@ func (hub *WatchRoomHub) connect(roomID int64, client *watchRoomClient) bool {
 	return true
 }
 
-// disconnect removes the client and, when it was the user's last connection
-// while others remain, tells them the user left.
 func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -230,12 +217,9 @@ func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 	})
 }
 
-// applyPlaybackEvent updates the sender's room's playback state and queues the
-// change for every client, the sender included. maxPositionSec is the movie's
-// duration, or 0 when it is unknown; a position past it is clamped to it. A
-// sender already closed (revoked, evicted) or no longer in the room changes
-// nothing: its read loop can still hand over a command read after revokeMembers
-// closed it, and the check shares the lock that revocation takes.
+// maxPositionSec 0 means unknown. A sender already closed or out of the room
+// changes nothing: its read loop can still deliver a command read after
+// revokeMembers closed it, and the check shares revocation's lock.
 func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64) (*watchRoomServerEvent, bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -257,7 +241,6 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 	case "pause":
 		paused = true
 	case "seek":
-		// A seek keeps the current paused state.
 	default:
 		return nil, false
 	}
@@ -280,7 +263,6 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 	return event, true
 }
 
-// membersChanged tells every open socket in the room its new member list.
 func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
 	if hub == nil {
 		return
@@ -299,9 +281,7 @@ func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
 	})
 }
 
-// revokeMembers sends room_access_revoked to every socket the given users have
-// open in the room, then closes them. Each socket's read loop then removes it,
-// which tells the rest of the room the user left.
+// Each socket's read loop then removes it, telling the rest the user left.
 func (hub *WatchRoomHub) revokeMembers(roomID int64, userIDs []int64) {
 	if hub == nil || len(userIDs) == 0 {
 		return
@@ -325,9 +305,8 @@ func (hub *WatchRoomHub) revokeMembers(roomID int64, userIDs []int64) {
 	}
 }
 
-// disconnectMatching closes every socket match selects, in any room, without
-// a message: the credential it opened with is gone, so its reconnect is
-// refused with a 401 and the client signs out.
+// The credential is gone, so the reconnect is refused with a 401 and the client
+// signs out.
 func (hub *WatchRoomHub) disconnectMatching(match func(*watchRoomClient) bool) {
 	if hub == nil {
 		return
@@ -344,22 +323,19 @@ func (hub *WatchRoomHub) disconnectMatching(match func(*watchRoomClient) bool) {
 	}
 }
 
-// disconnectDevice closes the sockets a revoked device token opened.
 func (hub *WatchRoomHub) disconnectDevice(deviceID int64) {
 	hub.disconnectMatching(func(client *watchRoomClient) bool {
 		return client.auth.deviceID == deviceID
 	})
 }
 
-// disconnectUserDevices closes every socket a user opened with a device token.
 func (hub *WatchRoomHub) disconnectUserDevices(userID int64) {
 	hub.disconnectMatching(func(client *watchRoomClient) bool {
 		return client.auth.deviceID != 0 && client.user.ID == userID
 	})
 }
 
-// disconnectStaleCookieSessions closes the user's cookie sockets whose session
-// recorded a version other than current, the same rule IsAuth applies.
+// Same rule IsAuth applies.
 func (hub *WatchRoomHub) disconnectStaleCookieSessions(userID, current int64) {
 	hub.disconnectMatching(func(client *watchRoomClient) bool {
 		return client.auth.deviceID == 0 && client.user.ID == userID &&
@@ -367,7 +343,6 @@ func (hub *WatchRoomHub) disconnectStaleCookieSessions(userID, current int64) {
 	})
 }
 
-// disconnectSessionToken closes the sockets a logged-out cookie session opened.
 func (hub *WatchRoomHub) disconnectSessionToken(token string) {
 	if token == "" {
 		return
@@ -430,15 +405,12 @@ func (hub *WatchRoomHub) Shutdown() {
 	}
 }
 
-// close signals the writer goroutine to flush queued payloads and shut the
-// connection down. Safe to call from any goroutine, any number of times.
 func (client *watchRoomClient) close() {
 	client.closeOnce.Do(func() {
 		close(client.done)
 	})
 }
 
-// closed reports whether close has been called.
 func (client *watchRoomClient) closed() bool {
 	select {
 	case <-client.done:
@@ -448,8 +420,7 @@ func (client *watchRoomClient) closed() bool {
 	}
 }
 
-// enqueue queues a payload without blocking. A full outbox means the peer has
-// stalled; it gets evicted instead of delaying the rest of the room.
+// A full outbox means a stalled peer: evict it rather than delay the room.
 func (client *watchRoomClient) enqueue(payload []byte) {
 	select {
 	case client.send <- payload:
@@ -471,10 +442,8 @@ func (client *watchRoomClient) write(messageType int, payload []byte) bool {
 	return client.conn.WriteMessage(messageType, payload) == nil
 }
 
-// writePump is the sole writer for the connection. It drains the outbox,
-// keeps the peer alive with ping control frames, and on shutdown flushes any
-// queued payloads (e.g. room_deleted) before closing the connection, which
-// in turn unblocks the read loop.
+// Sole writer. On shutdown flushes queued payloads (e.g. room_deleted) before
+// closing, which unblocks the read loop.
 func (client *watchRoomClient) writePump() {
 	ticker := time.NewTicker(watchRoomPingInterval)
 	defer func() {
@@ -518,9 +487,8 @@ func (hub *WatchRoomHub) buildSnapshotLocked(roomID int64, session *watchRoomSes
 	}
 }
 
-// sendSnapshot queues the client's room's current snapshot, built and queued
-// under one lock hold, so no playback change applied meanwhile can reach the
-// client ahead of the older snapshot.
+// Built and queued in one lock hold so no playback change reaches the client ahead
+// of the snapshot.
 func (hub *WatchRoomHub) sendSnapshot(client *watchRoomClient) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -604,10 +572,9 @@ func isAllowedWatchRoomOrigin(r *http.Request) bool {
 		return false
 	}
 
-	// The page's own host, over either web scheme. Behind a TLS-terminating
-	// proxy that keeps the Host header the page is https while this hop is
-	// http, so the scheme cannot be matched against r.TLS; a cross-site page
-	// cannot put this host in its Origin either way.
+	// Behind a TLS-terminating proxy the page is https while this hop is http, so
+	// match the page's own host, not r.TLS; a cross-site page cannot put this host in
+	// its Origin.
 	if sameWatchRoomOrigin(originURL, "https", r.Host) ||
 		sameWatchRoomOrigin(originURL, "http", r.Host) {
 		return true
@@ -621,13 +588,11 @@ var watchRoomUpgrader = websocket.Upgrader{
 	CheckOrigin: isAllowedWatchRoomOrigin,
 }
 
-// watchRoomReadLimit caps one incoming frame. The largest valid client event
-// is a few dozen bytes; anything past this closes the socket.
+// The largest valid client event is a few dozen bytes.
 const watchRoomReadLimit = 4 << 10
 
-// Only room members may upgrade. One joined query authorizes the member and
-// returns the presence summary the socket broadcasts; sql.ErrNoRows means "no
-// room or no access", same as the HTTP media paths.
+// Only room members may upgrade; ErrNoRows means no room or no access, as on the
+// HTTP media paths.
 func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -655,7 +620,6 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		Name:   row.MemberName,
 		Avatar: helpers.StringPtrFromNull(row.MemberAvatar),
 	}
-	// 0 leaves positions unclamped when the scan recorded no duration.
 	maxPositionSec := 0.0
 	if row.MovieDuration.Valid && row.MovieDuration.Float64 > 0 {
 		maxPositionSec = row.MovieDuration.Float64
@@ -684,9 +648,8 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// The room, the membership or the credential may have gone between the
-	// check above and connect; the sweep that ended them ran before this
-	// socket was in the hub, so check again now that it is.
+	// The room, membership or credential may have gone since the check above; the
+	// sweep that ended them ran before this socket was in the hub.
 	if !app.watchRoomSocketStillAllowed(r, client) {
 		return
 	}
@@ -724,7 +687,6 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// watchRoomClientAuth records the credential the upgrade request carried.
 func (app *Application) watchRoomClientAuth(r *http.Request) watchRoomClientAuth {
 	device := deviceAuthFrom(r.Context())
 	if device != nil {
@@ -736,10 +698,8 @@ func (app *Application) watchRoomClientAuth(r *http.Request) watchRoomClientAuth
 	}
 }
 
-// watchRoomSocketStillAllowed re-checks a just-connected socket. A room that
-// is gone gets room_deleted, a member who was removed gets
-// room_access_revoked, and a credential that was revoked gets no message;
-// each of those closes the socket and reports false.
+// A gone room gets room_deleted, a removed member room_access_revoked, a revoked
+// credential nothing; each closes the socket and reports false.
 func (app *Application) watchRoomSocketStillAllowed(r *http.Request, client *watchRoomClient) bool {
 	ctx := r.Context()
 
@@ -771,10 +731,7 @@ func (app *Application) watchRoomSocketStillAllowed(r *http.Request, client *wat
 	return true
 }
 
-// watchRoomCredentialCurrent reports whether the socket's credential still
-// authenticates: the device row still exists, or the cookie session still
-// exists (a logout destroys it without changing the version) and its recorded
-// version is still the user's.
+// A logout destroys the cookie session without changing the version, so check both.
 func (app *Application) watchRoomCredentialCurrent(r *http.Request, userID int64, auth watchRoomClientAuth) bool {
 	if auth.deviceID != 0 {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

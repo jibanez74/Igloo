@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// RetryAfter reads a Retry-After header, given either in seconds or as an HTTP
-// date. ok is false when the header is missing or unreadable; a date already
-// past reads as zero. headers may be nil.
 func RetryAfter(headers http.Header, now time.Time) (time.Duration, bool) {
 	value := strings.TrimSpace(headers.Get("Retry-After"))
 	if value == "" {
@@ -32,8 +29,6 @@ func RetryAfter(headers http.Header, now time.Time) (time.Duration, bool) {
 	return max(retryTime.Sub(now), 0), true
 }
 
-// SleepContext waits for delay or until ctx is done, returning ctx's error in
-// the second case. A delay of zero or less only reports ctx's state.
 func SleepContext(ctx context.Context, delay time.Duration) error {
 	if delay <= 0 {
 		return ctx.Err()

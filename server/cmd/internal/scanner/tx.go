@@ -9,18 +9,15 @@ import (
 	"igloo/cmd/internal/database"
 )
 
-// TxRunner serializes scanner writes on the shared scanner mutex and runs
-// each unit of work in one transaction.
 type TxRunner struct {
 	DB      *sql.DB
 	Mu      *sync.Mutex
 	Queries *database.Queries
 }
 
-// Run commits only when fn returns nil; any error rolls the transaction back
-// and is returned unchanged so callers can match sentinel errors. committed,
-// when not nil, runs after a successful commit while the mutex is still held,
-// so runtime caches are invalidated before any other scanner write can land.
+// Run commits only when fn returns nil; errors come back unchanged so callers
+// can match sentinels. committed runs after a successful commit while the
+// mutex is still held, so caches are invalidated before another write lands.
 func (r TxRunner) Run(ctx context.Context, fn func(*database.Queries) error, committed func()) error {
 	r.Mu.Lock()
 	defer r.Mu.Unlock()

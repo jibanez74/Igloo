@@ -25,14 +25,10 @@ var movieReleaseNoiseTokens = map[string]bool{
 	"yts": true, "ytsmx": true, "mx": true,
 }
 
-// IsReasonableYear reports whether n is a plausible movie release year, used to
-// tell a year token in a filename apart from any other four-digit number.
 func IsReasonableYear(n int) bool {
 	return n >= 1900 && n <= 2100
 }
 
-// IsMovieReleaseNoiseToken reports whether token is a movie release or codec marker
-// that should not be treated as part of a movie title.
 func IsMovieReleaseNoiseToken(token string) bool {
 	return movieReleaseNoiseTokens[strings.ToLower(strings.TrimSpace(token))]
 }
@@ -115,8 +111,6 @@ func FileExtension(path string) string {
 	return strings.ToLower(ext[1:])
 }
 
-// IsPlainPathSegment reports whether s is nonempty and made only of ASCII
-// letters, digits, '_', '-' and the characters in extra.
 func IsPlainPathSegment(s, extra string) bool {
 	if s == "" {
 		return false

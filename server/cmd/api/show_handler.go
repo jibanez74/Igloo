@@ -22,14 +22,9 @@ func (app *Application) GetLatestShows(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"shows": shows}})
 }
 
-// Read-only transaction keeps related show data in one snapshot. Seasons carry
-// only their episode counts; the episodes themselves are fetched per selection
-// by GetShowSeasonEpisodes, because a long-running show holds hundreds of
-// episodes with overview text and the page renders one season at a time.
-// Embedding only the default season would save the web client one round trip
-// on a cold load (its intent preloading already runs both requests before a
-// click) at the cost of making this response per-user, because episodes carry
-// the reader's watch progress; it was declined for that reason.
+// Seasons carry only episode counts; GetShowSeasonEpisodes serves one season at
+// a time. Embedding the default season was declined: episodes carry the
+// reader's progress, so this response would become per-user.
 func (app *Application) GetShowDetails(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid show id")
 	if !ok {
@@ -123,10 +118,7 @@ func (app *Application) GetShowDetails(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// One season of a show, addressed by season number rather than by the internal
-// season id. Specials are season zero, so the number is only rejected when it
-// does not parse or is negative. Each episode carries the caller's own watch
-// progress, so the page needs no per-row query for resume or watched state.
+// Specials are season zero: only a negative or unparsable number is rejected.
 func (app *Application) GetShowSeasonEpisodes(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -187,8 +179,6 @@ func (app *Application) GetShowSeasonEpisodes(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// showsLibraryData is the JSON shape of helpers.JSONResponse.Data for GET /api/shows/library
-// and GET /api/shows/genres/{genreId}/shows.
 type showsLibraryData struct {
 	Shows      []database.GetShowsLibraryAscRow `json:"shows"`
 	Total      int64                            `json:"total"`
@@ -198,15 +188,13 @@ type showsLibraryData struct {
 	Sort       string                           `json:"sort"`
 }
 
-// showsStatsData is the JSON shape of helpers.JSONResponse.Data for GET /api/shows/stats.
 type showsStatsData struct {
 	TotalShows    int64 `json:"total_shows"`
 	TotalSeasons  int64 `json:"total_seasons"`
 	TotalEpisodes int64 `json:"total_episodes"`
 }
 
-// showLibraryRow is every generated show listing row. Each has exactly
-// GetShowsLibraryAscRow's fields, so it converts to that type directly.
+// Each has exactly GetShowsLibraryAscRow's fields, so it converts directly.
 type showLibraryRow interface {
 	database.GetShowsLibraryDescRow | database.GetShowsByGenreAscRow | database.GetShowsByGenreDescRow
 }
@@ -276,7 +264,6 @@ func (app *Application) GetShowsStats(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// showGenreWithCount is the show twin of movieGenreWithCount.
 type showGenreWithCount struct {
 	GenreID      int64          `json:"genre_id"`
 	GenreTag     string         `json:"genre_tag"`

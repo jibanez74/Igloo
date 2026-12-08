@@ -1,9 +1,8 @@
 // Package musicbrainz reads releases from the keyless MusicBrainz web service
 // (https://musicbrainz.org/doc/MusicBrainz_API): a release by id, the
-// releases of a release group, and a release search. The service answers a
-// client that sends requests faster than it allows, or any client while it is
-// overloaded, with 503, so requests to one host are paced and a refused one
-// is retried twice, as Jellyfin does, before the caller moves on.
+// releases of a release group, and a release search. The service answers
+// over-fast or overloaded clients with 503, so requests to one host are paced
+// and a refused one is retried twice, as Jellyfin does.
 package musicbrainz
 
 import (
@@ -21,30 +20,22 @@ import (
 )
 
 const (
-	// DefaultURL is the official service; a mirror takes its place through
-	// the musicbrainz_url setting.
 	DefaultURL = "https://musicbrainz.org"
-	// officialSpacing is the official service's limit of one request a
-	// second; a mirror sets its own, so requests to one are not spaced.
+	// The official service allows one request a second; a mirror sets its own, so
+	// its requests are not spaced.
 	officialSpacing = time.Second
-	// searchLimit is how many releases a search returns; the edition the
-	// library holds is often not the first.
+	// The edition the library holds is often not the first.
 	searchLimit = 25
-	// artistSearchLimit is how many artists a search returns: enough to see
-	// whether another artist shares the name.
+	// Enough to see whether another artist shares the name.
 	artistSearchLimit = 5
-	// groupReleaseLimit is the most releases of a group one browse reads,
-	// the service's cap for a page.
 	groupReleaseLimit = 100
-	// groupSearchLimit is how many release groups an album search reads,
-	// the service's cap: it orders a title's equal matches by nothing a
-	// person would, so the well-known album is often far down the list.
+	// The service's cap: it orders a title's equal matches by nothing a person
+	// would, so the well-known album is often far down the list.
 	groupSearchLimit = 100
 	releaseIncludes  = "artist-credits+release-groups+media"
 )
 
-// Client paces requests to each host it is given. It is long-lived, so a
-// host's pace outlasts one pass; it is safe for concurrent use.
+// Long-lived so a host's pace outlasts one pass.
 type Client struct {
 	http *providerhttp.Client
 
@@ -52,7 +43,6 @@ type Client struct {
 	pacers map[string]*providerhttp.Pacer
 }
 
-// New returns a client with the service's limits.
 func New() *Client {
 	return &Client{
 		http:   providerhttp.New(),
@@ -60,8 +50,6 @@ func New() *Client {
 	}
 }
 
-// Service reads from the service at baseURL, a value NormalizeBaseURL
-// accepted. Services of one host share its pacing.
 func (c *Client) Service(baseURL string) *Service {
 	parsed, err := url.Parse(baseURL)
 	host := ""
@@ -81,9 +69,6 @@ func (c *Client) Service(baseURL string) *Service {
 	return &Service{client: c, base: strings.TrimSuffix(baseURL, "/") + "/ws/2/", pacer: p}
 }
 
-// NormalizeBaseURL checks a service URL, an http or https address with no
-// credentials, query or fragment, not even an empty one, and returns it
-// without the trailing slash: the service appends its path to it.
 func NormalizeBaseURL(raw string) (string, error) {
 	trimmed := strings.TrimSuffix(strings.TrimSpace(raw), "/")
 	parsed, err := url.Parse(trimmed)
@@ -97,23 +82,18 @@ func NormalizeBaseURL(raw string) (string, error) {
 	return trimmed, nil
 }
 
-// ReleaseURL is the release's page on the official site, whatever service the
-// library reads from.
 func ReleaseURL(id string) string {
 	return DefaultURL + "/release/" + id
 }
 
-// ReleaseGroupURL is the release group's page on the official site.
 func ReleaseGroupURL(id string) string {
 	return DefaultURL + "/release-group/" + id
 }
 
-// ArtistURL is the artist's page on the official site.
 func ArtistURL(id string) string {
 	return DefaultURL + "/artist/" + id
 }
 
-// Release is one release, with the release group and artists it belongs to.
 type Release struct {
 	ID             string
 	Title          string
@@ -124,13 +104,11 @@ type Release struct {
 	SecondaryTypes []string
 	Credits        []Credit
 	TrackCount     int
-	// Score is the search's own relevance, 0 to 100; 0 outside a search.
-	Score int
+	Score          int
 }
 
-// Credit is one artist of a release's credit, in order: Name as the release
-// writes it, ArtistName as the artist is called, which differs for an artist
-// credited by an earlier or another name.
+// Name is the credit as the release writes it, ArtistName the artist's own
+// name, which differs for one credited under an earlier or another name.
 type Credit struct {
 	Name       string
 	ArtistName string
@@ -138,13 +116,10 @@ type Credit struct {
 	JoinPhrase string
 }
 
-// CreditName is the credit as the release shows it.
 func (r Release) CreditName() string {
 	return creditName(r.Credits)
 }
 
-// ArtistName is the credit with each artist's own name in place of the
-// credited one.
 func (r Release) ArtistName() string {
 	var name strings.Builder
 	for _, credit := range r.Credits {
@@ -163,7 +138,6 @@ func creditName(credits []Credit) string {
 	return name.String()
 }
 
-// creditJSON is one artist of an answer's artist-credit.
 type creditJSON struct {
 	Name       string `json:"name"`
 	JoinPhrase string `json:"joinphrase"`
@@ -181,14 +155,12 @@ func credits(list []creditJSON) []Credit {
 	return out
 }
 
-// Service is the client bound to one service URL.
 type Service struct {
 	client *Client
 	base   string
 	pacer  *providerhttp.Pacer
 }
 
-// Release looks a release up by id.
 func (s *Service) Release(ctx context.Context, id string) (Release, error) {
 	var body releaseJSON
 	err := s.get(ctx, "release/"+url.PathEscape(id), url.Values{"inc": {releaseIncludes}}, &body)
@@ -198,8 +170,6 @@ func (s *Service) Release(ctx context.Context, id string) (Release, error) {
 	return body.release(), nil
 }
 
-// GroupReleases lists the releases of a release group, up to the first
-// hundred.
 func (s *Service) GroupReleases(ctx context.Context, groupID string) ([]Release, error) {
 	var body releaseListJSON
 	query := url.Values{
@@ -214,10 +184,8 @@ func (s *Service) GroupReleases(ctx context.Context, groupID string) ([]Release,
 	return body.list(), nil
 }
 
-// SearchReleases finds the releases titled title by artist, whether the
-// release credits the artist by that name or the artist is called it: a
-// renamed artist's earlier releases keep the earlier credit. An empty artist
-// searches by title alone.
+// Searches the credit as the release writes it or the artist's current name: a
+// renamed artist's earlier releases keep the earlier credit.
 func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]Release, error) {
 	query := "release:" + phrase(title)
 	if artist != "" {
@@ -227,11 +195,8 @@ func (s *Service) SearchReleases(ctx context.Context, title, artist string) ([]R
 	return s.searchReleases(ctx, query)
 }
 
-// SearchReleasesByArtistWords finds the releases titled title whose credit
-// holds any word of artist, the credits that hold more of them first. A
-// release search knows an artist by one name only, so the phrase "Los
-// Enanitos Verdes" finds nothing by Enanitos Verdes; its words do. artist
-// must hold a letter or a digit.
+// A release search knows an artist by one name only, so the phrase "Los
+// Enanitos Verdes" finds nothing by Enanitos Verdes; its words do.
 func (s *Service) SearchReleasesByArtistWords(ctx context.Context, title, artist string) ([]Release, error) {
 	words, _ := searchWords(artist)
 	// Quoted, so a word such as AND or NOT is no operator.
@@ -247,12 +212,10 @@ func (s *Service) searchReleases(ctx context.Context, query string) ([]Release, 
 	return body.list(), nil
 }
 
-// phrase quotes text for a search of its words in order. The service indexes
-// a mark that stands alone as a word of its own, so the "Oro - Lo Nuevo" a
-// store writes is never the phrase of the service's "Oro: Lo nuevo". Such
-// marks are left out, and the phrase lets as many words stand between its
-// own as it left out, which still finds a title that writes them ("Lilo &
-// Stitch"). Text of marks alone is quoted as it is.
+// The service indexes a mark standing alone as a word of its own, so the
+// "Oro - Lo Nuevo" a store writes never matches "Oro: Lo nuevo". Such marks are
+// left out and the phrase allows as many words between its own as it left out,
+// which still finds "Lilo & Stitch".
 func phrase(text string) string {
 	words, marks := searchWords(text)
 	if len(words) == 0 || marks == 0 {
@@ -261,8 +224,6 @@ func phrase(text string) string {
 	return `"` + strings.Join(words, " ") + `"~` + strconv.Itoa(marks)
 }
 
-// searchWords returns text's words, each one escaped, and how many marks
-// standing alone it left out: a word holds a letter or a digit.
 func searchWords(text string) ([]string, int) {
 	fields := strings.Fields(text)
 	words := make([]string, 0, len(fields))
@@ -275,18 +236,13 @@ func searchWords(text string) ([]string, int) {
 	return words, len(fields) - len(words)
 }
 
-// Artist is one artist a search or a lookup found.
 type Artist struct {
-	ID   string
-	Name string
-	// Disambiguation tells apart artists of one name, as "US rapper" does.
+	ID             string
+	Name           string
 	Disambiguation string
-	// Type is Person, Group, Orchestra and the like; Country its ISO code.
-	Type, Country string
-	// Aliases are the other names the artist is known by.
-	Aliases []string
-	// Score is the search's own relevance, 0 to 100; 0 outside a search.
-	Score int
+	Type, Country  string
+	Aliases        []string
+	Score          int
 }
 
 type artistJSON struct {
@@ -309,14 +265,12 @@ func (a artistJSON) artist() Artist {
 	return artist
 }
 
-// SearchArtists finds the artists whose name is, or holds, name.
 func (s *Service) SearchArtists(ctx context.Context, name string) ([]Artist, error) {
 	return s.searchArtists(ctx, `artist:"`+Escape(name)+`"`)
 }
 
-// SearchArtistsByAlias finds the artists known by name, one of their other
-// names: the service calls "Los Enanitos Verdes" Enanitos Verdes, and a
-// search of names does not read the others.
+// The service calls "Los Enanitos Verdes" Enanitos Verdes, and a search of
+// names does not read other names.
 func (s *Service) SearchArtistsByAlias(ctx context.Context, name string) ([]Artist, error) {
 	return s.searchArtists(ctx, `alias:"`+Escape(name)+`"`)
 }
@@ -337,7 +291,6 @@ func (s *Service) searchArtists(ctx context.Context, search string) ([]Artist, e
 	return artists, nil
 }
 
-// Artist looks an artist up by id.
 func (s *Service) Artist(ctx context.Context, id string) (Artist, error) {
 	var body artistJSON
 	err := s.get(ctx, "artist/"+url.PathEscape(id), url.Values{"inc": {"aliases"}}, &body)
@@ -347,8 +300,6 @@ func (s *Service) Artist(ctx context.Context, id string) (Artist, error) {
 	return body.artist(), nil
 }
 
-// ReleaseGroup is one album, single or EP a search found, across all its
-// editions.
 type ReleaseGroup struct {
 	ID               string
 	Title            string
@@ -356,21 +307,15 @@ type ReleaseGroup struct {
 	SecondaryTypes   []string
 	FirstReleaseDate string
 	Credits          []Credit
-	// ReleaseCount is how many releases the group has: a well-known album
-	// has many editions, so it ranks equal matches.
+	// A well-known album has many editions, so this ranks equal matches.
 	ReleaseCount int
-	// Score is the search's own relevance, 0 to 100.
-	Score int
+	Score        int
 }
 
-// CreditName is the group's artist credit as the service writes it, every
-// name with its join phrase.
 func (g ReleaseGroup) CreditName() string {
 	return creditName(g.Credits)
 }
 
-// SearchReleaseGroups finds the release groups titled title by artist; an
-// empty artist searches by title alone.
 func (s *Service) SearchReleaseGroups(ctx context.Context, title, artist string) ([]ReleaseGroup, error) {
 	query := `releasegroup:"` + Escape(title) + `"`
 	if artist != "" {
@@ -379,8 +324,6 @@ func (s *Service) SearchReleaseGroups(ctx context.Context, title, artist string)
 	return s.searchReleaseGroups(ctx, query)
 }
 
-// SearchReleaseGroupsText finds the release groups whose title or artist
-// holds the words of text, for a search typed as "artist album".
 func (s *Service) SearchReleaseGroupsText(ctx context.Context, text string) ([]ReleaseGroup, error) {
 	return s.searchReleaseGroups(ctx, Escape(text))
 }
@@ -418,10 +361,8 @@ func (s *Service) searchReleaseGroups(ctx context.Context, query string) ([]Rele
 	return groups, nil
 }
 
-// luceneSpecial is every character the search syntax gives a meaning.
 const luceneSpecial = `+-&|!(){}[]^"~*?:\/`
 
-// Escape escapes the search syntax's special characters in s.
 func Escape(s string) string {
 	var escaped strings.Builder
 	for _, r := range s {
@@ -433,7 +374,6 @@ func Escape(s string) string {
 	return escaped.String()
 }
 
-// get sends one request and decodes the answer into out.
 func (s *Service) get(ctx context.Context, path string, query url.Values, out any) error {
 	query.Set("fmt", "json")
 	return s.client.http.GetJSON(ctx, s.pacer, "musicbrainz "+path, s.base+path+"?"+query.Encode(), out)

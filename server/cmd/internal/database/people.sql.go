@@ -227,7 +227,6 @@ type GetShowsByTmdbIDsRow struct {
 	ID     int64         `json:"id"`
 }
 
-// The show twin of GetMoviesByTmdbIDs.
 func (q *Queries) GetShowsByTmdbIDs(ctx context.Context, tmdbIds []sql.NullInt64) ([]GetShowsByTmdbIDsRow, error) {
 	query := getShowsByTmdbIDs
 	var queryParams []interface{}

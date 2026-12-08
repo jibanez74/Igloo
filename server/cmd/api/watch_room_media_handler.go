@@ -14,16 +14,11 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// errWatchRoomStreamDrift means the room's stored track ordinals no longer
-// select the streams they were validated against: the movie file was replaced
-// and rescanned since the room was created (audit H14).
+// The movie file was replaced and rescanned since the room was created.
 var errWatchRoomStreamDrift = errors.New("this room's movie file was replaced and its selected tracks changed; delete the room and create it again")
 
-// verifyWatchRoomAudioPin re-resolves the room's stored audio ordinal against
-// the movie's current streams and compares it with the identity pinned at
-// creation; a NULL pin (no audio) skips the check. It returns the streams it
-// loaded, from MovieStreamsCache since this runs on every manifest refresh, so
-// the caller can pass them on as preloadedAudio.
+// NULL pin (no audio) skips the check. Streams come from MovieStreamsCache since
+// this runs on every manifest refresh.
 func (app *Application) verifyWatchRoomAudioPin(ctx context.Context, room database.WatchRoom) ([]database.AudioStream, error) {
 	if !room.AudioStreamIndex.Valid {
 		return nil, nil
@@ -47,11 +42,8 @@ func (app *Application) verifyWatchRoomAudioPin(ctx context.Context, room databa
 	return audioStreams, nil
 }
 
-// verifyWatchRoomSubtitlePin is the subtitle counterpart of
-// verifyWatchRoomAudioPin. It is also the only pin a direct-mode room checks:
-// direct playback serves the container's own default audio, so only the
-// subtitle ordinal can silently repoint after a rescan. A direct-play client
-// calls this once per byte-range request, which is why it reads the cache.
+// The only pin a direct-mode room checks: direct play serves the container's
+// default audio. Runs per byte-range request, hence the cache.
 func (app *Application) verifyWatchRoomSubtitlePin(ctx context.Context, room database.WatchRoom) error {
 	if !room.SubtitleStreamIndex.Valid || !room.SubtitleTrack.Valid {
 		return nil
@@ -97,7 +89,7 @@ func (app *Application) rejectDriftedWatchRoom(w http.ResponseWriter, room datab
 }
 
 func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Request) {
-	// Set before anything can answer, so error responses inherit it too.
+	// First, so error answers are no-store too.
 	w.Header().Set("Cache-Control", "no-store")
 
 	room, _, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
@@ -140,8 +132,8 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		// A session stopped mid-wait (a rescan, shutdown) is a race, not a
-		// server fault, as on the personal route.
+		// A session stopped mid-wait (rescan, shutdown) is a race, not a server
+		// fault.
 		lostSession := errors.Is(err, errHLSSessionNotFound)
 		if !lostSession {
 			app.Logger.Error("watch room hls playlist unavailable", "error", err, "room_id", room.ID)

@@ -18,25 +18,19 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// A copy is stored as <dir>/<key>/<stem><ext> under the static directory: dir
-// names the kind of entity, key is its provider ID, stem joins the slug of its
-// title or name to the image's role, and ext follows the type the downloaded
-// bytes sniff as. The API serves it as STATIC_URL_PREFIX plus that path and
-// ?v=, a hash of the source and size: static files are cached for a year, and
-// a replaced image keeps its name.
+// A copy lives at <dir>/<key>/<stem><ext> under the static directory. The ?v=
+// hash of source and size busts the year-long static cache, since a replaced
+// image keeps its name.
 
-// column is one image column the syncer manages.
 type column struct {
 	label string // names the column in logs
 	dir   string
 	role  string
-	// size is the TMDB size a TMDB path source is fetched at; empty for a
-	// column whose sources are the music providers' full URLs, fetched as stored.
+	// Empty for columns whose sources are full music-provider URLs.
 	size string
-	// set writes value while the row's source is still source and, unless
-	// value is that source, its key is still key.
-	set func(ctx context.Context, q *database.Queries, id int64, value, source sql.NullString, key string) (int64, error)
-	// revert points every copy in the column back at its source.
+	// Writes only while the row's source is still source and, unless value is that
+	// source, its key is still key.
+	set    func(ctx context.Context, q *database.Queries, id int64, value, source sql.NullString, key string) (int64, error)
 	revert func(q *database.Queries, ctx context.Context) (int64, error)
 }
 
@@ -127,7 +121,6 @@ var (
 
 var columns = []*column{moviePoster, movieBackdrop, artistProfile, showPoster, showBackdrop, seasonPoster, episodeStill, networkLogo, albumCover, musicianThumb, musicianFanart}
 
-// image is one managed image column of one catalog row.
 type image struct {
 	column *column
 	rowID  int64
@@ -137,12 +130,6 @@ type image struct {
 	value  sql.NullString // what the API returns now
 }
 
-// table lists the managed images of one catalog table, each row giving one
-// image per managed column. list reads a page of the rows after afterID, every
-// row with an image or, when pending, only those with an image that still
-// returns its source; it returns the last row id read and the number of rows,
-// which is below pageSize on the last page. listInFolders reads every row
-// whose key, one of the JSON array keys, names a folder of dir.
 type table struct {
 	name          string
 	dir           string
@@ -161,9 +148,8 @@ var tables = []table{
 	{name: "musicians", dir: musicianThumb.dir, list: listMusicianImages, listInFolders: listMusicianImagesInFolders},
 }
 
-// rowImages maps one query's rows to their images, with the last row's id and
-// the number of rows; it takes the query's error and returns it unchanged. Every
-// row gives at least one image, so the last image is the last row's.
+// rowImages returns the query's err unchanged. Every row gives at least one
+// image, so the last image is the last row's.
 func rowImages[R any](rows []R, err error, imagesOf func(R) []image) ([]image, int64, int, error) {
 	if err != nil {
 		return nil, 0, 0, err
@@ -425,9 +411,6 @@ func listMusicianImagesInFolders(ctx context.Context, q *database.Queries, keys 
 	return images, err
 }
 
-// providerKey names the folder of an entity matched on Spotify, whose IDs are
-// base62, or on MusicBrainz, whose IDs are UUIDs; anything else leaves its
-// images remote.
 func providerKey(id sql.NullString) string {
 	isPlain := id.Valid && helpers.IsPlainPathSegment(id.String, "")
 	if !isPlain {
@@ -436,8 +419,6 @@ func providerKey(id sql.NullString) string {
 	return id.String
 }
 
-// tmdbKey names the folder of an entity matched on TMDB; an unmatched one has
-// none, so its images stay remote.
 func tmdbKey(id sql.NullInt64) string {
 	if !id.Valid {
 		return ""
@@ -445,7 +426,6 @@ func tmdbKey(id sql.NullInt64) string {
 	return strconv.FormatInt(id.Int64, 10)
 }
 
-// managedDirs lists the folders under the static directory the syncer owns.
 func managedDirs() []string {
 	var dirs []string
 	for _, c := range columns {
@@ -465,12 +445,9 @@ func managedDirs() []string {
 
 const maxSlugLength = 64
 
-// slug folds s to lowercase ASCII letters and digits joined by single
-// underscores, so a file name needs no escaping in a URL: "Amélie" becomes
-// "amelie" and "Spider-Man: No Way Home" "spider_man_no_way_home".
-// Apostrophes join words rather than split them. A name with nothing left,
-// such as one in another script, becomes "untitled"; the folder, the
-// provider ID, still tells copies apart.
+// Slugs need no escaping in a URL. Apostrophes join words; a name with nothing
+// left (another script) becomes "untitled" and the folder still tells copies
+// apart.
 func slug(s string) string {
 	var b strings.Builder
 	separate := false
@@ -505,16 +482,13 @@ func slug(s string) string {
 	return b.String()
 }
 
-// version names the image a source at size gives, for the ?v= of its URL.
 func version(size, source string) string {
 	sum := sha256.Sum256([]byte(size + "|" + source))
 	return hex.EncodeToString(sum[:4])
 }
 
-// sourceURL is where source is fetched from: a TMDB path at the column's size,
-// or a Spotify or Apple URL as it is. It is "" when the image stays remote:
-// for a malformed path or URL, and for an SVG, which is never served from the
-// API's origin.
+// "" keeps the image remote: a malformed path or URL, or an SVG, which is never
+// served from the API's origin.
 func (c *column) sourceURL(tmdbBaseURL, source string) string {
 	isURLColumn := c.size == ""
 	if isURLColumn {
@@ -535,8 +509,6 @@ func (c *column) sourceURL(tmdbBaseURL, source string) string {
 	return tmdbBaseURL + "/" + c.size + "/" + file
 }
 
-// remoteImageURL is source when it is an http or https URL with a host and no
-// SVG path, and "" otherwise.
 func remoteImageURL(source string) string {
 	parsed, err := url.Parse(source)
 	if err != nil {
@@ -552,14 +524,10 @@ func remoteImageURL(source string) string {
 	return source
 }
 
-// localURL is the API URL of the copy at rel, a slash-separated path under
-// the static directory.
 func localURL(rel, version string) string {
 	return helpers.STATIC_URL_PREFIX + rel + "?v=" + version
 }
 
-// parseLocalURL splits a value localURL made into the copy's path and
-// version; ok is false for any other value.
 func parseLocalURL(value string) (rel, version string, ok bool) {
 	rest, isLocal := strings.CutPrefix(value, helpers.STATIC_URL_PREFIX)
 	if !isLocal {
@@ -569,9 +537,8 @@ func parseLocalURL(value string) (rel, version string, ok bool) {
 	return strings.Cut(rest, "?v=")
 }
 
-// isManagedFile reports whether name, in a key folder of dir, is a file the
-// syncer writes: a copy named <slug>_<role><ext>, or the temporary file of an
-// interrupted write. Anything else in the folder is left alone.
+// Only files the syncer writes, including the temp file of an interrupted
+// write; anything else in the folder is left alone.
 func isManagedFile(dir, name string) bool {
 	isTemporary := strings.HasPrefix(name, helpers.TEMP_FILE_PREFIX)
 	if isTemporary {

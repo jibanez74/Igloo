@@ -10,13 +10,10 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// applyMoves re-keys each movie the walk found under a path the catalog does
-// not hold, when it is a cataloged file renamed or moved within the library,
-// so it keeps its row: watch progress, playlists, watch rooms and its TMDB
-// match. Processing then checks the file at its new path like any other: a
-// renamed file's new ctime probes it again, which also catches an edit that
-// kept its size and modification time, while a file in a renamed folder is
-// unchanged.
+// applyMoves re-keys a cataloged file renamed or moved within the library, so
+// it keeps watch progress, playlists, watch rooms and its TMDB match. The new
+// ctime makes processing probe it again, catching edits that kept size and
+// mtime.
 func (s *Scanner) applyMoves(ctx context.Context, scan *movieScanContext, report *scanReport, reconciliation *scanner.Reconciliation, files []localFile) {
 	moved := 0
 	for _, file := range files {
@@ -43,10 +40,9 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *movieScanContext, report
 	}
 }
 
-// moveMovie re-keys one movie. A renamed unmatched movie's title and year
-// follow the new name, and when it searches differently it is searched again
-// at once rather than after its miss backoff, since a rename is how a wrong
-// or missing match is fixed.
+// moveMovie re-keys one movie. A rename is how a wrong or missing match gets
+// fixed, so an unmatched movie that now searches differently is searched at
+// once, skipping its miss backoff.
 func (s *Scanner) moveMovie(ctx context.Context, scan *movieScanContext, report *scanReport, reconciliation *scanner.Reconciliation, move scanner.Move) bool {
 	old := filepath.Clean(move.From.Path)
 	entry := scan.movieIndex[old]

@@ -18,12 +18,10 @@ const (
 	reasonAppleStopped = "Apple Music lookups stopped after provider failures. Pending albums will retry on a later scan."
 )
 
-// Start launches a scan asynchronously when configured and no music scan is running.
 func (s *Scanner) Start() scanner.StartResult {
 	return s.launcher.Start(s.CurrentMusicDirectory, nil, s.beginReport, s.runMusicScan)
 }
 
-// StartChanges applies what the library watcher saw change.
 func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
 	return s.launcher.Start(s.CurrentMusicDirectory, &changes, s.beginReport, s.runMusicScan)
 }
@@ -31,9 +29,9 @@ func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
 // runMusicScan expects beginReport to have published the run it continues.
 // changes is nil for a library scan.
 func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
-	// The background worker never writes beside a scan. It resumes once the
-	// run is over with the albums the run touched, or with every album after
-	// a library scan or a run that stopped before it knew them.
+	// The background worker never writes beside a scan; it resumes after the run
+	// with the albums the run touched, or every album after a library scan or a
+	// run that stopped before it knew them.
 	s.lookups.pause()
 	var scanned *musicScanContext
 	defer func() {
@@ -54,11 +52,10 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		stopProgressLog()
 		contextErr := ctx.Err()
 		if contextErr != nil {
-			// Warn, not Info: an interrupted run leaves the tail of the job
-			// list undispatched, so whole albums can be missing from the
-			// catalog with no other sign. Warn also rides the logger's severe-
-			// record flush, which is what gets this line onto disk when the
-			// cancellation came from shutdown.
+			// Warn, not Info: an interrupted run leaves whole albums
+			// undispatched with no other sign, and Warn rides the logger's
+			// severe-record flush, which gets this line onto disk when shutdown
+			// caused the cancellation.
 			s.Logger.Warn("music library scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
 		}
 		report.Finish(&report.status.Progress, contextErr != nil)
@@ -67,8 +64,6 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		now := *report.status.FinishedAt
 		s.Logger.Info("music scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "matched", report.status.Enriched, "enrichment_failed", report.status.EnrichmentFailed, "unmatched", report.status.EnrichmentUnmatched, "tracks_linked", report.tracksLinked())
 	}()
-	// fail marks a fatal error; a cancellation is reported once by the deferred
-	// finish instead.
 	fail := func(err error, reason string) {
 		contextErr := ctx.Err()
 		if contextErr != nil {
@@ -110,7 +105,6 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 
 	onError := func(path string, err error) {
 		s.Logger.Warn("music discovery failed", "path", path, "error", err)
-		// Music has no discovery phase of its own, but a walk error is one.
 		report.Issue(path, scanner.PhaseDiscovery, scanner.ReasonDiscoveryEntry)
 	}
 	onFile := func(file scanner.ScanFile) error {
@@ -164,7 +158,6 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 			fail(err, "Unable to read the touched albums.")
 			return
 		}
-		// Merges of the local phase are already in the scope.
 		scan.merged = false
 	}
 
@@ -174,8 +167,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	// touched ones into, also when the pass stopped after a merge.
 	refreshErr := s.refreshScope(ctx, scan)
 	if refreshErr != nil {
-		// The scope may name albums a merge deleted: the worker resumes
-		// with every album instead.
+		// The scope may name albums a merge deleted: resume with every album.
 		scan.scope = nil
 	}
 	if err != nil {
@@ -187,8 +179,6 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	}
 }
 
-// processMusicBatch records one local outcome per file on the report. A file
-// interrupted by cancellation is left unrecorded.
 func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext, report *scanReport, root string, files []scanner.ScanFile) {
 	deferredReason := scan.changes.DeferredReason(scanner.ReasonFileDeferredNextScan)
 	for _, file := range files {
@@ -208,7 +198,6 @@ func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext,
 			report.status.Deferred++
 			report.Issue(file.Path, scanner.PhaseLocal, deferredReason)
 			s.Logger.Debug("deferred track", "path", file.Path, "reason", deferred.Reason)
-			// The watcher re-reads the file to learn when it is quiet.
 			scan.changes.Deferred(root, file.Path, time.Time{})
 		case err != nil:
 			report.status.Failed++
@@ -232,9 +221,6 @@ func (s *Scanner) processMusicBatch(ctx context.Context, scan *musicScanContext,
 	}
 }
 
-// processFile returns the file outcome and whether the cleaned path was in
-// the catalog when the scan started, which decides imported versus updated.
-// root is the library folder the file was found under.
 func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, root string, file scanner.ScanFile) (outcome scanner.FileOutcome, existed bool, err error) {
 	file.Path = filepath.Clean(file.Path)
 	var previous *scanner.FileFingerprint
@@ -276,9 +262,8 @@ func (s *Scanner) processFile(ctx context.Context, scan *musicScanContext, root 
 	return outcome, existed, err
 }
 
-// readCatalogIDs reads the Apple ids an iTunes purchase carries, whether or
-// not Apple lookups are on: an unchanged file is never read again. A file
-// whose metadata cannot be read has no ids.
+// Reads the Apple ids an iTunes purchase carries whether or not Apple lookups
+// are on: an unchanged file is never read again.
 func (s *Scanner) readCatalogIDs(ctx context.Context, file scanner.ScanFile, inspection *scanner.FileInspection) itunes.CatalogIDs {
 	if file.Ext != "m4a" {
 		return itunes.CatalogIDs{}
@@ -291,8 +276,6 @@ func (s *Scanner) readCatalogIDs(ctx context.Context, file scanner.ScanFile, ins
 	return ids
 }
 
-// loadMusicScanIndex reads the catalog tracks the run covers: all of them,
-// or for a run of changes only those at or beneath paths.
 func (s *Scanner) loadMusicScanIndex(ctx context.Context, changes *scanner.Changes, paths []string) (map[string]scanner.FileFingerprint, []scanner.CatalogFile, error) {
 	var rows []database.ListMusicTrackScanIndexRow
 	var err error

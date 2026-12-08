@@ -14,55 +14,37 @@ import (
 	spotifyapi "igloo/cmd/internal/spotify"
 )
 
-// Fix match lets an admin choose an album's or an artist's match on
-// MusicBrainz or Spotify. The choice is fetched at once, through the
-// providers' priority lane, and locks the entity: its values come before the
-// tags' and the other lookup providers' (queries/music_metadata.sql), the
-// worker never searches for it again, and a refresh fetches it again by its
-// id. The match replaces the entity's other lookup match, MusicBrainz's or
-// Spotify's; Apple's, which a scan settles from the files' own catalog ids,
-// stays. Reset to automatic drops the lock and every lookup match, and
-// refresh forgets the lookups' outcomes; both then hand the entity to the
-// worker ahead of everything else. None of them changes what an album or an
-// artist is: titles, names and grouping stay the tags'.
+// Fix match lets an admin choose an album's or an artist's MusicBrainz or
+// Spotify match. It is fetched at once through the providers' priority lane
+// and locks the entity: its values come before the tags' and other providers'
+// (queries/music_metadata.sql) and the worker never searches for it again. It
+// replaces the other lookup match; Apple's, settled from the files' own catalog
+// ids, stays. Titles, names and grouping stay the tags'.
 
 var (
-	// ErrMatchEntityNotFound is an album or artist that does not exist.
 	ErrMatchEntityNotFound = errors.New("not found")
-	// ErrMatchProviderOff is a provider the settings leave out: MusicBrainz
-	// switched off, or Spotify without credentials.
-	ErrMatchProviderOff = errors.New("the provider is not enabled")
-	// ErrMatchUnknown is an id the provider does not list.
-	ErrMatchUnknown = errors.New("the provider does not list this id")
-	// ErrMatchClaimed is a Spotify id another album or artist holds.
-	ErrMatchClaimed = errors.New("another entity holds this match")
-	// ErrMatchProviderFailed wraps a provider's failure to answer.
+	ErrMatchProviderOff    = errors.New("the provider is not enabled")
+	ErrMatchUnknown        = errors.New("the provider does not list this id")
+	ErrMatchClaimed        = errors.New("another entity holds this match")
 	ErrMatchProviderFailed = errors.New("the provider failed")
 )
 
-// fixLookupBudget bounds a fix's request to its provider, as the album
-// search bounds each provider's part: a fix's MusicBrainz request goes
-// through the priority lane, which holds the worker's requests back while it
-// waits out the service's refusals.
+// The priority lane holds the worker's requests back while it waits out the
+// service's refusals, so a fix's request is bounded.
 const fixLookupBudget = 10 * time.Second
 
-// fixLookupContext is the context a fix asks its provider with.
 func fixLookupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(providerhttp.WithPriority(ctx), fixLookupBudget)
 }
 
-// providerFailed wraps a provider's error, ErrMatchUnknown aside.
 func providerFailed(err error) error {
 	return fmt.Errorf("%w: %w", ErrMatchProviderFailed, err)
 }
 
-// manualMatch is the outcome of a match an admin fixed.
 func manualMatch(candidate string) *resolvedMatch {
 	return &resolvedMatch{status: musicStatusMatched, reason: helpers.NullString(musicReasonManual), candidate: helpers.NullString(candidate)}
 }
 
-// FixAlbumMatch matches the album with a MusicBrainz release group, whose
-// release closest to the album's tracks it takes, or with a Spotify album.
 func (s *Scanner) FixAlbumMatch(ctx context.Context, albumID int64, provider, id string) error {
 	settings := s.LookupSettings()
 	switch provider {
@@ -214,10 +196,6 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 	return nil
 }
 
-// dropAlbumLookupMatches forgets the outcomes of the album's lookups and its
-// Spotify match, with its track pairings, and, with newGroup, the covers found
-// for its release group; withMusicBrainz drops its MusicBrainz match too. It
-// returns the album's tracks, whose pairings may have changed.
 func dropAlbumLookupMatches(ctx context.Context, q *database.Queries, albumID int64, newGroup, withMusicBrainz bool) ([]int64, error) {
 	album := sql.NullInt64{Int64: albumID, Valid: true}
 	tracks, err := q.MusicAlbumTrackIDs(ctx, album)
@@ -251,8 +229,6 @@ func dropAlbumLookupMatches(ctx context.Context, q *database.Queries, albumID in
 	return tracks, nil
 }
 
-// ResetAlbumMatch unlocks the album and drops its lookup matches, for the
-// worker to look it up again from its tags.
 func (s *Scanner) ResetAlbumMatch(ctx context.Context, albumID int64) error {
 	var tracks []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -276,9 +252,6 @@ func (s *Scanner) ResetAlbumMatch(ctx context.Context, albumID int64) error {
 	return nil
 }
 
-// RefreshAlbum forgets the outcomes of the album's lookups, for the worker to
-// look it up again ahead of everything else: by its tags, or, for a fixed
-// match, by the match's id. Its own art is read again too.
 func (s *Scanner) RefreshAlbum(ctx context.Context, albumID int64) error {
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		_, err := q.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
@@ -297,8 +270,6 @@ func (s *Scanner) RefreshAlbum(ctx context.Context, albumID int64) error {
 	return nil
 }
 
-// albumFixed tells the rest of the app what a fix or reset changed, and
-// hands the album to the worker.
 func (s *Scanner) albumFixed(albumID int64, tracks []int64) {
 	for _, id := range tracks {
 		s.InvalidateCommittedTrack(id)
@@ -308,7 +279,6 @@ func (s *Scanner) albumFixed(albumID int64, tracks []int64) {
 	s.lookUpFirst([]int64{albumID})
 }
 
-// FixMusicianMatch matches the artist with a MusicBrainz or a Spotify artist.
 func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provider, id string) error {
 	settings := s.LookupSettings()
 	_, err := s.Queries.GetMusicianLookup(ctx, musicianID)
@@ -383,10 +353,8 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 	return ErrMatchProviderOff
 }
 
-// saveMusicianFix locks the artist on provider after dropping its lookup
-// matches, and then save stores the match. The photos, background and
-// biography the artist has for the MusicBrainz id keepArtFor stay until the
-// worker fetches them again.
+// Photos, background and biography the artist has for the keepArtFor MusicBrainz
+// id stay until the worker fetches them again.
 func (s *Scanner) saveMusicianFix(ctx context.Context, musicianID int64, provider, keepArtFor string, save func(*database.Queries) error) error {
 	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -419,10 +387,6 @@ func (s *Scanner) saveMusicianFix(ctx context.Context, musicianID int64, provide
 	return nil
 }
 
-// dropMusicianLookupMatches forgets the outcomes of the artist's lookups, its
-// Spotify match, and the MusicBrainz id the worker found, with the photos,
-// backgrounds and biography that came by it, unless the artist's id is
-// keepArtFor.
 func dropMusicianLookupMatches(ctx context.Context, q *database.Queries, current database.GetMusicianLookupRow, keepArtFor string) error {
 	err := q.DeleteMusicianLookupOutcomes(ctx, current.ID)
 	if err != nil {
@@ -444,11 +408,8 @@ func dropMusicianLookupMatches(ctx context.Context, q *database.Queries, current
 	return q.SetMusicianSummary(ctx, database.SetMusicianSummaryParams{ID: current.ID})
 }
 
-// applyMusicianFix runs every rule that reads the artist's lookup values and
-// its lock after a fix or reset, and lists the albums the worker reads the
-// artist from. It reads them in the fix's own transaction, so a failed read
-// rolls the fix back rather than leaving it committed with nothing handed to
-// the worker.
+// Reads in the fix's own transaction, so a failed read rolls the fix back
+// rather than leaving it committed with nothing handed to the worker.
 func applyMusicianFix(ctx context.Context, q *database.Queries, musicianID int64) ([]int64, error) {
 	err := q.ReconcileMusicArtistMusicBrainzID(ctx, musicianID)
 	if err != nil {
@@ -461,8 +422,6 @@ func applyMusicianFix(ctx context.Context, q *database.Queries, musicianID int64
 	return q.ListMusicianAlbumIDs(ctx, musicianID)
 }
 
-// ResetMusicianMatch unlocks the artist and drops its lookup matches, for the
-// worker to look it up again from its tags.
 func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) error {
 	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -491,10 +450,6 @@ func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) erro
 	return nil
 }
 
-// RefreshMusician forgets the outcomes of the artist's lookups, for the
-// worker to look it up again ahead of everything else: its photo, background
-// and biography by its MusicBrainz id, its Spotify match by its id, and, for
-// an artist with no id and no fixed match, a search by its name.
 func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -530,19 +485,14 @@ func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 	return nil
 }
 
-// musicianFixed tells the rest of the app what a fix or reset changed, and
-// hands the artist's albums, which the worker reads its artists from, to the
-// worker.
 func (s *Scanner) musicianFixed(albums []int64) {
 	s.noteLookupChange()
 	s.LookupsChanged()
 	s.lookUpArtist(albums)
 }
 
-// lookUpArtist hands an artist's albums to the worker ahead of everything
-// else. An artist credited on no album, only on tracks with none, asks for
-// a full pass instead, the one pass that reads such artists; it waits for a
-// pass already running rather than cancel it, since it reads every album.
+// An artist credited on no album asks for a full pass instead, the one pass
+// that reads such artists; it waits for a running pass rather than cancel it.
 func (s *Scanner) lookUpArtist(albums []int64) {
 	if len(albums) == 0 {
 		s.lookups.request(lookupRequest{full: true})

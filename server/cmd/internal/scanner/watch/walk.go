@@ -9,12 +9,10 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// walkLibraryDirs visits every directory at or beneath directory that the
-// scanner walks under root, with its stat and whether it is a mount point: on
-// another device than its parent. With files set it also collects the media
-// files it passes. An error reading directory itself, or from visit, stops
-// the walk, unless directory is below root and only unreadable; an entry
-// below directory that cannot be read is skipped.
+// walkLibraryDirs visits every directory the scanner walks at or beneath
+// directory, with its stat and whether it is a mount point (another device
+// than its parent). Unreadable entries below directory are skipped; an
+// unreadable directory itself, or a visit error, stops the walk.
 func walkLibraryDirs(
 	root, directory string,
 	allow func(root, path string) bool,
@@ -25,8 +23,6 @@ func walkLibraryDirs(
 	devices := make(map[string]string)
 	return filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			// A directory that appeared unreadable inside the library is
-			// skipped like any other; only an unreadable root fails the walk.
 			unreadableSubtree := directory != root && errors.Is(err, fs.ErrPermission)
 			if path == directory && !unreadableSubtree {
 				return err
@@ -54,8 +50,6 @@ func walkLibraryDirs(
 		if path != root {
 			parent, known := devices[filepath.Dir(path)]
 			if !known {
-				// The first directory of a subtree walk: its parent was not
-				// visited, so stat it.
 				parentInfo, statErr := os.Stat(filepath.Dir(path))
 				if statErr == nil {
 					parent, known = identityOf(parentInfo).device, true

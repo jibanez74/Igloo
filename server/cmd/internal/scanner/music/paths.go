@@ -9,22 +9,17 @@ import (
 	"igloo/cmd/internal/ffprobe"
 )
 
-// discFolderPattern names the folders a multi-disc album keeps each disc in:
-// CD1, Disc 2, Disk_3, Vol. 1, Volume 2, Part 3.
 var discFolderPattern = regexp.MustCompile(`(?i)^(cd|disc|disk|vol|volume|part)[ ._-]*[0-9]+$`)
 
-// discNumberPattern is the part of discFolderPattern that numbers a disc. A
-// Vol. or Part folder still holds an album's art, but its number is no disc
+// Vol. and Part folders hold an album's art but their number is no disc
 // number: a single-disc album's own folder may be named "Vol. 3".
 var discNumberPattern = regexp.MustCompile(`(?i)^(?:cd|disc|disk)[ ._-]*([0-9]+)$`)
 
-// isDiscFolder reports whether name is a disc folder of an album.
 func isDiscFolder(name string) bool {
 	return discFolderPattern.MatchString(strings.TrimSpace(name))
 }
 
-// folderDisc reads the disc number the folder holding the file at path
-// names. The library root is no disc folder, whatever it is called.
+// The library root is no disc folder, whatever it is called.
 func folderDisc(root, path string) (int64, bool) {
 	dir := filepath.Dir(filepath.Clean(path))
 	if root != "" && dir == filepath.Clean(root) {
@@ -33,7 +28,6 @@ func folderDisc(root, path string) (int64, bool) {
 	return discNumberFromFolder(filepath.Base(dir))
 }
 
-// discNumberFromFolder reads the disc number a CD, Disc or Disk folder names.
 func discNumberFromFolder(name string) (int64, bool) {
 	match := discNumberPattern.FindStringSubmatch(strings.TrimSpace(name))
 	if match == nil {
@@ -47,22 +41,16 @@ func discNumberFromFolder(name string) (int64, bool) {
 	return number, true
 }
 
-// stemTrackPattern is a file name that starts with its track number: "01 -
-// Title", "1-Title", "03. Title", "04_Title", two digits and a space ("01
-// Title"), or iTunes' disc and track ("2-01 Title", "10-01 Title"). Two digits
-// keep a title such as "7 Rings" whole; a stem of digits alone ("1999") is a
-// title.
+// A file name that starts with its track number ("01 - Title", "03. Title",
+// iTunes' "2-01 Title"). Two digits keep a title such as "7 Rings" whole; a
+// stem of digits alone ("1999") is a title.
 var stemTrackPattern = regexp.MustCompile(`^(?:[0-9]{1,2}-([0-9]{2})[ ]+|([0-9]{1,3})[ ]*(?:-|_|\.[ ])[ ]*|([0-9]{2})[ ]+)(\S.*)$`)
 
-// spacedStemNumber reports whether stem's leading number is the two digits
-// and a space form ("01 Title"), the only one a name may also start with.
 func spacedStemNumber(stem string) bool {
 	match := stemTrackPattern.FindStringSubmatch(strings.TrimSpace(stem))
 	return match != nil && match[3] != ""
 }
 
-// stemTrack splits a file stem into its leading track number, 0 when it has
-// none, and the title that follows.
 func stemTrack(stem string) (int64, string) {
 	stem = strings.TrimSpace(stem)
 	match := stemTrackPattern.FindStringSubmatch(stem)
@@ -77,24 +65,15 @@ func stemTrack(stem string) (int64, string) {
 	return index, strings.TrimSpace(match[4])
 }
 
-// variousArtists is the album artist of a compilation that names none.
 const variousArtists = "Various Artists"
 
-// variousArtistsFolders are the artist folders, lowercased, that hold
-// compilations.
 var variousArtistsFolders = map[string]bool{"compilations": true, "various artists": true}
 
-// unknownFolders are the folders, lowercased, iTunes files untagged tracks
-// under; they name no artist or album.
 var unknownFolders = map[string]bool{"unknown artist": true, "unknown album": true}
 
-// albumYearPattern reads a year an album folder carries after its name, "No
-// Angel (1999)" or "[1999]", or before it, "1999 - No Angel"; the spaced dash
-// keeps a span of years such as "1962-1966" a title.
+// The spaced dash keeps a span of years such as "1962-1966" a title.
 var albumYearPattern = regexp.MustCompile(`^(?:(.+?)[ ]*[(\[]([0-9]{4})[)\]]|([0-9]{4})[ ]+-[ ]+(.+))$`)
 
-// splitAlbumYear splits an album folder name into the album and its year, 0
-// when the name carries none.
 func splitAlbumYear(name string) (string, int64) {
 	match := albumYearPattern.FindStringSubmatch(name)
 	if match == nil {
@@ -109,8 +88,6 @@ func splitAlbumYear(name string) (string, int64) {
 	return album, year
 }
 
-// splitCreditTitle splits "Artist - Title", the name of a file that carries
-// both.
 func splitCreditTitle(value string) (string, string, bool) {
 	artist, title, found := strings.Cut(value, " - ")
 	artist = strings.TrimSpace(artist)
@@ -122,18 +99,15 @@ func splitCreditTitle(value string) (string, string, bool) {
 	return artist, title, true
 }
 
-// fillTagsFromPath fills the tags of a file that names neither its album nor
-// its artist from where it sits under root: <Artist>/<Album (Year)>/[Disc N/]
-// gives artist, album and year, unless either is iTunes' Unknown Artist or
-// Unknown Album; an artist folder named Compilations or
-// Various Artists makes a compilation whose files are "Artist - Title"; and a
-// file in root itself, "Artist - Title", gets its artist and title. title is
-// the file stem past its track number. Tagged values are never replaced. It
-// reports whether the stem's leading number is a track number, which it is
-// everywhere but in a root file, tagged or not, named "NN Name - Title": there
-// is no album to number there, so two digits and a space start the artist's
-// name ("50 Cent - In da Club"), while "01 - Title" or "01. Name - Title" is
-// still a track number.
+// Fills the tags of a file that names neither album nor artist from where it
+// sits under root (<Artist>/<Album (Year)>/[Disc N/]), unless the folder is
+// iTunes' Unknown Artist or Unknown Album; Compilations or Various Artists
+// makes a compilation of "Artist - Title" files; a file in root itself gets
+// artist and title from "Artist - Title". Tagged values are never replaced.
+// Returns whether the stem's leading number is a track number, which it is
+// everywhere but in a root file named "NN Name - Title": there is no album to
+// number, so "50 Cent - In da Club" keeps its name while "01 - Title" is still
+// a track number.
 func fillTagsFromPath(tags *ffprobe.FormatTags, root, path, title string) bool {
 	untagged := blankTag(tags.Album) && blankTag(tags.Artist) && blankTag(tags.Artists) && blankTag(tags.AlbumArtist)
 	relative, err := filepath.Rel(filepath.Clean(root), filepath.Dir(filepath.Clean(path)))
@@ -203,15 +177,13 @@ func fillBlankTag(tag *string, value string) {
 	}
 }
 
-// iTunesLPExtension names the bundle folders iTunes keeps an album's
-// interactive booklet in; their .aif and .m4a files are interface sounds and
-// intros, not tracks.
+// Bundle folders of iTunes' interactive booklet; their .aif and .m4a files are
+// interface sounds, not tracks.
 const iTunesLPExtension = ".itlp"
 
-// systemFolders are the folders, lowercased, that operating systems, NAS and
-// sync software keep beside a library's music: metadata, or trash and
-// snapshots holding copies of its tracks. A leading dot alone says nothing:
-// an album folder may be named "...And Justice for All" or ".38 Special".
+// Folders OS, NAS and sync software keep beside the music: metadata, or trash
+// and snapshots holding copies. A leading dot alone says nothing: an album may
+// be named "...And Justice for All" or ".38 Special".
 var systemFolders = map[string]bool{
 	".trashes":                true,
 	".trash":                  true,
@@ -230,11 +202,9 @@ var systemFolders = map[string]bool{
 	"lost+found":              true,
 }
 
-// AllowDirectory reports whether the scan descends into path: any folder
-// under root except system folders, a removable disk's per-user trash
-// (.Trash- and a numeric user id) and iTunes LP bundles. Walks and the
-// watcher check every folder between root and a file, so the last name is
-// all it reads; the signature is the watcher's.
+// Allows any folder under root except system folders, a removable disk's
+// per-user trash and iTunes LP bundles. Walks and the watcher check every
+// folder between root and a file, so only the last name is read.
 func AllowDirectory(root, path string) bool {
 	name := strings.ToLower(filepath.Base(path))
 	system := systemFolders[name]
@@ -250,9 +220,8 @@ func AllowDirectory(root, path string) bool {
 	return !bundle
 }
 
-// skipFile reports the ._ AppleDouble companion macOS writes next to each
-// file it copies to a disk that cannot hold its metadata: it carries the
-// track's name and extension but no audio.
+// The ._ AppleDouble companion macOS writes beside files copied to a disk that
+// cannot hold their metadata: it has the track's name but no audio.
 func skipFile(path string) bool {
 	return strings.HasPrefix(filepath.Base(path), "._")
 }

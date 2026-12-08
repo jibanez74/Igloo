@@ -1,6 +1,5 @@
 -- name: GetRemuxSafetyVerdict :one
--- Persisted remux-safety verdict for one video stream; the caller compares
--- the stored fingerprint and treats a mismatch as a miss.
+-- The caller treats a stored-fingerprint mismatch as a miss.
 SELECT
   fingerprint,
   safe,

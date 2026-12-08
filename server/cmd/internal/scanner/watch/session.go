@@ -16,15 +16,12 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// errNetworkMount aborts an inotify setup that walked into a mount inotify
-// cannot see into; the library polls instead.
 var errNetworkMount = errors.New("network or FUSE mount inside the library")
 
 type backendMode uint8
 
 const (
 	modeIdle backendMode = iota
-	// modeArming is an inotify library whose setup walk is still running.
 	modeArming
 	modeInotify
 	modePoll
@@ -43,42 +40,27 @@ func (m backendMode) String() string {
 	}
 }
 
-// library is the session's state for one configured library.
 type library struct {
 	Library
-	// root is the configured directory, as the scanner walks it; resolved has
-	// its symlinks resolved, and watches, events and pending paths use it.
-	// A path relative to one is relative to the other.
-	root     string
-	resolved string
-	// linked is set when the root resolves through a symlink, which can be
-	// retargeted between two layout checks.
-	linked  bool
-	mode    backendMode
-	layout  layout
-	pending *pending
-	// offline pauses a library whose root or a mount inside it went away;
-	// checkAt is the next look at its layout, offline or not.
-	offline bool
-	checkAt time.Time
-	// catchUp asks for a walk of the whole library, after the watcher could
-	// not see what changed: when it arms, after an overflow, after an outage.
-	catchUp bool
-	retryAt time.Time
-	// generation tells a stopped poller's late reports apart.
+	// root is as the scanner walks it; resolved has symlinks resolved and is
+	// what watches, events and pending paths use.
+	root       string
+	resolved   string
+	linked     bool
+	mode       backendMode
+	layout     layout
+	pending    *pending
+	offline    bool
+	checkAt    time.Time
+	catchUp    bool
+	retryAt    time.Time
 	generation int
 	poller     *poller
 	stopPoll   context.CancelFunc
-	// probing is set while a bounded check of the root is still running.
-	probing atomic.Bool
-	// armAgain asks for the library to be armed again once its setup walk
-	// lands, after events were lost during it.
-	armAgain bool
+	probing    atomic.Bool
+	armAgain   bool
 }
 
-// rootProbe is what arming learns about a library root: its path with
-// symlinks resolved, and the network or FUSE filesystem holding it or mounted
-// inside it, if any.
 type rootProbe struct {
 	resolved string
 	fsName   string
@@ -95,8 +77,7 @@ func probeRoot(resolve func(string) (string, error), root string) rootProbe {
 }
 
 func resolveRoot(root string) (string, error) {
-	// The mount table holds absolute mount points, so a relative root must be
-	// absolute before it is compared with them.
+	// The mount table holds absolute points, so make a relative root absolute.
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
@@ -104,11 +85,10 @@ func resolveRoot(root string) (string, error) {
 	return filepath.EvalSymlinks(absolute)
 }
 
-// bounded runs check off the session goroutine and waits for it at most
-// timeout, or until the session ends: a stat on a hard-mounted share whose
-// server is down never returns, and the session must stay responsive. busy
-// keeps at most one such check per library; while it hangs, later calls give
-// up at once. Like the pollers, the check is not in the shutdown wait group.
+// bounded runs check off the session goroutine and waits at most timeout: a
+// stat on a hard-mounted share whose server is down never returns. busy keeps
+// one check per library; while it hangs, later calls give up at once. Not in
+// the shutdown wait group.
 func bounded[T any](ctx context.Context, busy *atomic.Bool, timeout time.Duration, check func() T) (T, bool) {
 	var zero T
 	if !busy.CompareAndSwap(false, true) {
@@ -117,9 +97,8 @@ func bounded[T any](ctx context.Context, busy *atomic.Bool, timeout time.Duratio
 	done := make(chan T, 1)
 	go func() {
 		result := check()
-		// Free the library before answering: a caller that acts on the
-		// answer, such as a layout check re-arming the library, runs the
-		// next bounded check at once.
+		// Free the library before answering: a caller acting on the answer may
+		// run the next bounded check at once.
 		busy.Store(false)
 		done <- result
 	}()
@@ -145,15 +124,13 @@ type deferral struct {
 	eligibleAt time.Time
 }
 
-// session is one enabled period of the watcher. A single goroutine owns all
-// of its state; the inotify reader and the pollers only hand it events.
+// session is one enabled period of the watcher; a single goroutine owns all
+// its state.
 type session struct {
-	deps    Dependencies
-	timing  timing
-	polling pollTiming
-	open    func(*sync.WaitGroup) (notifier, error)
-	// resolve resolves a library root wherever the session or its pollers
-	// look at one; mountPoints reads the mount table for their layouts.
+	deps        Dependencies
+	timing      timing
+	polling     pollTiming
+	open        func(*sync.WaitGroup) (notifier, error)
 	resolve     func(root string) (string, error)
 	mountPoints func() ([]string, error)
 	ctx         context.Context
@@ -168,10 +145,8 @@ type session struct {
 	dirs      map[string]int32
 	polls     chan pollReport
 
-	// setups carries the results of the walks that set inotify libraries
-	// up. While any is in flight, watches no library uses are kept in
-	// orphans rather than removed, and events for watches the session does
-	// not know yet are held in early.
+	// setups: while any is in flight, unused watches are kept in orphans and
+	// events for unknown watches are held in early.
 	setups         chan setupResult
 	setupsInFlight int
 	orphans        map[int32]bool
@@ -202,13 +177,11 @@ func startSession(deps Dependencies, t timing, polling pollTiming, open func(*sy
 	return s
 }
 
-// stop ends the session and waits until its watches are released.
 func (s *session) stop() {
 	s.cancel()
 	<-s.done
 }
 
-// reload re-reads the library roots; it never blocks.
 func (s *session) reload() {
 	select {
 	case s.reloads <- struct{}{}:
@@ -297,22 +270,18 @@ func (s *session) wakeTimes(lib *library) []time.Time {
 		return nil
 	}
 	var times []time.Time
-	// The poller watches its own layout.
 	if lib.mode == modeInotify {
 		times = append(times, lib.checkAt)
 	}
 	if lib.offline {
 		return times
 	}
-	// Changes wait for an owed catch-up; see dispatch.
 	if lib.catchUp {
 		return append(times, lib.retryAt)
 	}
 	return append(times, lib.pending.due())
 }
 
-// configuredRoot is the library directory as the settings hold it now; empty
-// when unset.
 func configuredRoot(lib *library) string {
 	directory := lib.Directory()
 	if !directory.Valid {
@@ -321,8 +290,6 @@ func configuredRoot(lib *library) string {
 	return directory.String
 }
 
-// arm sets a library up from its configured root: inotify where events can
-// be trusted, the poller otherwise, and a catch-up walk once it is present.
 func (s *session) arm(lib *library) {
 	lib.root = configuredRoot(lib)
 	lib.pending = newPending(s.timing)
@@ -373,8 +340,8 @@ func (s *session) disarm(lib *library) {
 func (s *session) rearmChanged() {
 	for _, lib := range s.libraries {
 		changed := configuredRoot(lib) != lib.root
-		// Saving the settings again also re-arms a library that stayed
-		// offline, so a layout that changed for good can be accepted.
+		// Saving settings again re-arms an offline library, so a layout that
+		// changed for good can be accepted.
 		if changed || lib.offline {
 			s.disarm(lib)
 			s.arm(lib)
@@ -382,9 +349,6 @@ func (s *session) rearmChanged() {
 	}
 }
 
-// watchTree watches a directory that appeared inside an inotify library and
-// everything beneath it, and returns the media files already in it. Its walk
-// is limited to the new directory, so it runs on the session goroutine.
 func (s *session) watchTree(lib *library, directory string) ([]string, error) {
 	var files []string
 	watches, err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts)
@@ -392,8 +356,6 @@ func (s *session) watchTree(lib *library, directory string) ([]string, error) {
 	return files, err
 }
 
-// unwatchTree drops the library's watches at or beneath directory; a watch
-// another library still uses stays.
 func (s *session) unwatchTree(lib *library, directory string) {
 	for path, wd := range s.dirs {
 		if !scanner.PathWithin(directory, path) {
@@ -411,8 +373,6 @@ func (s *session) unwatchTree(lib *library, directory string) {
 	}
 }
 
-// releaseWatch drops the library's use of a watch, and the watch itself once
-// no library uses it.
 func (s *session) releaseWatch(lib *library, wd int32, watched *watchedDir) {
 	delete(watched.libraries, lib)
 	if len(watched.libraries) > 0 {
@@ -420,12 +380,8 @@ func (s *session) releaseWatch(lib *library, wd int32, watched *watchedDir) {
 	}
 	delete(s.watches, wd)
 	if s.setupsInFlight > 0 {
-		// A setup in flight may have added the same directory, which the
-		// kernel answers with this watch.
 		s.orphans[wd] = true
 	} else {
-		// The kernel already dropped the watch of a deleted directory, so
-		// removing it again fails harmlessly.
 		_ = s.notifier.remove(wd)
 	}
 	if s.dirs[watched.path] == wd {
@@ -433,7 +389,6 @@ func (s *session) releaseWatch(lib *library, wd int32, watched *watchedDir) {
 	}
 }
 
-// watchedBy reports a directory the library watches.
 func (s *session) watchedBy(lib *library, directory string) bool {
 	wd, ok := s.dirs[directory]
 	watched := s.watches[wd]
@@ -479,8 +434,6 @@ func (s *session) goOffline(lib *library, reason string, err error) {
 	s.deps.Logger.Warn("library watcher paused the library; nothing is removed until it is back", args...)
 }
 
-// notAnswered pauses a library whose bounded check gave up, unless it gave up
-// because the session is ending.
 func (s *session) notAnswered(lib *library) {
 	if s.ctx.Err() != nil {
 		return
@@ -488,13 +441,9 @@ func (s *session) notAnswered(lib *library) {
 	s.goOffline(lib, "the library directory did not answer", nil)
 }
 
-// checkLayout looks at an inotify library's layout: a missing part pauses
-// it, and a root that changed target or identity, or that is back after an
-// outage, is armed again, which walks the whole library once.
 func (s *session) checkLayout(lib *library) {
 	lib.checkAt = s.now().Add(s.polling.recheck)
-	// The check reads its own copy: a check that hangs outlives this call,
-	// and the session may change the layout meanwhile.
+	// A hung check outlives this call, so it reads its own copy.
 	recorded := lib.layout
 	recorded.mounts = maps.Clone(recorded.mounts)
 	root, resolved := lib.root, lib.resolved
@@ -543,9 +492,8 @@ func (s *session) startPoll(lib *library) {
 		resettleSignal: make(chan struct{}, 1),
 	}
 	lib.poller = p
-	// Not in the shutdown wait group: a hard-mounted share whose server is
-	// down can block a stat forever, and shutdown must not wait on it. The
-	// poller only reads the filesystem and exits once ctx ends.
+	// Not in the shutdown wait group: a stat on a dead hard-mounted share can
+	// block forever and shutdown must not wait on it.
 	go p.run(ctx, s.polls)
 }
 
@@ -659,8 +607,6 @@ func (s *session) apply(lib *library, event rawEvent, path string) {
 	}
 }
 
-// fallBackToPolling switches a library to the poller after its watches
-// failed: the watch limit, or a network mount that appeared inside it.
 func (s *session) fallBackToPolling(lib *library, err error) {
 	s.deps.Logger.Warn("library watcher switched the library to polling", "library", lib.Name, "error", err)
 	s.unwatchTree(lib, lib.resolved)
@@ -669,18 +615,14 @@ func (s *session) fallBackToPolling(lib *library, err error) {
 	s.startPoll(lib)
 }
 
-// overflow handles a full kernel queue: events were lost, so every inotify
-// library is armed again, which rebuilds its watches from a walk, drops its
-// pending changes and catches up with a walk of the whole library. A pending
-// change may be half of one whose other half was lost, such as a rename's old
-// name without its new one, which a run of changes would apply as a deletion.
+// overflow arms every inotify library again and drops pending changes: one
+// may be half of a change (a rename's old name) that a run would apply as a
+// deletion.
 func (s *session) overflow() {
 	s.deps.Logger.Warn("library watcher lost events; catching up with a library scan")
 	for _, lib := range s.libraries {
 		switch {
 		case lib.mode == modeArming:
-			// Its walk may already have passed directories whose events
-			// were lost.
 			lib.armAgain = true
 		case lib.mode == modeInotify && !lib.offline:
 			s.disarm(lib)
@@ -689,14 +631,11 @@ func (s *session) overflow() {
 	}
 }
 
-// notifierFailed moves every inotify library to the poller when the kernel
-// instance stops delivering events.
 func (s *session) notifierFailed() {
 	s.deps.Logger.Warn("library watcher stopped receiving inotify events; polling every library", "error", s.notifier.err())
 	_ = s.notifier.close()
 	s.notifier, s.raw = nil, nil
 	s.watches, s.dirs = make(map[int32]*watchedDir), make(map[string]int32)
-	// Closing the instance dropped every watch, held or not.
 	clear(s.orphans)
 	s.early, s.earlyLost = nil, false
 	for _, lib := range s.libraries {
@@ -730,9 +669,8 @@ func (s *session) drainDeferrals() {
 		switch {
 		case lib.mode == modeIdle || lib.mode == modeArming || lib.offline:
 		case lib.mode == modePoll:
-			// The scanner saw the file change after the poller had settled
-			// it; a poll cannot see a writer close a file, so the poller must
-			// watch it hold still again before it dispatches.
+			// A poll cannot see a writer close a file, so the poller must watch
+			// it hold still again.
 			lib.poller.resettle(d.rel)
 		default:
 			lib.pending.deferred(d.rel, d.eligibleAt, now)
@@ -742,9 +680,8 @@ func (s *session) drainDeferrals() {
 
 func (s *session) inspector(lib *library) inspectFunc {
 	if lib.mode == modePoll {
-		// Every pending file of a polled library came from the poller, which
-		// settled it; deferred files go back to it. A stat here could block
-		// on a share that hangs.
+		// Pending files of a polled library were settled by the poller; a stat
+		// here could block on a hung share.
 		return func(string) (time.Time, bool) { return time.Time{}, true }
 	}
 	return func(rel string) (time.Time, bool) {
@@ -753,7 +690,6 @@ func (s *session) inspector(lib *library) inspectFunc {
 			return time.Time{}, false
 		}
 		if err != nil {
-			// The scanner reports a file it cannot read.
 			return time.Time{}, true
 		}
 		return scanner.FingerprintOf(info).ChangedAt(), true
@@ -776,9 +712,8 @@ func (s *session) dispatch(now time.Time) {
 		if catchUpDue {
 			s.startCatchUp(lib, now)
 		}
-		// Changes wait until an owed catch-up has started: the walk applies
-		// them too, and sees both halves of a change whose events were partly
-		// lost.
+		// Changes wait for an owed catch-up: its walk applies them too and sees
+		// both halves of a partly lost change.
 		if lib.catchUp {
 			continue
 		}
@@ -798,12 +733,10 @@ func (s *session) dispatch(now time.Time) {
 	}
 }
 
-// retargeted resolves a symlinked inotify root again before a run of changes
-// dispatches: the changes were seen under the target it had, the layout check
-// that notices a retarget runs only every 30 seconds, and the scanner would
-// apply them under the new target. A changed target arms the library again,
-// which drops them and walks it once; a root that does not resolve or answer
-// pauses it.
+// retargeted resolves a symlinked root again before changes dispatch: the
+// layout check that notices a retarget runs only every 30 s, and the scanner
+// would apply them under the new target. A changed target re-arms (dropping
+// them); an unresolvable root pauses.
 func (s *session) retargeted(lib *library) bool {
 	if !lib.linked {
 		return false
@@ -838,7 +771,6 @@ func (s *session) startCatchUp(lib *library, now time.Time) {
 	case scanner.StartNotConfigured:
 		lib.catchUp = false
 	default:
-		// Started, or queued behind a run of changes: it walks either way.
 		lib.catchUp = false
 		s.deps.Logger.Info("library watcher walking the whole library", "library", lib.Name)
 	}

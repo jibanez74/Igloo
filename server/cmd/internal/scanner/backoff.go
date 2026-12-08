@@ -6,25 +6,20 @@ import (
 )
 
 const (
-	// TMDB no-match backoff: after a second definitive miss, each further miss
-	// doubles the wait before the entity is searched again, so an
-	// unidentifiable file does not cost a lookup on every scan. Provider
-	// failures are not misses.
-	TmdbMissBackoff    = 24 * time.Hour
-	TmdbMissBackoffMax = 7 * 24 * time.Hour
-	// TmdbLookupTimeout bounds one entity's search plus details fetch.
-	TmdbLookupTimeout = 30 * time.Second
-	// MaxConsecutiveProviderFailures stops new enrichment dispatch for the
-	// rest of the scan; pending entities retry on a later scan.
+	// After a second definitive miss each further miss doubles the wait, so an
+	// unidentifiable file does not cost a lookup per scan. Provider failures
+	// are not misses.
+	TmdbMissBackoff                = 24 * time.Hour
+	TmdbMissBackoffMax             = 7 * 24 * time.Hour
+	TmdbLookupTimeout              = 30 * time.Second
 	MaxConsecutiveProviderFailures = 3
-	// DiscoveryPublishInterval batches the Total updates published while
-	// walking the library. Publishing per file made a large library rebuild
-	// the whole status thousands of times before any work started.
+	// DiscoveryPublishInterval batches Total updates while walking: per-file
+	// publishing rebuilt the whole status thousands of times on big libraries.
 	DiscoveryPublishInterval = 100
 )
 
-// MissBackoffElapsed grants the first miss a retry on the next scan; from the
-// second miss on, the wait doubles from TmdbMissBackoff up to TmdbMissBackoffMax.
+// The first miss retries on the next scan; from the second the wait doubles
+// from TmdbMissBackoff up to TmdbMissBackoffMax.
 func MissBackoffElapsed(attempts int64, lastAttemptAt sql.NullInt64, now time.Time) bool {
 	if attempts <= 1 || !lastAttemptAt.Valid {
 		return true
@@ -33,9 +28,8 @@ func MissBackoffElapsed(attempts int64, lastAttemptAt sql.NullInt64, now time.Ti
 	return !now.Before(eligibleAt)
 }
 
-// MissRetryAfter is the unix time before which an entity whose attempts-th
-// lookup in a row just failed at lastAttempt is not looked up again, on the
-// schedule MissBackoffElapsed applies; invalid (no wait) after the first.
+// MissRetryAfter is the unix time before which the entity is not looked up
+// again, on MissBackoffElapsed's schedule; invalid after the first miss.
 func MissRetryAfter(attempts int64, lastAttempt time.Time) sql.NullInt64 {
 	if attempts <= 1 {
 		return sql.NullInt64{}
@@ -49,10 +43,8 @@ func missBackoff(attempts int64) time.Duration {
 }
 
 // ProviderBreaker stops enrichment dispatch after a fatal provider failure
-// (rejected credentials, an exhausted quota) or a run of transient ones;
-// pending entities retry on a later scan. Classify is the provider's own
-// failure classification, so only errors returned by that provider's client
-// should be observed.
+// or a run of transient ones. Observe only errors from the provider's own
+// client: Classify is that provider's classification.
 type ProviderBreaker struct {
 	Classify    func(err error) (fatal, transient bool)
 	consecutive int

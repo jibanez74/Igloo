@@ -55,11 +55,8 @@ func isValidPlaybackMode(mode string) bool {
 	return helpers.IsAllowedHLSProfile(mode)
 }
 
-// directPlayAudioSelectionUnambiguous reports whether direct play can
-// guarantee which audio stream a browser decodes: refuse on ambiguity, not on
-// absence. Mirrors directPlayAudioSelectionEligible in web/src/lib/playback.ts
-// — keep the two in sync. Background: "Direct Play Eligibility and Fallback"
-// in docs/ffmpeg.md.
+// Refuses on ambiguity, not absence. Mirrors directPlayAudioSelectionEligible in
+// web/src/lib/playback.ts: keep the two in sync.
 func directPlayAudioSelectionUnambiguous(audioStreams []database.AudioStream) bool {
 	if len(audioStreams) <= 1 {
 		return true
@@ -72,8 +69,7 @@ func directPlayAudioSelectionUnambiguous(audioStreams []database.AudioStream) bo
 		}
 	}
 	if defaultCount == 0 {
-		// No flags at all: browsers follow container track order, so the
-		// first stream is the one that plays.
+		// No flags at all: browsers follow container order, so the first stream plays.
 		return true
 	}
 
@@ -164,11 +160,9 @@ func (app *Application) GetWatchRooms(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"rooms": items}})
 }
 
-// One joined query authorizes the member and returns the room, the same way
-// the media handlers and the WebSocket upgrade do. An unknown room and a room
-// the caller is not a member of both come back as 403, as they do on those
-// routes: the room id is guessable. Join and delete answer 404 for an unknown
-// room instead, as their contract states.
+// One joined query authorizes and returns the room, as the media handlers and
+// WebSocket upgrade do. Unknown room and non-member both give 403 (ids are
+// guessable); join and delete give 404 for an unknown room per their contract.
 func (app *Application) GetWatchRoom(w http.ResponseWriter, r *http.Request) {
 	room, userID, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
 	if !ok {
@@ -178,7 +172,6 @@ func (app *Application) GetWatchRoom(w http.ResponseWriter, r *http.Request) {
 	app.writeWatchRoomDetail(w, r, room, userID)
 }
 
-// writeWatchRoomDetail answers with the room as userID, a member, sees it.
 func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room database.WatchRoom, userID int64) {
 	roomID := room.ID
 
@@ -263,9 +256,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// audio_track is an ordinal into the movie's audio streams, so it has to be
-	// validated against the movie. Without this the room is created and members
-	// invited before playback fails on the first manifest request.
+	// audio_track is an ordinal into the movie's audio streams: validate it, or
+	// playback fails on the first manifest after members were invited.
 	audioStreams, err := app.Queries.GetAudioStreamsByMovieID(r.Context(), req.MovieID)
 	if err != nil {
 		app.serverError(w, err, "failed to load audio streams for watch room", internalServerErrorMessage,
@@ -285,8 +277,6 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// subtitle_track is an ordinal too; validate it against the movie so a
-	// room can never be created pointing at a subtitle that does not exist.
 	var subtitleStreams []database.Subtitle
 	if req.SubtitleTrack != nil {
 		subtitleStreams, err = app.Queries.GetSubtitlesByMovieID(r.Context(), req.MovieID)
@@ -306,10 +296,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Direct playback serves the raw container, so every member hears its first
-	// audio track no matter what the room stores. The remaining checks mirror
-	// the web client's static direct-play rules: browsers only direct-play MP4,
-	// and 10-bit / 4:2:2 / 4:4:4 H.264 does not decode even though the codec
-	// name passes.
+	// audio track whatever the room stores. The rest mirrors the web client's
+	// direct-play rules: MP4 only, and 10-bit / 4:2:2 / 4:4:4 H.264 does not decode.
 	if req.Mode == watchRoomPlaybackModeDirect {
 		if req.AudioTrack != 0 {
 			helpers.ErrorJSON(w, errors.New("direct playback always uses the first audio track; choose another playback mode to pick a different one"), http.StatusBadRequest)
@@ -321,8 +309,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 
-		// The first stream is the one browsers play (checked just above), and
-		// a codec they cannot decode plays silently or not at all.
+		// The first stream is what browsers play; an undecodable codec plays
+		// silently.
 		if len(audioStreams) > 0 && !helpers.IsBrowserDirectPlayAudio(audioStreams[0].Codec) {
 			helpers.ErrorJSON(w, errors.New("browsers cannot play this movie's audio directly; choose another playback mode"), http.StatusBadRequest)
 			return
@@ -339,8 +327,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				"movie_id", req.MovieID)
 			return
 		}
-		// Zero streams means the scan found no playable video, not "unknown" —
-		// the web client refuses direct play for the same shape (audit D17).
+		// Zero streams means no playable video, not unknown; the web client
+		// refuses too.
 		primaryVideo := primaryVideoStream(videoStreams)
 		if primaryVideo == nil {
 			helpers.ErrorJSON(w, errors.New("this movie has no playable video stream; direct playback is unavailable"), http.StatusBadRequest)
@@ -368,17 +356,15 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Track ordinals and stream indices both start at 0, so every sql.NullInt64
-	// below keeps an explicit Valid: true. helpers.NullInt64 maps 0 to NULL and
-	// would record the first track as "no track at all".
+	// Ordinals and stream indices start at 0, so every sql.NullInt64 keeps an
+	// explicit Valid: true; helpers.NullInt64 maps 0 to NULL.
 	var subtitleTrack sql.NullInt64
 	if req.SubtitleTrack != nil {
 		subtitleTrack = sql.NullInt64{Int64: *req.SubtitleTrack, Valid: true}
 	}
 
-	// Pin the selected tracks' identity (absolute stream index + language) so
-	// a rescan of a replaced file is detected at playback time instead of
-	// silently playing a different track (audit H14).
+	// Pin the tracks' identity (stream index + language) so a rescan of a replaced
+	// file is detected at playback time.
 	var audioStreamIndex sql.NullInt64
 	var audioLanguage sql.NullString
 	if movieHasAudio {
@@ -421,7 +407,6 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// The owner is a member too.
 	for _, memberID := range append([]int64{userID}, invitedIDs...) {
 		err = qtx.AddWatchRoomMember(r.Context(), database.AddWatchRoomMemberParams{
 			RoomID: room.ID,
@@ -439,7 +424,6 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// HLS rooms warm up immediately; failures roll back the room.
 	if req.Mode != watchRoomPlaybackModeDirect {
 		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.ID, req.MovieID, req.Mode, int(req.AudioTrack), &movie, audioStreams)
 		if warmErr != nil {
@@ -454,8 +438,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
 				return
 			}
-			// A room start never parks for a permit, so a full pool refuses it
-			// at once; that is a reason to try again shortly, not a failure.
+			// A room start never parks for a permit: a full pool means try again
+			// shortly.
 			atCapacity := isHLSCapacityError(warmErr)
 			if atCapacity {
 				app.Logger.Warn("hls warm-up refused for capacity; rolled back watch room", "warm_up_error", warmErr, "room_id", room.ID)
@@ -525,7 +509,6 @@ func (app *Application) DeleteWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// The room row already carries the owner; no second query needed.
 	if ownerUserID != userID {
 		helpers.ErrorJSON(w, errors.New("only the room owner can delete this room"), http.StatusForbidden)
 		return
@@ -537,7 +520,6 @@ func (app *Application) DeleteWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// No-op for direct-play rooms or rooms that never warmed up.
 	app.CleanupRoomHLSSession(roomID)
 	app.WatchRoomHub.deleteRoom(roomID)
 
@@ -548,10 +530,8 @@ type updateWatchRoomMembersRequest struct {
 	InvitedUserIDs []int64 `json:"invited_user_ids"`
 }
 
-// UpdateWatchRoomMembers replaces the room's invitees. Only the owner may, and
-// the owner always stays a member. Removed members lose access at once: their
-// cached authorization is dropped and their open sockets get
-// room_access_revoked; everyone still connected gets members_changed.
+// Removed members lose access at once: cached authorization dropped, open sockets
+// get room_access_revoked; everyone else gets members_changed.
 func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -616,11 +596,9 @@ func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Re
 	app.writeUpdatedWatchRoom(w, r, roomID, userID)
 }
 
-// writeUpdatedWatchRoom answers a member edit with the room as it now stands.
-// The room can be deleted between the edit's commit and this read; that is
-// the documented 404 for an unknown room, not the 403 GetWatchRoom gives a
-// room the caller cannot see. The read skips the membership cache: the owner
-// just wrote, and a cached entry could outlive a deletion by a moment.
+// The room can be deleted between commit and this read: that is the documented
+// 404, not GetWatchRoom's 403. Skips the membership cache, which could outlive a
+// deletion.
 func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Request, roomID, userID int64) {
 	room, err := app.Queries.GetWatchRoomForMember(r.Context(), database.GetWatchRoomForMemberParams{
 		ID:     roomID,
@@ -639,10 +617,8 @@ func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Req
 	app.writeWatchRoomDetail(w, r, room, userID)
 }
 
-// replaceWatchRoomInvitees makes the room's members exactly the owner plus
-// invitedIDs, in one transaction. It returns the users it removed and whether
-// anything changed, or errWatchRoomDeleted when the room went between the
-// handler's owner check and this transaction.
+// Returns the users removed and whether anything changed, or
+// errWatchRoomDeleted when the room went since the owner check.
 func (app *Application) replaceWatchRoomInvitees(ctx context.Context, roomID, ownerID int64, invitedIDs []int64) ([]int64, bool, error) {
 	tx, err := app.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -703,10 +679,8 @@ func (app *Application) replaceWatchRoomInvitees(ctx context.Context, roomID, ow
 	return removedIDs, true, tx.Commit()
 }
 
-// LeaveWatchRoom removes the caller from a room they were invited to. The
-// owner cannot leave; they close the room instead. The caller's other open
-// sockets in the room get room_access_revoked, the rest of the room
-// members_changed.
+// The owner cannot leave; they close the room. The caller's other sockets get
+// room_access_revoked, the rest members_changed.
 func (app *Application) LeaveWatchRoom(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -749,9 +723,7 @@ func (app *Application) LeaveWatchRoom(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"left": true}})
 }
 
-// announceWatchRoomMembers sends the room's current member list to its open
-// sockets. A failed read is logged and skipped: the change is already
-// committed, and each client re-reads the room when it next loads it.
+// A failed read is skipped: the change is committed and clients re-read the room.
 func (app *Application) announceWatchRoomMembers(ctx context.Context, roomID int64) {
 	members, err := app.loadRoomMembers(ctx, roomID)
 	if err != nil {

@@ -15,28 +15,22 @@ import (
 
 const yearMatchScore = 20.0
 
-// Match is one scored TMDB candidate.
 type Match struct {
 	Movie *tmdb.TmdbMovie
 	Score float64
 }
 
-// Interpretation is one reading of a filename or folder name: the title to
-// search and the year to prefer, or 0 when the name carries none.
 type Interpretation struct {
 	Title string
 	Year  int
 }
 
 // Candidates keeps the best Match per TMDB id across several search
-// interpretations, so a result returned by two searches is scored once by its
-// strongest reading.
+// interpretations.
 type Candidates struct {
 	best map[int]*Match
 }
 
-// Add records every ranked match whose id is valid, replacing a weaker entry
-// for the same id.
 func (c *Candidates) Add(ranked []*Match) {
 	if c.best == nil {
 		c.best = make(map[int]*Match)
@@ -54,8 +48,7 @@ func (c *Candidates) Add(ranked []*Match) {
 	}
 }
 
-// Best returns the top candidate, or nil when nothing was added. Ties are
-// deterministic: score, then title, then TMDB id.
+// Best returns the top candidate; ties break by score, title, then TMDB id.
 func (c *Candidates) Best() *Match {
 	ranked := make([]*Match, 0, len(c.best))
 	for _, candidate := range c.best {
@@ -68,7 +61,6 @@ func (c *Candidates) Best() *Match {
 	return ranked[0]
 }
 
-// Compare orders matches best first with deterministic ties.
 func Compare(a, b *Match) int {
 	if a.Score != b.Score {
 		return cmp.Compare(b.Score, a.Score)
@@ -79,7 +71,6 @@ func Compare(a, b *Match) int {
 	return cmp.Compare(a.Movie.TmdbID, b.Movie.TmdbID)
 }
 
-// ReleaseYear extracts the year from a TMDB release or first-air date.
 func ReleaseYear(releaseDate string) int {
 	parsed, err := helpers.ParseDate(releaseDate)
 	if err != nil {
@@ -89,7 +80,6 @@ func ReleaseYear(releaseDate string) int {
 	return parsed.Year()
 }
 
-// Rank orders TMDB results by the scanner's title and year score.
 func Rank(results []tmdb.TmdbMovie, targetTitle string, targetYear int) []*Match {
 	normalizedTarget := normalizeComparableTitle(targetTitle)
 	targetSequel := sequelIndicator(normalizedTarget)
@@ -106,9 +96,6 @@ func Rank(results []tmdb.TmdbMovie, targetTitle string, targetYear int) []*Match
 	return scoredMatches
 }
 
-// scoreCandidate scores one candidate against an already-normalized target
-// title and its sequel indicator, both of which are loop-invariant across a
-// ranking pass.
 func scoreCandidate(normalizedTarget, targetSequel string, targetYear int, movie *tmdb.TmdbMovie) float64 {
 	normalizedTitle := normalizeComparableTitle(movie.Title)
 	normalizedOriginalTitle := normalizeComparableTitle(movie.OriginalTitle)
@@ -151,15 +138,13 @@ func scoreCandidate(normalizedTarget, targetSequel string, targetYear int, movie
 	return score
 }
 
-// Replacers are immutable and build a trie on construction, so they are built
-// once here rather than per call: ranking a 20-result TMDB search normalizes
-// titles dozens of times per scanned file.
+// Replacers build a trie on construction; ranking a 20-result search
+// normalizes titles dozens of times per file, so build them once.
 var (
 	audioLayoutReplacer    = strings.NewReplacer("5.1", " ", "7.1", " ", "2.0", " ")
 	titleSeparatorReplacer = strings.NewReplacer(".", " ", "_", " ", "-", " ", "(", " ", ")", " ", "[", " ", "]", " ")
 )
 
-// NormalizeTitleForSearch removes filename release noise before a TMDB search.
 func NormalizeTitleForSearch(title string) string {
 	title = audioLayoutReplacer.Replace(title)
 	normalized := titleSeparatorReplacer.Replace(strings.ToLower(strings.TrimSpace(title)))

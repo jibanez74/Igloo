@@ -4,21 +4,16 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// Status is the current or latest run. The counters mirror docs/openapi.json.
-// Discovery and processing are interleaved, so Total grows during the local
-// phase. The provider tallies count the albums the Apple pass settled, one
-// outcome each per scan.
+// Mirrors docs/openapi.json. Discovery and processing are interleaved, so Total
+// grows during the local phase.
 type Status struct {
 	scanner.Progress
 	scanner.Counts
-	// Lookups is the background worker's current or latest pass, which runs
-	// between scans.
 	Lookups LookupStatus `json:"lookups"`
 }
 
-// scanReport is owned by the scan goroutine. The provider tallies are not kept
-// here: they derive from the scan context and syncCounts copies them before
-// every publish.
+// Owned by the scan goroutine; syncCounts copies the provider tallies from the
+// scan context before every publish.
 type scanReport struct {
 	scanner.Report
 	status Status
@@ -38,8 +33,6 @@ func (r *scanReport) syncCounts() {
 	r.status.EnrichmentUnmatched = r.scan.enrichmentCounts[musicStatusUnmatched]
 }
 
-// tracksLinked is the number of tracks paired with an Apple Music track this
-// run, for catalog revisions and the completion log.
 func (r *scanReport) tracksLinked() int {
 	if r.scan == nil {
 		return 0
@@ -73,8 +66,6 @@ func (s *Scanner) publish(report *scanReport) {
 	report.Publish(&report.status.Progress)
 	s.statusMu.Lock()
 	s.status = report.status
-	// The revision counts track pairings and moves beyond the file and
-	// enrichment counters.
 	s.revision.Stamp(&s.status.Progress, s.status.Counts, report.tracksLinked()+report.Moves())
 	s.statusMu.Unlock()
 }

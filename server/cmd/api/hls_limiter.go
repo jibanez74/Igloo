@@ -13,8 +13,6 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// hlsStorageCapacityError reports that the transcode directory is too full to
-// start another session.
 type hlsStorageCapacityError struct {
 	FreeBytes     uint64
 	RequiredBytes uint64
@@ -30,29 +28,21 @@ func (e *hlsStorageCapacityError) Error() string {
 const (
 	hlsCPUTranscodeDefaultDivisor = 4
 
-	// hlsHWTranscodeDefault caps concurrent hardware video encodes. Three is
-	// the historical consumer NVENC session limit and a safe floor for QSV
-	// and VideoToolbox; HLS_MAX_HW_TRANSCODES raises it on hosts that allow
-	// more.
+	// Three is the historical consumer NVENC session limit and a safe floor for
+	// QSV and VideoToolbox; HLS_MAX_HW_TRANSCODES raises it.
 	hlsHWTranscodeDefault = 3
 
-	// hlsMaxPersonalSessionsPerUserDefault caps concurrent personal sessions per
-	// user so abandoned clients cannot pile up ffmpeg processes and temp dirs.
 	hlsMaxPersonalSessionsPerUserDefault = 3
 )
 
-// hlsTranscodeAcquireWait bounds how long a session start parks for a transcode
-// permit before falling back to the 503 + Retry-After path. A non-blocking
-// acquire cannot guarantee progress: once segment serving is fast, running
-// sessions never go idle long enough for same-owner LRU reclaim to free a
-// permit, so a queued stream is rejected forever instead of waiting its turn.
-// A var so tests can shrink the wait instead of sitting through it.
+// A non-blocking acquire cannot guarantee progress: with fast segment serving,
+// running sessions never idle long enough for same-owner LRU reclaim to free a
+// permit, so a queued stream would be rejected forever. A var so tests can
+// shrink it.
 var hlsTranscodeAcquireWait = 15 * time.Second
 
-// hlsTranscodePool names the limiter a session's video encode draws from. A
-// session that copies video holds no permit at all, whatever it does with
-// audio: an audio-only encode is cheap and is already bounded by the per-user
-// session cap.
+// A session that copies video holds no permit whatever it does with audio: an
+// audio-only encode is cheap and bounded by the per-user cap.
 type hlsTranscodePool int
 
 const (
@@ -72,9 +62,8 @@ func (p hlsTranscodePool) String() string {
 	}
 }
 
-// hlsTranscodePoolFor picks the pool from the effective encoder alone. A
-// hardware encode that runs a software filter chain (tone mapping without
-// CUDA filters, yadif) still draws from the hardware pool; see docs/ffmpeg.md.
+// A hardware encode running a software filter chain (tone mapping without CUDA
+// filters, yadif) still draws from the hardware pool.
 func hlsTranscodePoolFor(copyVideo bool, effectiveDevice string) hlsTranscodePool {
 	if copyVideo {
 		return hlsTranscodePoolNone
@@ -118,9 +107,8 @@ func defaultHLSMaxCPUTranscodes() int {
 	return max(1, runtime.NumCPU()/hlsCPUTranscodeDefaultDivisor)
 }
 
-// configuredPositiveInt reads a startup cap from the environment. Blank,
-// non-numeric, zero, and negative values all mean the default: zero would
-// disable the feature rather than mean "unlimited".
+// Zero would disable the feature rather than mean unlimited, so blank,
+// non-numeric, zero and negative all mean the default.
 func configuredPositiveInt(env string, fallback int) int {
 	raw := strings.TrimSpace(os.Getenv(env))
 	if raw == "" {
@@ -145,8 +133,7 @@ func configuredHLSMaxPersonalSessionsPerUser() int {
 	return configuredPositiveInt("HLS_MAX_SESSIONS_PER_USER", hlsMaxPersonalSessionsPerUserDefault)
 }
 
-// releaser returns the release closure for a permit this limiter just handed
-// out. It is once-guarded so a double release cannot over-credit the pool.
+// Once-guarded so a double release cannot over-credit the pool.
 func (l *hlsTranscodeLimiter) releaser() func() {
 	var releaseOnce sync.Once
 	return func() {
@@ -169,13 +156,9 @@ func (l *hlsTranscodeLimiter) tryAcquire() (func(), error) {
 	}
 }
 
-// acquire takes a permit, parking for up to wait if the pool is full. A wait of
-// zero or less is exactly tryAcquire.
-//
-// Parking is a send on the permit channel rather than a poll: the runtime queues
-// blocked senders in FIFO order and a release (the receive in releaser) hands the
-// slot straight to the head of that queue, so admission is first-come-first-served
-// with no window where a freed slot sits idle.
+// Parking is a channel send, not a poll: blocked senders queue FIFO and a
+// release hands the slot to the head, so admission is first-come-first-served
+// with no idle window.
 func (l *hlsTranscodeLimiter) acquire(ctx context.Context, wait time.Duration) (func(), error) {
 	release, err := l.tryAcquire()
 	if err == nil || wait <= 0 {
@@ -195,15 +178,11 @@ func (l *hlsTranscodeLimiter) acquire(ctx context.Context, wait time.Duration) (
 	}
 }
 
-// occupancy reports the held permits and the pool size, for logging.
 func (l *hlsTranscodeLimiter) occupancy() (active, capacity int) {
 	return len(l.permits), cap(l.permits)
 }
 
-// hlsTranscodeLimiterOrInstall returns the process limiter for a pool,
-// installing a default one if startup did not. The lock matters because the
-// install races two concurrent session starts, which is exactly the traffic
-// this limiter governs.
+// The lock matters: installing races two concurrent session starts.
 func (app *Application) hlsTranscodeLimiterOrInstall(pool hlsTranscodePool) *hlsTranscodeLimiter {
 	app.HLSTranscodeLimiterMu.Lock()
 	defer app.HLSTranscodeLimiterMu.Unlock()
@@ -224,9 +203,9 @@ func (app *Application) hlsTranscodeLimiterOrInstall(pool hlsTranscodePool) *hls
 func (app *Application) acquireHLSTranscodeSlot(ctx context.Context, pool hlsTranscodePool, wait time.Duration) (func(), error) {
 	limiter := app.hlsTranscodeLimiterOrInstall(pool)
 
-	// A start parked for a permit gives up when shutdown begins: the permit it
-	// waits for would go to a session the shutdown is about to stop, and the
-	// park would hold the HTTP server's graceful shutdown for its full length.
+	// A start parked for a permit gives up when shutdown begins: the permit
+	// would go to a session about to be stopped, and the park would hold
+	// graceful shutdown for its full length.
 	waitCtx, cancelWait := context.WithCancel(ctx)
 	defer cancelWait()
 	if app.HLSShutdown != nil {
@@ -239,7 +218,6 @@ func (app *Application) acquireHLSTranscodeSlot(ctx context.Context, pool hlsTra
 		return release, nil
 	}
 
-	// A cancelled context is a client that went away, not a capacity refusal.
 	if ctx.Err() != nil {
 		return nil, err
 	}

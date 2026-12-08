@@ -22,10 +22,8 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// pass brings the copies in line with the setting: one for every image while
-// it is on, none while it is off. A pass of changes, one that is not full,
-// keeps copies only in the folders of the images that still return their
-// source; removing them covers every folder whatever the pass.
+// A pass of changes keeps copies only in the folders of images that still
+// return their source; removal covers every folder.
 func (s *Syncer) pass(ctx context.Context, full bool) {
 	staticDir := s.staticDir()
 	enabled := s.enabled()
@@ -36,8 +34,7 @@ func (s *Syncer) pass(ctx context.Context, full bool) {
 	s.removeCopies(ctx, staticDir)
 }
 
-// removeCopies points every column back at its source, then deletes the
-// copies. A failed revert keeps the files the columns still point at.
+// A failed revert keeps the files the columns still point at.
 func (s *Syncer) removeCopies(ctx context.Context, staticDir string) {
 	isClean := staticDir == s.cleanedDir
 	if isClean {
@@ -51,9 +48,8 @@ func (s *Syncer) removeCopies(ctx context.Context, staticDir string) {
 		return
 	}
 
-	// A folder that overlaps a library was never written, so there is
-	// nothing to remove from it. A removal stopped by new roots is not
-	// complete, so the pass the save requests runs it again with them.
+	// A folder that overlaps a library was never written. A removal stopped by new
+	// roots reruns in the pass the save requests.
 	roots, librariesChanged := s.watchLibraries()
 	removed, complete := s.prune(ctx, staticDir, nil, s.overlappingDirs(staticDir, roots), nil, librariesChanged)
 	if complete && ctx.Err() == nil {
@@ -65,20 +61,13 @@ func (s *Syncer) removeCopies(ctx context.Context, staticDir string) {
 	}
 }
 
-// Revert points every image column back at its source at once, and forgets
-// the directory the copies were made in. A settings save that turns downloads
-// off or moves the static directory calls it before it answers, so a client
-// that refetches gets no URL of a copy about to be removed or left behind; a
-// pass then deletes or downloads the files.
+// A settings save calls it before answering, so a refetching client never gets
+// the URL of a copy about to be removed.
 func (s *Syncer) Revert(ctx context.Context) error {
 	_, err := s.revertAll(ctx, "")
 	return err
 }
 
-// revertAll points every column back at its source in one transaction and
-// records staticDir as the directory copies are made in from now on, while
-// downloads are still on there, or forgets the directory when staticDir is
-// empty.
 func (s *Syncer) revertAll(ctx context.Context, staticDir string) (int64, error) {
 	var reverted int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -101,15 +90,12 @@ func (s *Syncer) revertAll(ctx context.Context, staticDir string) (int64, error)
 	return reverted, err
 }
 
-// target is where an image's copy belongs and what it is made from.
 type target struct {
 	folder  string // slash-separated, under the static directory
 	url     string
 	version string
 }
 
-// target reports where img's copy belongs; ok is false for an image that
-// stays remote.
 func (s *Syncer) target(img image) (target, bool) {
 	hasSource := img.key != "" && img.source.Valid
 	if !hasSource {
@@ -128,7 +114,6 @@ func (s *Syncer) target(img image) (target, bool) {
 	}, true
 }
 
-// download is one copy to fetch and the images that will point at it.
 type download struct {
 	target
 	stem   string
@@ -136,56 +121,41 @@ type download struct {
 	images []image
 }
 
-// keptCopy is a copy a column still points at.
 type keptCopy struct {
 	rel     string
 	version string
 }
 
-// plan is what a pass does, decided from the listed images.
 type plan struct {
-	reverts   []update
-	reuses    []update
-	downloads []*download
-	// kept holds the paths of the copies the columns point at, for prune.
-	kept map[string]bool
-	// localSeen counts the images pointing at a copy, localMissing those
-	// whose file is gone; localDirs holds the managed folders they are in.
+	reverts      []update
+	reuses       []update
+	downloads    []*download
+	kept         map[string]bool
 	localSeen    int
 	localMissing int
 	localDirs    map[string]bool
 	remembered   int
 }
 
-// update writes value to an image's column; rel is the copy it points at,
-// empty for a revert.
 type update struct {
 	img   image
 	value sql.NullString
 	rel   string
 }
 
-// unmountedWarning is logged by a pass that finds no copy where copies were
-// made: healing would download everything again beneath the mount point.
 const unmountedWarning = "skipping artwork pass: no downloaded artwork is left in the static directory; is it mounted? Turn Download images off and on to download it again"
 
-// keepCopies makes sure every image has a current copy and that the columns
-// point at it, then removes the copies nothing points at. A pass of changes
-// does so only in the key folders of the images that still return their
-// source.
 func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 	s.cleanedDir = ""
 	started := s.now()
-	// The overlap check holds for the library roots it was made with, so a
-	// pass whose roots change while it runs stops writing and deleting; the
-	// save that changed them starts another.
+	// Roots changed mid-pass: stop writing and deleting; the save that changed
+	// them starts another.
 	roots, librariesChanged := s.watchLibraries()
 	skipped := s.overlappingDirs(staticDir, roots)
 	s.reportOverlaps(staticDir, skipped)
 
-	// The files in a directory other than the one the copies were made in
-	// may be older than their sources, even when their names and the
-	// columns' versions agree, so the pass downloads every copy there again.
+	// Copies in another directory may be older than their sources even when names
+	// and versions agree, so download them again.
 	recorded, err := s.queries.GetArtworkStaticDir(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		recorded, err = "", nil
@@ -204,9 +174,8 @@ func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 		}
 	}
 
-	// A new directory has every copy to download, and the copies a pass of
-	// changes leaves behind wait at most a day for a full pass; the zero time
-	// makes the first pass after a restart a full one.
+	// A full pass is forced after a directory change and once a day; the zero time
+	// makes the first pass after a restart full.
 	isFullDue := started.Sub(s.lastFullPass) >= fullPassInterval
 	full = full || isNewDir || isFullDue
 	scope := "full"
@@ -223,10 +192,8 @@ func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 		return
 	}
 
-	// A pass of changes lists no copy outside its folders, so the folders
-	// that held copies tell it whether the directory is still mounted. They
-	// are followed through symlinks, since a full pass writes through a
-	// managed folder that links to another disk.
+	// A pass of changes lists no copy outside its folders, so the folders that held
+	// copies show whether the directory is still mounted (followed through symlinks).
 	isUnmounted := len(folders) > 0 && len(s.copyDirs) > 0 && !anyDirExists(staticDir, s.copyDirs, os.Stat)
 	if isUnmounted {
 		s.logger.Warn(unmountedWarning, "static_dir", staticDir)
@@ -238,14 +205,9 @@ func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 		s.lastFullPass = started
 		s.copyDirs = maps.Clone(p.localDirs)
 	}
-	// Every copy listed is in the directory the database records, since a
-	// new one was just pointed back, so one that holds none of them, nor the
-	// folders they were in, is most likely an unmounted disk, also on the
-	// first pass after a restart; healing would download everything again
-	// beneath the mount point. Files deleted from a folder that is still
-	// there are downloaded again. A pass of changes lists only the copies of
-	// its folders, which may all be gone while others are not; the folders
-	// that held copies, checked above, stand in for this.
+	// Every listed copy gone along with its folder is most likely an unmounted
+	// disk; healing would download it all beneath the mount point. A pass of
+	// changes lists too few copies to tell, so it relies on the check above.
 	allMissing := full && p.localSeen > 0 && p.localMissing == p.localSeen
 	if allMissing && !anyDirExists(staticDir, p.localDirs, os.Lstat) {
 		s.logger.Warn(unmountedWarning, "static_dir", staticDir, "copies", p.localSeen)
@@ -274,15 +236,14 @@ func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 		dir, _, _ := strings.Cut(rel, "/")
 		s.copyDirs[dir] = true
 	}
-	// A full pass whose writes failed may leave a column on a copy it should
-	// have left, which no pass of changes lists, so the next pass is full too.
+	// A full pass with failed writes may leave a column on a copy it should have
+	// left, which no pass of changes lists, so the next pass is full.
 	if full && applyFailed {
 		s.lastFullPass = time.Time{}
 	}
 
-	// A copy is only removed once every image of its folder was read, every
-	// write landed, and the setting is still on; otherwise a copy a column
-	// points at could be taken for an orphan.
+	// Remove copies only once every image was read, every write landed and the
+	// setting is still on, or a copy a column points at looks like an orphan.
 	removed := 0
 	canPrune := !applyFailed && ctx.Err() == nil && s.enabled() && !librariesChanged()
 	if canPrune {
@@ -302,8 +263,6 @@ func (s *Syncer) keepCopies(ctx context.Context, staticDir string, full bool) {
 	s.logger.Debug("artwork pass finished", summary...)
 }
 
-// listImages lists every image, or only the images of the rows with an image
-// that still returns its source.
 func (s *Syncer) listImages(ctx context.Context, pending bool) ([]image, error) {
 	var images []image
 	for _, t := range tables {
@@ -325,11 +284,9 @@ func (s *Syncer) listImages(ctx context.Context, pending bool) ([]image, error) 
 	return images, nil
 }
 
-// listChanges lists the key folders of the images that still return their
-// source and every image in them. The folders are fixed before any is listed,
-// so a row a scanner writes meanwhile cannot leave one half listed, and their
-// images come in the order of a full pass, so plan treats each folder as a
-// full pass would.
+// Folders are fixed before any is listed, so a row a scanner writes meanwhile
+// cannot leave one half listed. Images keep full-pass order (table, then id),
+// so plan picks the same source for a shared stem as a full pass would.
 func (s *Syncer) listChanges(ctx context.Context, skipped map[string]string) (map[string]bool, []image, error) {
 	pending, err := s.listImages(ctx, true)
 	if err != nil {
@@ -366,8 +323,7 @@ func (s *Syncer) listChanges(ctx context.Context, skipped map[string]string) (ma
 		if err != nil {
 			return nil, nil, fmt.Errorf("list %s artwork: %w", t.name, err)
 		}
-		// An album is found by either of its IDs, and only one names its
-		// folder.
+		// An album is found by either ID; only one names its folder.
 		for _, img := range found {
 			inFolder := folders[img.column.dir+"/"+img.key]
 			if inFolder {
@@ -379,8 +335,6 @@ func (s *Syncer) listChanges(ctx context.Context, skipped map[string]string) (ma
 	return folders, images, nil
 }
 
-// plan sorts the images into copies to keep, columns to point back at their
-// source, copies to reuse and copies to download.
 func (s *Syncer) plan(staticDir string, images []image, skipped map[string]string) plan {
 	p := plan{kept: make(map[string]bool), localDirs: make(map[string]bool)}
 	keptStems := make(map[string]keptCopy)
@@ -391,9 +345,8 @@ func (s *Syncer) plan(staticDir string, images []image, skipped map[string]strin
 	var candidates []candidate
 
 	for _, img := range images {
-		// A folder that overlaps a library is never written or pruned, but a
-		// column pointing into it goes back to its source: the folder is the
-		// library's now.
+		// A folder that overlaps a library is never written or pruned, but a column
+		// pointing into it goes back to its source.
 		_, isSkipped := skipped[img.column.dir]
 		if isSkipped {
 			_, _, isLocal := parseLocalURL(img.value.String)
@@ -429,12 +382,11 @@ func (s *Syncer) plan(staticDir string, images []image, skipped map[string]strin
 		}
 	}
 
-	// Rows are listed by id, so the first image of a stem is the oldest row's,
-	// and its source wins a stem that two sources share.
+	// The oldest row's image wins a stem two sources share.
 	jobs := make(map[string]*download)
 	now := s.now()
-	// An expired failure skips nothing, and one whose source changed is
-	// never looked up again, so neither is kept.
+	// An expired failure skips nothing; one whose source changed is never looked up
+	// again. Neither is kept.
 	maps.DeleteFunc(s.failures, func(_ string, failedAt time.Time) bool {
 		return now.Sub(failedAt) >= failureRetryAfter
 	})
@@ -474,16 +426,11 @@ func (s *Syncer) plan(staticDir string, images []image, skipped map[string]strin
 	return p
 }
 
-// errSettingsChanged stops a pass whose setting or static directory changed
-// under it; the pass the change requested takes over.
 var errSettingsChanged = errors.New("download_images or static_dir changed during the pass")
 
-// apply writes the updates in transactions of applyBatchSize, records in kept
-// the copies a column now points at, and reports how many columns changed.
-// An update whose row has a new source by now is skipped: the source wins.
-// Each transaction first checks, under the scanner mutex that Revert takes
-// too, that downloads are still on in staticDir, so no column is pointed at a
-// copy after a settings save reverted them.
+// An update whose row has a new source is skipped: the source wins. Each
+// transaction checks, under the scanner mutex Revert also takes, that downloads
+// are still on, so no column points at a copy after a revert.
 func (s *Syncer) apply(ctx context.Context, staticDir string, updates []update, kept map[string]bool) (int, error) {
 	applied := 0
 	for start := 0; start < len(updates); start += applyBatchSize {
@@ -527,11 +474,8 @@ type downloadResult struct {
 	err  error
 }
 
-// downloadAll fetches the planned copies and points their images at them,
-// stopping when the setting is turned off. The copies are fetched one
-// provider at a time, each with its own breaker, so a provider that keeps
-// failing stops only its own downloads. It reports the copies saved and the
-// downloads that failed; the error is a failed column write.
+// Providers are fetched one at a time, each with its own breaker, so a failing
+// provider stops only its own downloads.
 func (s *Syncer) downloadAll(ctx context.Context, staticDir string, p plan, librariesChanged func() bool) (int, int, error) {
 	if len(p.downloads) == 0 {
 		return 0, 0, nil
@@ -616,14 +560,11 @@ func (s *Syncer) downloadAll(ctx context.Context, staticDir string, p plan, libr
 	return downloaded, failed, applyErr
 }
 
-// hostGroup is the downloads of one provider, by URL host.
 type hostGroup struct {
 	host string
 	jobs []*download
 }
 
-// groupByHost splits the downloads by URL host, keeping their order within a
-// host and the hosts in the order they first appear.
 func groupByHost(downloads []*download) []hostGroup {
 	var groups []hostGroup
 	index := make(map[string]int)
@@ -646,9 +587,8 @@ func groupByHost(downloads []*download) []hostGroup {
 	return groups
 }
 
-// classifyDownloadError marks transport failures, rate limits and server
-// errors as transient, so a run of them stops the pass; a success or any
-// other failure ends the run. Nothing is fatal.
+// Transport failures, rate limits and server errors are transient: a run of
+// them stops the pass.
 func classifyDownloadError(err error) (fatal, transient bool) {
 	if err == nil {
 		return false, false
@@ -665,9 +605,6 @@ func classifyDownloadError(err error) (fatal, transient bool) {
 	return false, !isContent
 }
 
-// isPermanentDownloadFailure reports a failure that asking again soon would
-// repeat: the provider refused the image, or sent something Igloo does not
-// store.
 func isPermanentDownloadFailure(err error) bool {
 	var statusErr *helpers.ImageStatusError
 	isStatus := errors.As(err, &statusErr)
@@ -679,13 +616,9 @@ func isPermanentDownloadFailure(err error) bool {
 	return errors.Is(err, helpers.ErrUnsupportedImageType) || errors.Is(err, helpers.ErrImageTooLarge) || errors.Is(err, errLinkedKeyFolder)
 }
 
-// prune removes the managed files that are not in kept (every one when kept
-// is nil) from the key folders in folders (every one when folders is nil) of
-// the managed folders not in skipped, then the folders left empty. It reports
-// how many files it removed, and whether it got through every folder without
-// a filesystem error. It stops before the next file or folder, incomplete, at
-// shutdown or once the library roots that skipped was made with change: a
-// folder it would delete from may be a library's now.
+// kept nil removes every managed file; folders nil covers every key folder, an
+// empty map none. Stops, incomplete, at shutdown or when the library roots
+// change: a folder it would delete from may be a library's now.
 func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bool, skipped map[string]string, folders map[string]bool, librariesChanged func() bool) (int, bool) {
 	stopped := func() bool { return ctx.Err() != nil || librariesChanged() }
 	removed := 0
@@ -727,7 +660,7 @@ func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bo
 			return removed, false
 		}
 		if kept == nil {
-			// Fails, as it should, while anything else is in the folder.
+			// Fails while anything is left; never RemoveAll: foreign files stay.
 			_ = os.Remove(root)
 		}
 	}
@@ -735,9 +668,8 @@ func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bo
 	return removed, complete
 }
 
-// keyFolders lists the key folders of root, the managed folder dir: every one
-// when folders is nil, otherwise those that folders names, each looked up on
-// its own so a large managed folder is never read whole.
+// folders nil reads every key folder; otherwise each named one is looked up on
+// its own, so a pass of changes never reads a large managed folder whole.
 func keyFolders(root, dir string, folders map[string]bool) ([]fs.DirEntry, error) {
 	if folders == nil {
 		return os.ReadDir(root)
@@ -762,9 +694,6 @@ func keyFolders(root, dir string, folders map[string]bool) ([]fs.DirEntry, error
 	return entries, nil
 }
 
-// pruneFolder removes the managed files in one key folder that are not in
-// kept, then the folder if that left it empty, stopping before the next
-// removal once stopped reports true.
 func (s *Syncer) pruneFolder(dir, folder, key string, kept map[string]bool, stopped func() bool) (int, bool) {
 	files, err := os.ReadDir(folder)
 	if err != nil {
@@ -798,26 +727,21 @@ func (s *Syncer) pruneFolder(dir, folder, key string, kept map[string]bool, stop
 	if stopped() {
 		return removed, false
 	}
-	// Fails, as it should, while anything is left in the folder.
+	// Fails while anything is left; never RemoveAll: foreign files stay.
 	_ = os.Remove(folder)
 
 	return removed, complete
 }
 
-// watchLibraries reads the library roots and returns a check that reports
-// when they no longer match. The overlap check holds only for the roots it
-// was made with.
 func (s *Syncer) watchLibraries() ([]string, func() bool) {
 	roots := s.libraryDirs()
 	librariesChanged := func() bool { return !slices.Equal(roots, s.libraryDirs()) }
 	return roots, librariesChanged
 }
 
-// overlappingDirs reports the managed folders that are, contain or lie inside
-// a media library, mapped to that library. The syncer never writes or deletes
-// there: a library's own files could be taken for copies. Symlinks are
-// resolved on both sides, since a managed folder that links into a library is
-// that library; a path that cannot be resolved counts as overlapping.
+// Managed folders that are, contain or lie inside a library. Symlinks are
+// resolved on both sides and an unresolvable path counts as overlapping, since
+// a library's own files could be taken for copies.
 func (s *Syncer) overlappingDirs(staticDir string, roots []string) map[string]string {
 	overlapping := make(map[string]string)
 	for _, dir := range managedDirs() {
@@ -830,9 +754,6 @@ func (s *Syncer) overlappingDirs(staticDir string, roots []string) map[string]st
 	return overlapping
 }
 
-// reportOverlaps logs each managed folder that overlaps a library, once for
-// as long as the same folders overlap the same libraries: a pass runs after
-// every scan.
 func (s *Syncer) reportOverlaps(staticDir string, skipped map[string]string) {
 	if len(skipped) == 0 {
 		s.reportedOverlaps = ""
@@ -855,17 +776,12 @@ func (s *Syncer) reportOverlaps(staticDir string, skipped map[string]string) {
 	}
 }
 
-// errLibrariesChanged stops a download that would write under library roots
-// other than the ones the pass checked.
 var errLibrariesChanged = errors.New("library directories changed during the pass")
 
-// errLinkedKeyFolder refuses a download into a key folder that is a symlink or
-// another non-directory: the syncer creates these folders itself, so one that
-// is not a real directory leads somewhere else, perhaps into a library.
+// Key folders are created by the syncer, so a symlink there leads somewhere
+// else, perhaps into a library.
 var errLinkedKeyFolder = errors.New("artwork folder is not a directory")
 
-// checkKeyFolder reports whether a copy can be written into the key folder
-// dir: it may not exist yet, but must not be a symlink.
 func checkKeyFolder(dir string) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -880,8 +796,7 @@ func checkKeyFolder(dir string) error {
 	return nil
 }
 
-// fileExists reports whether rel is a regular file in a real key folder; a
-// copy reached through a symlink is not one the syncer wrote.
+// A copy reached through a symlink is not one the syncer wrote.
 func fileExists(staticDir, rel string) bool {
 	path := filepath.Join(staticDir, filepath.FromSlash(rel))
 	folder, err := os.Lstat(filepath.Dir(path))
@@ -892,8 +807,7 @@ func fileExists(staticDir, rel string) bool {
 	return err == nil && file.Mode().IsRegular()
 }
 
-// anyDirExists reports whether one of the managed folders dirs is a directory
-// in staticDir, as stat sees it: os.Lstat counts only a real one.
+// os.Lstat counts only a real directory, as stat would not.
 func anyDirExists(staticDir string, dirs map[string]bool, stat func(string) (fs.FileInfo, error)) bool {
 	for dir := range dirs {
 		info, err := stat(filepath.Join(staticDir, dir))
@@ -904,7 +818,6 @@ func anyDirExists(staticDir string, dirs map[string]bool, stat func(string) (fs.
 	return false
 }
 
-// logFailure logs err unless shutdown or a settings change caused it.
 func (s *Syncer) logFailure(ctx context.Context, message string, err error) {
 	if errors.Is(err, errSettingsChanged) {
 		s.logger.Debug(message, "error", err)

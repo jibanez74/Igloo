@@ -9,9 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// registerPprof mounts runtime profiling endpoints under /api/debug/pprof.
-// It only exists in builds with the pprofdebug tag, so release and test
-// builds never expose these routes.
+// Only exists with the pprofdebug tag, so release and test builds never expose
+// these routes.
 func (app *Application) registerPprof(r chi.Router) {
 	r.Route("/debug/pprof", func(r chi.Router) {
 		r.Use(app.RequireAdmin)

@@ -65,17 +65,12 @@ type GetContinueWatchingMoviesRow struct {
 	UpdatedAt    string         `json:"updated_at"`
 }
 
-// The 30-second floor must match the web client's
-// WATCH_PROGRESS_MIN_SECONDS resume-eligibility floor. The caller passes the
-// limit so the movie half, the episode half and the merged row all cap at the
-// handler's continueWatchingLimit.
-//
-// backdrop_path and overview are for the home billboard, which features the
-// first item of the merged row.
-// updated_at has one-second resolution; the movie id orders saves in the same
-// second as the handler's merge does, so the limit keeps the rows the merged
-// row would. idx_movie_watch_progress_user_updated_at ends in movie_id so its
-// forward scan serves both terms.
+// The 30-second floor must match the web client's WATCH_PROGRESS_MIN_SECONDS.
+// The caller passes the limit so the movie half, the episode half and the
+// merged row all cap at continueWatchingLimit.
+// updated_at has one-second resolution; movie id orders same-second saves as
+// the handler's merge does, and idx_movie_watch_progress_user_updated_at ends
+// in movie_id so one forward scan serves both terms.
 func (q *Queries) GetContinueWatchingMovies(ctx context.Context, arg GetContinueWatchingMoviesParams) ([]GetContinueWatchingMoviesRow, error) {
 	rows, err := q.query(ctx, q.getContinueWatchingMoviesStmt, getContinueWatchingMovies, arg.UserID, arg.Limit)
 	if err != nil {

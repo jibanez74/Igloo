@@ -6,11 +6,9 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// networkFilesystem names the filesystem that holds root, or that is mounted
-// beneath it, when inotify cannot see its changes: they come from another
-// machine or bypass this kernel's view. It reads the mount table rather than
-// the filesystem, so classifying a library never touches a share whose server
-// is down. Empty means inotify can watch the whole library.
+// networkFilesystem names the filesystem holding root, or mounted beneath it,
+// whose changes inotify cannot see. It reads the mount table, never the
+// filesystem, so a share whose server is down cannot stall it.
 func networkFilesystem(root string) (string, error) {
 	mounts, err := scanner.Mounts()
 	if err != nil {
@@ -19,7 +17,6 @@ func networkFilesystem(root string) (string, error) {
 	return networkFilesystemIn(mounts, root), nil
 }
 
-// networkFilesystemIn applies networkFilesystem to a mount table.
 func networkFilesystemIn(mounts []scanner.Mount, root string) string {
 	holder, holderType := "", ""
 	for _, mount := range mounts {
@@ -38,8 +35,8 @@ func networkFilesystemIn(mounts []scanner.Mount, root string) string {
 	return ""
 }
 
-// untrustedFilesystem reports network shares and FUSE, mergerfs among them,
-// whose branches change underneath it.
+// untrustedFilesystem: network shares and FUSE (mergerfs), whose branches
+// change underneath it.
 func untrustedFilesystem(fsType string) bool {
 	switch fsType {
 	case "nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "fuse", "fuseblk":

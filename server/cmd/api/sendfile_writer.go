@@ -5,17 +5,11 @@ import (
 	"net/http"
 )
 
-// restoreSendfile re-exposes io.ReaderFrom on the response writer so
-// http.ServeContent and http.ServeFile can reach the kernel's sendfile(2)
-// path when they stream a file.
-//
-// scs.LoadAndSave wraps the writer in a type that implements only Write,
-// WriteHeader and Unwrap, and it is the innermost wrapper a handler sees.
-// io.Copy therefore finds no io.ReaderFrom and falls back to a 32 KiB
-// userspace copy loop for every byte of every movie, track and HLS segment
-// (audit finding D6). Unwrapping to the outermost io.ReaderFrom — chi's
-// wrapped writer rather than the raw response beneath it — keeps the request
-// logger's byte counter accurate.
+// scs.LoadAndSave wraps the writer in a type implementing only Write,
+// WriteHeader and Unwrap, so io.Copy finds no io.ReaderFrom and falls back to a
+// 32 KiB userspace loop for every byte of every movie, track and HLS segment
+// instead of sendfile(2). Unwrap to the outermost io.ReaderFrom (chi's wrapper,
+// not the raw response) so the request logger's byte counter stays accurate.
 func restoreSendfile(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, alreadyCapable := w.(io.ReaderFrom)
@@ -34,8 +28,6 @@ func restoreSendfile(next http.Handler) http.Handler {
 	})
 }
 
-// unwrapReaderFrom walks the Unwrap chain and returns the first writer that
-// implements io.ReaderFrom.
 func unwrapReaderFrom(w http.ResponseWriter) (io.ReaderFrom, bool) {
 	for {
 		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
@@ -52,9 +44,8 @@ func unwrapReaderFrom(w http.ResponseWriter) (io.ReaderFrom, bool) {
 	}
 }
 
-// sendfileResponseWriter is the writer a handler in the session group sees, so
-// it also carries whether the client accepts gzip to helpers.WriteBody, which
-// has no request to ask.
+// Also carries whether the client accepts gzip to helpers.WriteBody, which has
+// no request to ask.
 type sendfileResponseWriter struct {
 	http.ResponseWriter
 	readerFrom  io.ReaderFrom
@@ -76,8 +67,7 @@ func (w *sendfileResponseWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// ReadFrom hands the body to the unwrapped writer, so the response headers and
-// the session must be committed through the wrapped chain first.
+// Headers and the session must be committed through the wrapped chain first.
 func (w *sendfileResponseWriter) ReadFrom(r io.Reader) (int64, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)

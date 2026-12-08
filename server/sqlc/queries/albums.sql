@@ -12,8 +12,6 @@ WHERE spotify_id = ?
 LIMIT 1;
 
 -- name: GetAlbumsBySpotifyIDs :many
--- Batch form of GetAlbumBySpotifyID for the album search's Spotify results:
--- it only needs the library id per match, not the whole album row.
 SELECT
   id,
   spotify_id
@@ -21,11 +19,8 @@ FROM albums
 WHERE spotify_id IN (sqlc.slice(spotify_ids));
 
 -- name: GetAlbumsWithoutSpotifyIDByIdentityKeys :many
--- Name fallback for the same results: library albums without a Spotify id, by
--- the (title, artist) alias keys derived from a page of results. The pairs
--- arrive as a JSON array of two-element arrays, like GetRandomTracks's
--- exclusions, so the statement stays preparable; each pair is a primary-key
--- probe of music_album_identity.
+-- Pairs arrive as a JSON array of two-element arrays so the statement stays
+-- preparable.
 SELECT i.title_key, i.artist_key, i.album_id
 FROM json_each(CAST(sqlc.arg(identity_keys) AS TEXT)) AS k
 JOIN music_album_identity AS i
@@ -36,10 +31,8 @@ JOIN albums AS a
 WHERE a.spotify_id IS NULL;
 
 -- name: GetAlbumsByReleaseGroupIDs :many
--- The album search's MusicBrainz results in the library, by release group.
--- The column is not unique, and the caller keeps the last row of a group, so
--- the oldest album with tracks answers for it: one its last track left keeps
--- its row and group, and would open an empty page.
+-- Not unique: the caller keeps each group's last row, so this order lets the
+-- oldest album with tracks answer (an emptied one would open an empty page).
 SELECT
   id,
   musicbrainz_release_group_id
@@ -48,9 +41,6 @@ WHERE musicbrainz_release_group_id IN (sqlc.slice(group_ids))
 ORDER BY EXISTS (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id), id DESC;
 
 -- name: GetAlbumsWithoutReleaseGroupByIdentityKeys :many
--- Name fallback for the MusicBrainz results, as
--- GetAlbumsWithoutSpotifyIDByIdentityKeys is for Spotify's: library albums
--- with no release group, by the (title, artist) alias keys of the results.
 SELECT i.title_key, i.artist_key, i.album_id
 FROM json_each(CAST(sqlc.arg(identity_keys) AS TEXT)) AS k
 JOIN music_album_identity AS i
@@ -68,14 +58,12 @@ SELECT
   musician,
   year
 FROM albums
--- A scan imports many albums in one second, so the id orders them; read
--- backwards, the ascending idx_albums_created_at yields both terms.
+-- A scan imports many albums per second, so id breaks ties; the ascending
+-- idx_albums_created_at read backwards yields both terms.
 ORDER BY created_at DESC, id DESC
 LIMIT 12;
 
 -- name: GetAlbumsAlphabetical :many
--- Returns albums sorted alphabetically by title with pagination.
--- Non-alphabetic titles (numbers, symbols) are grouped under '#' and sorted first.
 SELECT
   id,
   title,
@@ -114,8 +102,8 @@ INSERT INTO albums (
 )
 VALUES
   (?, ?, ?, ?, ?, ?, ?, ?)
--- Matches idx_albums_title_musician, which treats a missing musician as '' so an
--- untagged album cannot be inserted twice.
+-- Matches idx_albums_title_musician, which treats a missing musician as '' so
+-- an untagged album cannot be inserted twice.
 ON CONFLICT (title, COALESCE(musician, '')) DO UPDATE
 SET
   sort_title = excluded.sort_title,
@@ -128,7 +116,6 @@ SET
 RETURNING id, spotify_id, cover_source;
 
 -- name: DeleteAlbum :one
--- RETURNING doubles as the existence check: no row means no such album.
 DELETE FROM albums
 WHERE id = ?
 RETURNING title;

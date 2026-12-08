@@ -13,18 +13,11 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// AppleProvider is the part of the iTunes client the scanner uses: album
-// lookups by the collection ids iTunes purchases carry.
 type AppleProvider interface {
 	LookupAlbums(ctx context.Context, ids []int64) (map[int64]itunes.Album, error)
 }
 
-// Dependencies are the application services used by Scanner. DB, Queries,
-// Logger and Ffprobe are required. Apple, the lookup services and shutdown
-// tracking are optional. AppleLookupsEnabled is read when each scan starts and defaults to
-// true.
 type Dependencies struct {
-	// Now controls quiet-period eligibility and defaults to time.Now.
 	Now                      func() time.Time
 	DB                       *sql.DB
 	Queries                  *database.Queries
@@ -37,42 +30,26 @@ type Dependencies struct {
 	ScannerDBMu              *sync.Mutex
 	CurrentMusicDirectory    func() sql.NullString
 	InvalidateCommittedTrack func(trackID int64)
-	// ScanFinished runs when each run ends, to download the artwork it
-	// brought; scoped marks a run of watcher-detected changes.
-	ScanFinished func(scoped bool)
-	// Pictures extracts the pictures tracks embed; without it albums use
-	// only folder images.
-	Pictures PictureExtractor
-	// StaticDir and LibraryDirs read the current settings: album art is
-	// copied under the static directory, never into a library.
-	StaticDir   func() string
-	LibraryDirs func() []string
-	// LookupsChanged runs when the background worker changed album covers,
-	// to download the provider covers it handed back.
+	ScanFinished             func(scoped bool)
+	Pictures                 PictureExtractor
+	// Album art is copied under the static directory, never into a library.
+	StaticDir      func() string
+	LibraryDirs    func() []string
 	LookupsChanged func()
-	// MusicBrainz returns the client bound to a service URL, and
-	// LookupSettings reads whether the worker's lookup stages run, on which
-	// MusicBrainz URL and with which keys; without either no stage runs.
 	MusicBrainz    func(baseURL string) MusicBrainzService
 	LookupSettings func() LookupSettings
-	// CoverArt, AudioDB and Fanart read the Cover Art Archive, TheAudioDB
-	// and fanart.tv; without one its lookups never run.
-	CoverArt CoverArtService
-	AudioDB  func(key string) AudioDBService
-	Fanart   func(key string) FanartService
-	// Spotify returns the client for a pair of app credentials; without it
-	// the Spotify stages never run.
-	Spotify func(clientID, clientSecret string) SpotifyService
+	CoverArt       CoverArtService
+	AudioDB        func(key string) AudioDBService
+	Fanart         func(key string) FanartService
+	Spotify        func(clientID, clientSecret string) SpotifyService
 }
 
-// Scanner scans and persists the configured music library.
 type Scanner struct {
 	Dependencies
-	launcher    scanner.Launcher
-	tx          scanner.TxRunner
-	mountPoints func() ([]string, error)
-	outstanding scanner.Outstanding
-	// The albums the lookup stages left, waiting for their retry pass.
+	launcher         scanner.Launcher
+	tx               scanner.TxRunner
+	mountPoints      func() ([]string, error)
+	outstanding      scanner.Outstanding
 	lookupRetryDelay time.Duration
 	retryMu          sync.Mutex
 	retryAlbums      map[int64]bool
@@ -84,7 +61,6 @@ type Scanner struct {
 	revision         scanner.Revision
 }
 
-// New constructs a scanner and defaults optional lifecycle and cache callbacks.
 func New(deps Dependencies) *Scanner {
 	if deps.Now == nil {
 		deps.Now = time.Now

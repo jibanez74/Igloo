@@ -12,11 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// GetShowEpisode serves the player header for one episode: the episode row
-// plus the season number and the show identity the page titles itself with
-// and navigates back to, and the episode the player advances to when this
-// one ends. Playable media is described by GetShowEpisodeTechnicalDetails,
-// exactly as movies split details from technical details.
 func (app *Application) GetShowEpisode(w http.ResponseWriter, r *http.Request) {
 	media, err := parseMediaID(chi.URLParam(r, "id"), mediaKindEpisode)
 	if err != nil {
@@ -34,9 +29,8 @@ func (app *Application) GetShowEpisode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The next episode belongs to the caller: its progress decides where the
-	// player resumes it, and the row itself is nil after the show's last
-	// episode.
+	// Carries the caller's progress, which decides where the player resumes it;
+	// nil after the show's last episode.
 	var nextEpisode any
 	next, err := app.Queries.GetShowNextEpisode(r.Context(), database.GetShowNextEpisodeParams{
 		UserID:    app.userIDFromRequest(r),
@@ -78,8 +72,6 @@ func (app *Application) GetShowEpisode(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// showChapterResponse is a show chapter with its start time normalized into
-// the file's duration, the way movie chapters are before they are served.
 type showChapterResponse struct {
 	ID        int64  `json:"id"`
 	Title     string `json:"title"`
@@ -87,10 +79,8 @@ type showChapterResponse struct {
 	FileID    int64  `json:"file_id"`
 }
 
-// GetShowEpisodeTechnicalDetails is the TV twin of GetMovieTechnicalDetails:
-// the playback-relevant subset of the file behind the episode and its probed
-// streams. The rows are the show tables' own (keyed by file_id), and a
-// combined file answers identically for every episode it backs.
+// Keyed by file_id: a combined file answers identically for every episode it
+// backs.
 func (app *Application) GetShowEpisodeTechnicalDetails(w http.ResponseWriter, r *http.Request) {
 	media, err := parseMediaID(chi.URLParam(r, "id"), mediaKindEpisode)
 	if err != nil {
@@ -177,13 +167,10 @@ func (app *Application) GetShowEpisodeTechnicalDetails(w http.ResponseWriter, r 
 	})
 }
 
-// StreamEpisode direct-plays the file behind a TV episode.
 func (app *Application) StreamEpisode(w http.ResponseWriter, r *http.Request) {
 	app.serveStreamFile(w, r, mediaKindEpisode)
 }
 
-// showEpisodeWatchProgressStore is the episode adapter for the shared
-// watch-progress handlers.
 type showEpisodeWatchProgressStore struct {
 	q *database.Queries
 }
@@ -232,22 +219,18 @@ func (s showEpisodeWatchProgressStore) markUnwatched(ctx context.Context, userID
 	return s.q.MarkShowEpisodeUnwatched(ctx, database.MarkShowEpisodeUnwatchedParams{UserID: userID, EpisodeID: id})
 }
 
-// GetEpisodeWatchProgress returns the caller's progress on one episode.
 func (app *Application) GetEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.getWatchProgress(w, r, mediaKindEpisode)
 }
 
-// UpdateEpisodeWatchProgress records a playback position for one episode.
 func (app *Application) UpdateEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.updateWatchProgress(w, r, mediaKindEpisode)
 }
 
-// DeleteEpisodeWatchProgress clears the caller's progress on one episode.
 func (app *Application) DeleteEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.deleteWatchProgress(w, r, mediaKindEpisode)
 }
 
-// SetEpisodeWatched marks one episode watched or unwatched for the caller.
 func (app *Application) SetEpisodeWatched(w http.ResponseWriter, r *http.Request) {
 	app.setWatched(w, r, mediaKindEpisode)
 }

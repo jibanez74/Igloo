@@ -19,7 +19,6 @@ type DeleteMusicProviderMatchesParams struct {
 	EntityID   int64  `json:"entity_id"`
 }
 
-// Every provider's outcome for the entity.
 func (q *Queries) DeleteMusicProviderMatches(ctx context.Context, arg DeleteMusicProviderMatchesParams) error {
 	_, err := q.exec(ctx, q.deleteMusicProviderMatchesStmt, deleteMusicProviderMatches, arg.EntityType, arg.EntityID)
 	return err
@@ -43,8 +42,6 @@ type GetMusicProviderMatchFailureRow struct {
 	RetryAfter sql.NullInt64 `json:"retry_after"`
 }
 
-// The failure bookkeeping of the provider's failed outcome for the entity; no
-// row otherwise.
 func (q *Queries) GetMusicProviderMatchFailure(ctx context.Context, arg GetMusicProviderMatchFailureParams) (GetMusicProviderMatchFailureRow, error) {
 	row := q.queryRow(ctx, q.getMusicProviderMatchFailureStmt, getMusicProviderMatchFailure, arg.EntityType, arg.EntityID, arg.Provider)
 	var i GetMusicProviderMatchFailureRow

@@ -10,13 +10,12 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// moviePlaylistSummary is the movie twin of playlistSummary.
 type moviePlaylistSummary struct {
 	database.GetMoviePlaylistsWithCollaboratorAccessRow
 	Artwork []string    `json:"artwork"`
 	Owner   userSummary `json:"owner"`
-	// The always-nil shadows keep the row's owner_name and owner_avatar out
-	// of the JSON: a shallower field of the same name hides the embedded one.
+	// The always-nil shadows keep the row's owner_name and owner_avatar out of
+	// the JSON: a shallower field of the same name hides the embedded one.
 	OwnerName   *struct{} `json:"owner_name,omitempty"`
 	OwnerAvatar *struct{} `json:"owner_avatar,omitempty"`
 }
@@ -245,9 +244,8 @@ func (app *Application) GetMoviePlaylistMovies(w http.ResponseWriter, r *http.Re
 	writeMoviesLibrary(w, movies, total, page, perPage, sortParam)
 }
 
-// resolvePlaylistMovieID answers 400 when the requested movie does not exist.
 // A nil request keeps current: the request separates an absent movie_id from a
-// present one, which helpers.NullInt64 (testing for 0) cannot express.
+// present one, which helpers.NullInt64 (testing for 0) cannot.
 func (app *Application) resolvePlaylistMovieID(w http.ResponseWriter, ctx context.Context, requested *int64, current sql.NullInt64) (sql.NullInt64, bool) {
 	if requested == nil {
 		return current, true

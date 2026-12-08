@@ -10,9 +10,6 @@ const (
 	deviceExpirySweepTimeout  = 30 * time.Second
 )
 
-// sweepStaleDevices revokes devices whose last_used_at is older than the
-// inactivity TTL, keeping the devices list free of dead entries whose owners
-// never trip the lazy auth-time check.
 func (app *Application) sweepStaleDevices(ctx context.Context) {
 	deleted, err := app.Queries.DeleteDevicesUnusedSince(ctx, deviceInactivityCutoff(time.Now()))
 	if err != nil {
@@ -25,7 +22,6 @@ func (app *Application) sweepStaleDevices(ctx context.Context) {
 	}
 }
 
-// runDeviceExpirySweeper re-runs the sweep daily for long-lived processes.
 func (app *Application) runDeviceExpirySweeper(ctx context.Context) {
 	ticker := time.NewTicker(deviceExpirySweepInterval)
 	defer ticker.Stop()

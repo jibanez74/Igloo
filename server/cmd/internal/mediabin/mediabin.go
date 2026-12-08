@@ -1,8 +1,8 @@
 // Package mediabin resolves the ffmpeg/ffprobe binaries for both build
-// configurations. Exactly one half is live in any given build — ResolveExternal
-// under the externalbin tag, extractEmbeddedZstd and its helpers without it —
-// so a reachability analysis always reports the other half as unreachable. Run
-// it under both tag sets before concluding anything here is dead.
+// configurations. Exactly one half is live in any build (ResolveExternal under
+// externalbin, extractEmbeddedZstd and helpers without it), so reachability
+// analysis reports the other half unreachable; check both tag sets before
+// calling anything dead.
 package mediabin
 
 import (
@@ -19,7 +19,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// extractedBinaryMode is the permission an extracted media binary is given.
 const extractedBinaryMode = 0o755
 
 func ResolveExternal(binaryName, envVar string) (string, error) {
@@ -34,12 +33,9 @@ func ResolveExternal(binaryName, envVar string) (string, error) {
 	return path, nil
 }
 
-// extractEmbeddedZstd materializes a zstd-compressed embedded binary on disk
-// and returns its path plus a cleanup directory for cleanupExtracted. It
-// reuses a per-version cache so the payload is decompressed once per release
-// instead of on every boot; cached binaries return an empty cleanup directory
-// so shutdown leaves them in place. Falls back to a fresh temp-dir extraction
-// when no cache directory is available.
+// Cached binaries return an empty cleanup directory so shutdown leaves them in
+// place; falls back to a fresh temp-dir extraction when no cache directory is
+// available.
 func extractEmbeddedZstd(binaryName string, compressed []byte) (string, string, error) {
 	if len(compressed) == 0 {
 		return "", "", fmt.Errorf("%s binary is missing: embedded payload is empty (binary was not included at compile time)", binaryName)
@@ -65,19 +61,12 @@ func extractEmbeddedZstd(binaryName string, compressed []byte) (string, string, 
 	return binPath, tempDir, nil
 }
 
-// extractToCache decompresses the payload to a cache path keyed by the
-// compressed payload's hash. A sidecar .sha256 marker records the hash of
-// the decompressed binary; reuse requires the on-disk file to match it, so a
-// corrupted or tampered cache entry is silently rewritten rather than
-// executed. A truncated marker or an unreadable binary is likewise a miss —
-// neither may satisfy the digest check by comparing empty strings.
-// Write-to-temp-then-rename keeps the final paths atomic.
-//
-// A missing user cache directory is an error, never a fall back to
-// os.TempDir(): the cache holds executables at a path derived only from the
-// payload hash, so on a shared temp dir a local attacker could pre-create the
-// binary and a matching marker and have it pass the digest check and run. The
-// caller falls back to a randomized temp dir instead.
+// The cache path is keyed by the compressed payload's hash and a sidecar .sha256
+// records the decompressed binary's hash; reuse requires a match, so a corrupted
+// or tampered entry is rewritten rather than executed. A missing user cache
+// directory is an error, never a fall back to os.TempDir(): on a shared temp dir
+// a local attacker could pre-create the binary and its marker and have it run.
+// The caller falls back to a randomized temp dir instead.
 func extractToCache(binaryName string, compressed []byte) (string, error) {
 	cacheRoot, err := os.UserCacheDir()
 	if err != nil {
@@ -93,8 +82,8 @@ func extractToCache(binaryName string, compressed []byte) (string, error) {
 	if err == nil {
 		want := strings.TrimSpace(string(marker))
 
-		// A truncated marker holds no digest to check the binary against, so
-		// treat it as a miss instead of comparing two empty strings.
+		// A truncated marker holds no digest; treat it as a miss, never compare
+		// two empty strings.
 		if want != "" {
 			got, err := fileSHA256(binPath)
 			if err == nil && got == want {
@@ -136,8 +125,6 @@ func extractToCache(binaryName string, compressed []byte) (string, error) {
 	return binPath, nil
 }
 
-// decompressToFile streams the zstd payload into path (mode 0o755), teeing
-// the decompressed bytes into digest.
 func decompressToFile(path string, compressed []byte, digest io.Writer) error {
 	reader, err := zstd.NewReader(bytes.NewReader(compressed))
 	if err != nil {
@@ -151,8 +138,8 @@ func decompressToFile(path string, compressed []byte, digest io.Writer) error {
 	}
 
 	_, copyErr := reader.WriteTo(io.MultiWriter(f, digest))
-	// O_CREATE's mode is ignored when the file pre-exists (the cache path
-	// hands us an os.CreateTemp file), so set it explicitly.
+	// O_CREATE's mode is ignored when the file pre-exists (os.CreateTemp), so
+	// set it explicitly.
 	chmodErr := f.Chmod(extractedBinaryMode)
 	closeErr := f.Close()
 	for _, err := range []error{copyErr, chmodErr, closeErr} {
@@ -187,9 +174,8 @@ func writeFileAtomic(path string, content []byte) error {
 	return nil
 }
 
-// fileSHA256 hashes the file at path. It reports the read error rather than an
-// empty digest: an empty string would compare equal to an empty .sha256 marker
-// and validate a binary that could not be read at all.
+// An empty digest would equal an empty .sha256 marker and validate an unreadable
+// binary, so the read error is reported.
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -205,8 +191,8 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// pruneStaleCacheEntries removes cached extractions of older releases of the
-// same binary so upgrades do not accumulate 100MB+ payloads.
+// Removes older releases' extractions so upgrades do not accumulate 100MB+
+// payloads.
 func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 	entries, err := os.ReadDir(binRoot)
 	if err != nil {
@@ -221,8 +207,8 @@ func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 	}
 }
 
-// cleanupExtracted removes an extraction directory; an empty dir (nothing was
-// extracted) is a no-op, as os.RemoveAll("") is.
+// dir is "" for a cached or external binary, and os.RemoveAll("") is a no-op;
+// never Clean it, as Clean("") is ".".
 func cleanupExtracted(binaryName, dir string) error {
 	err := os.RemoveAll(dir)
 	if err != nil {

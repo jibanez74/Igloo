@@ -137,7 +137,6 @@ func (app *Application) AdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 	}
 	isAdmin := *req.IsAdmin
 
-	// Do not let an admin lock themselves out.
 	currentUserID := app.userIDFromRequest(r)
 	if targetID == currentUserID && !isAdmin {
 		helpers.ErrorJSON(w, errors.New("you cannot remove your own admin status"), http.StatusForbidden)
@@ -165,7 +164,6 @@ func (app *Application) AdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Keep at least one admin account.
 	if !isAdmin && existing.IsAdmin {
 		count, err := qtx.CountAdmins(r.Context())
 		if err != nil {
@@ -247,7 +245,6 @@ func (app *Application) AdminDeleteUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Keep at least one admin account.
 	if user.IsAdmin {
 		count, err := qtx.CountAdmins(r.Context())
 		if err != nil {

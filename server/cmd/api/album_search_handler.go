@@ -22,22 +22,16 @@ import (
 const (
 	albumSearchProviderMusicBrainz = "musicbrainz"
 	albumSearchProviderSpotify     = "spotify"
-	// albumSearchLimit is the most albums one search returns.
-	albumSearchLimit = 10
-	// albumSearchBudget bounds each provider's part of a search, so a
-	// refusing MusicBrainz still leaves Spotify time to answer.
+	albumSearchLimit               = 10
+	// Bounds each provider's part, so a refusing MusicBrainz still leaves Spotify time.
 	albumSearchBudget = 10 * time.Second
 )
 
-// albumSearchRequest is the Request Album picker's search: a title, and the
-// artist when the person knows it.
 type albumSearchRequest struct {
 	Title  string `json:"title"`
 	Artist string `json:"artist"`
 }
 
-// readAlbumSearch reads an albumSearchRequest, trimmed, and answers 400 for
-// a bad body or a blank title.
 func readAlbumSearch(w http.ResponseWriter, r *http.Request) (title, artist string, ok bool) {
 	var payload albumSearchRequest
 	ok = readRequestJSON(w, r, &payload)
@@ -52,29 +46,23 @@ func readAlbumSearch(w http.ResponseWriter, r *http.Request) (title, artist stri
 	return title, artist, true
 }
 
-// albumSearchResult is one album the picker offers: a MusicBrainz release
-// group, or a Spotify album when MusicBrainz found nothing.
 type albumSearchResult struct {
-	Provider    string   `json:"provider"`
-	ProviderID  string   `json:"provider_id"`
-	ProviderURL string   `json:"provider_url"`
-	Title       string   `json:"title"`
-	ArtistNames []string `json:"artist_names"`
-	ReleaseDate string   `json:"release_date"`
-	AlbumType   string   `json:"album_type"`
-	// TotalTracks is Spotify's count; a release group's editions differ.
-	TotalTracks      *int   `json:"total_tracks,omitempty"`
-	CoverURL         string `json:"cover_url"`
-	AlreadyInLibrary bool   `json:"already_in_library"`
-	LibraryAlbumID   *int64 `json:"library_album_id,omitempty"`
+	Provider         string   `json:"provider"`
+	ProviderID       string   `json:"provider_id"`
+	ProviderURL      string   `json:"provider_url"`
+	Title            string   `json:"title"`
+	ArtistNames      []string `json:"artist_names"`
+	ReleaseDate      string   `json:"release_date"`
+	AlbumType        string   `json:"album_type"`
+	TotalTracks      *int     `json:"total_tracks,omitempty"`
+	CoverURL         string   `json:"cover_url"`
+	AlreadyInLibrary bool     `json:"already_in_library"`
+	LibraryAlbumID   *int64   `json:"library_album_id,omitempty"`
 
-	// credit is the whole artist credit, join phrases included, as a file's
-	// album artist tag would hold it.
+	// Whole artist credit, join phrases included, as an album artist tag holds it.
 	credit string
 }
 
-// albumSearchMusicBrainz is the MusicBrainz service the search uses, or nil
-// while the settings turn MusicBrainz off.
 func (app *Application) albumSearchMusicBrainz() *musicbrainz.Service {
 	settings := app.CurrentSettings()
 	if !settings.EnableMusicbrainz || app.MusicBrainz == nil {
@@ -83,17 +71,11 @@ func (app *Application) albumSearchMusicBrainz() *musicbrainz.Service {
 	return app.MusicBrainz.Service(settings.MusicbrainzUrl)
 }
 
-// GetAlbumSearchStatus says whether Request Album can search: MusicBrainz is
-// on, or Spotify has credentials.
 func (app *Application) GetAlbumSearchStatus(w http.ResponseWriter, r *http.Request) {
 	available := app.albumSearchMusicBrainz() != nil || app.currentSpotify() != nil
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"available": available}})
 }
 
-// SearchAlbumsToRequest backs the Request Album picker. MusicBrainz answers
-// first; Spotify, when it has credentials, answers only when MusicBrainz
-// found nothing or failed. Each result says whether the library already holds
-// the album.
 func (app *Application) SearchAlbumsToRequest(w http.ResponseWriter, r *http.Request) {
 	mb, sp := app.albumSearchMusicBrainz(), app.currentSpotify()
 	if mb == nil && sp == nil {
@@ -140,11 +122,9 @@ func (app *Application) SearchAlbumsToRequest(w http.ResponseWriter, r *http.Req
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"results": results}})
 }
 
-// searchMusicBrainzAlbums finds the release groups titled title, by artist
-// when it is given; with no artist, a search that finds none reads the title
-// as free text, for one typed as "artist album". Its requests go before the
-// music worker's. The service orders equal matches by nothing a person would, so
-// a group with more editions, a better-known album, comes first among them.
+// With no artist, a search that finds none retries the title as free text (for
+// "artist album"). Requests go before the music worker's. Ties sort by edition
+// count, since the service orders them arbitrarily.
 func searchMusicBrainzAlbums(ctx context.Context, mb *musicbrainz.Service, title, artist string) ([]albumSearchResult, error) {
 	ctx, cancel := context.WithTimeout(providerhttp.WithPriority(ctx), albumSearchBudget)
 	defer cancel()
@@ -188,8 +168,6 @@ func searchMusicBrainzAlbums(ctx context.Context, mb *musicbrainz.Service, title
 	return results, nil
 }
 
-// releaseGroupType is the group's type as the picker shows it: the primary
-// type, with any secondary types after it, such as "album (live)".
 func releaseGroupType(group musicbrainz.ReleaseGroup) string {
 	kind := strings.ToLower(cmp.Or(group.PrimaryType, "other"))
 	if len(group.SecondaryTypes) == 0 {
@@ -198,8 +176,6 @@ func releaseGroupType(group musicbrainz.ReleaseGroup) string {
 	return kind + " (" + strings.ToLower(strings.Join(group.SecondaryTypes, ", ")) + ")"
 }
 
-// searchSpotifyAlbums asks Spotify: a field search when the artist is given,
-// else its free-text search of the title.
 func searchSpotifyAlbums(ctx context.Context, sp spotifyClient, title, artist string) ([]albumSearchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, albumSearchBudget)
 	defer cancel()
@@ -239,12 +215,8 @@ func searchSpotifyAlbums(ctx context.Context, sp spotifyClient, title, artist st
 	return results, nil
 }
 
-// markLibraryAlbums flags the results the library already holds, in two
-// queries for the whole page rather than a lookup per result. A library
-// album carrying the provider's id is found by it; one without is found by
-// the alias keys its files' tags saved it under. An album holding another id
-// of the provider is a different album or edition, so it is never found by
-// name.
+// An album holding a different id of the provider is another album or edition,
+// so it is never matched by name.
 func (app *Application) markLibraryAlbums(ctx context.Context, results []albumSearchResult) error {
 	if len(results) == 0 {
 		return nil
@@ -291,8 +263,6 @@ func (app *Application) markLibraryAlbums(ctx context.Context, results []albumSe
 	return nil
 }
 
-// libraryAlbumIDsByProviderID finds the library albums that hold the
-// results' ids of provider, by id.
 func (app *Application) libraryAlbumIDsByProviderID(ctx context.Context, provider string, results []albumSearchResult) (map[string]int64, error) {
 	ids := make([]sql.NullString, 0, len(results))
 	for _, result := range results {
@@ -319,8 +289,6 @@ func (app *Application) libraryAlbumIDsByProviderID(ctx context.Context, provide
 	return byID, nil
 }
 
-// libraryAlbumIDsByName finds the library albums saved under keys that hold
-// no id of provider.
 func (app *Application) libraryAlbumIDsByName(ctx context.Context, provider string, keys [][2]string) (map[[2]string]int64, error) {
 	if len(keys) == 0 {
 		return nil, nil
@@ -350,10 +318,8 @@ func (app *Application) libraryAlbumIDsByName(ctx context.Context, provider stri
 	return libraryIDs, nil
 }
 
-// albumIdentityCandidates are the alias keys a library copy of the album
-// could be saved under, most specific first. A file's album artist tag holds
-// the whole credit as the provider writes it, spelled the ways tags join
-// names, or one of its artists.
+// Alias keys a library copy could be saved under, most specific first: the
+// whole credit as tags join names, or one artist.
 func albumIdentityCandidates(title, credit string, names []string) [][2]string {
 	var artists []string
 	if credit != "" {

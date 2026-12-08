@@ -1,6 +1,6 @@
 -- name: AddTrackToPlaylist :execrows
--- Zero rows affected means the track was already in the playlist; the unique
--- constraint replaces a separate membership pre-check.
+-- Zero rows affected means already in the playlist; the unique constraint
+-- replaces a membership pre-check.
 INSERT INTO playlist_tracks (
   playlist_id,
   track_id,
@@ -49,8 +49,7 @@ LEFT JOIN albums AS a
 LEFT JOIN musicians AS m
   ON t.musician_id = m.id
 WHERE pt.playlist_id = ?
--- A reorder that leaves tracks out can tie their positions with listed ones;
--- id keeps tied tracks in the order they were added, so pages stay stable.
+-- A reorder that leaves tracks out can tie positions; id keeps pages stable.
 ORDER BY pt.position ASC, pt.id ASC
 LIMIT ?
 OFFSET ?;
@@ -62,11 +61,8 @@ FROM playlist_tracks
 WHERE playlist_id = ?;
 
 -- name: GetPlaylistTrackSummary :one
--- Count, total duration and artwork for the playlist detail response.
--- artwork is built like GetPlaylistsWithCollaboratorAccess's: the album covers
--- of the first 24 tracks in playlist order, taken before the covers are looked
--- at, as a JSON array; the handler keeps the first four distinct ones for the
--- header's collage.
+-- artwork: album covers of the first 24 tracks in playlist order, taken before
+-- covers are looked at; the handler keeps the first four distinct.
 SELECT
   COUNT(*) AS track_count,
   COALESCE(SUM(t.duration), 0) AS total_duration,

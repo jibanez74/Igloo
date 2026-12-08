@@ -11,8 +11,7 @@ var ValidAudioExtensions = map[string]bool{
 	"wav":  true,
 }
 
-// AudioMimeTypes is the Content-Type each track is streamed with. Tracks are
-// served as stored: an AIFF track plays only where the browser decodes AIFF.
+// Served as stored: an AIFF track plays only where the browser decodes AIFF.
 var AudioMimeTypes = map[string]string{
 	"mp3":  "audio/mpeg",
 	"flac": "audio/flac",
@@ -33,12 +32,9 @@ var ValidVideoExtensions = map[string]bool{
 	"webm": true,
 }
 
-// VideoMimeTypes pins the container→MIME mapping for movie files. Deriving it
-// with mime.TypeByExtension is host-dependent (/etc/mime.types overrides Go's
-// table and maps .webm to audio/webm; minimal images have no table at all),
-// which made playback eligibility and Content-Type vary by machine — see
-// "Direct Play Eligibility and Fallback" in docs/ffmpeg.md. Keys must match
-// ValidVideoExtensions exactly.
+// Not mime.TypeByExtension: it is host-dependent (/etc/mime.types maps .webm to
+// audio/webm; minimal images have no table), which varied direct-play
+// eligibility by machine. Keys must match ValidVideoExtensions.
 var VideoMimeTypes = map[string]string{
 	"mp4":  "video/mp4",
 	"m4v":  "video/mp4",

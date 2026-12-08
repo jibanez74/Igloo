@@ -11,10 +11,6 @@ import (
 	"igloo/cmd/internal/preroll"
 )
 
-// Account-scoped playback preferences. Unlike the device preferences the web
-// client keeps in localStorage, these follow the account across browsers and
-// devices, and the TV client reads the same values.
-
 type trailerPreferencesRequest struct {
 	Enabled *bool   `json:"enabled"`
 	Count   *int    `json:"count"`
@@ -27,8 +23,6 @@ type trailerPreferencesResponse struct {
 	Source  string `json:"source"`
 }
 
-// loadTrailerPreferences returns the stored preferences, or the defaults when
-// the user has never saved any.
 func (app *Application) loadTrailerPreferences(ctx context.Context, userID int64) (preroll.Preferences, error) {
 	row, err := app.Queries.GetUserPreferences(ctx, userID)
 	if err != nil {

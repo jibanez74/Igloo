@@ -34,24 +34,18 @@ type fragmentSample struct {
 	Flags uint32
 }
 
-// visualSampleEntryHeaderSize is the fixed VisualSampleEntry header that
-// precedes an avc1/avc3/hvc1/hev1 entry's child boxes.
 const visualSampleEntryHeaderSize = 78
 
 // boxes reads FFmpeg's output strictly.
 var boxes isobmff.Reader
 
-// videoSampleFormat is what checking a video sample needs from the init
-// segment: the NAL length prefix size and which codec's NAL headers to read.
 type videoSampleFormat struct {
 	nalLengthSize int
 	hevc          bool
 }
 
-// ValidateRemuxSafety inspects FFmpeg-generated fMP4 HLS fragments and
-// verifies that every sync sample in the video track starts with a random
-// access picture: an IDR for H.264, an IRAP picture (IDR, CRA or BLA) for
-// HEVC, whose Blu-ray streams start most GOPs with a CRA.
+// HEVC accepts any IRAP picture (IDR, CRA, BLA) since Blu-ray streams start most
+// GOPs with a CRA.
 func ValidateRemuxSafety(outDir string, segmentCount int) (RemuxValidationSummary, error) {
 	if segmentCount <= 0 {
 		return RemuxValidationSummary{}, fmt.Errorf("segmentCount must be positive")
@@ -130,8 +124,6 @@ func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
 			return 0, videoSampleFormat{}, fmt.Errorf("missing avcC or hvcC box for video track")
 		}
 
-		// lengthSizeMinusOne is the low two bits of byte 4 in avcC and of
-		// byte 21 in hvcC.
 		payload := data[config.PayloadStart:config.End]
 		isHEVC := config.Type == "hvcC"
 		lengthSizeOffset := 4
@@ -263,8 +255,6 @@ func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error
 	return findVideoConfigInSampleDescriptions(data, stsd)
 }
 
-// videoConfigBoxBySampleEntry maps the sample entries a remux writes to the
-// decoder configuration box inside them.
 var videoConfigBoxBySampleEntry = map[string]string{
 	"avc1": "avcC",
 	"avc3": "avcC",
@@ -362,9 +352,8 @@ func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSam
 		for _, run := range fragment.Runs {
 			if run.DataOffset != nil {
 				dataOffset := int64(*run.DataOffset)
-				// baseOffset is always >= 0 (a moof start, or a base_data_offset
-				// parseTFHD rejected above MaxInt64) and dataOffset is an int32,
-				// so only the positive side can overflow.
+				// baseOffset >= 0 (a moof start, or a tfhd offset parseTFHD bounds)
+				// and dataOffset is an int32: only the positive side overflows.
 				if dataOffset > 0 && baseOffset > math.MaxInt64-dataOffset {
 					return 0, fmt.Errorf("sample data offset overflows")
 				}
@@ -412,8 +401,6 @@ func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSam
 	return 0, fmt.Errorf("missing video traf for track %d", videoTrackID)
 }
 
-// sampleWithinMdat reports whether [start, end) lies entirely inside a single
-// top-level mdat payload; trun offsets into moof or other boxes are invalid.
 func sampleWithinMdat(start int64, end int64, mdatRanges [][2]int64) bool {
 	for _, mdatRange := range mdatRanges {
 		if start >= mdatRange[0] && end <= mdatRange[1] {
@@ -621,9 +608,6 @@ func parseTRUN(
 			}
 			position -= 4
 		}
-		// position starts below perSampleBytes and the loop runs once per set
-		// field, so one of the returns above always fires. Go still needs a
-		// terminating statement here.
 		return trackRun{}, fmt.Errorf("invalid trun sample fields")
 	}
 
@@ -701,8 +685,6 @@ func parseTRUN(
 	return run, nil
 }
 
-// validateSyncSample checks that an H.264 sync sample's first VCL NAL unit
-// is an IDR slice (type 5).
 func validateSyncSample(sample []byte, nalLengthSize int) error {
 	nalType, err := firstVCLNALType(sample, nalLengthSize, false)
 	if err != nil {
@@ -714,10 +696,8 @@ func validateSyncSample(sample []byte, nalLengthSize int) error {
 	return nil
 }
 
-// validateHEVCSyncSample checks that an HEVC sync sample's first VCL NAL
-// unit is an IRAP picture: BLA (16-18), IDR (19-20) or CRA (21). A CRA's RASL
-// leading pictures reference the previous GOP, and decoders drop them when
-// playback starts at the CRA, as the HEVC specification requires.
+// A CRA's RASL leading pictures reference the previous GOP; decoders drop them
+// when playback starts at the CRA, as HEVC requires.
 func validateHEVCSyncSample(sample []byte, nalLengthSize int) error {
 	nalType, err := firstVCLNALType(sample, nalLengthSize, true)
 	if err != nil {
@@ -730,15 +710,8 @@ func validateHEVCSyncSample(sample []byte, nalLengthSize int) error {
 	return nil
 }
 
-// firstVCLNALType walks a length-prefixed sample and returns the type of its
-// first VCL NAL unit: types 1-5 in H.264's one-byte header, 0-31 in HEVC's
-// two-byte header. Parameter sets, SEI and the Dolby Vision RPU (62) and
-// enhancement layer (63) are skipped.
 func firstVCLNALType(sample []byte, nalLengthSize int, hevc bool) (byte, error) {
-	// Production callers get nalLengthSize from parseVideoTrackConfig, which
-	// can only return 1..4, so this rejects nothing there. Kept because the
-	// loop below would read past the sample otherwise, and because the parser
-	// tests call this directly with out-of-range sizes.
+	// Kept because the loop would read past the sample otherwise.
 	if nalLengthSize < 1 || nalLengthSize > 4 {
 		return 0, fmt.Errorf("invalid NAL length size %d", nalLengthSize)
 	}

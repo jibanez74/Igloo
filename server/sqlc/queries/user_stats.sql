@@ -1,9 +1,4 @@
--- ============================================================================
--- PLAY HISTORY RECORDING
--- ============================================================================
-
 -- name: RecordPlayEvent :exec
--- Records a new play event when a track is played
 INSERT INTO user_play_history (
   user_id,
   track_id,
@@ -14,7 +9,6 @@ VALUES
   (?, ?, ?, ?);
 
 -- name: UpsertUserTrackStats :exec
--- Updates aggregated stats when a play event is recorded
 INSERT INTO user_track_stats (
   user_id,
   track_id,
@@ -30,12 +24,7 @@ SET
   total_time_played = user_track_stats.total_time_played + excluded.total_time_played,
   last_played_at = CURRENT_TIMESTAMP;
 
--- ============================================================================
--- USER STATISTICS QUERIES
--- ============================================================================
-
 -- name: GetUserTopTracks :many
--- Returns the user's most played tracks
 SELECT
   uts.play_count,
   uts.total_time_played,
@@ -64,7 +53,6 @@ LIMIT ?
 OFFSET ?;
 
 -- name: GetUserTopMusicians :many
--- Returns the user's most listened musicians by total play count
 SELECT
   m.id,
   m.name,
@@ -91,7 +79,6 @@ LIMIT ?
 OFFSET ?;
 
 -- name: GetUserTopGenres :many
--- Returns the user's most listened genres
 SELECT
   g.id,
   g.tag,
@@ -116,7 +103,6 @@ ORDER BY total_play_count DESC, g.id ASC
 LIMIT ?;
 
 -- name: GetUserListeningStats :one
--- Returns overall listening statistics for a user
 SELECT
   COALESCE(SUM(uts.play_count), 0) AS total_plays,
   COALESCE(SUM(uts.total_time_played), 0) AS total_time_listened,
@@ -132,7 +118,6 @@ FROM user_track_stats AS uts
 WHERE uts.user_id = sqlc.arg(user_id);
 
 -- name: GetUserRecentlyPlayed :many
--- Returns the user's recently played tracks
 SELECT
   uph.played_at,
   uph.duration_played,
@@ -152,15 +137,14 @@ LEFT JOIN albums AS a
 LEFT JOIN musicians AS m
   ON t.musician_id = m.id
 WHERE uph.user_id = ?
--- played_at has one-second resolution, so the id orders plays logged in the
--- same second; idx_user_play_history_played_at is ascending so a backward
--- scan of it serves both terms.
+-- played_at has one-second resolution, so the id orders same-second plays;
+-- idx_user_play_history_played_at is ascending so a backward scan serves both
+-- terms.
 ORDER BY uph.played_at DESC, uph.id DESC
 LIMIT ?
 OFFSET ?;
 
 -- name: GetUserTopAlbums :many
--- Returns the user's most listened albums
 SELECT
   a.id,
   a.title,

@@ -15,53 +15,38 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// ChangeQuietPeriod replaces FileQuietPeriod in a run of watcher-detected
-// changes: the watcher only dispatches a file once its writer has closed it,
-// and Validate still rejects any write that lands while it is processed.
+// ChangeQuietPeriod replaces FileQuietPeriod for watcher runs: the watcher
+// dispatches only closed files, and Validate rejects writes during processing.
 const ChangeQuietPeriod = 5 * time.Second
 
-// Changes scopes a run to what the library watcher saw change, or marks a
-// catch-up: a walk of the whole library the server starts on its own.
 type Changes struct {
-	// Paths are relative to the library root. A path that no longer exists
-	// removes the catalog rows at or beneath it.
+	// Relative to the library root; Resolve drops absolute ones.
 	Paths []string
-	// CatchUp walks the whole library instead, after nothing could see what
-	// changed: at startup, or once the watcher armed or lost events. It keeps
-	// FileQuietPeriod, and its cleanup keeps files that look unmounted rather
-	// than deleted; see Reconciliation.Guard.
+	// CatchUp walks the whole library after nothing could see what changed
+	// (startup, watcher armed or lost events). Cleanup keeps files that look
+	// unmounted; see Reconciliation.Guard.
 	CatchUp bool
-	// Manual marks a catch-up that took in a library scan an admin asked for
-	// while both waited: its cleanup deletes every missing file, as the scan's
-	// does.
+	// Manual marks a catch-up that absorbed an admin's library scan; its
+	// cleanup deletes every missing file.
 	Manual bool
-	// OnDeferred hands back each file the run deferred, with the time it
-	// becomes eligible when known, so the watcher can retry it. It runs on the
-	// scan goroutine and must not block.
+	// OnDeferred runs on the scan goroutine and must not block.
 	OnDeferred func(path string, eligibleAt time.Time)
 }
 
 // A nil *Changes is a library scan an admin requested.
 
-// Guarded reports a catch-up no admin asked for, whose cleanup keeps files
-// that look unmounted.
 func (c *Changes) Guarded() bool {
 	return c != nil && c.CatchUp && !c.Manual
 }
 
-// HandsBackDeferred reports a run whose deferred files the watcher retries;
-// any other run words and retries its own.
 func (c *Changes) HandsBackDeferred() bool {
 	return c != nil && c.OnDeferred != nil
 }
 
-// Scoped reports a run limited to Paths.
 func (c *Changes) Scoped() bool {
 	return c != nil && !c.CatchUp
 }
 
-// Scope is what the run's status reports: a catch-up walks the whole library,
-// so it reports as a library scan.
 func (c *Changes) Scope() ScanScope {
 	if c.Scoped() {
 		return ScopeChanges
@@ -69,8 +54,6 @@ func (c *Changes) Scope() ScanScope {
 	return ScopeLibrary
 }
 
-// QuietPeriod is how long a file must have been unchanged before this run
-// processes it.
 func (c *Changes) QuietPeriod() time.Duration {
 	if c == nil || c.CatchUp {
 		return FileQuietPeriod
@@ -78,7 +61,6 @@ func (c *Changes) QuietPeriod() time.Duration {
 	return ChangeQuietPeriod
 }
 
-// Deferred reports a deferred file to the watcher, as a path relative to root.
 func (c *Changes) Deferred(root, path string, eligibleAt time.Time) {
 	handsBack := c.HandsBackDeferred()
 	if !handsBack {
@@ -91,8 +73,6 @@ func (c *Changes) Deferred(root, path string, eligibleAt time.Time) {
 	c.OnDeferred(relative, eligibleAt)
 }
 
-// DeferredReason is the issue text for a deferred file: the watcher retries
-// what its runs defer, while a library scan words its own retry.
 func (c *Changes) DeferredReason(libraryScan string) string {
 	handsBack := c.HandsBackDeferred()
 	if !handsBack {
@@ -101,10 +81,9 @@ func (c *Changes) DeferredReason(libraryScan string) string {
 	return ReasonFileDeferredWatched
 }
 
-// Resolve joins the paths onto root, the same spelling of the root the run
-// walks, so lookups in the catalog index match exactly. Paths that are empty,
-// name the root itself, or escape it are dropped, as are paths beneath
-// another one; the result is sorted. A run that is not Scoped has none.
+// Resolve joins paths onto root with the run's own spelling, so catalog
+// lookups match exactly. Empty, root, escaping and nested paths are dropped;
+// the result is sorted.
 func (c *Changes) Resolve(root string) []string {
 	if !c.Scoped() {
 		return nil
@@ -119,9 +98,8 @@ func (c *Changes) Resolve(root string) []string {
 	}
 	slices.Sort(resolved)
 	resolved = slices.Compact(resolved)
-	// A sibling can sort between a directory and its descendants ("A b"
-	// sorts before "A/c.mkv"), so each path is checked against every kept
-	// parent rather than the last kept path.
+	// A sibling can sort between a directory and its descendants ("A b" before
+	// "A/c.mkv"), so check against every kept parent.
 	kept := make(map[string]bool, len(resolved))
 	collapsed := resolved[:0]
 	for _, path := range resolved {
@@ -140,16 +118,12 @@ func (c *Changes) Resolve(root string) []string {
 	return collapsed
 }
 
-// ChildBounds returns the half-open range [lower, upper) of every path
-// beneath path in byte order, so a catalog query can seek its file_path index
-// for the files under a changed directory.
+// ChildBounds is the half-open byte-order range of paths beneath path, so a
+// query can seek the file_path index.
 func ChildBounds(path string) (lower, upper string) {
 	return path + string(filepath.Separator), path + string(filepath.Separator+1)
 }
 
-// LoadUnder reads the catalog rows at or beneath each of paths, which
-// Changes.Resolve built: query receives a path and the ChildBounds of its
-// children, and convert turns its rows into the library scan's index rows.
 func LoadUnder[Under, Row any](
 	ctx context.Context,
 	paths []string,
@@ -170,26 +144,20 @@ func LoadUnder[Under, Row any](
 	return rows, nil
 }
 
-// PathWithin reports whether path is parent or lies beneath it. Both are
-// clean; a parent of "/" holds every absolute path.
+// A parent of "/" holds every absolute path.
 func PathWithin(parent, path string) bool {
 	if !strings.HasPrefix(path, parent) {
 		return false
 	}
-	// Compared in place: the watcher calls this for every watched directory
-	// on each directory event.
+	// Compared in place: called for every watched directory on each event.
 	rest := path[len(parent):]
 	return rest == "" || strings.HasSuffix(parent, string(filepath.Separator)) || rest[0] == filepath.Separator
 }
 
-// escapesRoot reports whether a cleaned relative path leaves its root.
 func escapesRoot(relative string) bool {
 	return relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative)
 }
 
-// WalkRun walks what a run covers: the whole library for a library scan or a
-// catch-up, and only paths, which Changes.Resolve built from root, for a run
-// of changes. directoryFilter may be nil.
 func WalkRun(
 	ctx context.Context,
 	root string,
@@ -206,8 +174,6 @@ func WalkRun(
 	return WalkMediaLibraryContext(ctx, root, validExts, onError, onFile, optionalFilter(directoryFilter)...)
 }
 
-// optionalFilter adapts a directory filter that may be nil to
-// WalkMediaLibraryContext's variadic filters.
 func optionalFilter(directoryFilter func(string) bool) []func(string) bool {
 	if directoryFilter == nil {
 		return nil
@@ -215,11 +181,9 @@ func optionalFilter(directoryFilter func(string) bool) []func(string) bool {
 	return []func(string) bool{directoryFilter}
 }
 
-// walkChanges is the scoped counterpart of WalkMediaLibraryContext: it visits
-// only the media files at or beneath paths. A missing path visits nothing, so
-// its catalog rows stay unseen. The directory filter is applied to every
-// directory between root and a path, and to a directory path itself, so a
-// path the full walk would never reach is skipped the same way.
+// walkChanges is the scoped WalkMediaLibraryContext. A missing path visits
+// nothing, so its rows stay unseen. The directory filter applies to every
+// directory between root and a path, so unreachable paths are skipped.
 func walkChanges(
 	ctx context.Context,
 	root string,
@@ -248,11 +212,9 @@ func walkChanges(
 			onError(path, fmt.Errorf("failed to get file info for %s: %w", path, err))
 			continue
 		}
-		// The old spelling of a folder or file renamed only in case still
-		// stats on a case-insensitive filesystem: it is gone all the same.
-		// A listing read earlier in the run may predate a rename into the
-		// folder, so a name it lacks is checked against a fresh listing
-		// before it is skipped, as Gone reads one.
+		// The old spelling after a case-only rename still stats on a
+		// case-insensitive filesystem, and an earlier listing may predate a
+		// rename into the folder, so recheck against a fresh listing.
 		if !listedAsWritten(root, path, names) && !listedAsWritten(root, path, readDirNames) {
 			continue
 		}
@@ -275,8 +237,7 @@ func walkChanges(
 	return ctx.Err()
 }
 
-// lstat reads a changed path; tests replace it to stand for a
-// case-insensitive filesystem.
+// lstat is replaced by tests to stand for a case-insensitive filesystem.
 var lstat = os.Lstat
 
 func ancestorsAllowed(root, path string, directoryFilter func(string) bool) bool {
@@ -289,10 +250,9 @@ func ancestorsAllowed(root, path string, directoryFilter func(string) bool) bool
 	return true
 }
 
-// walkChangedDirectory walks one changed directory. A directory that vanished
-// since it was listed is treated as removed; any other failure to read it is
-// reported, and its catalog rows survive because ConfirmMissing only accepts
-// a path confirmed gone; a folder that cannot be read is no evidence.
+// walkChangedDirectory: a directory that vanished since listing is removed;
+// any other read failure is reported and its rows survive, since a folder that
+// cannot be read is no evidence.
 func walkChangedDirectory(
 	ctx context.Context,
 	directory string,

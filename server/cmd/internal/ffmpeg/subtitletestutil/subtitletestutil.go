@@ -14,15 +14,12 @@ import (
 	"strings"
 )
 
-// Cue is one subtitle shown from Start to End, in seconds.
 type Cue struct {
 	Start float64
 	End   float64
 	Text  string
 }
 
-// FixtureCues are the cues the fixtures share. The second straddles 3.5 s, a
-// session start the tests use, and the gaps leave room for starts between cues.
 var FixtureCues = []Cue{
 	{Start: 1.0, End: 2.5, Text: "One"},
 	{Start: 3.0, End: 4.5, Text: "Straddle"},
@@ -30,7 +27,6 @@ var FixtureCues = []Cue{
 	{Start: 8.0, End: 9.5, Text: "Three"},
 }
 
-// PGS segment types.
 const (
 	pgsPaletteSegment      = 0x14
 	pgsObjectSegment       = 0x15
@@ -48,7 +44,6 @@ const (
 	pgsObjectY      = 10
 )
 
-// WriteSubRip writes cues as a SubRip file.
 func WriteSubRip(path string, cues []Cue) error {
 	var out strings.Builder
 	for i, cue := range cues {
@@ -62,9 +57,6 @@ func subRipTime(seconds float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", millis/3_600_000, millis/60_000%60, millis/1000%60, millis%1000)
 }
 
-// WritePGS writes cues as a PGS .sup stream for a 320x180 picture: each cue
-// is a display set showing a solid 64x16 box, and a later display set clears
-// it. The text is not drawn.
 func WritePGS(path string, cues []Cue) error {
 	var out bytes.Buffer
 	composition := uint16(0)
@@ -89,15 +81,12 @@ func writePGSShow(out *bytes.Buffer, pts uint32, composition uint16) {
 	composite = binary.BigEndian.AppendUint16(composite, pgsObjectY)
 	writePGSSegment(out, pts, pgsCompositionSegment, composite)
 	writePGSSegment(out, pts, pgsWindowSegment, pgsWindow())
-	// Palette 0, version 0, entry 1: opaque white in Y Cr Cb.
 	writePGSSegment(out, pts, pgsPaletteSegment, []byte{0, 0, 1, 235, 128, 128, 255})
 
 	var picture []byte
 	picture = binary.BigEndian.AppendUint16(picture, pgsObjectWidth)
 	picture = binary.BigEndian.AppendUint16(picture, pgsObjectHeight)
 	for range pgsObjectHeight {
-		// The long-run code (0x00, 0b11 then a 14-bit length, color) for a
-		// line of color 1, then end of line.
 		picture = append(picture, 0x00, 0xC0|byte(pgsObjectWidth>>8), byte(pgsObjectWidth), 1, 0x00, 0x00)
 	}
 	object := []byte{0, 0, 0, 0xC0} // object id, version, first and last fragment
@@ -114,9 +103,6 @@ func writePGSClear(out *bytes.Buffer, pts uint32, composition uint16) {
 	writePGSSegment(out, pts, pgsEndOfDisplaySegment, nil)
 }
 
-// pgsComposition starts a composition segment: picture size, frame rate,
-// composition number and state, no palette update, palette 0, and the object
-// count.
 func pgsComposition(composition uint16, state byte, objects byte) []byte {
 	var segment []byte
 	segment = binary.BigEndian.AppendUint16(segment, pgsVideoWidth)
@@ -134,8 +120,6 @@ func pgsWindow() []byte {
 	return binary.BigEndian.AppendUint16(window, pgsObjectHeight)
 }
 
-// writePGSSegment writes one .sup segment: magic, presentation and decoding
-// timestamps in 90 kHz ticks, type and length.
 func writePGSSegment(out *bytes.Buffer, pts uint32, segmentType byte, payload []byte) {
 	header := []byte{'P', 'G'}
 	header = binary.BigEndian.AppendUint32(header, pts)
@@ -146,19 +130,12 @@ func writePGSSegment(out *bytes.Buffer, pts uint32, segmentType byte, payload []
 	out.Write(payload)
 }
 
-// Fixtures are short media files carrying FixtureCues, made by BuildFixtures.
 type Fixtures struct {
-	// Matroska holds a 12 s video (stream 0), the cues as PGS (1), as SubRip
-	// (2), and as DVD subtitles converted from the PGS (3).
-	Matroska string
-	// MP4 holds a 12 s video (stream 0) and the cues as mov_text (1).
-	MP4 string
-	// ShiftedMatroska is Matroska with every timestamp 2 s later, so its
-	// start time is not zero.
+	Matroska        string
+	MP4             string
 	ShiftedMatroska string
 }
 
-// Stream indexes inside Fixtures.Matroska.
 const (
 	MatroskaPGSStream    = 1
 	MatroskaSubRipStream = 2
@@ -166,8 +143,7 @@ const (
 	MP4MovTextStream     = 1
 )
 
-// BuildFixtures writes the fixture media into dir with the FFmpeg binary at
-// ffmpegPath. -copyts keeps the cues at their FixtureCues times.
+// -copyts keeps the cues at their FixtureCues times.
 func BuildFixtures(ffmpegPath string, dir string) (Fixtures, error) {
 	supPath := filepath.Join(dir, "cues.sup")
 	srtPath := filepath.Join(dir, "cues.srt")
@@ -215,8 +191,6 @@ func concat(parts ...[]string) []string {
 	return out
 }
 
-// PacketTimes lists the presentation times of one stream's packets in seconds,
-// read with the ffprobe binary at ffprobePath.
 func PacketTimes(ffprobePath string, path string, streamIndex int) ([]float64, error) {
 	output, err := exec.Command(ffprobePath, "-v", "error",
 		"-select_streams", strconv.Itoa(streamIndex),
@@ -235,8 +209,6 @@ func PacketTimes(ffprobePath string, path string, streamIndex int) ([]float64, e
 	return times, nil
 }
 
-// StreamLanguage reads one stream's language tag with the ffprobe binary at
-// ffprobePath; "" when it has none.
 func StreamLanguage(ffprobePath string, path string, streamIndex int) (string, error) {
 	output, err := exec.Command(ffprobePath, "-v", "error",
 		"-select_streams", strconv.Itoa(streamIndex),
@@ -247,8 +219,6 @@ func StreamLanguage(ffprobePath string, path string, streamIndex int) (string, e
 	return strings.TrimSpace(string(output)), nil
 }
 
-// ContainerStart reads a file's container start time in seconds with the
-// ffprobe binary at ffprobePath, as the server reads it.
 func ContainerStart(ffprobePath string, path string) (float64, error) {
 	output, err := exec.Command(ffprobePath, "-v", "error",
 		"-show_entries", "format=start_time", "-of", "csv=p=0", path).Output()

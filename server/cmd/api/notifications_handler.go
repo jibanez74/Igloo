@@ -9,13 +9,10 @@ import (
 	"strings"
 )
 
-// notificationListLimit caps how many notifications a single list request
-// returns. The bell panel only shows the most recent ones.
 const notificationListLimit = 50
 
-// The request category a notification carries. The values mirror the title
-// enum in docs/openapi.json and are stored verbatim, so they stay plain
-// strings: the column, the contract and the request field are all strings.
+// The values mirror the title enum in docs/openapi.json and are stored
+// verbatim, so they stay plain strings.
 const (
 	notificationTitleMovieRequest = "movie_request"
 	notificationTitleAlbumRequest = "album_request"
@@ -28,8 +25,7 @@ type CreateNotificationRequest struct {
 	Message string `json:"message"`
 }
 
-// writeNotificationViewerError answers a failed viewer lookup. No user row means
-// the session outlived its user, which is a stale session (401) rather than a
+// No user row means the session outlived its user: a stale session (401), not a
 // server fault.
 func (app *Application) writeNotificationViewerError(w http.ResponseWriter, r *http.Request, userID int64, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
@@ -44,9 +40,6 @@ func (app *Application) writeNotificationViewerError(w http.ResponseWriter, r *h
 	app.serverError(w, err, "failed to load user for notifications", internalServerErrorMessage, "user_id", userID)
 }
 
-// notificationViewerIsAdmin reports whether the current user is an admin, which
-// determines whether the shared admin request queue is visible to them. It
-// writes the error response and returns ok=false on failure.
 func (app *Application) notificationViewerIsAdmin(w http.ResponseWriter, r *http.Request, userID int64) (bool, bool) {
 	isAdmin, err := app.Queries.GetUserIsAdmin(r.Context(), userID)
 	if err != nil {
@@ -106,13 +99,9 @@ func isValidNotificationTitle(title string) bool {
 	}
 }
 
-// ListNotifications returns the admin request queue, newest first, along with
-// the unread count. Non-admins see an empty queue without touching the
-// notifications table.
 func (app *Application) ListNotifications(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
-	// One statement answers both the admin check and the unread count.
 	badge, err := app.Queries.GetNotificationBadgeForUser(r.Context(), userID)
 	if err != nil {
 		app.writeNotificationViewerError(w, r, userID, err)
@@ -146,10 +135,9 @@ func (app *Application) ListNotifications(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// GetUnreadNotificationCount returns just the unread count. It is intentionally
-// lightweight because the client polls it on an interval to drive the bell badge:
-// GetNotificationBadgeForUser folds the admin check and the count into a single
-// statement, so a poll costs one round trip on the shared connection.
+// Polled on an interval for the bell badge; GetNotificationBadgeForUser folds
+// the admin check and count into one statement, so a poll costs one round trip
+// on the shared connection.
 func (app *Application) GetUnreadNotificationCount(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -162,9 +150,7 @@ func (app *Application) GetUnreadNotificationCount(w http.ResponseWriter, r *htt
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"unread_count": badge.UnreadCount}})
 }
 
-// MarkNotificationRead records that the current user has read a single
-// notification. It is idempotent, so marking an already-read or nonexistent
-// notification is a harmless no-op.
+// Idempotent: an already-read or nonexistent notification is a no-op.
 func (app *Application) MarkNotificationRead(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -193,8 +179,6 @@ func (app *Application) MarkNotificationRead(w http.ResponseWriter, r *http.Requ
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Notification marked as read"})
 }
 
-// MarkAllNotificationsRead marks every notification currently visible to the
-// user as read.
 func (app *Application) MarkAllNotificationsRead(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -214,9 +198,8 @@ func (app *Application) MarkAllNotificationsRead(w http.ResponseWriter, r *http.
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "All notifications marked as read"})
 }
 
-// DeleteNotification removes a notification the current user can see. Deleting a
-// shared admin-queue notification clears it for all admins, which is the
-// intended "request handled" behavior.
+// Deleting a shared admin-queue notification clears it for all admins, which is
+// the intended "request handled" behavior.
 func (app *Application) DeleteNotification(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 

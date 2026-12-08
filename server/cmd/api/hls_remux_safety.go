@@ -17,27 +17,18 @@ type remuxSafetyVerdict struct {
 	Reason string
 }
 
-// sourceStreamFingerprintBase captures file identity for one video stream:
-// file, stream, size, and update timestamp, shared by every per-stream
-// persistence fingerprint. The kinds persist to separate tables, so the format
-// carries no kind.
 func sourceStreamFingerprintBase(source playbackSource, streamIndex int64) string {
 	return fmt.Sprintf("%d:%d:%d:%s", source.FileID, streamIndex, source.Size, source.UpdatedAt)
 }
 
-// remuxVerdictProducerRevision versions everything on our side of the verdict:
-// the remux FFmpeg arguments and ValidateRemuxSafety itself. Bump it whenever
-// either changes, so verdicts recorded against the old behavior are discarded.
+// Bump whenever the remux FFmpeg arguments or ValidateRemuxSafety change, so
+// older verdicts are discarded.
 const remuxVerdictProducerRevision = 2
 
-// remuxSafetyFingerprint keys the persisted remux-safety verdict. Beyond file
-// identity it includes the stream properties the safety decision reads
-// (isRemuxCandidate), so a rescan that changes stream rows
-// without touching the file invalidates the verdict.
-//
-// A verdict validates FFmpeg's fMP4 output, so the producer is keyed too:
-// ffmpegVersion for the binary and remuxVerdictProducerRevision for our own
-// arguments and validator. A mismatch fails open into one fresh preflight.
+// Includes the stream properties the safety decision reads, so a rescan that
+// changes stream rows without touching the file invalidates the verdict. The
+// producer is keyed too (ffmpegVersion, remuxVerdictProducerRevision); a
+// mismatch fails open into one fresh preflight.
 func remuxSafetyFingerprint(
 	source playbackSource,
 	video *database.VideoStream,
@@ -61,15 +52,12 @@ func remuxSafetyFingerprint(
 	)
 }
 
-// persistedRemuxVerdict is the stored row shape shared by the movie and show
-// tables.
 type persistedRemuxVerdict struct {
 	Fingerprint string
 	Safe        bool
 	Reason      string
 }
 
-// readRemuxVerdictRow reads the row from the table the source's kind keys on.
 func (app *Application) readRemuxVerdictRow(ctx context.Context, source playbackSource, streamIndex int64) (persistedRemuxVerdict, error) {
 	if source.Ref.Kind == mediaKindEpisode {
 		row, err := app.Queries.GetShowRemuxSafetyVerdict(ctx, database.GetShowRemuxSafetyVerdictParams{
@@ -92,7 +80,6 @@ func (app *Application) readRemuxVerdictRow(ctx context.Context, source playback
 	return persistedRemuxVerdict{Fingerprint: row.Fingerprint, Safe: row.Safe, Reason: row.Reason}, nil
 }
 
-// writeRemuxVerdictRow is the upsert twin of readRemuxVerdictRow.
 func (app *Application) writeRemuxVerdictRow(ctx context.Context, source playbackSource, streamIndex int64, row persistedRemuxVerdict) error {
 	if source.Ref.Kind == mediaKindEpisode {
 		return app.Queries.UpsertShowRemuxSafetyVerdict(ctx, database.UpsertShowRemuxSafetyVerdictParams{
@@ -113,9 +100,6 @@ func (app *Application) writeRemuxVerdictRow(ctx context.Context, source playbac
 	})
 }
 
-// getRemuxSafetyVerdict reads the persisted verdict for one video stream. Any
-// miss (no row, stale fingerprint, read error) fails open into a fresh
-// preflight, which rewrites the row.
 func (app *Application) getRemuxSafetyVerdict(
 	ctx context.Context,
 	source playbackSource,
@@ -144,11 +128,8 @@ func (app *Application) getRemuxSafetyVerdict(
 	}, true
 }
 
-// setRemuxSafetyVerdict persists a definitive validation result. It runs on
-// context.Background() because the verdict just cost a multi-second FFmpeg
-// preflight and must not be lost to a client disconnect (FFmpeg itself already
-// runs on a background context for the same reason). A write failure only
-// means the verdict is recomputed on the next play.
+// Uses context.Background(): the verdict cost a multi-second preflight and must
+// not be lost to a client disconnect.
 func (app *Application) setRemuxSafetyVerdict(
 	source playbackSource,
 	streamIndex int64,
@@ -170,12 +151,9 @@ func (app *Application) setRemuxSafetyVerdict(
 	}
 }
 
-// waitForRemuxPreflight blocks until the session has produced init.mp4 and
-// the first segmentCount complete segments, or FFmpeg has exited. It returns
-// how many leading segments may be validated: segmentCount normally, fewer
-// when FFmpeg exited cleanly with at least one (a short file, or a start near
-// the end of the media). An exit with an error, or a clean exit with nothing
-// complete, is a failure whichever segment it stopped at.
+// Returns how many leading segments may be validated: fewer than segmentCount
+// when FFmpeg exited cleanly with at least one. An error exit, or a clean exit
+// with nothing complete, is a failure.
 func waitForRemuxPreflight(session *HLSSession, segmentCount int, timeout time.Duration) (int, error) {
 	initPath := filepath.Join(session.TempDir, helpers.HLS_INIT_FILENAME)
 	deadline := time.Now().Add(timeout)
@@ -224,9 +202,6 @@ func waitForRemuxPreflight(session *HLSSession, segmentCount int, timeout time.D
 	)
 }
 
-// completedLeadingHLSSegments counts complete segments from segment 0 upward,
-// stopping at the first that is not, so the result is a prefix the validator
-// can read in order.
 func completedLeadingHLSSegments(session *HLSSession, limit int) int {
 	for i := 0; i < limit; i++ {
 		if !segmentReady(session, hlsSegmentFilename(i)) {

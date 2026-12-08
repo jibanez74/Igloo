@@ -54,26 +54,20 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	return credits
 }
 
-// featuredPattern finds where an artist credit names its featured artists:
-// "feat.", "ft." or "featuring" as a word of its own, bare or opening a
-// bracket ("A feat. B", "A (ft. B)", "A [featuring B]"). "feat" without its
-// period is a word of names such as Little Feat.
+// Finds where a credit names its featured artists ("A feat. B", "A (ft. B)",
+// "A [featuring B]"). "feat" without its period is a word of names such as
+// Little Feat.
 var featuredPattern = regexp.MustCompile(`(?i)(?:[ ]+[(\[]?|[(\[])[ ]*(?:featuring|feat\.|ft\.)[ ]+`)
 
-// splitFeatured splits an artist credit into its main part and the artists it
-// features, "" when it features none; the clauses of several markers are
-// joined by " & ".
 func splitFeatured(value string) (string, string) {
 	main, clauses := featuredClauses(value)
 	return main, strings.Join(clauses, " & ")
 }
 
-// featuredClauses splits an artist credit into its main part and the clause
-// of artists each of its markers features, in the tag's order ("A (feat. B) &
-// C (feat. D)" is "A & C" featuring B, then D). A bracketed clause ends at the
-// bracket that closes it, counting brackets inside it ("A (feat. B (UK))"),
-// and what follows it stays with the main part ("A (feat. B) & C" is "A & C"
-// featuring B). A name the scanner knows to hold a separator is never split.
+// Splits a credit into its main part and one clause per marker, in the tag's
+// order. A bracketed clause ends at the bracket that closes it, counting nested
+// ones; what follows stays with the main part. Known separator-holding names
+// are never split.
 func featuredClauses(value string) (string, []string) {
 	main := strings.TrimSpace(value)
 	var clauses []string
@@ -91,12 +85,10 @@ func featuredClauses(value string) (string, []string) {
 	}
 }
 
-// featuredCreditsMoved reports whether featuredClauses puts the credits of
-// artistTag out of the tag's order, main credits first, as when main credits
-// follow a clause ("A (feat. B), C" credits A, C, then B). Every name counts,
-// a guest the main part repeats too: a sort tag shared out by position has a
-// value for each, and an id list holds each artist once, at a place that
-// cannot be told apart from where the repeat stands.
+// Reports whether featuredClauses reorders the credits (main first, as in "A
+// (feat. B), C"). Every name counts, a guest the main part repeats too: a sort
+// tag shared out by position has a value for each, and an id list holds each
+// artist once, at a place that cannot be told apart from the repeat.
 func featuredCreditsMoved(artistTag string) bool {
 	main, clauses := featuredClauses(artistTag)
 	if len(clauses) == 0 {
@@ -109,9 +101,8 @@ func featuredCreditsMoved(artistTag string) bool {
 	return !inTagOrder(artistTag, names)
 }
 
-// inTagOrder reports whether names appear in tag one after another, in their
-// order, ignoring case. The markers are masked first, so a name is never
-// found inside one ("Ring" in "featuring").
+// Markers are masked first, so a name is never found inside one ("Ring" in
+// "featuring").
 func inTagOrder(tag string, names []string) bool {
 	rest := featuredPattern.ReplaceAllStringFunc(strings.ToLower(tag), func(marker string) string {
 		return strings.Repeat("\x00", len(marker))
@@ -127,8 +118,6 @@ func inTagOrder(tag string, names []string) bool {
 	return true
 }
 
-// cutFeatured splits off the first marker's clause of value: the main part
-// with what followed the clause, and the clause, "" when there is none.
 func cutFeatured(value string) (string, string) {
 	value = strings.TrimSpace(value)
 	if knownArtistName(value) {
@@ -140,7 +129,6 @@ func cutFeatured(value string) (string, string) {
 	}
 	main := strings.TrimSpace(value[:location[0]])
 	featured := value[location[1]:]
-	// A credit that opens with a marker names no main artist.
 	if main == "" {
 		return value, ""
 	}
@@ -173,8 +161,6 @@ func cutFeatured(value string) (string, string) {
 	return main, featured
 }
 
-// closingBracket is the index in text of the closer that ends a clause its
-// opener began before text, or len(text) when none does.
 func closingBracket(text string, opener, closer byte) int {
 	depth := 0
 	for i := 0; i < len(text); i++ {
@@ -191,8 +177,7 @@ func closingBracket(text string, opener, closer byte) int {
 	return len(text)
 }
 
-// knownArtistNames are names, as NormalizedScanCacheKey keys them, that hold
-// a credit separator ("," or " & ") but name one act, so no rule splits them.
+// Names that hold a credit separator but name one act, so no rule splits them.
 var knownArtistNames = map[string]bool{
 	"earth, wind & fire":           true,
 	"simon & garfunkel":            true,
@@ -222,22 +207,17 @@ func knownArtistName(value string) bool {
 	return knownArtistNames[scanner.NormalizedScanCacheKey(value)]
 }
 
-// compoundCredits is parseCompoundArtistCredits of one credit text, a main
-// part or the artists it features as splitFeatured separated them, with each
-// known name in it, whole or beside other credits ("Guest, Simon &
-// Garfunkel"), kept as one credit. Each of anchors, the track's own names
-// (newCreditAnchors), is kept whole too, so an album artist that holds a
-// separator ("Tom Petty & The Heartbreakers") stays one credit beside its
-// guests.
+// Anchors (the track's own names) are kept whole like known names, so an album
+// artist holding a separator ("Tom Petty & The Heartbreakers") stays one credit
+// beside its guests.
 func compoundCredits(credit string, anchors creditAnchors) compoundArtistCredits {
 	return protectedCredits(credit, anchors, false)
 }
 
-// creditsWithCompanions is compoundCredits for a credit being resolved: a
-// leader's own group (companionCredit) stays with the name " & " joins it to,
-// so the comma rule reads "Duke Ellington & His Orchestra, Ella Fitzgerald" as
-// two names. What asks whether a text reads as several names (a single
-// ARTISTS value, a lone credit beside one id) keeps compoundCredits.
+// For a credit being resolved: a leader's own group (companionCredit) stays
+// with the name " & " joins it to, so "Duke Ellington & His Orchestra, Ella
+// Fitzgerald" reads as two names. Asking whether a text reads as several names
+// (a single ARTISTS value, a lone credit beside one id) uses compoundCredits.
 func creditsWithCompanions(credit string, anchors creditAnchors) compoundArtistCredits {
 	return protectedCredits(credit, anchors, true)
 }
@@ -272,17 +252,11 @@ func protectedCredits(credit string, anchors creditAnchors, companions bool) com
 	return credits
 }
 
-// creditSeparatorPattern is what the compound rules split credits on.
-// An Oxford comma's ", &" is one separator.
 var creditSeparatorPattern = regexp.MustCompile(`[ ]*,[ ]*(?:&[ ]+)?|[ ]+&[ ]+`)
 
-// protectKnownNames replaces each known name in value that spans credit
-// separators, from separator to separator, with a placeholder no rule splits,
-// longest first; names holds them in placeholder order. Each of anchors counts
-// as a known name. With companions, a name, known or not, also takes each
-// companionCredit that " & " joins to it, unless the companion is an anchor
-// or opens a known name: "The Band" beside "Bob Dylan" is an artist on The
-// Band's own album.
+// A name, known or not, also takes each companionCredit that " & " joins to it,
+// unless the companion is an anchor or opens a known name: "The Band" beside
+// "Bob Dylan" is an artist on The Band's own album.
 func protectKnownNames(value string, anchors creditAnchors, companions bool) (string, []string) {
 	separators := creditSeparatorPattern.FindAllStringIndex(value, -1)
 	if len(separators) == 0 {
@@ -296,8 +270,6 @@ func protectKnownNames(value string, anchors creditAnchors, companions bool) (st
 	}
 	ends = append(ends, len(value))
 
-	// knownEnd is the last segment of the longest known name that starts at
-	// segment i and spans a separator, i when none does.
 	knownEnd := func(i int) int {
 		for j := len(starts) - 1; j > i; j-- {
 			candidate := value[starts[i]:ends[j]]
@@ -352,16 +324,11 @@ func knownNamePlaceholder(index int) string {
 	return "\x00" + strconv.Itoa(index) + "\x00"
 }
 
-// creditAnchors are the names, as NormalizedScanCacheKey keys them, a track's
-// own tags vouch for as artists: they are kept whole (compoundCredits) and
-// split a credit that names one of them beside others (anchoredSplit).
 type creditAnchors []string
 
-// newCreditAnchors gives a track's anchors: its album artist, each of its
-// artists when the compound rule splits it ("Tony Bennett, Lady Gaga" names
-// two), and lead, the single ARTISTS value, when it holds a separator ("Duke
-// Ellington & The Washingtonians"), which names one artist. A lead the
-// compound rule splits is a list a tagger joined, and anchors nothing.
+// A lead (the single ARTISTS value) anchors only when it holds a separator
+// and the compound rule does not split it; a split one is a list a tagger
+// joined.
 func newCreditAnchors(albumArtist, lead string) creditAnchors {
 	var anchors creditAnchors
 	add := func(name string) {
@@ -400,12 +367,9 @@ func (anchors creditAnchors) hasKey(key string) bool {
 	return slices.Contains(anchors, key)
 }
 
-// anchoredSplit reports whether credits, the compound credits of value, split
-// because one of them is an anchor: a guest on the artist's own album
-// ("Anitta & Shakira" on Anitta's album) is two artists, whatever the
-// compound rule says. A credit that is an anchor itself ("Brooks & Dunn" on
-// Brooks & Dunn's album) stays whole, and so does one whose other name is the
-// anchor's own band ("Duke Ellington & His Orchestra", companionCredit).
+// A guest on the artist's own album ("Anitta & Shakira") splits whatever the
+// compound rule says. A credit that is an anchor itself ("Brooks & Dunn"), or
+// whose other name is the anchor's own band (companionCredit), stays whole.
 func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAnchors) bool {
 	whole := anchors.has(value)
 	if len(anchors) == 0 || len(credits.parts) < 2 || whole {
@@ -426,8 +390,6 @@ func anchoredSplit(credits compoundArtistCredits, value string, anchors creditAn
 	return anchored
 }
 
-// companionNouns are the words that name a leader's own group and no artist
-// apart from the leader.
 var companionNouns = map[string]bool{
 	"friends":   true,
 	"family":    true,
@@ -451,10 +413,7 @@ var companionNouns = map[string]bool{
 	"sextet":    true,
 }
 
-// companionCredit reports a name that is no artist apart from the one it
-// follows: a leader's "His Orchestra", "Her Band" or "Their Friends", or one
-// of companionNouns alone or after "The" ("Family", "The Orchestra"). Split
-// off, every leader's would become one shared artist.
+// Split off, every leader's "His Orchestra" would become one shared artist.
 func companionCredit(part string) bool {
 	words := strings.Fields(strings.ToLower(part))
 	if len(words) == 0 {
@@ -471,9 +430,6 @@ func companionCredit(part string) bool {
 	return len(words) == 1 && companionNouns[words[0]]
 }
 
-// wordsWithin reports whether every word of value, its runs of letters and
-// digits, is a word of of, ignoring case and order: "Hall, Daryl & Oates,
-// John" is within "Daryl Hall & John Oates".
 func wordsWithin(value, of string) bool {
 	known := make(map[string]bool)
 	for _, word := range nameWords(of) {
@@ -487,8 +443,6 @@ func wordsWithin(value, of string) bool {
 	return true
 }
 
-// sharesWord reports whether value and of have a word, a run of letters and
-// digits, in common, ignoring case.
 func sharesWord(value, of string) bool {
 	words := nameWords(of)
 	for _, word := range nameWords(value) {
@@ -524,10 +478,9 @@ func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {
 	return true
 }
 
-// commaCredits splits value on commas, attaching a name suffix to the credit
-// before it, so "Leslie Odom, Jr." stays whole, also when " & " follows the
-// suffix ("Leslie Odom, Jr. & Lin-Manuel Miranda"). keepEmpty retains empty
-// positions, which sort credits need.
+// Attaches a name suffix to the credit before it ("Leslie Odom, Jr."), also
+// before a following " & ". keepEmpty retains empty positions, which sort
+// credits need.
 func commaCredits(value string, keepEmpty bool) []string {
 	parts := []string{}
 	for raw := range strings.SplitSeq(value, ",") {
@@ -562,13 +515,11 @@ func isArtistSuffix(value string) bool {
 	}
 }
 
-// oxfordCommaPattern is an Oxford comma's ", &" before the last of a list.
 var oxfordCommaPattern = regexp.MustCompile(`[ ]*,[ ]*&[ ]+`)
 
-// parseArtistSortCredits retains positions and repeated values. Ampersands
-// delimit inverted names without treating their internal commas as credits.
-// When neither reading gives count values, an Oxford comma's ", &" is read as
-// one separator ("A, B, & C"), so it leaves no empty position.
+// Retains positions and repeated values. When neither reading gives count
+// values, an Oxford comma's ", &" is read as one separator, so it leaves no
+// empty position.
 func parseArtistSortCredits(value string, count int) []string {
 	parts := strings.Split(" "+value+" ", " & ")
 	if len(parts) == count {

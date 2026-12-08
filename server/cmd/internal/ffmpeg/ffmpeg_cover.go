@@ -9,14 +9,9 @@ import (
 	"time"
 )
 
-// pictureTimeout bounds one extraction: a stream copy of a single packet.
 const pictureTimeout = 60 * time.Second
 
-// ExtractAttachedPicture copies the picture an audio file embeds as stream
-// streamIndex, an attached picture, to destPath as it is stored: a JPEG or
-// PNG packet needs no encoder, and the image2 muxer writes its bytes
-// unchanged. destPath is overwritten, so the caller writes to a temporary
-// name of its own and checks the bytes before using them.
+// The caller writes to a temporary name and checks the bytes before using them.
 func (f *ffmpeg) ExtractAttachedPicture(ctx context.Context, sourcePath string, streamIndex int, destPath string) error {
 	if strings.TrimSpace(sourcePath) == "" || strings.TrimSpace(destPath) == "" {
 		return fmt.Errorf("source and destination paths are required")
@@ -38,8 +33,6 @@ func (f *ffmpeg) ExtractAttachedPicture(ctx context.Context, sourcePath string, 
 	return nil
 }
 
-// attachedPictureArgs map the one picture stream and copy its single packet
-// into one image file; -update 1 names that file rather than a sequence.
 func attachedPictureArgs(sourcePath string, streamIndex int, destPath string) []string {
 	return []string{
 		"-hide_banner", "-nostdin", "-v", "error", "-y",

@@ -105,10 +105,9 @@ func (app *Application) GetPerson(w http.ResponseWriter, r *http.Request) {
 		if data.Person.AlsoKnownAs == nil {
 			data.Person.AlsoKnownAs = []string{}
 		}
-		// The page shows the profile large, so the provider's photo, which the
-		// client requests at full size, wins over a downloaded copy, which is
-		// stored at cast-card size. The stored photo stands in when the
-		// provider has none, and the gallery leaves out its source too.
+		// The page shows the profile large, so the provider's full-size photo
+		// wins over a downloaded copy stored at cast-card size; the stored
+		// photo stands in when the provider has none.
 		usesStoredProfile := data.Person.ProfilePath == "" && local
 		if usesStoredProfile {
 			data.Person.ProfilePath = artist.Profile.String
@@ -138,7 +137,6 @@ func (app *Application) GetPerson(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, c := range credits {
 			key := fmt.Sprintf("%s:%d", c.MediaType, c.TmdbID.Int64)
-			// A stored title without a provider identity still has a usable library page.
 			if !c.TmdbID.Valid {
 				key = fmt.Sprintf("%s:local:%d", c.MediaType, c.LibraryID)
 			}
@@ -150,7 +148,6 @@ func (app *Application) GetPerson(w http.ResponseWriter, r *http.Request) {
 			if title.Date == "" {
 				title.Date = c.Date
 			}
-			// A downloaded copy of the library's poster replaces the provider's.
 			isCopy := strings.HasPrefix(c.PosterPath, helpers.STATIC_URL_PREFIX)
 			if title.PosterPath == "" || isCopy {
 				title.PosterPath = c.PosterPath
@@ -231,7 +228,7 @@ func (app *Application) matchPersonLibrary(ctx context.Context, groups map[strin
 		}
 	}
 	for mediaType, all := range ids {
-		// Bound SQLite parameters even for unusually large filmographies.
+		// Bound SQLite parameters for large filmographies.
 		for start := 0; start < len(all); start += 500 {
 			batch := all[start:min(start+500, len(all))]
 			if mediaType == "movie" {

@@ -6,12 +6,9 @@ import (
 	"slices"
 )
 
-// maxPlaylistArtwork is how many images a playlist collage shows, on the card
-// and on the music playlist page.
 const maxPlaylistArtwork = 4
 
-// decodeImageList reads the JSON array of image references a list query built
-// with json_group_array. The result is never nil, so a response carries [].
+// The result is never nil, so a response carries [].
 func decodeImageList(raw string) ([]string, error) {
 	images := []string{}
 
@@ -23,12 +20,10 @@ func decodeImageList(raw string) ([]string, error) {
 	return images, nil
 }
 
-// pickGenreBackdrops gives each genre the candidate the fewest other genres
-// took, the earliest on a tie, so the tiles show different titles where the
-// library has enough of them and share them evenly where it does not. Genres
-// with the fewest candidates choose first: a genre with one movie has nothing
-// else to show, while a large genre can step past a taken image. A genre with
-// no candidates gets no backdrop. The result is in the order of candidates.
+// Each genre gets the candidate the fewest other genres took (earliest on a
+// tie), so tiles differ where the library allows and share evenly where not.
+// Genres with the fewest candidates choose first: a one-movie genre has nothing
+// else to show.
 func pickGenreBackdrops(candidates [][]string) []sql.NullString {
 	picked := make([]sql.NullString, len(candidates))
 	timesTaken := make(map[string]int, len(candidates))
@@ -62,8 +57,8 @@ func pickGenreBackdrops(candidates [][]string) []sql.NullString {
 	return picked
 }
 
-// distinctImages keeps the first limit different images, in order: a playlist
-// that opens with several tracks of one album shows that cover once.
+// Keeps the first limit different images: a playlist opening with several
+// tracks of one album shows that cover once.
 func distinctImages(images []string, limit int) []string {
 	distinct := make([]string, 0, limit)
 	seen := make(map[string]struct{}, limit)

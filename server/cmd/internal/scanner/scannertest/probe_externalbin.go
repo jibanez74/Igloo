@@ -8,10 +8,6 @@ import (
 	"igloo/cmd/internal/ffprobe"
 )
 
-// RealProbe resolves the ffprobe binary the way the externalbin build does
-// (IGLOO_FFPROBE_PATH, else PATH) and releases it when the test ends. Tests
-// that need real container parsing share it instead of repeating the
-// lifecycle.
 func RealProbe(t testing.TB) ffprobe.FfprobeInterface {
 	t.Helper()
 	probe, err := ffprobe.New()

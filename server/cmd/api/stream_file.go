@@ -16,16 +16,13 @@ import (
 )
 
 const (
-	// A player issues one range request per seek and one per buffer refill, and
-	// the database runs on a single shared connection (InitDB), so resolving
-	// the file on every one of them puts playback behind the scanner. Movie
-	// deletion and rescans evict explicitly; the TTL is the backstop for every
-	// other way a row can change.
+	// Players issue a range request per seek and refill, and the database has one
+	// shared connection, so resolving the file each time puts playback behind the
+	// scanner. Deletion and rescans evict explicitly; the TTL is the backstop.
 	streamFileCacheTTL   = time.Minute
 	streamFileCacheSweep = 2 * time.Minute
 )
 
-// streamFile is everything serveMediaFile needs to deliver a library file.
 type streamFile struct {
 	Path        string
 	Name        string
@@ -44,8 +41,6 @@ func trackStreamFileKey(trackID int64) string {
 	return "track:" + strconv.FormatInt(trackID, 10)
 }
 
-// movieStreamFile resolves the file behind a movie, caching the lookup. The
-// caller still maps sql.ErrNoRows to 404.
 func (app *Application) movieStreamFile(ctx context.Context, movieID int64) (streamFile, error) {
 	return app.StreamFileCache.resolve(movieStreamFileKey(movieID), func() (streamFile, error) {
 		movie, err := app.Queries.GetMovieForDirectStream(ctx, movieID)
@@ -61,9 +56,8 @@ func (app *Application) movieStreamFile(ctx context.Context, movieID int64) (str
 	})
 }
 
-// episodeStreamFile is the TV twin of movieStreamFile. It resolves the same
-// file playback uses (GetShowFileForEpisode's lowest-file-id rule). The cache
-// entry is per episode, not per file: a rescan evicts every episode a file backs.
+// Resolves the file playback uses (lowest file id). Cached per episode, not per
+// file: a rescan evicts every episode a file backs.
 func (app *Application) episodeStreamFile(ctx context.Context, episodeID int64) (streamFile, error) {
 	return app.StreamFileCache.resolve(episodeStreamFileKey(episodeID), func() (streamFile, error) {
 		file, err := app.Queries.GetShowFileForEpisode(ctx, episodeID)
@@ -79,9 +73,6 @@ func (app *Application) episodeStreamFile(ctx context.Context, episodeID int64) 
 	})
 }
 
-// serveStreamFile is the direct-play handler body shared by movies and
-// episodes: resolve the cached file for the media id, map a missing row to
-// 404, and hand the bytes to serveMediaFile.
 func (app *Application) serveStreamFile(w http.ResponseWriter, r *http.Request, kind mediaKind) {
 	media, err := parseMediaID(chi.URLParam(r, "id"), kind)
 	if err != nil {
@@ -111,7 +102,6 @@ func (app *Application) serveStreamFile(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// trackStreamFile is the music twin of movieStreamFile.
 func (app *Application) trackStreamFile(ctx context.Context, trackID int64) (streamFile, error) {
 	return app.StreamFileCache.resolve(trackStreamFileKey(trackID), func() (streamFile, error) {
 		track, err := app.Queries.GetTrackForDirectStream(ctx, trackID)
@@ -127,19 +117,14 @@ func (app *Application) trackStreamFile(ctx context.Context, trackID int64) (str
 	})
 }
 
-// strongFileETag derives a strong validator from what ServeContent already
-// stats: file size and nanosecond mtime. Setting it before ServeContent
-// enables If-None-Match and byte-exact If-Range validation, which
-// Last-Modified alone cannot provide within its one-second granularity
-// (audit D5).
+// A strong validator from size and nanosecond mtime enables If-None-Match and
+// byte-exact If-Range, which one-second Last-Modified cannot.
 func strongFileETag(stat os.FileInfo) string {
 	return fmt.Sprintf("\"%x-%x\"", stat.Size(), stat.ModTime().UnixNano())
 }
 
-// serveMediaFile streams a library file with range support, owning the file
-// handle, the strong validator and the error response. It returns the failure
-// so the caller can log it with its own context; a nil return means the body
-// was served.
+// Returns the failure so the caller logs it with its own context; nil means the
+// body was served.
 func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, name string, contentType string) error {
 	file, err := os.Open(path)
 	if err != nil {

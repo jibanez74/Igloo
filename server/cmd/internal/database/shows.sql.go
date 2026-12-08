@@ -497,14 +497,9 @@ type GetCastByShowIDRow struct {
 	ArtistProfile sql.NullString `json:"artist_profile"`
 }
 
-// Aggregate cast with artist name and profile. show_cast has no row id, so
-// credit_id is the stable identity; TMDB can credit one artist with several
-// roles, which is why the artist id alone will not do.
-//
-// Capped at 100 rows. TMDB aggregate credits for a long-running show reach into
-// the thousands, while the details page bills a few dozen; the cap follows
-// cast_order, so the billing TMDB considers most relevant is what survives it.
-// The cap is part of the HTTP contract - see docs/openapi.json.
+// credit_id is the stable identity (show_cast has no row id; one artist can
+// have several roles). Capped at 100 rows, following cast_order; the cap is
+// part of the HTTP contract (docs/openapi.json).
 func (q *Queries) GetCastByShowID(ctx context.Context, showID int64) ([]GetCastByShowIDRow, error) {
 	rows, err := q.query(ctx, q.getCastByShowIDStmt, getCastByShowID, showID)
 	if err != nil {
@@ -557,7 +552,6 @@ type GetCreatorsByShowIDRow struct {
 	Profile sql.NullString `json:"profile"`
 }
 
-// Series creators, billed ahead of the aggregate crew on the details page.
 func (q *Queries) GetCreatorsByShowID(ctx context.Context, showID int64) ([]GetCreatorsByShowIDRow, error) {
 	rows, err := q.query(ctx, q.getCreatorsByShowIDStmt, getCreatorsByShowID, showID)
 	if err != nil {
@@ -618,8 +612,7 @@ type GetCrewByShowIDRow struct {
 	ArtistProfile sql.NullString `json:"artist_profile"`
 }
 
-// Aggregate crew with artist name. credit_id is the stable identity, as in
-// GetCastByShowID, and the same 100-row cap applies for the same reason.
+// Same 100-row cap as GetCastByShowID.
 func (q *Queries) GetCrewByShowID(ctx context.Context, showID int64) ([]GetCrewByShowIDRow, error) {
 	rows, err := q.query(ctx, q.getCrewByShowIDStmt, getCrewByShowID, showID)
 	if err != nil {
@@ -668,7 +661,6 @@ type GetGenresByShowIDRow struct {
 	Tag string `json:"tag"`
 }
 
-// Genres linked to a show (for details view).
 func (q *Queries) GetGenresByShowID(ctx context.Context, showID int64) ([]GetGenresByShowIDRow, error) {
 	rows, err := q.query(ctx, q.getGenresByShowIDStmt, getGenresByShowID, showID)
 	if err != nil {
@@ -703,8 +695,7 @@ type GetLatestShowsRow struct {
 	PremiereYear sql.NullInt64  `json:"premiere_year"`
 }
 
-// created_at is written once by UpsertLocalShow, so it orders by first discovery.
-// CURRENT_TIMESTAMP only has second resolution, so id breaks the ties a bulk scan creates.
+// CURRENT_TIMESTAMP has second resolution, so id breaks bulk-scan ties.
 func (q *Queries) GetLatestShows(ctx context.Context) ([]GetLatestShowsRow, error) {
 	rows, err := q.query(ctx, q.getLatestShowsStmt, getLatestShows)
 	if err != nil {
@@ -753,8 +744,6 @@ type GetNetworksByShowIDRow struct {
 	Country sql.NullString `json:"country"`
 }
 
-// Networks linked to a show, with the logo and country the About section
-// renders. The only query in the project that reads networks.
 func (q *Queries) GetNetworksByShowID(ctx context.Context, showID int64) ([]GetNetworksByShowIDRow, error) {
 	rows, err := q.query(ctx, q.getNetworksByShowIDStmt, getNetworksByShowID, showID)
 	if err != nil {
@@ -800,11 +789,10 @@ type GetPendingShowsRow struct {
 	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
 }
 
-// The show-level retry row is joined in, so its miss backoff needs no second
-// lookup per show. The season and episode branches are uncorrelated, so each
-// list is built once per statement from its retry table (CROSS JOIN keeps the
-// small retry table outermost) instead of walking every season and episode of
-// every show. The OR only builds them when a show has no show-level retry row.
+// The season and episode branches are uncorrelated so each list is built once
+// from its retry table (CROSS JOIN keeps the small retry table outermost)
+// instead of walking every season and episode; the OR builds them only when a
+// show has no show-level retry row.
 func (q *Queries) GetPendingShows(ctx context.Context, afterID int64) ([]GetPendingShowsRow, error) {
 	rows, err := q.query(ctx, q.getPendingShowsStmt, getPendingShows, afterID)
 	if err != nil {
@@ -878,7 +866,6 @@ type GetProductionCompaniesByShowIDRow struct {
 	Name string `json:"name"`
 }
 
-// Production companies linked to a show (for details view).
 func (q *Queries) GetProductionCompaniesByShowID(ctx context.Context, showID int64) ([]GetProductionCompaniesByShowIDRow, error) {
 	rows, err := q.query(ctx, q.getProductionCompaniesByShowIDStmt, getProductionCompaniesByShowID, showID)
 	if err != nil {
@@ -1054,7 +1041,6 @@ func (q *Queries) GetShowChaptersByFileID(ctx context.Context, fileID int64) ([]
 }
 
 const getShowDetails = `-- name: GetShowDetails :one
-
 SELECT
   id,
   name,
@@ -1104,17 +1090,8 @@ type GetShowDetailsRow struct {
 	TmdbEpisodeCount sql.NullInt64   `json:"tmdb_episode_count"`
 }
 
-// ============================================================================
-// Show details page reads.
-//
-// The queries below build the show details payload. Like GetLatestShows above,
-// they are explicit projections that never expose directory_path or local_name,
-// and they address a season by its number rather than by an internal row id;
-// the rest of the queries above serve the scanner.
-// ============================================================================
-// Show header for the details page. Omits the filesystem columns and the
-// fields the page does not render (adult, imdb_id, homepage, popularity,
-// timestamps).
+// Explicit projections never expose directory_path or local_name; seasons are
+// addressed by number, not internal id.
 func (q *Queries) GetShowDetails(ctx context.Context, id int64) (GetShowDetailsRow, error) {
 	row := q.queryRow(ctx, q.getShowDetailsStmt, getShowDetails, id)
 	var i GetShowDetailsRow
@@ -1214,8 +1191,6 @@ type GetShowEpisodePlaybackDetailsRow struct {
 	ShowBackdropPath sql.NullString  `json:"show_backdrop_path"`
 }
 
-// Player header for one episode: the episode row plus the season number and
-// show identity the page titles itself with and navigates back to.
 func (q *Queries) GetShowEpisodePlaybackDetails(ctx context.Context, id int64) (GetShowEpisodePlaybackDetailsRow, error) {
 	row := q.queryRow(ctx, q.getShowEpisodePlaybackDetailsStmt, getShowEpisodePlaybackDetails, id)
 	var i GetShowEpisodePlaybackDetailsRow
@@ -1328,12 +1303,9 @@ type GetShowEpisodesBySeasonNumberRow struct {
 	Watched       bool            `json:"watched"`
 }
 
-// Episodes of one season, addressed by (show_id, season_number) so the route
-// never exposes an internal season id. Carries no file, stream, codec, or
-// chapter data: those belong to a physical file, and one file can back several
-// episodes. The requesting user's watch progress rides along so the episode
-// list can show resume and watched state without a query per row; the CAST
-// keeps sqlc typing `watched` as a plain bool across the LEFT JOIN.
+// Addressed by (show_id, season_number) so the route never exposes an internal
+// season id. No file data: one file can back several episodes. The CAST keeps
+// sqlc typing `watched` as a plain bool across the LEFT JOIN.
 func (q *Queries) GetShowEpisodesBySeasonNumber(ctx context.Context, arg GetShowEpisodesBySeasonNumberParams) ([]GetShowEpisodesBySeasonNumberRow, error) {
 	rows, err := q.query(ctx, q.getShowEpisodesBySeasonNumberStmt, getShowEpisodesBySeasonNumber, arg.UserID, arg.ShowID, arg.SeasonNumber)
 	if err != nil {
@@ -1394,7 +1366,6 @@ type GetShowExtraVideosRow struct {
 	Site  string `json:"site"`
 }
 
-// List all extra videos (trailers, special features) linked to a show.
 func (q *Queries) GetShowExtraVideos(ctx context.Context, showID int64) ([]GetShowExtraVideosRow, error) {
 	rows, err := q.query(ctx, q.getShowExtraVideosStmt, getShowExtraVideos, showID)
 	if err != nil {
@@ -1453,8 +1424,8 @@ WHERE file_id = ?
 ORDER BY episode_order
 `
 
-// Episodes linked to a file, read before a deletion cascades the links away so
-// the per-episode runtime caches can be evicted after commit.
+// Read before a deletion cascades the links away, so runtime caches can be
+// evicted after commit.
 func (q *Queries) GetShowFileEpisodeIDs(ctx context.Context, fileID int64) ([]int64, error) {
 	rows, err := q.query(ctx, q.getShowFileEpisodeIDsStmt, getShowFileEpisodeIDs, fileID)
 	if err != nil {
@@ -1509,12 +1480,9 @@ type GetShowFileForEpisodeRow struct {
 	UpdatedAt string          `json:"updated_at"`
 }
 
-// The physical file behind an episode, for playback and for direct streaming.
-// An episode may be linked to more than one file (duplicate copies), so the
-// lowest file id is the deterministic playback target; a combined file is
-// returned whole, playback never seeks to a guessed episode offset. Ordering on
-// l.file_id (equal to f.id through the join) lets the (episode_id, file_id)
-// primary key supply the order.
+// The lowest file id is the deterministic playback target for duplicate copies;
+// a combined file is returned whole. Ordering on l.file_id lets the
+// (episode_id, file_id) primary key supply the order.
 func (q *Queries) GetShowFileForEpisode(ctx context.Context, episodeID int64) (GetShowFileForEpisodeRow, error) {
 	row := q.queryRow(ctx, q.getShowFileForEpisodeStmt, getShowFileForEpisode, episodeID)
 	var i GetShowFileForEpisodeRow
@@ -1562,9 +1530,6 @@ type GetShowGenresWithCountsRow struct {
 	BackdropCandidates string `json:"backdrop_candidates"`
 }
 
-// Show genres with counts per tag (genre_type show only). backdrop_candidates
-// is the show twin of the column in GetMovieGenresWithCounts; see the notes
-// there.
 func (q *Queries) GetShowGenresWithCounts(ctx context.Context) ([]GetShowGenresWithCountsRow, error) {
 	rows, err := q.query(ctx, q.getShowGenresWithCountsStmt, getShowGenresWithCounts)
 	if err != nil {
@@ -1627,19 +1592,16 @@ WHERE c.id = ?2
       )
     )
   )
-  -- The EXISTS earns its place: an episode with no file has a NULL MIN, and
-  -- NULL IS NOT <id> is true, so the comparison below would offer it.
+  -- The EXISTS matters: an episode with no file has a NULL MIN, and NULL IS NOT
+  -- <id> is true.
   AND EXISTS (
     SELECT 1
     FROM show_episode_files AS nl
     WHERE nl.episode_id = n.id
   )
   -- Playback resolves an episode to its lowest file id (GetShowFileForEpisode),
-  -- so it is the candidate's selected file, not merely some file it owns, that
-  -- has to differ from the one that just played. IS NOT, not <>, so a current
-  -- episode with no file of its own (a metadata-only row the player cannot
-  -- reach anyway) still names a next episode instead of comparing against NULL
-  -- and matching nothing.
+  -- so that selected file must differ. IS NOT, not <>, so a current episode
+  -- with no file still names a next one.
   AND (
     SELECT MIN(nl.file_id)
     FROM show_episode_files AS nl
@@ -1672,15 +1634,9 @@ type GetShowNextEpisodeRow struct {
 	Watched       bool            `json:"watched"`
 }
 
-// The episode the player advances to when one ends: the first episode of the
-// same show that sorts after the current one in the order the season listing
-// uses (specials last, then season, then episode number). A candidate has to
-// own a file, and the file playback would pick for it has to be one other than
-// the file that just played: that skips both metadata-only episodes the
-// scanner knows but has no media for and the siblings of a combined file,
-// since that file plays whole and they have already been seen. The requesting
-// user's progress rides along so the player can resume the next episode where
-// it was left.
+// Next episode in season-listing order (specials last). The candidate's
+// selected file must differ from the one that just played, which skips
+// metadata-only episodes and siblings of a combined file.
 func (q *Queries) GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisodeParams) (GetShowNextEpisodeRow, error) {
 	row := q.queryRow(ctx, q.getShowNextEpisodeStmt, getShowNextEpisode, arg.UserID, arg.EpisodeID)
 	var i GetShowNextEpisodeRow
@@ -1800,7 +1756,6 @@ type GetShowScanEpisodeLinksUnderRow struct {
 	EpisodeID int64 `json:"episode_id"`
 }
 
-// GetShowScanEpisodeLinks for the files GetShowScanIndexUnder returns.
 func (q *Queries) GetShowScanEpisodeLinksUnder(ctx context.Context, arg GetShowScanEpisodeLinksUnderParams) ([]GetShowScanEpisodeLinksUnderRow, error) {
 	rows, err := q.query(ctx, q.getShowScanEpisodeLinksUnderStmt, getShowScanEpisodeLinksUnder, arg.Path, arg.Lower, arg.Upper)
 	if err != nil {
@@ -1893,8 +1848,6 @@ type GetShowScanIndexUnderRow struct {
 	Inode    sql.NullString `json:"inode"`
 }
 
-// GetShowScanIndex for one path a run of watcher-detected changes covers;
-// lower and upper bound its children as in GetMovieScanIndexUnder.
 func (q *Queries) GetShowScanIndexUnder(ctx context.Context, arg GetShowScanIndexUnderParams) ([]GetShowScanIndexUnderRow, error) {
 	rows, err := q.query(ctx, q.getShowScanIndexUnderStmt, getShowScanIndexUnder, arg.Path, arg.Lower, arg.Upper)
 	if err != nil {
@@ -1983,11 +1936,8 @@ type GetShowSeasonSummariesRow struct {
 	AvailableEpisodeCount int64          `json:"available_episode_count"`
 }
 
-// Seasons with the count of episodes actually present. Pruning deletes episodes
-// that lost their last file, so a stored episode always has one and the stored
-// count is the available count; TMDB's tmdb_episode_count rides alongside it so
-// the page can state how much of a season is here. Specials (season 0) sort
-// last rather than first.
+// Pruning deletes episodes that lost their last file, so the stored count is
+// the available count. Specials (season 0) sort last.
 func (q *Queries) GetShowSeasonSummaries(ctx context.Context, showID int64) ([]GetShowSeasonSummariesRow, error) {
 	rows, err := q.query(ctx, q.getShowSeasonSummariesStmt, getShowSeasonSummaries, showID)
 	if err != nil {
@@ -2054,7 +2004,6 @@ type GetShowSeasonSummaryByNumberRow struct {
 	AvailableEpisodeCount int64          `json:"available_episode_count"`
 }
 
-// The GetShowSeasonSummaries aggregate for one season, addressed by number.
 func (q *Queries) GetShowSeasonSummaryByNumber(ctx context.Context, arg GetShowSeasonSummaryByNumberParams) (GetShowSeasonSummaryByNumberRow, error) {
 	row := q.queryRow(ctx, q.getShowSeasonSummaryByNumberStmt, getShowSeasonSummaryByNumber, arg.ShowID, arg.SeasonNumber)
 	var i GetShowSeasonSummaryByNumberRow
@@ -2232,7 +2181,6 @@ type GetShowVideoStreamsByFileIDRow struct {
 	Title                     sql.NullString `json:"title"`
 }
 
-// Video streams of a show file, in the same order the movie twin uses.
 func (q *Queries) GetShowVideoStreamsByFileID(ctx context.Context, fileID int64) ([]GetShowVideoStreamsByFileIDRow, error) {
 	rows, err := q.query(ctx, q.getShowVideoStreamsByFileIDStmt, getShowVideoStreamsByFileID, fileID)
 	if err != nil {
@@ -2418,7 +2366,7 @@ type GetShowsLibraryAscRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// Paginated library A-Z (id tie-breaker so LIMIT/OFFSET is stable when names match).
+// id tie-breaker keeps LIMIT/OFFSET stable when names match.
 func (q *Queries) GetShowsLibraryAsc(ctx context.Context, arg GetShowsLibraryAscParams) ([]GetShowsLibraryAscRow, error) {
 	rows, err := q.query(ctx, q.getShowsLibraryAscStmt, getShowsLibraryAsc, arg.Limit, arg.Offset)
 	if err != nil {
@@ -2461,11 +2409,9 @@ type GetShowsLibraryCountsRow struct {
 	EpisodesCount int64 `json:"episodes_count"`
 }
 
-// The shows stats endpoint needs all three; one round trip instead of three.
-// show_seasons and show_episodes only hold what the scanner found on disk
-// (UpsertLocalShowEpisode is the sole writer, and the Prune* queries drop
-// rows whose files are gone), so COUNT(*) is the library total. TMDB's
-// figures live in the tmdb_*_count columns, not in rows.
+// show_seasons and show_episodes hold only what the scanner found on disk
+// (UpsertLocalShowEpisode is the sole writer; Prune* drops rows whose files are
+// gone), so COUNT(*) is the library total; TMDB's figures live in tmdb_*_count.
 func (q *Queries) GetShowsLibraryCounts(ctx context.Context) (GetShowsLibraryCountsRow, error) {
 	row := q.queryRow(ctx, q.getShowsLibraryCountsStmt, getShowsLibraryCounts)
 	var i GetShowsLibraryCountsRow
@@ -2493,7 +2439,7 @@ type GetShowsLibraryDescRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when names match).
+// id tie-breaker keeps LIMIT/OFFSET stable when names match.
 func (q *Queries) GetShowsLibraryDesc(ctx context.Context, arg GetShowsLibraryDescParams) ([]GetShowsLibraryDescRow, error) {
 	rows, err := q.query(ctx, q.getShowsLibraryDescStmt, getShowsLibraryDesc, arg.Limit, arg.Offset)
 	if err != nil {
@@ -2794,10 +2740,9 @@ type MoveShowDirectoryRow struct {
 	FirstAirDate sql.NullString `json:"first_air_date"`
 }
 
-// A renamed show folder keeps its show, seasons and episodes, and with them
-// watch progress. Its local name follows the folder, and so does an unmatched
-// show's display name. A folder that already has a show is left alone. The
-// caller rolls the move back for a matched show the new name contradicts.
+// A renamed show folder keeps its show, seasons, episodes and watch progress; a
+// folder that already has a show is left alone. The caller rolls the move back
+// for a matched show the new name contradicts.
 func (q *Queries) MoveShowDirectory(ctx context.Context, arg MoveShowDirectoryParams) (MoveShowDirectoryRow, error) {
 	row := q.queryRow(ctx, q.moveShowDirectoryStmt, moveShowDirectory,
 		arg.NewPath,
@@ -2822,9 +2767,6 @@ type MoveShowFileParams struct {
 	FilePath string `json:"file_path"`
 }
 
-// A file renamed or moved within its season keeps its row. Processing then
-// checks it like any other file, and links it to the episodes its new name
-// gives.
 func (q *Queries) MoveShowFile(ctx context.Context, arg MoveShowFileParams) (int64, error) {
 	result, err := q.exec(ctx, q.moveShowFileStmt, moveShowFile,
 		arg.NewPath,
@@ -2862,8 +2804,8 @@ const pruneShowSeasonEpisodes = `-- name: PruneShowSeasonEpisodes :exec
 DELETE FROM show_episodes WHERE show_episodes.season_id = ? AND NOT EXISTS (SELECT 1 FROM show_episode_files l WHERE l.episode_id = show_episodes.id)
 `
 
-// Pruning is scoped to the season a file change touched: cascades leave the
-// catalog rows behind, and a full-table NOT EXISTS per file did not scale.
+// Pruning is scoped to the touched season: a full-table NOT EXISTS per file did
+// not scale.
 func (q *Queries) PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) error {
 	_, err := q.exec(ctx, q.pruneShowSeasonEpisodesStmt, pruneShowSeasonEpisodes, seasonID)
 	return err

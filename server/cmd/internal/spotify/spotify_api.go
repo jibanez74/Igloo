@@ -16,21 +16,15 @@ import (
 
 const (
 	spotifyAPIBaseURL = "https://api.spotify.com/v1"
-	// quotaExceededReason marks a 429 sent once the developer account's shared
-	// request quota is spent; no wait inside a scan brings it back.
-	quotaExceededReason = "QUOTA_EXCEEDED"
-	// spotifyRateLimitRetries bounds the retries of one request after a rate
-	// limit, and spotifyRateLimitMaxWait the Retry-After worth waiting for.
+	// A 429 sent once the developer account's shared quota is spent; no wait
+	// inside a scan brings it back.
+	quotaExceededReason     = "QUOTA_EXCEEDED"
 	spotifyRateLimitRetries = 2
 	spotifyRateLimitMaxWait = 5 * time.Second
-	// maxResponseBytes caps a body: the largest, an album with its first page
-	// of tracks, is well under a megabyte. A body cut off here fails to decode.
+	// Bodies are well under a megabyte (an album with its first track page).
 	maxResponseBytes = 8 << 20
 )
 
-// StatusError retains the status of a failed Spotify API request and the
-// message Spotify sent, without the request URL. Reason carries Spotify's
-// machine-readable reason when the body names one.
 type StatusError struct {
 	StatusCode int
 	Message    string
@@ -44,11 +38,9 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("spotify status %d: %s", e.StatusCode, e.Message)
 }
 
-// ProviderFailure classifies a Spotify error for scan dispatch. A fatal
-// failure (rejected credentials, exhausted quota) means no further request
-// can succeed this run; a transient one (rate limit, server error, transport)
-// may clear. A definitive non-match, and a status such as 404 that concerns
-// one catalog entry, is neither.
+// Fatal (rejected credentials, exhausted quota): no further request can succeed
+// this run. Transient (rate limit, server error, transport) may clear. A 404 for
+// one catalog entry is neither.
 func ProviderFailure(err error) (fatal, transient bool) {
 	if err == nil {
 		return false, false
@@ -76,8 +68,8 @@ func ProviderFailure(err error) (fatal, transient bool) {
 	return false, true
 }
 
-// classifySpotifyStatus reads a response status: the token endpoint answers
-// rejected credentials with 400, the API with 401 or 403.
+// The token endpoint answers rejected credentials with 400, the API with 401
+// or 403.
 func classifySpotifyStatus(statusCode int, reason string, fromTokenEndpoint bool) (fatal, transient bool) {
 	rejectedCredentials := statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden ||
 		(fromTokenEndpoint && statusCode == http.StatusBadRequest)
@@ -90,7 +82,6 @@ func classifySpotifyStatus(statusCode int, reason string, fromTokenEndpoint bool
 	return false, transient
 }
 
-// search runs one catalog search; searchType is "album", "artist" or "track".
 func (c *Client) search(ctx context.Context, query, searchType string, limit int) (*searchResult, error) {
 	params := url.Values{
 		"q":     {query},
@@ -107,10 +98,8 @@ func (c *Client) search(ctx context.Context, query, searchType string, limit int
 	return &result, nil
 }
 
-// getJSON makes an authenticated GET; any status but 200 is an error. A rate
-// limit (429 without the quota reason) that names a short Retry-After is
-// waited out and retried, up to spotifyRateLimitRetries times; a longer wait,
-// or one past the request's deadline, returns the 429 for the scan's breaker.
+// A 429 without the quota reason and with a short Retry-After is waited out and
+// retried; a longer wait, or one past the deadline, goes to the scan's breaker.
 func (c *Client) getJSON(ctx context.Context, requestURL string, result any) error {
 	for attempt := 0; ; attempt++ {
 		retryAfter, err := c.getJSONOnce(ctx, requestURL, result)
@@ -131,8 +120,6 @@ func (c *Client) getJSON(ctx context.Context, requestURL string, result any) err
 	}
 }
 
-// getJSONOnce makes one request. retryAfter is the wait a retryable rate limit
-// asks for, and negative when the request must not be retried.
 func (c *Client) getJSONOnce(ctx context.Context, requestURL string, result any) (retryAfter time.Duration, err error) {
 	accessToken, err := c.tokens.token(ctx, c.httpClient)
 	if err != nil {
@@ -161,9 +148,8 @@ func (c *Client) getJSONOnce(ctx context.Context, requestURL string, result any)
 	return retryAfter, statusErr
 }
 
-// rateLimitRetryAfter returns the wait a 429 asks for when it is worth waiting
-// inside a request, and -1 otherwise: the quota reason never clears within a
-// scan, and a missing or long Retry-After is left to the scan's breaker.
+// The quota reason never clears within a scan, and a missing or long
+// Retry-After is left to the scan's breaker.
 func rateLimitRetryAfter(resp *http.Response, err error) time.Duration {
 	if resp.StatusCode != http.StatusTooManyRequests {
 		return -1
@@ -179,9 +165,7 @@ func rateLimitRetryAfter(resp *http.Response, err error) time.Duration {
 	return retryAfter
 }
 
-// decodeStatusError reads Spotify's {"error":{"status","message"}} envelope,
-// falling back to the status text when the body carries no message. The quota
-// reason is accepted both inside the envelope and at the top level, since
+// The quota reason is accepted inside the envelope and at the top level, since
 // Spotify's announcement does not say where it sits.
 func decodeStatusError(resp *http.Response) error {
 	var body struct {

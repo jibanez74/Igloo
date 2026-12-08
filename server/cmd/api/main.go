@@ -33,12 +33,10 @@ func main() {
 	app.Server = &http.Server{
 		Addr:    fmt.Sprintf(":%d", app.Config.Port),
 		Handler: app.Router,
-		// No WriteTimeout: it would cut off long-running direct-play and HLS
-		// responses. No ReadTimeout either: it applies to the watch-room
-		// WebSocket, whose read deadline survives the hijack, so it would kill
-		// idle rooms. Request bodies are bounded per request instead, by
-		// helpers.ReadJSON. ReadHeaderTimeout bounds header parsing so idle or
-		// malicious connections cannot hold a goroutine open indefinitely.
+		// No WriteTimeout: it would cut off long direct-play and HLS responses.
+		// No ReadTimeout: its read deadline survives the WebSocket hijack and
+		// would kill idle watch rooms. Request bodies are bounded by
+		// helpers.ReadJSON.
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -49,7 +47,7 @@ func main() {
 		app.runDeviceExpirySweeper(deviceExpiryCtx)
 	})
 
-	// Ends with the scans, which every way out of the process cancels.
+	// ScanContext: every way out of the process cancels it before app.Wait.Wait.
 	app.Wait.Go(func() {
 		app.runSubtitleTrackCacheSweeper(app.ScanContext)
 	})
@@ -62,9 +60,9 @@ func main() {
 
 	err = app.serveUntilShutdown()
 	if err != nil {
-		// InitApp already extracted the ffmpeg/ffprobe binaries and opened the
-		// database and logger, so a serve failure (e.g. port already in use) must
-		// run cleanup rather than exit bare.
+		// InitApp already extracted the binaries and opened the database and
+		// logger, so a serve failure (e.g. port in use) must run cleanup, not
+		// exit bare.
 		app.Logger.Error("server failed to start", "error", err)
 		app.DeviceExpiryCancel()
 		app.ScanCancel()
@@ -74,17 +72,10 @@ func main() {
 	}
 }
 
-// startLibraryWork follows the stored enable_watcher setting, which the
-// ENABLE_WATCHER environment value seeds only for a new database. With the
-// watcher on, each library is walked once as soon as its watches are in place,
-// so no change made during that walk is missed; otherwise the startup scans
-// run as before and nothing watches the libraries. A startup scan is a
-// catch-up, like the watcher's walks: nothing saw what changed while the
-// server was down, and a disk that has not mounted yet must not read as
-// deleted files.
+// With the watcher on, each library is walked once as soon as its watches are
+// in place so no change during that walk is missed. A startup scan is a
+// catch-up: a disk that has not mounted yet must not read as deleted files.
 func startLibraryWork(app *Application) {
-	// A first artwork pass catches up with a setting changed, or copies
-	// deleted, while the server was down.
 	app.syncArtwork()
 	enabled := app.CurrentSettings().EnableWatcher
 	if enabled {

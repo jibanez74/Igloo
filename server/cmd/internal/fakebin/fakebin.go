@@ -2,9 +2,8 @@
 // binaries such as ffmpeg and ffprobe in tests, and reads back the argument
 // logs those scripts record.
 //
-// It imports only the standard library, so the in-package tests of the
-// packages it fakes can use it without an import cycle. Production code never
-// imports it.
+// It imports only the standard library so in-package tests of the packages it
+// fakes avoid an import cycle.
 package fakebin
 
 import (
@@ -15,11 +14,8 @@ import (
 	"testing"
 )
 
-// header starts every script: fail on the first error or unset variable.
 const header = "#!/bin/sh\nset -eu\n"
 
-// Write writes header+body as an executable named name in a fresh
-// t.TempDir() and returns its path. A missing trailing newline is added.
 func Write(t testing.TB, name, body string) string {
 	t.Helper()
 	contents := header + body
@@ -34,8 +30,6 @@ func Write(t testing.TB, name, body string) string {
 	return path
 }
 
-// Spec describes a fake that records its arguments, prints fixed output and
-// exits with a fixed code.
 type Spec struct {
 	Stdout   string // printed to stdout with a trailing newline
 	Stderr   string // printed to stderr with a trailing newline
@@ -44,7 +38,6 @@ type Spec struct {
 	CallLog  string // when set, see CallLogLine
 }
 
-// WriteSpec writes the fake spec describes; see Write.
 func WriteSpec(t testing.TB, name string, spec Spec) string {
 	t.Helper()
 	var body strings.Builder
@@ -66,26 +59,20 @@ func WriteSpec(t testing.TB, name string, spec Spec) string {
 	return Write(t, name, body.String())
 }
 
-// ArgsLogLine returns a script line that overwrites logPath with one line per
-// argument, for a fake called once whose individual arguments are asserted.
 func ArgsLogLine(logPath string) string {
 	return "printf '%s\\n' \"$@\" > " + Quote(logPath) + "\n"
 }
 
-// CallLogLine returns a script line that appends one line per invocation,
-// holding the whole argument list, for a fake called several times.
 func CallLogLine(logPath string) string {
 	return "printf '%s\\n' \"$*\" >> " + Quote(logPath) + "\n"
 }
 
-// Quote single-quotes value for the shell.
 func Quote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-// ReadLog returns the lines of a log written by ArgsLogLine or CallLogLine.
-// The log is trimmed first, so an empty log reads as [""] and whitespace at
-// the very start or end of the logged arguments is dropped.
+// The log is trimmed first, so an empty log reads as [""] and whitespace at the
+// ends of the logged arguments is dropped.
 func ReadLog(t testing.TB, path string) []string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -95,8 +82,6 @@ func ReadLog(t testing.TB, path string) []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
-// CountLine returns how many lines of the log at path equal line, such as
-// the "-version" invocations in a CallLogLine log.
 func CountLine(t testing.TB, path, line string) int {
 	t.Helper()
 	count := 0

@@ -16,28 +16,21 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// showMove is a cataloged episode file found again under a new path, with
-// what its old and new paths say of it.
 type showMove struct {
 	scanner.Move
 	before, local localEpisodeFile
 }
 
-// applyMoves re-keys each episode file the walk found under a path the
-// catalog does not hold, when it is a cataloged file renamed or moved within
-// its season, so it keeps its row and episode links. A renamed show folder
-// keeps its show too, and with it its seasons, episodes and their watch
-// progress, once the old folder is gone and the new one has no show of its
-// own; every file that left a show folder must have gone to the same new one.
-// A file moved to another season, and a show folder split in two, are
-// imported anew and their old rows cleaned up, as before. Processing then
-// checks each moved file like any other; one renamed to other episode numbers
-// is processed again regardless, which links it to them.
+// applyMoves re-keys episode files renamed or moved within their season, so
+// they keep their row and links. A renamed show folder keeps its show, seasons
+// and watch progress once the old folder is gone, the new one has no show,
+// and every file that left it went to the same new folder. Files moved to
+// another season, and split show folders, are imported anew. A file renamed
+// to other episode numbers is processed again, which links it to them.
 func (s *Scanner) applyMoves(ctx context.Context, scan *showScanContext, report *scanReport, reconciliation *scanner.Reconciliation, root string, files []scanner.ScanFile) {
 	groups := make(map[string][]showMove)
-	// destinations holds the show folders every paired file of a folder went
-	// to, those moved to another season included: a folder split across two
-	// does not move.
+	// destinations includes files moved to another season, so a folder split
+	// across two does not move.
 	destinations := make(map[string][]string)
 	var folders []string
 	for _, file := range files {
@@ -98,18 +91,13 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *showScanContext, report 
 	}
 }
 
-// errShowRenamedAway rolls back the move of a matched show whose new folder
-// name contradicts its match.
 var errShowRenamedAway = errors.New("matched show renamed to another title or year")
 
-// moveShow re-keys the show of a renamed folder to its new folder. Its local
-// name follows the folder, and an unmatched show is searched again at once,
-// since a rename is how a wrong or missing match is fixed. A matched show
-// moves while the new name agrees with its match: the same title, and the
-// same year, no year, or a year added that its first air date bears out, as
-// Sonarr's {Series TitleYear} folders add. Any other rename of a matched show
-// is how a wrong match is fixed, since shows have no Identify, so its files
-// are imported as a new show and searched again, as before.
+// moveShow: a matched show moves while the new name agrees with its match
+// (same title; same year, no year, or a year its first air date bears out, as
+// Sonarr's {Series TitleYear} folders add). Any other rename of a matched
+// show imports as a new show and searches again, since shows have no
+// Identify. An unmatched show is searched again at once.
 func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconciliation, folder string, before, target localEpisodeFile) bool {
 	gone := reconciliation.Gone(folder)
 	if !gone {
@@ -129,8 +117,6 @@ func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconcil
 		}
 		return nil
 	}, nil)
-	// No show had the old folder, the new folder already has one, or the new
-	// name contradicts the show's match.
 	unmoved := errors.Is(err, sql.ErrNoRows) || errors.Is(err, errShowRenamedAway)
 	if unmoved {
 		return false
@@ -143,12 +129,9 @@ func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconcil
 	return true
 }
 
-// keepsMatch reports whether a matched show's renamed folder still names it:
-// the same title, and the same year, no year, or a year added that its first
-// air date (YYYY-MM-DD) bears out.
 func keepsMatch(before, target localEpisodeFile, firstAirDate string) bool {
-	// A title spelled in another case, or composed where it was decomposed,
-	// as macOS keeps either, is the same title.
+	// Case or composed/decomposed differences (macOS keeps either) are the
+	// same title.
 	if !strings.EqualFold(norm.NFC.String(before.title), norm.NFC.String(target.title)) {
 		return false
 	}
@@ -160,7 +143,6 @@ func keepsMatch(before, target localEpisodeFile, firstAirDate string) bool {
 	return target.year == before.year || target.year == 0 || added
 }
 
-// moveFile re-keys one episode file.
 func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *scanReport, reconciliation *scanner.Reconciliation, move showMove) bool {
 	old := filepath.Clean(move.From.Path)
 	entry := scan.index[old]
@@ -183,7 +165,6 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 	}
 	delete(scan.index, old)
 	entry.FilePath = move.To
-	// Episode links follow the file name, and only processing writes them.
 	relink := !slices.Equal(move.before.episodes, move.local.episodes)
 	if relink {
 		entry.FileFingerprint = scanner.FileFingerprint{}

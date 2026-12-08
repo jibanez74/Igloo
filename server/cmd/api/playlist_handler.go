@@ -28,7 +28,6 @@ const (
 	playlistDescriptionMaxLength = 1000
 )
 
-// Said by both the track and the movie playlist handlers.
 const (
 	playlistNotFoundMessage    = "playlist not found"
 	invalidPlaylistIDMessage   = "invalid playlist id"
@@ -81,7 +80,7 @@ func (app *Application) getPlaylistAccess(ctx context.Context, playlistID, userI
 	}
 
 	// CollaboratorCanEdit is non-NULL exactly when the user has a collaborator
-	// row on this playlist.
+	// row.
 	switch {
 	case row.UserID == userID:
 		return playlist, PermissionOwner, nil
@@ -94,10 +93,6 @@ func (app *Application) getPlaylistAccess(ctx context.Context, playlistID, userI
 	}
 }
 
-// authorizePlaylist loads a playlist for the user and answers the request itself
-// when the handler cannot go on: 404 for no playlist, 500 with failMessage for a
-// failed lookup, 403 with deniedMessage below required, and 400 for a playlist
-// of another content type.
 func (app *Application) authorizePlaylist(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -129,13 +124,12 @@ func (app *Application) authorizePlaylist(
 	return playlist, permission, true
 }
 
-// addToPlaylist inserts every id in one transaction. ON CONFLICT DO NOTHING
-// replaces a membership pre-check, so no affected row means already present.
-// An id whose insert fails and that exists reports missing is skipped as
-// unknown; any other failure aborts the batch. Probing existence instead of
-// matching the driver's error text keeps a playlist or user deleted mid-request
-// (the other foreign keys) an error, and SQLite aborts only the failed
-// statement, so the probe can run in the same transaction.
+// ON CONFLICT DO NOTHING replaces a membership pre-check, so no affected row
+// means already present. A failed insert of an id that is missing is skipped as
+// unknown; any other failure aborts the batch. Probing existence rather than
+// matching driver error text keeps a playlist or user deleted mid-request an
+// error; SQLite aborts only the failed statement, so the probe can share the
+// transaction.
 func (app *Application) addToPlaylist(
 	ctx context.Context,
 	playlistID int64,
@@ -177,9 +171,8 @@ func (app *Application) addToPlaylist(
 	return added, skipped, tx.Commit()
 }
 
-// getPlaylistOwner is the detail endpoints' owner lookup: a lean query rather
-// than a users JOIN in GetPlaylistWithAccess, which every playlist mutation
-// runs as its permission check.
+// A lean query rather than a users JOIN in GetPlaylistWithAccess, which every
+// playlist mutation runs as its permission check.
 func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (userSummary, error) {
 	row, err := app.Queries.GetUserSummary(ctx, ownerID)
 	if err != nil {
@@ -189,8 +182,7 @@ func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (us
 	return newUserSummary(row.ID, row.Name, row.Avatar), nil
 }
 
-// removeFromPlaylist deletes one item and moves the playlist's updated_at in
-// one transaction, so a failed timestamp never answers 500 for an item that is
+// One transaction so a failed timestamp never answers 500 for an item that is
 // already gone.
 func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64, remove func(*database.Queries) error) error {
 	tx, err := app.DB.BeginTx(ctx, nil)

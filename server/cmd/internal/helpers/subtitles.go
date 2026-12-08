@@ -11,14 +11,10 @@ var bitmapSubtitleCodecs = map[string]bool{
 	"xsub":              true,
 }
 
-// IsBitmapSubtitleCodec returns true for image-based subtitle codecs
-// (PGS, DVD, DVB, XSUB) that cannot be converted to WebVTT.
 func IsBitmapSubtitleCodec(codec string) bool {
 	return bitmapSubtitleCodecs[normalizeCodec(codec)]
 }
 
-// SubtitleMatroskaPlan says how one subtitle stream travels in a single-track
-// Matroska stream.
 type SubtitleMatroskaPlan int
 
 const (
@@ -27,7 +23,6 @@ const (
 	SubtitleMatroskaSubRip
 )
 
-// Matroska carries these codecs as they are.
 var matroskaCopySubtitleCodecs = map[string]bool{
 	"subrip":            true,
 	"ass":               true,
@@ -37,15 +32,12 @@ var matroskaCopySubtitleCodecs = map[string]bool{
 	"dvb_subtitle":      true,
 }
 
-// Data codecs that FFmpeg cannot convert to SubRip.
 var unconvertibleSubtitleCodecs = map[string]bool{
 	"dvb_teletext": true,
 	"arib_caption": true,
 }
 
-// SubtitleMatroskaPlanFor copies the codecs Matroska carries and converts
-// every other text codec (mov_text, eia_608, webvtt, …) to SubRip. A VobSub
-// track is copied only out of Matroska, which keeps its palette in the track's
+// A VobSub track is copied only out of Matroska, which keeps the palette in its
 // codec data; a player cannot draw it without one.
 func SubtitleMatroskaPlanFor(codec string, container string) SubtitleMatroskaPlan {
 	name := normalizeCodec(codec)
@@ -63,10 +55,8 @@ func SubtitleMatroskaPlanFor(codec string, container string) SubtitleMatroskaPla
 	return SubtitleMatroskaSubRip
 }
 
-// SubtitleCacheKey names one extracted track. kind separates the movie and
-// show file id spaces; fileID is the physical file (a movie id, or a show file
-// id shared by every episode in that file), since the VTT depends only on the
-// file's bytes.
+// fileID is the physical file (a show file id is shared by every episode in it),
+// since the VTT depends only on the file's bytes.
 func SubtitleCacheKey(kind string, fileID int64, streamIndex int64) string {
 	return fmt.Sprintf("%s%d", SubtitleCachePrefix(kind, fileID), streamIndex)
 }

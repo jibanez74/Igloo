@@ -9,18 +9,16 @@ import (
 	"net/http"
 )
 
-// The page size every paginated library listing answers with — movies, shows,
-// albums, musicians, playlist movies and search alike. Track listings page
+// Page size of every paginated library listing. Track listings page
 // differently; see track_handler.go.
 const (
 	libraryDefaultPerPage = 24
 	libraryMaxPerPage     = 48
 )
 
-// Said by every handler that resolves a movie by id. The first two are built
-// from the mediaRef helpers in playback_source.go rather than spelled again:
-// the playback routes answer the same two conditions through those, and the
-// REST routes must not say it differently.
+// The first two come from the mediaRef helpers in playback_source.go because
+// the playback routes answer the same conditions and the REST routes must not
+// word them differently.
 var (
 	movieNotFoundMessage  = mediaKindMovie.notFoundMessage()
 	invalidMovieIDMessage = invalidMediaIDMessage(mediaKindMovie)
@@ -31,7 +29,6 @@ const (
 	fetchMovieMessage  = "failed to fetch movie from server"
 )
 
-// moviesLibraryData is the JSON shape of helpers.JSONResponse.Data for GET /api/movies/library.
 type moviesLibraryData struct {
 	Movies     []database.GetMoviesLibraryAscRow `json:"movies"`
 	Total      int64                             `json:"total"`
@@ -41,13 +38,12 @@ type moviesLibraryData struct {
 	Sort       string                            `json:"sort"`
 }
 
-// moviesStatsData is the JSON shape of helpers.JSONResponse.Data for GET /api/movies/stats.
 type moviesStatsData struct {
 	TotalMovies int64 `json:"total_movies"`
 }
 
-// movieLibraryRow is every generated movie listing row. Each has exactly
-// GetMoviesLibraryAscRow's fields, so it converts to that type directly.
+// Each row has exactly GetMoviesLibraryAscRow's fields, so it converts to that
+// type directly.
 type movieLibraryRow interface {
 	database.GetMoviesLibraryDescRow |
 		database.GetMoviesByGenreAscRow | database.GetMoviesByGenreDescRow |
@@ -127,8 +123,6 @@ func (app *Application) GetMoviesLibrary(w http.ResponseWriter, r *http.Request)
 	writeMoviesLibrary(w, movies, total, page, perPage, sortParam)
 }
 
-// movieGenreWithCount is one tile of the Genres tab: the genre, how many movies
-// carry it, and the backdrop of one of them.
 type movieGenreWithCount struct {
 	GenreID      int64          `json:"genre_id"`
 	GenreTag     string         `json:"genre_tag"`
@@ -253,9 +247,8 @@ func (app *Application) GetMovieLikeStatus(w http.ResponseWriter, r *http.Reques
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"is_liked": isLiked}})
 }
 
-// toggleLike flips a like in one transaction without a read-then-write race:
-// unlike deletes the row, and only when nothing was removed does like insert it
-// (the like queries are idempotent via ON CONFLICT DO NOTHING).
+// Unlike deletes the row; like inserts only when nothing was removed (ON
+// CONFLICT DO NOTHING), avoiding a read-then-write race.
 func (app *Application) toggleLike(
 	ctx context.Context,
 	unlike func(*database.Queries) (int64, error),
@@ -351,7 +344,6 @@ func (app *Application) GetLatestMovies(w http.ResponseWriter, r *http.Request) 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"movies": movies}})
 }
 
-// Read-only transaction keeps related movie data in one snapshot.
 func (app *Application) GetMovieDetails(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", invalidMovieIDMessage)
 	if !ok {
@@ -485,8 +477,7 @@ func (app *Application) GetMovieTechnicalDetails(w http.ResponseWriter, r *http.
 				"file_name": movie.FileName,
 				"size":      movie.Size,
 				"container": movie.Container,
-				// The value the client's direct-play container gate reads, so
-				// it must be the one the watch-room handler validates against.
+				// Must match what the watch-room handler validates against.
 				"mime_type": videoContentType(movie.Container, movie.MimeType),
 				"run_time":  movie.RunTime,
 				"duration":  movie.Duration,

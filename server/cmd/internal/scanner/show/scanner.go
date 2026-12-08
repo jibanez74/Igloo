@@ -30,35 +30,25 @@ type Dependencies struct {
 	Wait                  *sync.WaitGroup
 	ScannerDBMu           *sync.Mutex
 	CurrentShowsDirectory func() sql.NullString
-	// InvalidateCommittedShowFile runs after a file's rows commit (rescan or
-	// deletion), under the scanner mutex, with the episode ids the file backs
-	// and, after a relink, those it backed before, so the API drops the
-	// runtime caches derived from the replaced rows.
+	// InvalidateCommittedShowFile runs under the scanner mutex after a file's
+	// rows commit, with the episode ids it backs (and backed before a relink).
 	InvalidateCommittedShowFile func(fileID int64, episodeIDs []int64)
-	// ScanFinished runs when each run ends, to download the artwork it
-	// brought; scoped marks a run of watcher-detected changes.
-	ScanFinished func(scoped bool)
+	ScanFinished                func(scoped bool)
 }
 
 const (
-	// scanWorkers bounds concurrent ffprobe runs.
 	scanWorkers      = 2
 	reasonRejected   = "The file could not be read or its name does not identify a season and episode. Existing records are preserved."
 	reasonEnrichment = "TMDB metadata could not be applied. The local entry is usable and the next scan retries it."
 	reasonUnmatched  = "TMDB returned no matching show. Rename the folder or wait for a later scan; repeated misses back off."
 	reasonStopped    = "TMDB enrichment stopped after provider failures. Pending shows will retry on a later scan."
 
-	// Placeholder names written to the catalog before TMDB supplies real ones.
 	seasonPlaceholderNameFormat  = "Season %d"
 	episodePlaceholderNameFormat = "Episode %d"
 )
 
-// errStaleCatalogRow aborts a persistence transaction without reporting a
-// failure: the catalog row this scan resolved is no longer the row at that
-// path, so the next scan owns it.
 var errStaleCatalogRow = errors.New("show catalog row changed during the scan")
 
-// Scanner scans and persists the configured TV library.
 type Scanner struct {
 	Dependencies
 	launcher    scanner.Launcher
@@ -97,18 +87,14 @@ func New(deps Dependencies) *Scanner {
 	}
 }
 
-// Start launches a scan asynchronously when configured and no show scan is running.
 func (s *Scanner) Start() scanner.StartResult {
 	return s.launcher.Start(s.CurrentShowsDirectory, nil, s.beginReport, s.runShowScan)
 }
 
-// StartChanges applies what the library watcher saw change.
 func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
 	return s.launcher.Start(s.CurrentShowsDirectory, &changes, s.beginReport, s.runShowScan)
 }
 
-// runShowScan expects beginReport to have published the run it continues.
-// changes is nil for a library scan.
 func (s *Scanner) runShowScan(directory string, changes *scanner.Changes) {
 	report := newScanReport(s.Status())
 	ctx := s.ScanContext
@@ -120,11 +106,9 @@ func (s *Scanner) runShowScan(directory string, changes *scanner.Changes) {
 		stopProgressLog()
 		contextErr := ctx.Err()
 		if contextErr != nil {
-			// Warn, not Info: an interrupted run leaves the tail of the job
-			// list undispatched, so whole shows can be missing from the catalog
-			// with no other sign. Warn also rides the logger's severe-record
-			// flush, which is what gets this line onto disk when the
-			// cancellation came from shutdown.
+			// Warn, not Info: an interrupted run leaves jobs undispatched, so whole
+			// shows can be missing with no other sign, and Warn is flushed to
+			// disk on shutdown.
 			s.Logger.Warn("show library scan interrupted", "phase", report.status.Phase, "processed", report.status.Processed, "total", report.status.Total, "error", contextErr)
 		}
 		report.Finish(&report.status.Progress, contextErr != nil)
@@ -133,8 +117,6 @@ func (s *Scanner) runShowScan(directory string, changes *scanner.Changes) {
 		now := *report.status.FinishedAt
 		s.Logger.Info("show scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "episodes", report.status.Episodes, "enriched", report.status.Enriched, "enrichment_failed", report.status.EnrichmentFailed, "enrichment_unmatched", report.status.EnrichmentUnmatched, "pending_enrichment", report.status.PendingEnrichment)
 	}()
-	// fail marks a fatal error; a cancellation is reported once by the deferred
-	// finish instead.
 	fail := func(err error, reason string) {
 		contextErr := ctx.Err()
 		if contextErr != nil {
@@ -237,9 +219,6 @@ func (s *Scanner) runShowScan(directory string, changes *scanner.Changes) {
 	s.publish(report)
 }
 
-// loadScanIndex reads the catalog files the run covers, all of them or for a
-// run of changes only those at or beneath paths, with their fingerprint
-// baselines and episode links, so unchanged files need no query at all.
 func (s *Scanner) loadScanIndex(ctx context.Context, changes *scanner.Changes, paths []string) (map[string]showScanEntry, []scanner.CatalogFile, error) {
 	var rows []database.GetShowScanIndexRow
 	var links []database.GetShowScanEpisodeLinksRow
@@ -290,15 +269,12 @@ func showScanIndex(rows []database.GetShowScanIndexRow, links []database.GetShow
 	return index, catalog
 }
 
-// probeJob is one walked file; a zero baseline.ID means it is not cataloged yet.
 type probeJob struct {
 	file     scanner.ScanFile
 	baseline showScanEntry
 	changes  *scanner.Changes
 }
 
-// probeResult carries a worker's parse, inspection, and probe. info is set
-// only when the file needs processing; the coordinator persists it.
 type probeResult struct {
 	job        probeJob
 	local      localEpisodeFile
@@ -307,9 +283,8 @@ type probeResult struct {
 	err        error
 }
 
-// prepareFile runs on a worker: it parses, inspects, and probes without
-// touching the database, so a worker never waits behind the coordinator's
-// transaction. Parsing comes first so a malformed name never opens the file.
+// prepareFile never touches the database. Parsing comes first so a malformed
+// name never opens the file.
 func (s *Scanner) prepareFile(ctx context.Context, root string, job probeJob) probeResult {
 	result := probeResult{job: job}
 	result.local, result.err = parseFile(root, job.file.Path)
@@ -340,8 +315,6 @@ func (s *Scanner) prepareFile(ctx context.Context, root string, job probeJob) pr
 	return result
 }
 
-// processLocal probes files on the worker pool and persists each result on
-// this goroutine, which stays the sole owner of the scan context and report.
 func (s *Scanner) processLocal(ctx context.Context, scan *showScanContext, report *scanReport, root string, files []scanner.ScanFile) {
 	jobs := make([]probeJob, 0, len(files))
 	for _, file := range files {
@@ -373,8 +346,6 @@ func (s *Scanner) processLocal(ctx context.Context, scan *showScanContext, repor
 		})
 }
 
-// recordLocal classifies one finished file. A stale catalog row is left to
-// the next scan and counts as nothing.
 func (s *Scanner) recordLocal(report *scanReport, scan *showScanContext, root string, result probeResult) {
 	path := result.job.file.Path
 	report.status.Processed++
@@ -412,9 +383,8 @@ func (s *Scanner) recordLocal(report *scanReport, scan *showScanContext, root st
 func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result probeResult) error {
 	local, file, baseline, inspection, info := result.local, result.job.file, result.job.baseline, result.inspection, result.info
 	var entry showScanEntry
-	// evicted is every episode the file backed before or after this commit: a
-	// relink drops the former ones, whose caches a reader can have refilled
-	// with this file since a move re-keyed it.
+	// evicted covers episodes the file backed before or after this commit: a
+	// reader can refill the former's caches after a move re-keyed the file.
 	var evicted []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetShowFileByPath(ctx, file.Path)
@@ -422,8 +392,6 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 		if err != nil && !missing {
 			return err
 		}
-		// The catalog row moved or was replaced since discovery; leave it to the
-		// next scan rather than writing against a stale identity.
 		if current.ID != baseline.ID || current.FilePath != baseline.FilePath {
 			return errStaleCatalogRow
 		}
@@ -466,9 +434,8 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 		}
 		linked := make([]int64, 0, len(local.episodes))
 		// A confirmed TMDB match survives a technical change: a new mtime says
-		// nothing about which show, season, or episode the file is, and
-		// re-queueing it would rewrite every descriptive row. Only entities
-		// without an identity are queued.
+		// nothing about which entity the file is, and re-queueing would rewrite
+		// every descriptive row.
 		for order, number := range local.episodes {
 			ep, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: int64(number), Name: fmt.Sprintf(episodePlaceholderNameFormat, number)})
 			if err != nil {
@@ -513,8 +480,7 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 		evicted = slices.Compact(evicted)
 		return inspection.Validate(ctx)
 	}, func() {
-		// The runtime caches describe the committed rows, so they are dropped
-		// after commit: evicting earlier lets a concurrent reader republish the
+		// Evicting before commit lets a concurrent reader republish the
 		// pre-rescan file before the new rows land.
 		s.InvalidateCommittedShowFile(entry.ID, evicted)
 	})
@@ -526,8 +492,6 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 	return nil
 }
 
-// cleanup deletes what the walk did not see; DeleteUnseen validates the root
-// first and reports a cancellation.
 func (s *Scanner) cleanup(ctx context.Context, r *scanner.Reconciliation, report *scanReport) error {
 	deleted, err := r.DeleteUnseen(ctx, func(file scanner.CatalogFile) (bool, error) {
 		return s.deleteMissing(ctx, r, file)
@@ -536,12 +500,9 @@ func (s *Scanner) cleanup(ctx context.Context, r *scanner.Reconciliation, report
 	return err
 }
 
-// deleteMissing removes one catalog file and prunes only what it could have
-// emptied: episodes of its season, the season, then the show.
 func (s *Scanner) deleteMissing(ctx context.Context, r *scanner.Reconciliation, file scanner.CatalogFile) (bool, error) {
-	// The delete cascades the episode links away, so the ids the runtime
-	// caches are keyed on are read first and evicted only once the deletion is
-	// durable.
+	// The delete cascades the episode links, so read the ids the caches key on
+	// first and evict only once the deletion is durable.
 	var episodeIDs []int64
 	return r.DeleteConfirmed(ctx, s.tx, file, func(q *database.Queries) (bool, error) {
 		linked, err := q.GetShowFileEpisodeIDs(ctx, file.ID)

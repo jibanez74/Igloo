@@ -16,22 +16,15 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// The background worker runs the slow music lookups the scan run leaves out,
-// one pass at a time on a goroutine of its own, in stages: local art, which
-// copies each album's own art, then MusicBrainz, which finds each album's
-// release there (musicbrainz.go), then cover art for the albums with none
-// (coverart.go), then each artist's MusicBrainz id and its photo, background
-// and biography (artists.go), then, with Spotify credentials, Spotify for
-// what those left out (spotify.go). A scan pauses it before it starts and
-// resumes it when it ends, so the worker never writes beside a scan and a
-// long first pass never holds a scan or a watcher run back.
+// The background worker runs the slow music lookups the scan leaves out, one
+// pass at a time on its own goroutine: local art, MusicBrainz albums
+// (musicbrainz.go), cover art (coverart.go), artists (artists.go), then Spotify
+// with credentials (spotify.go). A scan pauses it before it starts and resumes
+// it when it ends, so the worker never writes beside a scan and a long first
+// pass never holds a scan or watcher run back.
 
 const (
-	// lookupPageSize is how many album ids one listing query reads.
-	lookupPageSize = 500
-	// artworkRequestEvery and artworkRequestInterval space the artwork passes
-	// a long lookup pass asks for, so what it changed is downloaded as it
-	// goes rather than only at its end.
+	lookupPageSize         = 500
 	artworkRequestEvery    = 50
 	artworkRequestInterval = 2 * time.Minute
 )
@@ -42,21 +35,15 @@ type LookupState string
 const (
 	LookupIdle    LookupState = "idle"
 	LookupRunning LookupState = "running"
-	// LookupPaused is work waiting for a scan to end.
-	LookupPaused LookupState = "paused"
+	LookupPaused  LookupState = "paused"
 )
 
-// LookupStage mirrors the lookups stage enum in docs/openapi.json.
+// LookupStage and every Stage* constant mirror the lookups stage enum in
+// docs/openapi.json.
 type LookupStage string
 
 const StageLocalArt LookupStage = "local-art"
 
-// LookupStatus is the current or latest stage of the background worker,
-// which Stage names. Its counters count albums, or artists in the artist
-// stages: in the local-art stage, matched found art of their own, unmatched
-// have none, and failed had art that could not be copied; in the others,
-// matched found their release, cover, MusicBrainz artist, or photo or
-// background, unmatched did not, and failed could not be looked up.
 type LookupStatus struct {
 	State     LookupState  `json:"state"`
 	Stage     *LookupStage `json:"stage"`
@@ -67,14 +54,11 @@ type LookupStatus struct {
 	Unmatched int          `json:"unmatched"`
 }
 
-// lookupRequest is the work a pass does: every album with an id above after
-// when full, and the albums in albums. A full pass a scan interrupted resumes
-// above the last album it read, so runs of watcher-detected changes, each of
-// which pauses the worker, never send it back to the first album; a new full
-// request starts it over. dir is the static directory, resolved, the albums
-// up to after were copied into: one that leads elsewhere by the time the
-// pass resumes, as a symlink retargeted during the pause does, starts it
-// over too.
+// A full pass a scan interrupted resumes above the last album it read, so
+// watcher runs, each of which pauses the worker, never send it back to the
+// first album. dir is the resolved static directory the albums up to after were
+// copied into: one that leads elsewhere by resume, as a retargeted symlink
+// does, starts the pass over.
 type lookupRequest struct {
 	full   bool
 	after  int64
@@ -112,22 +96,17 @@ func albumsRequest(ids []int64) lookupRequest {
 	return request
 }
 
-// lookups runs the passes. run does one and returns what it left undone,
-// which waits for the next. A request made first, as an admin's refresh of an
-// album is, runs before the pending one: it stops the pass that is running,
-// which leaves the rest of its work pending, unless that pass was made first
-// too.
+// run does one pass and returns what it left undone, which waits for the next.
+// A request made first (an admin's album refresh) runs before the pending one
+// and stops the running pass, unless that pass was made first too.
 type lookups struct {
-	// ctx is the scan context, read at each start; shutdown cancels it.
 	ctx  func() context.Context
 	wait *sync.WaitGroup
 	run  func(ctx context.Context, request lookupRequest) lookupRequest
 
-	mu      sync.Mutex
-	running bool
-	paused  bool
-	// cancel stops the loop, cancelPass only the pass it runs, which was made
-	// first when runningFirst is set.
+	mu           sync.Mutex
+	running      bool
+	paused       bool
 	cancel       context.CancelFunc
 	cancelPass   context.CancelFunc
 	runningFirst bool
@@ -136,8 +115,6 @@ type lookups struct {
 	first        lookupRequest
 }
 
-// request asks for a pass, which starts unless a scan holds the worker
-// paused or a pass runs; that pass's successor takes it up.
 func (l *lookups) request(request lookupRequest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -145,7 +122,6 @@ func (l *lookups) request(request lookupRequest) {
 	l.startLocked()
 }
 
-// requestFirst asks for a pass that runs before the pending one.
 func (l *lookups) requestFirst(request lookupRequest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -156,8 +132,6 @@ func (l *lookups) requestFirst(request lookupRequest) {
 	l.startLocked()
 }
 
-// pause stops a running pass and waits for it to return; what it left undone
-// stays pending until resume.
 func (l *lookups) pause() {
 	l.mu.Lock()
 	l.paused = true
@@ -171,7 +145,6 @@ func (l *lookups) pause() {
 	<-done
 }
 
-// resume lets passes run again and asks for one.
 func (l *lookups) resume(request lookupRequest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -241,15 +214,10 @@ func (l *lookups) loop(ctx context.Context) {
 	}
 }
 
-// RequestLookups asks the background worker for a pass over every album; a
-// settings save that moves the static directory calls it, since the copies
-// live there.
 func (s *Scanner) RequestLookups() {
 	s.lookups.request(lookupRequest{full: true})
 }
 
-// lookUpFirst asks the worker to look the albums up before anything else, for
-// an admin waiting on them.
 func (s *Scanner) lookUpFirst(ids []int64) {
 	if len(ids) == 0 {
 		return
@@ -257,15 +225,13 @@ func (s *Scanner) lookUpFirst(ids []int64) {
 	s.lookups.requestFirst(albumsRequest(ids))
 }
 
-// runLookups is one pass of the worker. A pass stopped by a pause or by
-// shutdown returns the albums it did not reach; one that failed returns
-// nothing, so a broken database does not spin the worker, and the next scan
-// asks again.
+// A pass that failed returns nothing, so a broken database does not spin the
+// worker; the next scan asks again.
 func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupRequest {
 	started := s.Now()
-	// One resolution of the static directory serves the whole pass: the
-	// cursor a resumed pass keeps is checked against the directory its
-	// stage then writes to, and recorded with it when the pass stops.
+	// One resolution of the static directory serves the whole pass: a resumed
+	// cursor is checked against, and recorded with, the directory the stage
+	// writes to.
 	target := s.resolveStaticDir()
 	if request.full && request.after > 0 && (target.resolved == "" || target.resolved != request.dir) {
 		request.after = 0
@@ -279,8 +245,6 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 		return lookupRequest{}
 	}
 
-	// The status keeps the last stage's counters, and its name, after the
-	// pass ends.
 	stage := StageLocalArt
 	s.setLookups(func(status *LookupStatus) {
 		*status = LookupStatus{Stage: &stage, Total: len(ids)}
@@ -306,9 +270,8 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 
 	stopped := ctx.Err() != nil || errors.Is(err, errSettingsChanged)
 	if !stopped {
-		// A full pass looks every album up on MusicBrainz, including those
-		// whose art an earlier pass got through before a scan stopped it:
-		// the stage skips the albums it settled.
+		// A full pass looks every album up on MusicBrainz, including those whose art an
+		// earlier pass settled before a scan stopped it; the stage skips settled ones.
 		mbIDs := ids
 		if request.full {
 			mbIDs, err = s.lookupAlbums(ctx, lookupRequest{full: true})
@@ -323,33 +286,24 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 			return lookupRequest{}
 		}
 		if request.full {
-			// The art of every album up to the last one read is done; the
-			// next full pass looks every album up again.
 			rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
 			if len(ids) > 0 {
 				rest.after = max(rest.after, ids[len(ids)-1])
 			}
 			return rest
 		}
-		// Each stage skips the albums and artists it settled, so the next
-		// pass takes them all up again cheaply.
 		return albumsRequest(mbIDs)
 	}
 	if errors.Is(err, errSettingsChanged) {
-		// The albums read before the change keep copies in the directory
-		// the pass checked. A static_dir symlink retargeted on disk serves
-		// another one and, unlike a settings save, asks for no new pass:
-		// start over from the first album.
+		// A static_dir symlink retargeted on disk serves other copies and, unlike a
+		// settings save, asks for no new pass: start over from the first album.
 		return lookupRequest{full: true}
 	}
 	if !request.full {
-		// The albums whose art the stage got through have still to be
-		// looked up on MusicBrainz; their art is checked again, cheaply.
 		return albumsRequest(ids)
 	}
-	// The ids are sorted, so every album up to the last one read is done;
-	// the rest, requested or not, is above it. The MusicBrainz stage of the
-	// resumed full pass reads every album.
+	// The ids are sorted, so every album up to the last one read is done. The
+	// resumed full pass's MusicBrainz stage reads every album.
 	rest := lookupRequest{full: true, after: request.after, dir: target.resolved}
 	if done > 0 {
 		rest.after = max(rest.after, ids[done-1])
@@ -362,12 +316,9 @@ func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupR
 	return rest
 }
 
-// providerStages runs the stages after local art over the albums in ids
-// and their artists, every artist in a full pass: MusicBrainz's albums, then
-// cover art, then MusicBrainz's artists, then artist art, then Spotify's
-// albums and artists. An error, or a context a pause canceled, ends the
-// pass; a stage its breaker stopped leaves what it did not reach to the retry
-// pass and hands over to the next stage.
+// Stages after local art. An error or a pause ends the pass; a stage its
+// breaker stopped leaves what it did not reach to the retry pass and hands
+// over to the next stage.
 func (s *Scanner) providerStages(ctx context.Context, full bool, ids []int64) error {
 	err := s.musicBrainzStage(ctx, ids)
 	if err != nil || ctx.Err() != nil {
@@ -396,7 +347,6 @@ func (s *Scanner) providerStages(ctx context.Context, full bool, ids []int64) er
 	return s.spotifyArtistStage(ctx, musicians)
 }
 
-// lookupAlbums lists the albums a pass reads, by id.
 func (s *Scanner) lookupAlbums(ctx context.Context, request lookupRequest) ([]int64, error) {
 	requested, err := s.withNeighborAlbums(ctx, slices.Sorted(maps.Keys(request.albums)))
 	if err != nil || !request.full {
@@ -418,9 +368,9 @@ func (s *Scanner) lookupAlbums(ctx context.Context, request lookupRequest) ([]in
 	}
 }
 
-// withNeighborAlbums adds to ids the albums whose tracks share a folder, or
-// the parent of a disc folder, with theirs: a track that joins or leaves a
-// folder changes whether the folder's image is another album's.
+// A track that joins or leaves a folder changes whether the folder's image is
+// another album's, so neighbours sharing the folder (or a disc folder's
+// parent) are added.
 func (s *Scanner) withNeighborAlbums(ctx context.Context, ids []int64) ([]int64, error) {
 	folders := make(map[string]bool)
 	for _, id := range ids {
@@ -448,8 +398,6 @@ func (s *Scanner) withNeighborAlbums(ctx context.Context, ids []int64) ([]int64,
 	return slices.Compact(all), nil
 }
 
-// albumsNear lists the albums of the tracks directly in folder or in a disc
-// folder directly beneath it, once per track.
 func (s *Scanner) albumsNear(ctx context.Context, folder string) ([]int64, error) {
 	lower, upper := scanner.ChildBounds(folder)
 	rows, err := s.Queries.ListMusicTrackAlbumsUnder(ctx, database.ListMusicTrackAlbumsUnderParams{Lower: lower, Upper: upper})
@@ -465,9 +413,6 @@ func (s *Scanner) albumsNear(ctx context.Context, folder string) ([]int64, error
 	return albums, nil
 }
 
-// staticTarget is the static directory a pass works in: the setting, and
-// where its symlinks led when the pass started, or why they could not be
-// followed.
 type staticTarget struct {
 	configured, resolved string
 	err                  error
@@ -481,13 +426,9 @@ func (s *Scanner) resolveStaticDir() staticTarget {
 	return target
 }
 
-// localArtStage gives each album in ids the art of its own, then, after a
-// full pass, removes the folders no album points at. It reports how many
-// albums it got through, how many changed and how many folders it removed.
 // The static directory must be set and must not overlap a library: the stage
 // never writes into one.
 func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full bool, ids []int64) (int, int, int, error) {
-	// A stage that cannot run reads no album, so its line shows none.
 	skip := func() (int, int, int, error) {
 		s.setLookups(func(status *LookupStatus) { status.Total = 0 })
 		return len(ids), 0, 0, nil
@@ -496,9 +437,8 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 	if configured == "" {
 		return skip()
 	}
-	// The pass writes to the directory the setting led to when it started,
-	// so a symlink retargeted meanwhile cannot send its writes or removals
-	// somewhere it did not check.
+	// Write to the directory the setting led to when the pass started, so a
+	// symlink retargeted meanwhile cannot redirect writes or removals.
 	staticDir := target.resolved
 	if target.err != nil {
 		s.Logger.Error("not copying album art: the static directory cannot be resolved", "static_dir", configured, "error", target.err)
@@ -518,8 +458,8 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 			if s.StaticDir() != configured || !slices.Equal(s.LibraryDirs(), roots) {
 				return false
 			}
-			// The setting may be a symlink retargeted since: the copies
-			// saved here would then not be the ones the static route serves.
+			// The setting may be a symlink retargeted since: copies saved here would not
+			// be the ones the static route serves.
 			resolved, err := helpers.ResolvedPath(configured)
 			return err == nil && resolved == staticDir
 		},
@@ -532,8 +472,7 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 			return i, changed, 0, ctx.Err()
 		}
 		outcome, albumChanged, err := s.syncAlbumArt(ctx, art, id)
-		// A change that committed counts even when the pass stops right
-		// after it: the next pass finds the album unchanged.
+		// A committed change counts even when the pass stops right after it.
 		if albumChanged {
 			changed++
 			sinceRequest++
@@ -543,8 +482,6 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 			return i, changed, 0, cmp.Or(ctx.Err(), err)
 		}
 		if err != nil {
-			// A library that is not mounted fails every album; the pass
-			// summary reports how many.
 			s.Logger.Debug("failed to read the album's own art", "album_id", id, "error", err)
 			outcome = artFailed
 		}
@@ -566,27 +503,24 @@ func (s *Scanner) localArtStage(ctx context.Context, target staticTarget, full b
 		}
 	}
 
-	// The static directory may have moved after the last album's check, as
-	// a symlink retargeted on disk can: albums found unchanged then keep
-	// copies the static route no longer serves.
+	// The static directory may have moved after the last album's check (a
+	// retargeted symlink): albums found unchanged keep copies the static route no
+	// longer serves.
 	if !full {
 		return len(ids), changed, 0, art.check()
 	}
 	removed, err := s.pruneLocalCovers(ctx, art)
-	// A move wins over a folder prune could not remove: it restarts the
-	// pass, whose prune tries that folder again.
+	// A move wins over a folder prune could not remove: it restarts the pass,
+	// whose prune tries that folder again.
 	return len(ids), changed, removed, cmp.Or(art.check(), err)
 }
 
-// setLookups changes the published lookup status.
 func (s *Scanner) setLookups(change func(*LookupStatus)) {
 	s.statusMu.Lock()
 	defer s.statusMu.Unlock()
 	change(&s.lookupStatus)
 }
 
-// noteLookupChange counts one catalog change of the worker in the scanner's
-// revision, so clients refetch what it changed.
 func (s *Scanner) noteLookupChange() {
 	s.statusMu.Lock()
 	defer s.statusMu.Unlock()

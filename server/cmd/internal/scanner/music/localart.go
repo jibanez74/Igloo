@@ -25,38 +25,25 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// PictureExtractor copies the picture an audio file embeds as stream
-// streamIndex to destPath; ffmpeg.FFmpegInterface is one.
 type PictureExtractor interface {
 	ExtractAttachedPicture(ctx context.Context, sourcePath string, streamIndex int, destPath string) error
 }
 
-// localCoverDir is where, under the static directory, an album's own art is
-// copied: local/albums/<album id>/cover-<hash><ext>. The artwork syncer manages
-// other folders, so turning download_images off never touches these.
+// Copies live under local/albums/<album id>/; the artwork syncer manages other
+// folders, so turning download_images off never touches these.
 var localCoverDir = filepath.Join("local", "albums")
 
-// localCoverStem starts the copy's name, cover-<hash of its bytes>; its
-// extension follows the type its bytes sniff as.
 const localCoverStem = "cover"
 
-// maxLocalCoverSize bounds a copy: scans and booklets can be large, but not
-// this large.
 const maxLocalCoverSize = 20 << 20
 
-// maxEmbeddedAttempts bounds the tracks a pass extracts a picture from for
-// one album: each attempt starts FFmpeg.
 const maxEmbeddedAttempts = 3
 
-// coverNames and coverExtensions rank the images a folder may hold, best
-// first. Names are matched without case.
 var (
 	coverNames      = []string{"cover", "folder", "front", "albumart"}
 	coverExtensions = []string{".jpg", ".jpeg", ".png", ".webp"}
 )
 
-// WatchedExtensions are the extensions of the files the library watcher
-// reports to a run of changes: the tracks, and the images a folder may hold.
 func WatchedExtensions() map[string]bool {
 	watched := maps.Clone(helpers.ValidAudioExtensions)
 	for _, ext := range coverExtensions {
@@ -65,8 +52,6 @@ func WatchedExtensions() map[string]bool {
 	return watched
 }
 
-// coverRank ranks a file name among the images a folder may hold, best
-// first; ok is false for any other file.
 func coverRank(name string) (rank int, ok bool) {
 	name = strings.ToLower(name)
 	ext := filepath.Ext(name)
@@ -78,9 +63,6 @@ func coverRank(name string) (rank int, ok bool) {
 	return nameRank*len(coverExtensions) + extRank, true
 }
 
-// coverFolders lists the folders of the cover images among a run of changes'
-// paths: an image added, replaced or deleted there may change the art of the
-// albums whose tracks lie in the folder or beneath it.
 func coverFolders(paths []string) []string {
 	var folders []string
 	for _, path := range paths {
@@ -93,9 +75,7 @@ func coverFolders(paths []string) []string {
 	return slices.Compact(folders)
 }
 
-// embeddedPicture picks the picture a track embeds, by stream index: its
-// front cover, any other cover, or else the first attached picture. MP3 and
-// FLAC name the picture's role in its comment tag.
+// MP3 and FLAC name the picture's role in its comment tag.
 func embeddedPicture(streams []ffprobe.Stream) sql.NullInt64 {
 	best, bestRank := -1, 3
 	for _, stream := range streams {
@@ -121,21 +101,16 @@ func embeddedPicture(streams []ffprobe.Stream) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(best), Valid: true}
 }
 
-// artOutcome is what one album's local-art step found.
 type artOutcome int
 
 const (
-	// artNone: the album has no art of its own.
 	artNone artOutcome = iota
-	// artFound: the album shows its own art, copied now or before.
 	artFound
-	// artFailed: the album's art could not be read or copied; a cover
-	// copied before stays while its file is still in the static directory.
+	// artFailed: a cover copied before stays while its file is still in the static
+	// directory.
 	artFailed
 )
 
-// artSource is one image an album may use: a folder image, or a picture a
-// track embeds.
 type artSource struct {
 	path        string
 	stream      int
@@ -143,26 +118,19 @@ type artSource struct {
 	fingerprint string
 }
 
-// errSettingsChanged stops a pass whose static directory or library roots
-// changed under it: its overlap check no longer holds. The next pass, which
-// takes the albums it did not reach, checks again.
+// Stops a pass whose static directory or library roots changed under it: its
+// overlap check no longer holds.
 var errSettingsChanged = errors.New("static_dir or library roots changed during the pass")
 
-// localArt is one pass's local-art context.
 type localArt struct {
 	staticDir string
-	// roots are the library roots the pass checked the static directory
-	// against.
-	roots []string
-	// current reports whether the settings still match staticDir and roots.
-	current func() bool
-	// owners caches each folder's verdict for the album that asked.
-	owners map[string]int64
+	roots     []string
+	current   func() bool
+	owners    map[string]int64
 }
 
-// check stops a write or removal once the settings the pass checked changed,
-// or once the library roots lead somewhere that overlaps the copies' folder,
-// as a root symlink retargeted during the pass can.
+// Stops a write or removal once the settings changed, or the library roots lead
+// somewhere overlapping the copies' folder (a retargeted root symlink).
 func (art *localArt) check() error {
 	if !art.current() {
 		return errSettingsChanged
@@ -174,9 +142,6 @@ func (art *localArt) check() error {
 	return nil
 }
 
-// syncAlbumArt points an album's cover_local at a copy of its own art: the
-// first image in its folder, then in its disc folders, else a picture a
-// track embeds. It reports whether the catalog changed.
 func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64) (artOutcome, bool, error) {
 	current, err := s.Queries.GetMusicAlbumLocalCover(ctx, albumID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -201,10 +166,8 @@ func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64
 		return artNone, changed, err
 	}
 
-	// The fingerprint covers every source up to the one copied, so a copy
-	// made from a fallback is kept while the better sources before it stay
-	// as they were, and the static directory, so a directory used before
-	// holds no copy taken for current.
+	// The fingerprint covers every source up to the one copied, and the static
+	// directory, so a directory used before holds no copy taken for current.
 	hasCopy := current.CoverLocal.Valid && current.LocalCoverFingerprint.Valid && localCoverExists(art.staticDir, current.CoverLocal.String)
 	for i := range sources {
 		isUnchanged := hasCopy && current.LocalCoverFingerprint.String == sourcesFingerprint(art.staticDir, sources[:i+1])
@@ -264,11 +227,9 @@ func (s *Scanner) syncAlbumArt(ctx context.Context, art *localArt, albumID int64
 	return artFailed, changed, nil
 }
 
-// dropMissingCopy points an album that failed back at its provider cover
-// when its copy is not in the static directory, as after the directory
-// moved while the album's folder could not be read: a column pointing at
-// nothing would hide the provider cover. The next pass that reads the
-// folder copies the art again.
+// Points a failed album back at its provider cover when its copy is not in the
+// static directory (the directory moved while the folder was unreadable): a
+// column pointing at nothing would hide the provider cover.
 func (s *Scanner) dropMissingCopy(ctx context.Context, art *localArt, albumID int64, current database.GetMusicAlbumLocalCoverRow) bool {
 	isMissing := current.CoverLocal.Valid && localCoverMissing(art.staticDir, current.CoverLocal.String)
 	if !isMissing {
@@ -281,17 +242,12 @@ func (s *Scanner) dropMissingCopy(ctx context.Context, art *localArt, albumID in
 	return changed
 }
 
-// albumArtSources lists the images an album may use, best first. A folder
-// that cannot be read is an error; unreadable reports cover images that could
-// not be looked at, which the album may still have.
 func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID int64) (sources []artSource, unreadable, err error) {
 	tracks, err := s.Queries.ListMusicAlbumArtTracks(ctx, sql.NullInt64{Int64: albumID, Valid: true})
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// Its tracks may lie in more than one folder; the one holding most of
-	// them comes first.
 	counts := make(map[string]int)
 	discs := make(map[string][]string)
 	discParents := discFoldersOf(tracks)
@@ -351,9 +307,8 @@ func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID in
 			strconv.FormatInt(track.Size, 10) + ":" + strconv.FormatInt(track.MtimeNs.Int64, 10) + ":" + hex.EncodeToString(track.Sha256)
 		sources = append(sources, artSource{path: track.FilePath, stream: int(track.PictureStream.Int64), embedded: true, fingerprint: fingerprint})
 	}
-	// No art and tracks that are not there, as in a folder that is the
-	// mount point of a disk that is not mounted, says nothing about the
-	// album's art either.
+	// No art and tracks that are not there (an unmounted disk's mount point) says
+	// nothing about the album's art either.
 	if len(sources) == 0 {
 		for _, track := range tracks {
 			// Followed like the walk follows it: a link to a disk that is
@@ -371,10 +326,7 @@ func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID in
 	return sources, unreadable, nil
 }
 
-// ownsFolder reports whether every track directly in folder, or in a disc
-// folder directly beneath it, belongs to albumID, so that folder's image is
-// the album's: a flat folder holding several albums gives none of them its
-// image.
+// A flat folder holding several albums gives none of them its image.
 func (art *localArt) ownsFolder(ctx context.Context, q *database.Queries, albumID int64, folder string) (bool, error) {
 	owner, known := art.owners[folder]
 	if known {
@@ -386,7 +338,6 @@ func (art *localArt) ownsFolder(ctx context.Context, q *database.Queries, albumI
 	if err != nil {
 		return false, err
 	}
-	// -1 marks a folder no single album owns.
 	owner = 0
 	for _, row := range rows {
 		if !isNearTrack(folder, row.FilePath) {
@@ -407,8 +358,6 @@ func (art *localArt) ownsFolder(ctx context.Context, q *database.Queries, albumI
 	return owner == albumID, nil
 }
 
-// discFoldersOf maps each folder holding the tracks' disc folders to how
-// many of them it holds.
 func discFoldersOf(tracks []database.ListMusicAlbumArtTracksRow) map[string]int {
 	seen := make(map[string]bool)
 	parents := make(map[string]int)
@@ -423,11 +372,9 @@ func discFoldersOf(tracks []database.ListMusicAlbumArtTracksRow) map[string]int 
 	return parents
 }
 
-// albumFolder is the folder of the album a track at path belongs to: the
-// track's own folder, or its parent when the track is in a disc folder and
-// the album keeps two or more disc folders there; disc then names the
-// track's. A lone disc-like folder, such as an album named "Vol. 4" in its
-// artist's folder, is the album's own folder.
+// A track in a disc folder belongs to the parent when the album keeps two or
+// more disc folders there; a lone disc-like folder ("Vol. 4" in its artist's
+// folder) is the album's own.
 func albumFolder(path string, discParents map[string]int) (folder, disc string) {
 	dir := filepath.Dir(path)
 	parent := filepath.Dir(dir)
@@ -438,8 +385,6 @@ func albumFolder(path string, discParents map[string]int) (folder, disc string) 
 	return dir, ""
 }
 
-// isNearTrack reports whether the track at path lies directly in folder or in
-// a disc folder directly beneath it.
 func isNearTrack(folder, path string) bool {
 	rel, err := filepath.Rel(folder, path)
 	if err != nil {
@@ -449,10 +394,6 @@ func isNearTrack(folder, path string) bool {
 	return dir == "." || (!strings.Contains(dir, string(filepath.Separator)) && isDiscFolder(dir))
 }
 
-// folderImages lists the cover images in folder, best first. A symlink is
-// followed, as the library's tracks are. A folder that cannot be read is an
-// error rather than no art; an image in it that cannot be looked at is left
-// out and reported in skipped.
 func folderImages(folder string) (sources []artSource, skipped, err error) {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
@@ -486,10 +427,9 @@ func folderImages(folder string) (sources []artSource, skipped, err error) {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		// The mode counts too: an image that could not be opened is copied
-		// once its permissions let it be. So do the file's identity and
-		// change time: an image replaced by one of the same size and
-		// modification time is another file, or was rewritten.
+		// The mode counts too (an image that could not be opened is copied once its
+		// permissions let it), and so do identity and change time: a same-size,
+		// same-mtime replacement is another file.
 		file := scanner.FingerprintOf(info)
 		fingerprint := "file:" + path + ":" + strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + info.Mode().String() +
 			":" + file.Device + ":" + file.Inode + ":" + strconv.FormatInt(file.CtimeNS, 10)
@@ -507,8 +447,6 @@ func folderImages(folder string) (sources []artSource, skipped, err error) {
 // failed for a reason that may pass, so no pass finds it unchanged.
 const retryMarker = ":retry"
 
-// sourcesFingerprint names the sources a copy in staticDir was chosen from,
-// the last of them copied.
 func sourcesFingerprint(staticDir string, sources []artSource) string {
 	digest := sha256.New()
 	io.WriteString(digest, staticDir)
@@ -518,13 +456,10 @@ func sourcesFingerprint(staticDir string, sources []artSource) string {
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
-// localCopy is a copy of an album's art: its folder, file name and URL.
 type localCopy struct {
 	dir, name, url string
 }
 
-// copyAlbumArt copies source into the album's folder, versioned by a hash of
-// its bytes. Earlier copies stay until the column points at this one.
 func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64, source artSource) (localCopy, error) {
 	rel := filepath.Join(localCoverDir, strconv.FormatInt(albumID, 10))
 	dir := filepath.Join(art.staticDir, rel)
@@ -563,8 +498,7 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	// column holds now is never overwritten before the column moves on.
 	sum := sha256.Sum256(content)
 	version := hex.EncodeToString(sum[:4])
-	// An extraction can take a while; the settings, or the folders on the
-	// way to the copy, may have changed since.
+	// Again: an extraction takes a while; the settings or folders may have changed.
 	err = art.check()
 	if err != nil {
 		return localCopy{}, err
@@ -581,12 +515,9 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	return localCopy{dir: dir, name: name, url: url}, nil
 }
 
-// saveManagedCopy saves content as stem plus the extension of the type it
-// sniffs as in staticDir's folder rel, creating the folders on the way, and
-// returns the file's name. It writes through a handle createManagedDir
-// verified, so a folder swapped for a link after its check cannot lead the
-// write elsewhere, and the same bytes copied before keep their file: it may
-// be the one the column points at, which is never rewritten.
+// Writes through a handle createManagedDir verified, so a folder swapped for a
+// link after its check cannot lead the write elsewhere; the same bytes copied
+// before keep their file, which the column may point at and is never rewritten.
 func saveManagedCopy(staticDir, rel, stem string, content []byte) (string, error) {
 	ext, err := helpers.ImageExtension(content[:min(len(content), 512)])
 	if err != nil {
@@ -627,8 +558,6 @@ func saveManagedCopy(staticDir, rel, stem string, content []byte) (string, error
 	return stem + ext, nil
 }
 
-// createManagedDir opens staticDir's folder rel as openManagedDir does,
-// creating each folder on the way that does not exist yet.
 func createManagedDir(staticDir, rel string) (*os.Root, error) {
 	_, err := helpers.GetOrCreateDir(staticDir)
 	if err != nil {
@@ -654,10 +583,8 @@ func createManagedDir(staticDir, rel string) (*os.Root, error) {
 	return current, nil
 }
 
-// readCapped reads the regular file at path, failing with
-// helpers.ErrImageTooLarge past limit bytes. It opens without blocking, as a
-// FIFO put in the file's place would hold a plain open, and so the worker,
-// a scan's pause and shutdown, until something wrote to it.
+// Opens without blocking: a FIFO put in the file's place would hold a plain
+// open, and so the worker, a scan's pause and shutdown.
 func readCapped(path string, limit int64) ([]byte, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -681,9 +608,7 @@ func readCapped(path string, limit int64) ([]byte, error) {
 	return content, nil
 }
 
-// saveAlbumArt points cover_local at value and records the fingerprint of
-// what it was copied from, while the static directory is still the one the
-// copy is in. It writes nothing for an album deleted meanwhile.
+// Writes nothing for an album deleted meanwhile.
 func (s *Scanner) saveAlbumArt(ctx context.Context, art *localArt, albumID int64, value, fingerprint sql.NullString) (bool, error) {
 	changed := false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
@@ -700,14 +625,11 @@ func (s *Scanner) saveAlbumArt(ctx context.Context, art *localArt, albumID int64
 		return q.SaveMusicAlbumLocalCoverFingerprint(ctx, database.SaveMusicAlbumLocalCoverFingerprintParams{AlbumID: albumID, Fingerprint: fingerprint})
 	}, nil)
 	if err != nil {
-		// Nothing committed.
 		return false, err
 	}
 	return changed, nil
 }
 
-// clearAlbumArt drops the copy of an album that no longer has art of its
-// own, so its cover is its provider's again.
 func (s *Scanner) clearAlbumArt(ctx context.Context, art *localArt, albumID int64, current database.GetMusicAlbumLocalCoverRow) (bool, error) {
 	hadCopy := current.CoverLocal.Valid || current.LocalCoverFingerprint.Valid
 	if !hadCopy {
@@ -724,10 +646,6 @@ func (s *Scanner) clearAlbumArt(ctx context.Context, art *localArt, albumID int6
 	return changed, nil
 }
 
-// pruneLocalCovers removes the folders of albums that no longer point at a
-// copy: deleted albums, and albums whose art went away while a write failed.
-// It reports how many it removed. A folder it cannot remove is reported once
-// it has tried the others, so one never holds the rest back.
 func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, error) {
 	// The roots may lead elsewhere by now, through a symlink the settings
 	// do not show: check the overlap again before deleting anything.
@@ -779,13 +697,10 @@ func (s *Scanner) pruneLocalCovers(ctx context.Context, art *localArt) (int, err
 	return removed, failed
 }
 
-// errLinkedLocalCoverDir refuses a folder on the way to a copy that is a
-// symlink or not a directory: Igloo creates these folders itself, so one that
-// is not a real directory leads somewhere else, perhaps into a library.
+// Igloo creates these folders itself, so a symlink or non-directory leads
+// somewhere else, perhaps into a library.
 var errLinkedLocalCoverDir = errors.New("local cover folder is not a directory")
 
-// checkLocalCoverDir reports whether every folder of rel under staticDir is
-// a real directory or does not exist yet.
 func checkLocalCoverDir(staticDir, rel string) error {
 	current := staticDir
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
@@ -804,8 +719,6 @@ func checkLocalCoverDir(staticDir, rel string) error {
 	return nil
 }
 
-// localCoverExists reports whether the copy a cover_local URL names is a
-// regular file in a real folder of the static directory.
 func localCoverExists(staticDir, value string) bool {
 	rest, isLocal := strings.CutPrefix(value, helpers.STATIC_URL_PREFIX)
 	if !isLocal {
@@ -820,9 +733,7 @@ func localCoverExists(staticDir, value string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// localCoverMissing reports whether the copy a cover_local URL names is known
-// to be gone: absent, or not a regular file. A static directory that cannot
-// be read right now says nothing.
+// A static directory that cannot be read right now says nothing.
 func localCoverMissing(staticDir, value string) bool {
 	rest, isLocal := strings.CutPrefix(value, helpers.STATIC_URL_PREFIX)
 	if !isLocal {
@@ -836,14 +747,11 @@ func localCoverMissing(staticDir, value string) bool {
 	return err == nil && !info.Mode().IsRegular()
 }
 
-// removeUnder removes rel and everything in it through handles opened by
-// openManagedDir, so a folder on the way swapped for a symlink since it was
-// checked, even one leading elsewhere in the static directory, cannot lead
-// the removal out of the managed folders. rel itself, when it is a link, is
-// removed as one, not followed.
+// Removes through openManagedDir handles, so a folder swapped for a symlink
+// since the check cannot lead the removal out of the managed folders. rel
+// itself, when a link, is removed as one.
 func removeUnder(staticDir, rel string) error {
 	parent, err := openManagedDir(staticDir, filepath.Dir(rel))
-	// A folder already gone holds nothing to remove, as os.RemoveAll says.
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -854,9 +762,6 @@ func removeUnder(staticDir, rel string) error {
 	return parent.RemoveAll(filepath.Base(rel))
 }
 
-// removeOtherFiles removes every file in staticDir's folder rel except keep:
-// earlier copies, or the temporary file of an interrupted one. Like
-// removeUnder it removes only inside the managed folder.
 func removeOtherFiles(staticDir, rel, keep string) {
 	dir, err := openManagedDir(staticDir, rel)
 	if err != nil {
@@ -880,11 +785,9 @@ func removeOtherFiles(staticDir, rel, keep string) {
 	}
 }
 
-// openManagedDir opens staticDir's folder rel one folder at a time. Each
-// handle must be the very directory its parent names, not one reached
-// through a symlink: os.Root alone follows a link that stays inside its
-// root, so a folder swapped for a link to a library elsewhere in the static
-// directory would pass.
+// Each handle must be the very directory its parent names: os.Root alone
+// follows a link that stays inside its root, so a folder swapped for a link to
+// a library elsewhere in the static directory would pass.
 func openManagedDir(staticDir, rel string) (*os.Root, error) {
 	current, err := os.OpenRoot(staticDir)
 	if err != nil {
@@ -904,9 +807,7 @@ func openManagedDir(staticDir, rel string) (*os.Root, error) {
 	return current, nil
 }
 
-// openRealDir opens parent's folder name, refusing it unless the directory
-// opened is the one parent's entry names: a real directory, and the same
-// one, so a swap between the check and the open is caught.
+// Lstat, open, then SameFile: a swap for a link between check and open is caught.
 func openRealDir(parent *os.Root, name string) (*os.Root, error) {
 	entry, err := parent.Lstat(name)
 	if err != nil {

@@ -12,12 +12,10 @@ import (
 
 type hlsAssetQueryParams struct {
 	AudioTrack *int
-	// AudioProfile propagates the normalized explicit audio pair onto every
-	// rewritten init/segment URL so asset requests compute the same session
-	// key as the manifest. Nil (legacy) adds nothing.
+	// Propagates the explicit audio pair onto every rewritten URL so asset
+	// requests compute the manifest's session key.
 	AudioProfile *helpers.HLSAudioProfileRequest
-	// VideoCodecs propagates video_codecs the same way; H.264 only adds
-	// nothing.
+	// Likewise for video_codecs.
 	VideoCodecs     helpers.HLSVideoCodecs
 	StartSec        *int
 	PlaybackSession string
@@ -52,10 +50,6 @@ func buildHLSAssetQuerySuffix(query hlsAssetQueryParams) string {
 	return "?" + params.Encode()
 }
 
-// finalizeEventPlaylist converts FFmpeg's event-mode playlist into a VOD
-// playlist by switching the playlist type to VOD and appending #EXT-X-ENDLIST.
-// The returned playlist uses relative filenames (init.mp4, segment_N.m4s);
-// the manifest handler rewrites them with the correct base URL and query params.
 func finalizeEventPlaylist(raw string) string {
 	out := strings.Replace(raw, "#EXT-X-PLAYLIST-TYPE:EVENT", "#EXT-X-PLAYLIST-TYPE:VOD", 1)
 	if !strings.Contains(out, "#EXT-X-ENDLIST") {
@@ -64,15 +58,12 @@ func finalizeEventPlaylist(raw string) string {
 	return out
 }
 
-// hlsStartAtBeginningTag pins a playlist's start to its first segment.
 const hlsStartAtBeginningTag = "#EXT-X-START:TIME-OFFSET=0"
 
-// startLivePlaylistAtBeginning tells players to start a copy-video session's
-// live EVENT playlist at its first segment. With no #EXT-X-ENDLIST a player
-// treats the playlist as live and, without a start position of its own, joins
-// near the live edge, which is tens of seconds in because stream copy runs far
-// ahead of real time. Native HLS (iPhone Safari) has no other way to be told;
-// hls.js and the TV client pass an explicit position, which overrides the tag.
+// Without #EXT-X-ENDLIST a player treats the playlist as live and joins near
+// the live edge, tens of seconds in because stream copy runs far ahead of real
+// time. Native HLS (iPhone Safari) has no other way to be told; hls.js and the
+// TV client pass an explicit position that overrides the tag.
 func startLivePlaylistAtBeginning(playlist string) string {
 	if strings.Contains(playlist, "#EXT-X-START:") {
 		return playlist
@@ -80,8 +71,6 @@ func startLivePlaylistAtBeginning(playlist string) string {
 	return strings.Replace(playlist, "#EXTM3U", "#EXTM3U\n"+hlsStartAtBeginningTag, 1)
 }
 
-// rewritePlaylistURLs prepends baseURL and appends the asset query suffix to
-// every segment and init-map URI in a finalized playlist.
 func rewritePlaylistURLs(playlist, baseURL, querySuffix string) string {
 	var b strings.Builder
 	for line := range strings.SplitSeq(playlist, "\n") {
@@ -102,12 +91,8 @@ func rewritePlaylistURLs(playlist, baseURL, querySuffix string) string {
 	return b.String()
 }
 
-// generateVODPlaylist builds a complete VOD playlist for a transcode session,
-// whose -force_key_frames boundaries make the arithmetic exact; copy-video
-// sessions serve FFmpeg's own playlist. Every segment is listed upfront with
-// #EXT-X-ENDLIST so players treat it as on-demand. ffmpeg.HLSSegmentCount sizes
-// it (the tail past the last boundary folds into the final segment), and
-// independentSegments comes from ffmpeg.HLSSegmentsAreIndependent.
+// Transcode sessions only: -force_key_frames boundaries make the arithmetic
+// exact. The tail past the last boundary folds into the final segment.
 func generateVODPlaylist(totalDurationSec float64, frameRate float64, baseURL, querySuffix string, independentSegments bool) string {
 	segDur := float64(helpers.HLS_SEGMENT_TIME_SEC)
 	segCount := ffmpeg.HLSSegmentCount(totalDurationSec, frameRate)
@@ -115,10 +100,8 @@ func generateVODPlaylist(totalDurationSec float64, frameRate float64, baseURL, q
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n")
 	b.WriteString("#EXT-X-VERSION:7\n")
-	// Accurate when -force_key_frames pins an IDR to every segment boundary,
-	// which needs the encoder to honor forced keyframes as IDRs. hls.js ignores
-	// the tag in media playlists; native HLS players (Safari) use it to start
-	// decoding from any segment.
+	// Accurate only when the encoder honors forced keyframes as IDRs. hls.js
+	// ignores the tag; Safari uses it to decode from any segment.
 	if independentSegments {
 		b.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
 	}

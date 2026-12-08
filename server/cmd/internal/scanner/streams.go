@@ -13,10 +13,7 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// StreamTables are one catalog's queries for a file's streams and chapters.
-// The movie and TV catalogs store the same columns in separate tables.
 type StreamTables struct {
-	// Kind names the catalog in error messages.
 	Kind            string
 	DeleteVideo     func(*database.Queries, context.Context, int64) error
 	DeleteAudio     func(*database.Queries, context.Context, int64) error
@@ -28,8 +25,6 @@ type StreamTables struct {
 	InsertChapter   func(q *database.Queries, ctx context.Context, id int64, title string, startTime int64) error
 }
 
-// ReplaceStreams swaps a file's stored streams for the probed ones and returns
-// how many video streams it stored.
 func ReplaceStreams(ctx context.Context, q *database.Queries, id int64, streams []ffprobe.Stream, tables *StreamTables) (int, error) {
 	err := tables.DeleteVideo(q, ctx, id)
 	if err != nil {
@@ -49,8 +44,6 @@ func ReplaceStreams(ctx context.Context, q *database.Queries, id int64, streams 
 		func(s SubtitleFields) error { return tables.InsertSubtitle(q, ctx, id, s) })
 }
 
-// VideoStreamFields, AudioStreamFields, and SubtitleFields carry one probed
-// stream with every value converted to its column type.
 type VideoStreamFields struct {
 	StreamIndex    int64
 	Codec          string
@@ -72,8 +65,7 @@ type VideoStreamFields struct {
 	ColorTransfer  sql.NullString
 	FieldOrder     sql.NullString
 	Rotation       sql.NullInt64
-	// DVProfile and DVBLSignalCompatibilityID are NULL without a Dolby
-	// Vision configuration record; a compatibility id of 0 is a real value.
+	// NULL without a Dolby Vision record; a compatibility id of 0 is real.
 	DVProfile                 sql.NullInt64
 	DVBLSignalCompatibilityID sql.NullInt64
 	Language                  sql.NullString
@@ -102,9 +94,9 @@ type SubtitleFields struct {
 	IsDefault   bool
 }
 
-// ClassifyStreams routes each probed stream to the matching callback and
-// returns how many video streams were accepted. Attached pictures and
-// cover-art codecs are skipped: they are artwork, not playable video.
+// Attached pictures and cover-art codecs are skipped: artwork, not video.
+// Callback errors come back wrapped as "insert <kind> failed: %w"; do not wrap
+// them again.
 func ClassifyStreams(
 	streams []ffprobe.Stream,
 	onVideo func(VideoStreamFields) error,
@@ -141,8 +133,8 @@ func ClassifyStreams(
 }
 
 func videoStreamFields(stream ffprobe.Stream) VideoStreamFields {
-	// An explicit 0-degree display matrix persists as 0 while absence persists
-	// as NULL, so helpers.NullInt64 (which maps 0 to NULL) does not fit here.
+	// An explicit 0-degree matrix persists as 0, absence as NULL, so
+	// helpers.NullInt64 (0 -> NULL) does not fit.
 	var rotation sql.NullInt64
 	rotationDeg, hasRotation := stream.Rotation()
 	if hasRotation {
@@ -208,11 +200,9 @@ func subtitleFields(stream ffprobe.Stream) SubtitleFields {
 	}
 }
 
-// titleMarksForced reports whether a subtitle title names the track as forced.
-// Many releases mark forced tracks only in the title ("Forced", "English
-// (Forced)") and leave the forced disposition unset, and clients' default
-// rules rely on is_forced. "forced" must be a whole word, and a negating word
-// right before it ("Non-Forced", "not forced") cancels it.
+// titleMarksForced: many releases mark forced tracks only in the title and
+// leave the disposition unset, and clients rely on is_forced. "forced" must be
+// a whole word; a negating word right before it ("Non-Forced") cancels it.
 func titleMarksForced(title string) bool {
 	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
@@ -232,11 +222,8 @@ func titleMarksForced(title string) bool {
 	return false
 }
 
-// parseNullInt64 maps ffprobe's optional numeric strings to NULL when absent
-// or unparsable. It is used where ffprobe reports the value as a string, so
-// "0" is distinguishable from an absent field. Fields already decoded as ints
-// (codec level, coded width and height) go through helpers.NullInt64 instead,
-// because there a 0 carries no meaning and NULL is the honest record.
+// parseNullInt64 is for values ffprobe reports as strings, where "0" differs
+// from absent. Fields decoded as ints go through helpers.NullInt64 instead.
 func parseNullInt64(value string) sql.NullInt64 {
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {

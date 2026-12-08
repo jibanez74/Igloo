@@ -17,56 +17,40 @@ import (
 )
 
 type resolvedTrack struct {
-	inspection *scanner.FileInspection
-	params     database.UpsertTrackParams
-	musicians  []resolvedMusician
-	album      *resolvedAlbum
-	// catalog holds the Apple ids the file carries, kept for the Apple pass.
-	catalog itunes.CatalogIDs
-	tags    trackTags
-	// genreTags are the genres the file names: one, or each value of a
-	// repeated Vorbis GENRE.
-	genreTags []string
-	artistTag string
-	albumSort string
-	// picture is the stream index of the picture the file embeds; see
-	// embeddedPicture.
-	picture sql.NullInt64
-	// pathDependent marks a file whose name or folders can give it its
-	// title, album, artist or track number, or gave it its disc number.
+	inspection    *scanner.FileInspection
+	params        database.UpsertTrackParams
+	musicians     []resolvedMusician
+	album         *resolvedAlbum
+	catalog       itunes.CatalogIDs
+	tags          trackTags
+	genreTags     []string
+	artistTag     string
+	albumSort     string
+	picture       sql.NullInt64
 	pathDependent bool
 }
 
-// resolvedMusician is one credit of a track: a name, and the sort name its
-// tags give it, "" for none.
 type resolvedMusician struct {
 	name     string
 	sortName string
 }
 
-// resolvedAlbum is the album a track's tags name.
 type resolvedAlbum struct {
 	title       string
 	sortTitle   string
 	albumArtist string
 }
 
-// plainSpaces turns the no-break spaces taggers write between words into
-// spaces.
 var plainSpaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2007", " ")
 
-// plainCredits reads a no-break space in a credit as a space, so " feat. "
-// and " & " written with one still separate names, and a name spelled with
-// one is the artist spelled without.
+// A no-break space in a credit reads as a space, so " feat. " and " & " written
+// with one still separate names.
 func plainCredits(tags *ffprobe.FormatTags) {
 	for _, credit := range []*string{&tags.Artist, &tags.Artists, &tags.AlbumArtist, &tags.SortArtist} {
 		*credit = plainSpaces.Replace(*credit)
 	}
 }
 
-// resolveTrackFile reads a file's tags, filling the ones it leaves blank from
-// its name and from where it sits under root (see fillTagsFromPath), and
-// resolves its credits and album. Tags decide both: no provider is asked.
 func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanner.ScanFile, catalog itunes.CatalogIDs) (*resolvedTrack, error) {
 	info, err := s.Ffprobe.GetAudioMetadata(ctx, file.Path)
 	if err != nil {
@@ -91,10 +75,9 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		tags = info.AudioTags()
 	}
 	plainCredits(&tags)
-	// A FLAC, Opus or Ogg file may repeat a comment, and ffprobe joins the
-	// repeats with ';': each ARTIST is a credit, as each ARTISTS value is, the
-	// ALBUMARTIST values name the album artist together, and each GENRE is a
-	// genre.
+	// A FLAC, Opus or Ogg file may repeat a comment and ffprobe joins repeats with
+	// ';': each ARTIST is a credit, ALBUMARTIST values name the album artist
+	// together, and each GENRE is a genre.
 	artistValues, artistGap, artistListed := vorbisList(file.Ext, tags.Artist)
 	if artistListed {
 		tags.Artist = joinNames(artistValues)
@@ -117,10 +100,8 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if stemTitle == "" {
 		stemTitle = fileName
 	}
-	// What the tags leave blank, a move can fill otherwise.
 	pathDependent := blankTag(tags.Title) || (blankTag(tags.Album) && blankTag(tags.Artist) && blankTag(tags.Artists) && blankTag(tags.AlbumArtist))
 	stemNumbered := fillTagsFromPath(&tags, root, file.Path, stemTitle)
-	// Folder names fill credits too: they are read as the tags are.
 	plainCredits(&tags)
 	if !stemNumbered {
 		stemTitle = strings.TrimSpace(stem)
@@ -168,7 +149,6 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if tags.Track != "" {
 		index, total, parseErr := helpers.ParseSlashNumbers(tags.Track)
 		if parseErr == nil {
-			// A negative number is no number: the fallbacks fill it.
 			params.TrackIndex = max(index, 0)
 			extra.trackTotal = max(total, 0)
 		} else {
@@ -183,7 +163,6 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	if params.TrackIndex == 0 && stemNumbered && !trackUnreadable && !titleIsStem {
 		params.TrackIndex = stemIndex
 	}
-	// Vorbis comments keep the totals in keys of their own.
 	if extra.trackTotal == 0 {
 		extra.trackTotal = tagTotal(tags.TrackTotal)
 	}
@@ -270,10 +249,8 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	artistTag := strings.TrimSpace(tags.Artist)
 	hasCredits := artistTag != "" || len(extra.artists) > 0
 	if hasCredits {
-		// One id in a tag that lists every value says the credit is one artist.
 		oneArtist := len(extra.artistIDs) == 1 && vorbisCommentContainers[file.Ext]
-		// A single ARTISTS value, the lead, that holds a separator names one
-		// artist, so neither it nor the album artist splits it ("Duke Ellington
+		// A single ARTISTS value holding a separator names one artist ("Duke Ellington
 		// & The Washingtonians feat. Ella Fitzgerald").
 		anchors := newCreditAnchors(tags.AlbumArtist, extra.soleArtist)
 		// Listed credits take the ARTISTSORT values in order, one each: a
@@ -314,14 +291,11 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 	return resolved, nil
 }
 
-// resolveTrackMusicians resolves a track's credits. listed, the values of a
-// multi-value ARTISTS tag, names them outright; otherwise artistTag's main
-// part and then the artists it features are each split by the compound
-// credit rules, and a featured artist the main part already credits is left
-// off. oneArtist, set when the track's MusicBrainz artist ids name one artist
-// and the tag shows every id, keeps a credit with no featured artists whole.
-// anchors, the track's own names (newCreditAnchors), also split a credit that
-// names one of them beside others (anchoredSplit).
+// listed (a multi-value ARTISTS tag) names credits outright; otherwise
+// artistTag's main part and featured artists are split by the compound rules,
+// a featured artist the main part credits being left off. oneArtist (MusicBrainz
+// ids name one artist and the tag shows every id) keeps a credit with no
+// featured artists whole.
 func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArtist bool, anchors creditAnchors) []resolvedMusician {
 	if len(listed) > 0 {
 		return creditOccurrences(listed, sortArtist)
@@ -352,20 +326,14 @@ func resolveTrackMusicians(artistTag, sortArtist string, listed []string, oneArt
 	return musicians
 }
 
-// featuredSorts splits sortArtist as featuredClauses split artistTag into
-// main and clauses. A sort tag with markers of its own gives the main part its
-// main part and each clause its counterpart when the clause counts match. One
-// without markers whose " & "-separated values are one per credit, with the
-// credits in the tag's order, is shared out by position. One without markers
-// beside credits a bracketed clause moved out of the tag's order sorts none,
-// unless it is one value beside a main part of one credit, which takes it; any
-// other goes to the main part whole, as it would to a credit without guests.
-// Each credit takes as many values as sortWidths gives it, since a sort tag
-// writes the " & " of a name kept whole ("Sonny & Cher"), or one value when
-// the tag has one per credit and names more than the main part. anchors, the
-// track's own names, are kept whole as resolveCredit keeps them, so an album
-// artist that holds a comma ("Emerson, Lake & Powell") is one credit here
-// too.
+// Splits sortArtist as featuredClauses split artistTag. A sort tag with its
+// own markers gives main and each clause their counterpart when counts match.
+// Without markers, " & "-separated values one per credit in the tag's order are
+// shared out by position; beside credits a clause moved out of order it sorts
+// none, unless it is one value beside a one-credit main part. Anything else
+// goes to the main part whole. Each credit takes as many values as sortWidths
+// gives it, since a sort tag writes the " & " of a name kept whole ("Sonny &
+// Cher"). anchors are kept whole as resolveCredit keeps them.
 func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors creditAnchors) (string, []string) {
 	sorts := make([]string, len(clauses))
 	sortMain, sortClauses := featuredClauses(sortArtist)
@@ -375,12 +343,10 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 		}
 		return sortMain, sorts
 	}
-	// A credit after a bracketed clause ("A (feat. B), C") puts the credits out
-	// of the tag's order, so no value of a sort tag without markers can be
-	// placed, not even the whole tag on the main part, which names the guests.
-	// A tag of one value names no guest, so beside a main part of one credit,
-	// whose name a clause only interrupts ("A (feat. B) [Live]"), it is that
-	// credit's.
+	// A credit after a bracketed clause ("A (feat. B), C") puts the credits out of
+	// the tag's order, so no value of a markerless sort tag can be placed. A tag of
+	// one value names no guest, so beside a one-credit main part ("A (feat. B)
+	// [Live]") it is that credit's.
 	moved := featuredCreditsMoved(artistTag)
 	if moved {
 		lone := len(creditsWithCompanions(main, anchors).occurrences) == 1
@@ -409,10 +375,9 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 	values := strings.Split(" "+sortArtist+" ", " & ")
 	byWidth := len(values) == total
 	// A sort tag may write a name kept whole without its " & " ("Kool and the
-	// Gang & Guest"), one value per credit. One made of the main part's words
-	// alone ("Kool & The Gang") is the main part's own sort, not a list, and
-	// one whose values do not each share a word with their credit is the main
-	// part's sort written another way ("Simon, Paul & Garfunkel, Art").
+	// Gang & Guest"). Values made of the main part's words alone ("Kool & The
+	// Gang"), or not each sharing a word with their credit ("Simon, Paul &
+	// Garfunkel, Art"), are the main part's own sort, not a list.
 	perCredit := !byWidth && len(values) == len(credits) && !wordsWithin(sortArtist, main)
 	for i := 0; perCredit && i < len(values); i++ {
 		perCredit = sharesWord(values[i], credits[i])
@@ -435,9 +400,6 @@ func featuredSorts(sortArtist, artistTag, main string, clauses []string, anchors
 	return sortMain, sorts
 }
 
-// resolveCredit resolves one credit text, a track's artist tag or the
-// artists it features: whole, unless the compound rules split it or it names
-// one of anchors, the track's own names, beside others.
 func resolveCredit(value, sortValue string, anchors creditAnchors) []resolvedMusician {
 	credits := creditsWithCompanions(value, anchors)
 	compound := shouldSplitCompoundArtistCredits(credits)
@@ -455,10 +417,9 @@ func resolveCredit(value, sortValue string, anchors creditAnchors) []resolvedMus
 	return creditOccurrences(credits.occurrences, sortValue)
 }
 
-// sortWidths gives the number of " & "-separated sort values each credit
-// takes: more than one for a name kept whole that holds " & " (the album
-// artist "Tom Petty & The Heartbreakers" sorts as "Petty, Tom &
-// Heartbreakers, The", a known name as "Brooks & Dunn"), which wide reports.
+// More than one for a name kept whole that holds " & " (the album artist "Tom
+// Petty & The Heartbreakers" sorts as "Petty, Tom & Heartbreakers, The"), which
+// wide reports.
 func sortWidths(occurrences []string) (widths []int, wide bool) {
 	widths = make([]int, len(occurrences))
 	for i, occurrence := range occurrences {
@@ -495,8 +456,6 @@ func widthOccurrences(occurrences []string, sortValue string, widths []int) []re
 	return musicians
 }
 
-// creditOccurrences resolves each credit of a split, pairing it with
-// sortValue's credit at the same position when the counts agree.
 func creditOccurrences(occurrences []string, sortValue string) []resolvedMusician {
 	musicians := make([]resolvedMusician, 0, len(occurrences))
 	sortCredits := parseArtistSortCredits(sortValue, len(occurrences))
@@ -510,9 +469,6 @@ func creditOccurrences(occurrences []string, sortValue string) []resolvedMusicia
 	return musicians
 }
 
-// logTagParse records a tag the scanner could not read. The field is left at
-// its zero value rather than failing the track, so without this the bad tag
-// would disappear silently.
 func (s *Scanner) logTagParse(path, field, value string, err error) {
 	s.Logger.Debug("unreadable audio tag", "path", path, "field", field, "value", value, "error", err)
 }

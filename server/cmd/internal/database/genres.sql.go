@@ -19,7 +19,6 @@ WHERE ag.album_id = ?
 ORDER BY g.tag ASC
 `
 
-// Returns all genres associated with an album
 func (q *Queries) GetAlbumGenres(ctx context.Context, albumID int64) ([]string, error) {
 	rows, err := q.query(ctx, q.getAlbumGenresStmt, getAlbumGenres, albumID)
 	if err != nil {
@@ -53,7 +52,6 @@ WHERE mg.musician_id = ?
 ORDER BY g.tag ASC
 `
 
-// Returns all genres associated with a musician
 func (q *Queries) GetGenresByMusicianID(ctx context.Context, musicianID int64) ([]string, error) {
 	rows, err := q.query(ctx, q.getGenresByMusicianIDStmt, getGenresByMusicianID, musicianID)
 	if err != nil {

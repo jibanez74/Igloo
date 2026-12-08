@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// Mounts reads the mount table. It never touches a mounted filesystem, so a
-// share whose server is down cannot stall it.
+// Mounts never touches a mounted filesystem, so a dead share cannot stall it.
 func Mounts() ([]Mount, error) {
 	table, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
@@ -17,13 +16,10 @@ func Mounts() ([]Mount, error) {
 	return ParseMountInfo(table), nil
 }
 
-// ParseMountInfo reads a /proc/self/mountinfo table: field 5 is the mount
-// point, and the filesystem type follows the "-" that ends the optional
-// fields. Malformed lines are skipped.
 func ParseMountInfo(table []byte) []Mount {
 	var mounts []Mount
-	// Split rather than scanned: an overlay mount's line can outgrow a
-	// Scanner's token limit, which would drop every mount after it.
+	// Split, not scanned: an overlay mount line can outgrow a Scanner's token
+	// limit, dropping every mount after it.
 	for _, line := range bytes.Split(table, []byte("\n")) {
 		fields := strings.Fields(string(line))
 		if len(fields) < 5 {
@@ -39,8 +35,6 @@ func ParseMountInfo(table []byte) []Mount {
 	return mounts
 }
 
-// unescapeMountPoint decodes the octal escapes mountinfo uses for space, tab,
-// newline and backslash.
 func unescapeMountPoint(field string) string {
 	escaped := strings.Contains(field, `\`)
 	if !escaped {

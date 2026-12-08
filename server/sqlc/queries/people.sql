@@ -141,7 +141,6 @@ WHERE c.artist_id = sqlc.arg(artist_id)
 SELECT * FROM credits;
 
 -- name: GetShowsByTmdbIDs :many
--- The show twin of GetMoviesByTmdbIDs.
 SELECT
   tmdb_id,
   CAST(MIN(id) AS INTEGER) AS id

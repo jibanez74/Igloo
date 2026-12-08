@@ -24,17 +24,10 @@ const getArtworkStaticDir = `-- name: GetArtworkStaticDir :one
 SELECT static_dir FROM artwork_state WHERE id = 1
 `
 
-// Library artwork, kept by the artwork syncer. Each image column is the value
-// the API returns and its _source column the provider reference; the triggers
-// at the end of schema.sql keep the two in step for every other writer. The
-// syncer's writes leave updated_at alone, like the triggers.
-//
-// A full pass lists every table with List*Artwork. A pass of changes lists the
-// images that still return their source with ListPending*Artwork, through the
-// partial indexes they name, then every row of the folders those belong in
-// with List*ArtworkInFolders. Each repeats its table's List*Artwork columns,
-// so one mapper reads all three; keys arrive as a JSON array of strings, which
-// integer columns compare as numbers.
+// Written by the artwork syncer; triggers in schema.sql keep each image column
+// and its _source in step for other writers. Syncer writes leave updated_at
+// alone. List*Artwork, ListPending*Artwork and List*ArtworkInFolders repeat the
+// same columns so one mapper reads all; keys arrive as a JSON array of strings.
 func (q *Queries) GetArtworkStaticDir(ctx context.Context) (string, error) {
 	row := q.queryRow(ctx, q.getArtworkStaticDirStmt, getArtworkStaticDir)
 	var static_dir string
@@ -65,9 +58,6 @@ type ListAlbumArtworkRow struct {
 	CoverSource               sql.NullString `json:"-"`
 }
 
-// The ID of the provider that matched an album names its folder: Spotify's,
-// else Apple's, else its MusicBrainz release group. An album with art of its
-// own shows that, so the syncer leaves it out.
 func (q *Queries) ListAlbumArtwork(ctx context.Context, arg ListAlbumArtworkParams) ([]ListAlbumArtworkRow, error) {
 	rows, err := q.query(ctx, q.listAlbumArtworkStmt, listAlbumArtwork, arg.AfterID, arg.PageSize)
 	if err != nil {
@@ -119,8 +109,6 @@ type ListAlbumArtworkInFoldersRow struct {
 	CoverSource               sql.NullString `json:"-"`
 }
 
-// Any of the IDs may name a folder, so all are matched; the syncer keeps the
-// albums whose own folder it asked for.
 func (q *Queries) ListAlbumArtworkInFolders(ctx context.Context, keys string) ([]ListAlbumArtworkInFoldersRow, error) {
 	rows, err := q.query(ctx, q.listAlbumArtworkInFoldersStmt, listAlbumArtworkInFolders, keys)
 	if err != nil {
@@ -375,7 +363,6 @@ type ListMusicianArtworkRow struct {
 	FanartSource  sql.NullString `json:"-"`
 }
 
-// A musician's folder is its Spotify ID, else its MusicBrainz artist.
 func (q *Queries) ListMusicianArtwork(ctx context.Context, arg ListMusicianArtworkParams) ([]ListMusicianArtworkRow, error) {
 	rows, err := q.query(ctx, q.listMusicianArtworkStmt, listMusicianArtwork, arg.AfterID, arg.PageSize)
 	if err != nil {
@@ -1213,7 +1200,6 @@ type ListShowSeasonArtworkRow struct {
 	PosterPathSource sql.NullString `json:"-"`
 }
 
-// Season and episode copies live in their show's folder, named by its TMDB id.
 func (q *Queries) ListShowSeasonArtwork(ctx context.Context, arg ListShowSeasonArtworkParams) ([]ListShowSeasonArtworkRow, error) {
 	rows, err := q.query(ctx, q.listShowSeasonArtworkStmt, listShowSeasonArtwork, arg.AfterID, arg.PageSize)
 	if err != nil {
@@ -1434,9 +1420,8 @@ type SetAlbumCoverArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
-// A copy is published only while key is still the folder the row names, by
-// the precedence albumImages reads (an empty ID names no folder, as in
-// providerKey): a match found meanwhile moves it.
+// A copy is published only while key is still the folder the row names (an
+// empty ID names no folder, as in providerKey).
 func (q *Queries) SetAlbumCoverArtwork(ctx context.Context, arg SetAlbumCoverArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setAlbumCoverArtworkStmt, setAlbumCoverArtwork,
 		arg.Value,
@@ -1522,10 +1507,10 @@ type SetMoviePosterArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
-// Applies only while the source the value was made from is still the row's,
-// so a source a scanner wrote meanwhile wins, and a copy only while the row's
-// provider ID still names the folder key it is in: a new ID returned the
-// source, and a copy in the old folder would be taken for an orphan.
+// Applies only while the row's source is still the one the value was made from,
+// and the copy only while the row's provider ID still names its folder key: a
+// new ID returned the source and the old-folder copy would be taken for an
+// orphan.
 func (q *Queries) SetMoviePosterArtwork(ctx context.Context, arg SetMoviePosterArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setMoviePosterArtworkStmt, setMoviePosterArtwork,
 		arg.Value,
@@ -1576,7 +1561,6 @@ type SetMusicianThumbArtworkParams struct {
 	Key    string         `json:"key"`
 }
 
-// As SetAlbumCoverArtwork, by the precedence musicianImages reads.
 func (q *Queries) SetMusicianThumbArtwork(ctx context.Context, arg SetMusicianThumbArtworkParams) (int64, error) {
 	result, err := q.exec(ctx, q.setMusicianThumbArtworkStmt, setMusicianThumbArtwork,
 		arg.Value,

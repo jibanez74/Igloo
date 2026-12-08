@@ -16,8 +16,6 @@ import (
 	"igloo/cmd/internal/tmdb"
 )
 
-// errStaleEnrichment aborts an enrichment transaction when the catalog row,
-// its baseline, or its retry state moved on since the lookup started.
 var errStaleEnrichment = errors.New("stale enrichment")
 
 type enrichmentOutcome uint8
@@ -28,8 +26,6 @@ const (
 	enrichmentUnmatched
 )
 
-// persistLocalMovie commits technical metadata, streams, chapters, the file
-// baseline, and pending-enrichment state in one transaction.
 func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext, movie *localMovie) error {
 	defer s.logSlow("slow movie persistence", time.Now(), "path", movie.params.FilePath)
 	if movie.inspection == nil {
@@ -43,7 +39,8 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		// A deleted or replaced catalog row must never be recreated by in-flight work.
+		// A row deleted or replaced since the probe must never be recreated
+		// by in-flight work.
 		replaced := current.ID != movie.baseline.ID || current.FilePath != movie.baseline.FilePath
 		if replaced {
 			return &scanner.FileDeferral{Reason: scanner.FileChanged}
@@ -53,10 +50,9 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil {
 			return fmt.Errorf("upsert movie failed: %w", err)
 		}
-		// A confirmed TMDB match survives a technical change. Re-queueing it would
-		// re-run applyTmdbMetadata, which overwrites every descriptive field --
-		// including anything set through the Edit dialog -- and a new mtime says
-		// nothing about which movie the file is. Only an unmatched movie is queued.
+		// A confirmed TMDB match survives a technical change: re-queueing would
+		// overwrite every descriptive field, including Edit dialog changes, and
+		// a new mtime says nothing about which movie the file is.
 		unmatched := !current.TmdbID.Valid
 		if unmatched {
 			err = qtx.MarkMovieTmdbRetry(ctx, movieID)
@@ -75,10 +71,8 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil {
 			return fmt.Errorf("process chapters failed: %w", err)
 		}
-		// Technical changes invalidate persisted playback work in the same
-		// transaction. Keeping the rows on a metadata-only change would not help:
-		// their readers key on movieStreamFingerprintBase, which includes
-		// movies.updated_at, so an UpsertMovie here already invalidates them.
+		// Deleted with the stream rows: the verdicts' fingerprint reads updated_at,
+		// which a same-second rescan leaves unchanged.
 		err = qtx.DeleteMovieRemuxSafetyVerdicts(ctx, movieID)
 		if err != nil {
 			return err
@@ -87,8 +81,6 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		if err != nil {
 			return err
 		}
-		// An unmatched movie was queued by MarkMovieTmdbRetry above, in this
-		// transaction; only a matched one can go either way.
 		pending = unmatched
 		if !unmatched {
 			pending, err = qtx.HasMovieTmdbRetry(ctx, movieID)
@@ -102,8 +94,7 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		}
 		return movie.inspection.Validate(ctx)
 	}, func() {
-		// The runtime cache describes the committed row, so it is dropped after
-		// commit: evicting earlier lets a concurrent reader republish the
+		// Evicting before commit lets a concurrent reader republish the
 		// pre-rescan file path after the new one commits.
 		s.InvalidateCommittedMovie(movieID)
 	})
@@ -111,9 +102,8 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		return err
 	}
 
-	// movieIndex is shared (never written inside the transaction) and is only
-	// updated here, after a successful commit, so a movie whose transaction
-	// failed is never recorded as scanned/unchanged.
+	// movieIndex is updated only after a successful commit, so a movie whose
+	// transaction failed is never recorded as unchanged.
 	entry := movie.baseline
 	entry.FileFingerprint, entry.HasFingerprint = movie.inspection.Fingerprint, true
 	entry.ID, entry.FilePath = movieID, movie.params.FilePath
@@ -125,9 +115,6 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 	return nil
 }
 
-// persistEnrichment applies a TMDB match, or records a definitive miss, for a
-// movie whose file and catalog identity are unchanged since the lookup.
-// Descriptive updates never invalidate playback data.
 func (s *Scanner) persistEnrichment(ctx context.Context, scan *movieScanContext, movie *enrichedMovie) (enrichmentOutcome, error) {
 	path := movie.baseline.FilePath
 	defer s.logSlow("slow movie enrichment persistence", time.Now(), "path", path)
@@ -195,21 +182,13 @@ func (s *Scanner) persistEnrichment(ctx context.Context, scan *movieScanContext,
 	return outcome, nil
 }
 
-// ---------------------------------------------------------------------------
-// TMDB metadata entities
-// ---------------------------------------------------------------------------
-
-// ApplyTmdbMetadata updates descriptions, clears retries, and replaces relationships owned by a
-// TMDB match -- production companies, cast, crew, genres and extra videos --
-// inside qtx's transaction. It is the single definition of "what TMDB owns on
-// a movie", shared by the library scan and the manual identify flow, so the
-// two cannot drift.
+// ApplyTmdbMetadata is the single definition of what TMDB owns on a movie,
+// shared by the library scan and manual identify so they cannot drift.
 func ApplyTmdbMetadata(ctx context.Context, qtx *database.Queries, movieID int64, tmdbMovie *tmdb.TmdbMovie) error {
 	return applyTmdbMetadata(ctx, qtx, nil, movieID, tmdbMovie)
 }
 
-// applyTmdbMetadata is the scan-aware form: scan memoizes genre and artist ids
-// across a library scan and is nil on the manual identify path.
+// applyTmdbMetadata: scan memoizes ids across a library scan; nil on identify.
 func applyTmdbMetadata(
 	ctx context.Context,
 	qtx *database.Queries,
@@ -356,11 +335,8 @@ func processCrew(
 	return nil
 }
 
-// getOrCreateArtistID upserts a TMDB person once per scan: the same
-// person credited across many movies (or several crew roles of one movie) hits
-// the database once per scan. The first sighting still runs the full upsert,
-// so name/profile refresh from TMDB once per scan instead of once per credit.
-// Nil-tolerant on scan, like getOrCreateMovieGenreID.
+// getOrCreateArtistID upserts a TMDB person once per scan; nil-tolerant on
+// scan, like getOrCreateMovieGenreID.
 func getOrCreateArtistID(
 	ctx context.Context,
 	qtx *database.Queries,

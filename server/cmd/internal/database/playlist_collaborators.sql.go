@@ -63,7 +63,6 @@ type GetPlaylistCollaboratorsRow struct {
 	Email      string `json:"email"`
 }
 
-// Oldest first; the id orders collaborators added in the same second.
 func (q *Queries) GetPlaylistCollaborators(ctx context.Context, playlistID int64) ([]GetPlaylistCollaboratorsRow, error) {
 	rows, err := q.query(ctx, q.getPlaylistCollaboratorsStmt, getPlaylistCollaborators, playlistID)
 	if err != nil {

@@ -9,11 +9,9 @@ import (
 	"time"
 )
 
-// MeasurementLogger reports per-phase wall time for opt-in library
-// benchmarks. It keys on the "<library> scan phase" and "<library> scan
-// finished" messages every scanner logs. It deliberately does not capture
-// entries: a benchmark over a real library logs per-file debug lines, and
-// retaining them would show up in the RSS it measures.
+// MeasurementLogger deliberately does not capture entries: a benchmark over a
+// real library logs per-file debug lines, and retaining them would inflate the
+// RSS it measures.
 type MeasurementLogger struct {
 	mu    sync.Mutex
 	t     *testing.T
@@ -47,8 +45,6 @@ func (l *MeasurementLogger) Debug(string, ...any)              {}
 func (l *MeasurementLogger) Warn(message string, args ...any)  { l.t.Log(message, args) }
 func (l *MeasurementLogger) Error(message string, args ...any) { l.t.Log(message, args) }
 
-// MeasureRun times one benchmark pass and logs its heap and process I/O
-// around scan, which runs the pass and returns the library's status summary.
 func MeasureRun(t *testing.T, run string, scan func() string) {
 	t.Helper()
 	runtime.GC()
@@ -63,8 +59,6 @@ func MeasureRun(t *testing.T, run string, scan func() string) {
 	t.Logf("%s final I/O: %s; memory: %s", run, ProcessMeasurement("/proc/self/io"), ProcessMeasurement("/proc/self/status"))
 }
 
-// ProcessMeasurement summarizes /proc/self/io or /proc/self/status for a
-// benchmark log line; other platforms report unavailability.
 func ProcessMeasurement(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {

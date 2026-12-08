@@ -10,9 +10,8 @@ import (
 	"igloo/cmd/internal/database"
 )
 
-// mediaKind names the library entity a playback request addresses. Movies and
-// TV episodes share one playback pipeline (direct play, HLS, subtitles, watch
-// progress); the kind only decides which rows the pipeline is fed from.
+// Movies and TV episodes share one playback pipeline (direct play, HLS,
+// subtitles, progress); the kind only decides which rows feed it.
 type mediaKind string
 
 const (
@@ -20,10 +19,9 @@ const (
 	mediaKindEpisode mediaKind = "episode"
 )
 
-// mediaRef is the client-facing playback identity: the movie id, or the
-// episode id. It is what URLs carry, what HLS session keys and the direct-stream
-// cache are scoped by, and what watch progress is stored against. It is never
-// a file id: two episodes in one combined file are two refs.
+// The client-facing playback identity that URLs, HLS session keys, the
+// direct-stream cache and watch progress use. Never a file id: two episodes in
+// one combined file are two refs.
 type mediaRef struct {
 	Kind mediaKind
 	ID   int64
@@ -37,12 +35,10 @@ func episodeRef(id int64) mediaRef {
 	return mediaRef{Kind: mediaKindEpisode, ID: id}
 }
 
-// String is the ref's cache-key and log form, e.g. "movie:12" or "episode:99".
 func (ref mediaRef) String() string {
 	return string(ref.Kind) + ":" + strconv.FormatInt(ref.ID, 10)
 }
 
-// notFoundMessage is the public 404 text for this kind of media.
 func (kind mediaKind) notFoundMessage() string {
 	return string(kind) + " not found"
 }
@@ -51,17 +47,13 @@ func (ref mediaRef) notFoundMessage() string {
 	return ref.Kind.notFoundMessage()
 }
 
-// invalidMediaIDMessage is the public 400 text for a malformed id of this
-// kind.
 func invalidMediaIDMessage(kind mediaKind) string {
 	return "invalid " + string(kind) + " id"
 }
 
-// playbackSource is everything the playback pipeline needs to know about the
-// file behind a mediaRef. FileID is the physical-file identity the per-file
-// persistence keys on (remux verdicts, the subtitle cache):
-// the movie id for a movie, since a movie row is its file, and show_files.id
-// for an episode, so episodes sharing a combined file share those rows.
+// FileID is the physical-file identity per-file persistence keys on (remux
+// verdicts, subtitle cache): the movie id for a movie, show_files.id for an
+// episode, so episodes sharing a combined file share those rows.
 type playbackSource struct {
 	Ref       mediaRef
 	FileID    int64
@@ -74,15 +66,10 @@ type playbackSource struct {
 	Duration  sql.NullFloat64
 }
 
-// sourceVideoBitRate reports the source's video bitrate in bits per second,
-// or 0 when it cannot be established.
-//
-// ffprobe frequently omits a per-stream bit_rate for Matroska, and those are
-// exactly the sources that fail the remux gate, so falling back to the whole
-// container's average keeps fallback selection informed for them. The estimate
-// counts audio and container overhead as well, so it only ever reads high —
-// which biases profile selection toward the richer profile, never past what
-// the file actually carries.
+// Zero when it cannot be established. ffprobe often omits per-stream bit_rate
+// for Matroska, exactly the sources that fail the remux gate, so the container
+// average is the fallback. It reads high (audio and overhead included), which
+// biases toward the richer profile, never past what the file carries.
 func sourceVideoBitRate(source playbackSource, primaryVideo *database.VideoStream) int64 {
 	if primaryVideo != nil && primaryVideo.BitRate > 0 {
 		return primaryVideo.BitRate
@@ -123,8 +110,8 @@ func playbackSourceFromShowFile(episodeID int64, file database.GetShowFileForEpi
 	}
 }
 
-// loadPlaybackSource resolves the file behind a ref. sql.ErrNoRows is returned
-// unwrapped for both kinds so callers keep one not-found check.
+// sql.ErrNoRows is returned unwrapped for both kinds so callers keep one
+// not-found check.
 func (app *Application) loadPlaybackSource(ctx context.Context, ref mediaRef) (playbackSource, error) {
 	switch ref.Kind {
 	case mediaKindMovie:
@@ -144,14 +131,10 @@ func (app *Application) loadPlaybackSource(ctx context.Context, ref mediaRef) (p
 	}
 }
 
-// The show stream tables are column-for-column the movie stream tables keyed
-// on a file instead of a movie, and every playback decision (browser-safe
-// remux gate, HDR, interlacing, audio profiles, subtitle ordinals) reads only
-// the probe columns. The converters below let the show rows flow through that
-// code as the movie row types; ID and MovieID are left zero because nothing on
-// the playback path reads them. Chapters need no converter: they are only
-// served, never used to build a session, and the technical-details handler
-// serializes the show rows as they are.
+// The show stream tables mirror the movie ones keyed on a file, and playback
+// reads only the probe columns, so these converters let show rows flow through
+// movie-typed code. ID and MovieID stay zero because the playback path never
+// reads them. Chapters need no converter: they are only served.
 
 func showVideoStreamAsPlayback(row database.GetShowVideoStreamsByFileIDRow) database.VideoStream {
 	return database.VideoStream{
@@ -208,8 +191,6 @@ func showSubtitleAsPlayback(row database.GetShowSubtitlesByFileIDRow) database.S
 	}
 }
 
-// loadPlaybackVideoStreams returns the source's video streams in stream_index
-// order, whichever table they live in.
 func loadPlaybackVideoStreams(ctx context.Context, q *database.Queries, source playbackSource) ([]database.VideoStream, error) {
 	if source.Ref.Kind == mediaKindMovie {
 		return q.GetVideoStreamsByMovieID(ctx, source.FileID)
@@ -226,8 +207,7 @@ func loadPlaybackVideoStreams(ctx context.Context, q *database.Queries, source p
 	return streams, nil
 }
 
-// loadPlaybackAudioStreams is the audio twin of loadPlaybackVideoStreams. The
-// ordinal the client selects with audio_track is the position in this slice.
+// The audio_track ordinal the client selects is the position in this slice.
 func loadPlaybackAudioStreams(ctx context.Context, q *database.Queries, source playbackSource) ([]database.AudioStream, error) {
 	if source.Ref.Kind == mediaKindMovie {
 		return q.GetAudioStreamsByMovieID(ctx, source.FileID)
@@ -244,8 +224,8 @@ func loadPlaybackAudioStreams(ctx context.Context, q *database.Queries, source p
 	return streams, nil
 }
 
-// loadPlaybackSubtitles is the subtitle twin. The web.vtt route's trackIndex is
-// the position in this slice, not the ffprobe stream index.
+// The web.vtt route's trackIndex is the position in this slice, not the ffprobe
+// stream index.
 func loadPlaybackSubtitles(ctx context.Context, q *database.Queries, source playbackSource) ([]database.Subtitle, error) {
 	if source.Ref.Kind == mediaKindMovie {
 		return q.GetSubtitlesByMovieID(ctx, source.FileID)
@@ -262,8 +242,6 @@ func loadPlaybackSubtitles(ctx context.Context, q *database.Queries, source play
 	return subtitles, nil
 }
 
-// parseMediaID reads the {id} route param for a handler serving one kind of
-// media; the error text names the kind so a client sees which id was bad.
 func parseMediaID(raw string, kind mediaKind) (mediaRef, error) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {

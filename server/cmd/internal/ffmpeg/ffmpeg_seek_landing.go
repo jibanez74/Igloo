@@ -11,23 +11,17 @@ import (
 	"strings"
 )
 
-// SeekLandingParams names the source, video stream and start of a copy-video
-// HLS session.
 type SeekLandingParams struct {
 	SourcePath       string
 	VideoStreamIndex int
 	StartSec         float64
 }
 
-// SeekLanding returns the time, in seconds relative to the container start, of
-// the first video packet a copy-video HLS session starting at StartSec copies.
-//
-// FFmpeg's input seek does not simply land on the last keyframe at or before
-// the start. When the video has B-frames, Matroska aims 3/23 s early, so a
-// start just past a keyframe lands on the one before it, a whole GOP back. MP4
-// picks keyframes by decode time, which can land a few frames after the start.
-// Rather than model those rules, the same binary runs the same seek and copies
-// a single packet with its timestamp normalized to the container start.
+// Returns the first copied video packet's time in seconds from the container
+// start, not its raw PTS. The input seek does not simply land on the last
+// keyframe at or before the start: with B-frames Matroska aims 3/23 s early (a
+// whole GOP back), and MP4 picks by decode time, which can land after the
+// start. Rather than model those rules, run the same seek.
 func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (float64, error) {
 	if strings.TrimSpace(params.SourcePath) == "" {
 		return 0, fmt.Errorf("source path is required")
@@ -42,7 +36,6 @@ func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (flo
 	cmd := exec.CommandContext(ctx, f.bin, seekLandingArgs(params)...)
 	cmd.SysProcAttr = childProcessAttributes()
 	var stdout bytes.Buffer
-	// Only the tail of stderr reaches the error; keep no more than that.
 	var stderr subtitleStderr
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -59,9 +52,6 @@ func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (flo
 	return landing, nil
 }
 
-// seekLandingArgs repeat a copy-video session's probe and seek options, then
-// copy one packet of its video stream with -copyts -start_at_zero, preserving
-// its offset from the container start rather than its raw source timestamp.
 func seekLandingArgs(params SeekLandingParams) []string {
 	args := []string{"-v", "error", "-nostdin"}
 	args = append(args, hlsProbeArgs()...)
@@ -78,9 +68,6 @@ func seekLandingArgs(params SeekLandingParams) []string {
 	)
 }
 
-// framecrcFirstPTS reads FFmpeg's framecrc listing and returns each output
-// stream's first packet time in seconds: its presentation time, or its decode
-// time when the packet has none.
 func framecrcFirstPTS(listing []byte) map[int]float64 {
 	timeBases := map[int]float64{}
 	first := map[int]float64{}

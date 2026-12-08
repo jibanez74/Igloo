@@ -11,15 +11,9 @@ import (
 
 const versionCheckTimeout = 5 * time.Second
 
-// Binary is the process-wide ffmpeg or ffprobe. Get resolves it on first use
-// and builds the value from its path and `-version` banner; Cleanup removes a
-// temp extraction and lets the next Get start over.
 type Binary[T any] struct {
-	Name string
-	// EnvVar overrides the path in externalbin builds, which use PATH otherwise.
-	EnvVar string
-	// Embedded is the zstd payload release builds extract; externalbin builds
-	// leave it empty.
+	Name     string
+	EnvVar   string
 	Embedded []byte
 	Build    func(path, versionOutput string) T
 
@@ -54,9 +48,8 @@ func (b *Binary[T]) Get() (T, error) {
 	return value, nil
 }
 
-// start confirms the binary runs before building the value: path resolution
-// alone does not catch a corrupt, wrong-arch or non-executable binary, and the
-// server must not boot without one. A failed binary's extraction is removed.
+// Path resolution alone does not catch a corrupt, wrong-arch or non-executable
+// binary, and the server must not boot without one.
 func (b *Binary[T]) start(path, extractedDir string) (T, error) {
 	var zero T
 	versionOutput, err := runVersion(path)
@@ -70,8 +63,6 @@ func (b *Binary[T]) start(path, extractedDir string) (T, error) {
 	return b.Build(path, versionOutput), nil
 }
 
-// Cleanup removes a temp extraction (a cached binary stays) and resets the
-// binary, so the next Get resolves it again.
 func (b *Binary[T]) Cleanup() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()

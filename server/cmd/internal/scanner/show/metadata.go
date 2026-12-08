@@ -18,12 +18,9 @@ func applyShow(ctx context.Context, q *database.Queries, id int64, m *tmdb.TVSho
 	if err != nil {
 		return err
 	}
-	// Two null policies meet in this literal, and the difference is deliberate.
-	// The helpers map a zero value to NULL, which is right wherever a zero
-	// carries no meaning: TMDB never issues id 0, and a 0-minute runtime means
-	// the runtime is unknown. The TMDB rating and count fields keep an explicit
-	// Valid: true, because for them a genuine 0 is a fact — a show nobody has
-	// rated has 0 votes, and that is not the same as a vote count never fetched.
+	// Two null policies meet here on purpose: helpers map zero to NULL (TMDB
+	// never issues id 0; a 0-minute runtime is unknown), but rating and count
+	// keep an explicit Valid: true because a genuine 0 votes is a fact.
 	err = q.UpdateShowMetadata(ctx, database.UpdateShowMetadataParams{
 		ID:                 id,
 		Name:               m.Name,
@@ -114,8 +111,7 @@ func applySeason(ctx context.Context, q *database.Queries, id int64, m *tmdb.TVS
 	if name == "" {
 		name = fmt.Sprintf(seasonPlaceholderNameFormat, m.SeasonNumber)
 	}
-	// See applyShow for why the rating and count fields keep an explicit
-	// Valid: true while the rest go through the helpers.
+	// Rating and count keep an explicit Valid: true; see applyShow.
 	err := q.UpdateShowSeasonMetadata(ctx, database.UpdateShowSeasonMetadataParams{
 		ID:               id,
 		Name:             name,
@@ -145,8 +141,7 @@ func applyEpisode(ctx context.Context, q *database.Queries, id int64, m tmdb.TVE
 	if name == "" {
 		name = fmt.Sprintf(episodePlaceholderNameFormat, m.EpisodeNumber)
 	}
-	// See applyShow for why the rating and count fields keep an explicit
-	// Valid: true while the rest go through the helpers.
+	// Rating and count keep an explicit Valid: true; see applyShow.
 	err := q.UpdateShowEpisodeMetadata(ctx, database.UpdateShowEpisodeMetadataParams{
 		ID:              id,
 		Name:            name,

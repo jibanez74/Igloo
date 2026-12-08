@@ -12,10 +12,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Match reasons are the values carried by MatchDebugInfo.Reason. The music
-// scanner branches on them to decide whether a failed match is "unmatched"
-// (definitive) or "failed" (retry later), and they are persisted verbatim to
-// music_provider_matches.reason, so they are exported rather than re-spelled.
+// The scanner branches on these ("unmatched" is definitive, "failed" retries
+// later) and persists them verbatim to music_provider_matches.reason.
 const (
 	MatchReasonAccepted            = "accepted"
 	MatchReasonNoResults           = "no_results"
@@ -25,8 +23,6 @@ const (
 	MatchReasonTrackClaimed        = "track_claimed"
 )
 
-// Lookup and strategy names describe which Spotify query produced a match.
-// They are diagnostic only; nothing outside this package branches on them.
 const (
 	lookupArtist          = "artist"
 	lookupTrack           = "track"
@@ -41,14 +37,9 @@ const (
 	spotifyTrackRequestSearchLimit = 10
 	spotifyArtistThreshold         = 78
 	spotifyTrackThreshold          = 70
-	// Two recordings at the same album position within this many
-	// milliseconds are the same track however the file titles it.
-	trackDurationToleranceMs = 2000
+	trackDurationToleranceMs       = 2000
 )
 
-// TrackQuery describes a local track being paired with one of its album's
-// Spotify tracks. Disc and Number are the file's tags, zero when untagged;
-// DurationMs is the probed length.
 type TrackQuery struct {
 	Title      string
 	Disc       int
@@ -56,15 +47,11 @@ type TrackQuery struct {
 	DurationMs int64
 }
 
-// HeldTrack is a local track already paired with the Spotify track ID, which
-// no other file of its album may take.
 type HeldTrack struct {
 	TrackQuery
 	ID ID
 }
 
-// TrackPairing is one local track's outcome: the Spotify track it pairs with,
-// nil on a miss, and the diagnostics that explain either.
 type TrackPairing struct {
 	Track *SimpleTrack
 	Info  MatchDebugInfo
@@ -75,15 +62,10 @@ var artistStopWords = map[string]struct{}{
 	"the": {},
 }
 
-// comparisonTokenAliases spell abbreviations out, so "Vol. One" compares
-// equal to "Volume One".
 var comparisonTokenAliases = map[string]string{
 	"vol": "volume",
 }
 
-// titleNoiseTokens note an edition or a release format, as track qualifiers
-// do ("Album Version", "LP Version", "Bonus Track"): a title compares equal
-// without them.
 var titleNoiseTokens = map[string]struct{}{
 	"album":       {},
 	"anniversary": {},
@@ -100,9 +82,8 @@ var titleNoiseTokens = map[string]struct{}{
 	"version":     {},
 }
 
-// trackVersionWords name a different recording when a track title's
-// qualifier carries one the other title lacks: "Orgullecida (Alternate Take)"
-// is not "Orgullecida", while "Live and Let Die" carries no qualifier at all.
+// A version word in only one qualifier names a different recording:
+// "Orgullecida (Alternate Take)" is not "Orgullecida".
 var trackVersionWords = map[string]struct{}{
 	"acoustic":     {},
 	"alternate":    {},
@@ -118,8 +99,6 @@ var trackVersionWords = map[string]struct{}{
 	"unplugged":    {},
 }
 
-// trackRemasterWords make up a qualifier that only notes a remaster, as in
-// Spotify's "Song - Remastered 2011"; a four-digit year counts too.
 var trackRemasterWords = map[string]struct{}{
 	"digital":    {},
 	"digitally":  {},
@@ -317,8 +296,6 @@ func scoreArtistName(query, candidate string) int {
 		return 92 - min(extraTokens*6, 18)
 	}
 
-	// A single query token can only reach here when it is absent from the
-	// candidate, so matched is 0 and this block is a multi-token path.
 	matched := countMatchedTokens(queryTokens, candidateTokens)
 	if matched == len(queryTokens) {
 		extraTokens := len(candidateTokens) - len(queryTokens)
@@ -387,10 +364,6 @@ func scoreTokenSequence(queryTokens, candidateTokens []string) int {
 	return matched * 70 / len(queryTokens)
 }
 
-// scoreTrackTitle scores a track title the way scoreTitle does, and also
-// compares both titles' cores, without featured artists, source notes or
-// remaster notes, keeping the better score. A version word in only one title
-// keeps the score below the threshold.
 func scoreTrackTitle(query, candidate string) int {
 	queryCore, queryVersions := trackTitleCore(query)
 	candidateCore, candidateVersions := trackTitleCore(candidate)
@@ -401,8 +374,6 @@ func scoreTrackTitle(query, candidate string) int {
 	return score
 }
 
-// trackTitleCore drops the qualifiers that name no different recording and
-// returns what remains, with the version words the kept qualifiers carry.
 func trackTitleCore(title string) (string, map[string]struct{}) {
 	base, qualifiers := titleParts(title)
 	core := []string{base}
@@ -423,9 +394,6 @@ func trackTitleCore(title string) (string, map[string]struct{}) {
 	return strings.Join(core, " "), versions
 }
 
-// titleParts splits a title into the text outside brackets and its
-// qualifiers: each bracketed segment, and everything after a " - " outside
-// brackets, as in "Song (feat. X) - Remastered 2011".
 func titleParts(title string) (string, []string) {
 	var base, segment strings.Builder
 	var qualifiers []string
@@ -463,8 +431,6 @@ func titleParts(title string) (string, []string) {
 	return base.String(), qualifiers
 }
 
-// trackQualifierDropped reports a qualifier that names no different
-// recording: a featured artist, a "From ..." source note, or a remaster note.
 func trackQualifierDropped(words []string) bool {
 	if len(words) == 0 {
 		return true
@@ -527,10 +493,6 @@ func selectBestArtistMatch(query string, artists []FullArtist) (*FullArtist, Mat
 	return &artists[bestIndex], info
 }
 
-// trackEdge is one acceptable pairing of a pending local track with a
-// Spotify track. tier ranks its evidence: the file's position with an
-// agreeing title (3), an agreeing title alone (2), then the position with
-// only an agreeing length (1).
 type trackEdge struct {
 	query, track, tier, score int
 	gap                       int64
@@ -543,14 +505,9 @@ func (e trackEdge) strategy() string {
 	return strategyTrackPosition
 }
 
-// MatchAlbumTracks pairs an album's pending local tracks with its Spotify
-// track list. Every acceptable pairing is ranked and taken best first, so each
-// Spotify track goes to one file: the one at its position with an agreeing
-// title before one whose title merely agrees, and either before one at its
-// position whose length alone agrees. A held track is already taken, and only
-// a duplicate file, with the same title and length as the file holding a
-// track, shares it. A file that loses every acceptable track to others misses
-// with MatchReasonTrackClaimed; the results follow pending's order.
+// Acceptable pairings are taken best first so each Spotify track goes to one
+// file: position plus title, then title alone, then position plus length. Only
+// a duplicate file (same title and length) shares a held track.
 func MatchAlbumTracks(pending []TrackQuery, held []HeldTrack, tracks []SimpleTrack) []TrackPairing {
 	owners := make(map[int]TrackQuery, len(held)+len(pending))
 	for _, holder := range held {
@@ -622,8 +579,6 @@ func MatchAlbumTracks(pending []TrackQuery, held []HeldTrack, tracks []SimpleTra
 	return results
 }
 
-// nearestTrackTitle explains a file no Spotify track accepts with the best
-// title among them.
 func nearestTrackTitle(query TrackQuery, tracks []SimpleTrack) MatchDebugInfo {
 	if len(tracks) == 0 {
 		return MatchDebugInfo{Lookup: lookupTrack, Input: query.Title, Strategy: strategyTrackPosition, Threshold: spotifyTrackThreshold, Reason: MatchReasonNoResults}
@@ -653,16 +608,11 @@ func trackMatchInfo(query TrackQuery, track SimpleTrack, score int, strategy, re
 	}
 }
 
-// sameRecording reports a duplicate file: the same title and, within the
-// length tolerance, the same length.
 func sameRecording(a, b TrackQuery) bool {
 	gap := a.DurationMs - b.DurationMs
 	return normalizeComparisonText(a.Title) == normalizeComparisonText(b.Title) && max(gap, -gap) <= trackDurationToleranceMs
 }
 
-// trackAtPosition returns the one Spotify track at the file's disc and track
-// number, or nil when the position is untagged or ambiguous (a file with no
-// disc tag on a multi-disc album).
 func trackAtPosition(query TrackQuery, tracks []SimpleTrack) *SimpleTrack {
 	if query.Number <= 0 {
 		return nil

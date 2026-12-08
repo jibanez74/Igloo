@@ -38,7 +38,6 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: TrackExists :one
--- Existence probe for handlers that only need to 404 on an unknown track.
 SELECT
   EXISTS (
     SELECT 1
@@ -52,16 +51,12 @@ FROM tracks c
 LEFT JOIN track_file_fingerprints f ON f.track_id = c.id;
 
 -- name: ListMusicTrackScanIndexUnder :many
--- ListMusicTrackScanIndex for one path a run of watcher-detected changes
--- covers; lower and upper bound its children as in GetMovieScanIndexUnder.
 SELECT c.id, c.file_path, c.size, f.mtime_ns, f.ctime_ns, f.device, f.inode, f.sha256
 FROM tracks c
 LEFT JOIN track_file_fingerprints f ON f.track_id = c.id
 WHERE c.file_path = sqlc.arg(path) OR (c.file_path >= sqlc.arg(lower) AND c.file_path < sqlc.arg(upper));
 
 -- name: UpsertTrack :one
--- A changed file loses its provider pairing; the scan pairs it again with the
--- rest of its album.
 INSERT INTO tracks (
   title,
   sort_title,
@@ -118,8 +113,7 @@ SET
 RETURNING id;
 
 -- name: LinkMusicTrackApple :exec
--- Guarded like LinkMusicTrackSpotify. iTunes files always carry their track
--- number, so none is filled in.
+-- iTunes files always carry their track number, so none is filled in.
 UPDATE tracks
 SET
   apple_id = sqlc.arg(apple_id),
@@ -129,9 +123,8 @@ WHERE id = sqlc.arg(id)
   AND (apple_id IS NOT sqlc.arg(apple_id) OR explicit IS NOT sqlc.arg(explicit));
 
 -- name: LinkMusicTrackSpotify :exec
--- Guarded so an unchanged link does not advance updated_at. The track number
--- stays the file's: a match never changes an album's structure, and a track
--- Apple paired keeps the explicit flag Apple gave it.
+-- Guarded so an unchanged link does not advance updated_at; a match never
+-- changes an album's structure.
 UPDATE tracks
 SET
   spotify_id = sqlc.arg(spotify_id),
@@ -156,7 +149,7 @@ SELECT
   musician_id
 FROM tracks
 WHERE album_id = ?
--- Untagged tracks share track_index 0, so the id keeps their order stable;
+-- Untagged tracks share track_index 0, so id keeps their order stable;
 -- idx_track_album ends in the rowid, which serves the third term.
 ORDER BY
   disc ASC,
@@ -164,11 +157,9 @@ ORDER BY
   id ASC;
 
 -- name: GetTracksAlphabetical :many
--- The page is chosen from idx_track_alpha alone, so the rows OFFSET skips cost
--- an index step each instead of a track row read plus two joins. CROSS JOIN
--- keeps the page as the outer loop; left to itself the planner walks every
--- track in index order and probes the page instead. id breaks title ties so
--- pages stay stable.
+-- The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
+-- index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
+-- planner walks every track in index order.
 SELECT
   t.id,
   t.title,
@@ -223,22 +214,16 @@ SELECT
 FROM musicians;
 
 -- name: GetMusicLibraryCounts :one
--- The music stats endpoint needs all three; one round trip instead of three.
 SELECT
   (SELECT COUNT(*) FROM tracks) AS tracks_count,
   (SELECT COUNT(*) FROM albums) AS albums_count,
   (SELECT COUNT(*) FROM musicians) AS musicians_count;
 
 -- name: GetRandomTracks :many
--- The random pick happens over the bare tracks primary key, so the album and
--- musician joins run only for the chosen rows instead of the whole library.
--- The outer ORDER BY RANDOM() re-shuffles just those winners so playback order
--- stays random too.
---
--- exclude_ids lets an endless shuffle queue say what it already holds. Without
--- it every refill re-samples the whole table blind, so a library smaller than
--- the queue returns nothing but duplicates and the client burns a full scan per
--- retry.
+-- The random pick runs over the bare tracks primary key so the joins run only
+-- for chosen rows; the outer ORDER BY RANDOM() re-shuffles the winners.
+-- exclude_ids stops an endless shuffle queue from re-sampling duplicates when
+-- the library is smaller than the queue.
 SELECT
   t.id,
   t.title,
@@ -258,11 +243,9 @@ LEFT JOIN musicians AS m
 WHERE t.id IN (
   SELECT candidate.id
   FROM tracks AS candidate
-  -- The exclusions arrive as a JSON array rather than sqlc.slice() so the SQL
-  -- text stays constant and the statement can still be prepared. It also gets
-  -- the empty case right for free: json_each('[]') yields no rows, and
-  -- NOT IN (empty set) is true, whereas an empty slice renders as
-  -- `NOT IN (NULL)`, which is NULL and would match nothing.
+  -- JSON array instead of sqlc.slice() keeps the SQL text constant and
+  -- preparable; json_each('[]') yields no rows so NOT IN is true, where an
+  -- empty slice renders `NOT IN (NULL)` and matches nothing.
   WHERE candidate.id NOT IN (
     SELECT value FROM json_each(CAST(sqlc.arg(exclude_ids) AS TEXT))
   )
@@ -275,19 +258,15 @@ ORDER BY RANDOM();
 DELETE FROM tracks WHERE id = ? AND file_path = ?;
 
 -- name: MoveTrackFile :execrows
--- A file renamed or moved within the library keeps its row, and with it its
--- likes and playlist entries.
 UPDATE tracks SET file_path = sqlc.arg(new_path), file_name = sqlc.arg(file_name)
 WHERE id = sqlc.arg(id) AND file_path = sqlc.arg(file_path);
 
 -- name: ForgetTrackFingerprintHash :execrows
--- A moved file whose name and folders can give it its title, album, artist or
--- numbers, or one without a disc number moved into a disc folder
--- (into_disc_folder), forgets its content digest: the next run that reads it
--- resolves it again rather than only recording its new fingerprint. A disc
--- tag outranks the folder, so a tagged disc keeps its digest, and with it its
--- provider pairing. The rest of the fingerprint stays, so a second move is
--- still recognized.
+-- A moved file whose name or folders can give it its title, album, artist or
+-- numbers, or that moved into a disc folder (into_disc_folder), forgets its
+-- content digest so the next run resolves it again. A disc tag outranks the
+-- folder, so a tagged disc keeps its digest and provider pairing. The rest of
+-- the fingerprint stays so a second move is recognized.
 UPDATE track_file_fingerprints SET sha256 = zeroblob(32)
 WHERE track_file_fingerprints.track_id = sqlc.arg(id) AND (
   (CAST(sqlc.arg(into_disc_folder) AS BOOLEAN) AND EXISTS (

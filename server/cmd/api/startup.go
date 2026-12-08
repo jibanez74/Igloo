@@ -70,18 +70,12 @@ func (app *Application) InitDB() error {
 	return nil
 }
 
-// sqliteDriverName is go-sqlite3 with sqliteConnectionPragmas applied to every
-// connection it opens. They are connection-scoped, and although the pool holds
-// a single connection, database/sql discards it whenever a transaction's
-// context is canceled, as when a client hangs up mid-request; the connection
-// that replaces it would otherwise run on SQLite's defaults until a restart.
+// database/sql discards the single connection whenever a transaction's context is
+// canceled (client hang-up), and its replacement would run on SQLite defaults.
 const sqliteDriverName = "sqlite3_igloo"
 
-// synchronous=NORMAL pairs with WAL so a commit skips the fsync (only an
-// OS-level crash can lose the latest commits), and temp_store=MEMORY keeps the
-// listings' sorters off the disk. The WAL file is reused, never shrunk, so
-// without journal_size_limit it stays as large as the largest transaction
-// until shutdown; 16 MiB is four times what checkpoints normally leave.
+// synchronous=NORMAL pairs with WAL so commits skip the fsync. The WAL is never
+// shrunk, so journal_size_limit (4x what checkpoints leave) bounds it.
 const sqliteConnectionPragmas = "PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000; PRAGMA journal_size_limit=16777216;"
 
 func init() {
@@ -96,19 +90,12 @@ func init() {
 	})
 }
 
-// beginReadTx starts a read-only transaction whose connection outlives a
-// canceled request. database/sql discards the connection of a transaction
-// whose own context is canceled, and the web client aborts every request a
-// view stops observing; each discard costs a reconnect, an empty page cache
-// and every statement prepared again. The queries inside still take the
-// request's context, so an abort stops the work and the handler rolls back.
-// database/sql no longer ends this transaction for the caller, and it holds
-// the only connection: every caller defers tx.Rollback as soon as the begin
-// succeeds, and may commit earlier to hand the connection back sooner.
-//
-// The wait for the connection still ends with the request: its cancellation
-// reaches the transaction's context until the transaction has begun, and is
-// detached from then on.
+// database/sql discards the connection of a transaction whose context is
+// canceled, and the web client aborts requests constantly; each discard costs a
+// reconnect, a cold page cache and re-prepared statements. Queries still take
+// the request's context. The transaction holds the only connection, so callers
+// must defer tx.Rollback right away. Cancellation reaches the wait for the
+// connection but is detached once the transaction begins.
 func (app *Application) beginReadTx(ctx context.Context) (*sql.Tx, error) {
 	txCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	detach := context.AfterFunc(ctx, cancel)
@@ -120,8 +107,6 @@ func (app *Application) beginReadTx(ctx context.Context) (*sql.Tx, error) {
 		return nil, err
 	}
 	if !detached {
-		// The request ended as the transaction began, so the
-		// transaction's context is canceled with it.
 		_ = tx.Rollback()
 		return nil, ctx.Err()
 	}
@@ -177,21 +162,12 @@ func (app *Application) InitTables() error {
 	return nil
 }
 
-// RefreshQueryPlannerStats keeps sqlite_stat1 current so the planner picks the
-// library listing indexes on their real selectivity instead of on built-in
-// guesses. PRAGMA optimize only analyzes the tables that have changed enough to
-// need it, and analysis_limit bounds how much of each index it samples, so this
-// stays cheap even on a large library. It runs at startup, at shutdown and,
-// through requestPlannerStatsRefresh, after every scanner run, since a scan is
-// when tables grow.
-//
-// Mask 0x10002 also checks tables this connection has not queried yet. A plain
-// optimize skips them, so a startup after a library outgrew its statistics
-// kept them: a library analyzed while it held one album planned every search
-// for one album, scanning the whole table for each match.
+// Keeps sqlite_stat1 current so the planner uses real selectivity. Mask 0x10002
+// also checks tables this connection has not queried yet: a plain optimize
+// skips them, and a library analyzed with one album planned every search for one
+// album.
 func (app *Application) RefreshQueryPlannerStats(ctx context.Context) error {
-	// Returned unwrapped: every caller already names this operation in its own
-	// error or log message, so wrapping here would repeat the same prefix twice.
+	// Returned unwrapped: callers already name the operation.
 	_, err := app.DB.ExecContext(ctx, "PRAGMA analysis_limit=400; PRAGMA optimize=0x10002;")
 	return err
 }
@@ -202,10 +178,8 @@ func (app *Application) InitSettings(ctx context.Context) error {
 		app.Logger.Info("loaded existing settings from database")
 		app.SetSettings(&settings)
 
-		// The env value only seeds a fresh database, so once the row exists
-		// an edit in Settings silently outlives every later change to .env.
-		// Say so at startup: a server left on CPU by mistake transcodes 4K
-		// at a fraction of realtime and looks like a broken pipeline.
+		// The env value only seeds a fresh database, so a CPU device left in Settings
+		// looks like a broken pipeline; say so at startup.
 		storedDevice := hardwareAccelerationDeviceOrDefault(settings)
 		envDevice := strings.ToLower(strings.TrimSpace(os.Getenv(envHardwareAccelerationDevice)))
 		if envDevice != "" && envDevice != storedDevice {
@@ -223,8 +197,7 @@ func (app *Application) InitSettings(ctx context.Context) error {
 
 	app.Logger.Info("no settings found, creating default settings...")
 
-	// The seed is the one device value the Settings validation never sees, and
-	// the playback settings answer it back inside a fixed enum.
+	// The seed never passes Settings validation.
 	device := strings.ToLower(app.Config.HardwareAccelerationDevice)
 	if !validateHardwareAccelerationDevice(device) {
 		app.Logger.Warn("HARDWARE_ACCELERATION_DEVICE is not cpu, apple, nvidia, or intel; seeding cpu",
@@ -233,12 +206,11 @@ func (app *Application) InitSettings(ctx context.Context) error {
 		device = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 	}
 
-	// Like the device, the URL seed never passes the Settings validation.
 	musicBrainzURL, err := musicbrainz.NormalizeBaseURL(app.Config.MusicBrainzURL)
 	if strings.TrimSpace(app.Config.MusicBrainzURL) == "" {
 		musicBrainzURL = musicbrainz.DefaultURL
 	} else if err != nil {
-		// No value: a URL refused for its credentials or query would log them.
+		// No value: a refused URL's credentials or query would be logged.
 		app.Logger.Warn("MUSICBRAINZ_URL is not an http or https address without credentials, query or fragment; seeding the official service")
 		musicBrainzURL = musicbrainz.DefaultURL
 	}
@@ -403,7 +375,6 @@ func (app *Application) InitSession() {
 	sessionManager.Cookie.Secure = app.Config.SessionCookieSecure
 	sessionManager.ErrorFunc = func(w http.ResponseWriter, r *http.Request, err error) {
 		app.Logger.Error("session middleware failed", "error", err)
-		// The handler's headers describe the body this error replaces.
 		w.Header().Del("Content-Length")
 		w.Header().Del("Content-Encoding")
 		helpers.ErrorJSON(w, errors.New(internalServerErrorMessage))

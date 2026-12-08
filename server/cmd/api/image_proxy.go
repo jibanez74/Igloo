@@ -10,9 +10,8 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// proxyImage streams the image at baseURL/elem... to the client with its
-// caching headers. label names the image in logs and in the 502 every upstream
-// failure answers with.
+// label names the image in logs and in the 502 every upstream failure answers
+// with.
 func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label, baseURL string, elem ...string) {
 	fail := func(logMessage string, attrs ...any) {
 		app.Logger.Error(logMessage, attrs...)

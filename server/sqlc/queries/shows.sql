@@ -2,42 +2,36 @@
 SELECT * FROM shows WHERE id = ?;
 
 -- name: GetLatestShows :many
--- created_at is written once by UpsertLocalShow, so it orders by first discovery.
--- CURRENT_TIMESTAMP only has second resolution, so id breaks the ties a bulk scan creates.
+-- CURRENT_TIMESTAMP has second resolution, so id breaks bulk-scan ties.
 SELECT id, name, poster_path, premiere_year FROM shows ORDER BY created_at DESC, id DESC LIMIT 12;
 
 -- name: GetShowsCount :one
 SELECT COUNT(*) FROM shows;
 
 -- name: GetShowsLibraryCounts :one
--- The shows stats endpoint needs all three; one round trip instead of three.
--- show_seasons and show_episodes only hold what the scanner found on disk
--- (UpsertLocalShowEpisode is the sole writer, and the Prune* queries drop
--- rows whose files are gone), so COUNT(*) is the library total. TMDB's
--- figures live in the tmdb_*_count columns, not in rows.
+-- show_seasons and show_episodes hold only what the scanner found on disk
+-- (UpsertLocalShowEpisode is the sole writer; Prune* drops rows whose files are
+-- gone), so COUNT(*) is the library total; TMDB's figures live in tmdb_*_count.
 SELECT
   (SELECT COUNT(*) FROM shows) AS shows_count,
   (SELECT COUNT(*) FROM show_seasons) AS seasons_count,
   (SELECT COUNT(*) FROM show_episodes) AS episodes_count;
 
 -- name: GetShowsLibraryAsc :many
--- Paginated library A-Z (id tie-breaker so LIMIT/OFFSET is stable when names match).
+-- id tie-breaker keeps LIMIT/OFFSET stable when names match.
 SELECT id, name, poster_path, premiere_year, certification
 FROM shows
 ORDER BY LOWER(name) ASC, id ASC
 LIMIT ? OFFSET ?;
 
 -- name: GetShowsLibraryDesc :many
--- Paginated library Z-A (id tie-breaker so LIMIT/OFFSET is stable when names match).
+-- id tie-breaker keeps LIMIT/OFFSET stable when names match.
 SELECT id, name, poster_path, premiere_year, certification
 FROM shows
 ORDER BY LOWER(name) DESC, id DESC
 LIMIT ? OFFSET ?;
 
 -- name: GetShowGenresWithCounts :many
--- Show genres with counts per tag (genre_type show only). backdrop_candidates
--- is the show twin of the column in GetMovieGenresWithCounts; see the notes
--- there.
 SELECT
   g.id AS genre_id,
   g.tag AS genre_tag,
@@ -131,11 +125,10 @@ SELECT * FROM show_seasons WHERE show_id = ? ORDER BY season_number;
 SELECT * FROM show_episodes WHERE season_id = ? ORDER BY episode_number;
 
 -- name: GetPendingShows :many
--- The show-level retry row is joined in, so its miss backoff needs no second
--- lookup per show. The season and episode branches are uncorrelated, so each
--- list is built once per statement from its retry table (CROSS JOIN keeps the
--- small retry table outermost) instead of walking every season and episode of
--- every show. The OR only builds them when a show has no show-level retry row.
+-- The season and episode branches are uncorrelated so each list is built once
+-- from its retry table (CROSS JOIN keeps the small retry table outermost)
+-- instead of walking every season and episode; the OR builds them only when a
+-- show has no show-level retry row.
 SELECT sqlc.embed(s), r.show_id IS NOT NULL AS pending_retry, r.attempts AS retry_attempts, r.last_attempt_at
 FROM shows s LEFT JOIN show_tmdb_retries r ON r.show_id = s.id
 WHERE s.id > sqlc.arg(after_id) AND (
@@ -170,7 +163,6 @@ DELETE FROM show_episode_files WHERE file_id = ?;
 SELECT file_id, episode_id FROM show_episode_files ORDER BY file_id, episode_order;
 
 -- name: GetShowScanEpisodeLinksUnder :many
--- GetShowScanEpisodeLinks for the files GetShowScanIndexUnder returns.
 SELECT l.file_id, l.episode_id FROM show_episode_files l JOIN show_files f ON f.id = l.file_id
 WHERE f.file_path = sqlc.arg(path) OR (f.file_path >= sqlc.arg(lower) AND f.file_path < sqlc.arg(upper))
 ORDER BY l.file_id, l.episode_order;
@@ -183,16 +175,14 @@ ON CONFLICT (file_id) DO UPDATE SET mtime_ns = excluded.mtime_ns, ctime_ns = exc
 SELECT f.id, f.season_id, f.file_path, f.size, fp.mtime_ns, fp.ctime_ns, fp.device, fp.inode FROM show_files f LEFT JOIN show_file_fingerprints fp ON fp.file_id = f.id;
 
 -- name: GetShowScanIndexUnder :many
--- GetShowScanIndex for one path a run of watcher-detected changes covers;
--- lower and upper bound its children as in GetMovieScanIndexUnder.
 SELECT f.id, f.season_id, f.file_path, f.size, fp.mtime_ns, fp.ctime_ns, fp.device, fp.inode FROM show_files f LEFT JOIN show_file_fingerprints fp ON fp.file_id = f.id
 WHERE f.file_path = sqlc.arg(path) OR (f.file_path >= sqlc.arg(lower) AND f.file_path < sqlc.arg(upper));
 
 -- name: DeleteMissingShowFile :one
 DELETE FROM show_files WHERE id = ? AND file_path = ? RETURNING season_id;
 
--- Pruning is scoped to the season a file change touched: cascades leave the
--- catalog rows behind, and a full-table NOT EXISTS per file did not scale.
+-- Pruning is scoped to the touched season: a full-table NOT EXISTS per file did
+-- not scale.
 -- name: PruneShowSeasonEpisodes :exec
 DELETE FROM show_episodes WHERE show_episodes.season_id = ? AND NOT EXISTS (SELECT 1 FROM show_episode_files l WHERE l.episode_id = show_episodes.id);
 
@@ -363,19 +353,9 @@ DELETE FROM show_episode_guest_cast WHERE episode_id = ?;
 -- name: CreateShowEpisodeGuestCast :exec
 INSERT INTO show_episode_guest_cast (episode_id, artist_id, character, cast_order, credit_id, episode_count) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
 
--- ============================================================================
--- Show details page reads.
---
--- The queries below build the show details payload. Like GetLatestShows above,
--- they are explicit projections that never expose directory_path or local_name,
--- and they address a season by its number rather than by an internal row id;
--- the rest of the queries above serve the scanner.
--- ============================================================================
-
 -- name: GetShowDetails :one
--- Show header for the details page. Omits the filesystem columns and the
--- fields the page does not render (adult, imdb_id, homepage, popularity,
--- timestamps).
+-- Explicit projections never expose directory_path or local_name; seasons are
+-- addressed by number, not internal id.
 SELECT
   id,
   name,
@@ -402,11 +382,8 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: GetShowSeasonSummaries :many
--- Seasons with the count of episodes actually present. Pruning deletes episodes
--- that lost their last file, so a stored episode always has one and the stored
--- count is the available count; TMDB's tmdb_episode_count rides alongside it so
--- the page can state how much of a season is here. Specials (season 0) sort
--- last rather than first.
+-- Pruning deletes episodes that lost their last file, so the stored count is
+-- the available count. Specials (season 0) sort last.
 SELECT
   s.id,
   s.season_number,
@@ -426,7 +403,6 @@ ORDER BY
   s.season_number;
 
 -- name: GetShowSeasonSummaryByNumber :one
--- The GetShowSeasonSummaries aggregate for one season, addressed by number.
 SELECT
   s.id,
   s.season_number,
@@ -444,12 +420,9 @@ WHERE s.show_id = ?
 GROUP BY s.id;
 
 -- name: GetShowEpisodesBySeasonNumber :many
--- Episodes of one season, addressed by (show_id, season_number) so the route
--- never exposes an internal season id. Carries no file, stream, codec, or
--- chapter data: those belong to a physical file, and one file can back several
--- episodes. The requesting user's watch progress rides along so the episode
--- list can show resume and watched state without a query per row; the CAST
--- keeps sqlc typing `watched` as a plain bool across the LEFT JOIN.
+-- Addressed by (show_id, season_number) so the route never exposes an internal
+-- season id. No file data: one file can back several episodes. The CAST keeps
+-- sqlc typing `watched` as a plain bool across the LEFT JOIN.
 SELECT
   e.id,
   e.episode_number,
@@ -474,8 +447,6 @@ WHERE s.show_id = sqlc.arg(show_id)
 ORDER BY e.episode_number;
 
 -- name: GetShowEpisodePlaybackDetails :one
--- Player header for one episode: the episode row plus the season number and
--- show identity the page titles itself with and navigates back to.
 SELECT
   e.id,
   e.episode_number,
@@ -501,15 +472,9 @@ WHERE e.id = ?
 LIMIT 1;
 
 -- name: GetShowNextEpisode :one
--- The episode the player advances to when one ends: the first episode of the
--- same show that sorts after the current one in the order the season listing
--- uses (specials last, then season, then episode number). A candidate has to
--- own a file, and the file playback would pick for it has to be one other than
--- the file that just played: that skips both metadata-only episodes the
--- scanner knows but has no media for and the siblings of a combined file,
--- since that file plays whole and they have already been seen. The requesting
--- user's progress rides along so the player can resume the next episode where
--- it was left.
+-- Next episode in season-listing order (specials last). The candidate's
+-- selected file must differ from the one that just played, which skips
+-- metadata-only episodes and siblings of a combined file.
 SELECT
   n.id,
   ns.season_number,
@@ -543,19 +508,16 @@ WHERE c.id = sqlc.arg(episode_id)
       )
     )
   )
-  -- The EXISTS earns its place: an episode with no file has a NULL MIN, and
-  -- NULL IS NOT <id> is true, so the comparison below would offer it.
+  -- The EXISTS matters: an episode with no file has a NULL MIN, and NULL IS NOT
+  -- <id> is true.
   AND EXISTS (
     SELECT 1
     FROM show_episode_files AS nl
     WHERE nl.episode_id = n.id
   )
   -- Playback resolves an episode to its lowest file id (GetShowFileForEpisode),
-  -- so it is the candidate's selected file, not merely some file it owns, that
-  -- has to differ from the one that just played. IS NOT, not <>, so a current
-  -- episode with no file of its own (a metadata-only row the player cannot
-  -- reach anyway) still names a next episode instead of comparing against NULL
-  -- and matching nothing.
+  -- so that selected file must differ. IS NOT, not <>, so a current episode
+  -- with no file still names a next one.
   AND (
     SELECT MIN(nl.file_id)
     FROM show_episode_files AS nl
@@ -572,12 +534,9 @@ ORDER BY
 LIMIT 1;
 
 -- name: GetShowFileForEpisode :one
--- The physical file behind an episode, for playback and for direct streaming.
--- An episode may be linked to more than one file (duplicate copies), so the
--- lowest file id is the deterministic playback target; a combined file is
--- returned whole, playback never seeks to a guessed episode offset. Ordering on
--- l.file_id (equal to f.id through the join) lets the (episode_id, file_id)
--- primary key supply the order.
+-- The lowest file id is the deterministic playback target for duplicate copies;
+-- a combined file is returned whole. Ordering on l.file_id lets the
+-- (episode_id, file_id) primary key supply the order.
 SELECT
   f.id,
   f.season_id,
@@ -596,15 +555,14 @@ ORDER BY l.file_id
 LIMIT 1;
 
 -- name: GetShowFileEpisodeIDs :many
--- Episodes linked to a file, read before a deletion cascades the links away so
--- the per-episode runtime caches can be evicted after commit.
+-- Read before a deletion cascades the links away, so runtime caches can be
+-- evicted after commit.
 SELECT episode_id
 FROM show_episode_files
 WHERE file_id = ?
 ORDER BY episode_order;
 
 -- name: GetShowVideoStreamsByFileID :many
--- Video streams of a show file, in the same order the movie twin uses.
 SELECT
   id,
   file_id,
@@ -679,14 +637,9 @@ WHERE file_id = ?
 ORDER BY start_time;
 
 -- name: GetCastByShowID :many
--- Aggregate cast with artist name and profile. show_cast has no row id, so
--- credit_id is the stable identity; TMDB can credit one artist with several
--- roles, which is why the artist id alone will not do.
---
--- Capped at 100 rows. TMDB aggregate credits for a long-running show reach into
--- the thousands, while the details page bills a few dozen; the cap follows
--- cast_order, so the billing TMDB considers most relevant is what survives it.
--- The cap is part of the HTTP contract - see docs/openapi.json.
+-- credit_id is the stable identity (show_cast has no row id; one artist can
+-- have several roles). Capped at 100 rows, following cast_order; the cap is
+-- part of the HTTP contract (docs/openapi.json).
 SELECT
   sc.credit_id,
   sc.artist_id,
@@ -706,8 +659,7 @@ ORDER BY
 LIMIT 100;
 
 -- name: GetCrewByShowID :many
--- Aggregate crew with artist name. credit_id is the stable identity, as in
--- GetCastByShowID, and the same 100-row cap applies for the same reason.
+-- Same 100-row cap as GetCastByShowID.
 SELECT
   sc.credit_id,
   sc.artist_id,
@@ -728,7 +680,6 @@ ORDER BY
 LIMIT 100;
 
 -- name: GetCreatorsByShowID :many
--- Series creators, billed ahead of the aggregate crew on the details page.
 SELECT
   a.id,
   a.tmdb_id,
@@ -741,7 +692,6 @@ WHERE sc.show_id = ?
 ORDER BY a.name;
 
 -- name: GetGenresByShowID :many
--- Genres linked to a show (for details view).
 SELECT
   g.id,
   g.tag
@@ -752,8 +702,6 @@ WHERE sg.show_id = ?
 ORDER BY g.tag;
 
 -- name: GetNetworksByShowID :many
--- Networks linked to a show, with the logo and country the About section
--- renders. The only query in the project that reads networks.
 SELECT
   n.id,
   n.name,
@@ -766,7 +714,6 @@ WHERE sn.show_id = ?
 ORDER BY n.name;
 
 -- name: GetProductionCompaniesByShowID :many
--- Production companies linked to a show (for details view).
 SELECT
   pc.id,
   pc.name
@@ -777,7 +724,6 @@ WHERE spc.show_id = ?
 ORDER BY pc.name;
 
 -- name: GetShowExtraVideos :many
--- List all extra videos (trailers, special features) linked to a show.
 SELECT
   ev.id,
   ev.title,
@@ -793,17 +739,13 @@ ORDER BY
   ev.title;
 
 -- name: MoveShowFile :execrows
--- A file renamed or moved within its season keeps its row. Processing then
--- checks it like any other file, and links it to the episodes its new name
--- gives.
 UPDATE show_files SET file_path = sqlc.arg(new_path), file_name = sqlc.arg(file_name)
 WHERE id = sqlc.arg(id) AND file_path = sqlc.arg(file_path);
 
 -- name: MoveShowDirectory :one
--- A renamed show folder keeps its show, seasons and episodes, and with them
--- watch progress. Its local name follows the folder, and so does an unmatched
--- show's display name. A folder that already has a show is left alone. The
--- caller rolls the move back for a matched show the new name contradicts.
+-- A renamed show folder keeps its show, seasons, episodes and watch progress; a
+-- folder that already has a show is left alone. The caller rolls the move back
+-- for a matched show the new name contradicts.
 UPDATE shows SET
  directory_path = sqlc.arg(new_path),
  local_name = sqlc.arg(local_name),

@@ -37,8 +37,8 @@ type AddMovieToPlaylistParams struct {
 	AddedBy    sql.NullInt64 `json:"added_by"`
 }
 
-// Zero rows affected means the movie was already in the playlist; the unique
-// constraint replaces a separate membership pre-check.
+// Zero rows affected means already in the playlist; the unique constraint
+// replaces a membership pre-check.
 func (q *Queries) AddMovieToPlaylist(ctx context.Context, arg AddMovieToPlaylistParams) (int64, error) {
 	result, err := q.exec(ctx, q.addMovieToPlaylistStmt, addMovieToPlaylist, arg.PlaylistID, arg.MovieID, arg.AddedBy)
 	if err != nil {
@@ -93,7 +93,6 @@ type GetPlaylistMoviesPaginatedAscRow struct {
 	Certification sql.NullString `json:"certification"`
 }
 
-// Title order matches GET /api/movies/library sort=asc.
 func (q *Queries) GetPlaylistMoviesPaginatedAsc(ctx context.Context, arg GetPlaylistMoviesPaginatedAscParams) ([]GetPlaylistMoviesPaginatedAscRow, error) {
 	rows, err := q.query(ctx, q.getPlaylistMoviesPaginatedAscStmt, getPlaylistMoviesPaginatedAsc, arg.PlaylistID, arg.Limit, arg.Offset)
 	if err != nil {

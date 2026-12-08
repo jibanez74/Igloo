@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// SearchArtists lists the artists a search for name finds, in Spotify's order
-// of relevance.
 func (c *Client) SearchArtists(ctx context.Context, name string) ([]FullArtist, error) {
 	ctx, cancel := spotifyRequestContext(ctx)
 	defer cancel()
@@ -23,7 +21,6 @@ func (c *Client) SearchArtists(ctx context.Context, name string) ([]FullArtist, 
 	return results.Artists.Items, nil
 }
 
-// GetArtist loads an artist by id.
 func (c *Client) GetArtist(ctx context.Context, id ID) (*FullArtist, error) {
 	ctx, cancel := spotifyRequestContext(ctx)
 	defer cancel()

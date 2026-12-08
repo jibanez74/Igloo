@@ -12,45 +12,35 @@ import (
 	"igloo/cmd/internal/providerhttp"
 )
 
-// The cover-art stage of the background worker gives the albums with no
-// cover of their own, and none from Apple, the front cover of their
-// MusicBrainz release group: the Cover Art Archive's, else, with a fanart.tv
-// key, fanart.tv's. Either wins over the cover of the album's Spotify match;
-// a cover Apple sets later wins over all of them.
+// The cover-art stage gives albums with no cover of their own, and none from
+// Apple, the front cover of their MusicBrainz release group: the Cover Art
+// Archive's, else fanart.tv's with a key. Either wins over the album's Spotify
+// match cover; a cover Apple sets later wins over all of them.
 
-// StageCoverArt mirrors the lookups stage enum in docs/openapi.json.
 const StageCoverArt LookupStage = "cover-art"
 
 const (
 	musicProviderCoverArt = "coverartarchive"
 	musicProviderFanart   = "fanarttv"
-	// artReasonNone is the reason of a provider outcome with no art.
-	artReasonNone = "no_art"
+	artReasonNone         = "no_art"
 )
 
-// CoverArtService is the part of the Cover Art Archive client the worker
-// uses.
 type CoverArtService interface {
 	GroupFront(ctx context.Context, groupID string) (string, error)
 }
 
-// FanartService is the part of the fanart.tv client the worker uses.
 type FanartService interface {
 	Artist(ctx context.Context, mbid string) (fanarttv.Artist, error)
 	AlbumCover(ctx context.Context, groupID string) (string, error)
 }
 
-// coverArtFound is what one album's lookup asked and found; a provider it
-// did not ask is nil.
 type coverArtFound struct {
-	caa, fanart *lookedUp
-	// fanartRefused marks a fanart.tv refusal, which waits for the retry pass.
+	caa, fanart   *lookedUp
 	fanartRefused bool
 }
 
-// keptAfterFailure reports a lookup that failed and found no cover of its
-// own: a cover the album holds is one an earlier lookup found, so the lookup
-// is not a match.
+// A cover the album holds came from an earlier lookup, so a failed lookup that
+// found none of its own is not a match.
 func (f coverArtFound) keptAfterFailure() bool {
 	failed := f.fanartRefused
 	for _, looked := range []*lookedUp{f.caa, f.fanart} {
@@ -65,11 +55,8 @@ func (f coverArtFound) keptAfterFailure() bool {
 	return failed
 }
 
-// needsCoverArt reports an album the stage gives a cover to: one with a
-// release group and no cover but the lookup stages' own, whose lookup is due,
-// or whose cover is not the one they found. An album that lost its release
-// group still holding covers found for it is one too: they are not its, and
-// the stage drops them without asking.
+// An album that lost its release group still holding covers found for it is
+// due too: they are not its, and the stage drops them without asking.
 func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool, now time.Time) bool {
 	group := row.MusicbrainzReleaseGroupID.String
 	if row.CoverLocal.Valid {
@@ -90,9 +77,8 @@ func needsCoverArt(row database.GetMusicAlbumCoverArtLookupRow, withFanart bool,
 	return row.CoverSource != stageCover(row)
 }
 
-// stageCover is the cover ApplyMusicAlbumArtCover gives the album: Spotify's
-// first for a match fixed on Spotify, else the archive's, fanart.tv's, then
-// Spotify's.
+// Spotify's first for a match fixed on Spotify, else the archive's, fanart.tv's,
+// then Spotify's.
 func stageCover(row database.GetMusicAlbumCoverArtLookupRow) sql.NullString {
 	if row.MatchLocked.String == musicProviderSpotify {
 		return firstValid(row.SpotifyCover, row.CaaCover, row.FanarttvCover)
@@ -100,7 +86,6 @@ func stageCover(row database.GetMusicAlbumCoverArtLookupRow) sql.NullString {
 	return firstValid(row.CaaCover, row.FanarttvCover, row.SpotifyCover)
 }
 
-// coverArtStage gives covers to the albums in ids that need one.
 func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
 	settings := s.LookupSettings()
 	if !settings.Enabled || s.CoverArt == nil {
@@ -133,8 +118,6 @@ func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
 	})
 }
 
-// lookUpCoverArt asks the Cover Art Archive for the album's release group
-// when its outcome is due, then fanart.tv when the archive has none.
 func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row database.GetMusicAlbumCoverArtLookupRow, now time.Time) (coverArtFound, error) {
 	group := row.MusicbrainzReleaseGroupID.String
 	var found coverArtFound
@@ -154,9 +137,9 @@ func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row 
 	if fanart == nil || caaCover != "" || !outcomeDue(row.FanarttvStatus, row.FanarttvCandidate, row.FanarttvRetryAfter, group, now) {
 		return found, nil
 	}
-	// fanart.tv only fills gaps, so its failure is its own outcome: it never
-	// costs what the archive answered or stops the stage. A refusal records
-	// nothing, and the next pass asks again.
+	// fanart.tv only fills gaps, so its failure is its own outcome: it never costs
+	// what the archive answered or stops the stage. A refusal records nothing and
+	// the next pass asks again.
 	url, err := fanart.AlbumCover(ctx, group)
 	switch {
 	case errors.Is(err, providerhttp.ErrUnavailable):
@@ -170,9 +153,8 @@ func (s *Scanner) lookUpCoverArt(ctx context.Context, fanart FanartService, row 
 	return found, nil
 }
 
-// saveCoverArt stores the covers found and the outcomes, and gives the album
-// the cover. It writes nothing for an album deleted since it was read, or
-// whose release group changed meanwhile.
+// Writes nothing for an album deleted since it was read, or whose release group
+// changed meanwhile.
 func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.GetMusicAlbumCoverArtLookupRow, found coverArtFound) (string, bool, error) {
 	group := row.MusicbrainzReleaseGroupID.String
 	status, changed := musicStatusUnmatched, false
@@ -191,14 +173,13 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 			status = lookupSkipped
 			return nil
 		}
-		// A cover found for another release group than the album's is not
-		// its, nor is any for an album with none. art_group, not the
-		// outcomes a refresh or a key change may have forgotten, says which
-		// group the covers are for, so a lookup that fails then keeps them.
+		// A cover found for another release group, or for an album with none, is not
+		// its. art_group, not the outcomes a refresh may have forgotten, says which
+		// group the covers are for.
 		caa, fanart := current.CaaCover, current.FanarttvCover
 		if group == "" || current.ArtGroup.String != group {
-			// The outcomes that found the dropped covers go with them, so a
-			// group the album gets back is asked again.
+			// The outcomes that found the dropped covers go with them, so a group the
+			// album gets back is asked again.
 			if caa.Valid || fanart.Valid {
 				err = q.DeleteMusicAlbumArtOutcomes(ctx, row.ID)
 				if err != nil {
@@ -253,7 +234,6 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 	return status, changed, err
 }
 
-// firstValid is the first of values that is set, as SQL's COALESCE.
 func firstValid(values ...sql.NullString) sql.NullString {
 	for _, value := range values {
 		if value.Valid {

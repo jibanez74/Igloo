@@ -6,8 +6,6 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: GetUserIsAdmin :one
--- Narrow admin check for hot paths (middleware, notification actions);
--- avoids shipping the full user row with its password hash.
 SELECT
   is_admin
 FROM users
@@ -15,8 +13,8 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: GetUserSummary :one
--- The public face of a user shown on resources other users can open (playlist
--- owner, watch-room members): no email, password hash, admin flag or PIN.
+-- No email, password hash, admin flag or PIN: shown on resources other users
+-- can open.
 SELECT
   id,
   name,
@@ -83,8 +81,6 @@ WHERE id = ?
 RETURNING id, name, email, is_admin, avatar, pin, created_at, updated_at;
 
 -- name: UpdateUserPassword :one
--- Bumping session_version ends every cookie session that recorded the old
--- one (see IsAuth).
 UPDATE users
 SET
   password = ?,
@@ -117,8 +113,6 @@ DELETE FROM users
 WHERE id = ?;
 
 -- name: GetAllUsers :many
--- has_pin instead of the PIN itself: the admin listing only shows whether one
--- is set, so the values never leave the database.
 SELECT
   id,
   name,

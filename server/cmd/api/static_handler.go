@@ -19,7 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Missing embedded assets must 404; index.html fallback breaks module MIME checks.
+// Missing embedded assets must 404; an index.html fallback breaks module MIME checks.
 func embeddedPathLooksLikeStaticAsset(relPath string) bool {
 	ext := strings.ToLower(filepath.Ext(relPath))
 	switch ext {
@@ -36,7 +36,6 @@ func embeddedPathLooksLikeStaticAsset(relPath string) bool {
 	}
 }
 
-// ServeStaticFiles serves configured static files with traversal protection.
 func (app *Application) ServeStaticFiles(w http.ResponseWriter, r *http.Request) {
 	requestedPath := chi.URLParam(r, "*")
 
@@ -55,8 +54,7 @@ func (app *Application) ServeStaticFiles(w http.ResponseWriter, r *http.Request)
 
 	info, err := os.Stat(fullPath)
 	if err != nil {
-		// ENOTDIR is a path that runs through a file (posters/a.png/b.png):
-		// as missing as ENOENT, and not worth an error in the log.
+		// ENOTDIR (a path through a file) is as missing as ENOENT.
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			http.Error(w, "Not Found", http.StatusNotFound)
 		} else {
@@ -86,11 +84,8 @@ func (app *Application) ServeStaticFiles(w http.ResponseWriter, r *http.Request)
 		contentType = "application/octet-stream"
 	}
 
-	// A file's URL changes whenever its bytes are meant to: an avatar upload
-	// gets a new name and an artwork copy carries a ?v= version, so the
-	// response never needs revalidating. It is private because the route needs
-	// a session or a device token; a shared cache must not hand it to anyone
-	// else.
+	// A file's URL changes whenever its bytes do, so it never needs revalidating.
+	// Private: the route needs a session or device token.
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -99,11 +94,9 @@ func (app *Application) ServeStaticFiles(w http.ResponseWriter, r *http.Request)
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 
-// removeVaryToken drops token from the Vary header, keeping any others. The
-// static route needs the session for cookie auth, so it stays inside the
-// session middleware, which adds Vary: Cookie to every response. The bytes are
-// the same for every reader, though, and a browser caching on the cookie
-// threw every image away whenever the cookie changed, at each sign-in.
+// The route stays inside the session middleware, which adds Vary: Cookie, but
+// the bytes are the same for every reader and a cookie-keyed cache dropped every
+// image at each sign-in.
 func removeVaryToken(header http.Header, token string) {
 	var kept []string
 	for _, value := range header.Values("Vary") {
@@ -120,12 +113,8 @@ func removeVaryToken(header http.Header, token string) {
 	}
 }
 
-// frontendAsset is one embedded SPA file, read and fingerprinted once so the
-// request path serves from memory with ETag revalidation instead of
-// re-reading the embedded filesystem on every hit. Text files also keep a
-// gzip copy, compressed once with them, which cuts the bundle to about a
-// third for a client off the LAN; gzipped is nil when it would not save
-// enough to be worth a second representation.
+// One embedded SPA file read and fingerprinted once. gzipped is nil when it would
+// not save enough to be worth a second representation.
 type frontendAsset struct {
 	content     []byte
 	contentType string
@@ -134,14 +123,11 @@ type frontendAsset struct {
 	gzipETag    string
 }
 
-// loadFrontendAssets walks the webdist tree of fsys once. webdist is ~3 MB, so
-// holding the decoded copies in memory is cheap next to re-reading and
-// re-allocating them per request.
+// webdist is ~3 MB, cheap to hold in memory.
 func loadFrontendAssets(fsys fs.FS) map[string]*frontendAsset {
 	assets := make(map[string]*frontendAsset)
 
-	// A missing or unreadable webdist degrades to the same "frontend not found"
-	// responses the per-request reads produced, so the walk error is dropped.
+	// A missing webdist degrades to the same "frontend not found" responses.
 	_ = fs.WalkDir(fsys, "webdist", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -182,8 +168,6 @@ func loadFrontendAssets(fsys fs.FS) map[string]*frontendAsset {
 	return assets
 }
 
-// frontendAssetCompresses reports whether a file is text, which gzip shrinks;
-// fonts and raster images are compressed already.
 func frontendAssetCompresses(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".js", ".mjs", ".cjs", ".css", ".map", ".html", ".svg", ".json", ".webmanifest", ".txt", ".ico":
@@ -207,8 +191,6 @@ func gzipFrontendAsset(content []byte) ([]byte, error) {
 	return compressed.Bytes(), nil
 }
 
-// acceptsGzip reports whether the request's Accept-Encoding lists gzip
-// without refusing it through q=0.
 func acceptsGzip(r *http.Request) bool {
 	for _, header := range r.Header.Values("Accept-Encoding") {
 		for part := range strings.SplitSeq(header, ",") {
@@ -218,7 +200,6 @@ func acceptsGzip(r *http.Request) bool {
 				continue
 			}
 
-			// Parameter names are case-insensitive, so Q=0 refuses gzip too.
 			for param := range strings.SplitSeq(params, ";") {
 				name, quality, _ := strings.Cut(param, "=")
 				if !strings.EqualFold(strings.TrimSpace(name), "q") {
@@ -233,9 +214,8 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
-// frontendContentType resolves an embedded file's Content-Type. The web
-// manifest is pinned because Go's built-in table lacks .webmanifest and the
-// host's mime.types may too, and nosniff rejects the octet-stream fallback.
+// The web manifest is pinned: Go's table and the host's mime.types may lack
+// it, and nosniff rejects the octet-stream fallback.
 func frontendContentType(path string) string {
 	ext := filepath.Ext(path)
 	if strings.EqualFold(ext, ".webmanifest") {
@@ -258,17 +238,14 @@ func (app *Application) frontendAssetFor(fsPath string) (*frontendAsset, bool) {
 	return asset, ok
 }
 
-// frontendCacheControl picks the cache policy for an embedded file. Only
-// Vite's content-hashed output under assets/ is immutable. HTML must never be
-// stored so deploys are picked up, and the remaining fixed-name files
-// (manifest, icons, robots.txt, fonts) revalidate against their ETag.
+// Only Vite's content-hashed assets/ output is immutable; HTML is never stored
+// so deploys are picked up.
 func frontendCacheControl(fsPath string) string {
 	switch {
 	case strings.HasSuffix(fsPath, ".html"):
 		return "no-cache, no-store, must-revalidate"
 	case strings.HasPrefix(fsPath, "webdist/assets/"):
-		// immutable spares the revalidation Firefox and Safari otherwise
-		// send for every asset on a reload.
+		// immutable spares the revalidation Firefox and Safari send on reload.
 		return "public, max-age=31536000, immutable"
 	default:
 		return "no-cache"
@@ -279,8 +256,7 @@ func serveFrontendAsset(w http.ResponseWriter, r *http.Request, asset *frontendA
 	w.Header().Set("Cache-Control", frontendCacheControl(fsPath))
 	w.Header().Set("Content-Type", asset.contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// Igloo is a private server: keep every page and asset out of search
-	// indexes, including for crawlers that never run the SPA's robots meta.
+	// Private server: keep every page and asset out of search indexes.
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 
 	content := asset.content
@@ -292,19 +268,15 @@ func serveFrontendAsset(w http.ResponseWriter, r *http.Request, asset *frontendA
 			content = asset.gzipped
 			etag = asset.gzipETag
 			w.Header().Set("Content-Encoding", "gzip")
-			// ServeContent leaves Content-Length unset once Content-Encoding
-			// is, assuming the bytes are compressed as they are written.
+			// ServeContent leaves Content-Length unset once Content-Encoding is set.
 			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 		}
 	}
 	w.Header().Set("ETag", etag)
 
-	// Embedded files carry no modtime; the ETag drives conditional requests.
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(content))
 }
 
-// ServeFrontend serves the React SPA from embedded files, or redirects to the Vite dev
-// server when VITE_DEV_SERVER is set (e.g. VITE_DEV_SERVER=http://localhost:3000 for make dev).
 func (app *Application) ServeFrontend(w http.ResponseWriter, r *http.Request) {
 	viteURL := viteDevServerURL()
 	if viteURL != "" {
@@ -331,7 +303,6 @@ func (app *Application) ServeFrontend(w http.ResponseWriter, r *http.Request) {
 
 	requestedPath = filepath.Clean(requestedPath)
 
-	// embed.FS uses webdist/... paths with forward slashes.
 	fsPath := filepath.Join("webdist", requestedPath)
 	fsPath = filepath.ToSlash(fsPath)
 
@@ -340,7 +311,6 @@ func (app *Application) ServeFrontend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A directory request serves its own index.html when one exists.
 	if asset, ok := app.frontendAssetFor(fsPath + "/index.html"); ok {
 		serveFrontendAsset(w, r, asset, fsPath+"/index.html")
 		return
@@ -359,7 +329,6 @@ func (app *Application) ServeFrontend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// SPA fallback: any other path serves the root index.html.
 	asset, ok := app.frontendAssetFor("webdist/index.html")
 	if !ok {
 		app.Logger.Error("failed to find index.html in embedded filesystem")

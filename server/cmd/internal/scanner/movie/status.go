@@ -4,7 +4,6 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// Status is the current or latest run. The counters mirror docs/openapi.json.
 type Status struct {
 	scanner.Progress
 	scanner.Counts

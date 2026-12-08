@@ -160,9 +160,6 @@ func (s *Scanner) persistResolvedTrackTx(ctx context.Context, qtx *database.Quer
 	return trackID, nil
 }
 
-// trackContributions reads the album and artists the track at path currently
-// contributes to, so a rewrite or delete can reconcile both sides. found is
-// false when no track has that path.
 func trackContributions(ctx context.Context, qtx *database.Queries, path string) (sql.NullInt64, []int64, bool, error) {
 	rows, err := qtx.MusicTrackAffected(ctx, path)
 	if err != nil || len(rows) == 0 {
@@ -177,11 +174,9 @@ func trackContributions(ctx context.Context, qtx *database.Queries, path string)
 	return rows[0].AlbumID, artists, true, nil
 }
 
-// uniqueIDs concatenates id groups in first-sighting order, dropping repeats.
-// A rescan of an unchanged track sees the same artist and the same album in
-// both the old and the new set, and every Reconcile* statement re-evaluates a
-// correlated vote aggregate, so reconciling twice is not free. It also avoids
-// appending into a caller's backing array.
+// Every Reconcile* statement re-evaluates a correlated vote aggregate and a
+// rescan of an unchanged track sees the same ids in the old and new set, so
+// reconciling twice is not free. Also avoids appending into a caller's array.
 func uniqueIDs(groups ...[]int64) []int64 {
 	seen := make(map[int64]bool)
 	unique := make([]int64, 0)
@@ -207,8 +202,6 @@ func validIDs(ids ...sql.NullInt64) []int64 {
 	return present
 }
 
-// persistMusician returns the artist a credit names: the one an earlier
-// credit of that name created, else a new one.
 func persistMusician(ctx context.Context, qtx *database.Queries, input resolvedMusician) (int64, error) {
 	key := scanner.NormalizedScanCacheKey(input.name)
 	id, err := qtx.FindMusicArtistIdentity(ctx, key)
@@ -222,8 +215,6 @@ func persistMusician(ctx context.Context, qtx *database.Queries, input resolvedM
 	return row.ID, qtx.SaveMusicArtistIdentity(ctx, database.SaveMusicArtistIdentityParams{IdentityKey: key, MusicianID: row.ID})
 }
 
-// persistAlbum returns the album a track's tags name: the one an earlier
-// track of that title and album artist created, else a new one.
 func persistAlbum(ctx context.Context, qtx *database.Queries, input resolvedAlbum) (int64, error) {
 	keys := database.FindMusicAlbumIdentityParams{TitleKey: scanner.NormalizedScanCacheKey(input.title), ArtistKey: scanner.NormalizedScanCacheKey(input.albumArtist)}
 	id, err := qtx.FindMusicAlbumIdentity(ctx, keys)
@@ -263,10 +254,6 @@ func (s *Scanner) syncTrackMusicians(ctx context.Context, qtx *database.Queries,
 	return nil
 }
 
-// saveCreditMetadata rewrites a track's per-credit votes: each credit's
-// explicit sort value, and its MusicBrainz artist id when artistIDs, from
-// pairableArtistIDs, has one per credit. ids are the credits' musicians, in
-// credit order.
 func saveCreditMetadata(ctx context.Context, qtx *database.Queries, trackID int64, credits []resolvedMusician, ids []int64, artistIDs []string) error {
 	err := qtx.DeleteMusicCreditMetadata(ctx, trackID)
 	if err != nil {
@@ -296,8 +283,6 @@ func saveCreditMetadata(ctx context.Context, qtx *database.Queries, trackID int6
 	return nil
 }
 
-// reconcileArtist and reconcileAlbum re-run every vote over the entity's
-// current tracks after its tracks or credits change.
 func reconcileArtist(ctx context.Context, qtx *database.Queries, id int64) error {
 	for _, update := range []func(context.Context, int64) error{qtx.ReconcileMusicArtistSort, qtx.ReconcileMusicArtistMusicBrainzID} {
 		err := update(ctx, id)
@@ -308,9 +293,6 @@ func reconcileArtist(ctx context.Context, qtx *database.Queries, id int64) error
 	return nil
 }
 
-// albumLostTrack reconciles an album a deleted track left, and has the
-// Spotify stage judge its match again when the tracks that paired with it
-// went.
 func albumLostTrack(ctx context.Context, qtx *database.Queries, id int64) error {
 	err := qtx.ReopenMusicAlbumSpotifyPairing(ctx, id)
 	if err != nil {

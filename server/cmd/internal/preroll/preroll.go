@@ -19,7 +19,6 @@ const (
 	DefaultCount = 2
 )
 
-// Sources lists the accepted preference values; the OpenAPI enum mirrors it.
 var Sources = []string{SourceLibrary, SourceTheaters, SourceBoth}
 
 var (
@@ -27,7 +26,6 @@ var (
 	ErrInvalidSource = errors.New("trailer source must be library, theaters or both")
 )
 
-// Preferences are the only pre-roll values stored on an account.
 type Preferences struct {
 	Enabled bool
 	Count   int
@@ -49,8 +47,6 @@ func ValidatePreferences(prefs Preferences) error {
 	return nil
 }
 
-// Trailer is one queue entry. Source is SourceLibrary or SourceTheaters;
-// MovieID is set for library entries and TmdbID whenever it is known.
 type Trailer struct {
 	Title      string
 	YouTubeKey string
@@ -59,13 +55,9 @@ type Trailer struct {
 	TmdbID     int64
 }
 
-// Select builds the queue: theaters trailers first, then library trailers,
-// like a real cinema. The library pool is consumed in the order given (the
-// query already randomizes it); the theaters pool is shuffled with rng, so
-// tests inject a seeded generator. Entries are deduplicated by TMDB id, an
-// entry from either pool matching excludeTmdbID (the movie about to play, which
-// another library row may share as a second file or edition) is dropped, and a
-// share one pool cannot fill is topped up from the other.
+// The library pool is consumed in the order given (the query already randomizes
+// it). An entry matching excludeTmdbID, the movie about to play, is dropped
+// since another library row may share it as a second file or edition.
 func Select(prefs Preferences, library, theaters []Trailer, excludeTmdbID int64, rng *rand.Rand) []Trailer {
 	queue := make([]Trailer, 0, prefs.Count)
 	if !prefs.Enabled || prefs.Count <= 0 {
@@ -113,8 +105,6 @@ func shares(prefs Preferences) (theaters, library int) {
 	}
 }
 
-// take removes up to want entries from the head of pool, skipping TMDB ids
-// already chosen, and returns the remaining pool and the chosen entries.
 func take(pool []Trailer, want int, seen map[int64]struct{}) (remaining, chosen []Trailer) {
 	chosen = make([]Trailer, 0, want)
 	index := 0

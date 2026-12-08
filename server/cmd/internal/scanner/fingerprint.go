@@ -16,8 +16,7 @@ import (
 
 const FileQuietPeriod = 60 * time.Second
 
-// FileFingerprint is the baseline of a successfully processed regular file.
-// Device and inode use decimal text so SQLite never truncates unsigned IDs.
+// Device and inode are decimal text so SQLite never truncates unsigned IDs.
 type FileFingerprint struct {
 	Size    int64
 	MtimeNS int64
@@ -43,8 +42,6 @@ const (
 	FileChanged   DeferralReason = "file changed during inspection or processing"
 )
 
-// FileDeferral also carries the observed fingerprint when a later validation
-// detects a change.
 type FileDeferral struct {
 	Reason      DeferralReason
 	Fingerprint FileFingerprint
@@ -52,9 +49,8 @@ type FileDeferral struct {
 
 func (d *FileDeferral) Error() string { return string(d.Reason) }
 
-// FileInspection owns a descriptor for new or changed files. Call Close
-// after processing, and Validate after resolution and immediately before commit.
-// It has no scan index, directory walker, scheduler, or scan-lifetime state.
+// FileInspection owns a descriptor; call Close after processing and Validate
+// after resolution and right before commit.
 type FileInspection struct {
 	Outcome      FileOutcome
 	Fingerprint  FileFingerprint
@@ -66,13 +62,10 @@ type FileInspection struct {
 	entry        FileFingerprint
 }
 
-// StoredFingerprint rebuilds the persisted baseline from the nullable scan
-// index columns every catalog shares.
 func StoredFingerprint(size int64, mtimeNS, ctimeNS sql.NullInt64, device, inode sql.NullString) FileFingerprint {
 	return FileFingerprint{Size: size, MtimeNS: mtimeNS.Int64, CtimeNS: ctimeNS.Int64, Device: device.String, Inode: inode.String}
 }
 
-// Close releases the descriptor; it is safe on a nil inspection.
 func (r *FileInspection) Close() error {
 	if r == nil || r.file == nil {
 		return nil
@@ -82,20 +75,16 @@ func (r *FileInspection) Close() error {
 	return err
 }
 
-// ReadAt reads the inspected file through the descriptor that was hashed, so
-// what it reads is the content Validate vouches for.
+// ReadAt reads through the hashed descriptor, so it returns the content
+// Validate vouches for.
 func (r *FileInspection) ReadAt(p []byte, off int64) (int, error) {
 	return r.file.ReadAt(p, off)
 }
 
-// FingerprintOf reads the metadata fingerprint of a stat result, without the
-// content hash.
 func FingerprintOf(info os.FileInfo) FileFingerprint {
 	return fingerprintFromInfo(info)
 }
 
-// ChangedAt is the later of a file's mtime and ctime, the moment the quiet
-// period counts from.
 func (f FileFingerprint) ChangedAt() time.Time {
 	return time.Unix(0, max(f.MtimeNS, f.CtimeNS))
 }
@@ -104,15 +93,14 @@ func sameFileMetadata(a, b FileFingerprint) bool {
 	return a.Size == b.Size && a.MtimeNS == b.MtimeNS && a.CtimeNS == b.CtimeNS && a.Device == b.Device && a.Inode == b.Inode
 }
 
-// InspectFile compares metadata first, then hashes the entire file if necessary.
 // A file changed within quietPeriod of now is deferred: FileQuietPeriod for a
-// library scan, ChangeQuietPeriod for a run of watcher-detected changes.
+// library scan, ChangeQuietPeriod for watcher-detected changes.
 func InspectFile(ctx context.Context, path string, previous *FileFingerprint, now func() time.Time, quietPeriod time.Duration) (*FileInspection, error) {
 	return inspectFile(ctx, path, previous, now, quietPeriod, true)
 }
 
-// InspectFileMetadata inspects and pins a file without reading its content.
-// Changed filesystem metadata always requires processing, even for identical bytes.
+// InspectFileMetadata pins a file without reading its content. Changed
+// metadata always requires processing, even for identical bytes.
 func InspectFileMetadata(ctx context.Context, path string, previous *FileFingerprint, now func() time.Time, quietPeriod time.Duration) (*FileInspection, error) {
 	return inspectFile(ctx, path, previous, now, quietPeriod, false)
 }
@@ -182,7 +170,7 @@ func (r *FileInspection) open(ctx context.Context) error {
 	if err != nil {
 		return inspectionPathError(err)
 	}
-	// Nonblocking open prevents a raced replacement with a FIFO from hanging.
+	// Nonblocking, so a raced FIFO replacement cannot hang the open.
 	r.file, err = os.OpenFile(r.path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return inspectionPathError(err)
@@ -191,8 +179,8 @@ func (r *FileInspection) open(ctx context.Context) error {
 }
 
 func (r *FileInspection) hash(ctx context.Context) error {
-	// Bound the read to the observed size so an active append cannot keep
-	// hashing alive indefinitely. Validation below rejects a changed size.
+	// Bound to the observed size so an active append cannot keep hashing
+	// forever; validation rejects a changed size.
 	sum, err := hashFile(ctx, io.LimitReader(r.file, r.Fingerprint.Size))
 	if err != nil {
 		return err

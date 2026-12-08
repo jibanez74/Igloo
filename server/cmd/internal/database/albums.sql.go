@@ -17,7 +17,6 @@ WHERE id = ?
 RETURNING title
 `
 
-// RETURNING doubles as the existence check: no row means no such album.
 func (q *Queries) DeleteAlbum(ctx context.Context, id int64) (string, error) {
 	row := q.queryRow(ctx, q.deleteAlbumStmt, deleteAlbum, id)
 	var title string
@@ -111,8 +110,6 @@ type GetAlbumsAlphabeticalRow struct {
 	Year     sql.NullInt64  `json:"year"`
 }
 
-// Returns albums sorted alphabetically by title with pagination.
-// Non-alphabetic titles (numbers, symbols) are grouped under '#' and sorted first.
 func (q *Queries) GetAlbumsAlphabetical(ctx context.Context, arg GetAlbumsAlphabeticalParams) ([]GetAlbumsAlphabeticalRow, error) {
 	rows, err := q.query(ctx, q.getAlbumsAlphabeticalStmt, getAlbumsAlphabetical, arg.Limit, arg.Offset)
 	if err != nil {
@@ -156,10 +153,8 @@ type GetAlbumsByReleaseGroupIDsRow struct {
 	MusicbrainzReleaseGroupID sql.NullString `json:"-"`
 }
 
-// The album search's MusicBrainz results in the library, by release group.
-// The column is not unique, and the caller keeps the last row of a group, so
-// the oldest album with tracks answers for it: one its last track left keeps
-// its row and group, and would open an empty page.
+// Not unique: the caller keeps each group's last row, so this order lets the
+// oldest album with tracks answer (an emptied one would open an empty page).
 func (q *Queries) GetAlbumsByReleaseGroupIDs(ctx context.Context, groupIds []sql.NullString) ([]GetAlbumsByReleaseGroupIDsRow, error) {
 	query := getAlbumsByReleaseGroupIDs
 	var queryParams []interface{}
@@ -206,8 +201,6 @@ type GetAlbumsBySpotifyIDsRow struct {
 	SpotifyID sql.NullString `json:"spotify_id"`
 }
 
-// Batch form of GetAlbumBySpotifyID for the album search's Spotify results:
-// it only needs the library id per match, not the whole album row.
 func (q *Queries) GetAlbumsBySpotifyIDs(ctx context.Context, spotifyIds []sql.NullString) ([]GetAlbumsBySpotifyIDsRow, error) {
 	query := getAlbumsBySpotifyIDs
 	var queryParams []interface{}
@@ -252,9 +245,6 @@ JOIN albums AS a
 WHERE a.musicbrainz_release_group_id IS NULL
 `
 
-// Name fallback for the MusicBrainz results, as
-// GetAlbumsWithoutSpotifyIDByIdentityKeys is for Spotify's: library albums
-// with no release group, by the (title, artist) alias keys of the results.
 func (q *Queries) GetAlbumsWithoutReleaseGroupByIdentityKeys(ctx context.Context, identityKeys string) ([]MusicAlbumIdentity, error) {
 	rows, err := q.query(ctx, q.getAlbumsWithoutReleaseGroupByIdentityKeysStmt, getAlbumsWithoutReleaseGroupByIdentityKeys, identityKeys)
 	if err != nil {
@@ -289,11 +279,8 @@ JOIN albums AS a
 WHERE a.spotify_id IS NULL
 `
 
-// Name fallback for the same results: library albums without a Spotify id, by
-// the (title, artist) alias keys derived from a page of results. The pairs
-// arrive as a JSON array of two-element arrays, like GetRandomTracks's
-// exclusions, so the statement stays preparable; each pair is a primary-key
-// probe of music_album_identity.
+// Pairs arrive as a JSON array of two-element arrays so the statement stays
+// preparable.
 func (q *Queries) GetAlbumsWithoutSpotifyIDByIdentityKeys(ctx context.Context, identityKeys string) ([]MusicAlbumIdentity, error) {
 	rows, err := q.query(ctx, q.getAlbumsWithoutSpotifyIDByIdentityKeysStmt, getAlbumsWithoutSpotifyIDByIdentityKeys, identityKeys)
 	if err != nil {
@@ -337,8 +324,8 @@ type GetLatestAlbumsRow struct {
 	Year     sql.NullInt64  `json:"year"`
 }
 
-// A scan imports many albums in one second, so the id orders them; read
-// backwards, the ascending idx_albums_created_at yields both terms.
+// A scan imports many albums per second, so id breaks ties; the ascending
+// idx_albums_created_at read backwards yields both terms.
 func (q *Queries) GetLatestAlbums(ctx context.Context) ([]GetLatestAlbumsRow, error) {
 	rows, err := q.query(ctx, q.getLatestAlbumsStmt, getLatestAlbums)
 	if err != nil {
@@ -437,8 +424,8 @@ type UpsertAlbumRow struct {
 	CoverSource sql.NullString `json:"-"`
 }
 
-// Matches idx_albums_title_musician, which treats a missing musician as ” so an
-// untagged album cannot be inserted twice.
+// Matches idx_albums_title_musician, which treats a missing musician as ” so
+// an untagged album cannot be inserted twice.
 func (q *Queries) UpsertAlbum(ctx context.Context, arg UpsertAlbumParams) (UpsertAlbumRow, error) {
 	row := q.queryRow(ctx, q.upsertAlbumStmt, upsertAlbum,
 		arg.Title,

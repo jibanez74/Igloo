@@ -12,8 +12,6 @@ const (
 	searchVocabMaxTerms      = 100_000
 	searchVocabMaxTokenRunes = 64
 
-	// searchVocabMaxCorrections caps how many near-spelled vocabulary terms a
-	// single query token can expand into.
 	searchVocabMaxCorrections = 3
 )
 
@@ -33,9 +31,9 @@ type searchVocabNode struct {
 	children []searchVocabEdge
 }
 
-// searchVocabIndex partitions terms by rune length before applying BK-tree
-// traversal. A true Levenshtein metric drives pruning; OSA distance performs
-// the final typo check so adjacent transpositions retain their existing cost.
+// Terms are partitioned by rune length before BK-tree traversal. A true
+// Levenshtein metric drives pruning; OSA distance does the final typo check so
+// adjacent transpositions keep their cost.
 type searchVocabIndex struct {
 	roots map[int]*searchVocabNode
 }
@@ -82,13 +80,11 @@ func (h *searchVocabNodeHeap) Pop() any {
 	return value
 }
 
-// levenshteinRowBuf holds one row of an edit-distance table on the stack: one
-// side of every comparison is a vocabulary term no longer than
-// searchVocabMaxTokenRunes.
+// One side of every comparison is a vocabulary term no longer than
+// searchVocabMaxTokenRunes, so the row fits on the stack.
 type levenshteinRowBuf = [searchVocabMaxTokenRunes + 1]int
 
-// levenshteinRow returns n cells of buf, or a row of its own when the term is
-// longer than buf holds.
+// Returns a row of its own when the term is longer than buf holds.
 func levenshteinRow(buf *levenshteinRowBuf, n int) []int {
 	if n <= len(buf) {
 		return buf[:n]
@@ -101,9 +97,8 @@ func exactLevenshtein(a, b []rune) int {
 		a, b = b, a
 	}
 
-	// The build and every lookup run this once per visited node, and one side
-	// is always a vocabulary term no longer than searchVocabMaxTokenRunes, so
-	// the rows fit on the stack.
+	// Run once per visited node by the build and every lookup, so the rows stay
+	// on the stack.
 	var previousRow, currentRow levenshteinRowBuf
 	previous := levenshteinRow(&previousRow, len(a)+1)
 	current := levenshteinRow(&currentRow, len(a)+1)
@@ -171,9 +166,8 @@ func (index *searchVocabIndex) insert(term searchVocabTerm) {
 func (index *searchVocabIndex) corrections(token string, maxDist, visitLimit int) ([]string, int) {
 	queryRunes := []rune(token)
 	metricRadius := maxDist * 2
-	// Over a vocabulary of thousands of terms a lookup spends its whole visit
-	// limit and its frontier peaks at a few hundred nodes, so it is sized once
-	// to visitLimit; heap.Push grows it if a lookup ever holds more.
+	// A lookup over thousands of terms spends its whole visit limit and the
+	// frontier peaks at a few hundred nodes, so it is sized once to visitLimit.
 	frontierNodes := make(searchVocabNodeHeap, 0, visitLimit)
 	frontier := &frontierNodes
 	heap.Init(frontier)
@@ -340,9 +334,8 @@ func (app *Application) searchVocabIndex(ctx context.Context, vocabTable string)
 		return nil, closeErr
 	}
 
-	// The terms and their generation are read, so the connection, which every
-	// other request shares, is released before the tree over up to
-	// searchVocabMaxTerms terms is built.
+	// Release the connection every other request shares before building the
+	// tree over up to searchVocabMaxTerms terms.
 	err = tx.Commit()
 	if err != nil {
 		return nil, err

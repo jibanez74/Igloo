@@ -18,16 +18,11 @@ const (
 	theatersConcurrency    = 4
 )
 
-// TheaterSource is the slice of the TMDB client the pool needs; the real
-// client and the test stub both satisfy it.
 type TheaterSource interface {
 	GetMoviesInTheaters(ctx context.Context) ([]*tmdb.TmdbMovie, error)
 	GetTmdbMovieByID(ctx context.Context, movie *tmdb.TmdbMovie) error
 }
 
-// TheatersPool keeps the resolved now-playing trailers (titles, TMDB ids and
-// YouTube keys only) in memory for a few hours, so a play never fans out into
-// one TMDB call per movie. Nothing is persisted.
 type TheatersPool struct {
 	source TheaterSource
 	logger logger.LoggerInterface
@@ -47,11 +42,8 @@ func NewTheatersPool(source TheaterSource, log logger.LoggerInterface) *Theaters
 	}
 }
 
-// Trailers returns the cached list, refreshing it when it has expired. A
-// refresh runs detached from the caller, on its own timeout, so it completes
-// and caches even when the request that triggered it stops waiting; a caller
-// whose ctx ends first gets the stale list, or nothing on a cold cache. A nil
-// pool or source (TMDB not configured) always yields an empty pool.
+// A refresh runs detached, on its own timeout, so it caches even when the
+// triggering request stops waiting; that caller gets the stale list.
 func (p *TheatersPool) Trailers(ctx context.Context) []Trailer {
 	if p == nil || p.source == nil {
 		return nil
@@ -84,7 +76,6 @@ func (p *TheatersPool) Trailers(ctx context.Context) []Trailer {
 	}
 }
 
-// Reset drops the cached list; the next request resolves it again.
 func (p *TheatersPool) Reset() {
 	if p == nil {
 		return
@@ -180,8 +171,6 @@ func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle
 	}
 }
 
-// BestYouTubeTrailerKey picks a movie's YouTube video: a Trailer beats a
-// Teaser, official beats unofficial, and other kinds are never used.
 func BestYouTubeTrailerKey(videos []tmdb.TmdbVideoResult) (string, bool) {
 	bestKey := ""
 	bestScore := 0

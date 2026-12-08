@@ -44,13 +44,11 @@ type ForgetTrackFingerprintHashParams struct {
 	IntoDiscFolder bool  `json:"into_disc_folder"`
 }
 
-// A moved file whose name and folders can give it its title, album, artist or
-// numbers, or one without a disc number moved into a disc folder
-// (into_disc_folder), forgets its content digest: the next run that reads it
-// resolves it again rather than only recording its new fingerprint. A disc
-// tag outranks the folder, so a tagged disc keeps its digest, and with it its
-// provider pairing. The rest of the fingerprint stays, so a second move is
-// still recognized.
+// A moved file whose name or folders can give it its title, album, artist or
+// numbers, or that moved into a disc folder (into_disc_folder), forgets its
+// content digest so the next run resolves it again. A disc tag outranks the
+// folder, so a tagged disc keeps its digest and provider pairing. The rest of
+// the fingerprint stays so a second move is recognized.
 func (q *Queries) ForgetTrackFingerprintHash(ctx context.Context, arg ForgetTrackFingerprintHashParams) (int64, error) {
 	result, err := q.exec(ctx, q.forgetTrackFingerprintHashStmt, forgetTrackFingerprintHash, arg.ID, arg.IntoDiscFolder)
 	if err != nil {
@@ -85,7 +83,6 @@ type GetMusicLibraryCountsRow struct {
 	MusiciansCount int64 `json:"musicians_count"`
 }
 
-// The music stats endpoint needs all three; one round trip instead of three.
 func (q *Queries) GetMusicLibraryCounts(ctx context.Context) (GetMusicLibraryCountsRow, error) {
 	row := q.queryRow(ctx, q.getMusicLibraryCountsStmt, getMusicLibraryCounts)
 	var i GetMusicLibraryCountsRow
@@ -126,11 +123,9 @@ LEFT JOIN musicians AS m
 WHERE t.id IN (
   SELECT candidate.id
   FROM tracks AS candidate
-  -- The exclusions arrive as a JSON array rather than sqlc.slice() so the SQL
-  -- text stays constant and the statement can still be prepared. It also gets
-  -- the empty case right for free: json_each('[]') yields no rows, and
-  -- NOT IN (empty set) is true, whereas an empty slice renders as
-  -- ` + "`" + `NOT IN (NULL)` + "`" + `, which is NULL and would match nothing.
+  -- JSON array instead of sqlc.slice() keeps the SQL text constant and
+  -- preparable; json_each('[]') yields no rows so NOT IN is true, where an
+  -- empty slice renders ` + "`" + `NOT IN (NULL)` + "`" + ` and matches nothing.
   WHERE candidate.id NOT IN (
     SELECT value FROM json_each(CAST(?1 AS TEXT))
   )
@@ -158,15 +153,10 @@ type GetRandomTracksRow struct {
 	MusicianName sql.NullString `json:"musician_name"`
 }
 
-// The random pick happens over the bare tracks primary key, so the album and
-// musician joins run only for the chosen rows instead of the whole library.
-// The outer ORDER BY RANDOM() re-shuffles just those winners so playback order
-// stays random too.
-//
-// exclude_ids lets an endless shuffle queue say what it already holds. Without
-// it every refill re-samples the whole table blind, so a library smaller than
-// the queue returns nothing but duplicates and the client burns a full scan per
-// retry.
+// The random pick runs over the bare tracks primary key so the joins run only
+// for chosen rows; the outer ORDER BY RANDOM() re-shuffles the winners.
+// exclude_ids stops an endless shuffle queue from re-sampling duplicates when
+// the library is smaller than the queue.
 func (q *Queries) GetRandomTracks(ctx context.Context, arg GetRandomTracksParams) ([]GetRandomTracksRow, error) {
 	rows, err := q.query(ctx, q.getRandomTracksStmt, getRandomTracks, arg.ExcludeIds, arg.RowLimit)
 	if err != nil {
@@ -378,11 +368,9 @@ type GetTracksAlphabeticalRow struct {
 	MusicianName sql.NullString `json:"musician_name"`
 }
 
-// The page is chosen from idx_track_alpha alone, so the rows OFFSET skips cost
-// an index step each instead of a track row read plus two joins. CROSS JOIN
-// keeps the page as the outer loop; left to itself the planner walks every
-// track in index order and probes the page instead. id breaks title ties so
-// pages stay stable.
+// The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
+// index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
+// planner walks every track in index order.
 func (q *Queries) GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphabeticalParams) ([]GetTracksAlphabeticalRow, error) {
 	rows, err := q.query(ctx, q.getTracksAlphabeticalStmt, getTracksAlphabetical, arg.Limit, arg.Offset)
 	if err != nil {
@@ -454,7 +442,7 @@ type GetTracksByAlbumIDRow struct {
 	MusicianID    sql.NullInt64 `json:"musician_id"`
 }
 
-// Untagged tracks share track_index 0, so the id keeps their order stable;
+// Untagged tracks share track_index 0, so id keeps their order stable;
 // idx_track_album ends in the rowid, which serves the third term.
 func (q *Queries) GetTracksByAlbumID(ctx context.Context, albumID sql.NullInt64) ([]GetTracksByAlbumIDRow, error) {
 	rows, err := q.query(ctx, q.getTracksByAlbumIDStmt, getTracksByAlbumID, albumID)
@@ -521,8 +509,7 @@ type LinkMusicTrackAppleParams struct {
 	ID       int64         `json:"id"`
 }
 
-// Guarded like LinkMusicTrackSpotify. iTunes files always carry their track
-// number, so none is filled in.
+// iTunes files always carry their track number, so none is filled in.
 func (q *Queries) LinkMusicTrackApple(ctx context.Context, arg LinkMusicTrackAppleParams) error {
 	_, err := q.exec(ctx, q.linkMusicTrackAppleStmt, linkMusicTrackApple, arg.AppleID, arg.Explicit, arg.ID)
 	return err
@@ -544,9 +531,8 @@ type LinkMusicTrackSpotifyParams struct {
 	ID        int64          `json:"id"`
 }
 
-// Guarded so an unchanged link does not advance updated_at. The track number
-// stays the file's: a match never changes an album's structure, and a track
-// Apple paired keeps the explicit flag Apple gave it.
+// Guarded so an unchanged link does not advance updated_at; a match never
+// changes an album's structure.
 func (q *Queries) LinkMusicTrackSpotify(ctx context.Context, arg LinkMusicTrackSpotifyParams) error {
 	_, err := q.exec(ctx, q.linkMusicTrackSpotifyStmt, linkMusicTrackSpotify, arg.SpotifyID, arg.Explicit, arg.ID)
 	return err
@@ -625,8 +611,6 @@ type ListMusicTrackScanIndexUnderRow struct {
 	Sha256   []byte         `json:"sha256"`
 }
 
-// ListMusicTrackScanIndex for one path a run of watcher-detected changes
-// covers; lower and upper bound its children as in GetMovieScanIndexUnder.
 func (q *Queries) ListMusicTrackScanIndexUnder(ctx context.Context, arg ListMusicTrackScanIndexUnderParams) ([]ListMusicTrackScanIndexUnderRow, error) {
 	rows, err := q.query(ctx, q.listMusicTrackScanIndexUnderStmt, listMusicTrackScanIndexUnder, arg.Path, arg.Lower, arg.Upper)
 	if err != nil {
@@ -671,8 +655,6 @@ type MoveTrackFileParams struct {
 	FilePath string `json:"file_path"`
 }
 
-// A file renamed or moved within the library keeps its row, and with it its
-// likes and playlist entries.
 func (q *Queries) MoveTrackFile(ctx context.Context, arg MoveTrackFileParams) (int64, error) {
 	result, err := q.exec(ctx, q.moveTrackFileStmt, moveTrackFile,
 		arg.NewPath,
@@ -695,7 +677,6 @@ SELECT
   )
 `
 
-// Existence probe for handlers that only need to 404 on an unknown track.
 func (q *Queries) TrackExists(ctx context.Context, id int64) (bool, error) {
 	row := q.queryRow(ctx, q.trackExistsStmt, trackExists, id)
 	var exists bool
@@ -785,8 +766,6 @@ type UpsertTrackParams struct {
 	MusicianID    sql.NullInt64  `json:"musician_id"`
 }
 
-// A changed file loses its provider pairing; the scan pairs it again with the
-// rest of its album.
 func (q *Queries) UpsertTrack(ctx context.Context, arg UpsertTrackParams) (int64, error) {
 	row := q.queryRow(ctx, q.upsertTrackStmt, upsertTrack,
 		arg.Title,

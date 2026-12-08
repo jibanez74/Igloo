@@ -26,12 +26,10 @@ var instance = mediabin.Binary[FfprobeInterface]{
 	},
 }
 
-// New returns the process-wide ffprobe.
 func New() (FfprobeInterface, error) {
 	return instance.Get()
 }
 
-// Cleanup releases the binary at shutdown; New may run again afterwards.
 func Cleanup() error {
 	return instance.Cleanup()
 }

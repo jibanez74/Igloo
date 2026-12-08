@@ -13,19 +13,14 @@ import (
 	"sync"
 )
 
-// BatchSize is how many files a library scan buffers before flushing them to
-// the database.
 const BatchSize = 54
 
-// ScanFile is a media file queued for processing during a library scan.
 type ScanFile struct {
 	Path string
 	Ext  string
 	Size int64
 }
 
-// NormalizedScanCacheKey builds a stable, case-insensitive cache key from the
-// given parts, for the scanners' in-scan lookup caches.
 func NormalizedScanCacheKey(parts ...string) string {
 	normalized := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -35,10 +30,9 @@ func NormalizedScanCacheKey(parts ...string) string {
 	return strings.Join(normalized, "\x00")
 }
 
-// ScanCache memoizes entity ids and written join rows within a scan, as
-// transaction-local entries over an optional read-only base layer. The
-// per-item Overlay reads through to the scan layer, so discarding it after a
-// rolled-back transaction drops only its new entries without cloning maps.
+// ScanCache memoizes ids and join rows within a scan: transaction-local
+// entries over an optional read-only base. Discarding an Overlay after a
+// rollback drops only its new entries without cloning maps.
 type ScanCache[K comparable, V any] struct {
 	local map[K]V
 	base  map[K]V // nil on the scan-lifetime cache
@@ -48,9 +42,7 @@ func NewScanCache[K comparable, V any]() ScanCache[K, V] {
 	return ScanCache[K, V]{local: make(map[K]V)}
 }
 
-// Overlay returns an empty transaction-local layer over this cache's entries.
-// Only meaningful on the scan-lifetime cache (base == nil); overlays are never
-// stacked.
+// Overlay is only meaningful on the scan-lifetime cache; overlays never stack.
 func (c ScanCache[K, V]) Overlay() ScanCache[K, V] {
 	return ScanCache[K, V]{local: make(map[K]V), base: c.local}
 }
@@ -76,19 +68,14 @@ func (c ScanCache[K, V]) Set(k K, v V) {
 	c.local[k] = v
 }
 
-// MergeFrom publishes another cache's local entries into this cache's local
-// layer, after the transaction that wrote them committed.
 func (c ScanCache[K, V]) MergeFrom(other ScanCache[K, V]) {
 	maps.Copy(c.local, other.local)
 }
 
-// StartStatus describes whether a scan goroutine was launched.
 type StartStatus int
 
 const (
-	// Callers only branch on the failure and queued statuses and let the
-	// success case fall through, so StartStarted is never named outside tests.
-	// It is the zero value and cannot be dropped.
+	// Zero value, so it cannot be dropped though only tests name it.
 	StartStarted StartStatus = iota
 	StartNotConfigured
 	StartAlreadyRunning
@@ -97,21 +84,17 @@ const (
 	StartQueued
 )
 
-// StartResult records the observed directory and start outcome.
 type StartResult struct {
 	Directory string
 	Status    StartStatus
 }
 
-// Launcher admits one scan goroutine at a time and tracks it in the shutdown
-// wait group, so every scanner shares one start lifecycle. Library scans and
-// runs of watcher-detected changes share it, so the two never overlap and the
-// scan state keeps a single owner.
+// Launcher admits one scan goroutine at a time. Library scans and watcher
+// runs share it so they never overlap and scan state keeps a single owner.
 type Launcher struct {
 	Wait *sync.WaitGroup
-	// Finished, when set, runs after every run, before a queued library scan
-	// starts; scoped marks a run of watcher-detected changes rather than a
-	// library scan or a catch-up.
+	// Finished runs after every run, before a queued scan starts; scoped marks
+	// a watcher run.
 	Finished func(scoped bool)
 
 	mu      sync.Mutex
@@ -127,18 +110,13 @@ type launchRequest struct {
 	run       func(directory string, changes *Changes)
 }
 
-// Start runs run(directory, changes) on a new goroutine when the configured
-// directory is set and no run is in progress. changes is nil for a library
-// scan; a catch-up walks the whole library, so it starts like one. begin runs
-// first, with the run's scope, so a status poll right after the request
-// already sees the run. A library scan requested while a run of changes is in
-// progress is queued behind it rather than refused, so a busy watcher can
-// never starve a requested scan; it reads the directory again when it
-// launches, so it walks the root configured then. Queued requests coalesce
-// into one walk: a catch-up, since it hands deferred files back to the
-// watcher, that cleans up as a library scan does once an admin asked for one,
-// since the admin asked to remove what is missing. A run of changes is
-// refused while any run is in progress, and the watcher retries it.
+// Start: changes is nil for a library scan; a catch-up starts like one.
+// begin runs first so a status poll right after the request sees the run. A
+// library scan requested during a run of changes is queued, not refused, so a
+// busy watcher cannot starve it; it reads the directory again at launch.
+// Queued requests coalesce into one walk: a catch-up if one was queued (it
+// hands deferred files back to the watcher), Manual if an admin asked. A run
+// of changes is refused while any run is in progress; the watcher retries.
 func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begin func(ScanScope), run func(directory string, changes *Changes)) StartResult {
 	configured := directory()
 	result := StartResult{Directory: configured.String}
@@ -165,8 +143,6 @@ func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begi
 	return result
 }
 
-// queue coalesces a library scan or catch-up with the queued request; the
-// caller holds l.mu.
 func (l *Launcher) queue(request *launchRequest) {
 	queued := l.queued
 	if queued == nil {
@@ -196,16 +172,13 @@ func (l *Launcher) launch(request *launchRequest, directory string) {
 	})
 }
 
-// finish launches the queued library scan, if any, with the directory
-// configured now. The directory is read outside the lock: reading the
-// settings must never wait on a launcher that a settings save may be calling.
-// Nothing queues meanwhile: with no run of changes in progress, Start refuses
-// rather than queues.
+// finish reads the directory outside the lock: reading settings must never
+// wait on a launcher a settings save may be calling. Nothing queues
+// meanwhile, since Start refuses rather than queues with no run of changes.
 func (l *Launcher) finish() {
 	l.mu.Lock()
 	next := l.queued
 	l.queued = nil
-	// Only a library scan is ever queued.
 	l.changes = false
 	if next == nil {
 		l.running = false
@@ -218,18 +191,14 @@ func (l *Launcher) finish() {
 	defer l.mu.Unlock()
 	unset := !configured.Valid || configured.String == ""
 	if unset {
-		// The library was cleared while its scan waited.
 		l.running = false
 		return
 	}
 	l.launch(next, configured.String)
 }
 
-// WalkMediaLibraryContext walks root until it completes or ctx is canceled,
-// invoking onFile for each regular file whose extension is in validExts.
-// Per-entry errors are wrapped with context and passed to onError with the
-// entry's path (so the caller can log and report them) and walking continues;
-// an error reading the root itself aborts the walk and is returned.
+// Per-entry errors go to onError and the walk continues; an error reading the
+// root itself aborts it.
 func WalkMediaLibraryContext(
 	ctx context.Context,
 	root string,

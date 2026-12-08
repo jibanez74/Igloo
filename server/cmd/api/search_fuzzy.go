@@ -6,30 +6,26 @@ import (
 	"unicode"
 )
 
-// Search match resolution runs in three stages, from precise to broad:
-//
-//  1. AND of prefix tokens ("casino* AND royale*") — used when it matches
-//     anything, so well-spelled queries stay narrow and fast.
-//  2. Typo expansion — each token is expanded with near-spelled terms from the
-//     entity's fts5vocab index ("(license* OR \"licence\"*) AND to* AND kill*"),
-//     recovering results when a token is misspelled.
-//  3. OR of everything — maximum recall fallback.
-//
-// Stages 2 and 3 only run when the previous stage matched nothing, so the
-// common well-spelled case costs the same single count query as before.
+// Match resolution runs in stages, precise to broad:
+// 1. AND of prefix tokens ("casino* AND royale*"), used when it matches
+// anything.
+// 2. Typo expansion: each token gains near-spelled terms from the entity's
+// fts5vocab index.
+// 3. OR of everything, the maximum-recall fallback.
+// Stages 2 and 3 run only when the previous matched nothing, so the common case
+// costs one count query.
 
-// searchVocabMaxVisited bounds how many vocabulary nodes one token's
-// correction lookup may walk before it settles for what it has found.
+// Bounds the BK-tree nodes one token's correction lookup may walk before
+// settling.
 const searchVocabMaxVisited = 512
 
-// Fuzzy expansion is deliberately capped independently of the raw FTS query.
-// Prefix and OR matching still use every sanitized token.
+// Fuzzy expansion is capped independently of the raw FTS query; prefix and OR
+// matching still use every sanitized token.
 const searchFuzzyMaxTypoTokens = 8
 
-// searchTokens converts a user-supplied query into lowercase FTS-safe tokens.
-// Characters that are not letters, digits, or whitespace are dropped so the
-// user can't break out of the MATCH expression with FTS5 special syntax
-// (quotes, parentheses, AND/OR/NEAR, column filters).
+// Characters that are not letters, digits or whitespace are dropped so a user
+// cannot break out of the MATCH expression with FTS5 syntax (quotes,
+// parentheses, AND/OR/NEAR, column filters).
 func searchTokens(raw string) []string {
 	lowered := strings.ToLower(strings.TrimSpace(raw))
 	if lowered == "" {
@@ -48,10 +44,8 @@ func searchTokens(raw string) []string {
 	return strings.Fields(b.String())
 }
 
-// renderTokenGroup renders one query token and its vocabulary corrections as
-// an FTS5 expression. The token itself is a bare prefix term (it only contains
-// letters/digits, per searchTokens); corrections come from the FTS index and
-// are quoted string literals with prefix matching.
+// The token is a bare prefix term (letters and digits only, per searchTokens);
+// corrections come from the FTS index and are quoted prefix literals.
 func renderTokenGroup(group []string) string {
 	if len(group) == 1 {
 		return group[0] + "*"
@@ -64,8 +58,6 @@ func renderTokenGroup(group []string) string {
 	return "(" + strings.Join(parts, " OR ") + ")"
 }
 
-// andPrefixQuery composes token groups into a conjunctive MATCH expression:
-// every token (or one of its corrections) must appear in the document.
 func andPrefixQuery(groups [][]string) string {
 	parts := make([]string, len(groups))
 	for i, g := range groups {
@@ -74,8 +66,6 @@ func andPrefixQuery(groups [][]string) string {
 	return strings.Join(parts, " AND ")
 }
 
-// orPrefixQuery composes token groups into a disjunctive MATCH expression:
-// any token or correction may appear.
 func orPrefixQuery(groups [][]string) string {
 	var parts []string
 	for _, g := range groups {
@@ -87,9 +77,8 @@ func orPrefixQuery(groups [][]string) string {
 	return strings.Join(parts, " OR ")
 }
 
-// searchTypoMaxDist returns the maximum edit distance tolerated when
-// correcting a query token of the given rune length. Short tokens are not
-// corrected at all — nearly everything is one edit away from them.
+// Short tokens are not corrected at all: nearly everything is one edit away
+// from them.
 func searchTypoMaxDist(tokenLen int) int {
 	switch {
 	case tokenLen < 3:
@@ -103,10 +92,8 @@ func searchTypoMaxDist(tokenLen int) int {
 	}
 }
 
-// damerauLevenshtein returns the optimal-string-alignment distance between
-// ra and rb (insertions, deletions, substitutions, and adjacent
-// transpositions), or maxDist+1 as soon as the distance is known to exceed
-// maxDist.
+// Optimal-string-alignment distance (adjacent transpositions included), or
+// maxDist+1 as soon as it is known to exceed maxDist.
 func damerauLevenshtein(ra, rb []rune, maxDist int) int {
 	la, lb := len(ra), len(rb)
 
@@ -146,9 +133,6 @@ func damerauLevenshtein(ra, rb []rune, maxDist int) int {
 	return prev[lb]
 }
 
-// resolveSearchMatch runs the staged resolution described at the top of this
-// file and returns the winning MATCH expression together with its result
-// count. ok is false when the query has no usable tokens.
 func (app *Application) resolveSearchMatch(ctx context.Context, countSQL, vocabTable, raw string) (match string, total int64, ok bool, err error) {
 	tokens := searchTokens(raw)
 	if len(tokens) == 0 {

@@ -17,9 +17,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// A save at or past this share of the runtime marks the item watched instead of storing a
-// position. Credits on a long feature commonly start around 95%; the web and TV clients carry
-// the same ratio for their resume cutoffs.
+// A save at or past this share of the runtime marks the item watched; the web and
+// TV clients carry the same ratio.
 const watchCompletionThreshold = 0.95
 
 type updateWatchProgressRequest struct {
@@ -50,7 +49,6 @@ type watchProgressResponse struct {
 	UpdatedAt   *string  `json:"updated_at"`
 }
 
-// watchProgressRow is the stored progress shape shared by movies and episodes.
 type watchProgressRow struct {
 	ProgressSec float64
 	DurationSec float64
@@ -58,8 +56,7 @@ type watchProgressRow struct {
 	UpdatedAt   string
 }
 
-// watchProgressWrite is one progress save. SaveSessionID and SaveSequence let
-// the store reject a stale write from an earlier save of the same session.
+// SaveSessionID and SaveSequence let the store reject a stale write.
 type watchProgressWrite struct {
 	UserID        int64
 	MediaID       int64
@@ -69,9 +66,7 @@ type watchProgressWrite struct {
 	SaveSequence  int64
 }
 
-// watchProgressStore is what the shared handlers need from a progress table.
-// Movies and episodes keep separate tables (each with a foreign key to its own
-// catalog row) behind the same handler logic.
+// Movies and episodes keep separate tables behind the same handler logic.
 type watchProgressStore interface {
 	exists(ctx context.Context, id int64) (bool, error)
 	get(ctx context.Context, userID int64, id int64) (watchProgressRow, error)
@@ -82,7 +77,6 @@ type watchProgressStore interface {
 	markUnwatched(ctx context.Context, userID int64, id int64) error
 }
 
-// movieWatchProgressStore is the movie adapter over movie_watch_progress.
 type movieWatchProgressStore struct {
 	q *database.Queries
 }
@@ -131,7 +125,6 @@ func (s movieWatchProgressStore) markUnwatched(ctx context.Context, userID int64
 	return s.q.MarkMovieUnwatched(ctx, database.MarkMovieUnwatchedParams{UserID: userID, MovieID: id})
 }
 
-// watchProgressStoreFor picks the table for a media kind.
 func (app *Application) watchProgressStoreFor(kind mediaKind) watchProgressStore {
 	if kind == mediaKindEpisode {
 		return showEpisodeWatchProgressStore{q: app.Queries}
@@ -139,11 +132,9 @@ func (app *Application) watchProgressStoreFor(kind mediaKind) watchProgressStore
 	return movieWatchProgressStore{q: app.Queries}
 }
 
-// rejectWatchProgressWrite turns a failed watch-progress write into a
-// response. The media foreign key already rejects an unknown row, so writes
-// skip an existence pre-check and only a failure probes it, to tell "no such
-// media" (404) from a real error (500). The delete path cannot trip a foreign
-// key, so it keeps its pre-check for the documented 404.
+// The media foreign key rejects an unknown row, so writes skip an existence
+// pre-check and only a failure probes it, to tell 404 from 500. Delete cannot trip
+// a foreign key, so it keeps its pre-check.
 func (app *Application) rejectWatchProgressWrite(w http.ResponseWriter, r *http.Request, store watchProgressStore, writeErr error, media mediaRef, logMessage, userMessage string) {
 	exists, existsErr := store.exists(r.Context(), media.ID)
 	if existsErr == nil && !exists {
@@ -163,7 +154,6 @@ func watchProgressToResponse(row watchProgressRow) watchProgressResponse {
 	}
 }
 
-// GetMovieWatchProgress returns the caller's progress on one movie.
 func (app *Application) GetMovieWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.getWatchProgress(w, r, mediaKindMovie)
 }
@@ -178,9 +168,8 @@ func (app *Application) getWatchProgress(w http.ResponseWriter, r *http.Request,
 	}
 	store := app.watchProgressStoreFor(kind)
 
-	// The media foreign key cascades, so a progress row never outlives its media
-	// and a found row answers alone. Existence is probed only on a miss, to tell
-	// an unknown id (404) from media the user has not started (empty progress).
+	// The media foreign key cascades, so a found row answers alone; probe existence
+	// only on a miss, to tell 404 from not started.
 	row, err := store.get(r.Context(), userID, media.ID)
 	if err == nil {
 		helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: watchProgressToResponse(row)})
@@ -206,16 +195,10 @@ func (app *Application) getWatchProgress(w http.ResponseWriter, r *http.Request,
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: watchProgressResponse{}})
 }
 
-// continueWatchingLimit caps the merged row, and is also the limit handed to
-// each half's query, so the three caps cannot drift apart. It only bites twice:
-// once per query, then again once movies and episodes are combined.
+// Also the limit of each half's query, so the three caps cannot drift apart.
 const continueWatchingLimit = 12
 
-// continueWatchingItem is one card in the home row. Movies and episodes come
-// from different queries with different columns, so this is the one read path
-// here that shapes a response instead of returning sqlc rows verbatim. The
-// episode fields are pointers so a movie omits them entirely, which is what the
-// contract's discriminated oneOf expects.
+// Episode fields are pointers so a movie omits them, as the contract's oneOf expects.
 type continueWatchingItem struct {
 	Kind          string         `json:"kind"`
 	ID            int64          `json:"id"`
@@ -231,13 +214,10 @@ type continueWatchingItem struct {
 	EpisodeNumber *int64         `json:"episode_number,omitempty"`
 	EpisodeName   *string        `json:"episode_name,omitempty"`
 
-	// updatedAt orders the merge and is never serialized.
 	updatedAt string
 }
 
-// episodeOrShowOverview is what the billboard says about an episode in
-// progress: the episode's own overview, or the show's when the episode has
-// none (TMDB often has no text for a single episode).
+// The show's overview when the episode has none (TMDB often lacks one).
 func episodeOrShowOverview(episode, show sql.NullString) sql.NullString {
 	if episode.Valid && strings.TrimSpace(episode.String) != "" {
 		return episode
@@ -245,8 +225,6 @@ func episodeOrShowOverview(episode, show sql.NullString) sql.NullString {
 	return show
 }
 
-// GetContinueWatching lists what the current user has started and not finished,
-// movies and episodes together, most recently watched first.
 func (app *Application) GetContinueWatching(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -305,9 +283,9 @@ func (app *Application) GetContinueWatching(w http.ResponseWriter, r *http.Reque
 		})
 	}
 
-	// updated_at is "YYYY-MM-DD HH:MM:SS" text, so comparing the strings
-	// compares the instants. It only has second resolution, so ties break on
-	// kind then id; otherwise the row could reshuffle between refetches.
+	// updated_at is "YYYY-MM-DD HH:MM:SS" text, so the strings compare as
+	// instants; at second resolution, ties break on kind then id so the row
+	// does not reshuffle between refetches.
 	slices.SortStableFunc(items, func(a, b continueWatchingItem) int {
 		if order := cmp.Compare(b.updatedAt, a.updatedAt); order != 0 {
 			return order
@@ -323,7 +301,6 @@ func (app *Application) GetContinueWatching(w http.ResponseWriter, r *http.Reque
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"items": items}})
 }
 
-// UpdateMovieWatchProgress records a playback position for one movie.
 func (app *Application) UpdateMovieWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.updateWatchProgress(w, r, mediaKindMovie)
 }
@@ -412,7 +389,6 @@ func (app *Application) updateWatchProgress(w http.ResponseWriter, r *http.Reque
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"watched": false}})
 }
 
-// DeleteMovieWatchProgress clears the caller's progress on one movie.
 func (app *Application) DeleteMovieWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.deleteWatchProgress(w, r, mediaKindMovie)
 }
@@ -448,7 +424,6 @@ func (app *Application) deleteWatchProgress(w http.ResponseWriter, r *http.Reque
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"cleared": true}})
 }
 
-// SetMovieWatched marks one movie watched or unwatched for the caller.
 func (app *Application) SetMovieWatched(w http.ResponseWriter, r *http.Request) {
 	app.setWatched(w, r, mediaKindMovie)
 }

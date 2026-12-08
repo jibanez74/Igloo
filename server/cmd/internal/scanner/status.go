@@ -8,9 +8,7 @@ import (
 	"time"
 )
 
-// ScanState and ScanPhase are the values published by a scanner's Status; they
-// mirror the enums in docs/openapi.json. Each scanner emits the subset of
-// phases its OpenAPI schema lists.
+// ScanState and ScanPhase mirror the enums in docs/openapi.json.
 type ScanState string
 
 const (
@@ -33,8 +31,6 @@ const (
 	PhaseEnrichment ScanPhase = "enrichment"
 )
 
-// ScanScope tells a library scan apart from a run that applies only the
-// changes the library watcher detected.
 type ScanScope string
 
 const (
@@ -42,12 +38,8 @@ const (
 	ScopeChanges ScanScope = "changes"
 )
 
-// Issue texts published by more than one scanner. They are user-facing and
-// contain no directory paths or raw errors. A scanner that needs to say
-// something different keeps its own local constant instead.
-//
-// ReasonFileDeferredNextScan states the quiet period in words; it must be kept
-// in step with FileQuietPeriod.
+// Issue texts shared by scanners are user-facing: no directory paths or raw
+// errors. ReasonFileDeferredNextScan must stay in step with FileQuietPeriod.
 const (
 	ReasonDiscoveryEntry       = "A library entry could not be inspected. Existing records are preserved."
 	ReasonLibraryUnavailable   = "The library directory is unavailable."
@@ -59,29 +51,23 @@ const (
 	ReasonCleanupKeptUnmounted = "This disk or share was not mounted, so its missing files were kept. If they are really gone, run a library scan."
 )
 
-// MaxPublishedIssues caps the issue summaries carried by a status; IssueCount
-// still reports every outstanding issue.
 const MaxPublishedIssues = 100
 
-// Progress is the scanner-agnostic part of a status report. Scanners embed it
-// next to their own counters. It contains no directory paths or raw errors.
+// Progress contains no directory paths or raw errors.
 type Progress struct {
-	RunID       string     `json:"run_id"`
-	State       ScanState  `json:"state"`
-	Phase       ScanPhase  `json:"phase"`
-	Scope       ScanScope  `json:"scope"`
-	StartedAt   *time.Time `json:"started_at"`
-	UpdatedAt   *time.Time `json:"updated_at"`
-	FinishedAt  *time.Time `json:"finished_at"`
-	ActiveFiles []string   `json:"active_files"`
-	IssueCount  int        `json:"issue_count"`
-	Issues      []Issue    `json:"issues"`
-	// CatalogRevision is the scanner's Revision when the report was published.
-	CatalogRevision int64 `json:"catalog_revision"`
+	RunID           string     `json:"run_id"`
+	State           ScanState  `json:"state"`
+	Phase           ScanPhase  `json:"phase"`
+	Scope           ScanScope  `json:"scope"`
+	StartedAt       *time.Time `json:"started_at"`
+	UpdatedAt       *time.Time `json:"updated_at"`
+	FinishedAt      *time.Time `json:"finished_at"`
+	ActiveFiles     []string   `json:"active_files"`
+	IssueCount      int        `json:"issue_count"`
+	Issues          []Issue    `json:"issues"`
+	CatalogRevision int64      `json:"catalog_revision"`
 }
 
-// Counts are the file and enrichment counters every scanner's status carries;
-// scanners embed it beside Progress and their own extra counters.
 type Counts struct {
 	Total               int `json:"total"`
 	Processed           int `json:"processed"`
@@ -98,10 +84,8 @@ type Counts struct {
 	EnrichmentUnmatched int `json:"enrichment_unmatched"`
 }
 
-// Revision counts the catalog changes a scanner made across its runs: every
-// file imported, updated or deleted, every entry enriched, and additional
-// committed metadata changes supplied by the scanner. A client that
-// compares it sees a change even from runs it never saw a report of. Each
+// Revision counts the catalog changes a scanner made across its runs, so a
+// client that compares it sees a change even from runs it never saw. Each
 // scanner keeps one beside its status, under the same lock.
 type Revision struct {
 	total   int64
@@ -109,12 +93,10 @@ type Revision struct {
 	counted int
 }
 
-// Stamp counts what progress's run changed since its last stamp and sets the
-// running total on progress. A new run starts counting from zero, so the total
-// only grows. additionalChanges is cumulative for this run, like counts, and
-// their sum must never shrink within a run: a change that lowers a counter,
-// such as a match taken back out of Enriched, must add as much back through
-// additionalChanges, or the changes after it are not counted.
+// Stamp counts what progress's run changed since its last stamp. The sum of
+// counts and additionalChanges must never shrink within a run: a change that
+// lowers a counter (a match taken back out of Enriched) must add as much back
+// through additionalChanges, or later changes are not counted.
 func (r *Revision) Stamp(progress *Progress, counts Counts, additionalChanges int) {
 	if progress.RunID != r.run {
 		r.run, r.counted = progress.RunID, 0
@@ -127,9 +109,6 @@ func (r *Revision) Stamp(progress *Progress, counts Counts, additionalChanges in
 	progress.CatalogRevision = r.total
 }
 
-// Add counts n catalog changes made outside a run, such as a background
-// pass's, and sets the running total on progress, the scanner's published
-// status.
 func (r *Revision) Add(progress *Progress, n int) {
 	r.total += int64(n)
 	progress.CatalogRevision = r.total
@@ -141,14 +120,12 @@ type Issue struct {
 	Reason   string    `json:"reason"`
 }
 
-// BeginProgress starts a new run in the given phase and scope.
 func BeginProgress(phase ScanPhase, scope ScanScope) Progress {
 	now := time.Now().UTC()
 	return Progress{RunID: rand.Text(), State: StateRunning, Phase: phase, Scope: scope, StartedAt: &now, UpdatedAt: &now}
 }
 
-// Clone returns a copy that shares nothing with p. A zero value reports idle so
-// a process that never ran a scan still publishes a valid status.
+// Clone shares nothing with p. A zero value reports idle.
 func (p Progress) Clone() Progress {
 	if p.StartedAt != nil {
 		value := *p.StartedAt
@@ -170,37 +147,27 @@ func (p Progress) Clone() Progress {
 	return p
 }
 
-// Report is the issue and active-file ledger of one run. It is owned by the
-// scan goroutine and only its Publish output crosses to other goroutines.
+// Owned by the scan goroutine; only Publish's snapshot crosses goroutines.
 type Report struct {
 	issues map[string]Issue
 	active map[string]bool
-	// issueVersion changes whenever a mutation can change the published
-	// Issues; Publish rebuilds the sorted, truncated slice only when it differs
-	// from publishedIssues. Most publishes report file progress and leave
-	// issues untouched, and once the published slice is full, a key that sorts
-	// after its last entry cannot enter it. Either way Publish stays off an
-	// O(issues log issues) sort, which a scan where most files raise an issue
-	// (every file deferred after a recursive chmod) would otherwise pay once
-	// per file.
+	// issueVersion changes whenever a mutation can change the published Issues;
+	// Publish rebuilds the sorted, truncated slice only then, staying off an
+	// O(n log n) sort per file when most files raise an issue (every file
+	// deferred after a recursive chmod).
 	issueVersion    uint64
 	publishedIssues uint64
-	// publishedLast is the key of the last published issue while the
-	// published slice holds MaxPublishedIssues of them, and empty otherwise.
-	publishedLast string
-	// moves counts the files the run re-keyed to a new path.
-	moves int
-	// carried holds the issues an earlier run left that this run lists, after
-	// its own, without having raised them; see Outstanding. carriedOrder is
-	// their sorted keys, rebuilt when carriedDirty is set.
+	publishedLast   string
+	moves           int
+	// carried: issues an earlier run left that this run lists after its own;
+	// see Outstanding.
 	carried      map[string]Issue
 	carriedOrder []string
 	carriedDirty bool
 }
 
-// Moves counts the files this run re-keyed to a new path. A move leaves the
-// file's content alone, so no counter shows it, but the catalog changed: the
-// revision counts it.
+// A move leaves content alone so no counter shows it, but the catalog
+// changed: the revision counts it.
 func (r *Report) Moves() int {
 	return r.moves
 }
@@ -209,9 +176,6 @@ func NewReport() Report {
 	return Report{issues: make(map[string]Issue), active: make(map[string]bool), carried: make(map[string]Issue)}
 }
 
-// Kept records the issues of a cleanup that kept files: one for each mount
-// point that was not mounted, or one for the library when its walk found no
-// file at all.
 func (r *Report) Kept(kept Kept) {
 	if kept.Files == 0 {
 		return
@@ -225,8 +189,6 @@ func (r *Report) Kept(kept Kept) {
 	}
 }
 
-// Issue records one issue per phase and path. A scan-wide issue carries no
-// path and reports an empty filename.
 func (r *Report) Issue(path string, phase ScanPhase, reason string) {
 	key := string(phase) + ":" + path
 	filename := ""
@@ -234,7 +196,6 @@ func (r *Report) Issue(path string, phase ScanPhase, reason string) {
 		filename = filepath.Base(path)
 	}
 	entry := Issue{Filename: filename, Phase: phase, Reason: reason}
-	// The run raised it, so it is its own rather than carried.
 	r.dropCarried(key)
 	existing, ok := r.issues[key]
 	if ok && existing == entry {
@@ -255,14 +216,12 @@ func (r *Report) DropIssue(path string, phase ScanPhase) {
 	r.markIssueChanged(key)
 }
 
-// carry lists an issue an earlier run left; see Outstanding.
 func (r *Report) carry(key string, issue Issue) {
 	r.carried[key] = issue
 	r.carriedDirty = true
 	r.issueVersion++
 }
 
-// dropCarried removes a carried issue, which changes the published slice.
 func (r *Report) dropCarried(key string) {
 	_, carried := r.carried[key]
 	if !carried {
@@ -273,10 +232,9 @@ func (r *Report) dropCarried(key string) {
 	r.issueVersion++
 }
 
-// markIssueChanged records a change to the run's own key unless the published
-// slice is full of its own issues and key sorts after its last entry: every
-// published key is then still present and still sorts first, so the slice
-// Publish would build is the same.
+// markIssueChanged skips the change when the published slice is full of the
+// run's own issues and key sorts after its last: the published slice would be
+// the same.
 func (r *Report) markIssueChanged(key string) {
 	beyondPublished := r.publishedLast != "" && key > r.publishedLast
 	if beyondPublished {
@@ -293,8 +251,6 @@ func (r *Report) Deactivate(path string) {
 	delete(r.active, path)
 }
 
-// Publish stamps progress with the current time, active filenames and issue
-// summary. The caller then copies its status under its own lock.
 func (r *Report) Publish(progress *Progress) {
 	now := time.Now().UTC()
 	progress.UpdatedAt = &now
@@ -320,8 +276,6 @@ func (r *Report) Publish(progress *Progress) {
 		r.publishedLast = keys[limit-1]
 		return
 	}
-	// Carried issues fill what the run's own leave, so they never crowd them
-	// out of the published slice.
 	if r.carriedDirty {
 		r.carriedOrder = slices.AppendSeq(make([]string, 0, len(r.carried)), maps.Keys(r.carried))
 		slices.Sort(r.carriedOrder)
@@ -332,9 +286,8 @@ func (r *Report) Publish(progress *Progress) {
 	}
 }
 
-// Finish resolves the terminal state: cancellation wins, a failure set earlier
-// stays, and a run still marked running completed, with issues when any of its
-// own remain; issues it only carried describe an earlier run.
+// Finish: cancellation wins, an earlier failure stays, and issues the run only
+// carried describe an earlier run so do not count.
 func (r *Report) Finish(progress *Progress, canceled bool) {
 	if canceled {
 		progress.State = StateCanceled
@@ -351,12 +304,8 @@ func (r *Report) Finish(progress *Progress, canceled bool) {
 	progress.FinishedAt = &now
 }
 
-// ProgressLogInterval is how often a running scan logs its progress. All three
-// scanners pass it to StartProgressLog.
 const ProgressLogInterval = 10 * time.Second
 
-// StartProgressLog calls log every interval until the returned stop function
-// is called; stop waits for an in-flight log call to return.
 func StartProgressLog(interval time.Duration, log func()) func() {
 	done := make(chan struct{})
 	finished := make(chan struct{})
