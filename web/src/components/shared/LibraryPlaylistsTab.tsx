@@ -86,12 +86,14 @@ export default function LibraryPlaylistsTab<
   const loadFailed = isError || isApiFailure(data);
 
   // The toolbar renders while the list loads, so the Liked button can take
-  // focus back as soon as this view mounts.
+  // focus back as soon as this view mounts. An enter intent the liked view
+  // never used (left before its page landed) is dropped here too.
   useEffect(() => {
     if (liked) return;
-    if (focusIntentRef.current !== "return-to-playlists") return;
-
+    const intent = focusIntentRef.current;
     focusIntentRef.current = null;
+    if (intent !== "return-to-playlists") return;
+
     focusDialogRestoreTarget(likedButtonRef.current, fallbackFocusRef?.current);
   }, [fallbackFocusRef, liked]);
 

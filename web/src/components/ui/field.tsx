@@ -39,9 +39,9 @@ type TextFieldProps = React.ComponentProps<typeof Input> & {
   label: React.ReactNode;
   /** `muted` (the default) under a card or dialog title; `default` alone. */
   labelTone?: React.ComponentProps<typeof Label>["tone"];
-  hint?: React.ReactNode;
+  hint?: string;
   /** Marks the input invalid while set. */
-  error?: React.ReactNode;
+  error?: string;
 };
 
 /**

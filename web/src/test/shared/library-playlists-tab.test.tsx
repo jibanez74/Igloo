@@ -54,15 +54,29 @@ function Harness({
   fetchList,
   announceCount,
   likedView = LikedView,
+  withMoreMenu = false,
 }: {
   fetchList: () => Promise<Response>;
   announceCount?: boolean;
   likedView?: typeof LikedView;
+  /** Stands in for the page's More menu, which switches views without a focus intent. */
+  withMoreMenu?: boolean;
 }) {
   const [liked, setLiked] = useState(false);
 
   return (
-    <LibraryPlaylistsTab
+    <>
+      {withMoreMenu && (
+        <>
+          <button type="button" onClick={() => setLiked(true)}>
+            More: liked
+          </button>
+          <button type="button" onClick={() => setLiked(false)}>
+            More: playlists
+          </button>
+        </>
+      )}
+      <LibraryPlaylistsTab
         kind="music"
         queryOpts={queryOptions({
           queryKey: ["test-playlists"],
@@ -78,6 +92,7 @@ function Harness({
         announceCount={announceCount}
         likedView={likedView}
       />
+    </>
   );
 }
 
@@ -156,5 +171,22 @@ describe("LibraryPlaylistsTab", () => {
 
     await user.click(screen.getByRole("button", { name: "Land the page" }));
     await waitFor(() => expect(back).toHaveFocus());
+  });
+
+  it("drops an unused enter intent when the playlists show again", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <Harness fetchList={async () => listed(1)} likedView={SlowLikedView} withMoreMenu />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "View liked tracks" }));
+    await user.click(screen.getByRole("button", { name: "More: playlists" }));
+    await screen.findByText("1 playlist");
+    await user.click(screen.getByRole("button", { name: "More: liked" }));
+    await user.click(screen.getByRole("button", { name: "Land the page" }));
+    // Focus moves a frame later.
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(screen.getByRole("button", { name: "Land the page" })).toHaveFocus();
   });
 });
