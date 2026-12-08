@@ -18,11 +18,8 @@ import (
 )
 
 func TestExternalSeekLandingRelativeToContainerStart(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	prober, err := ffprobe.New()
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +28,7 @@ func TestExternalSeekLandingRelativeToContainerStart(t *testing.T) {
 	for _, startPTS := range []int{0, 5} {
 		t.Run("start PTS "+strconv.Itoa(startPTS), func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "five second GOP.mkv")
-			generateLavfiSample(t, candidate.path, source,
+			generateLavfiSample(t, ffmpegPath, source,
 				"testsrc2=size=160x90:rate=25:duration=20",
 				"anullsrc=channel_layout=stereo:sample_rate=48000",
 				"-an", "-bf", "0",
@@ -79,14 +76,11 @@ func seekLandingSourceArgs(destination string, extra ...string) []string {
 // Older FFmpeg muxers store the keyframes a frame-delay later (5.021, 9.981),
 // so the expectations come from the file's own keyframes.
 func TestExternalSeekLandingMatroskaBFramesLandsAGOPEarly(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	source := filepath.Join(t.TempDir(), "b frames.mkv")
-	runExternalFFmpegCommand(t, candidate.path, seekLandingSourceArgs(source)...)
-	keyframes := videoKeyframeSeconds(t, candidate.path, source)
+	runExternalFFmpegCommand(t, ffmpegPath, seekLandingSourceArgs(source)...)
+	keyframes := videoKeyframeSeconds(t, ffmpegPath, source)
 	if len(keyframes) != 4 || keyframes[2] > 10 {
 		t.Fatalf("keyframes at %v, want 4 with the third at or before 10 s", keyframes)
 	}
@@ -165,13 +159,10 @@ func videoKeyframeSeconds(t *testing.T, binary string, source string) []float64 
 // An MP4 without an edit list seeks by decode time: the keyframe presented at
 // 10.04 s is decoded at 9.96 s, so a start of 10 s lands after the start.
 func TestExternalSeekLandingMP4CanLandAfterTheStart(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	source := filepath.Join(t.TempDir(), "no edit list.mp4")
-	runExternalFFmpegCommand(t, candidate.path, seekLandingSourceArgs(source, "-use_editlist", "0")...)
+	runExternalFFmpegCommand(t, ffmpegPath, seekLandingSourceArgs(source, "-use_editlist", "0")...)
 
 	landing := measureSeekLanding(t, f, source, 10)
 	if math.Abs(landing-10.04) > 0.001 {

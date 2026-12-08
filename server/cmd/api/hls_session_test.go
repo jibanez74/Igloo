@@ -52,7 +52,7 @@ func TestHLSSessionKey(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			key := HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, tt.audioProfile, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456)
+			key := HLSSessionKey(hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, AudioProfile: tt.audioProfile, PlaybackSession: testPlaybackSessionID, StartSec: 40}, 456)
 			want := "user:456:movie:123:720p_3mbps:audio:2:" + tt.wantMode + ":video:h264:session:" + testPlaybackSessionID + ":start:40"
 			if key != want {
 				t.Errorf("HLSSessionKey = %q, want %q", key, want)
@@ -60,18 +60,24 @@ func TestHLSSessionKey(t *testing.T) {
 		})
 	}
 
-	base := HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456)
+	baseParams := hlsRequestParams{Media: movieRef(123), Profile: "720p_3mbps", AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}
+	base := HLSSessionKey(baseParams, 456)
+	vary := func(change func(*hlsRequestParams)) string {
+		params := baseParams
+		change(&params)
+		return HLSSessionKey(params, 456)
+	}
 	otherAudioTrack := 3
 	variants := map[string]string{
-		"owner":            HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 457),
-		"movie":            HLSSessionKey(movieRef(124), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456),
-		"profile":          HLSSessionKey(movieRef(123), "1080p_8mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456),
-		"audio track":      HLSSessionKey(movieRef(123), "720p_3mbps", &otherAudioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456),
-		"audio mode":       HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, explicitAudioRequest(helpers.HLSAudioCodecAC3, 6), helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456),
-		"playback session": HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 40, 456),
-		"start":            HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 41, 456),
-		"media kind":       HLSSessionKey(episodeRef(123), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, 456),
-		"video codecs":     HLSSessionKey(movieRef(123), "720p_3mbps", &audioTrack, nil, helpers.HLSVideoCodecs{HEVC: true}, testPlaybackSessionID, 40, 456),
+		"owner":            HLSSessionKey(baseParams, 457),
+		"movie":            vary(func(p *hlsRequestParams) { p.Media = movieRef(124) }),
+		"profile":          vary(func(p *hlsRequestParams) { p.Profile = "1080p_8mbps" }),
+		"audio track":      vary(func(p *hlsRequestParams) { p.AudioTrack = &otherAudioTrack }),
+		"audio mode":       vary(func(p *hlsRequestParams) { p.AudioProfile = explicitAudioRequest(helpers.HLSAudioCodecAC3, 6) }),
+		"playback session": vary(func(p *hlsRequestParams) { p.PlaybackSession = testOtherPlaybackSessionID }),
+		"start":            vary(func(p *hlsRequestParams) { p.StartSec = 41 }),
+		"media kind":       vary(func(p *hlsRequestParams) { p.Media = episodeRef(123) }),
+		"video codecs":     vary(func(p *hlsRequestParams) { p.VideoCodecs = helpers.HLSVideoCodecs{HEVC: true} }),
 	}
 	for dimension, key := range variants {
 		if key == base {
@@ -1107,32 +1113,13 @@ func TestGetOrCreateHLSSession_EffectiveStartControlsKeyAndFFmpeg(t *testing.T) 
 			}
 
 			userID := int64(100)
-			session, key, err := app.GetOrCreateHLSSession(
-				context.Background(),
-				movieRef(movieID),
-				helpers.HLS_PROFILE_720P_3MBPS,
-				testIntPtr(0),
-				nil,
-				helpers.HLSVideoCodecs{},
-				testPlaybackSessionID,
-				tt.requestedStart,
-				userID,
-			)
+			session, key, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: tt.requestedStart}, userID)
 			if err != nil {
 				t.Fatalf("GetOrCreateHLSSession returned error: %v", err)
 			}
 			defer cleanupHLSSession(session)
 
-			wantKey := HLSSessionKey(
-				movieRef(movieID),
-				helpers.HLS_PROFILE_720P_3MBPS,
-				testIntPtr(0),
-				nil,
-				helpers.HLSVideoCodecs{},
-				testPlaybackSessionID,
-				tt.wantStart,
-				userID,
-			)
+			wantKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: tt.wantStart}, userID)
 			if key != wantKey {
 				t.Fatalf("session key = %q, want %q", key, wantKey)
 			}
@@ -1640,10 +1627,7 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	}
 	resultCh := make(chan createResult, 1)
 	go func() {
-		session, _, createErr := app.GetOrCreateHLSSession(
-			context.Background(), movieRef(movieID), helpers.HLS_PROFILE_REMUX,
-			testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-		)
+		session, _, createErr := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 		resultCh <- createResult{session: session, err: createErr}
 	}()
 
@@ -1794,9 +1778,9 @@ func TestCleanupPersonalHLSSessionsForOwner_KeepsCurrentWindow(t *testing.T) {
 
 	userID := int64(100)
 	audioTrack := 0
-	oldKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
-	keepKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 40, userID)
-	otherKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 80, userID+1)
+	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
+	keepKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 40}, userID)
+	otherKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: 80}, userID+1)
 
 	app.HLSSessionCache.SetDefault(oldKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 	app.HLSSessionCache.SetDefault(keepKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
@@ -1821,7 +1805,7 @@ func TestCleanupPersonalHLSSessionsForOwner_ReleasesLockBeforeTeardown(t *testin
 
 	userID := int64(100)
 	audioTrack := 0
-	key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
 	session := &HLSSession{
 		Media:           movieRef(5),
 		FileID:          5,
@@ -1863,7 +1847,7 @@ func TestRefreshHLSSessionTTL_PersonalAndRoomTTLs(t *testing.T) {
 	app := setupTestApp(t)
 
 	audioTrack := 0
-	personalKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, 100)
+	personalKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 100)
 	roomKey := RoomHLSSessionKey(9)
 	personalSession := &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: 100, PlaybackSession: testPlaybackSessionID}
 
@@ -1899,7 +1883,7 @@ func TestRefreshHLSSessionTTL_DoesNotReinsertEvictedPersonalSession(t *testing.T
 	app := setupTestApp(t)
 
 	audioTrack := 0
-	key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, 100)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 100)
 	session := &HLSSession{
 		Media:  movieRef(5),
 		FileID: 5, OwnerUserID: 100, PlaybackSession: testPlaybackSessionID,
@@ -1946,17 +1930,7 @@ func TestGetOrCreateHLSSession_ReservationsCapConcurrentRemuxStarts(t *testing.T
 		playbackSession := playbackSessions[i]
 		startSec := i * 20
 		go func() {
-			session, _, err := app.GetOrCreateHLSSession(
-				context.Background(),
-				movieRef(movieID),
-				helpers.HLS_PROFILE_REMUX,
-				testIntPtr(0),
-				nil,
-				helpers.HLSVideoCodecs{},
-				playbackSession,
-				startSec,
-				userID,
-			)
+			session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: playbackSession, StartSec: startSec}, userID)
 			results <- result{session: session, err: err}
 		}()
 	}
@@ -1965,17 +1939,7 @@ func TestGetOrCreateHLSSession_ReservationsCapConcurrentRemuxStarts(t *testing.T
 	<-started
 
 	for i := 2; i < len(playbackSessions); i++ {
-		_, _, err := app.GetOrCreateHLSSession(
-			context.Background(),
-			movieRef(movieID),
-			helpers.HLS_PROFILE_REMUX,
-			testIntPtr(0),
-			nil,
-			helpers.HLSVideoCodecs{},
-			playbackSessions[i],
-			i*20,
-			userID,
-		)
+		_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: playbackSessions[i], StartSec: i * 20}, userID)
 		_, atPersonalCapacity := errors.AsType[*hlsPersonalSessionCapacityError](err)
 		if !atPersonalCapacity {
 			t.Fatalf("request %d error = %v, want personal-session capacity error", i, err)
@@ -2012,7 +1976,7 @@ func TestReservePersonalHLSSession_UpdatesCapacityBeforeBlockingTeardown(t *test
 
 	userID := int64(100)
 	movieID := int64(5)
-	oldKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
 	oldSession := &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -2069,8 +2033,8 @@ func TestPersonalHLSSessionReservationCommit_UpdatesAccountingBeforeBlockingTear
 
 	userID := int64(100)
 	movieID := int64(5)
-	oldKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
-	newKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 30, userID)
+	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID)
+	newKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID, StartSec: 30}, userID)
 	oldSession := &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -2176,7 +2140,7 @@ func TestReclaimIdlePersonalHLSSession_ReleasesLockBeforeTeardown(t *testing.T) 
 
 	userID := int64(100)
 	movieID := int64(5)
-	key := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
 	session := &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -2229,17 +2193,7 @@ func TestGetOrCreateHLSSession_FailedCreationReleasesReservation(t *testing.T) {
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	userID := int64(100)
-	_, _, err := app.GetOrCreateHLSSession(
-		context.Background(),
-		movieRef(movieID),
-		helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0),
-		nil,
-		helpers.HLSVideoCodecs{},
-		testPlaybackSessionID,
-		0,
-		userID,
-	)
+	_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	if err == nil {
 		t.Fatal("first creation error = nil, want FFmpeg startup error")
 	}
@@ -2251,17 +2205,7 @@ func TestGetOrCreateHLSSession_FailedCreationReleasesReservation(t *testing.T) {
 		t.Fatalf("pending reservations after failed creation = %d, want 0", reserved)
 	}
 
-	session, _, err := app.GetOrCreateHLSSession(
-		context.Background(),
-		movieRef(movieID),
-		helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0),
-		nil,
-		helpers.HLSVideoCodecs{},
-		testOtherPlaybackSessionID,
-		20,
-		userID,
-	)
+	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID, StartSec: 20}, userID)
 	if err != nil {
 		t.Fatalf("later creation returned error: %v", err)
 	}
@@ -2281,8 +2225,8 @@ func TestGetOrCreateHLSSession_EvictsLRUBeforeStartingReplacement(t *testing.T) 
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	userID := int64(100)
-	oldKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
-	otherOwnerKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, "11111111-1111-4111-8111-111111111111", 0, userID+1)
+	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
+	otherOwnerKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: "11111111-1111-4111-8111-111111111111"}, userID+1)
 	roomKey := RoomHLSSessionKey(9)
 	app.HLSSessionCache.Set(oldKey, &HLSSession{
 		Media:  movieRef(movieID),
@@ -2305,17 +2249,7 @@ func TestGetOrCreateHLSSession_EvictsLRUBeforeStartingReplacement(t *testing.T) 
 	}
 	resultCh := make(chan result, 1)
 	go func() {
-		session, _, err := app.GetOrCreateHLSSession(
-			context.Background(),
-			movieRef(movieID),
-			helpers.HLS_PROFILE_720P_3MBPS,
-			testIntPtr(0),
-			nil,
-			helpers.HLSVideoCodecs{},
-			testPlaybackSessionID,
-			20,
-			userID,
-		)
+		session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 20}, userID)
 		resultCh <- result{session: session, err: err}
 	}()
 
@@ -2361,8 +2295,8 @@ func TestGetOrCreateHLSSession_ReclaimsOwnStaleSessionCapacity(t *testing.T) {
 
 	userID := int64(100)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	completedKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
-	runningKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, "11111111-1111-4111-8111-111111111111", 10, userID)
+	completedKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
+	runningKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: "11111111-1111-4111-8111-111111111111", StartSec: 10}, userID)
 	completedSession := &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -2383,7 +2317,7 @@ func TestGetOrCreateHLSSession_ReclaimsOwnStaleSessionCapacity(t *testing.T) {
 	app.HLSSessionCache.Set(completedKey, completedSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-2*time.Second)
 	app.HLSSessionCache.Set(runningKey, runningSession, hlsPersonalSessionTTL-hlsIdlePermitReclaimThreshold-time.Second)
 
-	session, _, err := app.GetOrCreateHLSSession(context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("GetOrCreateHLSSession returned error: %v", err)
 	}
@@ -2416,7 +2350,7 @@ func TestGetOrCreateHLSSession_DoesNotReclaimActiveSessionOnCapacity(t *testing.
 
 	userID := int64(100)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	activeKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	activeKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	activeSession := &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -2427,7 +2361,7 @@ func TestGetOrCreateHLSSession_DoesNotReclaimActiveSessionOnCapacity(t *testing.
 	}
 	app.HLSSessionCache.Set(activeKey, activeSession, hlsPersonalSessionTTL)
 
-	_, _, err := app.GetOrCreateHLSSession(context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+	_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	_, atCapacity := errors.AsType[*hlsTranscodeCapacityError](err)
 	if !atCapacity {
 		t.Fatalf("expected hlsTranscodeCapacityError, got %v", err)
@@ -2454,7 +2388,7 @@ func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 
 	userID := int64(100)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	activeKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	activeKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	app.HLSSessionCache.Set(activeKey, &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -2470,10 +2404,7 @@ func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 	}
 	resultCh := make(chan createResult, 1)
 	go func() {
-		session, _, createErr := app.GetOrCreateHLSSession(
-			context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-			testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-		)
+		session, _, createErr := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 		resultCh <- createResult{session: session, err: createErr}
 	}()
 
@@ -2516,10 +2447,7 @@ func TestGetOrCreateHLSSession_FollowerOutlivesCancelledLeader(t *testing.T) {
 	userID := int64(100)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	create := func(ctx context.Context) (*HLSSession, error) {
-		session, _, err := app.GetOrCreateHLSSession(
-			ctx, movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-			testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-		)
+		session, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 		return session, err
 	}
 
@@ -2573,7 +2501,7 @@ func TestReclaimIdlePersonalHLSSession_SkipsCopyVideoSessions(t *testing.T) {
 	app := setupTestApp(t)
 
 	userID := int64(100)
-	key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	session := &HLSSession{
 		Media:           movieRef(5),
 		FileID:          5,
@@ -2599,7 +2527,7 @@ func TestReclaimIdlePersonalHLSSession_SkipsCopyVideoAudioEncode(t *testing.T) {
 	app := setupTestApp(t)
 
 	userID := int64(100)
-	key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	session := &HLSSession{
 		Media:                 movieRef(5),
 		FileID:                5,
@@ -2627,7 +2555,7 @@ func TestReclaimIdlePersonalHLSSession_OnlyReclaimsTheRequestedPool(t *testing.T
 	app := setupTestApp(t)
 
 	userID := int64(100)
-	key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	canceled := make(chan struct{})
 	session := &HLSSession{
 		Media:           movieRef(5),
@@ -2718,17 +2646,7 @@ func TestGetOrCreateHLSSession_WarmPathNeedsNoDatabase(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	userID := int64(100)
 
-	created, key, err := app.GetOrCreateHLSSession(
-		context.Background(),
-		movieRef(movieID),
-		helpers.HLS_PROFILE_REMUX,
-		testIntPtr(0),
-		nil,
-		helpers.HLSVideoCodecs{},
-		testPlaybackSessionID,
-		0,
-		userID,
-	)
+	created, key, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("initial creation error: %v", err)
 	}
@@ -2742,17 +2660,7 @@ func TestGetOrCreateHLSSession_WarmPathNeedsNoDatabase(t *testing.T) {
 		t.Fatalf("delete movie row: %v", err)
 	}
 
-	cached, cachedKey, err := app.GetOrCreateHLSSession(
-		context.Background(),
-		movieRef(movieID),
-		helpers.HLS_PROFILE_REMUX,
-		testIntPtr(0),
-		nil,
-		helpers.HLSVideoCodecs{},
-		testPlaybackSessionID,
-		0,
-		userID,
-	)
+	cached, cachedKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("warm re-request error: %v", err)
 	}
@@ -2787,10 +2695,7 @@ func TestGetOrCreateHLSSession_SingleflightSharesIdenticalOwnerRequest(t *testin
 	}
 	results := make(chan result, 2)
 	create := func() {
-		session, key, err := app.GetOrCreateHLSSession(
-			context.Background(), movieRef(movieID), helpers.HLS_PROFILE_REMUX,
-			testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-		)
+		session, key, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 		results <- result{session: session, key: key, err: err}
 	}
 	go create()
@@ -2843,10 +2748,7 @@ func TestGetOrCreateHLSSession_SingleflightIsolatedByOwner(t *testing.T) {
 	results := make(chan result, len(userIDs))
 	for _, userID := range userIDs {
 		go func() {
-			session, key, err := app.GetOrCreateHLSSession(
-				context.Background(), movieRef(movieID), helpers.HLS_PROFILE_REMUX,
-				testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-			)
+			session, key, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 			results <- result{userID: userID, session: session, key: key, err: err}
 		}()
 	}
@@ -2905,10 +2807,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	userID := int64(100)
 	eac3Surround := &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}
 
-	legacySession, legacyKey, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-	)
+	legacySession, legacyKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("legacy creation error: %v", err)
 	}
@@ -2916,10 +2815,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 
 	// Switching to an explicit profile in the same playback session starts a
 	// new FFmpeg process and supersedes the legacy window.
-	explicitSession, explicitKey, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), eac3Surround, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-	)
+	explicitSession, explicitKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: eac3Surround, PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("explicit creation error: %v", err)
 	}
@@ -2936,12 +2832,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	}
 
 	// An identical normalized explicit request reuses the cached session.
-	reused, reusedKey, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6},
-		helpers.HLSVideoCodecs{},
-		testPlaybackSessionID, 0, userID,
-	)
+	reused, reusedKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}, PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("explicit re-request error: %v", err)
 	}
@@ -2954,10 +2845,7 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 
 	// A different playback session's explicit window is isolated: creating it
 	// must not touch this one.
-	otherSession, _, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), eac3Surround, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID,
-	)
+	otherSession, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: eac3Surround, PlaybackSession: testOtherPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("other playback session creation error: %v", err)
 	}
@@ -2977,8 +2865,8 @@ func TestReservePersonalHLSSession_ReservationsAtLimitKeepCachedSessions(t *test
 
 	userID := int64(100)
 	keys := []string{
-		HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID),
-		HLSSessionKey(movieRef(6), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID),
+		HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID),
+		HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID),
 	}
 	for i, key := range keys {
 		session := &HLSSession{
@@ -3036,7 +2924,7 @@ func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 			userID := int64(100)
-			key := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+			key := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 			oldDir := t.TempDir()
 			old := &HLSSession{
 				Media:           movieRef(movieID),
@@ -3050,17 +2938,7 @@ func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 			}
 			app.HLSSessionCache.Set(key, old, hlsPersonalSessionTTL)
 
-			session, gotKey, err := app.GetOrCreateHLSSession(
-				context.Background(),
-				movieRef(movieID),
-				helpers.HLS_PROFILE_720P_3MBPS,
-				testIntPtr(0),
-				nil,
-				helpers.HLSVideoCodecs{},
-				testPlaybackSessionID,
-				0,
-				userID,
-			)
+			session, gotKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 			if err != nil {
 				t.Fatalf("GetOrCreateHLSSession error: %v", err)
 			}
@@ -3111,20 +2989,14 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	userID := int64(100)
 
-	oldSession, oldKey, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID,
-	)
+	oldSession, oldKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	if err != nil {
 		t.Fatalf("initial creation error: %v", err)
 	}
 	defer cleanupHLSSession(oldSession)
 
 	// An audio ordinal the movie does not have fails planning.
-	_, _, err = app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(9), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 600, userID,
-	)
+	_, _, err = app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(9), PlaybackSession: testPlaybackSessionID, StartSec: 600}, userID)
 	if _, invalid := errors.AsType[*hlsInvalidAudioSelectionError](err); !invalid {
 		t.Fatalf("replacement error = %v, want an invalid audio selection", err)
 	}
@@ -3143,10 +3015,7 @@ func TestGetOrCreateHLSSession_FailedReplacementKeepsSupersededWindow(t *testing
 
 	// At a per-user cap of one, a seek that plans replaces the window rather
 	// than being refused for it.
-	newSession, newKey, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 600, userID,
-	)
+	newSession, newKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 600}, userID)
 	if err != nil {
 		t.Fatalf("replacement creation error: %v", err)
 	}
@@ -3172,8 +3041,8 @@ func TestReservePersonalHLSSession_SupersededWindowsDoNotCountAgainstCap(t *test
 	app.HLSMaxPersonalSessionsPerUser = 2
 
 	userID := int64(100)
-	sameKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
-	otherKey := HLSSessionKey(movieRef(6), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	sameKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID)
+	otherKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
 	for key, session := range map[string]*HLSSession{
 		sameKey:  {Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
 		otherKey: {Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
@@ -3203,8 +3072,8 @@ func TestReservePersonalHLSSession_ConcurrentReplacementsKeepEachOthersWindows(t
 	app.HLSMaxPersonalSessionsPerUser = 2
 
 	userID := int64(100)
-	firstKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
-	secondKey := HLSSessionKey(movieRef(6), helpers.HLS_PROFILE_720P_3MBPS, nil, nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	firstKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testPlaybackSessionID}, userID)
+	secondKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_720P_3MBPS, PlaybackSession: testOtherPlaybackSessionID}, userID)
 	for key, session := range map[string]*HLSSession{
 		firstKey:  {Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
 		secondKey: {Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID, TempDir: t.TempDir(), Exited: true},
@@ -3255,7 +3124,7 @@ func TestGetOrCreateHLSSession_SeekFreesSupersededPermitBeforeStarting(t *testin
 
 	userID := int64(100)
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
-	oldKey := HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	oldSession := &HLSSession{
 		Media:           movieRef(movieID),
 		FileID:          movieID,
@@ -3267,10 +3136,7 @@ func TestGetOrCreateHLSSession_SeekFreesSupersededPermitBeforeStarting(t *testin
 	}
 	app.HLSSessionCache.Set(oldKey, oldSession, hlsPersonalSessionTTL)
 
-	session, _, err := app.GetOrCreateHLSSession(
-		context.Background(), movieRef(movieID), helpers.HLS_PROFILE_720P_3MBPS,
-		testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 600, userID,
-	)
+	session, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 600}, userID)
 	if err != nil {
 		t.Fatalf("seek on a full pool returned error: %v", err)
 	}
@@ -3567,8 +3433,8 @@ func TestInvalidateHLSSessionsForMovie(t *testing.T) {
 
 	const roomA = int64(41)
 	const roomB = int64(42)
-	personalKeyA := HLSSessionKey(movieRef(1), "720p_3mbps", nil, nil, helpers.HLSVideoCodecs{}, "session-a", 0, 100)
-	personalKeyB := HLSSessionKey(movieRef(2), "720p_3mbps", nil, nil, helpers.HLSVideoCodecs{}, "session-b", 0, 100)
+	personalKeyA := HLSSessionKey(hlsRequestParams{Media: movieRef(1), Profile: "720p_3mbps", PlaybackSession: "session-a"}, 100)
+	personalKeyB := HLSSessionKey(hlsRequestParams{Media: movieRef(2), Profile: "720p_3mbps", PlaybackSession: "session-b"}, 100)
 
 	app.HLSSessionCache.SetDefault(personalKeyA, &HLSSession{Media: movieRef(1), FileID: 1, TempDir: t.TempDir()})
 	app.HLSSessionCache.SetDefault(RoomHLSSessionKey(roomA), &HLSSession{Media: movieRef(1), FileID: 1, IsRoom: true, TempDir: t.TempDir()})

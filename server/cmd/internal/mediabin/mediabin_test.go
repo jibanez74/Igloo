@@ -71,7 +71,7 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 	payload := []byte("fake-binary-payload")
 	compressed := zstdCompress(t, payload)
 
-	firstPath, firstDir, err := ExtractEmbeddedZstd("fakebin", compressed)
+	firstPath, firstDir, err := extractEmbeddedZstd("fakebin", compressed)
 	if err != nil {
 		t.Fatalf("first extract failed: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 
 	firstInfo := info
 
-	secondPath, secondDir, err := ExtractEmbeddedZstd("fakebin", compressed)
+	secondPath, secondDir, err := extractEmbeddedZstd("fakebin", compressed)
 	if err != nil {
 		t.Fatalf("second extract failed: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestExtractEmbeddedZstdUsesCacheAcrossCalls(t *testing.T) {
 
 	// Shutdown hands the empty cleanup dir back; the cached binary must
 	// survive it for the next boot.
-	err = CleanupExtracted("fakebin", secondDir)
+	err = cleanupExtracted("fakebin", secondDir)
 	if err != nil {
 		t.Fatalf("cleanup of a cached extraction failed: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestExtractEmbeddedZstdRewritesCorruptedCacheEntry(t *testing.T) {
 	payload := []byte("fake-binary-payload")
 	compressed := zstdCompress(t, payload)
 
-	binPath, _, err := ExtractEmbeddedZstd("fakebin", compressed)
+	binPath, _, err := extractEmbeddedZstd("fakebin", compressed)
 	if err != nil {
 		t.Fatalf("extract failed: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestExtractEmbeddedZstdRewritesCorruptedCacheEntry(t *testing.T) {
 		t.Fatalf("failed to corrupt cache entry: %v", err)
 	}
 
-	binPath, _, err = ExtractEmbeddedZstd("fakebin", compressed)
+	binPath, _, err = extractEmbeddedZstd("fakebin", compressed)
 	if err != nil {
 		t.Fatalf("re-extract failed: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestExtractEmbeddedZstdRewritesEntryWithEmptyMarker(t *testing.T) {
 	payload := []byte("fake-binary-payload")
 	compressed := zstdCompress(t, payload)
 
-	binPath, _, err := ExtractEmbeddedZstd("fakebin", compressed)
+	binPath, _, err := extractEmbeddedZstd("fakebin", compressed)
 	if err != nil {
 		t.Fatalf("extract failed: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestExtractEmbeddedZstdRewritesEntryWithEmptyMarker(t *testing.T) {
 		t.Fatalf("failed to remove cached binary: %v", err)
 	}
 
-	binPath, _, err = ExtractEmbeddedZstd("fakebin", compressed)
+	binPath, _, err = extractEmbeddedZstd("fakebin", compressed)
 	if err != nil {
 		t.Fatalf("re-extract failed: %v", err)
 	}
@@ -200,12 +200,12 @@ func TestExtractEmbeddedZstdRewritesEntryWithEmptyMarker(t *testing.T) {
 func TestExtractEmbeddedZstdPrunesOldVersions(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
-	oldPath, _, err := ExtractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
+	oldPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
 	if err != nil {
 		t.Fatalf("extract of old version failed: %v", err)
 	}
 
-	newPath, _, err := ExtractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-two")))
+	newPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-two")))
 	if err != nil {
 		t.Fatalf("extract of new version failed: %v", err)
 	}
@@ -225,17 +225,17 @@ func TestExtractEmbeddedZstdPrunesOldVersions(t *testing.T) {
 func TestExtractEmbeddedZstdPruneKeepsOtherBinaries(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
-	otherPath, _, err := ExtractEmbeddedZstd("otherbin", zstdCompress(t, []byte("other-version-one")))
+	otherPath, _, err := extractEmbeddedZstd("otherbin", zstdCompress(t, []byte("other-version-one")))
 	if err != nil {
 		t.Fatalf("extract of the other binary failed: %v", err)
 	}
 
-	oldPath, _, err := ExtractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
+	oldPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
 	if err != nil {
 		t.Fatalf("extract of old version failed: %v", err)
 	}
 
-	_, _, err = ExtractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-two")))
+	_, _, err = extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-two")))
 	if err != nil {
 		t.Fatalf("extract of new version failed: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWithoutCacheDir(t *testing.T) {
 
 	payload := []byte("fake-binary-payload")
 
-	binPath, cleanupDir, err := ExtractEmbeddedZstd("fakebin", zstdCompress(t, payload))
+	binPath, cleanupDir, err := extractEmbeddedZstd("fakebin", zstdCompress(t, payload))
 	if err != nil {
 		t.Fatalf("extract failed: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWithoutCacheDir(t *testing.T) {
 		t.Fatalf("expected no shared-temp cache directory, stat err: %v", err)
 	}
 
-	err = CleanupExtracted("fakebin", cleanupDir)
+	err = cleanupExtracted("fakebin", cleanupDir)
 	if err != nil {
 		t.Fatalf("cleanup failed: %v", err)
 	}
@@ -317,7 +317,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWhenCacheRootIsUnusable(t *testing
 
 	payload := []byte("fake-binary-payload")
 
-	binPath, cleanupDir, err := ExtractEmbeddedZstd("fakebin", zstdCompress(t, payload))
+	binPath, cleanupDir, err := extractEmbeddedZstd("fakebin", zstdCompress(t, payload))
 	if err != nil {
 		t.Fatalf("extract failed: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWhenCacheRootIsUnusable(t *testing
 		t.Fatal("extracted binary does not match the decompressed payload")
 	}
 
-	err = CleanupExtracted("fakebin", cleanupDir)
+	err = cleanupExtracted("fakebin", cleanupDir)
 	if err != nil {
 		t.Fatalf("cleanup failed: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestExtractEmbeddedZstdFallsBackToTempDirWhenCacheRootIsUnusable(t *testing
 }
 
 func TestExtractEmbeddedZstdRejectsEmptyPayload(t *testing.T) {
-	_, _, err := ExtractEmbeddedZstd("fakebin", nil)
+	_, _, err := extractEmbeddedZstd("fakebin", nil)
 	if err == nil {
 		t.Fatal("expected error for empty payload")
 	}
@@ -361,7 +361,7 @@ func TestExtractEmbeddedZstdRejectsGarbagePayload(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", cacheRoot)
 	t.Setenv("TMPDIR", tempRoot)
 
-	_, _, err := ExtractEmbeddedZstd("fakebin", []byte("not-zstd-data"))
+	_, _, err := extractEmbeddedZstd("fakebin", []byte("not-zstd-data"))
 	if err == nil {
 		t.Fatal("expected error for non-zstd payload")
 	}

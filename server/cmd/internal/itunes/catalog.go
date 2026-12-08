@@ -8,6 +8,9 @@ import (
 	"igloo/cmd/internal/isobmff"
 )
 
+// boxes keeps the zero-largesize tolerance this reader has always had.
+var boxes = isobmff.Reader{ZeroLargeSizeToEnd: true}
+
 // CatalogIDs are the Apple catalog ids an iTunes Store purchase carries: the
 // track's own id (the cnID atom) and its album's collection id (plID). Zero
 // means the file does not carry that id.
@@ -24,11 +27,11 @@ func ReadCatalogIDs(ctx context.Context, r io.ReaderAt, size int64) (CatalogIDs,
 	if err != nil {
 		return CatalogIDs{}, err
 	}
-	udta, found, err := isobmff.FindChild(moov, 0, len(moov), "udta")
+	udta, found, err := boxes.FindChild(moov, 0, len(moov), "udta")
 	if err != nil || !found {
 		return CatalogIDs{}, err
 	}
-	meta, found, err := isobmff.FindChild(moov, udta.PayloadStart, udta.End, "meta")
+	meta, found, err := boxes.FindChild(moov, udta.PayloadStart, udta.End, "meta")
 	if err != nil || !found {
 		return CatalogIDs{}, err
 	}
@@ -42,11 +45,11 @@ func ReadCatalogIDs(ctx context.Context, r io.ReaderAt, size int64) (CatalogIDs,
 	if childrenStart > meta.End {
 		return CatalogIDs{}, nil
 	}
-	ilst, found, err := isobmff.FindChild(moov, childrenStart, meta.End, "ilst")
+	ilst, found, err := boxes.FindChild(moov, childrenStart, meta.End, "ilst")
 	if err != nil || !found {
 		return CatalogIDs{}, err
 	}
-	items, err := isobmff.ChildBoxes(moov, ilst.PayloadStart, ilst.End)
+	items, err := boxes.ChildBoxes(moov, ilst.PayloadStart, ilst.End)
 	if err != nil {
 		return CatalogIDs{}, err
 	}
@@ -75,7 +78,7 @@ func ReadCatalogIDs(ctx context.Context, r io.ReaderAt, size int64) (CatalogIDs,
 // payload is a type word and a locale word ahead of the value; a value of an
 // unexpected width, or not positive, reads as absent.
 func integerItem(moov []byte, item isobmff.Box) (int64, error) {
-	data, found, err := isobmff.FindChild(moov, item.PayloadStart, item.End, "data")
+	data, found, err := boxes.FindChild(moov, item.PayloadStart, item.End, "data")
 	if err != nil || !found {
 		return 0, err
 	}

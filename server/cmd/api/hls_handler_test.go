@@ -797,9 +797,9 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write segment: %v", err)
 	}
-	// A temp_file session judges a segment by its own final name, so no
-	// successor file is needed for it to serve.
-	session := &HLSSession{TempDir: tempDir, TempFileSegments: true}
+	// A segment is judged by its own final name, so no successor file is
+	// needed for it to serve.
+	session := &HLSSession{TempDir: tempDir}
 
 	t.Run("serves completed segment with shared headers", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/segment", nil)
@@ -1068,41 +1068,32 @@ func TestHLSRetryable503ConformsToOpenAPI(t *testing.T) {
 }
 
 func TestSegmentReadyTempFile(t *testing.T) {
-	prefix := helpers.HLS_SEGMENT_FILENAME_PREFIX
-	suffix := helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	segName := func(n int) string {
-		return fmt.Sprintf("%s%d%s", prefix, n, suffix)
-	}
-	newSession := func(dir string) *HLSSession {
-		return &HLSSession{TempDir: dir, TempFileSegments: true}
-	}
-
 	t.Run("a segment is ready by its own final name", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 
-		if segmentReady(session, segName(0)) {
+		if segmentReady(session, hlsSegmentFilename(0)) {
 			t.Error("missing segment must not be ready")
 		}
 
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
+		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if !segmentReady(session, segName(0)) {
+		if !segmentReady(session, hlsSegmentFilename(0)) {
 			t.Error("a renamed segment is complete and must be ready without a successor")
 		}
 	})
 
 	t.Run("an empty segment file is not ready", func(t *testing.T) {
 		dir := t.TempDir()
-		err := os.WriteFile(filepath.Join(dir, segName(0)), nil, 0o644)
+		err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), nil, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if segmentReady(newSession(dir), segName(0)) {
+		if segmentReady(&HLSSession{TempDir: dir}, hlsSegmentFilename(0)) {
 			t.Error("zero-byte segment must not be ready")
 		}
 	})
@@ -1116,14 +1107,14 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 		// The hls muxer opens init.mp4 under its final name directly, so
 		// existence does not prove it was closed.
-		if segmentReady(newSession(dir), helpers.HLS_INIT_FILENAME) {
+		if segmentReady(&HLSSession{TempDir: dir}, helpers.HLS_INIT_FILENAME) {
 			t.Error("init must not be ready without evidence FFmpeg moved past it")
 		}
 	})
 
 	t.Run("init is ready once segment_0's temp file appears", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
@@ -1131,7 +1122,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 		// The muxer opens segment_0's .tmp only after closing init.mp4, so
 		// even an empty .tmp is proof init is final.
-		err = os.WriteFile(filepath.Join(dir, segName(0)+hlsTempFileSuffix), nil, 0o644)
+		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)+hlsTempFileSuffix), nil, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1143,12 +1134,12 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 	t.Run("init is ready once segment_0's final name appears", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
+		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1160,12 +1151,12 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 	t.Run("an empty init file is never ready", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		err := os.WriteFile(filepath.Join(dir, helpers.HLS_INIT_FILENAME), nil, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
+		err = os.WriteFile(filepath.Join(dir, hlsSegmentFilename(0)), []byte{0x01}, 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1177,7 +1168,7 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 	t.Run("a dead session's init is final", func(t *testing.T) {
 		dir := t.TempDir()
-		session := newSession(dir)
+		session := &HLSSession{TempDir: dir}
 		session.Exited = true
 
 		if segmentReady(session, helpers.HLS_INIT_FILENAME) {
@@ -1191,117 +1182,6 @@ func TestSegmentReadyTempFile(t *testing.T) {
 
 		if !segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			t.Error("a dead session that wrote init but never opened segment_0 leaves init final")
-		}
-	})
-
-	t.Run("a fallback session delegates to the successor heuristic", func(t *testing.T) {
-		dir := t.TempDir()
-		legacy := &HLSSession{TempDir: dir}
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if segmentReady(legacy, segName(0)) {
-			t.Error("without temp_file a segment must wait for its successor")
-		}
-
-		err = os.WriteFile(filepath.Join(dir, segName(1)), []byte{0x01}, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !segmentReady(legacy, segName(0)) {
-			t.Error("legacy readiness must clear once the successor exists")
-		}
-	})
-}
-
-func TestSegmentComplete(t *testing.T) {
-	prefix := helpers.HLS_SEGMENT_FILENAME_PREFIX
-	suffix := helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	segName := func(n int) string {
-		return fmt.Sprintf("%s%d%s", prefix, n, suffix)
-	}
-
-	t.Run("init is complete when segment_0 exists", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		if segmentComplete(session, helpers.HLS_INIT_FILENAME) {
-			t.Error("init should not be complete before segment_0 exists")
-		}
-
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !segmentComplete(session, helpers.HLS_INIT_FILENAME) {
-			t.Error("init should be complete once segment_0 exists")
-		}
-	})
-
-	t.Run("segment is complete when next segment exists", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		err := os.WriteFile(filepath.Join(dir, segName(0)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if segmentComplete(session, segName(0)) {
-			t.Error("segment_0 should not be complete without segment_1")
-		}
-
-		err = os.WriteFile(filepath.Join(dir, segName(1)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !segmentComplete(session, segName(0)) {
-			t.Error("segment_0 should be complete once segment_1 exists")
-		}
-	})
-
-	t.Run("last segment is complete when ffmpeg has exited", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		err := os.WriteFile(filepath.Join(dir, segName(5)), []byte{0x01}, 0644)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if segmentComplete(session, segName(5)) {
-			t.Error("segment should not be complete when ffmpeg is still running and no next segment")
-		}
-
-		session.ExitMu.Lock()
-		session.Exited = true
-		session.ExitMu.Unlock()
-
-		if !segmentComplete(session, segName(5)) {
-			t.Error("segment should be complete after ffmpeg exits and file exists")
-		}
-	})
-
-	t.Run("exited session without file on disk returns false", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir, Exited: true}
-
-		if segmentComplete(session, segName(99)) {
-			t.Error("should return false when ffmpeg exited but segment file does not exist")
-		}
-	})
-
-	t.Run("invalid filename returns false", func(t *testing.T) {
-		dir := t.TempDir()
-		session := &HLSSession{TempDir: dir}
-
-		if segmentComplete(session, "garbage.txt") {
-			t.Error("should return false for unparseable filename")
 		}
 	})
 }
@@ -1326,7 +1206,7 @@ func TestHLSManifest_UsesRequestedRemuxPathWhenEffectiveProfileFallsBack(t *test
 		EffectiveProfile: helpers.HLS_PROFILE_1080P_8MBPS,
 	}
 	seedReadyInitSegment(t, session.TempDir)
-	app.HLSSessionCache.SetDefault(HLSSessionKey(movieRef(movieID), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID), session)
+	app.HLSSessionCache.SetDefault(HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID), session)
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -1393,16 +1273,7 @@ func TestHLSManifest_PropagatesEffectiveStartToAssetsAndSegmentLookup(t *testing
 		t.Fatalf("manifest assets expose invalid requested start: %s", manifestRecorder.Body.String())
 	}
 
-	effectiveKey := HLSSessionKey(
-		movieRef(movieID),
-		helpers.HLS_PROFILE_720P_3MBPS,
-		&audioTrack,
-		nil,
-		helpers.HLSVideoCodecs{},
-		testPlaybackSessionID,
-		effectiveStart,
-		userID,
-	)
+	effectiveKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID, StartSec: effectiveStart}, userID)
 	_, cached := app.HLSSessionCache.Get(effectiveKey)
 	if !cached {
 		t.Fatalf("effective key %q was not cached", effectiveKey)
@@ -1603,7 +1474,7 @@ func TestHLSSegment_UsesRequestedRemuxKeyWhenEffectiveProfileFallsBack(t *testin
 		EffectiveProfile: helpers.HLS_PROFILE_1080P_8MBPS,
 		Exited:           true,
 	}
-	app.HLSSessionCache.SetDefault(HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID), session)
+	app.HLSSessionCache.SetDefault(HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID), session)
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -1628,10 +1499,10 @@ func TestStopPersonalHLSSession_RemovesOnlyMatchingOwnedSession(t *testing.T) {
 	userID := int64(100)
 	audioTrack := 0
 	matchingDir := t.TempDir()
-	matchingKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
-	otherMovieKey := HLSSessionKey(movieRef(6), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
-	otherUserKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID+1)
-	otherPlaybackKey := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testOtherPlaybackSessionID, 0, userID)
+	matchingKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
+	otherMovieKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
+	otherUserKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID+1)
+	otherPlaybackKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testOtherPlaybackSessionID}, userID)
 	roomKey := RoomHLSSessionKey(9)
 
 	app.HLSSessionCache.SetDefault(matchingKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: matchingDir})
@@ -1674,7 +1545,7 @@ func TestHLSSegment_RejectsDifferentOwner(t *testing.T) {
 
 	audioTrack := 0
 	userID := int64(100)
-	key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
 	app.HLSSessionCache.SetDefault(key, &HLSSession{
 		Media:           movieRef(5),
 		FileID:          5,
@@ -1714,7 +1585,7 @@ func TestHLSSegment_ResolvesAuthenticatedOwnersCacheEntry(t *testing.T) {
 		if err != nil {
 			t.Fatalf("write owner %d segment: %v", userID, err)
 		}
-		key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+		key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
 		app.HLSSessionCache.SetDefault(key, &HLSSession{
 			Media:           movieRef(5),
 			FileID:          5,
@@ -1883,7 +1754,7 @@ func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 	// A cache entry of the wrong type can only come from a bug, but leaving it
 	// in place would make every later request for this key fail the same way.
 	t.Run("evicts a cache entry that is not a session", func(t *testing.T) {
-		key := HLSSessionKey(movieRef(5), helpers.HLS_PROFILE_REMUX, &audioTrack, nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+		key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
 		app.HLSSessionCache.SetDefault(key, "not a session")
 
 		recorder := httptest.NewRecorder()
@@ -1905,7 +1776,7 @@ func TestHLSResponsesAreNeverCached(t *testing.T) {
 	userID := int64(100)
 	handler := authenticatedRouter(t, app, userID)
 
-	stoppedKey := HLSSessionKey(movieRef(6), helpers.HLS_PROFILE_REMUX, testIntPtr(0), nil, helpers.HLSVideoCodecs{}, testPlaybackSessionID, 0, userID)
+	stoppedKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, userID)
 	app.HLSSessionCache.SetDefault(stoppedKey, &HLSSession{
 		Media:           movieRef(6),
 		OwnerUserID:     userID,
@@ -2191,16 +2062,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 		t.Fatalf("RunHLS AudioProfile = %+v, want the resolved eac3 5.1 profile", calls[0].AudioProfile)
 	}
 
-	explicitKey := HLSSessionKey(
-		movieRef(movieID),
-		helpers.HLS_PROFILE_720P_3MBPS,
-		&audioTrack,
-		&helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6},
-		helpers.HLSVideoCodecs{},
-		testPlaybackSessionID,
-		0,
-		userID,
-	)
+	explicitKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, AudioProfile: &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}, PlaybackSession: testPlaybackSessionID}, userID)
 	if _, cached := app.HLSSessionCache.Get(explicitKey); !cached {
 		t.Fatalf("explicit session key %q was not cached", explicitKey)
 	}

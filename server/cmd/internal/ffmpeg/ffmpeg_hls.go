@@ -98,18 +98,12 @@ func hlsVideoEncoder(hwDevice string) string {
 }
 
 // hlsEncoderForcesIDR reports whether -force_key_frames yields IDR frames on
-// this encoder. libx264 and VideoToolbox always do. NVENC and QSV only do when
-// their forced-IDR option is set, which appendHLSNvidiaEncoderArgs and
-// appendHLSIntelEncoderArgs gate on the same capability — without it a forced
-// keyframe is a plain intra frame that later frames may reference across.
-func hlsEncoderForcesIDR(encoder string, caps Capabilities) bool {
+// this encoder. NVENC and QSV do only because their encoder args set the
+// forced-IDR option.
+func hlsEncoderForcesIDR(encoder string) bool {
 	switch strings.ToLower(encoder) {
-	case "libx264", "h264_videotoolbox":
+	case "libx264", "h264_videotoolbox", "h264_nvenc", "h264_qsv":
 		return true
-	case "h264_nvenc":
-		return caps.SupportsEncoderOption("h264_nvenc", "forced-idr")
-	case "h264_qsv":
-		return caps.SupportsEncoderOption("h264_qsv", "forced_idr")
 	default:
 		// Refuse the guarantee for an encoder added to hlsVideoEncoder
 		// without a case here.
@@ -129,7 +123,7 @@ func HLSSegmentsAreIndependent(p HLSParams) bool {
 		return false
 	}
 	deviceDecision := ResolveHLSDevice(p.HWDevice, p.Capabilities)
-	return hlsEncoderForcesIDR(hlsVideoEncoder(deviceDecision.Effective), p.Capabilities)
+	return hlsEncoderForcesIDR(hlsVideoEncoder(deviceDecision.Effective))
 }
 
 // hlsFallbackFrameRate stands in when a stream's frame rate is unknown. It
@@ -162,16 +156,6 @@ func HLSSegmentCount(durationSec float64, frameRate float64) int {
 
 	lastFrameSec := (frames - 1) / frameRate
 	return int(lastFrameSec/float64(helpers.HLS_SEGMENT_TIME_SEC)) + 1
-}
-
-// HLSUsesTempFile reports whether the hls muxer writes each segment to a
-// .tmp name and renames it on close (-hls_flags temp_file), which lets the api
-// package judge a segment complete by its final name alone. The args builder
-// and the serving side share this one predicate. The embedded FFmpeg supports
-// the flag; the gate only protects a swapped IGLOO_FFMPEG_PATH binary, which
-// falls back to the successor-file readiness heuristic.
-func HLSUsesTempFile(p HLSParams) bool {
-	return p.Capabilities.SupportsMuxerFlag("hls", "temp_file")
 }
 
 func buildHLSArgs(p HLSParams) ([]string, error) {
@@ -276,12 +260,10 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 
 	args = append(args, hlsSeekArgs(p.StartSec, copyVideo)...)
 
-	if p.Capabilities.SupportsCLIOption("readrate") {
-		args = append(args, "-readrate", fmt.Sprintf("%d", hlsReadrateSpeed))
-		if p.Capabilities.SupportsCLIOption("readrate_initial_burst") {
-			args = append(args, "-readrate_initial_burst", fmt.Sprintf("%d", hlsReadrateInitialBurstSec))
-		}
-	}
+	args = append(args,
+		"-readrate", fmt.Sprintf("%d", hlsReadrateSpeed),
+		"-readrate_initial_burst", fmt.Sprintf("%d", hlsReadrateInitialBurstSec),
+	)
 
 	args = append(args,
 		"-i", p.SourcePath,
@@ -307,9 +289,10 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		args = append(args, "-c:v", encoder, "-profile:v", "high")
 		switch hwLower {
 		case helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA:
-			args = appendHLSNvidiaEncoderArgs(args, p.Capabilities)
+			// -forced-idr makes -force_key_frames produce IDR frames.
+			args = append(args, "-rc", "vbr", "-preset", "p4", "-forced-idr", "1")
 		case helpers.HARDWARE_ACCELERATION_DEVICE_INTEL:
-			args = appendHLSIntelEncoderArgs(args, p.Capabilities)
+			args = append(args, "-preset", "veryfast", "-look_ahead", "1", "-forced_idr", "1")
 		case helpers.HARDWARE_ACCELERATION_DEVICE_CPU:
 			// veryfast rather than fast: on real 1080p and 720p film it halves the
 			// CPU each stream takes with no measurable quality loss at these
@@ -380,18 +363,13 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	// FFmpeg reads a single -hls_flags value, so every flag must merge into
 	// one plus-joined occurrence — a second -hls_flags would silently replace
 	// the first.
-	hlsFlags := make([]string, 0, 2)
+	hlsFlags := "temp_file"
 	// independent_segments only adds the playlist tag; segmentation is
 	// unaffected.
 	if HLSSegmentsAreIndependent(p) {
-		hlsFlags = append(hlsFlags, "independent_segments")
+		hlsFlags = "independent_segments+temp_file"
 	}
-	if HLSUsesTempFile(p) {
-		hlsFlags = append(hlsFlags, "temp_file")
-	}
-	if len(hlsFlags) > 0 {
-		args = append(args, "-hls_flags", strings.Join(hlsFlags, "+"))
-	}
+	args = append(args, "-hls_flags", hlsFlags)
 	args = append(args,
 		"-hls_list_size", "0",
 		"-hls_time", fmt.Sprintf("%d", helpers.HLS_SEGMENT_TIME_SEC),
@@ -472,29 +450,6 @@ func validateHLSAudioProfile(profile *helpers.HLSResolvedAudioProfile) error {
 		return fmt.Errorf("invalid HLS audio sample rate %d", profile.SampleRate)
 	}
 	return nil
-}
-
-// appendHLSNvidiaEncoderArgs adds the NVENC encoder settings; -forced-idr is
-// what makes -force_key_frames produce IDR frames (see hlsEncoderForcesIDR).
-func appendHLSNvidiaEncoderArgs(args []string, caps Capabilities) []string {
-	args = append(args, "-rc", "vbr", "-preset", "p4")
-	if caps.SupportsEncoderOption("h264_nvenc", "forced-idr") {
-		args = append(args, "-forced-idr", "1")
-	}
-	return args
-}
-
-func appendHLSIntelEncoderArgs(args []string, caps Capabilities) []string {
-	if caps.SupportsEncoderOption("h264_qsv", "preset") {
-		args = append(args, "-preset", "veryfast")
-	}
-	if caps.SupportsEncoderOption("h264_qsv", "look_ahead") {
-		args = append(args, "-look_ahead", "1")
-	}
-	if caps.SupportsEncoderOption("h264_qsv", "forced_idr") {
-		args = append(args, "-forced_idr", "1")
-	}
-	return args
 }
 
 // hlsFilterChain records which hardware filter chain a transcode runs, each

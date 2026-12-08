@@ -42,11 +42,11 @@ Before the Linux switch on 2026-11-05, Igloo's build was compared with Jellyfin'
 
 Jellyfin's Intel QSV and VA-API fixes are not in Igloo's build. Both builds failed QSV the same way on the one Intel test host, so QSV success on Igloo's build is unverified. igloo-ffmpeg's [`verify/`](https://github.com/jibanez74/igloo-ffmpeg/tree/main/verify) has the comparison scripts for the next version bump.
 
-[`mediabin`](../server/cmd/internal/mediabin/mediabin.go) extracts embedded binaries into `os.UserCacheDir()/igloo/bin/<binary>-<hash>/`, using the first 16 hexadecimal characters of the compressed payload's SHA-256. Reuse checks the executable against its `.sha256` marker. A newly extracted cache entry prunes older entries for that binary. Cache failure falls back to a randomized operating-system temporary directory. Cleanup removes fallback directories and resets the wrapper singletons; cached executables remain.
+[`mediabin`](../server/cmd/internal/mediabin/mediabin.go) extracts embedded binaries into `os.UserCacheDir()/igloo/bin/<binary>-<hash>/`, using the first 16 hexadecimal characters of the compressed payload's SHA-256. Reuse checks the executable against its `.sha256` marker. A newly extracted cache entry prunes older entries for that binary. Cache failure falls back to a randomized operating-system temporary directory. One [`Binary`](../server/cmd/internal/mediabin/binary.go) singleton per wrapper resolves, verifies and owns that extraction; Cleanup removes fallback directories and resets the singleton; cached executables remain.
 
-Development and tests use `externalbin`, resolving an explicit override or a command on `PATH`; see the [settings table](#operational-settings-and-budgets). An invalid override fails validation without falling back. Embedded builds ignore overrides. Make's development/test prerequisites independently require `ffmpeg` and `ffprobe` on `PATH` even when overrides are supplied.
+Development and tests use `externalbin`, resolving an explicit override or a command on `PATH`; see the [settings table](#operational-settings-and-budgets). Either must be Igloo's pinned build (`make media-bin` links it), because the options below are passed without probing. An invalid override fails validation without falling back. Embedded builds ignore overrides. Make's development/test prerequisites independently require `ffmpeg` and `ffprobe` on `PATH` even when overrides are supplied.
 
-Both wrappers verify executability with `-version` before accepting their singleton. FFmpeg then inventories encoders, filters, hardware methods, selected CLI/filter/encoder options, and the HLS muxer's `temp_file` flag. Selected hardware paths also receive runtime probes, as described under [hardware acceleration](#hardware-acceleration-and-hdr). Startup does not prove every codec, decoder, filter, or source combination usable.
+Both wrappers verify executability with `-version` before accepting their singleton. FFmpeg then inventories encoders, filters and hardware methods. Options the pinned build always has (read-rate pacing, the HLS muxer's `temp_file`, the NVENC/QSV encoder and CUDA/QSV filter options) are passed without probing. Selected hardware paths also receive runtime probes, as described under [hardware acceleration](#hardware-acceleration-and-hdr). Startup does not prove every codec, decoder, filter, or source combination usable.
 
 ## Probed metadata and cache invalidation
 
@@ -227,7 +227,7 @@ FFmpeg children have separate process groups. Linux adds a parent-death `SIGKILL
 
 ## HLS output and video processing
 
-[`ffmpeg_hls.go`](../server/cmd/internal/ffmpeg/ffmpeg_hls.go) centralizes arguments. HLS uses fragmented MP4 with `init.mp4`, `segment_N.m4s` starting at zero, and `playlist.m3u8`. The muxer receives `-f hls -hls_segment_type fmp4 -hls_playlist_type event -hls_list_size 0`, `movflags=+frag_discont` as segment options, absolute output paths, and the segment target in the [settings table](#operational-settings-and-budgets). Applicable `temp_file` and `independent_segments` flags are combined in one `-hls_flags` value.
+[`ffmpeg_hls.go`](../server/cmd/internal/ffmpeg/ffmpeg_hls.go) centralizes arguments. HLS uses fragmented MP4 with `init.mp4`, `segment_N.m4s` starting at zero, and `playlist.m3u8`. The muxer receives `-f hls -hls_segment_type fmp4 -hls_playlist_type event -hls_list_size 0`, `movflags=+frag_discont` as segment options, absolute output paths, and the segment target in the [settings table](#operational-settings-and-budgets). `temp_file` and, when applicable, `independent_segments` are combined in one `-hls_flags` value.
 
 | Session state | Served playlist |
 | --- | --- |
@@ -237,11 +237,11 @@ FFmpeg children have separate process groups. Linux adds a parent-death `SIGKILL
 
 The synthesized count uses the last video frame predicted by `HLSSegmentCount`, not simply `ceil(duration / segment time)`. It uses the lower available nominal/average rate, or the fallback rate in the settings table. Segment declarations use the target duration except for the final remainder. This prediction can differ from unusual source timing; the [past-end response](#http-responses) distinguishes a nonexistent trailing segment from a lost session. A finalized playlist without playable segments is not served as a successful complete asset.
 
-Only transcodes whose encoder is considered capable of forced IDRs advertise `#EXT-X-INDEPENDENT-SEGMENTS`. `HLSSegmentsAreIndependent` controls both FFmpeg and synthesized playlists. CPU and VideoToolbox paths qualify; NVENC/QSV require their probed forced-IDR options. Copy-video never qualifies, for the sampling limitation described under [remux fallback](#profiles-and-remux-fallback).
+Only transcodes whose encoder is considered capable of forced IDRs advertise `#EXT-X-INDEPENDENT-SEGMENTS`. `HLSSegmentsAreIndependent` controls both FFmpeg and synthesized playlists. CPU, VideoToolbox, NVENC and QSV paths qualify; NVENC and QSV because they always receive their forced-IDR options. Copy-video never qualifies, for the sampling limitation described under [remux fallback](#profiles-and-remux-fallback).
 
 Video transcodes use H.264 High profile, the selected bitrate/maxrate/buffer, aspect-preserving scaling to the target height with width `-2`, and BT.709 output color tags. CPU encoding uses `libx264 -preset veryfast -sc_threshold:v:0 0`. Known frame rate supplies `-g:v:0` and `-keyint_min:v:0` as the ceiling of frame rate times segment target; every encoder also receives `-force_key_frames:0 expr:gte(t,n_forced*4)`. Frame timestamps still determine actual muxed boundaries.
 
-Common arguments are `-nostdin -nostats -y -fflags +genpts`, bounded input analysis (`-analyzeduration 5000000 -probesize 5000000`), metadata/chapter removal, `-avoid_negative_ts make_zero`, and `-max_muxing_queue_size 1024`. Read-rate options are included only when probed available, with values in the settings table. No per-process `-threads` limit is set.
+Common arguments are `-nostdin -nostats -y -fflags +genpts`, bounded input analysis (`-analyzeduration 5000000 -probesize 5000000`), metadata/chapter removal, `-avoid_negative_ts make_zero`, and `-max_muxing_queue_size 1024`. Read-rate options are always included, with values in the settings table. No per-process `-threads` limit is set.
 
 Interlaced video prepends software `yadif` in its default frame-preserving mode before scaling. Rotation relies on FFmpeg autorotation during transcode; copy paths leave source rotation metadata intact. A difference above the configured tolerance between nominal and average frame rates is logged as VFR; no `fps` filter is applied.
 
@@ -258,7 +258,7 @@ The stored device setting and effective device can differ. [`capabilities.go`](.
 | `nvidia` | `-hwaccel cuda` when listed | `h264_nvenc` must pass a runtime encode probe | Software unless CUDA scale/tone-map chains also pass their probes |
 | `intel` | Software; no QSV decode flag | `h264_qsv` must pass a runtime encode probe | Software, or runtime-probed `scale_qsv` for SDR |
 
-NVENC receives `-rc vbr -preset p4` and, when exposed, `-forced-idr 1`. QSV receives `-preset veryfast`, `-look_ahead 1`, and `-forced_idr 1` only for options exposed by its encoder help. Device/filter probes use synthetic frames, not an exhaustive source-codec test. No path sets `-hwaccel_output_format`; filter chains operate on system-memory frames or explicitly upload them.
+NVENC receives `-rc vbr -preset p4 -forced-idr 1`. QSV receives `-preset veryfast -look_ahead 1 -forced_idr 1`. Device/filter probes use synthetic frames, not an exhaustive source-codec test. No path sets `-hwaccel_output_format`; filter chains operate on system-memory frames or explicitly upload them.
 
 The software SDR chain is `scale=-2:<height>,format=<pixel format>,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709`. The pixel format is `nv12` for Intel and `yuv420p` otherwise. CUDA SDR uses `format=nv12,setparams=...,hwupload,scale_cuda=w=-2:h=<height>:format=yuv420p`; QSV SDR uses `format=nv12,hwupload=extra_hw_frames=64,scale_qsv=w=-2:h=<height>:format=nv12`. Hardware upload chains initialize a named filter device. The output `-pix_fmt yuv420p` is omitted for QSV and CUDA/VideoToolbox hardware-frame chains, which choose format in the filter graph.
 
@@ -271,7 +271,7 @@ zscale=t=bt709:m=bt709:r=tv,format=<pixel format>,
 setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709
 ```
 
-With usable CUDA filters/options and successful scale and tone-map probes, NVIDIA instead uses:
+With usable CUDA filters and successful scale and tone-map probes, NVIDIA instead uses:
 
 ```text
 format=p010le,hwupload,scale_cuda=w=-2:h=<height>:format=p010,
@@ -313,7 +313,7 @@ Movie trailer pre-roll is another **web-client** policy: the account preference 
 
 ### Server readiness
 
-With a successful HLS muxer `temp_file` capability probe, segments are written as `.tmp` and renamed on completion. Only nonempty final names are served; temporary names are invalid asset requests. Initialization has no temporary rename: nonempty `init.mp4` is ready when the first segment's temporary/final name exists or the process has exited. Without `temp_file`, readiness uses existence of the successor file or process exit.
+Segments are written as `.tmp` and renamed on completion (`temp_file`). Only nonempty final names are served; temporary names are invalid asset requests. Initialization has no temporary rename: nonempty `init.mp4` is ready when the first segment's temporary/final name exists or the process has exited.
 
 A running transcode manifest waits for ready initialization; a running copy-video manifest waits for a published segment and then, past zero, for the [actual-start measurement](#timeline-seeking-and-resume) up to its bound. Manifest, preflight, capacity, segment wait, and polling budgets are collected in the [settings table](#operational-settings-and-budgets). A cold personal remux request can traverse all three startup budgets; cancellation of a shared creator can add further attempts. Configure client timeouts accordingly. Request cancellation ends readiness polling.
 
@@ -443,7 +443,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | HLS `Retry-After`: capacity/storage/shutdown / output not ready | 5 s / 1 s | Limiter and handler constants |
 | Segment target / synthesized target duration | 4 s / 8 s | HLS constants and playlist builder |
 | Unknown playlist frame rate | 24 fps | `hlsFallbackFrameRate` |
-| Read-rate speed / initial burst, when supported | 4× / 60 s | `ffmpeg_hls.go` |
+| Read-rate speed / initial burst | 4× / 60 s | `ffmpeg_hls.go` |
 | VFR relative tolerance | 0.5% | `hlsVFRRelativeTolerance` |
 | Start-at/past-duration clamp | 5 s before end, floored to whole seconds; minimum zero | `normalizedHLSStartSec` |
 | Actual-start seek measurement / first-manifest wait | 15 s / 5 s | `hls_actual_start.go` |
@@ -485,11 +485,11 @@ These tests provide complementary evidence:
 
 | Area | Existing coverage |
 | --- | --- |
-| Binary extraction/resolution and probes | `mediabin_test.go`, FFmpeg/ffprobe lifecycle tests, `capabilities_test.go`, `capabilities_probe_test.go` |
+| Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go` |
 | Probed metadata and scanner persistence | `ffprobe_metadata_test.go`, scanner stream/fingerprint/probe integration tests |
 | Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_stream_handler_test.go`, `watch_room_handler_test.go` |
 | HLS keys, admission, eviction, shutdown, HTTP | API `hls_session*_test.go`, `hls_limiter_test.go`, `hls_shutdown_test.go`, `hls_handler_test.go`, `hls_room_test.go` |
-| Remux safety | FFmpeg `remux_validator_test.go`, `remux_parser_test.go`, `remux_fuzz_test.go`; API `hls_remux_safety_test.go` |
+| Remux safety | FFmpeg `remux_validator_test.go`; box reader `isobmff_test.go`; API `hls_remux_safety_test.go` |
 | Profiles, audio, hardware arguments, real CPU output | Helpers profile tests; `ffmpeg_hls_args_test.go`, `ffmpeg_hls_hardware_args_test.go`, `ffmpeg_integration_externalbin_test.go` |
 | Seeking and playlists | API `hls_actual_start_test.go`, `hls_playlist_test.go`; FFmpeg `ffmpeg_seek_landing*_test.go`, segment-count tests |
 | Subtitle timing, caching, transport | `ffmpeg_subtitles_test.go`, `ffmpeg_subtitle_streams_externalbin_test.go`; API subtitle tests including real-FFmpeg HTTP tests; `matroska_stream_test.go` |

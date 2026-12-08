@@ -14,6 +14,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/isobmff"
 )
 
 const testProcessTimeout = 10 * time.Second
@@ -162,8 +163,6 @@ func hlsTestCapabilitiesForDevice(device string) Capabilities {
 		Encoders:               map[string]bool{},
 		Filters:                map[string]bool{},
 		HWAccels:               map[string]bool{},
-		FilterOptions:          map[string]map[string]bool{},
-		EncoderOptions:         map[string]map[string]bool{},
 		H264NVENCRuntimeUsable: true,
 	}
 
@@ -174,42 +173,19 @@ func hlsTestCapabilitiesForDevice(device string) Capabilities {
 		caps.Encoders["h264_qsv"] = true
 		caps.HWAccels["qsv"] = true
 		caps.H264QSVRuntimeUsable = true
-		caps.EncoderOptions["h264_qsv"] = map[string]bool{
-			"look_ahead": true,
-			"forced_idr": true,
-			"preset":     true,
-		}
 	case helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA:
 		caps.Encoders["h264_nvenc"] = true
 		caps.HWAccels["cuda"] = true
 		caps.Filters["hwupload"] = true
 		caps.Filters["scale_cuda"] = true
-		caps.FilterOptions["scale_cuda"] = map[string]bool{"format": true}
-		caps.EncoderOptions["h264_nvenc"] = map[string]bool{"forced-idr": true}
 	}
 
-	return caps
-}
-
-// nvidiaWithoutForcedIDR and intelWithoutForcedIDR describe builds whose
-// encoder exists but exposes no options, so forced IDR frames cannot be
-// promised.
-func nvidiaWithoutForcedIDR() Capabilities {
-	caps := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA)
-	caps.EncoderOptions["h264_nvenc"] = map[string]bool{}
-	return caps
-}
-
-func intelWithoutForcedIDR() Capabilities {
-	caps := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL)
-	caps.EncoderOptions["h264_qsv"] = map[string]bool{}
 	return caps
 }
 
 func hlsTestIntelQSVScaleCapabilities() Capabilities {
 	caps := hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL)
 	caps.Filters["scale_qsv"] = true
-	caps.FilterOptions["scale_qsv"] = map[string]bool{"format": true}
 	caps.QSVScaleRuntimeUsable = true
 	return caps
 }
@@ -229,14 +205,6 @@ func hlsTestNvidiaCapabilities(tonemap bool) Capabilities {
 	caps.NvidiaCUDAScaleRuntimeUsable = true
 	if tonemap {
 		caps.Filters["tonemap_cuda"] = true
-		caps.FilterOptions["tonemap_cuda"] = map[string]bool{
-			"format":  true,
-			"p":       true,
-			"t":       true,
-			"m":       true,
-			"tonemap": true,
-			"desat":   true,
-		}
 		caps.NvidiaCUDATonemapRuntimeUsable = true
 	}
 	return caps
@@ -246,10 +214,10 @@ func hlsTestNvidiaCapabilities(tonemap bool) Capabilities {
 
 // readTestBox builds a single box and parses it back, which is the setup every
 // parseTFHD/parseTRUN table case needs.
-func readTestBox(t *testing.T, typ string, payload []byte) ([]byte, mp4Box) {
+func readTestBox(t *testing.T, typ string, payload []byte) ([]byte, isobmff.Box) {
 	t.Helper()
 	data := fmp4testutil.Box(typ, payload)
-	box, _, err := readBox(data, 0, len(data))
+	box, err := boxes.ReadBox(data, 0, len(data))
 	if err != nil {
 		t.Fatalf("read %s box: %v", typ, err)
 	}
@@ -276,13 +244,13 @@ func appendNALForTest(destination []byte, width int, payload []byte) []byte {
 }
 
 // videoTrakForTest resolves moov and its video trak in an init segment.
-func videoTrakForTest(t *testing.T, initData []byte) (mp4Box, mp4Box) {
+func videoTrakForTest(t *testing.T, initData []byte) (isobmff.Box, isobmff.Box) {
 	t.Helper()
-	moov, found, err := findDirectChildBox(initData, 0, len(initData), "moov")
+	moov, found, err := boxes.FindChild(initData, 0, len(initData), "moov")
 	if err != nil || !found {
 		t.Fatalf("find moov: found=%v err=%v", found, err)
 	}
-	traks, err := listDirectChildBoxes(initData, moov.PayloadStart, moov.End)
+	traks, err := boxes.ChildBoxes(initData, moov.PayloadStart, moov.End)
 	if err != nil {
 		t.Fatalf("list traks: %v", err)
 	}
@@ -299,21 +267,21 @@ func videoTrakForTest(t *testing.T, initData []byte) (mp4Box, mp4Box) {
 		}
 	}
 	t.Fatal("init segment has no video track")
-	return mp4Box{}, mp4Box{}
+	return isobmff.Box{}, isobmff.Box{}
 }
 
 // firstBoxInTrafForTest resolves moof -> traf -> typ in a generated segment.
-func firstBoxInTrafForTest(t *testing.T, segment []byte, typ string) mp4Box {
+func firstBoxInTrafForTest(t *testing.T, segment []byte, typ string) isobmff.Box {
 	t.Helper()
-	moof, found, err := findDirectChildBox(segment, 0, len(segment), "moof")
+	moof, found, err := boxes.FindChild(segment, 0, len(segment), "moof")
 	if err != nil || !found {
 		t.Fatalf("find moof: found=%v err=%v", found, err)
 	}
-	traf, found, err := findDirectChildBox(segment, moof.PayloadStart, moof.End, "traf")
+	traf, found, err := boxes.FindChild(segment, moof.PayloadStart, moof.End, "traf")
 	if err != nil || !found {
 		t.Fatalf("find traf: found=%v err=%v", found, err)
 	}
-	box, found, err := findDirectChildBox(segment, traf.PayloadStart, traf.End, typ)
+	box, found, err := boxes.FindChild(segment, traf.PayloadStart, traf.End, typ)
 	if err != nil || !found {
 		t.Fatalf("find %s: found=%v err=%v", typ, found, err)
 	}

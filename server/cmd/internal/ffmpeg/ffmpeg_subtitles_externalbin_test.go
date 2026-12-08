@@ -46,20 +46,17 @@ type subtitleStreamFixtureTrack struct {
 // whether it is copied or converted, read from the media file or from its
 // cached copy; and both inputs open with byte-identical headers.
 func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolve external FFmpeg: %v", err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	ffprobePath, err := mediabin.ResolveExternal("ffprobe", "IGLOO_FFPROBE_PATH")
 	if err != nil {
 		t.Fatalf("resolve external ffprobe: %v", err)
 	}
 	workspace := t.TempDir()
-	fixtures, err := subtitletestutil.BuildFixtures(candidate.path, workspace)
+	fixtures, err := subtitletestutil.BuildFixtures(ffmpegPath, workspace)
 	if err != nil {
 		t.Fatalf("build fixtures: %v", err)
 	}
-	f := &ffmpeg{bin: candidate.path}
+	f := &ffmpeg{bin: ffmpegPath}
 
 	cueStarts := make([]float64, len(subtitletestutil.FixtureCues))
 	for i, cue := range subtitletestutil.FixtureCues {

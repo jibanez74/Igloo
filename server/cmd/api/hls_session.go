@@ -98,8 +98,6 @@ type HLSSession struct {
 	// EffectiveAudioProfile is the audio the session actually produces; nil for
 	// video-only sessions. Read-only after construction.
 	EffectiveAudioProfile *helpers.HLSResolvedAudioProfile
-	// TempFileSegments records ffmpeg.HLSUsesTempFile for segment readiness.
-	TempFileSegments bool
 	// ActualStartSec is where the media really begins, which a copy-video
 	// session's keyframe seek can put before StartSec (see
 	// measureHLSActualStart). Negative means unknown. Guarded by ExitMu.
@@ -525,11 +523,12 @@ func hlsAudioModeKey(audioProfile *helpers.HLSAudioProfileRequest) string {
 	return fmt.Sprintf("explicit:%s:%d", audioProfile.Codec, audioProfile.MaxChannels)
 }
 
-// HLSSessionKey returns an owner-scoped personal HLS session identity. The
-// media ref carries its kind ("movie:12", "episode:12"), so a movie and an
-// episode with the same id never share a session.
-func HLSSessionKey(media mediaRef, profile string, audioTrack *int, audioProfile *helpers.HLSAudioProfileRequest, videoCodecs helpers.HLSVideoCodecs, playbackSession string, startSec int, ownerUserID int64) string {
-	return fmt.Sprintf("user:%d:%s:%s:%s:%s:%s:session:%s:start:%d", ownerUserID, media, profile, audioTrackCacheKey(audioTrack), hlsAudioModeKey(audioProfile), videoCodecs.SessionKey(), playbackSession, startSec)
+// HLSSessionKey returns an owner-scoped personal HLS session identity; Reload
+// is not part of it. The media ref carries its kind ("movie:12",
+// "episode:12"), so a movie and an episode with the same id never share a
+// session.
+func HLSSessionKey(p hlsRequestParams, ownerUserID int64) string {
+	return fmt.Sprintf("user:%d:%s:%s:%s:%s:%s:session:%s:start:%d", ownerUserID, p.Media, p.Profile, audioTrackCacheKey(p.AudioTrack), hlsAudioModeKey(p.AudioProfile), p.VideoCodecs.SessionKey(), p.PlaybackSession, p.StartSec)
 }
 
 // RoomHLSSessionKey returns the HLS session cache key for a watch room.
@@ -1341,7 +1340,6 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		EffectiveProfile:      params.EffectiveProfile,
 		RequestedAudioProfile: params.RequestedAudioProfile,
 		EffectiveAudioProfile: effectiveAudio,
-		TempFileSegments:      ffmpeg.HLSUsesTempFile(hlsRunParams),
 		SourceFrameRate:       hlsPlaylistFrameRate(params.PrimaryVideo),
 		// Re-encoding seeks accurately, so a transcode starts exactly where it
 		// was asked to. Copy-video cannot and is measured below.
@@ -1528,18 +1526,8 @@ type personalHLSSessionTarget struct {
 
 // lookupPersonalHLSSession returns the owner's cached session for a manifest
 // request, or a nil session with the normalized target a creation needs.
-func (app *Application) lookupPersonalHLSSession(
-	ctx context.Context,
-	media mediaRef,
-	profile string,
-	audioTrack *int,
-	audioProfile *helpers.HLSAudioProfileRequest,
-	videoCodecs helpers.HLSVideoCodecs,
-	playbackSession string,
-	startSec int,
-	ownerUserID int64,
-) (*HLSSession, personalHLSSessionTarget, error) {
-	requestedKey := HLSSessionKey(media, profile, audioTrack, audioProfile, videoCodecs, playbackSession, startSec, ownerUserID)
+func (app *Application) lookupPersonalHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, personalHLSSessionTarget, error) {
+	requestedKey := HLSSessionKey(params, ownerUserID)
 	target := personalHLSSessionTarget{key: requestedKey}
 
 	// Warm path first, before touching the database. The stored key uses the
@@ -1547,21 +1535,23 @@ func (app *Application) lookupPersonalHLSSession(
 	// to the duration tail -- every keepalive and live-playlist re-fetch -- so
 	// this lookup hits without needing the media row. A clamped start simply
 	// misses here and takes the load-and-normalize path below.
-	cached, err := app.cachedPersonalHLSSession(requestedKey, media, ownerUserID)
+	cached, err := app.cachedPersonalHLSSession(requestedKey, params.Media, ownerUserID)
 	if err != nil || cached != nil {
 		return cached, target, err
 	}
 
-	source, effectiveStartSec, err := app.loadHLSSourceForSession(ctx, media, startSec)
+	source, effectiveStartSec, err := app.loadHLSSourceForSession(ctx, params.Media, params.StartSec)
 	if err != nil {
 		return nil, target, err
 	}
-	target.key = HLSSessionKey(media, profile, audioTrack, audioProfile, videoCodecs, playbackSession, effectiveStartSec, ownerUserID)
+	normalized := params
+	normalized.StartSec = effectiveStartSec
+	target.key = HLSSessionKey(normalized, ownerUserID)
 	target.source = source
 	target.effectiveStartSec = effectiveStartSec
 
 	if target.key != requestedKey {
-		cached, err = app.cachedPersonalHLSSession(target.key, media, ownerUserID)
+		cached, err = app.cachedPersonalHLSSession(target.key, params.Media, ownerUserID)
 		if err != nil || cached != nil {
 			return cached, target, err
 		}
@@ -1575,18 +1565,8 @@ func (app *Application) lookupPersonalHLSSession(
 // client's keepalive ping: a manifest request would recreate an evicted
 // session at the window start, which after a long sleep can be far behind the
 // playhead, whereas a miss tells the client to rebase where it is.
-func (app *Application) RefreshHLSSession(
-	ctx context.Context,
-	media mediaRef,
-	profile string,
-	audioTrack *int,
-	audioProfile *helpers.HLSAudioProfileRequest,
-	videoCodecs helpers.HLSVideoCodecs,
-	playbackSession string,
-	startSec int,
-	ownerUserID int64,
-) (*HLSSession, string, error) {
-	cached, target, err := app.lookupPersonalHLSSession(ctx, media, profile, audioTrack, audioProfile, videoCodecs, playbackSession, startSec, ownerUserID)
+func (app *Application) RefreshHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, string, error) {
+	cached, target, err := app.lookupPersonalHLSSession(ctx, params, ownerUserID)
 	if err != nil {
 		return nil, target.key, err
 	}
@@ -1598,18 +1578,8 @@ func (app *Application) RefreshHLSSession(
 
 // GetOrCreateHLSSession returns a cached personal session or creates a new one.
 // Personal sessions are isolated by owner, playback_session, and normalized start time.
-func (app *Application) GetOrCreateHLSSession(
-	ctx context.Context,
-	media mediaRef,
-	profile string,
-	audioTrack *int,
-	audioProfile *helpers.HLSAudioProfileRequest,
-	videoCodecs helpers.HLSVideoCodecs,
-	playbackSession string,
-	startSec int,
-	ownerUserID int64,
-) (*HLSSession, string, error) {
-	cached, target, err := app.lookupPersonalHLSSession(ctx, media, profile, audioTrack, audioProfile, videoCodecs, playbackSession, startSec, ownerUserID)
+func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsRequestParams, ownerUserID int64) (*HLSSession, string, error) {
+	cached, target, err := app.lookupPersonalHLSSession(ctx, params, ownerUserID)
 	if err != nil || cached != nil {
 		return cached, target.key, err
 	}
@@ -1617,16 +1587,16 @@ func (app *Application) GetOrCreateHLSSession(
 	source := target.source
 	effectiveStartSec := target.effectiveStartSec
 
-	v, err := app.doHLSSessionFlight(ctx, key, func() (interface{}, error) {
-		existing, cacheErr := app.cachedPersonalHLSSession(key, media, ownerUserID)
+	session, err := app.doHLSSessionFlight(ctx, key, func() (*HLSSession, error) {
+		existing, cacheErr := app.cachedPersonalHLSSession(key, params.Media, ownerUserID)
 		if cacheErr != nil || existing != nil {
 			return existing, cacheErr
 		}
 
 		reservation, reserveErr := app.reservePersonalHLSSession(
-			media,
+			params.Media,
 			ownerUserID,
-			playbackSession,
+			params.PlaybackSession,
 		)
 		if reserveErr != nil {
 			return nil, reserveErr
@@ -1636,12 +1606,12 @@ func (app *Application) GetOrCreateHLSSession(
 		plan, planErr := app.planHLSSession(
 			ctx,
 			&source,
-			profile,
-			audioTrack,
-			audioProfile,
-			videoCodecs,
+			params.Profile,
+			params.AudioTrack,
+			params.AudioProfile,
+			params.VideoCodecs,
 			nil,
-			playbackSession,
+			params.PlaybackSession,
 			effectiveStartSec,
 			false,
 		)
@@ -1657,7 +1627,7 @@ func (app *Application) GetOrCreateHLSSession(
 		if ctxErr != nil {
 			return nil, ctxErr
 		}
-		app.retireSupersededPersonalHLSSessions(media, ownerUserID, playbackSession, key)
+		app.retireSupersededPersonalHLSSessions(params.Media, ownerUserID, params.PlaybackSession, key)
 
 		session, createErr := app.runHLSSessionPlan(ctx, plan, 0)
 		if createErr != nil {
@@ -1674,7 +1644,7 @@ func (app *Application) GetOrCreateHLSSession(
 			if atCapacity {
 				if !app.reclaimIdlePersonalHLSSessionForOwner(ownerUserID, capErr.Pool) {
 					app.Logger.Info("hls limiter reclaim found no idle session",
-						"media", media.String(),
+						"media", params.Media.String(),
 						"owner_user_id", ownerUserID,
 						"pool", capErr.Pool.String(),
 					)
@@ -1687,21 +1657,13 @@ func (app *Application) GetOrCreateHLSSession(
 		}
 		session.OwnerUserID = ownerUserID
 
-		commitErr := reservation.commit(media, key, session)
+		commitErr := reservation.commit(params.Media, key, session)
 		if commitErr != nil {
 			return nil, commitErr
 		}
 		return session, nil
 	})
-
-	if err != nil {
-		return nil, key, err
-	}
-	session, ok := v.(*HLSSession)
-	if !ok || session == nil {
-		return nil, key, fmt.Errorf("singleflight returned unexpected HLS session type %T for %q", v, key)
-	}
-	return session, key, nil
+	return session, key, err
 }
 
 // hlsSessionFlightAttempts bounds how often a caller re-runs a creation whose
@@ -1714,22 +1676,26 @@ const hlsSessionFlightAttempts = 3
 // that joined it receives the same context.Canceled. A joined request whose
 // own context is still live would answer its client with nothing at all, so it
 // runs the creation again under its own context instead.
-func (app *Application) doHLSSessionFlight(
-	ctx context.Context,
-	key string,
-	create func() (interface{}, error),
-) (interface{}, error) {
-	var value interface{}
+func (app *Application) doHLSSessionFlight(ctx context.Context, key string, create func() (*HLSSession, error)) (*HLSSession, error) {
+	run := func() (any, error) { return create() }
+	var value any
 	var err error
 	for attempt := 0; attempt < hlsSessionFlightAttempts; attempt++ {
 		var shared bool
-		value, err, shared = app.HLSSessionGroup.Do(key, create)
+		value, err, shared = app.HLSSessionGroup.Do(key, run)
 		inheritedCancellation := shared && errors.Is(err, context.Canceled) && ctx.Err() == nil
 		if !inheritedCancellation {
-			return value, err
+			break
 		}
 	}
-	return value, err
+	if err != nil {
+		return nil, err
+	}
+	session, _ := value.(*HLSSession)
+	if session == nil {
+		return nil, fmt.Errorf("HLS session flight for %q returned no session", key)
+	}
+	return session, nil
 }
 
 // GetOrCreateRoomHLSSession returns a cached room-scoped HLS session or
@@ -1755,7 +1721,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		return session, nil
 	}
 
-	v, err := app.doHLSSessionFlight(ctx, key, func() (interface{}, error) {
+	session, err = app.doHLSSessionFlight(ctx, key, func() (*HLSSession, error) {
 		existing, found, getErr := app.liveRoomHLSSession(roomID, key)
 		if getErr != nil {
 			return nil, getErr
@@ -1797,15 +1763,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		}
 		return session, nil
 	})
-
-	if err != nil {
-		return nil, err
-	}
-	session, ok = v.(*HLSSession)
-	if !ok || session == nil {
-		return nil, fmt.Errorf("singleflight returned unexpected HLS session type %T for %q", v, key)
-	}
-	return session, nil
+	return session, err
 }
 
 // CleanupRoomHLSSession stops and removes the HLS session for a watch room, if

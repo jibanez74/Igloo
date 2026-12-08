@@ -138,17 +138,7 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 	if refreshOnly {
 		getSession = app.RefreshHLSSession
 	}
-	session, key, err := getSession(
-		r.Context(),
-		params.Media,
-		params.Profile,
-		params.AudioTrack,
-		params.AudioProfile,
-		params.VideoCodecs,
-		params.PlaybackSession,
-		params.StartSec,
-		userID,
-	)
+	session, key, err := getSession(r.Context(), params, userID)
 	if err != nil {
 		// Session creation can park waiting for a transcode permit, so a client
 		// that navigates away lands here. That is not a server failure, and
@@ -267,7 +257,7 @@ func (app *Application) serveHLSSegment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	key := HLSSessionKey(params.Media, params.Profile, params.AudioTrack, params.AudioProfile, params.VideoCodecs, params.PlaybackSession, params.StartSec, userID)
+	key := HLSSessionKey(params, userID)
 	raw, ok := app.HLSSessionCache.Get(key)
 	if !ok {
 		helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
@@ -766,25 +756,18 @@ func fileReady(path string) bool {
 	return info.Size() > 0
 }
 
-// segmentReady returns true when FFmpeg has finished writing the file, which
-// is what prevents serving partially-written files that would cause hls.js
-// decode errors and infinite retries.
+// segmentReady returns true when FFmpeg has finished writing the file, which is
+// what prevents serving partially-written files that would cause hls.js decode
+// errors and infinite retries.
 //
-// With -hls_flags temp_file (every session on the embedded FFmpeg), segments
-// are written to a .tmp name and renamed on close, so a segment's final name
-// existing non-empty means it is complete. init.mp4 is the one file the hls
-// muxer opens under its final name directly (verified by strace against the
-// embedded build), so it stays gated on evidence FFmpeg moved past it: the
-// muxer opens segment_0's .tmp only after closing the init file, making
-// either segment_0 name — temp or final — proof that init.mp4 is final.
-//
-// Sessions whose muxer lacks temp_file fall back to segmentComplete's
-// successor-file heuristic, which costs one extra encoded segment of latency.
+// With -hls_flags temp_file, segments are written to a .tmp name and renamed on
+// close, so a segment's final name existing non-empty means it is complete.
+// init.mp4 is the one file the hls muxer opens under its final name directly
+// (verified by strace against the embedded build), so it stays gated on
+// evidence FFmpeg moved past it: the muxer opens segment_0's .tmp only after
+// closing the init file, making either segment_0 name — temp or final — proof
+// that init.mp4 is final.
 func segmentReady(session *HLSSession, filename string) bool {
-	if !session.TempFileSegments {
-		return segmentComplete(session, filename)
-	}
-
 	dir := session.TempDir
 
 	if filename == helpers.HLS_INIT_FILENAME {
@@ -814,34 +797,6 @@ func segmentReady(session *HLSSession, filename string) bool {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-// segmentComplete is the readiness fallback for muxers without temp_file;
-// segmentReady is the production path. A file is complete once its successor
-// exists (FFmpeg moved on) or FFmpeg has exited, since nothing can be appended
-// to a dead session's output; init.mp4 needs that exit tail too, or a session
-// that died before segment_0 would poll until the deadline.
-func segmentComplete(session *HLSSession, filename string) bool {
-	dir := session.TempDir
-	prefix := helpers.HLS_SEGMENT_FILENAME_PREFIX
-	suffix := helpers.HLS_SEGMENT_FILENAME_SUFFIX
-
-	successor := hlsSegmentFilename(0)
-	if filename != helpers.HLS_INIT_FILENAME {
-		rest := strings.TrimSuffix(strings.TrimPrefix(filename, prefix), suffix)
-		n, err := strconv.Atoi(rest)
-		if err != nil || n < 0 {
-			return false
-		}
-		successor = hlsSegmentFilename(n + 1)
-	}
-
-	if fileReady(filepath.Join(dir, successor)) {
-		return true
-	}
-
-	exited, _ := session.exitStatus()
-	return exited && fileReady(filepath.Join(dir, filename))
 }
 
 func isAllowedHLSFilename(name string) bool {

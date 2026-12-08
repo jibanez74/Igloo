@@ -160,8 +160,6 @@ func TestRemuxSafetyVerdictStore(t *testing.T) {
 func TestWaitForRemuxPreflight(t *testing.T) {
 	const segmentCount = helpers.HLS_REMUX_PREVALIDATE_SEGMENTS
 
-	// segmentComplete treats a segment as done once the next one exists, so
-	// proving N segments complete needs N+1 files or an exited session.
 	writeSegments := func(t *testing.T, dir string, through int) {
 		t.Helper()
 		for i := 0; i <= through; i++ {
@@ -226,14 +224,11 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		}
 	})
 
-	// The legacy heuristic needs the successor file (or an exit) to prove the
-	// last preflight segment complete; temp_file renames on close, so a still-
-	// running session clears preflight one segment sooner.
-	t.Run("a temp_file session needs no successor segment", func(t *testing.T) {
+	t.Run("a running session needs no successor segment", func(t *testing.T) {
 		dir := t.TempDir()
 		writeInit(t, dir)
 		writeSegments(t, dir, segmentCount-1)
-		session := &HLSSession{TempDir: dir, TempFileSegments: true}
+		session := &HLSSession{TempDir: dir}
 
 		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
 		if err != nil {

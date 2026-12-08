@@ -25,20 +25,17 @@ import (
 const externalFFmpegIntegrationTimeout = 45 * time.Second
 
 func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolve external FFmpeg: %v", err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	workspace := filepath.Join(t.TempDir(), "media workspace")
-	err = os.Mkdir(workspace, 0755)
+	err := os.Mkdir(workspace, 0755)
 	if err != nil {
 		t.Fatalf("mkdir workspace: %v", err)
 	}
 	sourcePath := filepath.Join(workspace, "tiny source.mp4")
-	generateTinyH264AACSource(t, candidate.path, sourcePath)
+	generateTinyH264AACSource(t, ffmpegPath, sourcePath)
 
 	f := &ffmpeg{
-		bin:          candidate.path,
+		bin:          ffmpegPath,
 		capabilities: Capabilities{Probed: true},
 	}
 
@@ -163,10 +160,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 // field_order/side_data_list parse in the ffprobe package against a real
 // binary.
 func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolve external FFmpeg: %v", err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
 	if err != nil {
 		t.Fatalf("resolve external ffprobe: %v", err)
@@ -174,13 +168,13 @@ func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 	workspace := t.TempDir()
 
 	f := &ffmpeg{
-		bin:          candidate.path,
+		bin:          ffmpegPath,
 		capabilities: Capabilities{Probed: true},
 	}
 
 	t.Run("interlaced source transcodes through yadif", func(t *testing.T) {
 		sourcePath := filepath.Join(workspace, "interlaced source.mkv")
-		generateInterlacedH264AACSource(t, candidate.path, sourcePath)
+		generateInterlacedH264AACSource(t, ffmpegPath, sourcePath)
 
 		sourceVideo := probeExternalStream(t, prober, sourcePath, "video")
 		if !isInterlacedFieldOrder(sourceVideo.FieldOrder) {
@@ -213,9 +207,9 @@ func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 
 	t.Run("rotated source is autorotated during transcode", func(t *testing.T) {
 		plainPath := filepath.Join(workspace, "plain source.mp4")
-		generateTinyH264AACSource(t, candidate.path, plainPath)
+		generateTinyH264AACSource(t, ffmpegPath, plainPath)
 		rotatedPath := filepath.Join(workspace, "rotated source.mp4")
-		runExternalFFmpegCommand(t, candidate.path,
+		runExternalFFmpegCommand(t, ffmpegPath,
 			"-y", "-v", "error",
 			"-display_rotation", "90", "-i", plainPath,
 			"-c", "copy", rotatedPath,
@@ -260,10 +254,7 @@ func TestExternalFFmpegDeinterlaceAndAutorotation(t *testing.T) {
 // milliseconds (the common shape of real files), and one whose video really
 // carries a frame on the boundary.
 func TestExternalFFmpegHLSSegmentCountMatchesMuxer(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolve external FFmpeg: %v", err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
 	if err != nil {
 		t.Fatalf("resolve external ffprobe: %v", err)
@@ -271,7 +262,7 @@ func TestExternalFFmpegHLSSegmentCountMatchesMuxer(t *testing.T) {
 	workspace := t.TempDir()
 
 	f := &ffmpeg{
-		bin:          candidate.path,
+		bin:          ffmpegPath,
 		capabilities: Capabilities{Probed: true},
 	}
 
@@ -291,7 +282,7 @@ func TestExternalFFmpegHLSSegmentCountMatchesMuxer(t *testing.T) {
 	for index, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sourcePath := filepath.Join(workspace, fmt.Sprintf("count source %d.mkv", index))
-			generateLavfiSample(t, candidate.path, sourcePath,
+			generateLavfiSample(t, ffmpegPath, sourcePath,
 				"testsrc2=size=320x180:rate=24:duration="+tt.videoDuration,
 				"sine=frequency=1000:sample_rate=48000:duration="+tt.audioDuration,
 				"-c:a", "aac",
@@ -501,10 +492,7 @@ func assertNonemptyFile(t *testing.T, path string) {
 // same family — and TrueHD 7.1 stands in with an AAC 7.1 source for the
 // downmix case.
 func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolve external FFmpeg: %v", err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
 	if err != nil {
 		t.Fatalf("resolve external ffprobe: %v", err)
@@ -512,7 +500,7 @@ func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 	workspace := t.TempDir()
 
 	f := &ffmpeg{
-		bin:          candidate.path,
+		bin:          ffmpegPath,
 		capabilities: Capabilities{Probed: true},
 	}
 
@@ -536,7 +524,7 @@ func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 		)
 		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 		defer cancel()
-		output, genErr := exec.CommandContext(ctx, candidate.path, args...).CombinedOutput()
+		output, genErr := exec.CommandContext(ctx, ffmpegPath, args...).CombinedOutput()
 		if genErr != nil {
 			sources[name] = ""
 			t.Skipf("cannot generate %s source: %v: %s", name, genErr, strings.TrimSpace(string(output)))
@@ -650,13 +638,10 @@ func TestExternalFFmpegExplicitAudioProfiles(t *testing.T) {
 // which pushed this red from (191,30,62) to (204,48,61). The conversion has to
 // change the pixels, which only decoding the real output can show.
 func TestExternalFFmpegConvertsBT601SourcesToBT709(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolve external FFmpeg: %v", err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	workspace := t.TempDir()
 	sourcePath := filepath.Join(workspace, "sd source.mp4")
-	runExternalFFmpegCommand(t, candidate.path,
+	runExternalFFmpegCommand(t, ffmpegPath,
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "color=c=0xC02040:s=640x480:r=24:d=4.2",
 		"-vf", "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,"+
@@ -664,9 +649,9 @@ func TestExternalFFmpegConvertsBT601SourcesToBT709(t *testing.T) {
 		"-c:v", "libx264", "-preset", "ultrafast", "-qp", "0",
 		sourcePath,
 	)
-	want := decodeCenterPixel(t, candidate.path, sourcePath, "bt601")
+	want := decodeCenterPixel(t, ffmpegPath, sourcePath, "bt601")
 
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	transcode := func(convert bool) [3]int {
 		outDir := filepath.Join(workspace, fmt.Sprintf("convert %t", convert))
 		mkdirErr := os.Mkdir(outDir, 0755)
@@ -681,7 +666,7 @@ func TestExternalFFmpegConvertsBT601SourcesToBT709(t *testing.T) {
 		runExternalHLSAndWait(t, f, params)
 
 		// A player decodes the output through the BT.709 matrix it is tagged with.
-		return decodeCenterPixel(t, candidate.path, joinHLSInitAndFirstSegment(t, outDir), "bt709")
+		return decodeCenterPixel(t, ffmpegPath, joinHLSInitAndFirstSegment(t, outDir), "bt709")
 	}
 
 	converted := transcode(true)
@@ -745,15 +730,12 @@ func pixelsWithin(got [3]int, want [3]int, tolerance int) bool {
 // Decode real HLS output: channel counts alone cannot detect a discarded LFE
 // or surround channel. The isolated fixtures also pin which stereo side hears it.
 func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ffmpegPath := externalFFmpegPath(t)
 	prober, err := ffprobe.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 	cases := []struct {
 		name, layout      string
 		channels, ceiling int
@@ -805,7 +787,7 @@ func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
 			if tc.name == "DTS surround" {
 				sourceCodec = "dca"
 			}
-			runExternalFFmpegCommand(t, candidate.path, lavfiSampleArgs(source,
+			runExternalFFmpegCommand(t, ffmpegPath, lavfiSampleArgs(source,
 				"testsrc2=size=160x90:rate=24:duration=3.2",
 				"aevalsrc="+strings.Join(expressions, "|")+":s=44100:d=3.2:c="+tc.layout,
 				"-c:a", sourceCodec, "-strict", "experimental", "-g", "24", "-shortest")...)
@@ -834,7 +816,7 @@ func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 					defer cancel()
-					cmd := exec.CommandContext(ctx, candidate.path, "-v", "error", "-i", playlist, "-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
+					cmd := exec.CommandContext(ctx, ffmpegPath, "-v", "error", "-i", playlist, "-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
 					pcm, err := cmd.Output()
 					if err != nil {
 						t.Fatalf("decode: %v", err)
@@ -875,15 +857,12 @@ func TestExternalFFmpegExplicitAudioSignals(t *testing.T) {
 // before any E-AC-3 packet was parsed: no dec3, no mvex, and Media3 failed to
 // play the session. Encoded audio must start with the copied video.
 func TestExternalFFmpegCopyVideoResumeStartsEncodedAudioWithVideo(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
 	// Keyframes only every 10 s, so a start at 5 s copies video from 0 s.
 	source := filepath.Join(t.TempDir(), "long-gop.mkv")
-	runExternalFFmpegCommand(t, candidate.path, lavfiSampleArgs(source,
+	runExternalFFmpegCommand(t, ffmpegPath, lavfiSampleArgs(source,
 		"testsrc2=size=160x90:rate=24:duration=20",
 		"anullsrc=channel_layout=5.1(side):sample_rate=48000",
 		"-g", "240", "-keyint_min", "240", "-sc_threshold", "0",
@@ -908,7 +887,7 @@ func TestExternalFFmpegCopyVideoResumeStartsEncodedAudioWithVideo(t *testing.T) 
 				t.Fatalf("init.mp4 has no moov/mvex (%d bytes)", len(init))
 			}
 
-			first := firstPacketSeconds(t, candidate.path, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+			first := firstPacketSeconds(t, ffmpegPath, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
 			video, audio := first[0], first[1]
 			if math.Abs(audio-video) > 0.2 {
 				t.Fatalf("encoded audio starts at %.3f s but copied video at %.3f s", audio, video)
@@ -922,15 +901,12 @@ func TestExternalFFmpegCopyVideoResumeStartsEncodedAudioWithVideo(t *testing.T) 
 // or mvex. Encoded audio is padded with silence back to the video's start,
 // keeping the tone where the source put it.
 func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
 	const audioDelay = 10.0
 	source := filepath.Join(t.TempDir(), "late-audio.mkv")
-	runExternalFFmpegCommand(t, candidate.path,
+	runExternalFFmpegCommand(t, ffmpegPath,
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=20",
 		"-itsoffset", fmt.Sprintf("%g", audioDelay),
@@ -978,13 +954,14 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 				}
 
 				playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
-				first := firstPacketSeconds(t, candidate.path, playlist)
+				first := firstPacketSeconds(t, ffmpegPath, playlist)
 				video, audio := first[0], first[1]
 				if math.Abs(audio-video) > 0.2 {
 					t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
 				}
 				wantTone := audioDelay - start.sec
-				if tone := firstSoundSeconds(t, candidate.path, playlist); math.Abs(tone-wantTone) > 0.1 {
+				tone := firstSoundSeconds(t, ffmpegPath, playlist)
+				if math.Abs(tone-wantTone) > 0.1 {
 					t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
 				}
 			})
@@ -995,14 +972,11 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 // The start pad must leave a source whose audio starts with its video
 // untouched: the same audio packets as the unpadded filter.
 func TestExternalFFmpegAudioStartPadLeavesAlignedAudio(t *testing.T) {
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &ffmpeg{bin: candidate.path, capabilities: Capabilities{Probed: true}}
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
 	source := filepath.Join(t.TempDir(), "aligned.mkv")
-	runExternalFFmpegCommand(t, candidate.path, lavfiSampleArgs(source,
+	runExternalFFmpegCommand(t, ffmpegPath, lavfiSampleArgs(source,
 		"testsrc2=size=160x90:rate=24:duration=12",
 		"sine=frequency=440:sample_rate=48000:duration=12",
 		"-g", "48", "-c:a", "ac3", "-shortest")...)
@@ -1024,10 +998,10 @@ func TestExternalFFmpegAudioStartPadLeavesAlignedAudio(t *testing.T) {
 				t.Fatalf("-af %q has no start pad", args[filter])
 			}
 			args[filter] = plain
-			runExternalFFmpegCommand(t, candidate.path, args...)
+			runExternalFFmpegCommand(t, ffmpegPath, args...)
 
-			got := audioFramecrc(t, candidate.path, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
-			want := audioFramecrc(t, candidate.path, filepath.Join(unpadded.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+			got := audioFramecrc(t, ffmpegPath, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+			want := audioFramecrc(t, ffmpegPath, filepath.Join(unpadded.OutDir, helpers.HLS_PLAYLIST_FILENAME))
 			if got != want {
 				t.Fatalf("padding changed aligned audio:\npadded:\n%s\nunpadded:\n%s", got, want)
 			}

@@ -81,60 +81,85 @@ func ReadMoov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 // Box delimits one box inside an in-memory payload.
 type Box struct {
 	Type         string
+	Start        int
 	PayloadStart int
 	End          int
 }
 
+// Reader reads the boxes inside an in-memory payload.
+type Reader struct {
+	// ZeroLargeSizeToEnd reads an extended box whose largesize is 0 as running
+	// to its parent's end, as the iTunes catalog reader always has. Without it
+	// such a box is invalid, as the remux validator has always held.
+	ZeroLargeSizeToEnd bool
+}
+
+// ReadBox reads the box at start, which must end by end.
+func (r Reader) ReadBox(data []byte, start, end int) (Box, error) {
+	if start < 0 || end < start || end > len(data) || end-start < 8 {
+		return Box{}, fmt.Errorf("invalid MP4 box bounds")
+	}
+
+	size32 := binary.BigEndian.Uint32(data[start : start+4])
+	headerSize := 8
+	boxSize := uint64(size32)
+	switch size32 {
+	case 0:
+		boxSize = uint64(end - start)
+	case 1:
+		if end-start < 16 {
+			return Box{}, fmt.Errorf("invalid extended MP4 box")
+		}
+		boxSize = binary.BigEndian.Uint64(data[start+8 : start+16])
+		headerSize = 16
+		if boxSize == 0 && r.ZeroLargeSizeToEnd {
+			boxSize = uint64(end - start)
+		}
+	}
+
+	if boxSize < uint64(headerSize) {
+		return Box{}, fmt.Errorf("invalid MP4 box size")
+	}
+	if boxSize > uint64(end-start) {
+		return Box{}, fmt.Errorf("MP4 box exceeds parent bounds")
+	}
+
+	return Box{
+		Type:         string(data[start+4 : start+8]),
+		Start:        start,
+		PayloadStart: start + headerSize,
+		End:          start + int(boxSize),
+	}, nil
+}
+
 // ChildBoxes lists the boxes between start and end of data.
-func ChildBoxes(data []byte, start, end int) ([]Box, error) {
+func (r Reader) ChildBoxes(data []byte, start, end int) ([]Box, error) {
 	boxes := make([]Box, 0, 8)
-	offset := start
-	for offset < end {
-		if end-offset < 8 {
-			return nil, fmt.Errorf("truncated box header")
+	for offset := start; offset < end; {
+		box, err := r.ReadBox(data, offset, end)
+		if err != nil {
+			return nil, err
 		}
-
-		size := int(binary.BigEndian.Uint32(data[offset : offset+4]))
-		boxType := string(data[offset+4 : offset+8])
-		payloadStart := offset + 8
-		if size == 1 {
-			if end-offset < 16 {
-				return nil, fmt.Errorf("truncated largesize header")
-			}
-			largeSize := binary.BigEndian.Uint64(data[offset+8 : offset+16])
-			if largeSize > uint64(end-offset) {
-				return nil, fmt.Errorf("box %q overruns its parent", boxType)
-			}
-			size = int(largeSize)
-			payloadStart = offset + 16
-		}
-		if size == 0 {
-			size = end - offset
-		}
-		if size < payloadStart-offset || offset+size > end {
-			return nil, fmt.Errorf("box %q overruns its parent", boxType)
-		}
-
-		boxes = append(boxes, Box{
-			Type:         boxType,
-			PayloadStart: payloadStart,
-			End:          offset + size,
-		})
-		offset += size
+		boxes = append(boxes, box)
+		offset = box.End
 	}
 	return boxes, nil
 }
 
-// FindChild returns the first box of boxType between start and end of data.
-func FindChild(data []byte, start, end int, boxType string) (Box, bool, error) {
-	boxes, err := ChildBoxes(data, start, end)
-	if err != nil {
-		return Box{}, false, err
-	}
-	for _, box := range boxes {
-		if box.Type == boxType {
-			return box, true, nil
+// FindChild returns the first box of boxType between start and end of data,
+// once every sibling there has been read without error.
+func (r Reader) FindChild(data []byte, start, end int, boxType string) (Box, bool, error) {
+	var found Box
+	ok := false
+	for offset := start; offset < end; {
+		box, err := r.ReadBox(data, offset, end)
+		if err != nil {
+			return Box{}, false, err
 		}
+		if !ok && box.Type == boxType {
+			found, ok = box, true
+		}
+		offset = box.End
 	}
-	return Box{}, false, nil
+	return found, ok, nil
 }

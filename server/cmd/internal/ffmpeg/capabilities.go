@@ -28,10 +28,6 @@ type Capabilities struct {
 	Encoders                       map[string]bool
 	Filters                        map[string]bool
 	HWAccels                       map[string]bool
-	FilterOptions                  map[string]map[string]bool
-	EncoderOptions                 map[string]map[string]bool
-	MuxerFlags                     map[string]map[string]bool
-	CLIOptions                     map[string]bool
 	H264NVENCRuntimeUsable         bool
 	H264NVENCProbeError            string
 	NvidiaCUDAScaleRuntimeUsable   bool
@@ -48,12 +44,9 @@ type HLSDeviceDecision struct {
 	Reason     string
 }
 
-// normalizeCapabilityName puts an encoder, filter, hwaccel, muxer, CLI option
-// or filter/encoder option name into the form the capability maps in this file
-// are keyed by. Every read and every write goes through it: a recorder that
-// keys a map differently from the matching Supports* lookup stores a
-// capability the lookup can never find, and a missed hardware capability
-// silently demotes playback to the CPU path.
+// normalizeCapabilityName keys every capability map read and write: a key
+// spelled differently from its Supports* lookup silently demotes playback to
+// the CPU path.
 func normalizeCapabilityName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
@@ -67,18 +60,6 @@ func cloneCapabilities(source Capabilities) Capabilities {
 	cloned.Encoders = maps.Clone(source.Encoders)
 	cloned.Filters = maps.Clone(source.Filters)
 	cloned.HWAccels = maps.Clone(source.HWAccels)
-	cloned.CLIOptions = maps.Clone(source.CLIOptions)
-	cloned.FilterOptions = cloneNestedBoolMap(source.FilterOptions)
-	cloned.EncoderOptions = cloneNestedBoolMap(source.EncoderOptions)
-	cloned.MuxerFlags = cloneNestedBoolMap(source.MuxerFlags)
-	return cloned
-}
-
-func cloneNestedBoolMap(source map[string]map[string]bool) map[string]map[string]bool {
-	cloned := maps.Clone(source)
-	for key, value := range cloned {
-		cloned[key] = maps.Clone(value)
-	}
 	return cloned
 }
 
@@ -90,22 +71,6 @@ func (c Capabilities) SupportsHWAccel(name string) bool {
 	return c.HWAccels[normalizeCapabilityName(name)]
 }
 
-func (c Capabilities) SupportsCLIOption(name string) bool {
-	return c.CLIOptions[normalizeCapabilityName(name)]
-}
-
-func (c Capabilities) SupportsFilterOption(filter, option string) bool {
-	return c.FilterOptions[normalizeCapabilityName(filter)][normalizeCapabilityName(option)]
-}
-
-func (c Capabilities) SupportsEncoderOption(encoder, option string) bool {
-	return c.EncoderOptions[normalizeCapabilityName(encoder)][normalizeCapabilityName(option)]
-}
-
-func (c Capabilities) SupportsMuxerFlag(muxer, flag string) bool {
-	return c.MuxerFlags[normalizeCapabilityName(muxer)][normalizeCapabilityName(flag)]
-}
-
 func (c Capabilities) SupportsNvidiaCUDAFilters(tonemap bool) bool {
 	if !c.Probed {
 		return false
@@ -115,17 +80,13 @@ func (c Capabilities) SupportsNvidiaCUDAFilters(tonemap bool) bool {
 		!c.SupportsHWAccel("cuda") ||
 		!c.SupportsFilter("hwupload") ||
 		!c.SupportsFilter("scale_cuda") ||
-		!c.SupportsFilterOption("scale_cuda", "format") ||
 		!c.NvidiaCUDAScaleRuntimeUsable {
 		return false
 	}
 	if !tonemap {
 		return true
 	}
-	if !c.SupportsFilter("tonemap_cuda") || !c.SupportsNvidiaCUDATonemapOptions() {
-		return false
-	}
-	return c.NvidiaCUDATonemapRuntimeUsable
+	return c.SupportsFilter("tonemap_cuda") && c.NvidiaCUDATonemapRuntimeUsable
 }
 
 func (c Capabilities) SupportsIntelQSVScale() bool {
@@ -136,8 +97,7 @@ func (c Capabilities) SupportsIntelQSVScale() bool {
 		c.H264QSVRuntimeUsable &&
 		c.QSVScaleRuntimeUsable &&
 		c.SupportsHWAccel("qsv") &&
-		c.SupportsFilter("scale_qsv") &&
-		c.SupportsFilterOption("scale_qsv", "format")
+		c.SupportsFilter("scale_qsv")
 }
 
 // SupportsAppleVTTonemap reports whether HDR sources can be tone-mapped by
@@ -214,14 +174,11 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 // startup does not invoke it twice.
 func probeCapabilities(bin string, versionOutput string) Capabilities {
 	caps := Capabilities{
-		Probed:         true,
-		Version:        parseFFmpegVersion(versionOutput),
-		Encoders:       map[string]bool{},
-		Filters:        map[string]bool{},
-		HWAccels:       map[string]bool{},
-		FilterOptions:  map[string]map[string]bool{},
-		EncoderOptions: map[string]map[string]bool{},
-		CLIOptions:     map[string]bool{},
+		Probed:   true,
+		Version:  parseFFmpegVersion(versionOutput),
+		Encoders: map[string]bool{},
+		Filters:  map[string]bool{},
+		HWAccels: map[string]bool{},
 	}
 
 	encoders, err := runFFmpegProbe(bin, "-encoders")
@@ -239,28 +196,16 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 		caps.HWAccels = parseFFmpegHWAccels(hwaccels)
 	}
 
-	caps.recordCLIOptions(bin, []string{"readrate", "readrate_initial_burst"})
-
-	caps.recordFilterOptions(bin, "scale_cuda", []string{"format"})
-	caps.recordFilterOptions(bin, "tonemap_cuda", tonemapCUDAOptions)
-	caps.recordFilterOptions(bin, "scale_qsv", []string{"format"})
-	caps.recordEncoderOptions(bin, "h264_qsv", []string{"look_ahead", "forced_idr", "preset"})
-	// NVENC spells the option with a hyphen while QSV uses an underscore.
-	caps.recordEncoderOptions(bin, "h264_nvenc", []string{"forced-idr"})
-	caps.recordMuxerFlags(bin, "hls", []string{"temp_file"})
-
 	if caps.SupportsEncoder("h264_nvenc") {
 		caps.H264NVENCRuntimeUsable, caps.H264NVENCProbeError = probeH264NVENC(bin)
 		if caps.H264NVENCRuntimeUsable &&
 			caps.SupportsHWAccel("cuda") &&
 			caps.SupportsFilter("hwupload") &&
-			caps.SupportsFilter("scale_cuda") &&
-			caps.SupportsFilterOption("scale_cuda", "format") {
+			caps.SupportsFilter("scale_cuda") {
 			caps.NvidiaCUDAScaleRuntimeUsable = probeNvidiaCUDAScale(bin)
 		}
 		if caps.NvidiaCUDAScaleRuntimeUsable &&
-			caps.SupportsFilter("tonemap_cuda") &&
-			caps.SupportsNvidiaCUDATonemapOptions() {
+			caps.SupportsFilter("tonemap_cuda") {
 			caps.NvidiaCUDATonemapRuntimeUsable = probeNvidiaCUDATonemap(bin)
 		}
 	}
@@ -268,8 +213,7 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 		caps.H264QSVRuntimeUsable, caps.H264QSVProbeError = probeH264QSV(bin)
 		if caps.H264QSVRuntimeUsable &&
 			caps.SupportsHWAccel("qsv") &&
-			caps.SupportsFilter("scale_qsv") &&
-			caps.SupportsFilterOption("scale_qsv", "format") {
+			caps.SupportsFilter("scale_qsv") {
 			caps.QSVScaleRuntimeUsable = probeQSVScale(bin)
 		}
 	}
@@ -280,98 +224,6 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 	}
 
 	return caps
-}
-
-// tonemapCUDAOptions are the tonemap_cuda options the HDR transcode passes.
-var tonemapCUDAOptions = []string{"format", "p", "t", "m", "tonemap", "desat"}
-
-func (c Capabilities) SupportsNvidiaCUDATonemapOptions() bool {
-	for _, option := range tonemapCUDAOptions {
-		if !c.SupportsFilterOption("tonemap_cuda", option) {
-			return false
-		}
-	}
-	return true
-}
-
-func (c *Capabilities) recordCLIOptions(bin string, options []string) {
-	output, err := runFFmpegProbe(bin, "-hide_banner", "-h", "long")
-	if err != nil {
-		return
-	}
-	if c.CLIOptions == nil {
-		c.CLIOptions = map[string]bool{}
-	}
-	for _, option := range options {
-		option = normalizeCapabilityName(option)
-		c.CLIOptions[option] = ffmpegHelpHasOption(output, option)
-	}
-}
-
-func (c *Capabilities) recordFilterOptions(bin string, filter string, options []string) {
-	if !c.SupportsFilter(filter) {
-		return
-	}
-	output, err := runFFmpegProbe(bin, "-h", "filter="+filter)
-	if err != nil {
-		return
-	}
-	recordNestedOptions(&c.FilterOptions, filter, output, options)
-}
-
-func (c *Capabilities) recordEncoderOptions(bin string, encoder string, options []string) {
-	if !c.SupportsEncoder(encoder) {
-		return
-	}
-	output, err := runFFmpegProbe(bin, "-h", "encoder="+encoder)
-	if err != nil {
-		return
-	}
-	recordNestedOptions(&c.EncoderOptions, encoder, output, options)
-}
-
-func (c *Capabilities) recordMuxerFlags(bin string, muxer string, flags []string) {
-	output, err := runFFmpegProbe(bin, "-hide_banner", "-h", "muxer="+muxer)
-	if err != nil {
-		return
-	}
-	recordNestedOptions(&c.MuxerFlags, muxer, output, flags)
-}
-
-// recordNestedOptions stores which of names the help output lists under key.
-// The maps are created lazily, unlike in probeCapabilities, because tests
-// build a partial Capabilities and call the recorders directly.
-func recordNestedOptions(target *map[string]map[string]bool, key, output string, names []string) {
-	if *target == nil {
-		*target = map[string]map[string]bool{}
-	}
-	key = normalizeCapabilityName(key)
-	if (*target)[key] == nil {
-		(*target)[key] = map[string]bool{}
-	}
-	for _, name := range names {
-		name = normalizeCapabilityName(name)
-		(*target)[key][name] = ffmpegHelpHasOption(output, name)
-	}
-}
-
-func ffmpegHelpHasOption(output string, option string) bool {
-	option = normalizeCapabilityName(option)
-	if option == "" {
-		return false
-	}
-
-	for line := range strings.SplitSeq(output, "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) == 0 {
-			continue
-		}
-		name := strings.TrimLeft(fields[0], "-")
-		if strings.EqualFold(name, option) {
-			return true
-		}
-	}
-	return false
 }
 
 // NVENC rejects an H.264 frame below a minimum size that depends on the GPU
@@ -547,7 +399,7 @@ func parseFFmpegNamedRows(output string) map[string]bool {
 		if len(flags) < 2 || strings.HasPrefix(flags, "-") {
 			continue
 		}
-		name := strings.ToLower(fields[1])
+		name := normalizeCapabilityName(fields[1])
 		if name != "" && !strings.Contains(name, "=") {
 			found[name] = true
 		}

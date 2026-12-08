@@ -18,63 +18,11 @@ import (
 )
 
 func TestBuildHLSArgs_ReadratePacing(t *testing.T) {
-	tests := []struct {
-		name         string
-		caps         Capabilities
-		wantReadrate bool
-		wantBurst    bool
-	}{
-		{
-			name: "unsupported build omits readrate",
-		},
-		{
-			name: "readrate without burst support",
-			caps: Capabilities{
-				Probed:     true,
-				CLIOptions: map[string]bool{"readrate": true},
-			},
-			wantReadrate: true,
-		},
-		{
-			name: "supported build paces input reads",
-			caps: Capabilities{
-				Probed: true,
-				CLIOptions: map[string]bool{
-					"readrate":               true,
-					"readrate_initial_burst": true,
-				},
-			},
-			wantReadrate: true,
-			wantBurst:    true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			params := basicHLSParams(testHLSOutDir)
-			params.Capabilities = tt.caps
-			args := hlsArgs(t, params)
-
-			if !tt.wantReadrate {
-				if slices.Contains(args, "-readrate") {
-					t.Fatalf("readrate must be omitted when the ffmpeg build does not support it: %v", args)
-				}
-				return
-			}
-
-			requireArgumentValue(t, args, "-readrate", fmt.Sprintf("%d", hlsReadrateSpeed))
-			// -readrate is an input option, so it must precede -i.
-			requireArgumentBefore(t, args, "-readrate", "-i")
-
-			if !tt.wantBurst {
-				if slices.Contains(args, "-readrate_initial_burst") {
-					t.Fatalf("burst must be omitted when unsupported: %v", args)
-				}
-				return
-			}
-			requireArgumentValue(t, args, "-readrate_initial_burst", fmt.Sprintf("%d", hlsReadrateInitialBurstSec))
-		})
-	}
+	args := hlsArgs(t, basicHLSParams(testHLSOutDir))
+	requireArgumentValue(t, args, "-readrate", fmt.Sprintf("%d", hlsReadrateSpeed))
+	requireArgumentValue(t, args, "-readrate_initial_burst", fmt.Sprintf("%d", hlsReadrateInitialBurstSec))
+	// -readrate is an input option, so it must precede -i.
+	requireArgumentBefore(t, args, "-readrate", "-i")
 }
 
 // Codec selection is driven by the profile plus the CopyVideo/CopyAudio flags;
@@ -137,8 +85,7 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			// Copy output splits on whatever keyframes the source carries, and
 			// the remux validator only samples four fragments, so FFmpeg must
 			// not stamp the playlist as independently decodable throughout.
-			notWant:  []string{"libx264", "-hwaccel", "independent_segments", "-tag:v"},
-			notFlags: []string{"-hls_flags"},
+			notWant: []string{"libx264", "-hwaccel", "independent_segments", "-tag:v"},
 		},
 		{
 			name:       "copies video and transcodes audio",
@@ -466,14 +413,7 @@ func TestBuildHLSArgs_UnknownAndBlankHardwareUseCPU(t *testing.T) {
 
 func TestBuildHLSArgs_HLSOutputStructure(t *testing.T) {
 	outDir := testHLSOutDir
-	tempFileCaps := Capabilities{
-		Probed:     true,
-		MuxerFlags: map[string]map[string]bool{"hls": {"temp_file": true}},
-	}
-
-	params := basicHLSParams(outDir)
-	params.Capabilities = tempFileCaps
-	args := hlsArgs(t, params)
+	args := hlsArgs(t, basicHLSParams(outDir))
 
 	requireArgumentValue(t, args, "-f", "hls")
 	requireArgumentValue(t, args, "-hls_segment_type", "fmp4")
@@ -499,14 +439,8 @@ func TestBuildHLSArgs_HLSOutputStructure(t *testing.T) {
 		params := basicHLSParams(outDir)
 		params.Profile = helpers.HLS_PROFILE_REMUX
 		params.AudioStreamIndex = -1
-		params.Capabilities = tempFileCaps
 		args := hlsArgs(t, params)
 		requireArgumentValue(t, args, "-hls_flags", "temp_file")
-	})
-
-	t.Run("a muxer without temp_file keeps the legacy flags", func(t *testing.T) {
-		args := hlsArgs(t, basicHLSParams(outDir))
-		requireArgumentValue(t, args, "-hls_flags", "independent_segments")
 	})
 }
 
@@ -780,16 +714,6 @@ func TestBuildHLSArgs_DevicePaths(t *testing.T) {
 			},
 		},
 		{
-			// A build whose NVENC lacks the option cannot promise IDR frames,
-			// so the playlist must drop the independence claim with it.
-			name:     "nvidia omits forced-idr and the independence tag when unprobed",
-			device:   helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			caps:     nvidiaWithoutForcedIDR(),
-			want:     []string{"h264_nvenc", "-rc vbr", "-preset p4"},
-			notWant:  []string{"-forced-idr", "independent_segments"},
-			notFlags: []string{"-hls_flags"},
-		},
-		{
 			name:   "intel encodes with QSV and software scale",
 			device: helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
 			caps:   hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL),
@@ -921,14 +845,6 @@ func TestBuildHLSArgs_DevicePaths(t *testing.T) {
 			want:     []string{"libx264", sdrScale + ",format=yuv420p"},
 			notWant:  []string{"h264_qsv", "-look_ahead", "-forced_idr", "format=nv12", "-hwaccel qsv"},
 			notFlags: []string{"-hwaccel"},
-		},
-		{
-			name:     "intel omits QSV encoder options the build does not expose",
-			device:   helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
-			caps:     intelWithoutForcedIDR(),
-			want:     []string{"h264_qsv"},
-			notWant:  []string{"independent_segments"},
-			notFlags: []string{"-preset", "-look_ahead", "-forced_idr", "-hls_flags"},
 		},
 
 		// --- deinterlacing: software yadif prepends at the chain head, where
@@ -1194,22 +1110,10 @@ func TestHLSSegmentsAreIndependent(t *testing.T) {
 			want:   true,
 		},
 		{
-			name:   "nvidia transcode without forced-idr",
-			device: helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
-			caps:   nvidiaWithoutForcedIDR(),
-			want:   false,
-		},
-		{
 			name:   "intel transcode with forced_idr",
 			device: helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
 			caps:   hlsTestCapabilitiesForDevice(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL),
 			want:   true,
-		},
-		{
-			name:   "intel transcode without forced_idr",
-			device: helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
-			caps:   intelWithoutForcedIDR(),
-			want:   false,
 		},
 		{
 			// The device downgrades to libx264, which does force IDRs.

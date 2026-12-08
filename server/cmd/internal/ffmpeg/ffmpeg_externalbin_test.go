@@ -3,215 +3,51 @@
 package ffmpeg
 
 import (
-	"os"
-	"path/filepath"
-	"sync"
 	"testing"
 
 	"igloo/cmd/internal/fakebin"
+	"igloo/cmd/internal/mediabin"
 )
 
-func prepareSingletonTest(t *testing.T) {
+// externalFFmpegPath is the host ffmpeg the externalbin build runs.
+func externalFFmpegPath(t *testing.T) string {
 	t.Helper()
+	path, err := mediabin.ResolveExternal("ffmpeg", "IGLOO_FFMPEG_PATH")
+	if err != nil {
+		t.Fatalf("resolve external FFmpeg: %v", err)
+	}
+	return path
+}
+
+func TestNewProbesTheConfiguredBinary(t *testing.T) {
 	err := Cleanup()
 	if err != nil {
 		t.Fatalf("initial Cleanup: %v", err)
 	}
 	t.Cleanup(func() {
-		cleanupErr := Cleanup()
-		if cleanupErr != nil {
-			t.Errorf("final Cleanup: %v", cleanupErr)
+		err := Cleanup()
+		if err != nil {
+			t.Errorf("final Cleanup: %v", err)
 		}
 	})
-}
-
-func versionOnlyFakeFFmpeg(t *testing.T, logPath string) string {
-	t.Helper()
-	body := ""
-	if logPath != "" {
-		body += fakebin.CallLogLine(logPath)
-	}
-	body += `
+	script := fakebin.Write(t, "fake ffmpeg", `
 if [ "$#" -eq 1 ] && [ "$1" = "-version" ]; then
   printf '%s\n' 'ffmpeg version test'
 fi
 exit 0
-`
-	return fakebin.Write(t, "fake ffmpeg", body)
-}
-
-func TestResolveBinaryCandidateUsesConfiguredExternalBinary(t *testing.T) {
-	prepareSingletonTest(t)
-	script := versionOnlyFakeFFmpeg(t, "")
-	t.Setenv("IGLOO_FFMPEG_PATH", "  "+script+"  ")
-
-	candidate, err := resolveBinaryCandidate()
-	if err != nil {
-		t.Fatalf("resolveBinaryCandidate: %v", err)
-	}
-	if candidate.path != script {
-		t.Fatalf("candidate path = %q, want %q", candidate.path, script)
-	}
-	if candidate.extractedDir != "" {
-		t.Fatalf("external candidate extractedDir = %q, want empty", candidate.extractedDir)
-	}
-}
-
-func TestNewVerifiesAndReusesSingleton(t *testing.T) {
-	prepareSingletonTest(t)
-	logPath := filepath.Join(t.TempDir(), "calls.log")
-	script := versionOnlyFakeFFmpeg(t, logPath)
+`)
 	t.Setenv("IGLOO_FFMPEG_PATH", script)
 
 	first, err := New()
 	if err != nil {
-		t.Fatalf("first New: %v", err)
+		t.Fatalf("New: %v", err)
+	}
+	impl := first.(*ffmpeg)
+	if impl.bin != script || !impl.capabilities.Probed || impl.capabilities.Version != "test" {
+		t.Fatalf("New built bin=%q capabilities=%+v, want the probed override", impl.bin, impl.capabilities)
 	}
 	second, err := New()
-	if err != nil {
-		t.Fatalf("second New: %v", err)
-	}
-	if first != second {
-		t.Fatal("New did not reuse the singleton instance")
-	}
-
-	versionCalls := fakebin.CountLine(t, logPath, "-version")
-	if versionCalls != 1 {
-		t.Fatalf("version calls = %d, want 1", versionCalls)
-	}
-}
-
-func TestNewConcurrentCallsShareSingleton(t *testing.T) {
-	prepareSingletonTest(t)
-	script := versionOnlyFakeFFmpeg(t, "")
-	t.Setenv("IGLOO_FFMPEG_PATH", script)
-
-	const callers = 16
-	results := make([]FFmpegInterface, callers)
-	errors := make([]error, callers)
-	var wg sync.WaitGroup
-	wg.Add(callers)
-	for i := 0; i < callers; i++ {
-		index := i
-		go func() {
-			defer wg.Done()
-			results[index], errors[index] = New()
-		}()
-	}
-	wg.Wait()
-
-	for i := 0; i < callers; i++ {
-		if errors[i] != nil {
-			t.Fatalf("New call %d: %v", i, errors[i])
-		}
-		if results[i] != results[0] {
-			t.Fatalf("New call %d returned a different singleton", i)
-		}
-	}
-}
-
-func TestCleanupResetsSingletonAndRemovesOwnedDirectory(t *testing.T) {
-	prepareSingletonTest(t)
-	dir := t.TempDir()
-	ownedDir := filepath.Join(dir, "extracted")
-	err := os.Mkdir(ownedDir, 0755)
-	if err != nil {
-		t.Fatalf("mkdir extracted dir: %v", err)
-	}
-
-	instance = &ffmpeg{bin: "/unused"}
-	extractedDir = ownedDir
-	err = Cleanup()
-	if err != nil {
-		t.Fatalf("Cleanup: %v", err)
-	}
-	if instance != nil || extractedDir != "" {
-		t.Fatalf("singleton state was not reset: instance=%v extractedDir=%q", instance, extractedDir)
-	}
-	_, err = os.Stat(ownedDir)
-	if !os.IsNotExist(err) {
-		t.Fatalf("owned extraction directory still exists: %v", err)
-	}
-}
-
-func TestCleanupAllowsFreshInitialization(t *testing.T) {
-	prepareSingletonTest(t)
-	firstScript := versionOnlyFakeFFmpeg(t, "")
-	t.Setenv("IGLOO_FFMPEG_PATH", firstScript)
-	first, err := New()
-	if err != nil {
-		t.Fatalf("first New: %v", err)
-	}
-	err = Cleanup()
-	if err != nil {
-		t.Fatalf("Cleanup: %v", err)
-	}
-
-	secondScript := versionOnlyFakeFFmpeg(t, "")
-	t.Setenv("IGLOO_FFMPEG_PATH", secondScript)
-	second, err := New()
-	if err != nil {
-		t.Fatalf("second New: %v", err)
-	}
-	if first == second {
-		t.Fatal("Cleanup did not permit a fresh singleton")
-	}
-	secondImpl := second.(*ffmpeg)
-	if secondImpl.bin != secondScript {
-		t.Fatalf("fresh singleton binary = %q, want %q", secondImpl.bin, secondScript)
-	}
-}
-
-func TestNewRejectsInvalidExecutableAndCanRetry(t *testing.T) {
-	prepareSingletonTest(t)
-	badPath := filepath.Join(t.TempDir(), "ffmpeg")
-	err := os.WriteFile(badPath, []byte("not executable\n"), 0644)
-	if err != nil {
-		t.Fatalf("write invalid executable: %v", err)
-	}
-	t.Setenv("IGLOO_FFMPEG_PATH", badPath)
-
-	_, err = New()
-	if err == nil {
-		t.Fatal("expected invalid executable error")
-	}
-	if instance != nil || extractedDir != "" {
-		t.Fatalf("failed initialization claimed singleton state: instance=%v extractedDir=%q", instance, extractedDir)
-	}
-
-	goodPath := versionOnlyFakeFFmpeg(t, "")
-	t.Setenv("IGLOO_FFMPEG_PATH", goodPath)
-	retried, err := New()
-	if err != nil {
-		t.Fatalf("retry New: %v", err)
-	}
-	if retried.(*ffmpeg).bin != goodPath {
-		t.Fatalf("retry binary = %q, want %q", retried.(*ffmpeg).bin, goodPath)
-	}
-}
-
-func TestInitializeCandidateCleansFailedExtraction(t *testing.T) {
-	prepareSingletonTest(t)
-	extracted := filepath.Join(t.TempDir(), "igloo-ffmpeg-test")
-	err := os.Mkdir(extracted, 0755)
-	if err != nil {
-		t.Fatalf("mkdir extraction: %v", err)
-	}
-	badBinary := filepath.Join(extracted, "ffmpeg")
-	err = os.WriteFile(badBinary, []byte("#!/bin/sh\nexit 9\n"), 0755)
-	if err != nil {
-		t.Fatalf("write bad binary: %v", err)
-	}
-
-	_, err = initializeCandidate(binaryCandidate{path: badBinary, extractedDir: extracted})
-	if err == nil {
-		t.Fatal("expected candidate verification failure")
-	}
-	_, statErr := os.Stat(extracted)
-	if !os.IsNotExist(statErr) {
-		t.Fatalf("failed candidate extraction was not removed: %v", statErr)
-	}
-	if instance != nil || extractedDir != "" {
-		t.Fatalf("failed candidate changed singleton ownership: instance=%v extractedDir=%q", instance, extractedDir)
+	if err != nil || second != first {
+		t.Fatalf("second New = %v, %v; want the same FFmpeg", second, err)
 	}
 }

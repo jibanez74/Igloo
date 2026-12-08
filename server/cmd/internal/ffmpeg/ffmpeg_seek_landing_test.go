@@ -18,10 +18,6 @@ func TestSeekLandingArgsRepeatTheSessionSeek(t *testing.T) {
 		session.CopyVideo = true
 		session.StartSec = startSec
 		session.VideoStreamIndex = 2
-		session.Capabilities = Capabilities{
-			Probed:     true,
-			CLIOptions: map[string]bool{"readrate": true, "readrate_initial_burst": true},
-		}
 		sessionArgs := hlsArgs(t, session)
 
 		measureArgs := seekLandingArgs(SeekLandingParams{
