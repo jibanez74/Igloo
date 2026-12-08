@@ -2,6 +2,7 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -191,7 +192,7 @@ function manifestHeadersFromNetworkDetails(
 
 function parseManifestMetadata(
   headers: ManifestHeaders | null,
-  requestedStartSec: number | undefined,
+  requestedStartSec: number,
 ): ManifestMetadata {
   const effectiveProfile =
     readManifestHeader(headers, HLS_EFFECTIVE_PROFILE_HEADER)?.trim() || null;
@@ -202,7 +203,6 @@ function parseManifestMetadata(
 
   if (
     !rawActualStart ||
-    requestedStartSec === undefined ||
     !Number.isFinite(requestedStartSec) ||
     requestedStartSec < 0
   ) {
@@ -399,17 +399,21 @@ export default function VideoPlayer({
     if (seekRunRef.current?.held) reportSeekRun();
   });
 
-  // The new source answers an element seek. A held target is still the
-  // viewer's latest choice, so a reload reports it at once rather than drop
-  // it; a mode switch ignores it, since this runs before the switched-to
-  // window is entered.
-  useEffect(() => {
-    reportHeldSeek();
+  // The new source answers an element seek. At commit: a timer firing before
+  // the passive effects would reach the next window's inputs.
+  useLayoutEffect(() => {
     return () => {
-      clearBufferingIndicator();
       clearTimeoutRef(seekRunTimerRef);
       if (!seekRunRef.current?.held) seekRunRef.current = null;
     };
+  }, [src]);
+
+  // A held target is still the viewer's latest choice, so a reload reports it
+  // at once rather than drop it; a mode switch ignores it, since this runs
+  // before the switched-to window is entered.
+  useEffect(() => {
+    reportHeldSeek();
+    return clearBufferingIndicator;
   }, [src]);
 
   const reportError = useEffectEvent((message: string) => {
@@ -456,7 +460,7 @@ export default function VideoPlayer({
   );
 
   const reportManifestMetadata = useEffectEvent(
-    (headers: ManifestHeaders | null): ManifestMetadata => {
+    (headers: ManifestHeaders | null) => {
       const metadata = parseManifestMetadata(headers, sessionStartSec);
       if (metadata.actualStartSec !== null) {
         sourceOriginRef.current = metadata.actualStartSec;
@@ -471,7 +475,6 @@ export default function VideoPlayer({
       if (metadata.actualStartSec !== null && onActualStart) {
         onActualStart(metadata.actualStartSec);
       }
-      return metadata;
     },
   );
 

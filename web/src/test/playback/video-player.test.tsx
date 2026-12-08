@@ -1,4 +1,4 @@
-import { createRef, StrictMode, useRef, useState } from "react";
+import { createRef, StrictMode, useLayoutEffect, useRef, useState } from "react";
 import {
   act,
   cleanup,
@@ -2023,10 +2023,21 @@ describe("VideoPlayer held seek and its stream window", () => {
     src: string;
     decisions: StreamWindowDecision[];
     playerRef: React.RefObject<VideoPlayerHandle | null>;
+    /** Runs in the commit, after the player's layout effects. */
+    duringCommit?: () => void;
   };
 
-  function StreamWindowHarness({ windowKey, src, decisions, playerRef }: HarnessProps) {
+  function StreamWindowHarness({
+    windowKey,
+    src,
+    decisions,
+    playerRef,
+    duringCommit,
+  }: HarnessProps) {
     const videoRef = useRef<HTMLVideoElement>(null);
+    useLayoutEffect(() => {
+      duringCommit?.();
+    });
     const streamWindow = useStreamWindow({
       windowKey,
       streamUrl: src,
@@ -2073,20 +2084,23 @@ describe("VideoPlayer held seek and its stream window", () => {
     };
     const result = render(<StreamWindowHarness {...props} />);
     await act(async () => {});
-    setPlayhead(
-      screen.getByLabelText<HTMLVideoElement>("Video player for Test Movie"),
-      0,
+    const video = screen.getByLabelText<HTMLVideoElement>(
+      "Video player for Test Movie",
     );
-    act(() => {
-      playerRef.current?.seek(4000);
-    });
+    setPlayhead(video, 0);
     const rerender = (next: Partial<HarnessProps>) =>
       result.rerender(<StreamWindowHarness {...props} {...next} />);
-    return { decisions, rerender };
+    const hold = (sec: number) => {
+      act(() => {
+        playerRef.current?.seek(sec);
+      });
+    };
+    return { decisions, rerender, video, hold };
   }
 
   it("drops a seek held when the stream switches mode", async () => {
-    const { decisions, rerender } = await renderHarness();
+    const { decisions, rerender, hold } = await renderHarness();
+    hold(4000);
     const hls = fakeHlsInstances[0];
     const mediaError = {
       type: "mediaError",
@@ -2110,10 +2124,28 @@ describe("VideoPlayer held seek and its stream window", () => {
   });
 
   it("rebases a seek held across a reload of the same window", async () => {
-    const { decisions, rerender } = await renderHarness();
+    const { decisions, rerender, hold } = await renderHarness();
+    hold(4000);
 
     rerender({ src: `${sessionSrc}&reload=1` });
 
     expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
+  });
+
+  // Passive effects run after paint, so the old source's timer can fire once
+  // the next window's inputs are committed.
+  it("drops an element seek whose timer fires as the next window commits", async () => {
+    const { decisions, rerender, video } = await renderHarness();
+    setPlayhead(video, 3010, true);
+    fireEvent(video, new Event("seeking"));
+
+    rerender({
+      windowKey: "movie:1:1080p_8mbps:0:uuid:990",
+      src: sessionSrc.replace("1080p_8mbps", "1080p_8mbps&quality=1"),
+      duringCommit: () => vi.advanceTimersByTime(HLS_SEEK_SETTLE_MS),
+    });
+    await advance(HLS_SEEK_SETTLE_MS);
+
+    expect(decisions).toEqual([]);
   });
 });
