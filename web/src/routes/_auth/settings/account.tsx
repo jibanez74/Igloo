@@ -5,7 +5,7 @@ import { useId, useRef, useState, useTransition } from "react";
 import type { SubmitEvent } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { FieldError, FieldHint } from "@/components/ui/field";
+import { FieldError, FieldHint, TextField } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -133,18 +133,10 @@ function AccountSettings() {
   const newPasswordId = useId();
   const confirmPasswordId = useId();
   const deleteConfirmId = useId();
-  const emailErrorId = `${emailId}-error`;
-  const nameDescriptionId = `${nameId}-description`;
-  const nameErrorId = `${nameId}-error`;
   const avatarUploadDescriptionId = `${avatarUploadId}-description`;
   const avatarUrlDescriptionId = `${avatarUrlId}-description`;
   const avatarUploadErrorId = `${avatarUploadId}-error`;
   const avatarUrlErrorId = `${avatarUrlId}-error`;
-  const currentPasswordErrorId = `${currentPasswordId}-error`;
-  const newPasswordDescriptionId = `${newPasswordId}-description`;
-  const newPasswordErrorId = `${newPasswordId}-error`;
-  const confirmPasswordErrorId = `${confirmPasswordId}-error`;
-  const deleteConfirmErrorId = `${deleteConfirmId}-error`;
 
   const user = authUserFrom(userData);
 
@@ -588,61 +580,38 @@ function AccountSettings() {
             noValidate
             className="space-y-6"
           >
-            {/* Email */}
-            <div className="space-y-2">
-              <Label htmlFor={emailId} tone="muted">
-                Email
-              </Label>
-              <Input
-                id={emailId}
-                type="email"
-                value={emailValue}
-                onChange={e => {
-                  setEmail(e.target.value);
-                  clearError("email");
-                }}
-                variant="glass"
-                required
-                maxLength={USER_EMAIL_MAX_LENGTH}
-                aria-required="true"
-                aria-invalid={!!errors.email || undefined}
-                aria-describedby={describedBy(errors.email && emailErrorId)}
-              />
-              {errors.email && (
-                <FieldError id={emailErrorId}>{errors.email}</FieldError>
-              )}
-            </div>
+            <TextField
+              id={emailId}
+              label="Email"
+              error={errors.email}
+              type="email"
+              value={emailValue}
+              onChange={e => {
+                setEmail(e.target.value);
+                clearError("email");
+              }}
+              variant="glass"
+              required
+              maxLength={USER_EMAIL_MAX_LENGTH}
+              aria-required="true"
+            />
 
-            {/* Name */}
-            <div className="space-y-2">
-              <Label htmlFor={nameId} tone="muted">
-                Name
-              </Label>
-              <FieldHint id={nameDescriptionId}>
-                Your display name, up to {USER_NAME_MAX_LENGTH} characters.
-              </FieldHint>
-              <Input
-                ref={nameInputRef}
-                id={nameId}
-                type="text"
-                required
-                aria-required="true"
-                value={nameValue}
-                onChange={e => {
-                  setName(e.target.value);
-                  clearError("name");
-                }}
-                variant="glass"
-                aria-invalid={!!errors.name || undefined}
-                aria-describedby={describedBy(
-                  nameDescriptionId,
-                  errors.name && nameErrorId,
-                )}
-              />
-              {errors.name && (
-                <FieldError id={nameErrorId}>{errors.name}</FieldError>
-              )}
-            </div>
+            <TextField
+              ref={nameInputRef}
+              id={nameId}
+              label="Name"
+              hint={`Your display name, up to ${USER_NAME_MAX_LENGTH} characters.`}
+              error={errors.name}
+              type="text"
+              required
+              aria-required="true"
+              value={nameValue}
+              onChange={e => {
+                setName(e.target.value);
+                clearError("name");
+              }}
+              variant="glass"
+            />
 
             <Button
               type="submit"
@@ -837,13 +806,11 @@ function AccountSettings() {
               readOnly
               hidden
             />
-            <div className="space-y-2">
-              <Label htmlFor={currentPasswordId} tone="muted">
-                Current password
-              </Label>
-            <Input
+            <TextField
               ref={currentPasswordInputRef}
               id={currentPasswordId}
+              label="Current password"
+              error={errors.currentPassword}
               type="password"
               value={currentPassword}
               onChange={e => {
@@ -854,25 +821,13 @@ function AccountSettings() {
               autoComplete="current-password"
               required
               aria-required="true"
-              aria-invalid={!!errors.currentPassword || undefined}
-              aria-describedby={describedBy(
-                errors.currentPassword && currentPasswordErrorId,
-              )}
             />
-            {errors.currentPassword && (
-              <FieldError id={currentPasswordErrorId}>
-                {errors.currentPassword}
-              </FieldError>
-            )}
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor={newPasswordId} tone="muted">
-              New password
-            </Label>
-            <FieldHint id={newPasswordDescriptionId}>{PASSWORD_HINT}</FieldHint>
-            <Input
+            <TextField
               id={newPasswordId}
+              label="New password"
+              hint={PASSWORD_HINT}
+              error={errors.newPassword}
               type="password"
               value={newPassword}
               onChange={e => {
@@ -882,25 +837,12 @@ function AccountSettings() {
               variant="glass"
               autoComplete="new-password"
               minLength={USER_PASSWORD_MIN_LENGTH}
-              aria-invalid={!!errors.newPassword || undefined}
-              aria-describedby={describedBy(
-                newPasswordDescriptionId,
-                errors.newPassword && newPasswordErrorId,
-              )}
             />
-            {errors.newPassword && (
-              <FieldError id={newPasswordErrorId}>
-                {errors.newPassword}
-              </FieldError>
-            )}
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor={confirmPasswordId} tone="muted">
-              Confirm new password
-            </Label>
-            <Input
+            <TextField
               id={confirmPasswordId}
+              label="Confirm new password"
+              error={errors.confirmPassword}
               type="password"
               value={confirmPassword}
               onChange={e => {
@@ -909,17 +851,7 @@ function AccountSettings() {
               }}
               variant="glass"
               autoComplete="new-password"
-              aria-invalid={!!errors.confirmPassword || undefined}
-              aria-describedby={describedBy(
-                errors.confirmPassword && confirmPasswordErrorId,
-              )}
             />
-            {errors.confirmPassword && (
-              <FieldError id={confirmPasswordErrorId}>
-                {errors.confirmPassword}
-              </FieldError>
-            )}
-          </div>
 
           <Button
             type="submit"
@@ -1003,32 +935,24 @@ function AccountSettings() {
               handleDeleteAccount();
             }}
           >
-            <div className="space-y-2">
-              <Label htmlFor={deleteConfirmId} tone="muted">
-                Type <span className="font-mono font-bold">DELETE</span> to
-                confirm
-              </Label>
-              <Input
-                id={deleteConfirmId}
-                type="text"
-                value={deleteConfirmText}
-                onChange={e => {
-                  setDeleteConfirmText(e.target.value);
-                  clearError("deleteConfirm");
-                }}
-                variant="glass"
-                className="font-mono"
-                aria-describedby={describedBy(
-                  deleteConfirmError && deleteConfirmErrorId,
-                )}
-                aria-invalid={!!deleteConfirmError || undefined}
-              />
-              {deleteConfirmError && (
-                <FieldError id={deleteConfirmErrorId}>
-                  {deleteConfirmError}
-                </FieldError>
-              )}
-            </div>
+            <TextField
+              id={deleteConfirmId}
+              label={
+                <>
+                  Type <span className="font-mono font-bold">DELETE</span> to
+                  confirm
+                </>
+              }
+              error={deleteConfirmError}
+              type="text"
+              value={deleteConfirmText}
+              onChange={e => {
+                setDeleteConfirmText(e.target.value);
+                clearError("deleteConfirm");
+              }}
+              variant="glass"
+              className="font-mono"
+            />
           <DialogFooter className="pt-2">
             <Button
               type="button"

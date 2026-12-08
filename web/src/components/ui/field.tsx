@@ -1,6 +1,8 @@
 import * as React from "react";
 
-import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn, describedBy } from "@/lib/utils";
 
 /**
  * The static help for a field. It sits between the label and the control, so
@@ -32,4 +34,46 @@ function FieldError({ className, ...props }: React.ComponentProps<"p">) {
   );
 }
 
-export { FieldError, FieldHint };
+type TextFieldProps = React.ComponentProps<typeof Input> & {
+  id: string;
+  label: React.ReactNode;
+  /** `muted` (the default) under a card or dialog title; `default` alone. */
+  labelTone?: React.ComponentProps<typeof Label>["tone"];
+  hint?: string;
+  /** Marks the input invalid while set. */
+  error?: string;
+};
+
+/**
+ * A labelled `Input` in the §3.7 order: label, hint, input, error. The input
+ * is described by the hint, then the error. Every other prop is the input's.
+ */
+function TextField({
+  id,
+  label,
+  labelTone = "muted",
+  hint,
+  error,
+  ...props
+}: TextFieldProps) {
+  const hintId = `${id}-description`;
+  const errorId = `${id}-error`;
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id} tone={labelTone}>
+        {label}
+      </Label>
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
+      <Input
+        {...props}
+        id={id}
+        aria-invalid={!!error || undefined}
+        aria-describedby={describedBy(hint ? hintId : null, error ? errorId : null)}
+      />
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+    </div>
+  );
+}
+
+export { FieldError, FieldHint, TextField };

@@ -4,9 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FieldError, FieldHint } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FieldError, TextField } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { KeyRound } from "lucide-react";
 import SettingsCardHeader from "@/components/settings/SettingsCardHeader";
@@ -27,7 +25,6 @@ import {
   showSuccess,
   showActionFailed,
 } from "@/lib/toast-helpers";
-import { describedBy } from "@/lib/utils";
 
 type PinErrorField = "currentPin" | "newPin";
 type PinErrors = Partial<Record<PinErrorField, string>>;
@@ -57,9 +54,6 @@ export default function ProfilePinCard() {
 
   const currentPinId = useId();
   const newPinId = useId();
-  const newPinDescriptionId = `${newPinId}-description`;
-  const currentPinErrorId = `${currentPinId}-error`;
-  const newPinErrorId = `${newPinId}-error`;
 
   const { data: pinData, isPending: pinPending } = useQuery({
     ...userPinQueryOpts(),
@@ -250,54 +244,16 @@ export default function ProfilePinCard() {
           className="space-y-4"
         >
           {hasPin && (
-            <div className="space-y-2">
-              <Label htmlFor={currentPinId} tone="muted">
-                Current PIN
-              </Label>
-              <Input
-                id={currentPinId}
-                type="text"
-                inputMode="numeric"
-                value={currentPin}
-                onChange={e => {
-                  setCurrentPin(e.target.value);
-                  clearError("currentPin");
-                }}
-                variant="glass"
-                className="font-mono"
-                autoComplete="off"
-                maxLength={USER_PIN_LENGTH}
-                required
-                aria-required="true"
-                aria-invalid={!!errors.currentPin || undefined}
-                aria-describedby={describedBy(
-                  errors.currentPin && currentPinErrorId,
-                )}
-              />
-              {errors.currentPin && (
-                <FieldError id={currentPinErrorId}>
-                  {errors.currentPin}
-                </FieldError>
-              )}
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <Label htmlFor={newPinId} tone="muted">
-              {hasPin ? "New PIN" : "PIN"}
-            </Label>
-            <FieldHint id={newPinDescriptionId}>
-              Exactly {USER_PIN_LENGTH} digits.
-            </FieldHint>
-            <Input
-              ref={newPinInputRef}
-              id={newPinId}
+            <TextField
+              id={currentPinId}
+              label="Current PIN"
+              error={errors.currentPin}
               type="text"
               inputMode="numeric"
-              value={newPin}
+              value={currentPin}
               onChange={e => {
-                setNewPin(e.target.value);
-                clearError("newPin");
+                setCurrentPin(e.target.value);
+                clearError("currentPin");
               }}
               variant="glass"
               className="font-mono"
@@ -305,16 +261,29 @@ export default function ProfilePinCard() {
               maxLength={USER_PIN_LENGTH}
               required
               aria-required="true"
-              aria-invalid={!!errors.newPin || undefined}
-              aria-describedby={describedBy(
-                newPinDescriptionId,
-                errors.newPin && newPinErrorId,
-              )}
             />
-            {errors.newPin && (
-              <FieldError id={newPinErrorId}>{errors.newPin}</FieldError>
-            )}
-          </div>
+          )}
+
+          <TextField
+            ref={newPinInputRef}
+            id={newPinId}
+            label={hasPin ? "New PIN" : "PIN"}
+            hint={`Exactly ${USER_PIN_LENGTH} digits.`}
+            error={errors.newPin}
+            type="text"
+            inputMode="numeric"
+            value={newPin}
+            onChange={e => {
+              setNewPin(e.target.value);
+              clearError("newPin");
+            }}
+            variant="glass"
+            className="font-mono"
+            autoComplete="off"
+            maxLength={USER_PIN_LENGTH}
+            required
+            aria-required="true"
+          />
 
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button

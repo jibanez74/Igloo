@@ -486,6 +486,7 @@ of its own, as tall as its text: the size for the two link variants).
   | `Spinner` | `tone` | `current` (default: the text color around it), `primary`, `success` |
   | `Label` | `tone` | `default`, `muted` (a field label under a section title of its own) |
   | `FieldHint`, `FieldError` | none | a field's help and its error, one size and colour each (§3.7) |
+  | `TextField` | `labelTone` | `muted` (default), `default`: a labelled `Input` with its hint and error (§3.7) |
   | `Card` | `surface` | `muted` (default: the Settings panel), `raised` (the opaque card), `error`, `danger` |
   | `CardTitle` | `tone` | `default`, `destructive` |
   | `Badge` | `variant` | `default`, `outline`, `over-media` (a chip on a dimmed backdrop or hero, §1.2), `over-poster` (the same chip in a poster card's corner: raw art has no dim under it, so a darker, blurred, lifted fill), `muted` and `tinted` (the fact and genre chips of a music hero) |
@@ -1341,12 +1342,17 @@ would not fetch until the menu opened), `LibraryAllTab` (the paginated grid and 
 `LibraryGenresTab` (the genre-tile facet with focus restoration after Clear,
 and its skeleton), `LibrarySortToggle` (the single A–Z / Z–A button, an
 `outline` `sm` pill like the genre tab's Clear) and
-`LibraryEmptyState` (the minimal empty variant, §3.4). A page supplies what
+`LibraryEmptyState` (the minimal empty variant, §3.4), and `LibraryTabs` (the
+tab list, from `{ value, label, icon, ref? }` entries, and the panel that fades
+out before a switch; the page passes its `useContentFadeTransition()` so a
+switch from its More menu fades too — Search uses it as well). A page supplies what
 differs: the card renderer, the lowercase nouns for copy and announcements, its
-prepared `queryOptions()`, the tab triggers, and navigation callbacks — the
-page keeps the typed `navigate({ to, search })`, so the shared tabs never
-learn a route. Navigations spread the previous search (`prev => ({ ...prev,
-tab })`) and the route's `stripSearchParams` middleware drops whatever equals
+prepared `queryOptions()`, the tabs, and navigation callbacks — the
+page keeps the typed navigation, so the shared tabs never
+learn a route. Navigations go through `searchPatcher(Route.useNavigate(), "/movies")`
+(`lib/route-search.ts`), which merges a patch into the previous search (a
+function patch, `prev => ({ sort: … })`, for a toggle) and replaces the history
+entry, and the route's `stripSearchParams` middleware drops whatever equals
 a default, so a tab, page or sort at its default never appears in the address
 bar; the liked view is `playlistsView=liked` on both library pages. `LibraryAllTab`'s `sort`/`onSortToggle` pair is optional: an
 API that sorts (movies, shows) passes both, one that does not (albums,
@@ -1373,12 +1379,12 @@ liked-tracks view passes `TRACK_LIST_CONTAINER_CLASS` as its grid and a
 `TrackRowSkeleton` (the Tracks tab's placeholder row) as its skeleton card. The movie playlist page is
 the same shape: its header above a `LibraryAllTab` whose `toolbarStartSlot`
 names the list and whose `emptyMessage` scopes the empty copy to the playlist
-rather than the library. The Playlists tabs themselves stay local to their
-pages, as the Tracks tab does to the music page, but share their parts: one
-`PlaylistsTabToolbar` (count on the left; the liked view and "New playlist"
-pills on the right) that renders while loading and on error too, with the
-count left out until the list lands, and a `PlaylistCardSkeleton` authored
-beside `PlaylistCard`. The Tracks tab's A–Z letter rows are visual index
+rather than the library. Both Playlists tabs are one `LibraryPlaylistsTab`: its
+toolbar (count on the left; the liked view and "New playlist"
+pills on the right) renders while loading and on error too, with the
+count left out until the list lands, its grid loads as `PlaylistCardSkeleton`s
+authored beside `PlaylistCard`, and the page passes the liked view, whose
+toolbar opens with `LikedViewBreadcrumb`. The Tracks tab's A–Z letter rows are visual index
 marks (`role="presentation"`, `aria-hidden`) inside its `role="list"`, whose
 owned children must all be list items; each track row keeps its
 `aria-posinset`/`aria-setsize`, so a screen reader still hears where it is,
@@ -2126,6 +2132,11 @@ require the full playback test pass.
   - `FieldHint` and `FieldError` (`ui/field.tsx`) are the only help and error
     text of a field: both `text-sm`, muted and destructive. `FieldError` is a
     `role="alert"`. No hand-set `<p className="text-xs …">` beside a control.
+  - `TextField` (`ui/field.tsx`) is that order for a plain `Input`: `label`,
+    `hint` and `error` props, the input described by the hint then the error.
+    Prefer it for a new field; build the parts by hand when the control shares
+    a row with a button or an icon, or is described by more than its hint and
+    error.
   - Static help goes between the label and the control, so it is read before
     the control is used and is not covered by a select's list or a phone
     keyboard. What depends on the value goes below: the error, the selected

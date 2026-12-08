@@ -27,7 +27,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FieldError, FieldHint } from "@/components/ui/field";
+import { TextField } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioCard } from "@/components/ui/radio-card";
@@ -395,20 +395,15 @@ function FieldsSection() {
       </GalleryRow>
 
       <GalleryRow label="field help above the control, error below">
-        <div className="w-72 space-y-2">
-          <Label htmlFor="gallery-field-hint">New password</Label>
-          <FieldHint id="gallery-field-hint-help">
-            At least 9 characters.
-          </FieldHint>
-          <Input
+        <div className="w-72">
+          <TextField
             id="gallery-field-hint"
+            label="New password"
+            labelTone="default"
+            hint="At least 9 characters."
+            error="New password must be at least 9 characters."
             defaultValue="short"
-            aria-invalid
-            aria-describedby="gallery-field-hint-help gallery-field-hint-error"
           />
-          <FieldError id="gallery-field-hint-error">
-            New password must be at least 9 characters.
-          </FieldError>
         </div>
       </GalleryRow>
 

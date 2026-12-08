@@ -140,6 +140,40 @@ export const musicSearchSchema = z.object({
 
 export type MusicSearchParams = z.infer<typeof musicSearchSchema>;
 
+type LibrarySearch = {
+  "/movies": MoviesSearchParams;
+  "/tv-shows": ShowsSearchParams;
+  "/music": MusicSearchParams;
+  "/search": SearchParams;
+};
+
+type SearchNavigate<To, S> = (options: {
+  to: To;
+  search: (prev: S) => S;
+  replace: true;
+}) => Promise<void>;
+
+/**
+ * Merges a patch into a library page's search params, in place of the
+ * current history entry. A function patch reads the latest params, as a
+ * toggle must. Takes the route's own navigate: `searchPatcher(Route.useNavigate(), "/movies")`.
+ */
+export function searchPatcher<To extends keyof LibrarySearch>(
+  navigate: SearchNavigate<NoInfer<To>, LibrarySearch[NoInfer<To>]>,
+  to: To,
+) {
+  type S = LibrarySearch[To];
+  return (patch: Partial<S> | ((prev: S) => Partial<S>)) =>
+    navigate({
+      to,
+      search: prev => ({
+        ...prev,
+        ...(typeof patch === "function" ? patch(prev) : patch),
+      }),
+      replace: true,
+    });
+}
+
 export const playSearchSchema = z.object({
   mode: z.catch(z.optional(z.enum(STREAM_MODE_IDS)), undefined),
   audio_track: z._default(

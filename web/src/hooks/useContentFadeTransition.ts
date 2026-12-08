@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { CONTENT_FADE_TRANSITION_MS } from "@/lib/constants";
 import { REDUCED_MOTION_QUERY } from "@/lib/motion";
 
 type RunContentFadeTransitionArgs = {
@@ -12,7 +13,7 @@ type PendingContentFadeTransition = {
 };
 
 export function useContentFadeTransition(
-  transitionMs: number,
+  transitionMs: number = CONTENT_FADE_TRANSITION_MS,
 ) {
   const [isExiting, setIsExiting] = useState(false);
   const [pendingTransition, setPendingTransition] =
@@ -59,9 +60,5 @@ export function useContentFadeTransition(
     setPendingTransition({ onTransition });
   };
 
-  return {
-    isExiting,
-    usesContentAnimation: true,
-    runTransition,
-  };
+  return { isExiting, runTransition };
 }
