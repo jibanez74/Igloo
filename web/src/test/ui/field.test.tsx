@@ -1,5 +1,6 @@
+import type { ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { FieldError, FieldHint, TextField } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,5 +86,10 @@ describe("TextField", () => {
       "aria-describedby",
       "name-description",
     );
+  });
+
+  it("takes its hint and error as text, which its wiring can test for", () => {
+    expectTypeOf<ComponentProps<typeof TextField>["hint"]>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<ComponentProps<typeof TextField>["error"]>().toEqualTypeOf<string | undefined>();
   });
 });
