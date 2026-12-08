@@ -12,9 +12,8 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// decisionTestInput is a 7200 s movie whose 5 Mbps 1080p H.264 stream and
-// AAC-LC stereo track at absolute index 1 ask for remux with no stored
-// verdict on an unprobed CPU build. Each edit adjusts it.
+// decisionTestInput asks for remux with no stored verdict on an unprobed CPU
+// build. Each edit adjusts it.
 func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 	in := hlsDecisionInput{
 		Source: playbackSource{
@@ -233,7 +232,8 @@ func TestDecideHLSPlayback_Profiles(t *testing.T) {
 			must.Eq(t, "NeedsRemuxPreflight", decision.NeedsRemuxPreflight, tt.wantPreflight)
 			must.Eq(t, "CopyVideo", decision.CopyVideo, tt.wantProfile == helpers.HLS_PROFILE_REMUX)
 			must.Eq(t, "static refusal", decision.RemuxStaticRefusal != "", tt.wantStatic)
-			if tt.wantStatic && verdictAsked {
+			verdictReadAfterRefusal := tt.wantStatic && verdictAsked
+			if verdictReadAfterRefusal {
 				t.Fatal("a statically refused remux read the stored verdict")
 			}
 		})
@@ -431,10 +431,8 @@ func TestDecideHLSPlayback_ExplicitAudioResolution(t *testing.T) {
 	}
 }
 
-// The video and legacy audio flags a session hands FFmpeg. The transcode tags
-// its output BT.709, so an SD source needs the conversion; a copy keeps the
-// source's own tags and an HDR source goes through the tone-map, which reads
-// the matrix itself. The AAC copy gate reads the scanned profile.
+// A copy keeps the source's own tags, and an HDR source goes through the
+// tone-map, which reads the matrix itself, so neither converts BT.601.
 func TestDecideHLSPlayback_Flags(t *testing.T) {
 	sd := func(space, transfer string) func(*hlsDecisionInput) {
 		return withVideo(func(v *database.VideoStream) {

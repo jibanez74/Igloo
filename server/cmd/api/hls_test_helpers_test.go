@@ -313,8 +313,6 @@ func hlsRunPlan(fixture fmp4testutil.Fixture) fakeFFmpegRunPlan {
 	}
 }
 
-// assertRunHLSProfiles stops the test unless fake ran FFmpeg once per wanted
-// profile, in order, and returns the calls.
 func assertRunHLSProfiles(t *testing.T, fake *fakeFFmpeg, want ...string) []ffmpeg.HLSParams {
 	t.Helper()
 

@@ -933,7 +933,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		Device:           deviceDecision.Effective,
 		CopyVideoTag:     helpers.HLSCopyVideoTag(primaryVideo.Codec),
 		CopyAudio:        decision.CopyAudio,
-		AudioProfile:     decision.ResolvedAudioProfile, // nil keeps legacy sessions on CopyAudio/AAC stereo
+		AudioProfile:     decision.ResolvedAudioProfile,
 		StartSec:         startSec,
 		TonemapHDR:       decision.TonemapHDR,
 		Deinterlace:      decision.Deinterlace,

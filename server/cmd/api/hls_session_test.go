@@ -96,7 +96,7 @@ func TestHLSSessionKey(t *testing.T) {
 	}
 }
 
-// Static refusals never reach a preflight; TestDecideHLSPlayback covers them.
+// Static refusals never reach a preflight; TestDecideHLSPlayback_Profiles covers them.
 func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -139,8 +139,6 @@ func TestCreateHLSSession_RemuxOrTranscode(t *testing.T) {
 	}
 }
 
-// A hardware device whose runtime probe failed reaches FFmpeg, and the limiter,
-// as the CPU.
 func TestCreateHLSSession_PassesTheDecisionToFFmpeg(t *testing.T) {
 	nvencProbeFailed := &ffmpeg.Capabilities{
 		Probed:   true,
@@ -640,13 +638,14 @@ func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	insertTestSecondaryAudioStream(t, app, movieID, "dts", 1_500_000, 6, "5.1(side)")
 
+	explicitRequest := explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6)
 	session, err := createTestHLSSessionWithAudio(
 		app,
 		context.Background(),
 		movieID,
 		helpers.HLS_PROFILE_720P_3MBPS,
 		testIntPtr(1),
-		explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6),
+		explicitRequest,
 		testPlaybackSessionID,
 		0,
 		false,
@@ -659,18 +658,16 @@ func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 		t.Fatalf("AudioStreamIndex = %d, want 3", calls[0].AudioStreamIndex)
 	}
 	profile := calls[0].AudioProfile
-	if profile == nil || profile.Channels != 6 || profile.Bitrate != "768k" {
-		t.Fatalf("AudioProfile = %+v, want six channels at 768k from the selected row", profile)
+	if profile == nil {
+		t.Fatal("RunHLS AudioProfile = nil, want the resolved explicit profile")
 	}
-	if calls[0].CopyAudio {
-		t.Fatal("CopyAudio = true, want false: the legacy copy decision must not leak into explicit mode")
-	}
-	if session.RequestedAudioProfile == nil || session.RequestedAudioProfile.Codec != helpers.HLSAudioCodecEAC3 {
-		t.Errorf("session RequestedAudioProfile = %+v, want the eac3 request", session.RequestedAudioProfile)
-	}
-	if session.EffectiveAudioProfile == nil || *session.EffectiveAudioProfile != *profile {
-		t.Errorf("session EffectiveAudioProfile = %+v, want %+v", session.EffectiveAudioProfile, profile)
-	}
+	must.Eq(t, "AudioProfile Channels", profile.Channels, 6)
+	must.Eq(t, "AudioProfile Bitrate", profile.Bitrate, "768k")
+	must.Eq(t, "AudioProfile ChannelLayout", profile.ChannelLayout, "5.1(side)")
+	must.Eq(t, "AudioProfile SampleRate", profile.SampleRate, helpers.HLS_EXPLICIT_AUDIO_SAMPLE_RATE)
+	must.Eq(t, "RunHLS CopyAudio", calls[0].CopyAudio, false)
+	must.Eq(t, "session RequestedAudioProfile", session.RequestedAudioProfile, explicitRequest)
+	must.Eq(t, "session EffectiveAudioProfile", session.EffectiveAudioProfile, profile)
 }
 
 // A missing Dolby encoder is a server installation problem surfaced before any
@@ -2689,57 +2686,22 @@ func TestCreateHLSSession_HEVCRemuxCopiesForADeclaringClient(t *testing.T) {
 }
 
 func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
-	tests := []struct {
-		name            string
-		profile         string
-		dvCompatibility sql.NullInt64
-		videoCodecs     helpers.HLSVideoCodecs
-		output          fmp4testutil.Fixture
-	}{
-		{
-			name:        "fragments that start on a trailing picture",
-			profile:     "Main 10",
-			videoCodecs: helpers.HLSVideoCodecs{HEVC: true},
-			output:      fmp4testutil.Fixture{SafeVideo: false, HEVC: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS},
-		},
-	}
+	t.Run("fragments that start on a trailing picture", func(t *testing.T) {
+		app := setupTestApp(t)
+		trailingPicture := fmp4testutil.Fixture{SafeVideo: false, HEVC: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
+		fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(trailingPicture), hlsRunPlan(transcodeFixture)}}
+		app.FFmpeg = fake
+		movieID := insertTestHLSMovieFixture(t, app, "hevc", 2160)
+		setTestVideoStreamColumns(t, app, movieID, "Main 10", "yuv420p10le", sql.NullInt64{}, sql.NullInt64{})
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-			plans := []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}
-			preflight := tt.output.Segments > 0
-			if preflight {
-				plans = append([]fakeFFmpegRunPlan{hlsRunPlan(tt.output)}, plans...)
-			}
-			fake := &fakeFFmpeg{plans: plans}
-			app.FFmpeg = fake
-			movieID := insertTestHLSMovieFixture(t, app, "hevc", 2160)
-			dvProfile := sql.NullInt64{}
-			if tt.dvCompatibility.Valid {
-				dvProfile = sql.NullInt64{Int64: 5, Valid: true}
-			}
-			setTestVideoStreamColumns(t, app, movieID, tt.profile, "yuv420p10le", dvProfile, tt.dvCompatibility)
+		session, err := createTestHLSSessionWithVideoCodecs(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), helpers.HLSVideoCodecs{HEVC: true})
+		must.NoErr(t, err, "createHLSSession returned error")
+		defer cleanupHLSSession(session)
 
-			session, err := createTestHLSSessionWithVideoCodecs(app, context.Background(), movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0), tt.videoCodecs)
-			must.NoErr(t, err, "createHLSSession returned error")
-			defer cleanupHLSSession(session)
-
-			if session.CopyVideo {
-				t.Fatal("CopyVideo = true, want the transcode fallback")
-			}
-			calls := fake.Calls()
-			last := calls[len(calls)-1]
-			if last.Profile == helpers.HLS_PROFILE_REMUX || !last.TonemapHDR {
-				t.Fatalf("fallback RunHLS = profile %q, TonemapHDR %t; want a tone-mapped transcode", last.Profile, last.TonemapHDR)
-			}
-			wantCalls := 1
-			if preflight {
-				wantCalls = 2
-			}
-			must.Eq(t, "RunHLS call count", len(calls), wantCalls)
-		})
-	}
+		calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_8MBPS)
+		must.Eq(t, "session CopyVideo", session.CopyVideo, false)
+		must.Eq(t, "fallback TonemapHDR", calls[1].TonemapHDR, true)
+	})
 }
 
 // The key itself separates media kinds (TestHLSSessionKey); access checks
