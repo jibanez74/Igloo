@@ -47,13 +47,14 @@ const hevcCopyViewer: ViewerStreamInputs = {
   hevcCopyFallbackMode: "1080p_6mbps",
 };
 
-function openWindow(viewer: ViewerStreamInputs | undefined = hlsViewer) {
+/** `null` opens a stream with no viewer, as a watch room does. */
+function openWindow(viewer: ViewerStreamInputs | null = hlsViewer) {
   const decisions: StreamWindowDecision[] = [];
   const controller = createStreamWindowController();
   let inputs: StreamWindowInputs = {
     windowKey: HLS_WINDOW,
     onDecision: (decision) => decisions.push(decision),
-    viewer,
+    viewer: viewer ?? undefined,
   };
   controller.sync(inputs);
   controller.enterWindow(inputs.windowKey);
@@ -184,7 +185,7 @@ describe("stream window session recovery", () => {
   });
 
   it("recovers a watch room's stream, which has no viewer of its own", () => {
-    const { controller, decisions } = openWindow(undefined);
+    const { controller, decisions } = openWindow(null);
 
     controller.sessionLost(42);
 
@@ -591,7 +592,7 @@ describe("stream window direct-play fallback", () => {
   });
 
   it("never falls back for a stream with no viewer of its own", () => {
-    const { controller, decisions } = openWindow(undefined);
+    const { controller, decisions } = openWindow(null);
 
     controller.nativeError(MEDIA_ERR_DECODE);
     expect(controller.decodeFailure()).toBe(false);
@@ -620,6 +621,30 @@ describe("stream window HEVC copy fallback", () => {
     expect(decisions).toEqual([
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
     ]);
+  });
+
+  // The transcode's render can commit while the failed player still reports.
+  it("swallows the failed player's later reports once the fallback is committed", () => {
+    const { controller, decisions, commit, move } = openWindow(hevcCopyViewer);
+    const fallback = {
+      windowKey: "movie:1:1080p_6mbps:0:session:600",
+      viewer: { ...hlsViewer, resolvedMode: "1080p_6mbps" as const },
+    };
+
+    controller.decodeFailure();
+    commit(fallback);
+    controller.nativeError(MEDIA_ERR_DECODE);
+    controller.playerError("The browser could not decode this video stream.");
+
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+    ]);
+
+    // The transcode's own decode error is a real one.
+    move(fallback);
+    controller.nativeError(MEDIA_ERR_DECODE);
+    controller.playerError("The browser could not decode this video stream.");
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "player" });
   });
 
   it("passes on where the viewer was before an hls.js recovery", () => {

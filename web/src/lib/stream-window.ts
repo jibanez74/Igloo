@@ -208,9 +208,11 @@ export function createStreamWindowController() {
    * swallowed while the switch is under way.
    */
   const decodeFailure = (before?: PlaybackBeforeRecovery): boolean => {
+    // First: the switched-to render, which declares no copy, can commit while
+    // the failed player still reports.
+    if (hevcFallbackAttempted) return true;
     const mode = inputs?.viewer?.hevcCopyFallbackMode;
     if (!mode) return false;
-    if (hevcFallbackAttempted) return true;
     hevcFallbackAttempted = true;
     switchMode(mode, "hevc-copy", before);
     return true;
