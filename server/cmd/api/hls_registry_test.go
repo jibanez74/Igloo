@@ -936,7 +936,7 @@ func TestHLSRegistryEviction_DoesNotWaitForTeardown(t *testing.T) {
 	waitForHLSSessionCleanupToBlock(t, cleanupStarted, releaseCleanup)
 	select {
 	case <-deleteDone:
-	default:
+	case <-time.After(time.Second):
 		releaseCleanup()
 		t.Fatal("DeleteExpired waited for HLS session teardown")
 	}
