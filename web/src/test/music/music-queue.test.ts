@@ -224,8 +224,8 @@ describe("a started queue", () => {
     expect(queue.getView().current?.albumTitle).toBe("");
   });
 
-  // Album and musician queues are single-artist, so they give no rawTracks and
-  // the queue-wide info has to carry across every track.
+  // An album queue is one album, so it gives no rawTracks and the queue-wide
+  // info has to carry across every track.
   it("shows the queue-wide info for every track when no rawTracks are given", () => {
     const { queue } = makeQueue();
     const tracks = range(1, 2).map(id => convertToAudioTrack(rawTrack(id)));

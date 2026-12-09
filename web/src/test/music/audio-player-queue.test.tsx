@@ -452,8 +452,8 @@ describe("shuffleQueue", () => {
     );
   });
 
-  // Album and musician queues are single-artist, so they omit rawTracks on
-  // purpose and the queue-wide info has to carry across every track.
+  // An album queue is one album, so it omits rawTracks on purpose and the
+  // queue-wide info has to carry across every track.
   it("keeps the queue-wide album info when rawTracks is omitted", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
 

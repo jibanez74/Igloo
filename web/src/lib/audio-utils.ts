@@ -52,8 +52,8 @@ export function extractTrackMetadata(track: PlayableTrackData): {
   };
 }
 
-// Mixed lists and the shuffle endpoint can repeat an id; a queue with a repeat
-// would mark two rows as playing and count the track twice.
+// Mixed lists and the shuffle endpoint can repeat an id; deduped, the queue
+// plays and counts that track once.
 export function dedupeById<T extends { id: number }>(items: T[]): T[] {
   const seenIds = new Set<number>();
 

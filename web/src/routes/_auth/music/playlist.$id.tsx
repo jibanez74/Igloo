@@ -319,7 +319,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       return;
     }
 
-    // A repeated id would mark two rows as playing and count the track twice.
+    // Deduped, so the queue plays and counts a repeated track once.
     const loaded = dedupeById(allTracks.map(playlistTrackToPlayableData));
     const albumInfo = { cover: coverUrl, title: playlist.name, musician: null };
     const audioTracks = loaded.map(convertToAudioTrack);
