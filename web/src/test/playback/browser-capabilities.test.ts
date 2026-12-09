@@ -174,13 +174,14 @@ describe("browserCapabilities", () => {
     expect(browserCapabilities.canPlay("video/mp4")).toBe("probably");
   });
 
-  it("answers every probe from the element it made at load", () => {
+  it("makes one element at load and answers every probe from it", async () => {
+    vi.resetModules();
     const createElement = vi.spyOn(document, "createElement");
+    const fresh = await import("@/lib/browser-capabilities");
 
-    browserCapabilities.canPlay("video/mp4");
-    browserCapabilities.canPlay('video/mp4; codecs="avc1.640029"');
+    fresh.browserCapabilities.canPlay("video/mp4");
+    fresh.browserCapabilities.canPlay('video/mp4; codecs="avc1.640029"');
 
-    expect(createElement).not.toHaveBeenCalled();
-    createElement.mockRestore();
+    expect(createElement.mock.calls).toEqual([["video"]]);
   });
 });
