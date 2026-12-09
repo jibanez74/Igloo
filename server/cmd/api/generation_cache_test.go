@@ -182,3 +182,48 @@ func TestGenerationCacheInvalidatePrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	c.entries.Set("key", "cached", time.Minute)
+
+	resolved, err := c.resolveAt(c.snapshot(), "key", func() (string, error) {
+		t.Fatal("a hit ran the fill")
+		return "", nil
+	})
+	must.NoErr(t, err, "resolveAt")
+	must.Eq(t, "resolveAt", resolved, "cached")
+	_, expiration, _ := c.entries.GetWithExpiration("key")
+	renewed := time.Until(expiration) > 30*time.Minute
+	if !renewed {
+		t.Errorf("entry expires in %s after a hit, want about an hour", time.Until(expiration))
+	}
+}
+
+// Stream-file lookups sit on every range request; a warm hit must not wait on
+// an invalidation, nor turn into a database read because one landed.
+func TestGenerationCacheResolveHitTakesNoLock(t *testing.T) {
+	c := newTestGenerationCache()
+	c.entries.Set("movie:1", "path", time.Minute)
+	_, before, _ := c.entries.GetWithExpiration("movie:1")
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	done := make(chan string, 1)
+	go func() {
+		resolved, _ := c.resolve("movie:1", func() (string, error) {
+			return "filled", nil
+		})
+		done <- resolved
+	}()
+	select {
+	case resolved := <-done:
+		must.Eq(t, "resolve", resolved, "path")
+	case <-time.After(5 * time.Second):
+		t.Fatal("a warm hit waited on the generation lock")
+	}
+	_, after, _ := c.entries.GetWithExpiration("movie:1")
+	if !after.Equal(before) {
+		t.Error("a hit on a fixed-TTL cache renewed the entry")
+	}
+}

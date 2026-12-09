@@ -38,8 +38,8 @@ func (c *generationCache[T]) get(key string) (T, bool) {
 	return resolved, ok
 }
 
-// Take it before reading whatever the fill is derived from, when that read
-// happens before resolveAt.
+// Callers that read the fill's inputs before resolveAt take the snapshot first,
+// so an invalidation during those reads keeps the fill out.
 func (c *generationCache[T]) snapshot() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()

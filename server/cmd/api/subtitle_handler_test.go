@@ -449,11 +449,17 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			// Eviction must stay file-specific, including the separate ID spaces.
 			otherKey := helpers.SubtitleCacheKey("movie", fileID+100, 2)
 			app.SubtitleVTTCache.entries.Set(otherKey, []byte("WEBVTT\n"), subtitleCacheTTL)
+			siblingKey := helpers.SubtitleCacheKey(string(kind), fileID, 3)
+			app.SubtitleVTTCache.entries.Set(siblingKey, []byte("WEBVTT\n"), subtitleCacheTTL)
 			// Through the scanner's commit hooks, so dropping the WebVTT step there fails this.
 			if kind == mediaKindMovie {
 				app.invalidateCommittedMovie(fileID)
 			} else {
 				app.invalidateCommittedShowFile(fileID, episodeIDs)
+			}
+			_, siblingCached := app.SubtitleVTTCache.entries.Get(siblingKey)
+			if siblingCached {
+				t.Fatal("invalidation kept another stream of the same file")
 			}
 			second := serve()
 			select {
