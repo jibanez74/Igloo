@@ -52,8 +52,8 @@ export function extractTrackMetadata(track: PlayableTrackData): {
   };
 }
 
-// Mixed lists and the shuffle endpoint can repeat an id, which would break
-// findIndex-based prev/next.
+// Mixed lists and the shuffle endpoint can repeat an id; a queue with a repeat
+// would mark two rows as playing and count the track twice.
 export function dedupeById<T extends { id: number }>(items: T[]): T[] {
   const seenIds = new Set<number>();
 

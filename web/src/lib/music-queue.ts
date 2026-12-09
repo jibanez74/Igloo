@@ -26,34 +26,38 @@ export type QueueEntry = {
 };
 
 export type MusicQueueView = {
-  /** A new start or Stop changes it; late work names the queue it was for. */
-  queueId: number;
   current: QueueEntry | null;
   /** 1-based, counting tracks trimmed from the history; 0 when idle. */
   position: number;
   total: number;
   hasPrevious: boolean;
   hasNext: boolean;
+  /**
+   * Counts the starts that opened on the track already playing. Its stream
+   * does not reload, so the player rewinds it on a change. Never reset.
+   */
+  restarts: number;
 };
 
-export type QueueStart = {
-  queueId: number;
-  /** The playing track opens the new queue too, so its stream does not reload. */
-  keptTrack: boolean;
-};
+type EndlessMode = "shuffle" | "playAll";
 
 export type MusicQueueDeps = {
   getShuffleTracks: typeof getShuffleTracks;
   getTracksPaginated: typeof getTracksPaginated;
   /** The album's current cover; undefined when the lookup failed. */
   fetchAlbumCover: (albumId: number) => Promise<string | null | undefined>;
+  /**
+   * A queue opened. Called in the same turn as the view change, so the player
+   * expands in the commit that shows its track.
+   */
+  onStart: () => void;
+  /** Shuffle all / Play all found no tracks; nothing opened. */
+  onEmptyLibrary: (mode: EndlessMode) => void;
   /** An endless shuffle asked for more and the library had nothing left. */
   onLibraryExhausted: () => void;
 };
 
-export type MusicQueue = ReturnType<typeof createMusicQueue>;
-
-type QueueMode = "fixed" | "shuffle" | "playAll";
+type QueueMode = "fixed" | EndlessMode;
 
 /** Mixed lists: every track shows its own cover, artist and album. */
 export function listQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
@@ -92,6 +96,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   let mode: QueueMode = "fixed";
   let trimmedCount = 0;
   let queueId = 0;
+  let restarts = 0;
 
   // Shuffle all / Play all await their first page before a queue exists, so
   // queueId cannot fence them (bumping it early orphans the playing queue on
@@ -112,12 +117,12 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   const listeners = new Set<() => void>();
 
   const buildView = (): MusicQueueView => ({
-    queueId,
     current: entries[currentIndex] ?? null,
     position: currentIndex < 0 ? 0 : trimmedCount + currentIndex + 1,
     total: trimmedCount + entries.length,
     hasPrevious: currentIndex > 0,
     hasNext: currentIndex >= 0 && currentIndex < entries.length - 1,
+    restarts,
   });
 
   let view = buildView();
@@ -189,7 +194,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     return listQueueEntries(response.data.tracks);
   };
 
-  const refill = async (forQueueId: number, forMode: "shuffle" | "playAll") => {
+  const refill = async (forQueueId: number, forMode: EndlessMode) => {
     refillingQueueId = forQueueId;
 
     let batch: QueueEntry[] = [];
@@ -207,8 +212,9 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       refillingQueueId = null;
     }
 
-    // Empty for a replaced queue too. Not asked again until the next advance.
-    if (batch.length === 0) {
+    // An empty answer is not asked again until the next advance. The fetch
+    // checked the queue, but a start or Stop can run before this resumes.
+    if (batch.length === 0 || queueId !== forQueueId) {
       return;
     }
 
@@ -234,10 +240,10 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     startIndex: number,
     openedMode: QueueMode,
     playAll = { offset: 0, total: 0 },
-  ): QueueStart => {
-    const keptTrack =
-      view.current !== null &&
-      view.current.track.id === opened[startIndex].track.id;
+  ) => {
+    if (view.current?.track.id === opened[startIndex].track.id) {
+      restarts += 1;
+    }
 
     queueId += 1;
     startIntent += 1;
@@ -248,8 +254,9 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     playAllOffset = playAll.offset;
     playAllTotal = playAll.total;
     queueChanged();
+    deps.onStart();
 
-    return { queueId, keptTrack };
+    return queueId;
   };
 
   // Claimed before the caller's await, so anything meanwhile outranks it.
@@ -268,47 +275,54 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
     getView: () => view,
 
-    /** Replaces the queue. `startIndex` must name one of `opened`. */
+    /**
+     * Replaces the queue and returns its id, which later work names so it is
+     * dropped once the queue ended. `startIndex` must name one of `opened`.
+     */
     start: (opened: QueueEntry[], startIndex: number) =>
       open(opened, startIndex, "fixed"),
 
-    /** Shuffle all / Play all. Rejects when the first page fails. */
-    startEndless: async (
-      endlessMode: "shuffle" | "playAll",
-    ): Promise<QueueStart | "empty" | "superseded"> => {
+    /**
+     * Shuffle all / Play all. Rejects when the first page fails; an answer
+     * that lands after a newer start or Stop is dropped without a word.
+     */
+    startEndless: async (endlessMode: EndlessMode) => {
       const isCurrent = beginStart();
 
       if (endlessMode === "shuffle") {
         const response = await deps.getShuffleTracks(SHUFFLE_TRACKS_LIMIT);
         // Before the error too, so a stale failure reaches no one.
-        if (!isCurrent()) return "superseded";
+        if (!isCurrent()) return;
         // apiRequest resolves an error envelope: throw, or the caller's catch
         // never runs.
         if (response.error) {
           throw new Error(response.message || "Failed to fetch shuffle tracks");
         }
-        if (response.data.tracks.length === 0) return "empty";
+        if (response.data.tracks.length === 0) {
+          deps.onEmptyLibrary(endlessMode);
+          return;
+        }
 
         // Later batches exclude queued ids; this covers repeats within the
         // first.
-        return open(
-          listQueueEntries(dedupeById(response.data.tracks)),
-          0,
-          "shuffle",
-        );
+        open(listQueueEntries(dedupeById(response.data.tracks)), 0, "shuffle");
+        return;
       }
 
       const response = await deps.getTracksPaginated(
         TRACKS_INFINITE_PAGE_SIZE,
         0,
       );
-      if (!isCurrent()) return "superseded";
+      if (!isCurrent()) return;
       if (response.error) {
         throw new Error(response.message || "Failed to fetch tracks");
       }
-      if (response.data.tracks.length === 0) return "empty";
+      if (response.data.tracks.length === 0) {
+        deps.onEmptyLibrary(endlessMode);
+        return;
+      }
 
-      return open(listQueueEntries(response.data.tracks), 0, "playAll", {
+      open(listQueueEntries(response.data.tracks), 0, "playAll", {
         offset: response.data.tracks.length,
         total: response.data.total,
       });

@@ -319,8 +319,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       return;
     }
 
-    // The player finds the current track with findIndex: a repeated id would
-    // jump next/prev back to the first copy.
+    // A repeated id would mark two rows as playing and count the track twice.
     const loaded = dedupeById(allTracks.map(playlistTrackToPlayableData));
     const albumInfo = { cover: coverUrl, title: playlist.name, musician: null };
     const audioTracks = loaded.map(convertToAudioTrack);

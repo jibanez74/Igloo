@@ -76,6 +76,8 @@ function makeQueue() {
     getShuffleTracks: vi.fn<MusicQueueDeps["getShuffleTracks"]>(),
     getTracksPaginated: vi.fn<MusicQueueDeps["getTracksPaginated"]>(),
     fetchAlbumCover: vi.fn<MusicQueueDeps["fetchAlbumCover"]>(),
+    onStart: vi.fn<MusicQueueDeps["onStart"]>(),
+    onEmptyLibrary: vi.fn<MusicQueueDeps["onEmptyLibrary"]>(),
     onLibraryExhausted: vi.fn<MusicQueueDeps["onLibraryExhausted"]>(),
   };
   const queue = createMusicQueue(deps);
@@ -136,12 +138,12 @@ describe("an idle queue", () => {
     queue.step(-1);
 
     expect(queue.getView()).toEqual({
-      queueId: 0,
       current: null,
       position: 0,
       total: 0,
       hasPrevious: false,
       hasNext: false,
+      restarts: 0,
     });
   });
 });
@@ -250,15 +252,37 @@ describe("a started queue", () => {
     });
   });
 
-  it("says whether the playing track opens the new queue too", () => {
-    const { queue } = makeQueue();
+  // The player's stream does not reload for the same track, so it has to be
+  // told to rewind.
+  it("counts the starts that open on the track already playing", () => {
+    const { queue, onStart } = makeQueue();
 
-    expect(queue.start(songs(1, 3), 0).keptTrack).toBe(false);
-    expect(queue.start(songs(1, 3), 0).keptTrack).toBe(true);
-    expect(queue.start(songs(1, 3), 1).keptTrack).toBe(false);
+    queue.start(songs(1, 3), 0);
+    expect(queue.getView().restarts).toBe(0);
 
+    queue.start(songs(1, 3), 0);
+    expect(queue.getView().restarts).toBe(1);
+
+    queue.start(songs(1, 3), 1);
     queue.stop();
-    expect(queue.start(songs(1, 3), 1).keptTrack).toBe(false);
+    queue.start(songs(1, 3), 1);
+    expect(queue.getView().restarts).toBe(1);
+
+    expect(onStart).toHaveBeenCalledTimes(4);
+  });
+
+  // The player expands in the commit that shows the track, so it has to hear
+  // of the start before the caller's next turn.
+  it("announces a start once the view shows it", () => {
+    const { queue, onStart, title } = makeQueue();
+    const seen: Array<string | null> = [];
+    onStart.mockImplementation(() => {
+      seen.push(title());
+    });
+
+    queue.start(songs(1, 3), 1);
+
+    expect(seen).toEqual(["Song 2"]);
   });
 
   it("tells its subscribers about a change, and only about a change", () => {
@@ -306,7 +330,7 @@ describe("a started queue", () => {
 describe("extend", () => {
   it("appends to the queue it was given", () => {
     const { queue } = makeQueue();
-    const { queueId } = queue.start(songs(1, 2), 0);
+    const queueId = queue.start(songs(1, 2), 0);
 
     queue.extend(queueId, songs(3, 1));
 
@@ -320,7 +344,7 @@ describe("extend", () => {
     const first = queue.start(songs(1, 2), 0);
     queue.start(songs(9, 1), 0);
 
-    queue.extend(first.queueId, songs(3, 2));
+    queue.extend(first, songs(3, 2));
 
     expect(queue.getView().total).toBe(1);
     expect(title()).toBe("Song 9");
@@ -328,7 +352,7 @@ describe("extend", () => {
 
   it("skips tracks that are already queued", () => {
     const { queue } = makeQueue();
-    const { queueId } = queue.start(songs(1, 3), 0);
+    const queueId = queue.start(songs(1, 3), 0);
 
     queue.extend(queueId, songs(2, 3));
     expect(queue.getView().total).toBe(4);
@@ -345,7 +369,7 @@ describe("extend", () => {
     // Fisher-Yates with random pinned to 0 is a left rotation by one.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { queue, title } = makeQueue();
-    const { queueId } = queue.start(songs(1, 4), 0);
+    const queueId = queue.start(songs(1, 4), 0);
     queue.step(1);
 
     queue.extend(queueId, songs(5, 2), { reshuffleTail: true });
@@ -377,16 +401,16 @@ describe("isLive", () => {
     const { queue } = makeQueue();
 
     const first = queue.start(songs(1, 1), 0);
-    expect(queue.isLive(first.queueId)).toBe(true);
+    expect(queue.isLive(first)).toBe(true);
 
     const second = queue.start(songs(2, 1), 0);
-    expect(queue.isLive(first.queueId)).toBe(false);
-    expect(queue.isLive(second.queueId)).toBe(true);
+    expect(queue.isLive(first)).toBe(false);
+    expect(queue.isLive(second)).toBe(true);
   });
 
   it("ends on Stop", () => {
     const { queue } = makeQueue();
-    const { queueId } = queue.start(songs(1, 1), 0);
+    const queueId = queue.start(songs(1, 1), 0);
 
     queue.stop();
 
@@ -426,12 +450,12 @@ describe("beginStart", () => {
 
 describe("an endless shuffle queue", () => {
   it("opens on the first page without repeating a track the server sent twice", async () => {
-    const { queue, getShuffleTracks } = makeQueue();
+    const { queue, getShuffleTracks, onStart } = makeQueue();
     getShuffleTracks.mockResolvedValue(shufflePage([1, 2, 1, 3]));
 
-    const started = await queue.startEndless("shuffle");
+    await queue.startEndless("shuffle");
 
-    expect(started).toEqual({ queueId: 1, keptTrack: false });
+    expect(onStart).toHaveBeenCalledTimes(1);
     expect(queue.getView()).toMatchObject({ position: 1, total: 3 });
     // The opening fetch has nothing to exclude yet; three tracks are a short
     // runway, so the first refill follows at once.
@@ -459,14 +483,30 @@ describe("an endless shuffle queue", () => {
     const queuedAtLastRefill = getShuffleTracks.mock.calls.at(-1)?.[1] ?? [];
     expect(queuedAtLastRefill.length).toBeLessThanOrEqual(50 + 2 * BATCH_SIZE);
 
-    // The played tracks that were kept are still there to go back to.
+  });
+
+  it("keeps exactly fifty played tracks to go back to when a batch is appended", async () => {
+    const { queue, title, getShuffleTracks, settle } = makeQueue();
+    getShuffleTracks.mockResolvedValueOnce(shufflePage(range(1, 70)));
+    const held = holdEveryCall(getShuffleTracks);
+
+    await queue.startEndless("shuffle");
+    // 70 queued: the runway gets short at 62, with 61 tracks played.
+    while (queue.getView().position < 62) queue.step(1);
+    expect(held).toHaveLength(1);
+
+    held[0].resolve(shufflePage(range(101, BATCH_SIZE)));
+    await settle();
+    expect(queue.getView()).toMatchObject({ position: 62, total: 80 });
+
     let stepsBack = 0;
     while (queue.getView().hasPrevious) {
       queue.step(-1);
       stepsBack += 1;
     }
-    expect(stepsBack).toBeGreaterThanOrEqual(50);
-    expect(stepsBack).toBeLessThan(50 + BATCH_SIZE);
+    expect(stepsBack).toBe(50);
+    expect(queue.getView().position).toBe(12);
+    expect(title()).toBe("Song 12");
   });
 
   it("refills when fewer than ten tracks are left, one request at a time", async () => {
@@ -601,6 +641,28 @@ describe("an endless shuffle queue", () => {
     expect(title()).toBe("Song 201");
   });
 
+  // The refill resumes a turn after its fetch checked the queue. A start or
+  // Stop in that turn must not receive the old queue's tracks.
+  it.each([
+    ["a new start", (queue: ReturnType<typeof makeQueue>["queue"]) => void queue.start(songs(201, 1), 0), 1],
+    ["Stop", (queue: ReturnType<typeof makeQueue>["queue"]) => queue.stop(), 0],
+  ])("drops a refill when %s lands just as it resumes", async (_label, replace, total) => {
+    const { queue, getShuffleTracks, settle } = makeQueue();
+    getShuffleTracks.mockResolvedValueOnce(shufflePage(range(1, BATCH_SIZE)));
+    const held = holdEveryCall(getShuffleTracks);
+
+    await queue.startEndless("shuffle");
+    queue.step(1);
+
+    held[0].resolve(shufflePage(range(101, BATCH_SIZE)));
+    // One turn: the fetch has seen its answer, the refill has not resumed.
+    await Promise.resolve();
+    replace(queue);
+    await settle();
+
+    expect(queue.getView().total).toBe(total);
+  });
+
   // A refill in flight when the listener starts a new shuffle belongs to the
   // old queue. Its empty answer used to mark the new queue exhausted, which
   // then never refilled and announced a false "whole library".
@@ -675,9 +737,7 @@ describe("an endless play-all queue", () => {
       libraryPage(offset),
     );
 
-    const started = await queue.startEndless("playAll");
-    expect(started).toEqual({ queueId: 1, keptTrack: false });
-
+    await queue.startEndless("playAll");
     await advanceTo(13);
 
     expect(getTracksPaginated.mock.calls.map(([limit, offset]) => [limit, offset])).toEqual([
@@ -784,15 +844,17 @@ describe("a pending Shuffle all / Play all", () => {
     ["empty", shufflePage([])],
     ["error", failure("Shuffle failed")],
   ])("drops a shuffle %s that lands after Stop", async (_label, response) => {
-    const { queue, getShuffleTracks } = makeQueue();
+    const { queue, getShuffleTracks, onStart, onEmptyLibrary } = makeQueue();
     const held = holdEveryCall(getShuffleTracks);
 
     const start = queue.startEndless("shuffle");
     queue.stop();
     held[0].resolve(response);
 
-    await expect(start).resolves.toBe("superseded");
+    await expect(start).resolves.toBeUndefined();
     expect(queue.getView().current).toBeNull();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onEmptyLibrary).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -800,19 +862,21 @@ describe("a pending Shuffle all / Play all", () => {
     ["empty", playAllPage([], 0)],
     ["error", failure("Tracks failed")],
   ])("drops a play-all %s that lands after Stop", async (_label, response) => {
-    const { queue, getTracksPaginated } = makeQueue();
+    const { queue, getTracksPaginated, onStart, onEmptyLibrary } = makeQueue();
     const held = holdEveryCall(getTracksPaginated);
 
     const start = queue.startEndless("playAll");
     queue.stop();
     held[0].resolve(response);
 
-    await expect(start).resolves.toBe("superseded");
+    await expect(start).resolves.toBeUndefined();
     expect(queue.getView().current).toBeNull();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onEmptyLibrary).not.toHaveBeenCalled();
   });
 
   it("keeps the newer start when the older one lands last", async () => {
-    const { queue, title, getShuffleTracks, getTracksPaginated } = makeQueue();
+    const { queue, title, getShuffleTracks, getTracksPaginated, onStart } = makeQueue();
     const heldShuffle = holdEveryCall(getShuffleTracks);
     const heldPlayAll = holdEveryCall(getTracksPaginated);
 
@@ -820,12 +884,13 @@ describe("a pending Shuffle all / Play all", () => {
     const playAll = queue.startEndless("playAll");
 
     heldPlayAll[0].resolve(playAllPage(range(101, BATCH_SIZE), BATCH_SIZE));
-    await expect(playAll).resolves.toMatchObject({ keptTrack: false });
+    await playAll;
     expect(title()).toBe("Song 101");
 
     heldShuffle[0].resolve(shufflePage(range(1, BATCH_SIZE)));
-    await expect(shuffle).resolves.toBe("superseded");
+    await shuffle;
     expect(title()).toBe("Song 101");
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 
   it("drops the older start when it lands first", async () => {
@@ -836,11 +901,11 @@ describe("a pending Shuffle all / Play all", () => {
     const newer = queue.startEndless("shuffle");
 
     held[0].resolve(shufflePage(range(1, BATCH_SIZE)));
-    await expect(older).resolves.toBe("superseded");
+    await older;
     expect(queue.getView().current).toBeNull();
 
     held[1].resolve(shufflePage(range(201, BATCH_SIZE)));
-    await expect(newer).resolves.toMatchObject({ keptTrack: false });
+    await newer;
     expect(title()).toBe("Song 201");
   });
 
@@ -851,21 +916,22 @@ describe("a pending Shuffle all / Play all", () => {
     const start = queue.startEndless("shuffle");
     queue.start(songs(301, 2), 0);
     held[0].resolve(shufflePage(range(1, BATCH_SIZE)));
+    await start;
 
-    await expect(start).resolves.toBe("superseded");
     expect(title()).toBe("Song 301");
   });
 
-  it("leaves the playing queue alone when the library is empty", async () => {
-    const { queue, title, getShuffleTracks, getTracksPaginated } = makeQueue();
+  it("says the library is empty and leaves the playing queue alone", async () => {
+    const { queue, title, getShuffleTracks, getTracksPaginated, onEmptyLibrary } = makeQueue();
     getShuffleTracks.mockResolvedValue(shufflePage([]));
     getTracksPaginated.mockResolvedValue(playAllPage([], 0));
     const playing = queue.start(songs(1, 2), 0);
 
-    await expect(queue.startEndless("shuffle")).resolves.toBe("empty");
-    await expect(queue.startEndless("playAll")).resolves.toBe("empty");
+    await queue.startEndless("shuffle");
+    await queue.startEndless("playAll");
 
-    expect(queue.isLive(playing.queueId)).toBe(true);
+    expect(onEmptyLibrary.mock.calls).toEqual([["shuffle"], ["playAll"]]);
+    expect(queue.isLive(playing)).toBe(true);
     expect(title()).toBe("Song 1");
   });
 
@@ -887,14 +953,14 @@ describe("a pending Shuffle all / Play all", () => {
     expect(title()).toBe("Song 1");
   });
 
-  it("says when the first page opens on the track already playing", async () => {
+  it("counts a first page that opens on the track already playing", async () => {
     const { queue, getShuffleTracks } = makeQueue();
     getShuffleTracks.mockResolvedValue(shufflePage([5, 6, 7]));
     queue.start(songs(5, 1), 0);
 
-    await expect(queue.startEndless("shuffle")).resolves.toMatchObject({
-      keptTrack: true,
-    });
+    await queue.startEndless("shuffle");
+
+    expect(queue.getView().restarts).toBe(1);
   });
 });
 
@@ -990,7 +1056,7 @@ describe("refreshArtwork", () => {
   it("covers a track appended while a lookup was out", async () => {
     const { queue, fetchAlbumCover } = makeQueue();
     const held = holdEveryCall(fetchAlbumCover);
-    const { queueId } = queue.start(
+    const queueId = queue.start(
       listQueueEntries([rawTrack(1, { albumId: 1, cover: stoneCover })]),
       0,
     );

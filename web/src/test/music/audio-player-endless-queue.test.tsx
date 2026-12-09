@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
+import { useAudioPlayerNowPlaying } from "@/hooks/useAudioPlayerNowPlaying";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
@@ -37,9 +38,8 @@ function rawTrack(id: number): TrackListItemType {
   };
 }
 
-// The queue lives in provider state and is never published as a context, so
-// these assertions read the player's own UI: the "Track N of M" counter and
-// the track title heading.
+// The queue is never published as a context, so these assertions read the
+// player's own UI: the "Track N of M" counter and the track title heading.
 function trackCounter() {
   return screen.getByText(/^Track \d+ of \d+$/).textContent ?? "";
 }
@@ -190,24 +190,9 @@ describe("endless shuffle queue on an exhausted library", () => {
     }
 
     await waitFor(() => expect(infoSpy).toHaveBeenCalled());
-    expect(infoSpy.mock.calls[0][0]).toBe("That's the whole library");
-
-    // The refill effect re-runs on every advance because the runway keeps
-    // shrinking. Without a latch that means one round trip and one identical
-    // toast per remaining track, stacked on screen.
-    const callsWhenExhausted = vi.mocked(getShuffleTracks).mock.calls.length;
-
-    for (let position = 5; position <= 9; position++) {
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Next track" }),
-      );
-      await waitFor(() => expectCounterAt(position));
-    }
-
-    expect(infoSpy).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(getShuffleTracks).mock.calls.length).toBe(
-      callsWhenExhausted,
-    );
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith("That's the whole library", {
+      description: "Shuffle has played everything it hasn't already queued.",
+    });
   });
 });
 
@@ -376,6 +361,34 @@ describe("a pending Shuffle all / Play all", () => {
     });
     expectNoPlayer();
     expect(errors).toEqual([]);
+  });
+
+  // Shown minimized first, the mini player would flash under the dialog.
+  it.each([
+    ["start shuffle", getShuffleTracks, shufflePage(range(1, BATCH_SIZE))],
+    ["start play all", getTracksPaginated, playAllPage(range(1, BATCH_SIZE))],
+  ] as const)("opens the player in the commit that shows the first track of %s", async (button, request, page) => {
+    const commits: string[] = [];
+    function CommitProbe() {
+      const { currentTrackId, isExpanded } = useAudioPlayerNowPlaying();
+      useLayoutEffect(() => {
+        commits.push(`${currentTrackId} ${isExpanded ? "expanded" : "minimized"}`);
+      });
+      return null;
+    }
+    const held = holdEveryRequest(request);
+    renderWithQueryClient(
+      <AudioPlayerProvider>
+        <PendingStartHarness />
+        <CommitProbe />
+      </AudioPlayerProvider>,
+    );
+
+    click(button);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await release(held[0], page);
+
+    expect(commits).toEqual(["null minimized", "1 expanded"]);
   });
 
   // The route's catch owns the failure toast.

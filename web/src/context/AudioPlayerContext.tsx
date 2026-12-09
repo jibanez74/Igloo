@@ -22,7 +22,6 @@ import {
   createMusicQueue,
   listQueueEntries,
   toQueueEntries,
-  type QueueStart,
 } from "@/lib/music-queue";
 import { unwrapString } from "@/lib/nullable";
 import { albumDetailsQueryOpts } from "@/lib/query-opts";
@@ -38,6 +37,10 @@ export function AudioPlayerProvider({
   children: React.ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [keyboardSuspendCount, setKeyboardSuspendCount] = useState(0);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [queue] = useState(() =>
     createMusicQueue({
       getShuffleTracks,
@@ -50,6 +53,15 @@ export function AudioPlayerProvider({
           ? undefined
           : unwrapString(response.data.album.cover);
       },
+      onStart: () => {
+        setIsExpanded(true);
+      },
+      onEmptyLibrary: mode => {
+        showInfo(
+          mode === "shuffle" ? "Nothing to shuffle" : "Nothing to play",
+          "Your library has no tracks yet.",
+        );
+      },
       onLibraryExhausted: () => {
         showInfo(
           "That's the whole library",
@@ -61,14 +73,20 @@ export function AudioPlayerProvider({
   // The queue reaches AudioPlayer as props, so an endless-queue append
   // re-renders only the player.
   const view = useSyncExternalStore(queue.subscribe, queue.getView);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [keyboardSuspendCount, setKeyboardSuspendCount] = useState(0);
-  const audioRef = useRef<HTMLAudioElement>(null);
 
   const playStartTimeRef = useRef<number | null>(null);
   const hasRecordedPlayRef = useRef(false);
   const currentTrackIdRef = useRef<number | null>(null);
+
+  // The same stream URL does not re-fire AudioPlayer's load effect, so a start
+  // on the playing track is rewound here, or "Play all" would resume mid-track.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (view.restarts === 0 || !audio) return;
+
+    audio.currentTime = 0;
+    void playMediaElement(audio);
+  }, [view.restarts]);
 
   useEffect(
     () =>
@@ -142,19 +160,6 @@ export function AudioPlayerProvider({
     toggleMediaPlayback(audioRef.current);
   };
 
-  const showStartedQueue = ({ queueId, keptTrack }: QueueStart) => {
-    setIsExpanded(true);
-
-    // The same stream URL does not re-fire AudioPlayer's load effect, so rewind
-    // here or "Play all" would resume mid-track.
-    if (keptTrack && audioRef.current) {
-      audioRef.current.currentTime = 0;
-      void playMediaElement(audioRef.current);
-    }
-
-    return queueId;
-  };
-
   // Read when the action runs, so the actions never change with the track.
   const isCurrentTrack = (trackId: number) =>
     queue.getView().current?.track.id === trackId;
@@ -170,7 +175,7 @@ export function AudioPlayerProvider({
     const startIndex = playlist.findIndex(queued => queued.id === track.id);
     if (startIndex === -1) return;
 
-    showStartedQueue(queue.start(toQueueEntries(playlist, albumInfo), startIndex));
+    queue.start(toQueueEntries(playlist, albumInfo), startIndex);
   };
 
   const playTrackFromList: AudioPlayerActions["playTrackFromList"] = (
@@ -189,7 +194,7 @@ export function AudioPlayerProvider({
     );
     if (startIndex === -1) return;
 
-    showStartedQueue(queue.start(listQueueEntries(uniqueRawTracks), startIndex));
+    queue.start(listQueueEntries(uniqueRawTracks), startIndex);
   };
 
   const playQueue: AudioPlayerActions["playQueue"] = (
@@ -199,9 +204,7 @@ export function AudioPlayerProvider({
   ) => {
     if (tracks.length === 0) return null;
 
-    return showStartedQueue(
-      queue.start(toQueueEntries(tracks, albumInfo, rawTracks), 0),
-    );
+    return queue.start(toQueueEntries(tracks, albumInfo, rawTracks), 0);
   };
 
   const shuffleQueue: AudioPlayerActions["shuffleQueue"] = (
@@ -211,8 +214,9 @@ export function AudioPlayerProvider({
   ) => {
     if (tracks.length === 0) return null;
 
-    return showStartedQueue(
-      queue.start(toQueueEntries(shuffleArray(tracks), albumInfo, rawTracks), 0),
+    return queue.start(
+      toQueueEntries(shuffleArray(tracks), albumInfo, rawTracks),
+      0,
     );
   };
 
@@ -224,27 +228,11 @@ export function AudioPlayerProvider({
     queue.extend(queueId, listQueueEntries(rawTracks), options);
   };
 
-  const startShufflePlayback: AudioPlayerActions["startShufflePlayback"] =
-    async () => {
-      const started = await queue.startEndless("shuffle");
+  const startShufflePlayback: AudioPlayerActions["startShufflePlayback"] = () =>
+    queue.startEndless("shuffle");
 
-      if (started === "empty") {
-        showInfo("Nothing to shuffle", "Your library has no tracks yet.");
-      } else if (started !== "superseded") {
-        showStartedQueue(started);
-      }
-    };
-
-  const startPlayAllPlayback: AudioPlayerActions["startPlayAllPlayback"] =
-    async () => {
-      const started = await queue.startEndless("playAll");
-
-      if (started === "empty") {
-        showInfo("Nothing to play", "Your library has no tracks yet.");
-      } else if (started !== "superseded") {
-        showStartedQueue(started);
-      }
-    };
+  const startPlayAllPlayback: AudioPlayerActions["startPlayAllPlayback"] = () =>
+    queue.startEndless("playAll");
 
   const stop: AudioPlayerActions["stop"] = () => {
     queue.stop();

@@ -541,8 +541,12 @@ describe("extendQueue", () => {
     });
 
     fireEvent.click(harnessButton("start"));
-    // [1,2,3,4] rotates to [2,3,4,1].
+    // [1,2,3,4] rotates to [2,3,4,1]. shuffleQueue passed the rows' own artists
+    // on: a shuffled playlist used to show its own name for every track.
     expect(screen.getByText("Track 1 of 4")).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Now playing: Song 2 by Band 2" }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     expect(screen.getByText("Track 2 of 4")).toBeInTheDocument();
