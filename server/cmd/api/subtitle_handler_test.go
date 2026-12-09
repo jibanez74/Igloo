@@ -477,7 +477,11 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 				t.Fatal("new request did not complete")
 			}
 			close(fake.release[0])
-			<-first
+			stale := <-first
+			// An older request still finishes with the cues it extracted.
+			if stale.Code != 200 || !strings.Contains(stale.Body.String(), "generation 0") {
+				t.Fatalf("old request: %d %s", stale.Code, stale.Body)
+			}
 			app.Wait.Wait()
 			key := helpers.SubtitleCacheKey(string(kind), fileID, 2)
 			cached, _ := app.SubtitleVTTCache.entries.Get(key)

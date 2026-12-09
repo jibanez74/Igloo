@@ -25,7 +25,7 @@ func newGenerationCache[T any](ttl time.Duration, sweep time.Duration) *generati
 	return &generationCache[T]{entries: cache.New(ttl, sweep)}
 }
 
-// The TTL is an idle lifetime: every hit restarts it.
+// The TTL is an idle lifetime: every getAt or resolveAt hit restarts it.
 func newSlidingGenerationCache[T any](ttl time.Duration, sweep time.Duration) *generationCache[T] {
 	c := newGenerationCache[T](ttl, sweep)
 	c.renewOnHit = true
@@ -93,8 +93,9 @@ func (c *generationCache[T]) invalidateAll() {
 	c.entries.Flush()
 }
 
-// The hit path takes no lock: an entry still cached was published after the
-// last invalidation that could have evicted it.
+// For fixed-TTL caches: the hit path takes no lock and never renews. An entry
+// still cached was published after the last invalidation that could have
+// evicted it.
 func (c *generationCache[T]) resolve(key string, fill func() (T, error)) (T, error) {
 	cached, hit := c.get(key)
 	if hit {
