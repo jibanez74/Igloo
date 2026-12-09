@@ -29,7 +29,7 @@ this doc, prefer adding a guard too.
 | Every focus indicator in `src/` uses a shared focus-ring recipe — no hand-written widths, offsets, or `focus:` (mouse-visible) rings | `web/src/test/shared/focus-contracts.test.ts` |
 | No string in `src/` hard-codes a keyboard-shortcut hint suffix (`"Mute (M)"`) — hints go through `useShortcutHints` | `web/src/test/shared/shortcut-hint-contracts.test.ts` |
 | Input styling contracts | `web/src/test/shared/input-styles.test.ts` |
-| Fields share their looks; a dialog's surface, width, elevation and title tone are props; neither takes a colour, a shadow (other than `shadow-glow`) or a fixed height in `className`, directly or through a wrapper component (§1.6) | `web/src/test/ui/fields.test.tsx`, `web/src/test/ui/dialog.test.tsx`, ESLint `shadcn/no-restyle` + `no-restricted-syntax` for class constants (**error**) |
+| Fields share their looks; a dialog's surface, width, elevation and title tone are props; neither takes a colour, a shadow (other than `shadow-glow`) or a fixed height in `className`, directly or through a wrapper component (§1.6) | `web/src/test/ui/field-variants.test.tsx`, `web/src/test/ui/dialog.test.tsx`, ESLint `shadcn/no-restyle` + `no-restricted-syntax` for class constants (**error**) |
 | App-wide layers and motion durations are written as tokens, not numbers (§1.4, §1.5) | ESLint `no-restricted-syntax` (**error**) |
 | Shared class-string constants keep their contracts | `web/src/test/lib/constants-contracts.test.ts` |
 | Primitives and the baseline pages render the same pixels as the committed baselines, pixel for pixel, both themes (§2.5) | `web/e2e/visual/*.visual.ts` (`make test-visual-docker`, local; required for UI changes) |
@@ -917,7 +917,7 @@ color as OKLCH + hex + comment (`THEME_TOKENS`), the per-theme elevation
 boot-only colors (`BOOT_COLORS`), and `THEME_STORAGE_KEY`. `cn()` reads the
 scale names from it too, so `tailwind-merge` resolves `shadow-floating`,
 `z-modal` and `duration-micro` against Tailwind's own classes
-(`src/test/lib/cn.test.ts`). Three files carry generated blocks
+(`src/test/lib/utils.test.ts`). Three files carry generated blocks
 rendered from it by `scripts/generate-theme.ts` between
 `BEGIN/END GENERATED` markers — **edit the module, run
 `bun run generate:theme`, never hand-edit inside the markers**
@@ -2235,7 +2235,7 @@ require the full playback test pass.
   `lib/input-styles.ts` — the sanctioned raw-color exception (§1.2); its
   contract is pinned by `shared/input-styles.test.ts`.
 - A multi-line field is a `Textarea`, never a hand-styled `<textarea>`; it
-  takes the same variants as `Input` (`test/ui/fields.test.tsx`).
+  takes the same variants as `Input` (`test/ui/field-variants.test.tsx`).
 - File inputs, checkboxes, selects: use the primitives; selects in
   dialogs rely on the `data-slot` contract (§1.6). Destructive confirmations
   go through the shared `ConfirmDialog`, and paged lists through
