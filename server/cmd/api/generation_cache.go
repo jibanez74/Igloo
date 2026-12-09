@@ -10,8 +10,10 @@ import (
 
 // Fills are ordered against invalidations: a reader still in its query when a
 // delete evicts the key must not publish the pre-mutation row. The generation
-// is global, not per-key; invalidations are rare. The TTL is only a backstop,
-// unless the cache renews on hit.
+// is global, not per-key: an invalidation also keeps in-flight fills for
+// unrelated keys out of the cache, so a scan committing files can leave a slow
+// fill, such as a WebVTT extraction, uncached until the scan settles. The TTL
+// is only a backstop, unless the cache renews on hit.
 type generationCache[T any] struct {
 	entries    *cache.Cache
 	renewOnHit bool
@@ -53,11 +55,13 @@ func (c *generationCache[T]) getAt(gen uint64, key string) (T, bool) {
 	defer c.mu.Unlock()
 
 	var zero T
-	if gen != c.gen {
+	stale := gen != c.gen
+	if stale {
 		return zero, false
 	}
 	resolved, ok := c.get(key)
-	if ok && c.renewOnHit {
+	renew := ok && c.renewOnHit
+	if renew {
 		_ = c.entries.Replace(key, resolved, cache.DefaultExpiration)
 	}
 	return resolved, ok

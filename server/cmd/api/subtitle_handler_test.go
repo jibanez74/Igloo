@@ -484,11 +484,14 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			}
 			app.Wait.Wait()
 			key := helpers.SubtitleCacheKey(string(kind), fileID, 2)
-			cached, _ := app.SubtitleVTTCache.entries.Get(key)
+			cached, found := app.SubtitleVTTCache.entries.Get(key)
+			if !found {
+				t.Fatal("new request's extraction was not cached")
+			}
 			if !strings.Contains(string(cached.([]byte)), "generation 1") {
 				t.Fatalf("stale extraction replaced new cache: %s", cached)
 			}
-			_, found := app.SubtitleVTTCache.entries.Get(otherKey)
+			_, found = app.SubtitleVTTCache.entries.Get(otherKey)
 			if !found {
 				t.Fatal("invalidation removed an unrelated file")
 			}
