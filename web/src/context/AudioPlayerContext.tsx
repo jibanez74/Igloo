@@ -1,4 +1,10 @@
-import { useState, useRef, useEffect, useSyncExternalStore } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AudioPlayerActions } from "@/types/audio-player";
 import AudioPlayer from "@/components/playback/AudioPlayer";
@@ -53,21 +59,6 @@ export function AudioPlayerProvider({
           ? undefined
           : unwrapString(response.data.album.cover);
       },
-      onStart: () => {
-        setIsExpanded(true);
-      },
-      onEmptyLibrary: mode => {
-        showInfo(
-          mode === "shuffle" ? "Nothing to shuffle" : "Nothing to play",
-          "Your library has no tracks yet.",
-        );
-      },
-      onLibraryExhausted: () => {
-        showInfo(
-          "That's the whole library",
-          "Shuffle has played everything it hasn't already queued.",
-        );
-      },
     }),
   );
   // The queue reaches AudioPlayer as props, so an endless-queue append
@@ -78,15 +69,39 @@ export function AudioPlayerProvider({
   const hasRecordedPlayRef = useRef(false);
   const currentTrackIdRef = useRef<number | null>(null);
 
-  // The same stream URL does not re-fire AudioPlayer's load effect, so a start
-  // on the playing track is rewound here, or "Play all" would resume mid-track.
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (view.restarts === 0 || !audio) return;
+  // The queue tells these in its own turn: the player expands in the commit
+  // that shows the track, and a pause issued after a start still wins. A layout
+  // effect, so the listener is there before any passive effect starts a queue.
+  useLayoutEffect(
+    () =>
+      queue.listen(event => {
+        if (event.type === "empty-library") {
+          showInfo(
+            event.mode === "shuffle" ? "Nothing to shuffle" : "Nothing to play",
+            "Your library has no tracks yet.",
+          );
+          return;
+        }
 
-    audio.currentTime = 0;
-    void playMediaElement(audio);
-  }, [view.restarts]);
+        if (event.type === "library-exhausted") {
+          showInfo(
+            "That's the whole library",
+            "Shuffle has played everything it hasn't already queued.",
+          );
+          return;
+        }
+
+        setIsExpanded(true);
+
+        // The same stream URL does not re-fire AudioPlayer's load effect, so
+        // rewind here or "Play all" would resume mid-track.
+        if (event.keptTrack && audioRef.current) {
+          audioRef.current.currentTime = 0;
+          void playMediaElement(audioRef.current);
+        }
+      }),
+    [queue],
+  );
 
   useEffect(
     () =>

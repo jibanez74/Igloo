@@ -293,6 +293,54 @@ describe("playTrackFromList", () => {
       ).toBe(loadCallsAfterStart);
     });
 
+    // A video that mounts as the queue restarts pauses the music; the rewind
+    // must already have happened, or it would start the music again.
+    it("lets a pause issued right after a restart on the playing track win", () => {
+      const tracks = [alabaster, basalt].map(convertToAudioTrack);
+      const albumInfo = { cover: null, title: "Stone Record", musician: "The Band" };
+
+      function RestartThenPauseHarness() {
+        const actions = useAudioPlayerActions();
+
+        return (
+          <>
+            <button type="button" onClick={() => actions.playQueue(tracks, albumInfo)}>
+              play all
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                actions.playQueue(tracks, albumInfo);
+                actions.pause();
+              }}
+            >
+              restart then pause
+            </button>
+          </>
+        );
+      }
+
+      renderWithQueryClient(
+        <AudioPlayerProvider>
+          <RestartThenPauseHarness />
+        </AudioPlayerProvider>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "play all" }));
+      markPlaying(getAudio());
+      const play = vi.mocked(HTMLMediaElement.prototype.play);
+      const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+      play.mockClear();
+
+      fireEvent.click(screen.getByText("restart then pause"));
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(play.mock.invocationCallOrder[0]).toBeLessThan(
+        pause.mock.invocationCallOrder[0],
+      );
+    });
+
     it("toggles through the playTrack entry point as well", () => {
       const tracks = [alabaster, basalt].map(convertToAudioTrack);
 

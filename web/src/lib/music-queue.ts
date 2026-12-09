@@ -32,12 +32,19 @@ export type MusicQueueView = {
   total: number;
   hasPrevious: boolean;
   hasNext: boolean;
-  /**
-   * Counts the starts that opened on the track already playing. Its stream
-   * does not reload, so the player rewinds it on a change. Never reset.
-   */
-  restarts: number;
 };
+
+/** Told to listeners in the queue's own turn, once the view shows the change. */
+export type MusicQueueEvent =
+  /**
+   * A queue opened. `keptTrack`: on the track already playing, whose stream
+   * does not reload.
+   */
+  | { type: "start"; keptTrack: boolean }
+  /** Shuffle all / Play all found no tracks; nothing opened. */
+  | { type: "empty-library"; mode: EndlessMode }
+  /** An endless shuffle asked for more and the library had nothing left. */
+  | { type: "library-exhausted" };
 
 type EndlessMode = "shuffle" | "playAll";
 
@@ -46,15 +53,6 @@ export type MusicQueueDeps = {
   getTracksPaginated: typeof getTracksPaginated;
   /** The album's current cover; undefined when the lookup failed. */
   fetchAlbumCover: (albumId: number) => Promise<string | null | undefined>;
-  /**
-   * A queue opened. Called in the same turn as the view change, so the player
-   * expands in the commit that shows its track.
-   */
-  onStart: () => void;
-  /** Shuffle all / Play all found no tracks; nothing opened. */
-  onEmptyLibrary: (mode: EndlessMode) => void;
-  /** An endless shuffle asked for more and the library had nothing left. */
-  onLibraryExhausted: () => void;
 };
 
 type QueueMode = "fixed" | EndlessMode;
@@ -96,7 +94,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   let mode: QueueMode = "fixed";
   let trimmedCount = 0;
   let queueId = 0;
-  let restarts = 0;
 
   // Shuffle all / Play all await their first page before a queue exists, so
   // queueId cannot fence them (bumping it early orphans the playing queue on
@@ -115,6 +112,13 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   let refillingQueueId: number | null = null;
 
   const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: MusicQueueEvent) => void>();
+
+  const emit = (event: MusicQueueEvent) => {
+    for (const listener of eventListeners) {
+      listener(event);
+    }
+  };
 
   const buildView = (): MusicQueueView => ({
     current: entries[currentIndex] ?? null,
@@ -122,7 +126,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     total: trimmedCount + entries.length,
     hasPrevious: currentIndex > 0,
     hasNext: currentIndex >= 0 && currentIndex < entries.length - 1,
-    restarts,
   });
 
   let view = buildView();
@@ -154,7 +157,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     // Exclusions cover everything left.
     if (response.data.tracks.length === 0) {
       exhaustedQueueId = forQueueId;
-      deps.onLibraryExhausted();
+      emit({ type: "library-exhausted" });
       return [];
     }
 
@@ -241,11 +244,9 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     openedMode: QueueMode,
     playAll = { offset: 0, total: 0 },
   ) => {
-    if (view.current?.track.id === opened[startIndex].track.id) {
-      restarts += 1;
-    }
+    const keptTrack = view.current?.track.id === opened[startIndex].track.id;
 
-    queueId += 1;
+    const openedId = ++queueId;
     startIntent += 1;
     entries = opened;
     currentIndex = startIndex;
@@ -254,9 +255,13 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     playAllOffset = playAll.offset;
     playAllTotal = playAll.total;
     queueChanged();
-    deps.onStart();
 
-    return queueId;
+    // A subscriber may have started another queue while it heard of this one.
+    if (queueId === openedId) {
+      emit({ type: "start", keptTrack });
+    }
+
+    return openedId;
   };
 
   // Claimed before the caller's await, so anything meanwhile outranks it.
@@ -274,6 +279,13 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     },
 
     getView: () => view,
+
+    listen: (listener: (event: MusicQueueEvent) => void) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
 
     /**
      * Replaces the queue and returns its id, which later work names so it is
@@ -299,7 +311,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
           throw new Error(response.message || "Failed to fetch shuffle tracks");
         }
         if (response.data.tracks.length === 0) {
-          deps.onEmptyLibrary(endlessMode);
+          emit({ type: "empty-library", mode: endlessMode });
           return;
         }
 
@@ -318,7 +330,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         throw new Error(response.message || "Failed to fetch tracks");
       }
       if (response.data.tracks.length === 0) {
-        deps.onEmptyLibrary(endlessMode);
+        emit({ type: "empty-library", mode: endlessMode });
         return;
       }
 
