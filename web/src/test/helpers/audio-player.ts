@@ -24,7 +24,6 @@ export const audioPlayerActionsMock = {
   beginStart: vi.fn<AudioPlayerActions["beginStart"]>(() => () => true),
   startShufflePlayback: vi.fn(),
   startPlayAllPlayback: vi.fn(),
-  setTrack: vi.fn(),
   stop: vi.fn(),
   pause: vi.fn(),
   togglePlay: vi.fn(),

@@ -108,26 +108,35 @@ function renderAudioPlayer({
   const onPlayStateChange = vi.fn();
   const onMinimize = vi.fn();
   const onExpand = vi.fn();
-  const element = (playing: TrackType | null) => (
-    <>
-      {siblings}
-      <AudioPlayer
-        track={playing}
-        tracks={tracks}
-        albumCover="/covers/7.jpg"
-        albumTitle="Blue Record"
-        musicianName="The Band"
-        onTrackChange={onTrackChange}
-        audioRef={audioRef}
-        isPlaying={false}
-        onPlayStateChange={onPlayStateChange}
-        isExpanded={isExpanded}
-        onMinimize={onMinimize}
-        onExpand={onExpand}
-        onClose={onClose}
-      />
-    </>
-  );
+  // Stands in for the music queue: the player is told where it is in `tracks`.
+  const element = (playing: TrackType | null) => {
+    const index = tracks.findIndex(queued => queued.id === playing?.id);
+
+    return (
+      <>
+        {siblings}
+        <AudioPlayer
+          track={playing}
+          albumCover="/covers/7.jpg"
+          albumTitle="Blue Record"
+          musicianName="The Band"
+          trackPosition={index + 1}
+          trackTotal={tracks.length}
+          hasPrevious={index > 0}
+          hasNext={index !== -1 && index < tracks.length - 1}
+          onPrevious={() => onTrackChange(tracks[index - 1])}
+          onNext={() => onTrackChange(tracks[index + 1])}
+          audioRef={audioRef}
+          isPlaying={false}
+          onPlayStateChange={onPlayStateChange}
+          isExpanded={isExpanded}
+          onMinimize={onMinimize}
+          onExpand={onExpand}
+          onClose={onClose}
+        />
+      </>
+    );
+  };
   const view = renderWithQueryClient(element(currentTrack));
 
   const audio = view.container.querySelector("audio");
@@ -153,11 +162,15 @@ function AudioPlayerFocusHarness() {
       <button type="button">Outside player</button>
       <AudioPlayer
         track={currentTrack}
-        tracks={[currentTrack]}
         albumCover="/covers/7.jpg"
         albumTitle="Blue Record"
         musicianName="The Band"
-        onTrackChange={vi.fn()}
+        trackPosition={1}
+        trackTotal={1}
+        hasPrevious={false}
+        hasNext={false}
+        onPrevious={vi.fn()}
+        onNext={vi.fn()}
         audioRef={audioRef}
         isPlaying={false}
         onPlayStateChange={vi.fn()}

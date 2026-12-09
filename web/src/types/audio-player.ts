@@ -21,25 +21,6 @@ export type PlayableTrackData = {
   album_title?: NullableString;
 };
 
-// Not a context, so a queue append never re-renders the shell or a list.
-export type AudioPlayerQueueState = {
-  // A late endless-queue batch appends only if its queueId is still live.
-  queueId: number;
-
-  currentTrack: TrackType | null;
-  tracks: TrackType[];
-  albumCover: string | null;
-  albumTitle: string;
-  musicianName: string | null;
-
-  isShuffleMode: boolean;
-
-  isPlayAllMode: boolean;
-
-  // Keeps the "Track N of M" counter monotonic.
-  trimmedCount: number;
-};
-
 // Primitives that change only on real playback events.
 export type AudioPlayerNowPlaying = {
   currentTrackId: number | null;
@@ -90,8 +71,6 @@ export type AudioPlayerActions = {
   startShufflePlayback: () => Promise<void>;
 
   startPlayAllPlayback: () => Promise<void>;
-
-  setTrack: (track: TrackType) => void;
 
   stop: () => void;
 

@@ -52,8 +52,8 @@ export function extractTrackMetadata(track: PlayableTrackData): {
   };
 }
 
-// Mixed lists and the shuffle endpoint can repeat an id, which would break
-// findIndex-based prev/next.
+// Mixed lists and the shuffle endpoint can repeat an id; deduped, the queue
+// plays and counts that track once.
 export function dedupeById<T extends { id: number }>(items: T[]): T[] {
   const seenIds = new Set<number>();
 
@@ -64,28 +64,6 @@ export function dedupeById<T extends { id: number }>(items: T[]): T[] {
     seenIds.add(item.id);
     return true;
   });
-}
-
-// Returns the input untouched when nothing needs trimming.
-export function trimQueueHistory<T extends { id: number }>(
-  tracks: T[],
-  currentTrackId: number | null,
-  keepBehind: number,
-): { tracks: T[]; dropped: T[] } {
-  const currentIndex =
-    currentTrackId === null
-      ? -1
-      : tracks.findIndex(track => track.id === currentTrackId);
-  const dropCount = currentIndex - keepBehind;
-
-  if (dropCount <= 0) {
-    return { tracks, dropped: [] };
-  }
-
-  return {
-    tracks: tracks.slice(dropCount),
-    dropped: tracks.slice(0, dropCount),
-  };
 }
 
 export function shuffleArray<T>(array: T[]) {
