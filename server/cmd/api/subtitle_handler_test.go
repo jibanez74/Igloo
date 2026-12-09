@@ -546,9 +546,9 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 	}
 	must.Status(t, response, 200)
 	app.Wait.Wait()
-	servedNewer := strings.Contains(response.Body.String(), "newer cues")
-	if servedNewer {
-		t.Fatal("a request that read metadata across the invalidation served the newer generation's cues")
+	// The fake extractor's output: the stale request extracted its own cues.
+	if response.Body.String() != "WEBVTT\n" {
+		t.Fatalf("stale request body = %q, want its own extraction", response.Body.String())
 	}
 	cached, after, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
 	if !found || string(cached.([]byte)) != newer {

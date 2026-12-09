@@ -202,7 +202,7 @@ func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
 
 // Stream-file lookups sit on every range request; a warm hit must not wait on
 // an invalidation, nor turn into a database read because one landed.
-func TestGenerationCacheResolveHitTakesNoLock(t *testing.T) {
+func TestGenerationCacheResolveHitSkipsGenerationMutex(t *testing.T) {
 	c := newTestGenerationCache()
 	c.entries.Set("movie:1", "path", time.Minute)
 	_, before, _ := c.entries.GetWithExpiration("movie:1")

@@ -93,9 +93,9 @@ func (c *generationCache[T]) invalidateAll() {
 	c.entries.Flush()
 }
 
-// For fixed-TTL caches: the hit path takes no lock and never renews. An entry
-// still cached was published after the last invalidation that could have
-// evicted it.
+// For fixed-TTL caches: a hit skips the generation mutex and never renews. An
+// entry still cached was published after the last invalidation that could
+// have evicted it.
 func (c *generationCache[T]) resolve(key string, fill func() (T, error)) (T, error) {
 	cached, hit := c.get(key)
 	if hit {
