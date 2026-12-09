@@ -71,44 +71,6 @@ describe("endless shuffle queue", () => {
     }));
   });
 
-  it(
-    "keeps the queue bounded and the track counter monotonic across trims",
-    async () => {
-      renderWithQueryClient(
-        <AudioPlayerProvider>
-          <EndlessQueueHarness />
-        </AudioPlayerProvider>,
-      );
-
-      fireEvent.click(screen.getByRole("button", { name: "start shuffle" }));
-      await waitFor(() => expectCounterAt(1));
-
-      // Advance far enough past MAX_TRACKS_BEHIND that appends must trim
-      // (with 10-track batches the first trimming append lands at index 56).
-      // findByRole waits out in-flight fetches near the end of the queue.
-      // Asserting the counter on every step is the monotonicity check: without
-      // trimmedCount added back in, it would jump backwards at the first trim.
-      for (let targetId = 2; targetId <= 66; targetId++) {
-        const nextButton = await screen.findByRole("button", {
-          name: "Next track",
-        });
-        fireEvent.click(nextButton);
-
-        await waitFor(() => expectCounterAt(targetId));
-      }
-
-      expect(
-        screen.getByRole("heading", { level: 1 }),
-      ).toHaveTextContent("Song 66");
-
-      // Trimming must not lose tracks from the counter's denominator either:
-      // every track ever fetched stays accounted for.
-      const total = Number(trackCounter().match(/of (\d+)$/)?.[1]);
-      expect(total).toBe(vi.mocked(getShuffleTracks).mock.calls.length * BATCH_SIZE);
-    },
-    15000,
-  );
-
   // Regression guard for the now-playing context split: queue appends must not
   // re-render matcher subscribers (track rows). Also makes a future React
   // Compiler bail-out in AudioPlayerProvider observable — if the provider stops
@@ -203,50 +165,6 @@ describe("endless shuffle queue on an exhausted library", () => {
     );
   }
 
-  it("sends the queued track ids so a refill never repeats them", async () => {
-    // Bigger than SHUFFLE_TRACKS_LIMIT on purpose. With a library that fits in
-    // one batch the opening fetch takes everything, the refill comes back empty,
-    // and the test passes without ever appending anything.
-    mockLibrary(80);
-
-    renderWithQueryClient(
-      <AudioPlayerProvider>
-        <EndlessQueueHarness />
-      </AudioPlayerProvider>,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "start shuffle" }));
-    await waitFor(() => expectCounterAt(1));
-
-    // The opening fetch has nothing to exclude yet.
-    expect(vi.mocked(getShuffleTracks).mock.calls[0][1]).toBeUndefined();
-
-    // Walk into the lookahead window so a refill fires. The opening batch is
-    // SHUFFLE_TRACKS_LIMIT (50) tracks, so the runway only gets short at 42.
-    for (let position = 2; position <= 42; position++) {
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Next track" }),
-      );
-      await waitFor(() => expectCounterAt(position));
-    }
-
-    await waitFor(() =>
-      expect(vi.mocked(getShuffleTracks).mock.calls.length).toBeGreaterThan(1),
-    );
-
-    const refillExclusions = vi.mocked(getShuffleTracks).mock.calls[1][1] ?? [];
-    expect(refillExclusions).toHaveLength(50);
-
-    // Exactly the whole library, which is only reachable if the refill appended
-    // all 30 tracks the opening batch missed and repeated none of the 50 it
-    // already held. Nothing has been trimmed yet at this position, so the
-    // denominator is the real queue length.
-    await waitFor(() => {
-      const total = Number(trackCounter().match(/of (\d+)$/)?.[1]);
-      expect(total).toBe(80);
-    });
-  });
-
   it("says so when the library has nothing left instead of going quiet", async () => {
     const { toast } = await import("sonner");
     const infoSpy = vi.spyOn(toast, "info");
@@ -291,190 +209,13 @@ describe("endless shuffle queue on an exhausted library", () => {
       callsWhenExhausted,
     );
   });
-
-  it("resumes refilling when a new shuffle is started after exhaustion", async () => {
-    const { toast } = await import("sonner");
-    const infoSpy = vi.spyOn(toast, "info");
-
-    mockLibrary(12);
-
-    renderWithQueryClient(
-      <AudioPlayerProvider>
-        <EndlessQueueHarness />
-      </AudioPlayerProvider>,
-    );
-
-    const startButton = screen.getByRole("button", { name: "start shuffle" });
-
-    fireEvent.click(startButton);
-    await waitFor(() => expectCounterAt(1));
-
-    // 12 queued against a lookahead of 10: the runway only gets short at 4.
-    for (let position = 2; position <= 4; position++) {
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Next track" }),
-      );
-      await waitFor(() => expectCounterAt(position));
-    }
-    await waitFor(() => expect(infoSpy).toHaveBeenCalledTimes(1));
-
-    // The latch is keyed on the queue, not the provider, so starting over must
-    // ask the server again rather than staying permanently exhausted.
-    const callsBeforeRestart = vi.mocked(getShuffleTracks).mock.calls.length;
-
-    fireEvent.click(startButton);
-    await waitFor(() => expectCounterAt(1));
-
-    await waitFor(() =>
-      expect(vi.mocked(getShuffleTracks).mock.calls.length).toBeGreaterThan(
-        callsBeforeRestart,
-      ),
-    );
-  });
 });
 
-describe("endless play-all queue", () => {
-  const LIBRARY_SIZE = 1000;
-
-  function PlayAllHarness() {
-    const actions = useAudioPlayerActions();
-
-    return (
-      <button type="button" onClick={() => void actions.startPlayAllPlayback()}>
-        start play all
-      </button>
-    );
-  }
-
-  beforeEach(() => {
-    stubMediaElement();
-  });
-
-  // Play-all walks the library by offset, and that cursor lives in a ref rather
-  // than in queue state — so the queueId guard on the queue array does not
-  // protect it. A refill that resolves after the user restarted play-all used to
-  // add its page length on top of the *new* queue's cursor, skipping a page of
-  // the library for the rest of the session.
-  it("does not advance the offset for a batch belonging to a replaced queue", async () => {
-    // An array rather than a nullable let: TypeScript narrows a variable only
-    // ever assigned inside a callback to null at the release site.
-    const heldPages: Array<() => void> = [];
-    const requestedOffsets: number[] = [];
-
-    const page = (offset: number) => ({
-      error: false as const,
-      data: {
-        tracks: Array.from({ length: BATCH_SIZE }, (_, index) =>
-          rawTrack(offset + index + 1),
-        ),
-        total: LIBRARY_SIZE,
-        offset,
-        limit: BATCH_SIZE,
-        has_more: offset + BATCH_SIZE < LIBRARY_SIZE,
-      },
-    });
-
-    vi.mocked(getTracksPaginated).mockImplementation(
-      async (_limit: number, offset: number) => {
-        requestedOffsets.push(offset);
-
-        // Hold only the first refill (the one the restart will orphan).
-        if (offset === BATCH_SIZE && heldPages.length === 0) {
-          return new Promise(resolve => {
-            heldPages.push(() => resolve(page(offset)));
-          });
-        }
-
-        return page(offset);
-      },
-    );
-
-    renderWithQueryClient(
-      <AudioPlayerProvider>
-        <PlayAllHarness />
-      </AudioPlayerProvider>,
-    );
-
-    const startButton = screen.getByRole("button", { name: "start play all" });
-
-    fireEvent.click(startButton);
-    await waitFor(() => expectCounterAt(1));
-
-    // One advance puts the runway under the lookahead and fires the refill.
-    fireEvent.click(await screen.findByRole("button", { name: "Next track" }));
-    await waitFor(() => expectCounterAt(2));
-    await waitFor(() => expect(heldPages).toHaveLength(1));
-
-    // Restart while that page is still in flight: the new queue re-reads the
-    // library from the top and puts the cursor back at BATCH_SIZE.
-    fireEvent.click(startButton);
-    await waitFor(() => expectCounterAt(1));
-
-    heldPages[0]();
-
-    const offsetsBeforeRefill = requestedOffsets.length;
-    fireEvent.click(await screen.findByRole("button", { name: "Next track" }));
-    await waitFor(() => expectCounterAt(2));
-    await waitFor(() =>
-      expect(requestedOffsets.length).toBeGreaterThan(offsetsBeforeRefill),
-    );
-
-    // The stale page must not have pushed the cursor to 2 * BATCH_SIZE.
-    expect(requestedOffsets.at(-1)).toBe(BATCH_SIZE);
-  });
-
-  // An empty page below the reported total means the library shrank under us.
-  // Re-requesting the same hole on every advance is the failure mode the
-  // shuffle exhaustion latch exists to prevent.
-  it("stops asking once a page comes back empty", async () => {
-    vi.mocked(getTracksPaginated).mockImplementation(
-      async (_limit: number, offset: number) => ({
-        error: false as const,
-        data: {
-          tracks:
-            offset === 0
-              ? Array.from({ length: BATCH_SIZE }, (_, index) =>
-                  rawTrack(index + 1),
-                )
-              : [],
-          total: LIBRARY_SIZE,
-          offset,
-          limit: BATCH_SIZE,
-          has_more: true,
-        },
-      }),
-    );
-
-    renderWithQueryClient(
-      <AudioPlayerProvider>
-        <PlayAllHarness />
-      </AudioPlayerProvider>,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "start play all" }));
-    await waitFor(() => expectCounterAt(1));
-
-    fireEvent.click(await screen.findByRole("button", { name: "Next track" }));
-    await waitFor(() => expectCounterAt(2));
-    await waitFor(() =>
-      expect(vi.mocked(getTracksPaginated).mock.calls.length).toBe(2),
-    );
-
-    for (let position = 3; position <= 6; position++) {
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Next track" }),
-      );
-      await waitFor(() => expectCounterAt(position));
-    }
-
-    expect(vi.mocked(getTracksPaginated).mock.calls.length).toBe(2);
-  });
-});
-
-// Shuffle all and Play all await their first page before any queue exists, so
-// the queue identity cannot fence them. A page that lands after the reader
-// pressed Stop, signed out (which stops the player) or started something newer
-// must not bring the player back, toast, or throw into the caller's catch.
+// Shuffle all and Play all await their first page before any queue exists. A
+// page that lands after the reader pressed Stop, signed out (which stops the
+// player) or started something newer must not bring the player back, toast, or
+// throw into the caller's catch. The orderings are tested in
+// music-queue.test.ts; these cover what the provider does with each outcome.
 describe("a pending Shuffle all / Play all", () => {
   type Held = { resolve: (value: unknown) => void };
 
@@ -619,6 +360,41 @@ describe("a pending Shuffle all / Play all", () => {
     expect(errors).toEqual([]);
   });
 
+  it.each([
+    ["start shuffle", getShuffleTracks, shufflePage([]), "Nothing to shuffle"],
+    ["start play all", getTracksPaginated, playAllPage([]), "Nothing to play"],
+  ] as const)("says the library is empty for %s", async (button, request, page, title) => {
+    const held = holdEveryRequest(request);
+    renderHarness();
+
+    click(button);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await release(held[0], page);
+
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(title, {
+      description: "Your library has no tracks yet.",
+    });
+    expectNoPlayer();
+    expect(errors).toEqual([]);
+  });
+
+  // The route's catch owns the failure toast.
+  it.each([
+    ["start shuffle", getShuffleTracks, "Shuffle failed"],
+    ["start play all", getTracksPaginated, "Tracks failed"],
+  ] as const)("hands a failed first page to the caller of %s", async (button, request, message) => {
+    const held = holdEveryRequest(request);
+    renderHarness();
+
+    click(button);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await release(held[0], { error: true as const, message, status: 500 });
+
+    expect(errors).toEqual([new Error(message)]);
+    expectNoPlayer();
+    expect(infoSpy).not.toHaveBeenCalled();
+  });
+
   it("keeps the newer start when the older one lands last", async () => {
     const heldShuffle = holdEveryRequest(getShuffleTracks);
     const heldPlayAll = holdEveryRequest(getTracksPaginated);
@@ -636,95 +412,5 @@ describe("a pending Shuffle all / Play all", () => {
 
     await release(heldShuffle[0], shufflePage(range(1, BATCH_SIZE)), starts[0]);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Song 101");
-  });
-
-  it("drops the older start when it lands first", async () => {
-    const held = holdEveryRequest(getShuffleTracks);
-    renderHarness();
-
-    click("start shuffle");
-    click("start shuffle");
-    await waitFor(() => expect(held).toHaveLength(2));
-
-    await release(held[0], shufflePage(range(1, BATCH_SIZE)), starts[0]);
-    expectNoPlayer();
-
-    await release(held[1], shufflePage(range(201, BATCH_SIZE)), starts[1]);
-    expectCounterAt(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Song 201");
-  });
-});
-
-// A shuffle refill that was in flight when the reader started a new shuffle
-// belongs to the old queue. Its empty answer used to latch the *new* queue as
-// exhausted, which then never refilled and toasted a false "whole library".
-describe("a stale shuffle refill", () => {
-  beforeEach(() => {
-    stubMediaElement();
-  });
-
-  it("does not mark the replacement queue exhausted", async () => {
-    const { toast } = await import("sonner");
-    const infoSpy = vi.spyOn(toast, "info");
-
-    const heldRefills: Array<() => void> = [];
-    const refillAnswers: Promise<unknown>[] = [];
-    let call = 0;
-    vi.mocked(getShuffleTracks).mockImplementation(() => {
-      call += 1;
-      const page = (from: number, count: number) => ({
-        error: false as const,
-        data: {
-          tracks: Array.from({ length: count }, (_, index) => rawTrack(from + index)),
-        },
-      });
-      // 1: queue A opens with a lookahead's worth, so one advance refills it.
-      if (call === 1) return Promise.resolve(page(1, BATCH_SIZE));
-      // 2: A's refill, held until queue B is playing, then answered empty.
-      if (call === 2) {
-        const refill = new Promise<ReturnType<typeof page>>(resolve => {
-          heldRefills.push(() => resolve(page(0, 0)));
-        });
-        refillAnswers.push(refill);
-        return refill;
-      }
-      // 3: queue B opens with 20 tracks; 4+: B's own refills.
-      if (call === 3) return Promise.resolve(page(101, 20));
-      return Promise.resolve(page(1000 + call * 50, BATCH_SIZE));
-    });
-
-    renderWithQueryClient(
-      <AudioPlayerProvider>
-        <EndlessQueueHarness />
-      </AudioPlayerProvider>,
-    );
-
-    const startButton = screen.getByRole("button", { name: "start shuffle" });
-    fireEvent.click(startButton);
-    await waitFor(() => expectCounterAt(1));
-    fireEvent.click(await screen.findByRole("button", { name: "Next track" }));
-    await waitFor(() => expect(heldRefills).toHaveLength(1));
-
-    fireEvent.click(startButton);
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Song 101"),
-    );
-
-    // Awaiting the answer after releasing it runs the refill's own
-    // continuation (registered first) before this one.
-    await act(async () => {
-      heldRefills[0]();
-      await refillAnswers[0];
-    });
-    expect(infoSpy).not.toHaveBeenCalled();
-
-    // 20 queued against a lookahead of 10: the runway gets short at 12.
-    for (let position = 2; position <= 12; position++) {
-      fireEvent.click(await screen.findByRole("button", { name: "Next track" }));
-      await waitFor(() => expectCounterAt(position));
-    }
-
-    await waitFor(() => expect(call).toBeGreaterThanOrEqual(4));
-    expect(infoSpy).not.toHaveBeenCalled();
   });
 });

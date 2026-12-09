@@ -207,8 +207,8 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       refillingQueueId = null;
     }
 
-    // An empty answer is not asked again until the next advance.
-    if (batch.length === 0 || queueId !== forQueueId) {
+    // Empty for a replaced queue too. Not asked again until the next advance.
+    if (batch.length === 0) {
       return;
     }
 

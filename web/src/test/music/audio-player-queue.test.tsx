@@ -160,24 +160,6 @@ describe("playTrackFromList", () => {
     ).toBeInTheDocument();
   });
 
-  it("clears the album title for a track without one instead of keeping the previous track's", () => {
-    const drift = rawTrack({
-      id: 4,
-      title: "Drift",
-      albumTitle: null,
-      musician: "Loose Single",
-      cover: null,
-    });
-
-    renderQueue([alabaster, drift], 1);
-
-    expect(screen.getByText("Stone Record")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next track" }));
-
-    expect(screen.queryByText("Stone Record")).not.toBeInTheDocument();
-  });
-
   it("ignores a start track that is not in the list", () => {
     renderQueue([alabaster], 999);
 
@@ -422,29 +404,6 @@ describe("shuffleQueue", () => {
     );
   });
 
-  // Regression guard: a shuffled playlist used to show the playlist's own name
-  // in the artist slot and its cover for every track, because shuffleQueue had
-  // no way to carry the per-track metadata the rows already held.
-  it("resolves each track's own artist, album, and cover when given rawTracks", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0);
-
-    renderShuffle([alabaster, basalt, chalk], { withMetadata: true });
-
-    expect(screen.getByText("Dark Record")).toBeInTheDocument();
-    expect(screen.queryByText("Road Trip")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("img", { name: "No album cover available" }),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next track" }));
-
-    expect(screen.getByText("White Record")).toBeInTheDocument();
-    expect(screen.getByText("Third Band")).toBeInTheDocument();
-    expect(
-      screen.getByRole("img", { name: "Album cover for White Record" }),
-    ).toBeInTheDocument();
-  });
-
   // Album and musician queues are single-artist, so they omit rawTracks on
   // purpose and the queue-wide info has to carry across every track.
   it("keeps the queue-wide album info when rawTracks is omitted", () => {
@@ -469,9 +428,8 @@ describe("shuffleQueue", () => {
 
 // extendQueue is how a caller that could not supply its whole list up front adds
 // to a queue that is already playing — the playlist header starts on the pages
-// it has and drains the rest behind playback. Its two load-bearing promises are
-// that a load finishing after the user moved on is discarded, and that a
-// reshuffle leaves the part of the queue already played alone.
+// it has and drains the rest behind playback. The queue's own rules for it are
+// tested in music-queue.test.ts; these two go through the player.
 describe("extendQueue", () => {
   // Starting a queue opens the fullscreen player, a modal that aria-hides the
   // rest of the tree — including this harness. The buttons are still in the DOM
@@ -494,39 +452,31 @@ describe("extendQueue", () => {
 
   function ExtendHarness({
     initial,
-    replacement,
     extra,
     shuffle,
     reshuffleTail,
   }: {
     initial: PlayableTrackData[];
-    replacement: PlayableTrackData[];
     extra: PlayableTrackData[];
     shuffle: boolean;
     reshuffleTail: boolean;
   }) {
     const actions = useAudioPlayerActions();
-    // The id of the queue "start" opened. "restart" deliberately does not update
-    // it, so "extend" can be aimed at a queue the user has already left.
     const queueIdRef = useRef<number | null>(null);
 
-    const start = (tracks: PlayableTrackData[], capture: boolean) => {
+    const start = () => {
       const begin = shuffle ? actions.shuffleQueue : actions.playQueue;
-      const queueId = begin(
-        tracks.map(convertToAudioTrack),
+      queueIdRef.current = begin(
+        initial.map(convertToAudioTrack),
         playlistInfo,
-        tracks,
+        initial,
       );
-      if (capture) queueIdRef.current = queueId;
     };
 
     return (
       <>
-        <button type="button" onClick={() => start(initial, true)}>
+        <button type="button" onClick={start}>
           start
-        </button>
-        <button type="button" onClick={() => start(replacement, false)}>
-          restart
         </button>
         <button
           type="button"
@@ -544,7 +494,6 @@ describe("extendQueue", () => {
 
   function renderHarness(props: {
     initial: PlayableTrackData[];
-    replacement?: PlayableTrackData[];
     extra: PlayableTrackData[];
     shuffle?: boolean;
     reshuffleTail?: boolean;
@@ -553,7 +502,6 @@ describe("extendQueue", () => {
       <AudioPlayerProvider>
         <ExtendHarness
           initial={props.initial}
-          replacement={props.replacement ?? props.initial}
           extra={props.extra}
           shuffle={props.shuffle ?? false}
           reshuffleTail={props.reshuffleTail ?? false}
@@ -562,41 +510,18 @@ describe("extendQueue", () => {
     );
   }
 
-  // The control for the test below: without this, a guard that rejected
-  // everything would look identical to a guard that works.
   it("appends to the queue it was given", () => {
     renderHarness({ initial: [song(1), song(2)], extra: [song(3)] });
 
     fireEvent.click(harnessButton("start"));
     expect(screen.getByText("Track 1 of 2")).toBeInTheDocument();
+    // playQueue passed the rows' own artists on, not the playlist's name.
+    expect(
+      screen.getByRole("dialog", { name: "Now playing: Song 1 by Band 1" }),
+    ).toBeInTheDocument();
 
     fireEvent.click(harnessButton("extend"));
     expect(screen.getByText("Track 1 of 3")).toBeInTheDocument();
-  });
-
-  // A playlist drain outlives the queue that started it. If a late batch could
-  // still land, it would splice a different playlist's tracks into whatever the
-  // user is listening to now.
-  it("discards a batch aimed at a queue the user has already replaced", () => {
-    renderHarness({
-      initial: [song(1), song(2)],
-      replacement: [song(9)],
-      extra: [song(3), song(4)],
-    });
-
-    fireEvent.click(harnessButton("start"));
-    expect(screen.getByText("Track 1 of 2")).toBeInTheDocument();
-
-    fireEvent.click(harnessButton("restart"));
-    expect(screen.getByText("Track 1 of 1")).toBeInTheDocument();
-
-    // Aimed at the first queue, which is gone.
-    fireEvent.click(harnessButton("extend"));
-
-    expect(screen.getByText("Track 1 of 1")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Song 9",
-    );
   });
 
   // reshuffleTail exists because a shuffled batch appended to a shuffled queue
@@ -674,16 +599,6 @@ describe("isQueueLive", () => {
     });
     return queueId!;
   };
-
-  it("holds for the queue playing and ends when another one starts", () => {
-    const actions = renderActions();
-    const first = start(actions(), 1);
-    expect(actions().isQueueLive(first)).toBe(true);
-
-    const second = start(actions(), 2);
-    expect(actions().isQueueLive(first)).toBe(false);
-    expect(actions().isQueueLive(second)).toBe(true);
-  });
 
   it("ends on Stop", () => {
     const actions = renderActions();
