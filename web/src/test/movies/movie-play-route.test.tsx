@@ -21,6 +21,7 @@ import type {
 } from "@/types/movies";
 import type { PrerollTrailer } from "@/types/playback";
 import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import { stubMediaElement } from "../helpers/dom";
 import {
   nullableFloat64,
@@ -59,36 +60,17 @@ vi.mock("@/hooks/useYouTubePlayer", () => ({
   }),
 }));
 
-// Decided once at module load from the browser; jsdom has no MediaSource, so
-// a test that reaches HLS opts into the native path the player uses on Safari.
-const hlsSupport = vi.hoisted(() => ({ native: false }));
+// jsdom has no MediaSource, so a test that reaches HLS opts into the native
+// path the player uses on Safari.
+const capabilities = vi.hoisted((): BrowserCapabilities => ({
+  nativeHls: false,
+  hevcCopy: { decodesHevc: false, hdrDisplay: false },
+  canPlay: () => "probably",
+}));
 
-vi.mock("@/lib/playback", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/playback")>();
-  return {
-    ...actual,
-    get prefersNativeHLS() {
-      return hlsSupport.native;
-    },
-  };
-});
-
-// The HEVC copy capability is also decided once at module load. Getters let
-// a test switch what the browser can decode after that.
-const hevcSupport = vi.hoisted(() => ({ decodes: false }));
-
-vi.mock("@/lib/hevc-copy", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/hevc-copy")>();
-  return {
-    ...actual,
-    detectHevcCopyCapability: () => ({
-      get decodesHevc() {
-        return hevcSupport.decodes;
-      },
-      hdrDisplay: false,
-    }),
-  };
-});
+vi.mock("@/lib/browser-capabilities", () => ({
+  browserCapabilities: capabilities,
+}));
 
 const MOVIE_ID = 7;
 const PLAY_PATH = `/movies/${MOVIE_ID}/play`;
@@ -282,7 +264,7 @@ describe("movie play route trailer pre-roll", () => {
     stubMediaElement();
     youtubeClock.currentTime = 0;
     youtubeClock.duration = 120;
-    hlsSupport.native = false;
+    capabilities.nativeHls = false;
   });
 
   it("starts the movie straight away, paused, on an empty queue", async () => {
@@ -337,7 +319,7 @@ describe("movie play route trailer pre-roll", () => {
     mockMovieApi({ preroll: [trailer("one", "Glacier Run")] });
     // jsdom has no MediaSource; native HLS keeps the remux stream on the
     // video element itself.
-    hlsSupport.native = true;
+    capabilities.nativeHls = true;
 
     const { router } = await renderMovieRoute(FRESH_SEARCH);
 
@@ -453,7 +435,7 @@ describe("movie play route trailer pre-roll", () => {
   // unmounted the player in the middle of the film.
   it("never starts the trailers when a mid-movie page seeks back to the start", async () => {
     const fetchMock = mockMovieApi({ preroll: twoTrailers });
-    hlsSupport.native = true;
+    capabilities.nativeHls = true;
     const { router } = await renderMovieRoute(
       "mode=remux&audio_track=0&subtitle_track=off&start=900",
     );
@@ -564,7 +546,7 @@ describe("movie play route trailer pre-roll", () => {
 describe("movie play route resume offer", () => {
   beforeEach(() => {
     stubMediaElement();
-    hlsSupport.native = false;
+    capabilities.nativeHls = false;
   });
 
   // A restored tab reopens the play URL, whose start is the last seek rather
@@ -644,7 +626,7 @@ describe("movie play route HLS session", () => {
   beforeEach(() => {
     stubMediaElement();
     // jsdom has no MediaSource; native HLS fetches the manifest itself first.
-    hlsSupport.native = true;
+    capabilities.nativeHls = true;
   });
 
   function manifestSessionIds(fetchMock: ReturnType<typeof mockMovieApi>) {
@@ -753,7 +735,7 @@ describe("movie play route pause during a source swap", () => {
     stubMediaElement();
     // Native HLS: the element sits without a source while the replacement's
     // manifest is fetched, which is the window this is about.
-    hlsSupport.native = true;
+    capabilities.nativeHls = true;
   });
 
   // Replacing a source pauses the element without a pause event, so the
@@ -847,7 +829,7 @@ describe("movie play route pause during a source swap", () => {
 describe("movie play route play button", () => {
   beforeEach(() => {
     stubMediaElement();
-    hlsSupport.native = false;
+    capabilities.nativeHls = false;
   });
 
   async function pressPlay(rejection: DOMException) {
@@ -901,7 +883,7 @@ describe("movie play route play button", () => {
   // fallback was switching to.
   it("lets the direct-play fallback take a pending play", async () => {
     mockMovieApi();
-    hlsSupport.native = true;
+    capabilities.nativeHls = true;
     let rejectPlay: (reason: unknown) => void = () => {};
     playSpy().mockImplementation(
       () =>
@@ -1020,8 +1002,8 @@ describe("movie play route HEVC copy", () => {
 
   beforeEach(() => {
     stubMediaElement();
-    hlsSupport.native = true;
-    hevcSupport.decodes = true;
+    capabilities.nativeHls = true;
+    capabilities.hevcCopy.decodesHevc = true;
     vi.stubGlobal("MediaError", {
       MEDIA_ERR_ABORTED: 1,
       MEDIA_ERR_NETWORK: 2,
@@ -1243,7 +1225,7 @@ describe("movie play route HEVC copy", () => {
   });
 
   it("reports a decode failure of a stream that declared no HEVC", async () => {
-    hevcSupport.decodes = false;
+    capabilities.hevcCopy.decodesHevc = false;
     mockMovieApi({ technical: hevcTechnicalDetails });
     const { router } = await renderMovieRoute(
       "mode=1080p_8mbps&audio_track=0&subtitle_track=off&start=900",

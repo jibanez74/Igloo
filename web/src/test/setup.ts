@@ -52,10 +52,10 @@ Object.defineProperty(window, "scrollTo", {
 // jsdom's canPlayType answers "" for everything, which would make the
 // direct-play probe refuse every file in unit tests. Answer "" for native HLS
 // manifests (jsdom has no MediaSource, so anything else would make
-// prefersNativeHLS true and move the player off its hls.js path) and
-// "probably" otherwise (so the static direct-play rules stay decisive). Tests
-// exercising the probe itself inject their own fake element via
-// createCanPlayProbe.
+// browserCapabilities.nativeHls true and move the player off its hls.js path)
+// and "probably" otherwise (so the static direct-play rules stay decisive).
+// Tests of the detection itself pass their own environment to
+// detectBrowserCapabilities.
 window.HTMLMediaElement.prototype.canPlayType = (type: string) =>
   type.toLowerCase().includes("mpegurl") ? "" : "probably";
 

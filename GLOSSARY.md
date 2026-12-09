@@ -24,6 +24,10 @@ _Avoid_: direct stream, passthrough
 The stored judgment of whether a file's video can be copied into HLS segments, recorded when a preflight passes its full sample or finds an unsafe segment; a preflight that never completes records nothing.
 _Avoid_: remux cache, validation result
 
+**Browser capabilities**:
+What the web client's browser can play: whether it plays HLS natively or through hls.js and whether that engine takes an HEVC copy (and whether the display supports HDR), both decided once per page load, and its answer for a file's direct-play type.
+_Avoid_: browser support, feature detection
+
 **Watch room**:
 A shared, synchronized viewing of one title by several viewers; when it streams over HLS, they all share one **HLS session**.
 _Avoid_: party, group session

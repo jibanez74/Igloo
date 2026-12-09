@@ -16,6 +16,7 @@ import {
 } from "@/lib/playback-preferences";
 import type { PlaySearchParams } from "@/lib/route-search";
 import type { AuthUser } from "@/types/user";
+import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import type { DevicePlaybackPreferences, StreamModeId } from "@/types/playback";
 import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
 import {
@@ -25,22 +26,16 @@ import {
 } from "../helpers/fixtures";
 import { createTestQueryClient, queryClientWrapper } from "../helpers/render";
 
-// The HEVC copy capability is decided once at module load; a getter lets a
-// test switch it afterwards. Off by default, like jsdom.
-const hevcSupport = vi.hoisted(() => ({ decodes: false }));
+// No HEVC copy by default, like jsdom.
+const capabilities = vi.hoisted((): BrowserCapabilities => ({
+  nativeHls: false,
+  hevcCopy: { decodesHevc: false, hdrDisplay: false },
+  canPlay: () => "probably",
+}));
 
-vi.mock("@/lib/hevc-copy", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/hevc-copy")>();
-  return {
-    ...actual,
-    detectHevcCopyCapability: () => ({
-      get decodesHevc() {
-        return hevcSupport.decodes;
-      },
-      hdrDisplay: false,
-    }),
-  };
-});
+vi.mock("@/lib/browser-capabilities", () => ({
+  browserCapabilities: capabilities,
+}));
 
 const playbackSessionId = "4a5d0cb7-66f7-45ec-95d9-93fbe6e9eea4";
 const authenticatedUserId = 1;
@@ -191,7 +186,7 @@ function playbackStatus(
 beforeEach(() => {
   localStorage.clear();
   resetDevicePlaybackPreferencesCache();
-  hevcSupport.decodes = false;
+  capabilities.hevcCopy.decodesHevc = false;
 });
 
 describe("useVideoPlaybackData", () => {
@@ -265,7 +260,7 @@ describe("useVideoPlaybackData", () => {
   });
 
   it("opens a new window when the remux starts declaring HEVC", async () => {
-    hevcSupport.decodes = true;
+    capabilities.hevcCopy.decodesHevc = true;
     const queryClient = createTestQueryClient();
     seedMovie(queryClient, 75, bilingualDetails());
     seedSettledPlaybackPreferences(queryClient);

@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  detectHevcCopyCapability,
-  HEVC_COPY_PROBE_TYPE,
   isHdrTransfer,
   isRemuxSafeHevc,
   NO_HEVC_COPY,
@@ -9,7 +7,6 @@ import {
   type HevcCopyCapability,
 } from "@/lib/hevc-copy";
 import {
-  browserHevcCopy,
   getAvailableModes,
   hlsVideoCodecsFor,
   type DirectPlayVideoInfo,
@@ -37,74 +34,6 @@ const hevcVideo = (
 });
 
 const hdr10 = { color_transfer: { String: "smpte2084", Valid: true } };
-
-describe("detectHevcCopyCapability", () => {
-  const noMedia = () => {
-    throw new Error("an incapable decoder must not ask about the display");
-  };
-
-  it("asks MSE when hls.js plays the stream", () => {
-    const isTypeSupported = vi.fn(() => true);
-    const canPlayType = vi.fn(() => "");
-
-    expect(
-      detectHevcCopyCapability({
-        nativeHls: false,
-        canPlayType,
-        mediaSource: { isTypeSupported },
-        matchesMedia: (query) => query === "(dynamic-range: high)",
-      }),
-    ).toEqual({ decodesHevc: true, hdrDisplay: true });
-    expect(isTypeSupported).toHaveBeenCalledWith(HEVC_COPY_PROBE_TYPE);
-    expect(canPlayType).not.toHaveBeenCalled();
-  });
-
-  it("asks canPlayType for a native HLS engine, trusting only probably", () => {
-    const env = (answer: string) => ({
-      nativeHls: true,
-      canPlayType: () => answer,
-      mediaSource: undefined,
-      matchesMedia: () => false,
-    });
-
-    expect(detectHevcCopyCapability(env("probably"))).toEqual({
-      decodesHevc: true,
-      hdrDisplay: false,
-    });
-    expect(detectHevcCopyCapability(env("maybe"))).toEqual(NO_HEVC_COPY);
-    expect(detectHevcCopyCapability(env(""))).toEqual(NO_HEVC_COPY);
-  });
-
-  it("declares nothing without an engine that decodes HEVC", () => {
-    expect(
-      detectHevcCopyCapability({
-        nativeHls: false,
-        canPlayType: () => "probably",
-        mediaSource: undefined,
-        matchesMedia: noMedia,
-      }),
-    ).toEqual(NO_HEVC_COPY);
-    expect(
-      detectHevcCopyCapability({
-        nativeHls: false,
-        canPlayType: () => "probably",
-        mediaSource: { isTypeSupported: () => false },
-        matchesMedia: noMedia,
-      }),
-    ).toEqual(NO_HEVC_COPY);
-  });
-
-  it("reports no HDR display when matchMedia is missing", () => {
-    expect(
-      detectHevcCopyCapability({
-        nativeHls: false,
-        canPlayType: () => "",
-        mediaSource: { isTypeSupported: () => true },
-        matchesMedia: undefined,
-      }),
-    ).toEqual({ decodesHevc: true, hdrDisplay: false });
-  });
-});
 
 describe("isRemuxSafeHevc mirrors the server's HEVC gate", () => {
   it.each<[string, Partial<DirectPlayVideoInfo>]>([
@@ -206,7 +135,7 @@ describe("getAvailableModes with HEVC", () => {
       video,
       audioStreams: [],
       mimeType: "video/mp4",
-      hevcCopy,
+      capabilities: { canPlay: () => "probably", hevcCopy },
     }).map((m) => m.id);
 
   it("offers remux, never direct, when the browser takes the copy", () => {
@@ -236,7 +165,6 @@ describe("getAvailableModes with HEVC", () => {
 
   it("defaults to no HEVC copy where the browser offers none (jsdom)", () => {
     // jsdom has no MediaSource and native HLS answers "" (test/setup.ts).
-    expect(browserHevcCopy).toEqual(NO_HEVC_COPY);
     const ids = getAvailableModes({
       videoStreamsLoaded: true,
       video: hevcVideo(),

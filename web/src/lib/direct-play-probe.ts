@@ -62,21 +62,3 @@ export function buildDirectPlayTypeString(
   if (audioCodec) codecs.push(audioCodec);
   return `video/mp4; codecs="${codecs.join(", ")}"`;
 }
-
-/**
- * Without a DOM it reports "maybe": it must not refuse, and the static rules
- * still apply.
- */
-export function createCanPlayProbe(
-  createElement: () => Pick<HTMLVideoElement, "canPlayType"> | null = () =>
-    typeof document === "undefined" ? null : document.createElement("video"),
-): CanPlayProbe {
-  let element: Pick<HTMLVideoElement, "canPlayType"> | null | undefined;
-  return (typeString) => {
-    if (element === undefined) {
-      element = createElement();
-    }
-    if (element === null) return "maybe";
-    return element.canPlayType(typeString);
-  };
-}
