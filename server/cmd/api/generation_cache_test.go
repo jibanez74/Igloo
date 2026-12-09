@@ -87,3 +87,89 @@ func TestGenerationCacheDoesNotPublishAFailedFill(t *testing.T) {
 		t.Error("a failed fill was published")
 	}
 }
+
+// A request that read its rows before an invalidation would serve the new
+// entry under its old stream mapping, and renewing it would keep the newer
+// generation's entry alive on a stale reader's behalf.
+func TestGenerationCacheStaleSnapshotNeitherReadsNorRenews(t *testing.T) {
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	stale := c.snapshot()
+	c.invalidatePrefix("sub:movie:1:")
+	c.entries.Set("sub:movie:1:2", "new cues", time.Minute)
+	_, before, _ := c.entries.GetWithExpiration("sub:movie:1:2")
+
+	_, hit := c.getAt(stale, "sub:movie:1:2")
+	if hit {
+		t.Fatal("a stale snapshot read the newer generation's entry")
+	}
+	_, after, _ := c.entries.GetWithExpiration("sub:movie:1:2")
+	if !after.Equal(before) {
+		t.Fatal("a stale snapshot renewed the newer generation's entry")
+	}
+}
+
+func TestGenerationCacheRenewsOnHitOnlyWhenSliding(t *testing.T) {
+	for _, sliding := range []bool{true, false} {
+		c := newGenerationCache[string](time.Hour, time.Hour)
+		if sliding {
+			c = newSlidingGenerationCache[string](time.Hour, time.Hour)
+		}
+		c.entries.Set("key", "value", time.Minute)
+
+		_, hit := c.getAt(c.snapshot(), "key")
+		if !hit {
+			t.Fatalf("sliding=%t: current snapshot missed", sliding)
+		}
+		_, expiration, _ := c.entries.GetWithExpiration("key")
+		renewed := time.Until(expiration) > 30*time.Minute
+		if renewed != sliding {
+			t.Errorf("sliding=%t: entry expires in %s after a hit", sliding, time.Until(expiration))
+		}
+	}
+}
+
+// The snapshot is taken before the caller's own reads, so an invalidation that
+// lands before the fill starts must still keep the fill out.
+func TestGenerationCacheResolveAtDropsAFillAfterAnEarlierInvalidation(t *testing.T) {
+	c := newTestGenerationCache()
+	gen := c.snapshot()
+	c.invalidate("movie:1")
+
+	filled := false
+	resolved, err := c.resolveAt(gen, "movie:1", func() (string, error) {
+		filled = true
+		return "stale", nil
+	})
+	must.NoErr(t, err, "resolveAt")
+	if !filled || resolved != "stale" {
+		t.Fatalf("resolveAt = %q (filled %t), want the fill's value", resolved, filled)
+	}
+	if _, hit := c.get("movie:1"); hit {
+		t.Error("a fill from before the invalidation was published")
+	}
+}
+
+func TestGenerationCacheInvalidatePrefix(t *testing.T) {
+	c := newTestGenerationCache()
+	c.entries.SetDefault("sub:movie:1:2", "a")
+	c.entries.SetDefault("sub:movie:1:3", "b")
+	c.entries.SetDefault("sub:movie:12:2", "other file")
+	c.entries.SetDefault("sub:episode:1:2", "other kind")
+
+	_, err := c.resolve("sub:movie:1:4", func() (string, error) {
+		c.invalidatePrefix("sub:movie:1:")
+		return "stale", nil
+	})
+	must.NoErr(t, err, "resolve")
+
+	for _, key := range []string{"sub:movie:1:2", "sub:movie:1:3", "sub:movie:1:4"} {
+		if _, hit := c.get(key); hit {
+			t.Errorf("%s survived invalidatePrefix", key)
+		}
+	}
+	for _, key := range []string{"sub:movie:12:2", "sub:episode:1:2"} {
+		if _, hit := c.get(key); !hit {
+			t.Errorf("invalidatePrefix removed unrelated %s", key)
+		}
+	}
+}

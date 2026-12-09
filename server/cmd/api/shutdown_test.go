@@ -342,7 +342,7 @@ func runListenForShutdownHelper(t *testing.T) {
 	app.Wait.Go(func() {
 		app.runDeviceExpirySweeper(deviceExpiryCtx)
 	})
-	app.SubtitleVTTCache.SetDefault("shutdown-test-subtitle", []byte("subtitle"))
+	app.SubtitleVTTCache.entries.SetDefault("shutdown-test-subtitle", []byte("subtitle"))
 	app.HLS.tombstones.SetDefault("room:shutdown-test", struct{}{})
 
 	tmdbClient := &shutdownTestTmdb{}
@@ -572,7 +572,7 @@ func writeShutdownCacheMarker(markerPath string, app *Application) error {
 	content := fmt.Sprintf(
 		"hls_cache_empty=%t subtitle_cache_empty=%t room_tombstone_empty=%t tmdb_cache_cleared=%t\n",
 		cacheIsEmpty(app.HLS.sessions),
-		cacheIsEmpty(app.SubtitleVTTCache),
+		cacheIsEmpty(app.SubtitleVTTCache.entries),
 		cacheIsEmpty(app.HLS.tombstones),
 		tmdbCleared,
 	)

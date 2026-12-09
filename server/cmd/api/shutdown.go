@@ -74,7 +74,7 @@ func (app *Application) ListenForShutdown(quit chan os.Signal) {
 	// Before the database and logger close: background tasks still use them.
 	app.Wait.Wait()
 
-	app.SubtitleVTTCache.Flush()
+	app.SubtitleVTTCache.invalidateAll()
 	app.HLS.forgetDeletedRooms()
 	app.clearMediaClientCaches()
 	app.cleanupMediaBinaries()

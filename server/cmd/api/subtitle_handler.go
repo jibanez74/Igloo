@@ -35,21 +35,6 @@ const (
 	fetchSubtitlesMessage  = "failed to fetch subtitles"
 )
 
-// The cache is keyed on the physical file, so a combined TV file is cleared for
-// all its episodes.
-func (app *Application) invalidateSubtitleVTTCache(kind mediaKind, fileID int64) {
-	app.SubtitleVTTCacheMu.Lock()
-	defer app.SubtitleVTTCacheMu.Unlock()
-	app.SubtitleVTTCacheGeneration++
-
-	prefix := helpers.SubtitleCachePrefix(string(kind), fileID)
-	for key := range app.SubtitleVTTCache.Items() {
-		if strings.HasPrefix(key, prefix) {
-			app.SubtitleVTTCache.Delete(key)
-		}
-	}
-}
-
 func (app *Application) SubtitleWebVTT(w http.ResponseWriter, r *http.Request) {
 	app.serveSubtitleWebVTT(w, r, mediaKindMovie)
 }
@@ -118,9 +103,7 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 
 func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Request, kind mediaKind) {
 	// Capture before reading source/track rows: a rescan can commit meanwhile.
-	app.SubtitleVTTCacheMu.Lock()
-	generation := app.SubtitleVTTCacheGeneration
-	app.SubtitleVTTCacheMu.Unlock()
+	generation := app.SubtitleVTTCache.snapshot()
 
 	track, ok := app.resolveSubtitleTrackRequest(w, r, kind)
 	if !ok {
@@ -135,7 +118,7 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 
 	cacheKey := helpers.SubtitleCacheKey(string(kind), track.Source.FileID, sub.StreamIndex)
 
-	vtt, isVTT := app.cachedSubtitleWebVTT(cacheKey, generation)
+	vtt, isVTT := app.SubtitleVTTCache.getAt(generation, cacheKey)
 	if isVTT {
 		writeSubtitleWebVTT(w, vtt, track.StartSec)
 		return
@@ -161,21 +144,6 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	writeSubtitleWebVTT(w, out, track.StartSec)
 }
 
-// An older request must neither renew nor overwrite a newer generation's entry.
-func (app *Application) cachedSubtitleWebVTT(cacheKey string, generation uint64) ([]byte, bool) {
-	app.SubtitleVTTCacheMu.Lock()
-	defer app.SubtitleVTTCacheMu.Unlock()
-	if generation != app.SubtitleVTTCacheGeneration {
-		return nil, false
-	}
-	cached, _ := app.SubtitleVTTCache.Get(cacheKey)
-	vtt, ok := cached.([]byte)
-	if ok {
-		_ = app.SubtitleVTTCache.Replace(cacheKey, vtt, subtitleCacheTTL)
-	}
-	return vtt, ok
-}
-
 // Runs once for every request waiting on it (every watch-room member asks at
 // once). Detached from the request: players drop their subtitle request on every
 // rebase, and canceling the shared run would fail all joined requests and waste
@@ -191,25 +159,11 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 
 		flightKey := fmt.Sprintf("%s:g%d", cacheKey, generation)
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
-			cached, found := app.cachedSubtitleWebVTT(cacheKey, generation)
-			if found {
-				return cached, nil
-			}
-
-			extractCtx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
-			defer cancel()
-
-			out, err := app.convertSubtitleToWebVTT(extractCtx, ref)
-			if err != nil {
-				return nil, err
-			}
-
-			app.SubtitleVTTCacheMu.Lock()
-			if generation == app.SubtitleVTTCacheGeneration {
-				app.SubtitleVTTCache.Set(cacheKey, out, subtitleCacheTTL)
-			}
-			app.SubtitleVTTCacheMu.Unlock()
-			return out, nil
+			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {
+				extractCtx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+				defer cancel()
+				return app.convertSubtitleToWebVTT(extractCtx, ref)
+			})
 		})
 		results <- singleflight.Result{Val: val, Err: err, Shared: shared}
 	}()
