@@ -109,22 +109,28 @@ func TestGenerationCacheStaleSnapshotNeitherReadsNorRenews(t *testing.T) {
 }
 
 func TestGenerationCacheRenewsOnHitOnlyWhenSliding(t *testing.T) {
-	for _, sliding := range []bool{true, false} {
-		c := newGenerationCache[string](time.Hour, time.Hour)
-		if sliding {
-			c = newSlidingGenerationCache[string](time.Hour, time.Hour)
-		}
-		c.entries.Set("key", "value", time.Minute)
+	tests := []struct {
+		name        string
+		c           *generationCache[string]
+		wantRenewed bool
+	}{
+		{"sliding", newSlidingGenerationCache[string](time.Hour, time.Hour), true},
+		{"fixed", newGenerationCache[string](time.Hour, time.Hour), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.c.entries.Set("key", "value", time.Minute)
 
-		_, hit := c.getAt(c.snapshot(), "key")
-		if !hit {
-			t.Fatalf("sliding=%t: current snapshot missed", sliding)
-		}
-		_, expiration, _ := c.entries.GetWithExpiration("key")
-		renewed := time.Until(expiration) > 30*time.Minute
-		if renewed != sliding {
-			t.Errorf("sliding=%t: entry expires in %s after a hit", sliding, time.Until(expiration))
-		}
+			_, hit := tt.c.getAt(tt.c.snapshot(), "key")
+			if !hit {
+				t.Fatal("current snapshot missed")
+			}
+			_, expiration, _ := tt.c.entries.GetWithExpiration("key")
+			renewed := time.Until(expiration) > 30*time.Minute
+			if renewed != tt.wantRenewed {
+				t.Errorf("entry expires in %s after a hit, want renewed %t", time.Until(expiration), tt.wantRenewed)
+			}
+		})
 	}
 }
 
@@ -144,7 +150,8 @@ func TestGenerationCacheResolveAtDropsAFillAfterAnEarlierInvalidation(t *testing
 	if !filled || resolved != "stale" {
 		t.Fatalf("resolveAt = %q (filled %t), want the fill's value", resolved, filled)
 	}
-	if _, hit := c.get("movie:1"); hit {
+	_, published := c.get("movie:1")
+	if published {
 		t.Error("a fill from before the invalidation was published")
 	}
 }
@@ -163,12 +170,14 @@ func TestGenerationCacheInvalidatePrefix(t *testing.T) {
 	must.NoErr(t, err, "resolve")
 
 	for _, key := range []string{"sub:movie:1:2", "sub:movie:1:3", "sub:movie:1:4"} {
-		if _, hit := c.get(key); hit {
+		_, hit := c.get(key)
+		if hit {
 			t.Errorf("%s survived invalidatePrefix", key)
 		}
 	}
 	for _, key := range []string{"sub:movie:12:2", "sub:episode:1:2"} {
-		if _, hit := c.get(key); !hit {
+		_, hit := c.get(key)
+		if !hit {
 			t.Errorf("invalidatePrefix removed unrelated %s", key)
 		}
 	}

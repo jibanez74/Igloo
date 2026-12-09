@@ -419,6 +419,7 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			defer func() { app.HLS.beginShutdown(); app.Wait.Wait() }()
 			var path string
 			var fileID int64
+			var episodeIDs []int64
 			if kind == mediaKindMovie {
 				fileID = insertTestHLSMovieFixture(t, app, "h264", 1080)
 				insertTestSubtitle(t, app, fileID, testSubtitleStreamIndex, "subrip", "eng")
@@ -426,6 +427,7 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			} else {
 				fixture := seedPlaybackEpisode(t, app)
 				fileID = fixture.FileID
+				episodeIDs = []int64{fixture.Episode1}
 				path = fmt.Sprintf("/api/shows/episodes/%d/subtitles/0/web.vtt", fixture.Episode1)
 			}
 			router := authenticatedRouter(t, app, viewer.ID)
@@ -447,7 +449,12 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			// Eviction must stay file-specific, including the separate ID spaces.
 			otherKey := helpers.SubtitleCacheKey("movie", fileID+100, 2)
 			app.SubtitleVTTCache.entries.Set(otherKey, []byte("WEBVTT\n"), subtitleCacheTTL)
-			app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(kind), fileID))
+			// Through the scanner's commit hooks, so dropping the WebVTT step there fails this.
+			if kind == mediaKindMovie {
+				app.invalidateCommittedMovie(fileID)
+			} else {
+				app.invalidateCommittedShowFile(fileID, episodeIDs)
+			}
 			second := serve()
 			select {
 			case <-fake.started:
@@ -516,6 +523,11 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 		t.Fatal("source query did not start")
 	}
 	app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(mediaKindMovie), id))
+	// A request from the new generation published these meanwhile.
+	key := helpers.SubtitleCacheKey("movie", id, 2)
+	newer := "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nnewer cues\n"
+	app.SubtitleVTTCache.entries.Set(key, []byte(newer), time.Minute)
+	_, expiration, _ := app.SubtitleVTTCache.entries.GetWithExpiration(key)
 	close(db.release)
 	select {
 	case <-done:
@@ -523,9 +535,17 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 		t.Fatal("request did not finish")
 	}
 	must.Status(t, response, 200)
-	_, found := app.SubtitleVTTCache.entries.Get(helpers.SubtitleCacheKey("movie", id, 2))
-	if found {
-		t.Fatal("metadata read across invalidation was published")
+	app.Wait.Wait()
+	servedNewer := strings.Contains(response.Body.String(), "newer cues")
+	if servedNewer {
+		t.Fatal("a request that read metadata across the invalidation served the newer generation's cues")
+	}
+	cached, after, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
+	if !found || string(cached.([]byte)) != newer {
+		t.Fatalf("cached = %q, want the newer generation's cues kept", cached)
+	}
+	if !after.Equal(expiration) {
+		t.Fatal("a stale request renewed the newer generation's entry")
 	}
 }
 

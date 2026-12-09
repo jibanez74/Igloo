@@ -78,7 +78,8 @@ func (c *generationCache[T]) invalidatePrefix(prefix string) {
 
 	c.gen++
 	for key := range c.entries.Items() {
-		if strings.HasPrefix(key, prefix) {
+		matches := strings.HasPrefix(key, prefix)
+		if matches {
 			c.entries.Delete(key)
 		}
 	}
@@ -92,18 +93,27 @@ func (c *generationCache[T]) invalidateAll() {
 	c.entries.Flush()
 }
 
+// The hit path takes no lock: an entry still cached was published after the
+// last invalidation that could have evicted it.
 func (c *generationCache[T]) resolve(key string, fill func() (T, error)) (T, error) {
-	return c.resolveAt(c.snapshot(), key, fill)
+	cached, hit := c.get(key)
+	if hit {
+		return cached, nil
+	}
+	return c.fillAt(c.snapshot(), key, fill)
 }
 
-// A rejected fill is still returned to this caller, only kept out of the cache.
-// The generation check and the publish share invalidate's critical section.
 func (c *generationCache[T]) resolveAt(gen uint64, key string, fill func() (T, error)) (T, error) {
 	cached, hit := c.getAt(gen, key)
 	if hit {
 		return cached, nil
 	}
+	return c.fillAt(gen, key, fill)
+}
 
+// A rejected fill is still returned to this caller, only kept out of the cache.
+// The generation check and the publish share invalidate's critical section.
+func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, error)) (T, error) {
 	resolved, err := fill()
 	if err != nil {
 		var zero T
