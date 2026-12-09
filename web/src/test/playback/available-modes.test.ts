@@ -5,6 +5,8 @@ import {
   getAvailableModes,
 } from "@/lib/playback";
 import type { DirectPlayAudioInfo, DirectPlayVideoInfo } from "@/lib/playback";
+import type { CanPlayProbe } from "@/lib/direct-play-probe";
+import { NO_HEVC_COPY } from "@/lib/hevc-copy";
 import type { AudioStreamType } from "@/types/movies";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 
@@ -48,6 +50,10 @@ const modesFor = (overrides: Partial<Parameters<typeof getAvailableModes>[0]> = 
       ...overrides,
     }),
   );
+
+const withProbe = (canPlay: CanPlayProbe) => ({
+  capabilities: { canPlay, hevcCopy: NO_HEVC_COPY },
+});
 
 describe("getAvailableModes container gate", () => {
   it("offers direct play for an eligible MP4 source", () => {
@@ -201,7 +207,10 @@ describe("browser-safe H.264 gate", () => {
 
   it("does not consult the probe when the static rules refuse", () => {
     const canPlay = vi.fn().mockReturnValue("probably");
-    modesFor({ video: h264Video({ bit_depth: { Int64: 10, Valid: true } }), canPlay });
+    modesFor({
+      video: h264Video({ bit_depth: { Int64: 10, Valid: true } }),
+      ...withProbe(canPlay),
+    });
     expect(canPlay).not.toHaveBeenCalled();
   });
 });
@@ -292,21 +301,21 @@ describe("directPlayModeLabel", () => {
 describe("getAvailableModes canPlayType gate", () => {
   it("asks the probe with the full RFC 6381 type string", () => {
     const canPlay = vi.fn().mockReturnValue("probably");
-    modesFor({ canPlay });
+    modesFor(withProbe(canPlay));
     expect(canPlay).toHaveBeenCalledWith(
       'video/mp4; codecs="avc1.640029, mp4a.40.2"',
     );
   });
 
   it("removes only direct when the probe refuses a statically eligible file", () => {
-    const ids = modesFor({ canPlay: () => "" });
+    const ids = modesFor(withProbe(() => ""));
     expect(ids).not.toContain("direct");
     expect(ids).toContain("remux");
   });
 
   it("never lets the probe widen eligibility past the static rules", () => {
     const canPlay = vi.fn().mockReturnValue("probably");
-    const ids = modesFor({ mimeType: "video/x-matroska", canPlay });
+    const ids = modesFor({ mimeType: "video/x-matroska", ...withProbe(canPlay) });
     expect(ids).not.toContain("direct");
     expect(canPlay).not.toHaveBeenCalled();
   });
@@ -314,7 +323,7 @@ describe("getAvailableModes canPlayType gate", () => {
   it("treats a 'maybe' answer as playable", () => {
     const ids = modesFor({
       video: h264Video({ codec_profile: nullString, codec_level: nullInt }),
-      canPlay: (typeString) => (typeString === "video/mp4" ? "maybe" : ""),
+      ...withProbe((typeString) => (typeString === "video/mp4" ? "maybe" : "")),
     });
     expect(ids).toContain("direct");
   });
@@ -351,7 +360,7 @@ describe("getAvailableModes server transcode cap", () => {
   });
 
   it("never caps direct play or remux", () => {
-    const ids = modesFor({ maxTranscodeHeight: 720, canPlay: () => "probably" });
+    const ids = modesFor({ maxTranscodeHeight: 720, ...withProbe(() => "probably") });
     expect(ids).toEqual(["direct", "remux", "720p_3mbps"]);
   });
 });

@@ -1,4 +1,4 @@
-import { prefersNativeHLS } from "@/lib/playback";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 
 export function loadHlsLight() {
   return import("hls.js/light");
@@ -9,7 +9,7 @@ export function loadHlsLight() {
  * this downloads the ~360 KB chunk alongside those requests instead.
  */
 export function preloadHlsLight() {
-  if (prefersNativeHLS) return;
+  if (browserCapabilities.nativeHls) return;
   void (async () => {
     try {
       await loadHlsLight();

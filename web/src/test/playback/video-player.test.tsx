@@ -26,7 +26,11 @@ type FakeHlsListener = (event: string, data: unknown) => void;
 
 const fakeHlsInstances = vi.hoisted(() => [] as FakeHlsInstance[]);
 const fakeHlsSupport = vi.hoisted(() => ({ supported: true }));
-const nativeHlsSupport = vi.hoisted(() => ({ supported: false }));
+const capabilities = vi.hoisted(() => ({
+  nativeHls: false,
+  hevcCopy: { decodesHevc: false, hdrDisplay: false },
+  canPlay: () => "probably",
+}));
 
 type FakeLevelDetails = { live: boolean; endSN: number };
 
@@ -46,15 +50,9 @@ type FakeHlsInstance = {
   recoverMediaErrorCalls: number;
 };
 
-vi.mock("@/lib/playback", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/playback")>();
-  return {
-    ...actual,
-    get prefersNativeHLS() {
-      return nativeHlsSupport.supported;
-    },
-  };
-});
+vi.mock("@/lib/browser-capabilities", () => ({
+  browserCapabilities: capabilities,
+}));
 
 vi.mock("hls.js/light", () => {
   class FakeHls implements FakeHlsInstance {
@@ -170,7 +168,7 @@ afterAll(() => {
 afterEach(() => {
   fakeHlsInstances.length = 0;
   fakeHlsSupport.supported = true;
-  nativeHlsSupport.supported = false;
+  capabilities.nativeHls = false;
 });
 
 type PlayerProps = React.ComponentProps<typeof VideoPlayer>;
@@ -1343,7 +1341,7 @@ function nativeManifestResponse(
 
 // Turns on native HLS and answers its manifest preflight with `fetchMock`.
 function stubNativeFetch<T extends (...args: never[]) => unknown>(fetchMock: T) {
-  nativeHlsSupport.supported = true;
+  capabilities.nativeHls = true;
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -1867,7 +1865,7 @@ describe("VideoPlayer HLS seek reporting", () => {
   });
 
   it("reports seeks on native HLS too", async () => {
-    nativeHlsSupport.supported = true;
+    capabilities.nativeHls = true;
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("#EXTM3U")));
     const { video, onSeekOutsideSession } = await renderSessionPlayer();
 

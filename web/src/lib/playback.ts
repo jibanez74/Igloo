@@ -5,15 +5,13 @@ import {
   SUBTITLE_OFF_VALUE,
 } from "@/lib/constants";
 import {
-  buildDirectPlayTypeString,
-  createCanPlayProbe,
-  type CanPlayProbe,
-} from "@/lib/direct-play-probe";
+  browserCapabilities,
+  type BrowserCapabilities,
+} from "@/lib/browser-capabilities";
+import { buildDirectPlayTypeString } from "@/lib/direct-play-probe";
 import { formatLanguageName } from "@/lib/format";
 import {
-  detectHevcCopyCapability,
   INTERLACED_FIELD_ORDERS,
-  NO_HEVC_COPY,
   remuxCopiesHevc,
   type HevcCopyCapability,
   type HevcCopyVideoInfo,
@@ -79,52 +77,6 @@ const BROWSER_COMPATIBLE_AUDIO_CODECS = ["aac", "mp3", "opus", "vorbis", "flac"]
  * MediaError, so do NOT add video/x-matroska (docs/ffmpeg.md).
  */
 const BROWSER_COMPATIBLE_MIME_TYPES = ["video/mp4"];
-
-const HLS_MSE_PROBE_TYPE = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
-
-type NativeHlsEnvironment = {
-  canPlayType: (type: string) => string;
-  mediaSource: Pick<typeof MediaSource, "isTypeSupported"> | undefined;
-};
-
-/**
- * Chrome also reports native HLS (since ~v141), which would bypass every
- * hls.js recovery rule. Only classic `MediaSource` counts, so iPhone Safari
- * (ManagedMediaSource only) keeps its native engine.
- */
-export function shouldPreferNativeHls({
-  canPlayType,
-  mediaSource,
-}: NativeHlsEnvironment): boolean {
-  const reportsNativeHls =
-    canPlayType("application/vnd.apple.mpegurl") !== "" ||
-    canPlayType("application/x-mpegURL") !== "";
-  if (!reportsNativeHls) return false;
-  return !mediaSource?.isTypeSupported(HLS_MSE_PROBE_TYPE);
-}
-
-export const prefersNativeHLS = (() => {
-  if (typeof document === "undefined") return false;
-  const v = document.createElement("video");
-  return shouldPreferNativeHls({
-    canPlayType: (type) => v.canPlayType(type),
-    mediaSource: typeof MediaSource === "undefined" ? undefined : MediaSource,
-  });
-})();
-
-export const browserHevcCopy: HevcCopyCapability = (() => {
-  if (typeof document === "undefined") return NO_HEVC_COPY;
-  const v = document.createElement("video");
-  return detectHevcCopyCapability({
-    nativeHls: prefersNativeHLS,
-    canPlayType: (type) => v.canPlayType(type),
-    mediaSource: typeof MediaSource === "undefined" ? undefined : MediaSource,
-    matchesMedia:
-      typeof window.matchMedia === "function"
-        ? (query) => window.matchMedia(query).matches
-        : undefined,
-  });
-})();
 
 const DIRECT_PLAY_AUDIO_TRACK = 0;
 
@@ -243,12 +195,9 @@ type AvailableModesArgs = {
   mimeType?: string;
   /** Software encoding is capped at 1080p; absent while settings load. */
   maxTranscodeHeight?: number;
-  canPlay?: CanPlayProbe;
-  /** A watch room passes `NO_HEVC_COPY`: the server never copies HEVC there. */
-  hevcCopy?: HevcCopyCapability;
+  /** Defaults to this browser's. A watch room passes `NO_HEVC_COPY`. */
+  capabilities?: Pick<BrowserCapabilities, "canPlay" | "hevcCopy">;
 };
-
-const defaultCanPlayProbe = createCanPlayProbe();
 
 /**
  * `resolveModeForAudioTrack` relies on remux being available whenever direct
@@ -256,6 +205,7 @@ const defaultCanPlayProbe = createCanPlayProbe();
  */
 export function getAvailableModes(args: AvailableModesArgs) {
   const { video, audioStreams, mimeType } = args;
+  const { canPlay, hevcCopy } = args.capabilities ?? browserCapabilities;
   const sourceHeight = video?.height ?? 0;
 
   const availableModes = STREAM_MODES.filter((m) => {
@@ -270,7 +220,6 @@ export function getAvailableModes(args: AvailableModesArgs) {
       if (!staticRulesPass) return false;
       // The probe may only narrow, never widen: the watch-room server enforces
       // direct ⊂ remux from the static rules alone. Keep this an AND.
-      const canPlay = args.canPlay ?? defaultCanPlayProbe;
       const typeString = buildDirectPlayTypeString(video, audioStreams?.[0]);
       return canPlay(typeString) !== "";
     }
@@ -278,10 +227,7 @@ export function getAvailableModes(args: AvailableModesArgs) {
       if (!video) return !args.videoStreamsLoaded;
       // The server refuses to copy 10-bit, 4:2:2 and 4:4:4 H.264, so remux
       // takes the same rules (and keeps direct ⊂ remux). HEVC only if declared.
-      return (
-        copiesH264(video) ||
-        remuxCopiesHevc(video, args.hevcCopy ?? browserHevcCopy)
-      );
+      return copiesH264(video) || remuxCopiesHevc(video, hevcCopy);
     }
     const withinServerCap =
       args.maxTranscodeHeight === undefined ||
@@ -314,7 +260,7 @@ function copiesH264(video: DirectPlayVideoInfo): boolean {
 export function hlsVideoCodecsFor(
   mode: StreamModeId,
   video: DirectPlayVideoInfo | undefined,
-  hevcCopy: HevcCopyCapability = browserHevcCopy,
+  hevcCopy: HevcCopyCapability = browserCapabilities.hevcCopy,
 ): "hevc" | undefined {
   if (mode !== "remux" || !video) return undefined;
   return remuxCopiesHevc(video, hevcCopy) ? "hevc" : undefined;

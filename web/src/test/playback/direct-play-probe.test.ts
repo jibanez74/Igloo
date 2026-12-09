@@ -1,8 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import {
-  buildDirectPlayTypeString,
-  createCanPlayProbe,
-} from "@/lib/direct-play-probe";
+import { describe, it, expect } from "vitest";
+import { buildDirectPlayTypeString } from "@/lib/direct-play-probe";
 
 const video = (profile: string | null, level: number | null) => ({
   codec_profile:
@@ -74,29 +71,5 @@ describe("buildDirectPlayTypeString", () => {
     ["level out of range", video("High", 999)],
   ])("falls back to bare video/mp4 for %s", (_name, v) => {
     expect(buildDirectPlayTypeString(v)).toBe("video/mp4");
-  });
-});
-
-describe("createCanPlayProbe", () => {
-  it("delegates to the injected element and reuses it across calls", () => {
-    const canPlayType = vi.fn().mockReturnValue("probably");
-    const createElement = vi.fn(() => ({ canPlayType }));
-    const probe = createCanPlayProbe(createElement);
-
-    expect(probe("video/mp4")).toBe("probably");
-    expect(probe('video/mp4; codecs="avc1.640029"')).toBe("probably");
-    expect(createElement).toHaveBeenCalledTimes(1);
-    expect(canPlayType).toHaveBeenCalledTimes(2);
-  });
-
-  it("reports 'maybe' when no media element can be created", () => {
-    const probe = createCanPlayProbe(() => null);
-    expect(probe("video/mp4")).toBe("maybe");
-  });
-
-  it("does not create the element until the first probe call", () => {
-    const createElement = vi.fn(() => ({ canPlayType: () => "" }));
-    createCanPlayProbe(createElement);
-    expect(createElement).not.toHaveBeenCalled();
   });
 });

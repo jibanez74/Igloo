@@ -31,7 +31,7 @@ import {
   PLAYER_FRAME_SHELL_CLASS,
 } from "@/lib/constants";
 import { loadHlsLight } from "@/lib/hls-loader";
-import { prefersNativeHLS } from "@/lib/playback";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import {
   releaseResponseBody,
   shouldRebaseHlsSession,
@@ -536,7 +536,7 @@ export default function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !src) return;
-    if (!isHlsSource || prefersNativeHLS) return;
+    if (!isHlsSource || browserCapabilities.nativeHls) return;
 
     settledTimeRef.current = null;
     sourceOriginRef.current = currentSessionStartSec();
@@ -804,7 +804,7 @@ export default function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !src) return;
-    if (isHlsSource && !prefersNativeHLS) return;
+    if (isHlsSource && !browserCapabilities.nativeHls) return;
 
     settledTimeRef.current = null;
     sourceOriginRef.current = isHlsSource ? currentSessionStartSec() : 0;
@@ -882,7 +882,7 @@ export default function VideoPlayer({
     if (!video || startSec <= 0) return;
     // hls.js owns the initial seek. Gated on source type: hlsRef is still null
     // on a fresh hls.js mount.
-    if (isHlsSource && !prefersNativeHLS) return;
+    if (isHlsSource && !browserCapabilities.nativeHls) return;
     if (hlsRef.current) return;
 
     if (video.readyState >= 1) {
@@ -1018,7 +1018,7 @@ export default function VideoPlayer({
                 // Native HLS (iPhone Safari) reports a segment 404 only as a
                 // network error.
                 const video = e.currentTarget;
-                const nativeHls = isHlsSource && prefersNativeHLS;
+                const nativeHls = isHlsSource && browserCapabilities.nativeHls;
                 if (nativeHls && onSessionLost) {
                   const position =
                     video.readyState >= HTMLMediaElement.HAVE_METADATA

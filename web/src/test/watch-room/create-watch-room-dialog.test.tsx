@@ -28,13 +28,13 @@ import {
 
 // A browser that takes any HEVC copy, so a room's own refusal is what keeps
 // remux off an HEVC source.
-vi.mock("@/lib/hevc-copy", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/hevc-copy")>();
-  return {
-    ...actual,
-    detectHevcCopyCapability: () => ({ decodesHevc: true, hdrDisplay: true }),
-  };
-});
+vi.mock("@/lib/browser-capabilities", () => ({
+  browserCapabilities: {
+    nativeHls: false,
+    hevcCopy: { decodesHevc: true, hdrDisplay: true },
+    canPlay: () => "probably",
+  },
+}));
 
 const createWatchRoomMock = vi.fn();
 // Lets a test end the session at a chosen moment: the dialog's own check after

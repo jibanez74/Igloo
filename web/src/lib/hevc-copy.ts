@@ -12,38 +12,6 @@ export const NO_HEVC_COPY: HevcCopyCapability = {
   hdrDisplay: false,
 };
 
-/** How the server writes a copied stream (`-tag:v hvc1`), at level 5.1. */
-export const HEVC_COPY_PROBE_TYPE = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
-
-const HDR_DISPLAY_QUERY = "(dynamic-range: high)";
-
-type HevcCopyEnvironment = {
-  nativeHls: boolean;
-  canPlayType: (type: string) => string;
-  mediaSource: Pick<typeof MediaSource, "isTypeSupported"> | undefined;
-  matchesMedia: ((query: string) => boolean) | undefined;
-};
-
-/**
- * hls.js feeds MSE, so MSE answers for it. Natively only "probably" counts:
- * a false "no" costs a transcode, a false "yes" a broken start.
- */
-export function detectHevcCopyCapability({
-  nativeHls,
-  canPlayType,
-  mediaSource,
-  matchesMedia,
-}: HevcCopyEnvironment): HevcCopyCapability {
-  const decodesHevc = nativeHls
-    ? canPlayType(HEVC_COPY_PROBE_TYPE) === "probably"
-    : mediaSource?.isTypeSupported(HEVC_COPY_PROBE_TYPE) === true;
-  if (!decodesHevc) return NO_HEVC_COPY;
-  return {
-    decodesHevc,
-    hdrDisplay: matchesMedia?.(HDR_DISPLAY_QUERY) === true,
-  };
-}
-
 export type HevcCopyVideoInfo = Pick<
   PlaybackVideoStreamType,
   "codec" | "codec_profile" | "bit_depth" | "pixel_format" | "field_order"
