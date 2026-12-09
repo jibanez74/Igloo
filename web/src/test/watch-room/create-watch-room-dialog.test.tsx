@@ -18,6 +18,7 @@ import type {
   MovieTechnicalDetailsResponse,
   SubtitleType,
 } from "@/types/movies";
+import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
@@ -33,7 +34,7 @@ vi.mock("@/lib/browser-capabilities", () => ({
     nativeHls: false,
     hevcCopy: { decodesHevc: true, hdrDisplay: true },
     canPlay: () => "probably",
-  },
+  } satisfies BrowserCapabilities,
 }));
 
 const createWatchRoomMock = vi.fn();

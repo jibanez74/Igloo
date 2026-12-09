@@ -12,6 +12,7 @@ import VideoPlayer, {
   type VideoPlayerHandle,
 } from "@/components/playback/VideoPlayer";
 import { useStreamWindow } from "@/hooks/useStreamWindow";
+import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import type { StreamWindowDecision } from "@/lib/stream-window";
 import {
   HLS_CAPACITY_RETRY_FALLBACK_SEC,
@@ -26,7 +27,7 @@ type FakeHlsListener = (event: string, data: unknown) => void;
 
 const fakeHlsInstances = vi.hoisted(() => [] as FakeHlsInstance[]);
 const fakeHlsSupport = vi.hoisted(() => ({ supported: true }));
-const capabilities = vi.hoisted(() => ({
+const capabilities = vi.hoisted((): BrowserCapabilities => ({
   nativeHls: false,
   hevcCopy: { decodesHevc: false, hdrDisplay: false },
   canPlay: () => "probably",

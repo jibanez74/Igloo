@@ -173,4 +173,14 @@ describe("browserCapabilities", () => {
     expect(browserCapabilities.hevcCopy).toEqual(NO_HEVC_COPY);
     expect(browserCapabilities.canPlay("video/mp4")).toBe("probably");
   });
+
+  it("answers every probe from the element it made at load", () => {
+    const createElement = vi.spyOn(document, "createElement");
+
+    browserCapabilities.canPlay("video/mp4");
+    browserCapabilities.canPlay('video/mp4; codecs="avc1.640029"');
+
+    expect(createElement).not.toHaveBeenCalled();
+    createElement.mockRestore();
+  });
 });

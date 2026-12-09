@@ -91,9 +91,9 @@ export default function CreateWatchRoomDialog({
     mimeType,
     maxTranscodeHeight:
       playbackSettingsFromResponse(playbackSettingsData)?.max_transcode_height,
-    // The server never copies HEVC into a room.
     capabilities: {
       canPlay: browserCapabilities.canPlay,
+      // The server never copies HEVC into a room.
       hevcCopy: NO_HEVC_COPY,
     },
   });

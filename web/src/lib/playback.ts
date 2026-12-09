@@ -195,7 +195,7 @@ type AvailableModesArgs = {
   mimeType?: string;
   /** Software encoding is capped at 1080p; absent while settings load. */
   maxTranscodeHeight?: number;
-  /** Defaults to this browser's. A watch room passes `NO_HEVC_COPY`. */
+  /** Defaults to this browser's. A watch room passes `hevcCopy: NO_HEVC_COPY`. */
   capabilities?: Pick<BrowserCapabilities, "canPlay" | "hevcCopy">;
 };
 

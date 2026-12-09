@@ -16,6 +16,7 @@ import {
 } from "@/lib/playback-preferences";
 import type { PlaySearchParams } from "@/lib/route-search";
 import type { AuthUser } from "@/types/user";
+import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import type { DevicePlaybackPreferences, StreamModeId } from "@/types/playback";
 import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
 import {
@@ -26,7 +27,7 @@ import {
 import { createTestQueryClient, queryClientWrapper } from "../helpers/render";
 
 // No HEVC copy by default, like jsdom.
-const capabilities = vi.hoisted(() => ({
+const capabilities = vi.hoisted((): BrowserCapabilities => ({
   nativeHls: false,
   hevcCopy: { decodesHevc: false, hdrDisplay: false },
   canPlay: () => "probably",

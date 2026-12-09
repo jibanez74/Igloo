@@ -21,6 +21,7 @@ import type {
 } from "@/types/movies";
 import type { PrerollTrailer } from "@/types/playback";
 import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import { stubMediaElement } from "../helpers/dom";
 import {
   nullableFloat64,
@@ -61,7 +62,7 @@ vi.mock("@/hooks/useYouTubePlayer", () => ({
 
 // jsdom has no MediaSource, so a test that reaches HLS opts into the native
 // path the player uses on Safari.
-const capabilities = vi.hoisted(() => ({
+const capabilities = vi.hoisted((): BrowserCapabilities => ({
   nativeHls: false,
   hevcCopy: { decodesHevc: false, hdrDisplay: false },
   canPlay: () => "probably",

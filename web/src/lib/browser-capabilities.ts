@@ -1,7 +1,7 @@
 import type { CanPlayProbe } from "@/lib/direct-play-probe";
 import { NO_HEVC_COPY, type HevcCopyCapability } from "@/lib/hevc-copy";
 
-/** What this browser's playback engine can take, read once per page load. */
+/** `nativeHls` and `hevcCopy` are decided once per page load. */
 export type BrowserCapabilities = {
   /** The element plays HLS itself, so hls.js is not used. */
   nativeHls: boolean;

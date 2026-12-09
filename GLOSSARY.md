@@ -25,7 +25,7 @@ The stored judgment of whether a file's video can be copied into HLS segments, r
 _Avoid_: remux cache, validation result
 
 **Browser capabilities**:
-What the web client's browser can play, read once per page load: whether it plays HLS natively or through hls.js, whether that engine takes an HEVC copy (and the display HDR), and its answer for a direct-play type.
+What the web client's browser can play: whether it plays HLS natively or through hls.js and whether that engine takes an HEVC copy (and the display HDR), both decided once per page load, and its answer for a file's direct-play type.
 _Avoid_: browser support, feature detection
 
 **Watch room**:
