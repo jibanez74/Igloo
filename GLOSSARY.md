@@ -31,3 +31,9 @@ _Avoid_: browser support, feature detection
 **Watch room**:
 A shared, synchronized viewing of one title by several viewers; when it streams over HLS, they all share one **HLS session**.
 _Avoid_: party, group session
+
+## Music
+
+**Music queue**:
+The tracks the music player moves through, opened by one start: an album, a playlist, a row in a list, Shuffle all or Play all. A new start or Stop ends it, and work still in flight for an ended queue is dropped. Shuffle all and Play all refill theirs as the listener nears the end.
+_Avoid_: playlist (a saved list of tracks), now-playing list

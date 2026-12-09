@@ -1998,6 +1998,7 @@ require the full playback test pass.
   auto-focus runs once, and a swap that unmounts the focused control would
   otherwise strand focus on the dialog container.
 - **Audio player** (`AudioPlayer.tsx`, app-wide via `AudioPlayerContext`;
+  the queue it moves through lives in `lib/music-queue.ts`;
   chrome split into `NowPlayingDialog`, `MiniPlayerBar`, and the shared
   `PlayerTransportControls`, with `useAudioPlaybackKeyboard` and
   `useAudioMediaSession` behind it):
