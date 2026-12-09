@@ -66,28 +66,6 @@ export function dedupeById<T extends { id: number }>(items: T[]): T[] {
   });
 }
 
-// Returns the input untouched when nothing needs trimming.
-export function trimQueueHistory<T extends { id: number }>(
-  tracks: T[],
-  currentTrackId: number | null,
-  keepBehind: number,
-): { tracks: T[]; dropped: T[] } {
-  const currentIndex =
-    currentTrackId === null
-      ? -1
-      : tracks.findIndex(track => track.id === currentTrackId);
-  const dropCount = currentIndex - keepBehind;
-
-  if (dropCount <= 0) {
-    return { tracks, dropped: [] };
-  }
-
-  return {
-    tracks: tracks.slice(dropCount),
-    dropped: tracks.slice(0, dropCount),
-  };
-}
-
 export function shuffleArray<T>(array: T[]) {
   const shuffled = [...array];
 

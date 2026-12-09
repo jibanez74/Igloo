@@ -1,0 +1,411 @@
+import type { getShuffleTracks, getTracksPaginated } from "@/lib/api";
+import {
+  convertToAudioTrack,
+  dedupeById,
+  extractTrackMetadata,
+  shuffleArray,
+} from "@/lib/audio-utils";
+import {
+  SHUFFLE_EXCLUDE_LIMIT,
+  SHUFFLE_TRACKS_LIMIT,
+  TRACKS_INFINITE_PAGE_SIZE,
+} from "@/lib/constants";
+import type { AlbumInfoType, PlayableTrackData } from "@/types/audio-player";
+import type { TrackType } from "@/types/music";
+
+const LOAD_AHEAD_TRACKS = 10;
+// Played tracks kept for previous-track navigation when a batch is appended.
+const MAX_TRACKS_BEHIND = 50;
+
+/** A queued track with what the player shows for it. */
+export type QueueEntry = {
+  track: TrackType;
+  cover: string | null;
+  albumTitle: string;
+  musician: string | null;
+};
+
+export type MusicQueueView = {
+  /** A new start or Stop changes it; late work names the queue it was for. */
+  queueId: number;
+  current: QueueEntry | null;
+  /** 1-based, counting tracks trimmed from the history; 0 when idle. */
+  position: number;
+  total: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+};
+
+export type QueueStart = {
+  queueId: number;
+  /** The playing track opens the new queue too, so its stream does not reload. */
+  keptTrack: boolean;
+};
+
+export type MusicQueueDeps = {
+  getShuffleTracks: typeof getShuffleTracks;
+  getTracksPaginated: typeof getTracksPaginated;
+  /** The album's current cover; undefined when the lookup failed. */
+  fetchAlbumCover: (albumId: number) => Promise<string | null | undefined>;
+  /** An endless shuffle asked for more and the library had nothing left. */
+  onLibraryExhausted: () => void;
+};
+
+export type MusicQueue = ReturnType<typeof createMusicQueue>;
+
+type QueueMode = "fixed" | "shuffle" | "playAll";
+
+/** Mixed lists: every track shows its own cover, artist and album. */
+export function listQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
+  return rawTracks.map(raw => ({
+    track: convertToAudioTrack(raw),
+    ...extractTrackMetadata(raw),
+  }));
+}
+
+/** rawTracks give a track its own display; the rest take albumInfo. */
+export function toQueueEntries(
+  tracks: TrackType[],
+  albumInfo: AlbumInfoType,
+  rawTracks?: PlayableTrackData[],
+): QueueEntry[] {
+  const own = new Map(
+    (rawTracks ?? []).map(raw => [raw.id, extractTrackMetadata(raw)]),
+  );
+  const shared = {
+    cover: albumInfo.cover,
+    albumTitle: albumInfo.title,
+    musician: albumInfo.musician,
+  };
+
+  return tracks.map(track => ({ track, ...(own.get(track.id) ?? shared) }));
+}
+
+/**
+ * The tracks the player moves through. A start or Stop ends the queue, and
+ * work still in flight for an ended queue is dropped. Shuffle all and Play all
+ * refill themselves as the listener nears the end.
+ */
+export function createMusicQueue(deps: MusicQueueDeps) {
+  let entries: QueueEntry[] = [];
+  let currentIndex = -1;
+  let mode: QueueMode = "fixed";
+  let trimmedCount = 0;
+  let queueId = 0;
+
+  // Shuffle all / Play all await their first page before a queue exists, so
+  // queueId cannot fence them (bumping it early orphans the playing queue on
+  // failure). A start that is no longer the latest drops its answer silently.
+  let startIntent = 0;
+
+  // Without this latch the refill re-asks an exhausted library and re-notifies
+  // on every advance. A new queue has a new id, which clears it.
+  let exhaustedQueueId: number | null = null;
+
+  let playAllOffset = 0;
+  let playAllTotal = 0;
+
+  // Keyed by queue, so a refill for a replaced queue does not lock out the new
+  // one.
+  let refillingQueueId: number | null = null;
+
+  const listeners = new Set<() => void>();
+
+  const buildView = (): MusicQueueView => ({
+    queueId,
+    current: entries[currentIndex] ?? null,
+    position: currentIndex < 0 ? 0 : trimmedCount + currentIndex + 1,
+    total: trimmedCount + entries.length,
+    hasPrevious: currentIndex > 0,
+    hasNext: currentIndex >= 0 && currentIndex < entries.length - 1,
+  });
+
+  let view = buildView();
+
+  const publish = () => {
+    view = buildView();
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const fetchShuffleBatch = async (forQueueId: number) => {
+    if (exhaustedQueueId === forQueueId) {
+      return [];
+    }
+
+    const knownIds = [...new Set(entries.map(entry => entry.track.id))];
+
+    const response = await deps.getShuffleTracks(
+      SHUFFLE_TRACKS_LIMIT,
+      knownIds.slice(-SHUFFLE_EXCLUDE_LIMIT),
+    );
+    // Everything after the await belongs to forQueueId's queue; a replacement
+    // started meanwhile must not inherit any of it.
+    if (response.error || queueId !== forQueueId) {
+      return [];
+    }
+
+    // Exclusions cover everything left.
+    if (response.data.tracks.length === 0) {
+      exhaustedQueueId = forQueueId;
+      deps.onLibraryExhausted();
+      return [];
+    }
+
+    // The server honours only the first SHUFFLE_EXCLUDE_LIMIT ids.
+    const excluded = new Set(knownIds);
+
+    return listQueueEntries(
+      response.data.tracks.filter(track => !excluded.has(track.id)),
+    );
+  };
+
+  const fetchPlayAllBatch = async (forQueueId: number) => {
+    if (playAllOffset >= playAllTotal) {
+      return [];
+    }
+
+    // Read before the await, never after: a restart resets it, and a later `+=`
+    // would skip a page the new queue never fetched.
+    const offset = playAllOffset;
+
+    const response = await deps.getTracksPaginated(
+      TRACKS_INFINITE_PAGE_SIZE,
+      offset,
+    );
+    if (response.error || queueId !== forQueueId) {
+      return [];
+    }
+
+    // The library shrank under us: treat the cursor as the end.
+    if (response.data.tracks.length === 0) {
+      playAllTotal = offset;
+      return [];
+    }
+
+    playAllOffset = offset + response.data.tracks.length;
+
+    return listQueueEntries(response.data.tracks);
+  };
+
+  const refill = async (forQueueId: number, forMode: "shuffle" | "playAll") => {
+    refillingQueueId = forQueueId;
+
+    let batch: QueueEntry[] = [];
+    try {
+      batch =
+        forMode === "shuffle"
+          ? await fetchShuffleBatch(forQueueId)
+          : await fetchPlayAllBatch(forQueueId);
+    } catch {
+      // The listener keeps the queue they have.
+    }
+
+    // A straggler from a replaced queue must not unlock a live fetch.
+    if (refillingQueueId === forQueueId) {
+      refillingQueueId = null;
+    }
+
+    // An empty answer is not asked again until the next advance.
+    if (batch.length === 0 || queueId !== forQueueId) {
+      return;
+    }
+
+    const dropCount = Math.max(0, currentIndex - MAX_TRACKS_BEHIND);
+    entries = [...entries.slice(dropCount), ...batch];
+    currentIndex -= dropCount;
+    trimmedCount += dropCount;
+    queueChanged();
+  };
+
+  const queueChanged = () => {
+    publish();
+
+    const isLow =
+      currentIndex >= 0 && entries.length - currentIndex < LOAD_AHEAD_TRACKS;
+    if (mode !== "fixed" && isLow && refillingQueueId !== queueId) {
+      void refill(queueId, mode);
+    }
+  };
+
+  const open = (
+    opened: QueueEntry[],
+    startIndex: number,
+    openedMode: QueueMode,
+    playAll = { offset: 0, total: 0 },
+  ): QueueStart => {
+    const keptTrack =
+      view.current !== null &&
+      view.current.track.id === opened[startIndex].track.id;
+
+    queueId += 1;
+    startIntent += 1;
+    entries = opened;
+    currentIndex = startIndex;
+    mode = openedMode;
+    trimmedCount = 0;
+    playAllOffset = playAll.offset;
+    playAllTotal = playAll.total;
+    queueChanged();
+
+    return { queueId, keptTrack };
+  };
+
+  // Claimed before the caller's await, so anything meanwhile outranks it.
+  const beginStart = () => {
+    const intent = ++startIntent;
+    return () => startIntent === intent;
+  };
+
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    getView: () => view,
+
+    /** Replaces the queue. `startIndex` must name one of `opened`. */
+    start: (opened: QueueEntry[], startIndex: number) =>
+      open(opened, startIndex, "fixed"),
+
+    /** Shuffle all / Play all. Rejects when the first page fails. */
+    startEndless: async (
+      endlessMode: "shuffle" | "playAll",
+    ): Promise<QueueStart | "empty" | "superseded"> => {
+      const isCurrent = beginStart();
+
+      if (endlessMode === "shuffle") {
+        const response = await deps.getShuffleTracks(SHUFFLE_TRACKS_LIMIT);
+        // Before the error too, so a stale failure reaches no one.
+        if (!isCurrent()) return "superseded";
+        // apiRequest resolves an error envelope: throw, or the caller's catch
+        // never runs.
+        if (response.error) {
+          throw new Error(response.message || "Failed to fetch shuffle tracks");
+        }
+        if (response.data.tracks.length === 0) return "empty";
+
+        // Later batches exclude queued ids; this covers repeats within the
+        // first.
+        return open(
+          listQueueEntries(dedupeById(response.data.tracks)),
+          0,
+          "shuffle",
+        );
+      }
+
+      const response = await deps.getTracksPaginated(
+        TRACKS_INFINITE_PAGE_SIZE,
+        0,
+      );
+      if (!isCurrent()) return "superseded";
+      if (response.error) {
+        throw new Error(response.message || "Failed to fetch tracks");
+      }
+      if (response.data.tracks.length === 0) return "empty";
+
+      return open(listQueueEntries(response.data.tracks), 0, "playAll", {
+        offset: response.data.tracks.length,
+        total: response.data.total,
+      });
+    },
+
+    /**
+     * For a playlist whose later pages arrive while it plays. Tracks for a
+     * replaced queue and ids already queued are dropped. reshuffleTail: a
+     * shuffled batch appended to a shuffled queue is not a shuffle of it all.
+     */
+    extend: (
+      forQueueId: number,
+      extra: QueueEntry[],
+      options?: { reshuffleTail?: boolean },
+    ) => {
+      if (queueId !== forQueueId) return;
+
+      const present = new Set(entries.map(entry => entry.track.id));
+      const appended = extra.filter(entry => !present.has(entry.track.id));
+      if (appended.length === 0) return;
+
+      // The button promised a shuffle of the whole playlist, so the unplayed
+      // rest is re-shuffled; the played part keeps the current track's place.
+      entries =
+        options?.reshuffleTail && currentIndex >= 0
+          ? [
+              ...entries.slice(0, currentIndex + 1),
+              ...shuffleArray([
+                ...entries.slice(currentIndex + 1),
+                ...appended,
+              ]),
+            ]
+          : [...entries, ...appended];
+      queueChanged();
+    },
+
+    /** Moves to the next or previous track; a no-op at either end. */
+    step: (direction: -1 | 1) => {
+      const target = currentIndex + direction;
+      if (currentIndex < 0 || target < 0 || target >= entries.length) return;
+
+      currentIndex = target;
+      queueChanged();
+    },
+
+    stop: () => {
+      // The new id drops a batch in flight; the intent drops a Shuffle all /
+      // Play all still waiting for its first page.
+      queueId += 1;
+      startIntent += 1;
+      entries = [];
+      currentIndex = -1;
+      mode = "fixed";
+      trimmedCount = 0;
+      playAllOffset = 0;
+      playAllTotal = 0;
+      publish();
+    },
+
+    isLive: (forQueueId: number) => queueId === forQueueId,
+
+    beginStart,
+
+    /**
+     * Artwork changes leave the queue holding dead URLs outside the query
+     * cache; each downloaded cover is replaced by its album's current one,
+     * playing track first.
+     */
+    refreshArtwork: async () => {
+      const albumByStaleCover = new Map<string, number>();
+      const playingFirst =
+        currentIndex >= 0 ? [entries[currentIndex], ...entries] : entries;
+      for (const { track, cover } of playingFirst) {
+        const isCopy = cover?.startsWith("/api/static/") ?? false;
+        if (
+          cover &&
+          isCopy &&
+          track.album_id.Valid &&
+          !albumByStaleCover.has(cover)
+        ) {
+          albumByStaleCover.set(cover, track.album_id.Int64);
+        }
+      }
+
+      const forQueueId = queueId;
+      for (const [staleCover, albumId] of albumByStaleCover) {
+        const freshCover = await deps.fetchAlbumCover(albumId);
+        if (queueId !== forQueueId) return;
+        if (freshCover === undefined) continue;
+
+        if (!entries.some(entry => entry.cover === staleCover)) continue;
+
+        entries = entries.map(entry =>
+          entry.cover === staleCover ? { ...entry, cover: freshCover } : entry,
+        );
+        publish();
+      }
+    },
+  };
+}

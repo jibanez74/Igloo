@@ -11,13 +11,16 @@ import { playMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
 
 type AudioPlayerProps = {
   track: TrackType | null;
-  tracks: TrackType[];
-  // Added back into "Track N of M", so the counter never jumps backwards.
-  trimmedCount?: number;
   albumCover: string | null;
   albumTitle: string;
   musicianName: string | null;
-  onTrackChange: (track: TrackType) => void;
+  // "Track N of M".
+  trackPosition: number;
+  trackTotal: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
   onClose?: () => void;
   audioRef: React.RefObject<HTMLAudioElement | null>;
   isPlaying: boolean;
@@ -33,12 +36,15 @@ const PREVIOUS_TRACK_ARIA_LABEL = "Previous track";
 
 export default function AudioPlayer({
   track,
-  tracks,
-  trimmedCount = 0,
   albumCover,
   albumTitle,
   musicianName,
-  onTrackChange,
+  trackPosition,
+  trackTotal,
+  hasPrevious,
+  hasNext,
+  onPrevious,
+  onNext,
   onClose,
   audioRef,
   isPlaying,
@@ -93,9 +99,6 @@ export default function AudioPlayer({
     setLastState({ trackId: currentTrackId, isPlaying });
   }
 
-  const currentIndex = track ? tracks.findIndex(t => t.id === track.id) : -1;
-  const hasPrevious = currentIndex > 0;
-  const hasNext = currentIndex < tracks.length - 1 && currentIndex !== -1;
   const nextAriaLabel = hasNext ? "Next track" : "No next track";
   const previousAriaLabel =
     hasPrevious && currentTime <= RESTART_THRESHOLD_SECONDS
@@ -120,7 +123,7 @@ export default function AudioPlayer({
     const audio = audioRef.current;
 
     if (hasPrevious && (audio?.currentTime ?? 0) <= RESTART_THRESHOLD_SECONDS) {
-      onTrackChange(tracks[currentIndex - 1]);
+      onPrevious();
       return;
     }
 
@@ -204,7 +207,7 @@ export default function AudioPlayer({
 
   const handleAudioEnded = useEffectEvent(() => {
     if (hasNext) {
-      onTrackChange(tracks[currentIndex + 1]);
+      onNext();
     } else {
       onPlayStateChange(false);
       setCurrentTime(0);
@@ -253,7 +256,7 @@ export default function AudioPlayer({
 
   const playNext = () => {
     if (hasNext) {
-      onTrackChange(tracks[currentIndex + 1]);
+      onNext();
     }
   };
 
@@ -323,8 +326,8 @@ export default function AudioPlayer({
         duration={duration}
         onSeek={handleSeek}
         audioRef={audioRef}
-        trackPosition={trimmedCount + currentIndex + 1}
-        trackTotal={trimmedCount + tracks.length}
+        trackPosition={trackPosition}
+        trackTotal={trackTotal}
         transport={{ ...transport, playPauseButtonRef }}
       />
 
