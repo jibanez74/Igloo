@@ -1048,6 +1048,33 @@ describe("refreshArtwork", () => {
     ]);
   });
 
+  // The provider re-renders on every publication; a later track's cover is
+  // read when that track comes up.
+  it("tells its subscribers only when the playing track's cover changed", async () => {
+    const { queue, fetchAlbumCover } = makeQueue();
+    fetchAlbumCover.mockImplementation(async albumId =>
+      albumId === 1 ? stoneCover : "https://i.scdn.co/image/album-2",
+    );
+    queue.start(mixedQueue(), 0);
+    const listener = vi.fn();
+    queue.subscribe(listener);
+
+    // Album 1 answers with the cover the queue already holds; album 2 is not
+    // playing.
+    await queue.refreshArtwork();
+    expect(listener).not.toHaveBeenCalled();
+
+    queue.step(1);
+    expect(queue.getView().current?.cover).toBe("https://i.scdn.co/image/album-2");
+
+    fetchAlbumCover.mockResolvedValue("https://i.scdn.co/image/album-1");
+    queue.step(-1);
+    listener.mockClear();
+    await queue.refreshArtwork();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(queue.getView().current?.cover).toBe("https://i.scdn.co/image/album-1");
+  });
+
   it("replaces an album queue's shared cover on every track", async () => {
     const { queue, fetchAlbumCover } = makeQueue();
     fetchAlbumCover.mockResolvedValue(null);

@@ -423,14 +423,16 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       for (const [staleCover, albumId] of albumByStaleCover) {
         const freshCover = await deps.fetchAlbumCover(albumId);
         if (queueId !== forQueueId) return;
-        if (freshCover === undefined) continue;
+        if (freshCover === undefined || freshCover === staleCover) continue;
 
-        if (!entries.some(entry => entry.cover === staleCover)) continue;
-
+        const playing = entries[currentIndex];
         entries = entries.map(entry =>
           entry.cover === staleCover ? { ...entry, cover: freshCover } : entry,
         );
-        publish();
+        // A cover the player is not showing changes nothing in the view.
+        if (entries[currentIndex] !== playing) {
+          publish();
+        }
       }
     },
   };
