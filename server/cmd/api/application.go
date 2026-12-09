@@ -77,7 +77,7 @@ type Application struct {
 	SearchVocab            searchVocabCache
 	SearchStatements       searchStatements
 	HLS                    *hlsSessionRegistry
-	SubtitleVTTCache       *cache.Cache
+	SubtitleVTTCache       *generationCache[[]byte]
 	SubtitleExtractGroup   singleflight.Group
 	WatchRoomHub           *WatchRoomHub
 	QuickConnect           *QuickConnectBroker
@@ -125,9 +125,6 @@ type Application struct {
 		RequestChanges()
 		Revert(ctx context.Context) error
 	}
-
-	SubtitleVTTCacheMu         sync.Mutex
-	SubtitleVTTCacheGeneration uint64
 
 	SubtitleStreamSlots chan struct{}
 	// One copy of a track is shared between streams that ask for it; the
@@ -557,7 +554,7 @@ func (app *Application) endDeletedUserRooms(ctx context.Context, rooms deletedUs
 func (app *Application) invalidateCommittedMovie(movieID int64) {
 	// Track copies first, so a new WebVTT generation cannot convert an old copy.
 	app.invalidateSubtitleTrackCache(mediaKindMovie, movieID)
-	app.invalidateSubtitleVTTCache(mediaKindMovie, movieID)
+	app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(mediaKindMovie), movieID))
 	app.StreamFileCache.invalidate(movieStreamFileKey(movieID))
 	app.MovieStreamsCache.invalidate(movieStreamsKey(movieID))
 	app.HLS.invalidateFile(mediaKindMovie, movieID)
@@ -571,7 +568,7 @@ func (app *Application) invalidateCommittedMovie(movieID int64) {
 func (app *Application) invalidateCommittedShowFile(fileID int64, episodeIDs []int64) {
 	// Track copies first, so a new WebVTT generation cannot convert an old copy.
 	app.invalidateSubtitleTrackCache(mediaKindEpisode, fileID)
-	app.invalidateSubtitleVTTCache(mediaKindEpisode, fileID)
+	app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(mediaKindEpisode), fileID))
 	for _, episodeID := range episodeIDs {
 		app.StreamFileCache.invalidate(episodeStreamFileKey(episodeID))
 	}
@@ -588,7 +585,7 @@ func (app *Application) initRuntimeCaches() {
 		MaxPersonalSessionsPerUser: configuredHLSMaxPersonalSessionsPerUser(),
 	})
 
-	app.SubtitleVTTCache = cache.New(subtitleCacheTTL, subtitleCacheCleanup)
+	app.SubtitleVTTCache = newSlidingGenerationCache[[]byte](subtitleCacheTTL, subtitleCacheCleanup)
 	app.SubtitleStreamSlots = make(chan struct{}, subtitleStreamMaxOpen)
 	app.SubtitleTrackExtractSlot = make(chan struct{}, 1)
 	app.SubtitleTrackSmallExtractSlot = make(chan struct{}, 1)

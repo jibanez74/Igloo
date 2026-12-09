@@ -87,3 +87,143 @@ func TestGenerationCacheDoesNotPublishAFailedFill(t *testing.T) {
 		t.Error("a failed fill was published")
 	}
 }
+
+// A request that read its rows before an invalidation would serve the new
+// entry under its old stream mapping, and renewing it would keep the newer
+// generation's entry alive on a stale reader's behalf.
+func TestGenerationCacheStaleSnapshotNeitherReadsNorRenews(t *testing.T) {
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	stale := c.snapshot()
+	c.invalidatePrefix("sub:movie:1:")
+	c.entries.Set("sub:movie:1:2", "new cues", time.Minute)
+	_, before, _ := c.entries.GetWithExpiration("sub:movie:1:2")
+
+	_, hit := c.getAt(stale, "sub:movie:1:2")
+	if hit {
+		t.Fatal("a stale snapshot read the newer generation's entry")
+	}
+	_, after, _ := c.entries.GetWithExpiration("sub:movie:1:2")
+	if !after.Equal(before) {
+		t.Fatal("a stale snapshot renewed the newer generation's entry")
+	}
+}
+
+func TestGenerationCacheRenewsOnHitOnlyWhenSliding(t *testing.T) {
+	tests := []struct {
+		name        string
+		c           *generationCache[string]
+		wantRenewed bool
+	}{
+		{"sliding", newSlidingGenerationCache[string](time.Hour, time.Hour), true},
+		{"fixed", newGenerationCache[string](time.Hour, time.Hour), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.c.entries.Set("key", "value", time.Minute)
+
+			_, hit := tt.c.getAt(tt.c.snapshot(), "key")
+			if !hit {
+				t.Fatal("current snapshot missed")
+			}
+			_, expiration, _ := tt.c.entries.GetWithExpiration("key")
+			renewed := time.Until(expiration) > 30*time.Minute
+			if renewed != tt.wantRenewed {
+				t.Errorf("entry expires in %s after a hit, want renewed %t", time.Until(expiration), tt.wantRenewed)
+			}
+		})
+	}
+}
+
+// The snapshot is taken before the caller's own reads, so an invalidation that
+// lands before the fill starts must still keep the fill out.
+func TestGenerationCacheResolveAtDropsAFillAfterAnEarlierInvalidation(t *testing.T) {
+	c := newTestGenerationCache()
+	gen := c.snapshot()
+	c.invalidate("movie:1")
+
+	filled := false
+	resolved, err := c.resolveAt(gen, "movie:1", func() (string, error) {
+		filled = true
+		return "stale", nil
+	})
+	must.NoErr(t, err, "resolveAt")
+	if !filled || resolved != "stale" {
+		t.Fatalf("resolveAt = %q (filled %t), want the fill's value", resolved, filled)
+	}
+	_, published := c.get("movie:1")
+	if published {
+		t.Error("a fill from before the invalidation was published")
+	}
+}
+
+func TestGenerationCacheInvalidatePrefix(t *testing.T) {
+	c := newTestGenerationCache()
+	c.entries.SetDefault("sub:movie:1:2", "a")
+	c.entries.SetDefault("sub:movie:1:3", "b")
+	c.entries.SetDefault("sub:movie:12:2", "other file")
+	c.entries.SetDefault("sub:episode:1:2", "other kind")
+
+	_, err := c.resolve("sub:movie:1:4", func() (string, error) {
+		c.invalidatePrefix("sub:movie:1:")
+		return "stale", nil
+	})
+	must.NoErr(t, err, "resolve")
+
+	for _, key := range []string{"sub:movie:1:2", "sub:movie:1:3", "sub:movie:1:4"} {
+		_, hit := c.get(key)
+		if hit {
+			t.Errorf("%s survived invalidatePrefix", key)
+		}
+	}
+	for _, key := range []string{"sub:movie:12:2", "sub:episode:1:2"} {
+		_, hit := c.get(key)
+		if !hit {
+			t.Errorf("invalidatePrefix removed unrelated %s", key)
+		}
+	}
+}
+
+func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	c.entries.Set("key", "cached", time.Minute)
+
+	resolved, err := c.resolveAt(c.snapshot(), "key", func() (string, error) {
+		t.Fatal("a hit ran the fill")
+		return "", nil
+	})
+	must.NoErr(t, err, "resolveAt")
+	must.Eq(t, "resolveAt", resolved, "cached")
+	_, expiration, _ := c.entries.GetWithExpiration("key")
+	renewed := time.Until(expiration) > 30*time.Minute
+	if !renewed {
+		t.Errorf("entry expires in %s after a hit, want about an hour", time.Until(expiration))
+	}
+}
+
+// Stream-file lookups sit on every range request; a warm hit must not wait on
+// an invalidation, nor turn into a database read because one landed.
+func TestGenerationCacheResolveHitSkipsGenerationMutex(t *testing.T) {
+	c := newTestGenerationCache()
+	c.entries.Set("movie:1", "path", time.Minute)
+	_, before, _ := c.entries.GetWithExpiration("movie:1")
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	done := make(chan string, 1)
+	go func() {
+		resolved, _ := c.resolve("movie:1", func() (string, error) {
+			return "filled", nil
+		})
+		done <- resolved
+	}()
+	select {
+	case resolved := <-done:
+		must.Eq(t, "resolve", resolved, "path")
+	case <-time.After(5 * time.Second):
+		t.Fatal("a warm hit waited on the generation lock")
+	}
+	_, after, _ := c.entries.GetWithExpiration("movie:1")
+	if !after.Equal(before) {
+		t.Error("a hit on a fixed-TTL cache renewed the entry")
+	}
+}

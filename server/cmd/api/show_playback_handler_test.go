@@ -684,8 +684,8 @@ func TestInvalidateCommittedShowFile_EvictsOnlyThatFile(t *testing.T) {
 	app.HLS.sessions.SetDefault(episodeKey, &HLSSession{Media: episodeRef(fixture.Episode1), FileID: fixture.FileID, TempDir: t.TempDir()})
 	app.HLS.sessions.SetDefault(otherEpisodeKey, &HLSSession{Media: episodeRef(77), FileID: fixture.FileID + 1000, TempDir: t.TempDir()})
 	app.HLS.sessions.SetDefault(movieKey, &HLSSession{Media: movieRef(fixture.FileID), FileID: fixture.FileID, TempDir: t.TempDir()})
-	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("episode", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
-	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("movie", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
+	app.SubtitleVTTCache.entries.Set(helpers.SubtitleCacheKey("episode", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
+	app.SubtitleVTTCache.entries.Set(helpers.SubtitleCacheKey("movie", fixture.FileID, 2), []byte("WEBVTT\n"), subtitleCacheTTL)
 	_, err := app.episodeStreamFile(context.Background(), fixture.Episode1)
 	must.NoErr(t, err, "warm stream file cache")
 
@@ -701,10 +701,12 @@ func TestInvalidateCommittedShowFile_EvictsOnlyThatFile(t *testing.T) {
 	if _, ok := app.HLS.sessions.Get(movieKey); !ok {
 		t.Fatal("movie session with the same file id was evicted")
 	}
-	if _, ok := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("episode", fixture.FileID, 2)); ok {
+	_, episodeCached := app.SubtitleVTTCache.entries.Get(helpers.SubtitleCacheKey("episode", fixture.FileID, 2))
+	if episodeCached {
 		t.Fatal("episode subtitle cache survived")
 	}
-	if _, ok := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", fixture.FileID, 2)); !ok {
+	_, movieCached := app.SubtitleVTTCache.entries.Get(helpers.SubtitleCacheKey("movie", fixture.FileID, 2))
+	if !movieCached {
 		t.Fatal("movie subtitle cache with the same file id was evicted")
 	}
 	if _, ok := app.StreamFileCache.get(episodeStreamFileKey(fixture.Episode1)); ok {
@@ -736,7 +738,8 @@ func TestEpisodeSubtitleWebVTT_ExtractsSharesTheFileCacheAndRejectsBitmaps(t *te
 	if second.Code != http.StatusOK || fake.SubtitleCallCount() != 1 {
 		t.Fatalf("sibling = %d, extractor calls = %d, want one extraction", second.Code, fake.SubtitleCallCount())
 	}
-	if _, ok := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("episode", fixture.FileID, testSubtitleStreamIndex)); !ok {
+	_, cached := app.SubtitleVTTCache.entries.Get(helpers.SubtitleCacheKey("episode", fixture.FileID, testSubtitleStreamIndex))
+	if !cached {
 		t.Fatal("cache is not keyed on the episode's file")
 	}
 

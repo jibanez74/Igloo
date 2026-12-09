@@ -150,7 +150,7 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		t.Run(track.name, func(t *testing.T) {
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=3.5", track.movieID, track.trackIndex)
 			fromMediaFile := get(t, vttPath)
-			app.SubtitleVTTCache.Flush()
+			app.SubtitleVTTCache.entries.Flush()
 			ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: track.movieID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: track.sourcePath}
 			app.cacheSubtitleTrack(ref)
 			if app.cachedSubtitleTrack(ref) == "" {

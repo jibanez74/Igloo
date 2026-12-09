@@ -61,7 +61,7 @@ func TestSubtitleWebVTT_ShiftsCuesBySessionStart(t *testing.T) {
 	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
 
 	absolute := "WEBVTT\n\n00:10:05.000 --> 00:10:07.000\nLine\n"
-	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("movie", movieID, 2), []byte(absolute), subtitleCacheTTL)
+	app.SubtitleVTTCache.entries.Set(helpers.SubtitleCacheKey("movie", movieID, 2), []byte(absolute), subtitleCacheTTL)
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=600")
 
@@ -96,7 +96,7 @@ func TestSubtitleWebVTT_CompressesCuesForClientsThatAcceptGzip(t *testing.T) {
 	for minute := 10; minute < 50; minute++ {
 		fmt.Fprintf(&cues, "00:%02d:05.000 --> 00:%02d:07.000\nA line somebody says in minute %d\n\n", minute, minute, minute)
 	}
-	app.SubtitleVTTCache.Set(helpers.SubtitleCacheKey("movie", movieID, 2), []byte(cues.String()), subtitleCacheTTL)
+	app.SubtitleVTTCache.entries.Set(helpers.SubtitleCacheKey("movie", movieID, 2), []byte(cues.String()), subtitleCacheTTL)
 
 	router := authenticatedRouter(t, app, viewer.ID)
 	for _, query := range []string{"", "?start=600"} {
@@ -324,7 +324,7 @@ func TestExtractSubtitleWebVTT_ShutdownWaitsForARunItsCallerLeft(t *testing.T) {
 	if fake.SubtitleCallCount() != 1 {
 		t.Fatalf("extractor call count after app.Wait.Wait() = %d, want 1", fake.SubtitleCallCount())
 	}
-	_, found := app.SubtitleVTTCache.Get(cacheKey)
+	_, found := app.SubtitleVTTCache.entries.Get(cacheKey)
 	if !found {
 		t.Fatal("app.Wait.Wait() returned before the extraction was cached")
 	}
@@ -342,12 +342,12 @@ func TestSubtitleWebVTT_CacheHitRestartsTheTTL(t *testing.T) {
 	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
 
 	key := helpers.SubtitleCacheKey("movie", movieID, testSubtitleStreamIndex)
-	app.SubtitleVTTCache.Set(key, []byte("WEBVTT\n"), time.Minute)
+	app.SubtitleVTTCache.entries.Set(key, []byte("WEBVTT\n"), time.Minute)
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 	must.Status(t, recorder, http.StatusOK)
 
-	_, expiration, found := app.SubtitleVTTCache.GetWithExpiration(key)
+	_, expiration, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
 	if !found || time.Until(expiration) < subtitleCacheTTL-time.Minute {
 		t.Fatalf("cache entry expires in %s after a hit, want about %s", time.Until(expiration), subtitleCacheTTL)
 	}
@@ -419,6 +419,7 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			defer func() { app.HLS.beginShutdown(); app.Wait.Wait() }()
 			var path string
 			var fileID int64
+			var episodeIDs []int64
 			if kind == mediaKindMovie {
 				fileID = insertTestHLSMovieFixture(t, app, "h264", 1080)
 				insertTestSubtitle(t, app, fileID, testSubtitleStreamIndex, "subrip", "eng")
@@ -426,6 +427,7 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			} else {
 				fixture := seedPlaybackEpisode(t, app)
 				fileID = fixture.FileID
+				episodeIDs = []int64{fixture.Episode1}
 				path = fmt.Sprintf("/api/shows/episodes/%d/subtitles/0/web.vtt", fixture.Episode1)
 			}
 			router := authenticatedRouter(t, app, viewer.ID)
@@ -446,8 +448,19 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			}
 			// Eviction must stay file-specific, including the separate ID spaces.
 			otherKey := helpers.SubtitleCacheKey("movie", fileID+100, 2)
-			app.SubtitleVTTCache.Set(otherKey, []byte("WEBVTT\n"), subtitleCacheTTL)
-			app.invalidateSubtitleVTTCache(kind, fileID)
+			app.SubtitleVTTCache.entries.Set(otherKey, []byte("WEBVTT\n"), subtitleCacheTTL)
+			siblingKey := helpers.SubtitleCacheKey(string(kind), fileID, 3)
+			app.SubtitleVTTCache.entries.Set(siblingKey, []byte("WEBVTT\n"), subtitleCacheTTL)
+			// Through the scanner's commit hooks, so dropping the WebVTT step there fails this.
+			if kind == mediaKindMovie {
+				app.invalidateCommittedMovie(fileID)
+			} else {
+				app.invalidateCommittedShowFile(fileID, episodeIDs)
+			}
+			_, siblingCached := app.SubtitleVTTCache.entries.Get(siblingKey)
+			if siblingCached {
+				t.Fatal("invalidation kept another stream of the same file")
+			}
 			second := serve()
 			select {
 			case <-fake.started:
@@ -464,14 +477,21 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 				t.Fatal("new request did not complete")
 			}
 			close(fake.release[0])
-			<-first
+			stale := <-first
+			// An older request still finishes with the cues it extracted.
+			if stale.Code != 200 || !strings.Contains(stale.Body.String(), "generation 0") {
+				t.Fatalf("old request: %d %s", stale.Code, stale.Body)
+			}
 			app.Wait.Wait()
 			key := helpers.SubtitleCacheKey(string(kind), fileID, 2)
-			cached, _ := app.SubtitleVTTCache.Get(key)
+			cached, found := app.SubtitleVTTCache.entries.Get(key)
+			if !found {
+				t.Fatal("new request's extraction was not cached")
+			}
 			if !strings.Contains(string(cached.([]byte)), "generation 1") {
 				t.Fatalf("stale extraction replaced new cache: %s", cached)
 			}
-			_, found := app.SubtitleVTTCache.Get(otherKey)
+			_, found = app.SubtitleVTTCache.entries.Get(otherKey)
 			if !found {
 				t.Fatal("invalidation removed an unrelated file")
 			}
@@ -515,7 +535,12 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("source query did not start")
 	}
-	app.invalidateSubtitleVTTCache(mediaKindMovie, id)
+	app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(mediaKindMovie), id))
+	// A request from the new generation published these meanwhile.
+	key := helpers.SubtitleCacheKey("movie", id, 2)
+	newer := "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nnewer cues\n"
+	app.SubtitleVTTCache.entries.Set(key, []byte(newer), time.Minute)
+	_, expiration, _ := app.SubtitleVTTCache.entries.GetWithExpiration(key)
 	close(db.release)
 	select {
 	case <-done:
@@ -523,25 +548,17 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 		t.Fatal("request did not finish")
 	}
 	must.Status(t, response, 200)
-	_, found := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", id, 2))
-	if found {
-		t.Fatal("metadata read across invalidation was published")
+	app.Wait.Wait()
+	// The fake extractor's output: the stale request extracted its own cues.
+	if response.Body.String() != "WEBVTT\n" {
+		t.Fatalf("stale request body = %q, want its own extraction", response.Body.String())
 	}
-}
-
-func TestSubtitleWebVTT_StaleGenerationCannotRenewNewEntry(t *testing.T) {
-	app := setupTestApp(t)
-	key := helpers.SubtitleCacheKey("movie", 1, 2)
-	app.invalidateSubtitleVTTCache(mediaKindMovie, 1)
-	app.SubtitleVTTCache.Set(key, []byte("new cues"), time.Minute)
-	_, expiration, _ := app.SubtitleVTTCache.GetWithExpiration(key)
-	_, hit := app.cachedSubtitleWebVTT(key, 0)
-	if hit {
-		t.Fatal("stale request read new generation's cache")
+	cached, after, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
+	if !found || string(cached.([]byte)) != newer {
+		t.Fatalf("cached = %q, want the newer generation's cues kept", cached)
 	}
-	_, after, _ := app.SubtitleVTTCache.GetWithExpiration(key)
 	if !after.Equal(expiration) {
-		t.Fatal("stale request renewed cache")
+		t.Fatal("a stale request renewed the newer generation's entry")
 	}
 }
 
@@ -580,7 +597,7 @@ func TestSubtitleWebVTT_ExtractionTimeoutAndShutdown(t *testing.T) {
 			app.Wait.Wait()
 			must.Status(t, response, http.StatusInternalServerError)
 			assertOpenAPIExchange(t, "subtitleWebVTT", request, response)
-			_, found := app.SubtitleVTTCache.Get(helpers.SubtitleCacheKey("movie", id, 2))
+			_, found := app.SubtitleVTTCache.entries.Get(helpers.SubtitleCacheKey("movie", id, 2))
 			if found {
 				t.Fatal("failed extraction entered cache")
 			}
