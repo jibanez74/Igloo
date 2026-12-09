@@ -487,12 +487,12 @@ These tests provide complementary evidence:
 | --- | --- |
 | Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go` |
 | Probed metadata and scanner persistence | `ffprobe_metadata_test.go`, scanner stream/fingerprint/probe integration tests |
-| Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_stream_handler_test.go`, `watch_room_handler_test.go` |
-| HLS keys, admission, eviction, shutdown, HTTP | API `hls_session*_test.go`, `hls_limiter_test.go`, `hls_shutdown_test.go`, `hls_handler_test.go`, `hls_room_test.go` |
+| Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_handler_test.go`, `watch_room_handler_test.go` |
+| HLS keys, admission, eviction, shutdown, HTTP | API `hls_session_test.go`, `hls_registry_test.go`, `hls_limiter_test.go`, `shutdown_test.go`, `hls_handler_test.go` |
 | Remux safety | FFmpeg `remux_validator_test.go`; box reader `isobmff_test.go`; API `hls_remux_safety_test.go` |
-| Profiles, audio, hardware arguments, real CPU output | Helpers profile tests; `ffmpeg_hls_args_test.go`, `ffmpeg_hls_hardware_args_test.go`, `ffmpeg_integration_externalbin_test.go` |
+| Profiles, audio, hardware arguments, real CPU output | Helpers profile tests; API `hls_decision_test.go`; FFmpeg `ffmpeg_hls_test.go`, `ffmpeg_hls_externalbin_test.go` |
 | Seeking and playlists | API `hls_actual_start_test.go`, `hls_playlist_test.go`; FFmpeg `ffmpeg_seek_landing*_test.go`, segment-count tests |
-| Subtitle timing, caching, transport | `ffmpeg_subtitles_test.go`, `ffmpeg_subtitle_streams_externalbin_test.go`; API subtitle tests including real-FFmpeg HTTP tests; `matroska_stream_test.go` |
+| Subtitle timing, caching, transport | `ffmpeg_subtitles_test.go`, `ffmpeg_subtitles_externalbin_test.go`; API subtitle tests including real-FFmpeg HTTP tests; `matroska_stream_test.go` |
 | Web policies | Playback/direct-probe utilities, player/page, seek/recovery, capacity, keepalive, and watch-room unit tests under `web/src` |
 
 Real-FFmpeg tests cover generated fixtures, including CPU HLS, H.264 remux, HEVC HDR10 remux of an open-GOP fixture (`server/cmd/internal/ffmpeg/testdata`, made once with libx265 because Igloo's FFmpeg has no HEVC encoder) whose CRA sync samples validate, explicit Dolby audio codec/layout/channel/sample-rate checks and decoded signal contribution (including nonzero starts and isolated center/surround/LFE mixes, and LFE kept in 2.1, 3.1, and 4.1), deinterlacing, rotation, BT.601 matrix conversion, copied/converted subtitle timestamps, and where copy-video seeks land in B-frame Matroska and MP4 sources. Hardware argument tests use constructed capabilities; they do not establish NVIDIA, Intel, or Apple playback correctness. External-client behavior requires testing that client.
