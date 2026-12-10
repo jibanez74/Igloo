@@ -4,7 +4,9 @@ import {
   playMediaElement,
   shuffleArray,
   toggleMediaPlayback,
+  unplayableTrackMessage,
 } from "@/lib/audio-utils";
+import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 
 function makeTracks(count: number) {
   return Array.from({ length: count }, (_, index) => ({ id: index + 1 }));
@@ -101,5 +103,28 @@ describe("shuffleArray", () => {
     expect(shuffleArray(makeTracks(4)).map(track => track.id)).toEqual([
       2, 3, 4, 1,
     ]);
+  });
+});
+
+describe("unplayableTrackMessage", () => {
+  const media = (answer: string) =>
+    ({ canPlayType: vi.fn(() => answer) }) as unknown as HTMLMediaElement;
+
+  it("names the format the browser cannot play", () => {
+    expect(unplayableTrackMessage(media(""), "audio/aiff")).toBe(
+      "This browser can't play AIFF audio.",
+    );
+    expect(unplayableTrackMessage(media(""), "audio/x-aiff")).toBe(
+      "This browser can't play AIFF audio.",
+    );
+  });
+
+  it("falls back to the generic failure for a playable or unknown type", () => {
+    expect(unplayableTrackMessage(media("maybe"), "audio/flac")).toBe(
+      PLAYBACK_FAILED_MESSAGE,
+    );
+    expect(unplayableTrackMessage(media(""), undefined)).toBe(
+      PLAYBACK_FAILED_MESSAGE,
+    );
   });
 });

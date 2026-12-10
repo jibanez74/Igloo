@@ -16,13 +16,13 @@ import {
   glacierSessions,
 } from "./fixtures/music";
 
-async function mockAlbumDetailsApi(page: Page) {
+async function mockAlbumDetailsApi(page: Page, album = glacierSessions) {
   const likedTrackIds = new Set([101]);
 
   await mockApi(page, {
     handle: async ({ route, url, method }) => {
       if (url.pathname === `/api/music/albums/details/${GLACIER_SESSIONS_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(glacierSessions));
+        await fulfillJSON(route, apiResponse(album));
         return true;
       }
 
@@ -115,6 +115,31 @@ test("audio player like button toggles the current track's liked state", async (
     page.getByRole("main").getByRole("button", { name: "Remove Northern Drift from liked" }),
   ).toBeVisible();
   await expectNoOverflowingElements(page);
+});
+
+test("the player says which format the browser cannot play", async ({ page }) => {
+  // Chromium cannot decode AIFF (only Safari can), so it rejects the source
+  // by its type without fetching it.
+  await mockAlbumDetailsApi(page, {
+    ...glacierSessions,
+    tracks: glacierSessions.tracks.map(track => ({ ...track, mime_type: "audio/aiff" })),
+  });
+
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
+  await page.getByRole("button", { name: "Play Northern Drift" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toHaveText("This browser can't play AIFF audio.");
+  await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Minimize player (Escape)" }).click();
+  const miniBar = page.getByRole("region", { name: "Audio player" });
+  await expect(
+    miniBar.getByRole("button", {
+      name: "Expand player. Can't play Northern Drift. This browser can't play AIFF audio.",
+    }),
+  ).toBeVisible();
 });
 
 // The mini bar spans the full width over the fixed sidebar, whose footer

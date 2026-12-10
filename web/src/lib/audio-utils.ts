@@ -1,3 +1,4 @@
+import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 import { unwrapString } from "@/lib/nullable";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { TrackType } from "@/types/music";
@@ -21,6 +22,21 @@ export function toggleMediaPlayback(media: HTMLMediaElement | null) {
   } else {
     media.pause();
   }
+}
+
+/**
+ * Why a track did not start: its format, when the browser reports it cannot
+ * play the track's type (AIFF outside Safari), else the generic failure.
+ */
+export function unplayableTrackMessage(
+  media: HTMLMediaElement,
+  mimeType: string | undefined,
+): string {
+  if (!mimeType || media.canPlayType(mimeType) !== "") {
+    return PLAYBACK_FAILED_MESSAGE;
+  }
+  const format = mimeType.replace(/^audio\/(x-)?/, "").toUpperCase();
+  return `This browser can't play ${format} audio.`;
 }
 
 // An album's rows carry no cover, artist or album title of their own.

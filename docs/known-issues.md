@@ -54,12 +54,12 @@ MusicBrainz (`/ws/2/isrc`) before either search.
 ### AIFF tracks play only in Safari
 
 AIFF (`.aiff`, `.aif`) tracks are scanned and streamed as stored, with `audio/aiff`, and only
-Safari decodes AIFF: Chrome and Firefox show the player's playback error. Ogg Vorbis and Opus play
-in Chrome and Firefox; whether a given Safari version plays them, and whether the TV app's Media3
-player plays AIFF, was not checked. Decided on 2026-11-25 to scan AIFF anyway. Options: convert
+Safari decodes AIFF. In Chrome and Firefox the web player says "This browser can't play AIFF
+audio." (since 2026-12-10; before that it kept loading). Ogg Vorbis and Opus play in Chrome and
+Firefox; whether a given Safari version plays them, and whether the TV app's Media3 player plays
+AIFF, was not checked. Decided on 2026-11-25 to scan AIFF anyway. The fix left open is converting
 AIFF to FLAC when it is streamed (Igloo's FFmpeg build has the FLAC encoder and muxer; seeking in a
-converted stream needs thought), or have the web player test `canPlayType` and explain the
-failure.
+converted stream needs thought).
 
 ### MP3 and M4A multi-value tags keep only their first value
 

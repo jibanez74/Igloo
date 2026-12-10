@@ -2012,7 +2012,13 @@ require the full playback test pass.
   mini bar** (`fixed inset-x-0 bottom-0 z-chrome bg-background/95 backdrop-blur`)
   with track info, transport, close, and a bottom progress strip; below `sm`
   the like and close buttons give way so the title keeps room to read (both
-  stay reachable from the fullscreen view). Every track row carries the
+  stay reachable from the fullscreen view). A track the browser cannot start
+  says why (`unplayableTrackMessage` in `lib/audio-utils.ts`: the format it
+  cannot play, else the generic playback failure): a `text-destructive` line
+  behind a `CircleAlert` icon takes the mini bar's artist line and joins the
+  expanded view under the artist as its `role="alert"`, since the modal hides
+  the player's own live region, which announces it while minimized. Play
+  loads the track again; nothing skips ahead on its own. Every track row carries the
   `TrackActionsMenu` (Add to Playlist, which opens the shared
   `AddToPlaylistDialog` of §3.2, then the links that lead somewhere
   else: an album row offers "Go to Artist", a musician row "Go to Album"),

@@ -1,4 +1,4 @@
-import { ChevronDown, Disc3, X } from "lucide-react";
+import { ChevronDown, CircleAlert, Disc3, X } from "lucide-react";
 import {
   Dialog,
   DialogDescription,
@@ -34,6 +34,7 @@ type NowPlayingDialogProps = {
 
   trackPosition: number;
   trackTotal: number;
+  playbackError: string | null;
 
   transport: Omit<PlayerTransportProps, "variant">;
 };
@@ -53,6 +54,7 @@ export default function NowPlayingDialog({
   audioRef,
   trackPosition,
   trackTotal,
+  playbackError,
   transport,
 }: NowPlayingDialogProps) {
   const { showShortcutHints, withShortcut } = useShortcutHints();
@@ -165,6 +167,17 @@ export default function NowPlayingDialog({
                 />
               </div>
               <p className="mt-1 truncate text-lg text-primary">{artist}</p>
+              {/* The modal hides the player's own live region, so this one
+                 speaks while expanded. */}
+              {playbackError && (
+                <p
+                  role="alert"
+                  className="mt-2 flex items-center justify-center gap-1.5 text-sm text-destructive"
+                >
+                  <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+                  {playbackError}
+                </p>
+              )}
             </div>
 
             <ProgressBar
