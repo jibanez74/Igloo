@@ -1,6 +1,5 @@
 import type { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import {
-  convertToAudioTrack,
   dedupeById,
   extractTrackMetadata,
   shuffleArray,
@@ -10,8 +9,7 @@ import {
   SHUFFLE_TRACKS_LIMIT,
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
-import type { PlayableTrackData } from "@/types/audio-player";
-import type { TrackType } from "@/types/music";
+import type { PlayableTrackData, QueueTrack } from "@/types/audio-player";
 
 const LOAD_AHEAD_TRACKS = 10;
 // Played tracks kept for previous-track navigation when a batch is appended.
@@ -19,7 +17,7 @@ const MAX_TRACKS_BEHIND = 50;
 
 /** A queued track with what the player shows for it. */
 export type QueueEntry = {
-  track: TrackType;
+  track: QueueTrack;
   cover: string | null;
   albumTitle: string;
   musician: string | null;
@@ -60,7 +58,12 @@ type QueueMode = "fixed" | EndlessMode;
 // Every track shows its own cover, artist and album.
 function toQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
   return rawTracks.map(raw => ({
-    track: convertToAudioTrack(raw),
+    track: {
+      id: raw.id,
+      title: raw.title,
+      mime_type: raw.mime_type ?? "",
+      album_id: raw.album_id,
+    },
     ...extractTrackMetadata(raw),
   }));
 }

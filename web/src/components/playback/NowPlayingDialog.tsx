@@ -16,10 +16,10 @@ import {
   PLAYER_ICON_BUTTON_CLASS,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import type { TrackType } from "@/types/music";
+import type { QueueTrack } from "@/types/audio-player";
 
 type NowPlayingDialogProps = {
-  track: TrackType;
+  track: QueueTrack;
   artist: string;
   albumTitle: string;
   albumCover: string | null;

@@ -23,24 +23,6 @@ export function toggleMediaPlayback(media: HTMLMediaElement | null) {
   }
 }
 
-export function convertToAudioTrack(track: PlayableTrackData) {
-  return {
-    id: track.id,
-    title: track.title,
-    codec: track.codec,
-    mime_type: track.mime_type ?? "",
-    track_index: 0,
-    duration: track.duration,
-    disc: 1,
-    channel_layout: "",
-    bit_rate: track.bit_rate,
-    // List rows carry no Spotify pairing.
-    explicit: false,
-    album_id: track.album_id,
-    musician_id: track.musician_id,
-  };
-}
-
 // An album's rows carry no cover, artist or album title of their own.
 export function albumTracksForQueue(
   tracks: TrackType[],

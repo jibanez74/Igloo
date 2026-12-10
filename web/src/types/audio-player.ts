@@ -1,4 +1,12 @@
+import type { TrackType } from "./music";
 import type { NullableInt64, NullableString } from "./nullable";
+
+// What the player reads of a queued track; list rows lack the rest of an
+// AlbumTrack.
+export type QueueTrack = Pick<
+  TrackType,
+  "id" | "title" | "mime_type" | "album_id"
+>;
 
 export type PlayableTrackData = {
   id: number;
