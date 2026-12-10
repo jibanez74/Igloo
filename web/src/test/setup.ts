@@ -59,6 +59,12 @@ Object.defineProperty(window, "scrollTo", {
 window.HTMLMediaElement.prototype.canPlayType = (type: string) =>
   type.toLowerCase().includes("mpegurl") ? "" : "probably";
 
+// jsdom has no `error`; a browser reports null until a load fails.
+Object.defineProperty(window.HTMLMediaElement.prototype, "error", {
+  configurable: true,
+  get: () => null,
+});
+
 class ResizeObserverMock {
   observe = vi.fn();
   unobserve = vi.fn();

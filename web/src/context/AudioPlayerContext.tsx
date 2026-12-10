@@ -17,7 +17,7 @@ import {
   getTracksPaginated,
   recordPlayEvent,
 } from "@/lib/api";
-import { playMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
+import { resumeMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
 import { onArtworkReset } from "@/lib/library-cache";
 import { createMusicQueue } from "@/lib/music-queue";
 import { unwrapString } from "@/lib/nullable";
@@ -88,7 +88,7 @@ export function AudioPlayerProvider({
         // rewind here or "Play all" would resume mid-track.
         if (event.keptTrack && audioRef.current) {
           audioRef.current.currentTime = 0;
-          void playMediaElement(audioRef.current);
+          void resumeMediaElement(audioRef.current);
         }
       }),
     [queue],

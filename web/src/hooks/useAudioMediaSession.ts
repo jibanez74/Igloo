@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import { AUDIO_SEEK_STEP_SECONDS } from "@/lib/constants";
-import { playMediaElement } from "@/lib/audio-utils";
+import { resumeMediaElement } from "@/lib/audio-utils";
 import {
   absoluteArtworkUrl,
   claimMediaSession,
@@ -72,7 +72,7 @@ export function useAudioMediaSession({
   onSeekBy,
 }: AudioMediaSessionOptions) {
   const handlePlay = useEffectEvent(() => {
-    void playMediaElement(audioRef.current);
+    void resumeMediaElement(audioRef.current);
   });
 
   const handlePause = useEffectEvent(() => {

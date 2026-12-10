@@ -2016,9 +2016,11 @@ require the full playback test pass.
   says why (`unplayableTrackMessage` in `lib/audio-utils.ts`: the format it
   cannot play, else the generic playback failure): a `text-destructive` line
   behind a `CircleAlert` icon takes the mini bar's artist line and joins the
-  expanded view under the artist as its `role="alert"`, since the modal hides
-  the player's own live region, which announces it while minimized. Play
-  loads the track again; nothing skips ahead on its own. Every track row carries the
+  expanded view under the artist. The player's own live region announces it in
+  both views (the modal's `hideOthers` leaves `aria-live` regions exposed), and
+  the "Paused" that follows does not replace it. Any play control (the
+  player's, a track row, the media keys) loads the track again; nothing skips
+  ahead on its own. Every track row carries the
   `TrackActionsMenu` (Add to Playlist, which opens the shared
   `AddToPlaylistDialog` of §3.2, then the links that lead somewhere
   else: an album row offers "Go to Artist", a musician row "Go to Album"),

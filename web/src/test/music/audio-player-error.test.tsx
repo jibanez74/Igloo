@@ -1,5 +1,5 @@
-import { createRef } from "react";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { createRef, useState } from "react";
+import { fireEvent, isInaccessible, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AudioPlayer from "@/components/playback/AudioPlayer";
@@ -14,7 +14,7 @@ vi.mock("@/lib/api", async importOriginal => {
   return mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds() });
 });
 
-const AIFF_MESSAGE = "This browser can't play AIFF audio.";
+const AIFF_MESSAGE = "AIFF audio isn't supported in this browser.";
 
 function track(overrides: Partial<TrackType> = {}): TrackType {
   return {
@@ -36,17 +36,26 @@ function track(overrides: Partial<TrackType> = {}): TrackType {
 
 const secondTrack = track({ id: 43, title: "Basalt", mime_type: "audio/flac" });
 
-// jsdom answers "" for every type; a test that needs a playable type says so.
+// Each test says which types the browser can play.
 function canPlay(answer: (type: string) => CanPlayTypeResult) {
   vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation(answer);
 }
 
-function renderPlayer({ isExpanded = false } = {}) {
-  const audioRef = createRef<HTMLAudioElement>();
-  const onPlayStateChange = vi.fn();
-  const onNext = vi.fn();
-  const element = (playing: TrackType) => (
+type HarnessProps = {
+  playing: TrackType;
+  startPlaying: boolean;
+  isExpanded: boolean;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  onNext: () => void;
+  onPlayStateChange: (playing: boolean) => void;
+};
+
+// Feeds the play state back, as the player's provider does.
+function Harness({ playing, startPlaying, onPlayStateChange, ...props }: HarnessProps) {
+  const [isPlaying, setIsPlaying] = useState(startPlaying);
+  return (
     <AudioPlayer
+      {...props}
       track={playing}
       albumCover={null}
       albumTitle="Blue Record"
@@ -56,32 +65,60 @@ function renderPlayer({ isExpanded = false } = {}) {
       hasPrevious={false}
       hasNext
       onPrevious={vi.fn()}
-      onNext={onNext}
-      audioRef={audioRef}
-      isPlaying={false}
-      onPlayStateChange={onPlayStateChange}
-      isExpanded={isExpanded}
+      isPlaying={isPlaying}
+      onPlayStateChange={next => {
+        onPlayStateChange(next);
+        setIsPlaying(next);
+      }}
       onMinimize={vi.fn()}
       onExpand={vi.fn()}
       onClose={vi.fn()}
     />
   );
-  const view = renderWithQueryClient(element(track()));
+}
+
+function renderPlayer({ isExpanded = false, startPlaying = false } = {}) {
+  const props = {
+    startPlaying,
+    isExpanded,
+    audioRef: createRef<HTMLAudioElement>(),
+    onNext: vi.fn(),
+    onPlayStateChange: vi.fn(),
+  };
+  const view = renderWithQueryClient(<Harness {...props} playing={track()} />);
   const audio = view.container.querySelector("audio");
-  const source = audio?.querySelector("source");
-  if (!audio || !source) throw new Error("Audio element was not rendered");
+  if (!audio) throw new Error("Audio element was not rendered");
+  const source = () => {
+    const element = audio.querySelector("source");
+    if (!element) throw new Error("Source element was not rendered");
+    return element;
+  };
 
   return {
     ...view,
     audio,
-    source,
-    onPlayStateChange,
-    onNext,
-    playTrack: (next: TrackType) => view.rerender(element(next)),
+    onPlayStateChange: props.onPlayStateChange,
+    onNext: props.onNext,
+    // What Chromium leaves behind: no `error`, NETWORK_NO_SOURCE, and
+    // `paused` still false after play().
+    rejectSource: () => {
+      Object.defineProperty(audio, "networkState", {
+        configurable: true,
+        value: HTMLMediaElement.NETWORK_NO_SOURCE,
+      });
+      Object.defineProperty(audio, "paused", { configurable: true, value: false });
+      fireEvent.error(source());
+    },
+    playTrack: (next: TrackType) => view.rerender(<Harness {...props} playing={next} />),
   };
 }
 
 const miniBar = () => screen.getByRole("region", { name: "Audio player" });
+const liveRegion = () => {
+  const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+  if (!region) throw new Error("Live region was not rendered");
+  return region;
+};
 
 describe("AudioPlayer playback failures", () => {
   beforeEach(() => {
@@ -90,12 +127,12 @@ describe("AudioPlayer playback failures", () => {
 
   it("names the format a rejected source cannot play, and stops loading", () => {
     canPlay(type => (type === "audio/aiff" ? "" : "maybe"));
-    const { audio, source, onPlayStateChange } = renderPlayer();
+    const { audio, rejectSource, onPlayStateChange } = renderPlayer();
 
     fireEvent(audio, new Event("loadstart"));
     expect(within(miniBar()).getByRole("button", { name: "Loading" })).toBeInTheDocument();
 
-    fireEvent.error(source);
+    rejectSource();
 
     expect(within(miniBar()).getByText(AIFF_MESSAGE)).toBeInTheDocument();
     expect(within(miniBar()).queryByText("The Band")).not.toBeInTheDocument();
@@ -107,22 +144,34 @@ describe("AudioPlayer playback failures", () => {
     expect(within(miniBar()).getByRole("button", { name: "Play" })).not.toHaveAttribute(
       "aria-busy",
     );
-    expect(screen.getByText(`Can't play Alabaster. ${AIFF_MESSAGE}`)).toHaveAttribute(
-      "aria-live",
-      "polite",
-    );
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${AIFF_MESSAGE}`);
     expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows the failure as an alert in the expanded player, beside the artist", () => {
+  it("keeps the failure announced when playback stops, not 'Paused'", () => {
     canPlay(() => "");
-    const { source } = renderPlayer({ isExpanded: true });
+    const { rejectSource, onPlayStateChange } = renderPlayer({ startPlaying: true });
 
-    fireEvent.error(source);
+    rejectSource();
+
+    expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${AIFF_MESSAGE}`);
+  });
+
+  // The modal's hideOthers leaves aria-live regions exposed, so the player's
+  // own region speaks and the dialog line is not a second alert.
+  it("shows the failure in the expanded player once, beside the artist", () => {
+    canPlay(() => "");
+    const { rejectSource } = renderPlayer({ isExpanded: true });
+
+    rejectSource();
 
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(AIFF_MESSAGE);
+    expect(within(dialog).getByText(AIFF_MESSAGE)).toBeInTheDocument();
     expect(within(dialog).getByText("The Band")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${AIFF_MESSAGE}`);
+    expect(isInaccessible(liveRegion())).toBe(false);
   });
 
   it("uses the generic message when the browser can play the type", () => {
@@ -134,37 +183,45 @@ describe("AudioPlayer playback failures", () => {
     expect(within(miniBar()).getByText(PLAYBACK_FAILED_MESSAGE)).toBeInTheDocument();
   });
 
-  it("clears the failure when the next track starts", () => {
+  it("forgets the failure once another track loads, even on the way back", () => {
     canPlay(() => "");
-    const { source, playTrack } = renderPlayer();
+    const { rejectSource, playTrack } = renderPlayer();
 
-    fireEvent.error(source);
+    rejectSource();
     expect(within(miniBar()).getByText(AIFF_MESSAGE)).toBeInTheDocument();
 
     playTrack(secondTrack);
-
     expect(within(miniBar()).queryByText(AIFF_MESSAGE)).not.toBeInTheDocument();
     expect(within(miniBar()).getByText("The Band")).toBeInTheDocument();
+
+    playTrack(track());
+    expect(within(miniBar()).queryByText(AIFF_MESSAGE)).not.toBeInTheDocument();
   });
 
   it("keeps Next working, and Play on a failed track loads it again", async () => {
     canPlay(() => "");
     const user = userEvent.setup();
-    const { source, onNext } = renderPlayer();
-    fireEvent.error(source);
+    const { audio, rejectSource, onNext } = renderPlayer({ startPlaying: true });
+    rejectSource();
 
     await user.click(within(miniBar()).getByRole("button", { name: "Next track" }));
     expect(onNext).toHaveBeenCalledTimes(1);
 
     const load = vi.mocked(HTMLMediaElement.prototype.load);
     const play = vi.mocked(HTMLMediaElement.prototype.play);
+    const pause = vi.mocked(HTMLMediaElement.prototype.pause);
     load.mockClear();
     play.mockClear();
+    pause.mockClear();
 
     await user.click(within(miniBar()).getByRole("button", { name: "Play" }));
 
+    expect(pause).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledTimes(1);
     expect(play).toHaveBeenCalledTimes(1);
+
+    // The new load's loadstart clears the old failure.
+    fireEvent(audio, new Event("loadstart"));
     expect(within(miniBar()).queryByText(AIFF_MESSAGE)).not.toBeInTheDocument();
   });
 });

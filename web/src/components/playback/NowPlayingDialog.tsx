@@ -167,11 +167,9 @@ export default function NowPlayingDialog({
                 />
               </div>
               <p className="mt-1 truncate text-lg text-primary">{artist}</p>
-              {/* The modal hides the player's own live region, so this one
-                 speaks while expanded. */}
+              {/* The player's live region announces it, open or not. */}
               {playbackError && (
                 <p
-                  role="alert"
                   className="mt-2 flex items-center justify-center gap-1.5 text-sm text-destructive"
                 >
                   <CircleAlert className="size-4 shrink-0" aria-hidden="true" />

@@ -318,6 +318,33 @@ describe("AudioPlayer Media Session", () => {
     expect(mediaSession.metadata).toBeNull();
   });
 
+  // A rejected <source> leaves `paused` false and NETWORK_NO_SOURCE; the OS
+  // play key must load it again, not play() a dead element.
+  it("loads a rejected source again before the media key plays it", () => {
+    const mediaSession = mockMediaSession();
+    const { audio } = renderAudioPlayer();
+    Object.defineProperty(audio, "networkState", {
+      configurable: true,
+      value: HTMLMediaElement.NETWORK_NO_SOURCE,
+    });
+    const load = vi.mocked(HTMLMediaElement.prototype.load);
+    load.mockClear();
+    playMock().mockClear();
+
+    const playHandler = mediaSession.setActionHandler.mock.calls
+      .filter(([action, handler]) => action === "play" && handler)
+      .at(-1)?.[1] as () => void;
+    act(() => {
+      playHandler();
+    });
+
+    expect(load).toHaveBeenCalledOnce();
+    expect(playMock()).toHaveBeenCalledOnce();
+    expect(load.mock.invocationCallOrder[0]).toBeLessThan(
+      playMock().mock.invocationCallOrder[0],
+    );
+  });
+
   it("resets the displayed position when the track changes", () => {
     mockMediaSession();
     const first = track();

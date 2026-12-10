@@ -14,11 +14,26 @@ export async function playMediaElement(media: HTMLMediaElement | null) {
   }
 }
 
+// A failed load leaves `paused` false with nothing to play; a rejected
+// <source> sets no `error`, only NETWORK_NO_SOURCE.
+function loadFailed(media: HTMLMediaElement) {
+  return (
+    media.error !== null ||
+    media.networkState === HTMLMediaElement.NETWORK_NO_SOURCE
+  );
+}
+
+/** Plays on, or loads the source again first when its load failed. */
+export function resumeMediaElement(media: HTMLMediaElement | null) {
+  if (media && loadFailed(media)) media.load();
+  return playMediaElement(media);
+}
+
 export function toggleMediaPlayback(media: HTMLMediaElement | null) {
   if (!media) return;
 
-  if (media.paused) {
-    void playMediaElement(media);
+  if (media.paused || loadFailed(media)) {
+    void resumeMediaElement(media);
   } else {
     media.pause();
   }
@@ -36,7 +51,7 @@ export function unplayableTrackMessage(
     return PLAYBACK_FAILED_MESSAGE;
   }
   const format = mimeType.replace(/^audio\/(x-)?/, "").toUpperCase();
-  return `This browser can't play ${format} audio.`;
+  return `${format} audio isn't supported in this browser.`;
 }
 
 // An album's rows carry no cover, artist or album title of their own.

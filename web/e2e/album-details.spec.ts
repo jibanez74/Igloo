@@ -130,16 +130,60 @@ test("the player says which format the browser cannot play", async ({ page }) =>
   await page.getByRole("button", { name: "Play Northern Drift" }).click();
 
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("alert")).toHaveText("This browser can't play AIFF audio.");
+  await expect(dialog.getByText("AIFF audio isn't supported in this browser.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
 
   await dialog.getByRole("button", { name: "Minimize player (Escape)" }).click();
   const miniBar = page.getByRole("region", { name: "Audio player" });
-  await expect(
-    miniBar.getByRole("button", {
-      name: "Expand player. Can't play Northern Drift. This browser can't play AIFF audio.",
-    }),
-  ).toBeVisible();
+  const failedTrack = miniBar.getByRole("button", {
+    name: "Expand player. Can't play Northern Drift. AIFF audio isn't supported in this browser.",
+  });
+  await expect(failedTrack).toBeVisible();
+
+  // The row toggles the current track. A rejected source leaves `paused`
+  // false, so a plain toggle would pause, then play() with nothing loaded;
+  // each click must load the track again instead, and be rejected again.
+  type Counts = { loads: number; rejections: number };
+  await page.evaluate(() => {
+    const audio = document.querySelector("audio");
+    const counts: Counts = { loads: 0, rejections: 0 };
+    (window as unknown as { counts: Counts }).counts = counts;
+    audio?.addEventListener("loadstart", () => counts.loads++);
+    // The <source>'s error does not bubble, so listen while it captures.
+    audio?.addEventListener("error", () => counts.rejections++, { capture: true });
+  });
+  const counts = () => page.evaluate(() => (window as unknown as { counts: Counts }).counts);
+  const row = page.getByRole("button", { name: "Play Northern Drift", exact: true });
+  for (const attempt of [1, 2]) {
+    await row.click();
+    await expect.poll(counts).toEqual({ loads: attempt, rejections: attempt });
+    await expect(failedTrack).toBeVisible();
+    await expect(row).toBeVisible();
+  }
+
+  // The mini bar truncates the line; the format must stay clear of the "…",
+  // which is drawn over the end of the line.
+  for (const viewport of [VIEWPORTS.phone, VIEWPORTS.tablet]) {
+    await page.setViewportSize(viewport);
+    const formatFits = await miniBar.getByText(/AIFF/).evaluate(line => {
+      const text = line.firstChild;
+      const at = text?.textContent?.indexOf("AIFF") ?? -1;
+      if (!text || at < 0) return false;
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + "AIFF".length);
+      const ellipsis = document.createElement("span");
+      ellipsis.textContent = "…";
+      line.append(ellipsis);
+      const ellipsisWidth = ellipsis.getBoundingClientRect().width;
+      ellipsis.remove();
+      return (
+        range.getBoundingClientRect().right <=
+        line.getBoundingClientRect().right - ellipsisWidth
+      );
+    });
+    expect(formatFits, `${viewport.width}px`).toBe(true);
+  }
 });
 
 // The mini bar spans the full width over the fixed sidebar, whose footer
