@@ -13,10 +13,7 @@ import type { AudioPlayerActions, AudioPlayerNowPlaying } from "@/types/audio-pl
 
 /** Every player action as a vi.fn(), so a new action fails the type check here. */
 export const audioPlayerActionsMock = {
-  playTrack: vi.fn(),
-  playTrackFromList: vi.fn(),
-  playQueue: vi.fn(),
-  shuffleQueue: vi.fn(),
+  playTracks: vi.fn(),
   extendQueue: vi.fn(),
   // Live and current by default, so a caller that awaits before playing still
   // plays; a test that wants a superseded start overrides these once.

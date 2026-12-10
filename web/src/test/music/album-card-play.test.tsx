@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AlbumCard from "@/components/music/AlbumCard";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
+import { albumTracksForQueue } from "@/lib/audio-utils";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse, albumTrack, simpleAlbum } from "../helpers/music";
@@ -58,11 +59,13 @@ describe("an album card's pending play", () => {
         <button
           type="button"
           onClick={() =>
-            actions.playQueue([newerTrack], {
-              cover: null,
-              title: "Newer Record",
-              musician: "Other Band",
-            })
+            actions.playTracks(
+              albumTracksForQueue([newerTrack], {
+                cover: null,
+                title: "Newer Record",
+                musician: "Other Band",
+              }),
+            )
           }
         >
           play newer

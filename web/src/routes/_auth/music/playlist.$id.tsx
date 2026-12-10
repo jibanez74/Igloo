@@ -39,7 +39,6 @@ import { trackRowProps } from "@/lib/track-row-props";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { unwrapString } from "@/lib/nullable";
 import { removeTrackFromPlaylist, reorderPlaylistTracks } from "@/lib/api";
-import { convertToAudioTrack, dedupeById } from "@/lib/audio-utils";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import {
@@ -310,7 +309,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     };
   };
 
-  // Not playTrack: these restart even when the first track is current.
+  // No startTrackId: these restart even when the first track is current.
   const startPlaylistQueue = async (shuffle: boolean) => {
     const action = shuffle ? "shuffle playlist" : "play playlist";
 
@@ -319,14 +318,10 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       return;
     }
 
-    // Deduped, so the queue plays and counts a repeated track once.
-    const loaded = dedupeById(allTracks.map(playlistTrackToPlayableData));
-    const albumInfo = { cover: coverUrl, title: playlist.name, musician: null };
-    const audioTracks = loaded.map(convertToAudioTrack);
-
-    const queueId = shuffle
-      ? audioPlayer.shuffleQueue(audioTracks, albumInfo, loaded)
-      : audioPlayer.playQueue(audioTracks, albumInfo, loaded);
+    const queueId = audioPlayer.playTracks(
+      allTracks.map(playlistTrackToPlayableData),
+      { shuffle },
+    );
 
     if (queueId === null || !hasNextPage) return;
 
@@ -341,7 +336,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
 
     // "Shuffle all N": late tracks mix through the unplayed part, not the end.
     audioPlayer.extendQueue(
-      dedupeById(tracks.map(playlistTrackToPlayableData)),
+      tracks.map(playlistTrackToPlayableData),
       queueId,
       { reshuffleTail: shuffle },
     );
@@ -566,10 +561,9 @@ function PlaylistTracksList({
 
   // Raw rows keep each track's own cover and artist as the queue advances.
   const handlePlayTrack = (track: PlaylistTrackType) => {
-    audioPlayer.playTrackFromList(
-      orderedTracks.map(playlistTrackToPlayableData),
-      track.id,
-    );
+    audioPlayer.playTracks(orderedTracks.map(playlistTrackToPlayableData), {
+      startTrackId: track.id,
+    });
   };
 
   const useDraggableList = canEdit && orderedTracks.length <= DRAGGABLE_TRACK_LIMIT && !hasNextPage;

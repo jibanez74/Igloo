@@ -1,5 +1,6 @@
 import { unwrapString } from "@/lib/nullable";
 import type { PlayableTrackData } from "@/types/audio-player";
+import type { TrackType } from "@/types/music";
 
 // Swallows the rejection a blocked autoplay throws; the UI stays paused.
 export async function playMediaElement(media: HTMLMediaElement | null) {
@@ -27,7 +28,7 @@ export function convertToAudioTrack(track: PlayableTrackData) {
     id: track.id,
     title: track.title,
     codec: track.codec,
-    mime_type: "",
+    mime_type: track.mime_type ?? "",
     track_index: 0,
     duration: track.duration,
     disc: 1,
@@ -38,6 +39,29 @@ export function convertToAudioTrack(track: PlayableTrackData) {
     album_id: track.album_id,
     musician_id: track.musician_id,
   };
+}
+
+// An album's rows carry no cover, artist or album title of their own.
+export function albumTracksForQueue(
+  tracks: TrackType[],
+  album: { cover: string | null; title: string; musician: string | null },
+): PlayableTrackData[] {
+  return tracks.map(track => ({
+    id: track.id,
+    title: track.title,
+    duration: track.duration,
+    codec: track.codec,
+    bit_rate: track.bit_rate,
+    album_id: track.album_id,
+    musician_id: track.musician_id,
+    album_cover: { String: album.cover ?? "", Valid: album.cover !== null },
+    musician_name: {
+      String: album.musician ?? "",
+      Valid: album.musician !== null,
+    },
+    album_title: { String: album.title, Valid: true },
+    mime_type: track.mime_type,
+  }));
 }
 
 export function extractTrackMetadata(track: PlayableTrackData): {

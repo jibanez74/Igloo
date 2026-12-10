@@ -490,11 +490,11 @@ describe("musician details route accessibility", () => {
     expect(currentRow).toHaveTextContent("Alabaster");
   });
 
-  // Row clicks go through playTrackFromList, which toggles play/pause itself
+  // A row click names its track, so the player toggles play/pause itself
   // when the clicked track is already current (covered in
-  // audio-player-queue.test.tsx). playQueue is reserved for the header's
-  // start-over buttons.
-  it("routes a row click through playTrackFromList rather than restarting the queue", async () => {
+  // audio-player-queue.test.tsx). Only the header's start-over buttons leave
+  // the track out.
+  it("names the clicked row's track rather than restarting the queue", async () => {
     audioPlayerNowPlayingMock.currentTrackId = 1;
     audioPlayerNowPlayingMock.isPlaying = true;
 
@@ -504,17 +504,16 @@ describe("musician details route accessibility", () => {
       await screen.findByRole("button", { name: "Pause Alabaster" }),
     );
 
-    expect(audioPlayerActionsMock.playTrackFromList).toHaveBeenCalledWith(
+    expect(audioPlayerActionsMock.playTracks).toHaveBeenCalledExactlyOnceWith(
       expect.arrayContaining([expect.objectContaining({ id: 1 })]),
-      1,
+      { startTrackId: 1 },
     );
-    expect(audioPlayerActionsMock.playQueue).not.toHaveBeenCalled();
   });
 
-  // A musician's tracks span every album they appear on, so the queue-wide
-  // albumInfo cannot describe them: without the raw rows the player shows the
-  // musician's name in the album slot and their photo as the cover for every
-  // track, which is the defect the playlist header had.
+  // A musician's tracks span every album they appear on, so each one carries
+  // its own album: without that the player shows the musician's name in the
+  // album slot and their photo as the cover for every track, which is the
+  // defect the playlist header had.
   it("hands the header buttons each track's own album details", async () => {
     await renderMusicianDetailsRoute("/music/musician/22");
 
@@ -526,7 +525,8 @@ describe("musician details route accessibility", () => {
       await screen.findByRole("button", { name: /^Play all/ }),
     );
 
-    const rawTracks = audioPlayerActionsMock.playQueue.mock.calls[0][2] ?? [];
+    const [rawTracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
+    expect(options).toEqual({ shuffle: false });
     expect(rawTracks).toHaveLength(2);
     expect(rawTracks[0].album_title).toEqual(nullableString("Blue Record"));
     expect(rawTracks[1].album_title).toEqual(nullableString("Dark Record"));
@@ -538,9 +538,10 @@ describe("musician details route accessibility", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /^Shuffle/ }),
     );
-    expect(audioPlayerActionsMock.shuffleQueue.mock.calls[0][2]).toEqual(
+    expect(audioPlayerActionsMock.playTracks.mock.calls[1]).toEqual([
       rawTracks,
-    );
+      { shuffle: true },
+    ]);
   });
 });
 

@@ -17,18 +17,9 @@ import {
   getTracksPaginated,
   recordPlayEvent,
 } from "@/lib/api";
-import {
-  dedupeById,
-  playMediaElement,
-  shuffleArray,
-  toggleMediaPlayback,
-} from "@/lib/audio-utils";
+import { playMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
 import { onArtworkReset } from "@/lib/library-cache";
-import {
-  createMusicQueue,
-  listQueueEntries,
-  toQueueEntries,
-} from "@/lib/music-queue";
+import { createMusicQueue } from "@/lib/music-queue";
 import { unwrapString } from "@/lib/nullable";
 import { albumDetailsQueryOpts } from "@/lib/query-opts";
 import { showInfo } from "@/lib/toast-helpers";
@@ -179,60 +170,16 @@ export function AudioPlayerProvider({
   const isCurrentTrack = (trackId: number) =>
     queue.getView().current?.track.id === trackId;
 
-  const playTrack: AudioPlayerActions["playTrack"] = (track, playlist, albumInfo) => {
+  const playTracks: AudioPlayerActions["playTracks"] = (tracks, options) => {
     // The row reads "Pause X" for the current track, so a repeat click toggles
     // instead of rebuilding the queue, from any list.
-    if (isCurrentTrack(track.id)) {
+    const startTrackId = options?.startTrackId;
+    if (startTrackId !== undefined && isCurrentTrack(startTrackId)) {
       togglePlay();
-      return;
+      return null;
     }
 
-    const startIndex = playlist.findIndex(queued => queued.id === track.id);
-    if (startIndex === -1) return;
-
-    queue.start(toQueueEntries(playlist, albumInfo), startIndex);
-  };
-
-  const playTrackFromList: AudioPlayerActions["playTrackFromList"] = (
-    rawTracks,
-    startTrackId,
-  ) => {
-    if (isCurrentTrack(startTrackId)) {
-      togglePlay();
-      return;
-    }
-
-    const uniqueRawTracks = dedupeById(rawTracks);
-
-    const startIndex = uniqueRawTracks.findIndex(
-      track => track.id === startTrackId,
-    );
-    if (startIndex === -1) return;
-
-    queue.start(listQueueEntries(uniqueRawTracks), startIndex);
-  };
-
-  const playQueue: AudioPlayerActions["playQueue"] = (
-    tracks,
-    albumInfo,
-    rawTracks,
-  ) => {
-    if (tracks.length === 0) return null;
-
-    return queue.start(toQueueEntries(tracks, albumInfo, rawTracks), 0);
-  };
-
-  const shuffleQueue: AudioPlayerActions["shuffleQueue"] = (
-    tracks,
-    albumInfo,
-    rawTracks,
-  ) => {
-    if (tracks.length === 0) return null;
-
-    return queue.start(
-      toQueueEntries(shuffleArray(tracks), albumInfo, rawTracks),
-      0,
-    );
+    return queue.start(tracks, options);
   };
 
   const extendQueue: AudioPlayerActions["extendQueue"] = (
@@ -240,7 +187,7 @@ export function AudioPlayerProvider({
     queueId,
     options,
   ) => {
-    queue.extend(queueId, listQueueEntries(rawTracks), options);
+    queue.extend(queueId, rawTracks, options);
   };
 
   const startShufflePlayback: AudioPlayerActions["startShufflePlayback"] = () =>
@@ -292,10 +239,7 @@ export function AudioPlayerProvider({
   };
 
   const actionsValue = {
-    playTrack,
-    playTrackFromList,
-    playQueue,
-    shuffleQueue,
+    playTracks,
     extendQueue,
     isQueueLive: queue.isLive,
     beginStart: queue.beginStart,

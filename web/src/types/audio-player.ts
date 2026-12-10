@@ -1,11 +1,4 @@
-import type { TrackType } from "./music";
 import type { NullableInt64, NullableString } from "./nullable";
-
-export type AlbumInfoType = {
-  cover: string | null;
-  title: string;
-  musician: string | null;
-};
 
 export type PlayableTrackData = {
   id: number;
@@ -19,6 +12,8 @@ export type PlayableTrackData = {
   musician_name: NullableString;
 
   album_title?: NullableString;
+  // Album rows know it; the player hands it to <source type>.
+  mime_type?: string;
 };
 
 // Primitives that change only on real playback events.
@@ -29,29 +24,12 @@ export type AudioPlayerNowPlaying = {
 };
 
 export type AudioPlayerActions = {
-  playTrack: (
-    track: TrackType,
-    playlist: TrackType[],
-    albumInfo: AlbumInfoType
-  ) => void;
-
-  playTrackFromList: (
-    rawTracks: PlayableTrackData[],
-    startTrackId: number
-  ) => void;
-
-  // Always restarts. Pass rawTracks for a mixed queue, or albumInfo shows for
-  // every track. Returns the id extendQueue needs, or null.
-  playQueue: (
-    tracks: TrackType[],
-    albumInfo: AlbumInfoType,
-    rawTracks?: PlayableTrackData[]
-  ) => number | null;
-
-  shuffleQueue: (
-    tracks: TrackType[],
-    albumInfo: AlbumInfoType,
-    rawTracks?: PlayableTrackData[]
+  // startTrackId names a row's track: when it already plays, the click toggles
+  // instead of restarting. Without it the queue restarts from its first track.
+  // Returns the id extendQueue needs, or null when nothing started.
+  playTracks: (
+    tracks: PlayableTrackData[],
+    options?: { startTrackId?: number; shuffle?: boolean }
   ) => number | null;
 
   // Discards tracks for a replaced queue and ids already queued. reshuffleTail:
@@ -64,7 +42,7 @@ export type AudioPlayerActions = {
 
   isQueueLive: (queueId: number) => boolean;
 
-  // For a caller that must await before playQueue: the check turns false once
+  // For a caller that must await before playTracks: the check turns false once
   // a newer start, Stop or sign-out supersedes it.
   beginStart: () => () => boolean;
 

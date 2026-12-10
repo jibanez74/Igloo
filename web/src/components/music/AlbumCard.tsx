@@ -18,6 +18,7 @@ import {
   MOTION_LOADING_STATE_CLASS,
 } from "@/lib/constants";
 import { unwrapString } from "@/lib/nullable";
+import { albumTracksForQueue } from "@/lib/audio-utils";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { cn } from "@/lib/utils";
 import type { SimpleAlbumType } from "@/types/music";
@@ -56,12 +57,14 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
         // A newer start or Stop owns the player now.
       } else if (data.error) {
         showActionFailed("play album", data);
-      } else if (data.data.tracks.length > 0) {
-        audioPlayer.playQueue(data.data.tracks, {
-          cover: unwrapString(data.data.album.cover),
-          title: data.data.album.title,
-          musician: unwrapString(data.data.album.musician),
-        });
+      } else {
+        audioPlayer.playTracks(
+          albumTracksForQueue(data.data.tracks, {
+            cover: unwrapString(data.data.album.cover),
+            title: data.data.album.title,
+            musician: unwrapString(data.data.album.musician),
+          }),
+        );
       }
     } catch (error) {
       console.error("Failed to load album:", error);

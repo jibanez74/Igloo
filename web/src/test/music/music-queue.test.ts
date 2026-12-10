@@ -1,12 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  createMusicQueue,
-  listQueueEntries,
-  toQueueEntries,
-  type MusicQueueDeps,
-} from "@/lib/music-queue";
-import { convertToAudioTrack } from "@/lib/audio-utils";
+import { createMusicQueue, type MusicQueueDeps } from "@/lib/music-queue";
+import { albumTracksForQueue } from "@/lib/audio-utils";
 import type { TrackListItemType } from "@/types/music";
+import { albumTrack } from "../helpers/music";
 
 const BATCH_SIZE = 10;
 const DOWNLOADED = "/api/static/albums";
@@ -43,11 +39,17 @@ function rawTrack(
   };
 }
 
+// start() is null only for an empty list or a start track it does not hold.
+function opened(queueId: number | null): number {
+  if (queueId === null) throw new Error("the queue did not start");
+  return queueId;
+}
+
 const range = (from: number, count: number) =>
   Array.from({ length: count }, (_, index) => from + index);
 
 const songs = (from: number, count: number) =>
-  listQueueEntries(range(from, count).map(id => rawTrack(id)));
+  range(from, count).map(id => rawTrack(id));
 
 const shufflePage = (ids: number[]) => ({
   error: false as const,
@@ -161,7 +163,7 @@ describe("a started queue", () => {
   it("opens on the chosen track and knows where it can step", () => {
     const { queue, title } = makeQueue();
 
-    queue.start(songs(1, 3), 1);
+    queue.start(songs(1, 3), { startTrackId: 2 });
 
     expect(title()).toBe("Song 2");
     expect(queue.getView()).toMatchObject({
@@ -193,7 +195,7 @@ describe("a started queue", () => {
       cover: "/covers/white.jpg",
     });
 
-    queue.start(listQueueEntries([basalt, chalk]), 0);
+    queue.start([basalt, chalk]);
     expect(queue.getView().current).toMatchObject({
       cover: null,
       albumTitle: "Dark Record",
@@ -215,23 +217,75 @@ describe("a started queue", () => {
   it("clears the album title for a track without one", () => {
     const { queue } = makeQueue();
 
-    queue.start(
-      listQueueEntries([rawTrack(1, { albumTitle: "Stone Record" }), rawTrack(4)]),
-      0,
-    );
+    queue.start([rawTrack(1, { albumTitle: "Stone Record" }), rawTrack(4)]);
     queue.step(1);
 
     expect(queue.getView().current?.albumTitle).toBe("");
   });
 
-  // An album queue is one album, so it gives no rawTracks and the queue-wide
-  // info has to carry across every track.
-  it("shows the queue-wide info for every track when no rawTracks are given", () => {
-    const { queue } = makeQueue();
-    const tracks = range(1, 2).map(id => convertToAudioTrack(rawTrack(id)));
-    const albumInfo = { cover: "/covers/stone.jpg", title: "Stone Record", musician: "The Band" };
+  // A mixed list can name a track twice; the queue plays and counts it once.
+  it("plays a repeated track once, on its first place", () => {
+    const { queue, title } = makeQueue();
 
-    queue.start(toQueueEntries(tracks, albumInfo), 0);
+    queue.start([rawTrack(1), rawTrack(2), rawTrack(1), rawTrack(3)], {
+      startTrackId: 3,
+    });
+
+    expect(queue.getView()).toMatchObject({ position: 3, total: 3 });
+    queue.step(-1);
+    queue.step(-1);
+    expect(title()).toBe("Song 1");
+  });
+
+  it("shuffles every track in once and opens on the first", () => {
+    // Fisher-Yates with random pinned to 0 is a left rotation by one.
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { queue, title } = makeQueue();
+
+    queue.start([...songs(1, 4), rawTrack(2)], { shuffle: true });
+
+    const order = [title()];
+    while (queue.getView().hasNext) {
+      queue.step(1);
+      order.push(title());
+    }
+    expect(order).toEqual(["Song 2", "Song 3", "Song 4", "Song 1"]);
+  });
+
+  it("opens nothing for an empty list or a start track it does not hold", () => {
+    const { queue, onStart, title } = makeQueue();
+    const playing = opened(queue.start(songs(1, 2)));
+
+    expect(queue.start([])).toBeNull();
+    expect(queue.start([], { shuffle: true })).toBeNull();
+    expect(queue.start(songs(5, 2), { startTrackId: 9 })).toBeNull();
+
+    expect(queue.isLive(playing)).toBe(true);
+    expect(title()).toBe("Song 1");
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  // The player hands it to <source type>; list rows do not know it.
+  it("keeps an album track's MIME type for the player", () => {
+    const { queue } = makeQueue();
+
+    queue.start(
+      albumTracksForQueue([albumTrack(1, 1, "Song 1", 1)], { cover: null, title: "Stone Record", musician: null }),
+    );
+    expect(queue.getView().current?.track.mime_type).toBe("audio/flac");
+
+    queue.start(songs(2, 1));
+    expect(queue.getView().current?.track.mime_type).toBe("");
+  });
+
+  // An album's rows carry nothing of their own, so the album's info has to
+  // carry across every track.
+  it("shows the album's info for every track of an album", () => {
+    const { queue } = makeQueue();
+    const tracks = range(1, 2).map(id => albumTrack(id, 1, `Song ${id}`, id));
+    const album = { cover: "/covers/stone.jpg", title: "Stone Record", musician: "The Band" };
+
+    queue.start(albumTracksForQueue(tracks, album));
     queue.step(1);
 
     expect(queue.getView().current).toMatchObject({
@@ -241,36 +295,16 @@ describe("a started queue", () => {
     });
   });
 
-  // A shuffled playlist used to show the playlist's name and cover for every
-  // track; rawTracks carry what the rows already held, in any order.
-  it("gives a track its own display when rawTracks name it", () => {
-    const { queue } = makeQueue();
-    const raw = [
-      rawTrack(1, { albumTitle: "Stone Record", cover: "/covers/stone.jpg" }),
-      rawTrack(2, { albumTitle: "Dark Record", musician: "Other Band" }),
-    ];
-    const playlistInfo = { cover: "/covers/playlist.jpg", title: "Road Trip", musician: null };
-    const reordered = [raw[1], raw[0]].map(convertToAudioTrack);
-
-    queue.start(toQueueEntries(reordered, playlistInfo, raw), 0);
-
-    expect(queue.getView().current).toMatchObject({
-      cover: null,
-      albumTitle: "Dark Record",
-      musician: "Other Band",
-    });
-  });
-
   // The player's stream does not reload for the same track, so it has to be
   // told to rewind.
   it("says whether a start opens on the track already playing", () => {
     const { queue, onStart } = makeQueue();
 
-    queue.start(songs(1, 3), 0);
-    queue.start(songs(1, 3), 0);
-    queue.start(songs(1, 3), 1);
+    queue.start(songs(1, 3));
+    queue.start(songs(1, 3));
+    queue.start(songs(1, 3), { startTrackId: 2 });
     queue.stop();
-    queue.start(songs(1, 3), 1);
+    queue.start(songs(1, 3), { startTrackId: 2 });
 
     expect(onStart.mock.calls).toEqual([[false], [true], [false], [false]]);
   });
@@ -284,11 +318,11 @@ describe("a started queue", () => {
       seen.push(title());
     });
 
-    queue.start(songs(1, 3), 1);
+    queue.start(songs(1, 3), { startTrackId: 2 });
     expect(seen).toEqual(["Song 2"]);
 
     // start() itself never awaits, so this is the same turn as the event.
-    queue.start(songs(4, 1), 0);
+    queue.start(songs(4, 1));
     expect(seen).toEqual(["Song 2", "Song 4"]);
   });
 
@@ -296,7 +330,7 @@ describe("a started queue", () => {
     const { queue, onStart, stopListening } = makeQueue();
 
     stopListening();
-    queue.start(songs(1, 3), 1);
+    queue.start(songs(1, 3), { startTrackId: 2 });
 
     expect(onStart).not.toHaveBeenCalled();
   });
@@ -309,10 +343,10 @@ describe("a started queue", () => {
     queue.subscribe(() => {
       if (replaced) return;
       replaced = true;
-      queue.start(songs(9, 1), 0);
+      queue.start(songs(9, 1));
     });
 
-    const first = queue.start(songs(1, 2), 0);
+    const first = opened(queue.start(songs(1, 2)));
 
     expect(queue.isLive(first)).toBe(false);
     expect(title()).toBe("Song 9");
@@ -325,7 +359,7 @@ describe("a started queue", () => {
     const listener = vi.fn();
     const unsubscribe = queue.subscribe(listener);
 
-    queue.start(songs(1, 2), 0);
+    queue.start(songs(1, 2));
     const started = queue.getView();
     expect(listener).toHaveBeenCalledTimes(1);
     expect(queue.getView()).toBe(started);
@@ -346,7 +380,7 @@ describe("a started queue", () => {
   it("empties on Stop", () => {
     const { queue } = makeQueue();
 
-    queue.start(songs(1, 3), 1);
+    queue.start(songs(1, 3), { startTrackId: 2 });
     queue.stop();
 
     expect(queue.getView()).toMatchObject({
@@ -365,7 +399,7 @@ describe("a started queue", () => {
 describe("extend", () => {
   it("appends to the queue it was given", () => {
     const { queue } = makeQueue();
-    const queueId = queue.start(songs(1, 2), 0);
+    const queueId = opened(queue.start(songs(1, 2)));
 
     queue.extend(queueId, songs(3, 1));
 
@@ -376,8 +410,8 @@ describe("extend", () => {
   // splice another playlist's tracks into what the listener plays now.
   it("drops a batch aimed at a queue the listener has already replaced", () => {
     const { queue, title } = makeQueue();
-    const first = queue.start(songs(1, 2), 0);
-    queue.start(songs(9, 1), 0);
+    const first = opened(queue.start(songs(1, 2)));
+    queue.start(songs(9, 1));
 
     queue.extend(first, songs(3, 2));
 
@@ -387,7 +421,7 @@ describe("extend", () => {
 
   it("skips tracks that are already queued", () => {
     const { queue } = makeQueue();
-    const queueId = queue.start(songs(1, 3), 0);
+    const queueId = opened(queue.start(songs(1, 3)));
 
     queue.extend(queueId, songs(2, 3));
     expect(queue.getView().total).toBe(4);
@@ -397,6 +431,15 @@ describe("extend", () => {
     expect(queue.getView()).toBe(unchanged);
   });
 
+  it("appends a track the batch repeats once", () => {
+    const { queue } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 2)));
+
+    queue.extend(queueId, [rawTrack(3), rawTrack(4), rawTrack(3)]);
+
+    expect(queue.getView().total).toBe(4);
+  });
+
   // A shuffled batch appended to a shuffled queue is not a shuffle of the whole
   // playlist, so the rest is reshuffled. The played part stays: moving it would
   // break the position and previous-track navigation.
@@ -404,7 +447,7 @@ describe("extend", () => {
     // Fisher-Yates with random pinned to 0 is a left rotation by one.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { queue, title } = makeQueue();
-    const queueId = queue.start(songs(1, 4), 0);
+    const queueId = opened(queue.start(songs(1, 4)));
     queue.step(1);
 
     queue.extend(queueId, songs(5, 2), { reshuffleTail: true });
@@ -435,17 +478,17 @@ describe("isLive", () => {
   it("holds for the queue playing and ends when another one starts", () => {
     const { queue } = makeQueue();
 
-    const first = queue.start(songs(1, 1), 0);
+    const first = opened(queue.start(songs(1, 1)));
     expect(queue.isLive(first)).toBe(true);
 
-    const second = queue.start(songs(2, 1), 0);
+    const second = opened(queue.start(songs(2, 1)));
     expect(queue.isLive(first)).toBe(false);
     expect(queue.isLive(second)).toBe(true);
   });
 
   it("ends on Stop", () => {
     const { queue } = makeQueue();
-    const queueId = queue.start(songs(1, 1), 0);
+    const queueId = opened(queue.start(songs(1, 1)));
 
     queue.stop();
 
@@ -464,7 +507,7 @@ describe("beginStart", () => {
     expect(untouched()).toBe(true);
 
     const beforeStart = queue.beginStart();
-    queue.start(songs(1, 1), 0);
+    queue.start(songs(1, 1));
     expect(untouched()).toBe(false);
     expect(beforeStart()).toBe(false);
 
@@ -668,7 +711,7 @@ describe("an endless shuffle queue", () => {
     queue.step(1);
     expect(held).toHaveLength(1);
 
-    queue.start(songs(201, 3), 0);
+    queue.start(songs(201, 3));
     held[0].resolve(shufflePage(range(101, BATCH_SIZE)));
     await settle();
 
@@ -681,7 +724,7 @@ describe("an endless shuffle queue", () => {
   // to the append is tried, so the test does not depend on how many there are.
   describe.each([0, 1, 2, 3, 4])("%d turns after a refill is answered", turns => {
     it.each([
-      ["a new start", (queue: ReturnType<typeof makeQueue>["queue"]) => void queue.start(songs(201, 1), 0), 1],
+      ["a new start", (queue: ReturnType<typeof makeQueue>["queue"]) => void queue.start(songs(201, 1)), 1],
       ["Stop", (queue: ReturnType<typeof makeQueue>["queue"]) => queue.stop(), 0],
     ])("%s does not receive its tracks", async (_label, replace, total) => {
       const { queue, getShuffleTracks, settle } = makeQueue();
@@ -953,7 +996,7 @@ describe("a pending Shuffle all / Play all", () => {
     const held = holdEveryCall(getShuffleTracks);
 
     const start = queue.startEndless("shuffle");
-    queue.start(songs(301, 2), 0);
+    queue.start(songs(301, 2));
     held[0].resolve(shufflePage(range(1, BATCH_SIZE)));
     await start;
 
@@ -964,7 +1007,7 @@ describe("a pending Shuffle all / Play all", () => {
     const { queue, title, getShuffleTracks, getTracksPaginated, onEmptyLibrary } = makeQueue();
     getShuffleTracks.mockResolvedValue(shufflePage([]));
     getTracksPaginated.mockResolvedValue(playAllPage([], 0));
-    const playing = queue.start(songs(1, 2), 0);
+    const playing = opened(queue.start(songs(1, 2)));
 
     await queue.startEndless("shuffle");
     await queue.startEndless("playAll");
@@ -985,7 +1028,7 @@ describe("a pending Shuffle all / Play all", () => {
     const { queue, title, getShuffleTracks, getTracksPaginated } = makeQueue();
     getShuffleTracks.mockResolvedValue(failure(message));
     getTracksPaginated.mockResolvedValue(failure(message));
-    queue.start(songs(1, 2), 0);
+    queue.start(songs(1, 2));
 
     await expect(queue.startEndless(mode)).rejects.toThrow(thrown);
 
@@ -995,7 +1038,7 @@ describe("a pending Shuffle all / Play all", () => {
   it("says when the first page opens on the track already playing", async () => {
     const { queue, getShuffleTracks, onStart } = makeQueue();
     getShuffleTracks.mockResolvedValue(shufflePage([5, 6, 7]));
-    queue.start(songs(5, 1), 0);
+    queue.start(songs(5, 1));
 
     await queue.startEndless("shuffle");
 
@@ -1010,14 +1053,13 @@ describe("refreshArtwork", () => {
   const whiteCover = `${DOWNLOADED}/a2/white_record_cover.jpg?v=2`;
   const remoteCover = "https://i.scdn.co/image/album-3";
 
-  const mixedQueue = () =>
-    listQueueEntries([
-      rawTrack(1, { albumId: 1, cover: stoneCover }),
-      rawTrack(2, { albumId: 2, cover: whiteCover }),
-      rawTrack(3, { albumId: 3, cover: remoteCover }),
-      rawTrack(4, { albumId: 1, cover: stoneCover }),
-      rawTrack(5, { albumId: 5 }),
-    ]);
+  const mixedQueue = () => [
+    rawTrack(1, { albumId: 1, cover: stoneCover }),
+    rawTrack(2, { albumId: 2, cover: whiteCover }),
+    rawTrack(3, { albumId: 3, cover: remoteCover }),
+    rawTrack(4, { albumId: 1, cover: stoneCover }),
+    rawTrack(5, { albumId: 5 }),
+  ];
 
   const covers = (queue: ReturnType<typeof makeQueue>["queue"]) => {
     const seen = [queue.getView().current?.cover];
@@ -1031,7 +1073,7 @@ describe("refreshArtwork", () => {
   it("replaces each downloaded cover with its album's current one, playing track first", async () => {
     const { queue, title, fetchAlbumCover } = makeQueue();
     fetchAlbumCover.mockImplementation(async albumId => `https://i.scdn.co/image/album-${albumId}`);
-    queue.start(mixedQueue(), 1);
+    queue.start(mixedQueue(), { startTrackId: 2 });
 
     await queue.refreshArtwork();
 
@@ -1055,7 +1097,7 @@ describe("refreshArtwork", () => {
     fetchAlbumCover.mockImplementation(async albumId =>
       albumId === 1 ? stoneCover : "https://i.scdn.co/image/album-2",
     );
-    queue.start(mixedQueue(), 0);
+    queue.start(mixedQueue());
     const listener = vi.fn();
     queue.subscribe(listener);
 
@@ -1078,10 +1120,9 @@ describe("refreshArtwork", () => {
   it("replaces an album queue's shared cover on every track", async () => {
     const { queue, fetchAlbumCover } = makeQueue();
     fetchAlbumCover.mockResolvedValue(null);
-    const tracks = range(1, 3).map(id => convertToAudioTrack(rawTrack(id, { albumId: 9 })));
+    const tracks = range(1, 3).map(id => albumTrack(id, 9, `Song ${id}`, id));
     queue.start(
-      toQueueEntries(tracks, { cover: stoneCover, title: "Stone Record", musician: "The Band" }),
-      0,
+      albumTracksForQueue(tracks, { cover: stoneCover, title: "Stone Record", musician: "The Band" }),
     );
 
     await queue.refreshArtwork();
@@ -1095,7 +1136,7 @@ describe("refreshArtwork", () => {
     fetchAlbumCover.mockImplementation(async albumId =>
       albumId === 1 ? undefined : "https://i.scdn.co/image/album-2",
     );
-    queue.start(mixedQueue(), 0);
+    queue.start(mixedQueue());
 
     await queue.refreshArtwork();
 
@@ -1108,10 +1149,10 @@ describe("refreshArtwork", () => {
   it("stops when another queue started during a lookup", async () => {
     const { queue, fetchAlbumCover } = makeQueue();
     const held = holdEveryCall(fetchAlbumCover);
-    queue.start(mixedQueue(), 0);
+    queue.start(mixedQueue());
 
     const refresh = queue.refreshArtwork();
-    queue.start(listQueueEntries([rawTrack(8, { albumId: 1, cover: stoneCover })]), 0);
+    queue.start([rawTrack(8, { albumId: 1, cover: stoneCover })]);
     held[0].resolve("https://i.scdn.co/image/album-1");
     await refresh;
 
@@ -1122,16 +1163,12 @@ describe("refreshArtwork", () => {
   it("covers a track appended while a lookup was out", async () => {
     const { queue, fetchAlbumCover } = makeQueue();
     const held = holdEveryCall(fetchAlbumCover);
-    const queueId = queue.start(
-      listQueueEntries([rawTrack(1, { albumId: 1, cover: stoneCover })]),
-      0,
+    const queueId = opened(
+      queue.start([rawTrack(1, { albumId: 1, cover: stoneCover })]),
     );
 
     const refresh = queue.refreshArtwork();
-    queue.extend(
-      queueId,
-      listQueueEntries([rawTrack(4, { albumId: 1, cover: stoneCover })]),
-    );
+    queue.extend(queueId, [rawTrack(4, { albumId: 1, cover: stoneCover })]);
     held[0].resolve("https://i.scdn.co/image/album-1");
     await refresh;
 
