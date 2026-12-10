@@ -2007,9 +2007,15 @@ require the full playback test pass.
   to-background`, large art with disc-icon fallback, transport + volume +
   "Track N of M"; the like heart sits on the title line, centred on it behind
   a mirrored `size-10` spacer so the title stays centred, with the artist line
-  beneath on its own); "Minimize player (Escape)" (no suffix on touch, §1.7)
-  collapses it to the **docked
-  mini bar** (`fixed inset-x-0 bottom-0 z-chrome bg-background/95 backdrop-blur`)
+  beneath on its own; below the header the body scrolls, centred by auto
+  margins so a short viewport starts it at the top and Next stays reachable;
+  the focused control (Play/Pause on open) is scrolled into view when keyboard
+  focus enters the body, since the focus trap wraps Tab without scrolling
+  (pointer focus is left alone so a press never moves its target), and again
+  after the entrance zoom and when the error line pushes it down); "Minimize
+  player (Escape)" (no suffix on touch, §1.7) collapses it to the **docked
+  mini bar**
+  (`fixed inset-x-0 bottom-0 z-chrome bg-background/95 backdrop-blur`)
   with track info, transport, close, and a bottom progress strip; below `sm`
   the like and close buttons give way so the title keeps room to read (both
   stay reachable from the fullscreen view). A track the browser cannot start

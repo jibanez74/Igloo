@@ -170,6 +170,7 @@ function MusicianDetailsContent({
     title: track.title,
     duration: track.duration,
     codec: track.codec,
+    mime_type: track.mime_type,
     bit_rate: track.bit_rate,
     album_id: track.album_id,
     album_title: track.album_title,

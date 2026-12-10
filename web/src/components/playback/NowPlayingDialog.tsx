@@ -1,4 +1,5 @@
 import { ChevronDown, CircleAlert, Disc3, X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import {
   Dialog,
   DialogDescription,
@@ -58,6 +59,21 @@ export default function NowPlayingDialog({
   transport,
 }: NowPlayingDialogProps) {
   const { showShortcutHints, withShortcut } = useShortcutHints();
+  const bodyRef = useRef<HTMLElement>(null);
+
+  // On a short screen the body scrolls. Radix's focus trap wraps Tab with
+  // preventScroll, and the entrance's zoom and a late error line move the
+  // focused control after focus scrolled to it.
+  const revealFocus = () => {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && bodyRef.current?.contains(focused)) {
+      focused.scrollIntoView({ block: "nearest" });
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (isExpanded && playbackError) revealFocus();
+  }, [isExpanded, playbackError]);
 
   return (
     <Dialog
@@ -77,9 +93,11 @@ export default function NowPlayingDialog({
           )}
           onOpenAutoFocus={event => {
             event.preventDefault();
-            transport.playPauseButtonRef?.current?.focus({
-              preventScroll: true,
-            });
+            // Scrolls the body only when a short screen hides the button.
+            transport.playPauseButtonRef?.current?.focus();
+          }}
+          onAnimationEnd={event => {
+            if (event.target === event.currentTarget) revealFocus();
           }}
           onCloseAutoFocus={event => {
             event.preventDefault();
@@ -129,9 +147,19 @@ export default function NowPlayingDialog({
             )}
           </header>
 
-          <main className="flex flex-1 flex-col items-center justify-center px-8 pb-8">
+          {/* Scrolls on short screens so the transport stays reachable. Auto
+              margins centre what fits and, unlike justify-center, never push
+              the top out of reach (`safe center` needs Safari 17.6). */}
+          <main
+            ref={bodyRef}
+            // Keyboard focus only: a pointer press would scroll its target
+            // out from under the pointer mid-click.
+            onFocus={event => {
+              if (event.target.matches(":focus-visible")) revealFocus();
+            }}
+            className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain px-8 pb-8">
             <div
-              className="mb-8 size-72 overflow-hidden rounded-2xl shadow-floating sm:size-80 md:size-96"
+              className="mt-auto mb-8 size-72 shrink-0 overflow-hidden rounded-2xl shadow-floating sm:size-80 md:size-96"
             >
               {albumCover ? (
                 <img
@@ -192,7 +220,7 @@ export default function NowPlayingDialog({
               <VolumeControl mediaRef={audioRef} variant="expanded" />
             </div>
 
-            <p className="mt-4 text-sm text-muted-foreground">
+            <p className="mt-4 mb-auto text-sm text-muted-foreground">
               Track {trackPosition} of {trackTotal}
             </p>
           </main>

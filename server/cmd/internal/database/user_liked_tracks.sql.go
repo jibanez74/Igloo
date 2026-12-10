@@ -60,6 +60,7 @@ SELECT
   t.title,
   t.duration,
   t.codec,
+  t.mime_type,
   t.bit_rate,
   a.id    AS album_id,
   a.title AS album_title,
@@ -87,6 +88,7 @@ type GetLikedTracksForUserRow struct {
 	Title        string         `json:"title"`
 	Duration     int64          `json:"duration"`
 	Codec        string         `json:"codec"`
+	MimeType     string         `json:"mime_type"`
 	BitRate      int64          `json:"bit_rate"`
 	AlbumID      sql.NullInt64  `json:"album_id"`
 	AlbumTitle   sql.NullString `json:"album_title"`
@@ -112,6 +114,7 @@ func (q *Queries) GetLikedTracksForUser(ctx context.Context, arg GetLikedTracksF
 			&i.Title,
 			&i.Duration,
 			&i.Codec,
+			&i.MimeType,
 			&i.BitRate,
 			&i.AlbumID,
 			&i.AlbumTitle,

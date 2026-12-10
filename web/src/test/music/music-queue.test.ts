@@ -24,6 +24,7 @@ function rawTrack(
     title: `Song ${id}`,
     duration: 100,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900000,
     album_id: { Int64: albumId, Valid: true },
     album_title:
@@ -265,8 +266,8 @@ describe("a started queue", () => {
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  // The player hands it to <source type>; list rows do not know it.
-  it("keeps an album track's MIME type for the player", () => {
+  // The player hands it to <source type> and names it when it cannot play.
+  it("keeps each track's MIME type for the player", () => {
     const { queue } = makeQueue();
 
     queue.start(
@@ -274,8 +275,8 @@ describe("a started queue", () => {
     );
     expect(queue.getView().current?.track.mime_type).toBe("audio/flac");
 
-    queue.start(songs(2, 1));
-    expect(queue.getView().current?.track.mime_type).toBe("");
+    queue.start(songs(2, 1).map(song => ({ ...song, mime_type: "audio/aiff" })));
+    expect(queue.getView().current?.track.mime_type).toBe("audio/aiff");
   });
 
   // An album's rows carry nothing of their own, so the album's info has to

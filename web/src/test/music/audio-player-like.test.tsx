@@ -33,6 +33,7 @@ const rawTrack: PlayableTrackData = {
   title: "Alabaster",
   duration: 100,
   codec: "flac",
+  mime_type: "audio/flac",
   bit_rate: 900000,
   album_id: { Int64: 7, Valid: true },
   musician_id: { Int64: 8, Valid: true },

@@ -15304,6 +15304,7 @@
           "title",
           "duration",
           "codec",
+          "mime_type",
           "bit_rate",
           "album_id",
           "album_title",
@@ -15325,6 +15326,9 @@
             "description": "Track length in milliseconds."
           },
           "codec": {
+            "type": "string"
+          },
+          "mime_type": {
             "type": "string"
           },
           "bit_rate": {
@@ -15772,6 +15776,7 @@
           "title",
           "duration",
           "codec",
+          "mime_type",
           "bit_rate",
           "album_id",
           "album_title",
@@ -15791,6 +15796,9 @@
             "description": "Track length in milliseconds."
           },
           "codec": {
+            "type": "string"
+          },
+          "mime_type": {
             "type": "string"
           },
           "bit_rate": {
@@ -16273,6 +16281,7 @@
           "title",
           "duration",
           "codec",
+          "mime_type",
           "bit_rate",
           "album_id",
           "musician_id",
@@ -16308,6 +16317,9 @@
             "description": "Track length in milliseconds."
           },
           "codec": {
+            "type": "string"
+          },
+          "mime_type": {
             "type": "string"
           },
           "bit_rate": {

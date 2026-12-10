@@ -29,6 +29,7 @@ function rawTrack(id: number): TrackListItemType {
     title: `Song ${id}`,
     duration: 100,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900000,
     album_id: { Int64: id, Valid: true },
     album_title: { String: "", Valid: false },

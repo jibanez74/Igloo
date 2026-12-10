@@ -36,6 +36,7 @@ function rawTrack({
     title,
     duration: 100,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900000,
     album_id: { Int64: id, Valid: true },
     musician_id: { Int64: id, Valid: true },

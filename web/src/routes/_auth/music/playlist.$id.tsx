@@ -73,6 +73,7 @@ function playlistTrackToPlayableData(
     title: track.title,
     duration: track.duration,
     codec: track.codec,
+    mime_type: track.mime_type,
     bit_rate: track.bit_rate,
     album_id: track.album_id,
     musician_id: track.musician_id,

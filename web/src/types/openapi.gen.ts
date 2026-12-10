@@ -4456,6 +4456,7 @@ export interface components {
              */
             duration: number;
             codec: string;
+            mime_type: string;
             /** Format: int64 */
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
@@ -4602,6 +4603,7 @@ export interface components {
              */
             duration: number;
             codec: string;
+            mime_type: string;
             /** Format: int64 */
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
@@ -4741,6 +4743,7 @@ export interface components {
              */
             duration: number;
             codec: string;
+            mime_type: string;
             /** Format: int64 */
             bit_rate: number;
             album_id: components["schemas"]["SqlNullInt64"];
