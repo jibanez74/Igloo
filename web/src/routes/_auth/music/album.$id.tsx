@@ -24,6 +24,7 @@ import { parseRouteId } from "@/lib/route-id";
 import { listenHead, routeHead } from "@/lib/route-head";
 import { unwrapString, unwrapInt } from "@/lib/nullable";
 import { getMediaImageUrl } from "@/lib/media-image-url";
+import { albumTracksForQueue } from "@/lib/audio-utils";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -288,24 +289,20 @@ function AlbumDetailsContent({
   const pageAnnouncement = `${album.title}${musicianName ? ` by ${musicianName}` : ""}. ${pluralize(tracks.length, "track")}. Total duration: ${formatDuration(total_duration)}.${album_genres.length > 0 ? ` Genres: ${album_genres.join(", ")}.` : ""}`;
   const pageAnnouncementId = `album-${album.id}-summary`;
 
-  const albumInfo = {
-    cover: coverUrl,
-    title: album.title,
-    musician: musicianName,
-  };
+  // Built on click, not on every render of the page.
+  const queueTracks = () =>
+    albumTracksForQueue(tracks, {
+      cover: coverUrl,
+      title: album.title,
+      musician: musicianName,
+    });
 
   const handleToggleTrack = (track: TrackType) => {
-    audioPlayer.playTrack(track, tracks, albumInfo);
+    audioPlayer.playTracks(queueTracks(), { startTrackId: track.id });
   };
 
   const startAlbumQueue = (shuffle: boolean) => {
-    if (tracks.length === 0) return;
-
-    if (shuffle) {
-      audioPlayer.shuffleQueue(tracks, albumInfo);
-    } else {
-      audioPlayer.playQueue(tracks, albumInfo);
-    }
+    audioPlayer.playTracks(queueTracks(), { shuffle });
   };
 
   return (

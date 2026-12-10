@@ -557,7 +557,7 @@ function SearchTrackItem({
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   const handlePlay = () => {
-    audioPlayer.playTrackFromList(queue, track.id);
+    audioPlayer.playTracks(queue, { startTrackId: track.id });
   };
 
   return (

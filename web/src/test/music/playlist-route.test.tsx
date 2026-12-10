@@ -378,7 +378,7 @@ describe("music playlist route", () => {
     // The control for the test below: every page is queued while the queue
     // they are for is still the one playing.
     it("queues every page while the queue is still playing", async () => {
-      audioPlayerActionsMock.playQueue.mockReturnValueOnce(7);
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
       const { release } = mockPagedPlaylist();
 
       await startPlayAll();
@@ -398,7 +398,7 @@ describe("music playlist route", () => {
     // page, adds nothing, and says nothing about a shortfall.
     it("stops at the next page once the queue has been replaced", async () => {
       let live = true;
-      audioPlayerActionsMock.playQueue.mockReturnValueOnce(7);
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
       audioPlayerActionsMock.isQueueLive.mockImplementation(
         (queueId) => live && queueId === 7,
       );
@@ -425,7 +425,7 @@ describe("music playlist route", () => {
     // Left while page 3 is in flight: a cancelled page inside the loop adds
     // no page, which is what used to end the drain short.
     it("keeps loading the rest after the reader leaves the page", async () => {
-      audioPlayerActionsMock.playQueue.mockReturnValueOnce(7);
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
       const { releasePage, requested } = mockPagedPlaylist();
 
       const { unmount } = await startPlayAll();
@@ -449,7 +449,7 @@ describe("music playlist route", () => {
     // flight, inside the loop: the refetch hands back the two pages it
     // reloaded, which used to read as a round that added no page.
     it("keeps loading the rest when an edit refetches the tracks", async () => {
-      audioPlayerActionsMock.playQueue.mockReturnValueOnce(7);
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
       const { releasePage, requested } = mockPagedPlaylist();
 
       const { queryClient } = await startPlayAll();
@@ -472,7 +472,7 @@ describe("music playlist route", () => {
     // drain stopped.
     it("asks for no page after the one in flight once the queue is replaced", async () => {
       let live = true;
-      audioPlayerActionsMock.playQueue.mockReturnValueOnce(7);
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
       audioPlayerActionsMock.isQueueLive.mockImplementation(
         (queueId) => live && queueId === 7,
       );

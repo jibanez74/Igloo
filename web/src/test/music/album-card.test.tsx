@@ -46,6 +46,6 @@ describe("AlbumCard", () => {
     await waitFor(() => {
       expect(showActionFailedMock).toHaveBeenCalledWith("play album", failure);
     });
-    expect(audioPlayerActionsMock.playQueue).not.toHaveBeenCalled();
+    expect(audioPlayerActionsMock.playTracks).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useEffectEvent } from "react";
-import type { TrackType } from "@/types/music";
+import type { QueueTrack } from "@/types/audio-player";
 import MiniPlayerBar from "@/components/playback/MiniPlayerBar";
 import NowPlayingDialog from "@/components/playback/NowPlayingDialog";
 import {
@@ -10,7 +10,7 @@ import { useAudioPlaybackKeyboard } from "@/hooks/useAudioPlaybackKeyboard";
 import { playMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
 
 type AudioPlayerProps = {
-  track: TrackType | null;
+  track: QueueTrack | null;
   albumCover: string | null;
   albumTitle: string;
   musicianName: string | null;
@@ -71,7 +71,7 @@ export default function AudioPlayer({
   // speaks only on later changes.
   const [announcement, setAnnouncement] = useState("");
   const [lastState, setLastState] = useState<{
-    trackId: TrackType["id"] | null;
+    trackId: QueueTrack["id"] | null;
     isPlaying: boolean;
   }>({ trackId: track?.id ?? null, isPlaying });
 

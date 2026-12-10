@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { convertToAudioTrack } from "@/lib/audio-utils";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { stubMediaElement } from "../helpers/dom";
 
@@ -59,7 +58,7 @@ function PlayerHarness() {
   const actions = useAudioPlayerActions();
 
   const startPlayback = () => {
-    const testTrack = convertToAudioTrack({
+    const testTrack = {
       id: 1,
       title: "Test Track",
       duration: 100,
@@ -69,13 +68,9 @@ function PlayerHarness() {
       musician_id: { Int64: 0, Valid: false },
       album_cover: { String: "", Valid: false },
       musician_name: { String: "", Valid: false },
-    });
+    };
 
-    actions.playTrack(testTrack, [testTrack], {
-      cover: null,
-      title: "Test Album",
-      musician: null,
-    });
+    actions.playTracks([testTrack]);
   };
 
   return (

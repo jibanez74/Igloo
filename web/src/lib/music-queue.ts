@@ -1,6 +1,5 @@
 import type { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import {
-  convertToAudioTrack,
   dedupeById,
   extractTrackMetadata,
   shuffleArray,
@@ -10,8 +9,7 @@ import {
   SHUFFLE_TRACKS_LIMIT,
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
-import type { AlbumInfoType, PlayableTrackData } from "@/types/audio-player";
-import type { TrackType } from "@/types/music";
+import type { PlayableTrackData, QueueTrack } from "@/types/audio-player";
 
 const LOAD_AHEAD_TRACKS = 10;
 // Played tracks kept for previous-track navigation when a batch is appended.
@@ -19,7 +17,7 @@ const MAX_TRACKS_BEHIND = 50;
 
 /** A queued track with what the player shows for it. */
 export type QueueEntry = {
-  track: TrackType;
+  track: QueueTrack;
   cover: string | null;
   albumTitle: string;
   musician: string | null;
@@ -57,30 +55,17 @@ export type MusicQueueDeps = {
 
 type QueueMode = "fixed" | EndlessMode;
 
-/** Mixed lists: every track shows its own cover, artist and album. */
-export function listQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
+// Every track shows its own cover, artist and album.
+function toQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
   return rawTracks.map(raw => ({
-    track: convertToAudioTrack(raw),
+    track: {
+      id: raw.id,
+      title: raw.title,
+      mime_type: raw.mime_type ?? "",
+      album_id: raw.album_id,
+    },
     ...extractTrackMetadata(raw),
   }));
-}
-
-/** rawTracks give a track its own display; the rest take albumInfo. */
-export function toQueueEntries(
-  tracks: TrackType[],
-  albumInfo: AlbumInfoType,
-  rawTracks?: PlayableTrackData[],
-): QueueEntry[] {
-  const own = new Map(
-    (rawTracks ?? []).map(raw => [raw.id, extractTrackMetadata(raw)]),
-  );
-  const shared = {
-    cover: albumInfo.cover,
-    albumTitle: albumInfo.title,
-    musician: albumInfo.musician,
-  };
-
-  return tracks.map(track => ({ track, ...(own.get(track.id) ?? shared) }));
 }
 
 /**
@@ -164,7 +149,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     // The server honours only the first SHUFFLE_EXCLUDE_LIMIT ids.
     const excluded = new Set(knownIds);
 
-    return listQueueEntries(
+    return toQueueEntries(
       response.data.tracks.filter(track => !excluded.has(track.id)),
     );
   };
@@ -194,7 +179,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
     playAllOffset = offset + response.data.tracks.length;
 
-    return listQueueEntries(response.data.tracks);
+    return toQueueEntries(response.data.tracks);
   };
 
   const refill = async (forQueueId: number, forMode: EndlessMode) => {
@@ -289,10 +274,23 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
     /**
      * Replaces the queue and returns its id, which later work names so it is
-     * dropped once the queue ended. `startIndex` must name one of `opened`.
+     * dropped once the queue ended; null when `startTrackId` is not among
+     * `tracks` or there are none. A repeated id plays once.
      */
-    start: (opened: QueueEntry[], startIndex: number) =>
-      open(opened, startIndex, "fixed"),
+    start: (
+      tracks: PlayableTrackData[],
+      options?: { startTrackId?: number; shuffle?: boolean },
+    ) => {
+      const unique = dedupeById(tracks);
+      const ordered = options?.shuffle ? shuffleArray(unique) : unique;
+      const startIndex =
+        options?.startTrackId === undefined
+          ? 0
+          : ordered.findIndex(track => track.id === options.startTrackId);
+      if (ordered.length === 0 || startIndex < 0) return null;
+
+      return open(toQueueEntries(ordered), startIndex, "fixed");
+    },
 
     /**
      * Shuffle all / Play all. Rejects when the first page fails; an answer
@@ -317,7 +315,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
         // Later batches exclude queued ids; this covers repeats within the
         // first.
-        open(listQueueEntries(dedupeById(response.data.tracks)), 0, "shuffle");
+        open(toQueueEntries(dedupeById(response.data.tracks)), 0, "shuffle");
         return;
       }
 
@@ -334,7 +332,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         return;
       }
 
-      open(listQueueEntries(response.data.tracks), 0, "playAll", {
+      open(toQueueEntries(response.data.tracks), 0, "playAll", {
         offset: response.data.tracks.length,
         total: response.data.total,
       });
@@ -347,13 +345,15 @@ export function createMusicQueue(deps: MusicQueueDeps) {
      */
     extend: (
       forQueueId: number,
-      extra: QueueEntry[],
+      tracks: PlayableTrackData[],
       options?: { reshuffleTail?: boolean },
     ) => {
       if (queueId !== forQueueId) return;
 
       const present = new Set(entries.map(entry => entry.track.id));
-      const appended = extra.filter(entry => !present.has(entry.track.id));
+      const appended = toQueueEntries(
+        dedupeById(tracks).filter(track => !present.has(track.id)),
+      );
       if (appended.length === 0) return;
 
       // The button promised a shuffle of the whole playlist, so the unplayed

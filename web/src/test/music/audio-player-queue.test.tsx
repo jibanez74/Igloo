@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import { convertToAudioTrack } from "@/lib/audio-utils";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import type { PlayableTrackData } from "@/types/audio-player";
 import { stubMediaElement } from "../helpers/dom";
@@ -63,7 +62,7 @@ function QueueHarness({
   return (
     <button
       type="button"
-      onClick={() => actions.playTrackFromList(rawTracks, startTrackId)}
+      onClick={() => actions.playTracks(rawTracks, { startTrackId })}
     >
       start queue
     </button>
@@ -84,7 +83,6 @@ function renderQueue(rawTracks: PlayableTrackData[], startTrackId: number) {
 let alabaster: PlayableTrackData;
 let basalt: PlayableTrackData;
 let chalk: PlayableTrackData;
-let playlistInfo: { cover: string | null; title: string; musician: string | null };
 
 beforeEach(() => {
   stubMediaElement();
@@ -109,14 +107,9 @@ beforeEach(() => {
     musician: "Third Band",
     cover: "/covers/white.jpg",
   });
-  playlistInfo = {
-    cover: "/covers/playlist.jpg",
-    title: "Road Trip",
-    musician: null,
-  };
 });
 
-describe("playTrackFromList", () => {
+describe("playTracks from a row", () => {
   it("queues the deduped list starting at the chosen track", () => {
     // The duplicate Alabaster entry must be dropped from the queue.
     renderQueue([alabaster, basalt, chalk, alabaster], 2);
@@ -224,10 +217,10 @@ describe("playTrackFromList", () => {
       ).toBe(loadCallsAfterStart);
     });
 
-    // The header "Play all"/"Shuffle" buttons go through playQueue, which must
-    // restart even when its first track is the one already playing.
-    it("does not swallow playQueue when the first track is already current", () => {
-      const tracks = [alabaster, basalt].map(convertToAudioTrack);
+    // The header "Play all"/"Shuffle" buttons pass no startTrackId, and must
+    // restart even when their first track is the one already playing.
+    it("does not swallow a header start when the first track is already current", () => {
+      const tracks = [alabaster, basalt];
 
       function StartOverHarness() {
         const actions = useAudioPlayerActions();
@@ -237,25 +230,12 @@ describe("playTrackFromList", () => {
             <button
               type="button"
               onClick={() =>
-                actions.playTrack(tracks[0], tracks, {
-                  cover: null,
-                  title: "Stone Record",
-                  musician: "The Band",
-                })
+                actions.playTracks(tracks, { startTrackId: tracks[0].id })
               }
             >
               play track
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                actions.playQueue(tracks, {
-                  cover: null,
-                  title: "Stone Record",
-                  musician: "The Band",
-                })
-              }
-            >
+            <button type="button" onClick={() => actions.playTracks(tracks)}>
               play all
             </button>
           </>
@@ -296,21 +276,20 @@ describe("playTrackFromList", () => {
     // A video that mounts as the queue restarts pauses the music; the rewind
     // must already have happened, or it would start the music again.
     it("lets a pause issued right after a restart on the playing track win", () => {
-      const tracks = [alabaster, basalt].map(convertToAudioTrack);
-      const albumInfo = { cover: null, title: "Stone Record", musician: "The Band" };
+      const tracks = [alabaster, basalt];
 
       function RestartThenPauseHarness() {
         const actions = useAudioPlayerActions();
 
         return (
           <>
-            <button type="button" onClick={() => actions.playQueue(tracks, albumInfo)}>
+            <button type="button" onClick={() => actions.playTracks(tracks)}>
               play all
             </button>
             <button
               type="button"
               onClick={() => {
-                actions.playQueue(tracks, albumInfo);
+                actions.playTracks(tracks);
                 actions.pause();
               }}
             >
@@ -340,90 +319,27 @@ describe("playTrackFromList", () => {
         pause.mock.invocationCallOrder[0],
       );
     });
-
-    it("toggles through the playTrack entry point as well", () => {
-      const tracks = [alabaster, basalt].map(convertToAudioTrack);
-
-      function PlayTrackHarness() {
-        const actions = useAudioPlayerActions();
-
-        return (
-          <button
-            type="button"
-            onClick={() =>
-              actions.playTrack(tracks[0], tracks, {
-                cover: null,
-                title: "Stone Record",
-                musician: "The Band",
-              })
-            }
-          >
-            play track
-          </button>
-        );
-      }
-
-      renderWithQueryClient(
-        <AudioPlayerProvider>
-          <PlayTrackHarness />
-        </AudioPlayerProvider>,
-      );
-
-      fireEvent.click(screen.getByRole("button", { name: "play track" }));
-
-      const audio = getAudio();
-      markPlaying(audio);
-      const loadCallsAfterStart = vi.mocked(HTMLMediaElement.prototype.load)
-        .mock.calls.length;
-
-      fireEvent.click(
-        screen.getByRole("button", { name: "Minimize player (Escape)" }),
-      );
-
-      fireEvent.click(screen.getByRole("button", { name: "play track" }));
-
-      expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(
-        vi.mocked(HTMLMediaElement.prototype.load).mock.calls.length,
-      ).toBe(loadCallsAfterStart);
-    });
   });
 });
 
-describe("shuffleQueue", () => {
-  function ShuffleHarness({
-    rawTracks,
-    withMetadata,
-  }: {
-    rawTracks: PlayableTrackData[];
-    withMetadata: boolean;
-  }) {
+describe("playTracks with shuffle", () => {
+  function ShuffleHarness({ rawTracks }: { rawTracks: PlayableTrackData[] }) {
     const actions = useAudioPlayerActions();
 
     return (
       <button
         type="button"
-        onClick={() =>
-          actions.shuffleQueue(
-            rawTracks.map(convertToAudioTrack),
-            playlistInfo,
-            withMetadata ? rawTracks : undefined,
-          )
-        }
+        onClick={() => actions.playTracks(rawTracks, { shuffle: true })}
       >
         shuffle
       </button>
     );
   }
 
-  function renderShuffle(
-    rawTracks: PlayableTrackData[],
-    { withMetadata }: { withMetadata: boolean },
-  ) {
+  function renderShuffle(rawTracks: PlayableTrackData[]) {
     renderWithQueryClient(
       <AudioPlayerProvider>
-        <ShuffleHarness rawTracks={rawTracks} withMetadata={withMetadata} />
+        <ShuffleHarness rawTracks={rawTracks} />
       </AudioPlayerProvider>,
     );
 
@@ -436,7 +352,7 @@ describe("shuffleQueue", () => {
   it("starts on the shuffled first track, not the list's", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
 
-    renderShuffle([alabaster, basalt, chalk], { withMetadata: true });
+    renderShuffle([alabaster, basalt, chalk]);
 
     expect(
       screen.getByRole("dialog", { name: "Now playing: Basalt by Other Band" }),
@@ -452,23 +368,8 @@ describe("shuffleQueue", () => {
     );
   });
 
-  // An album queue is one album, so it omits rawTracks on purpose and the
-  // queue-wide info has to carry across every track.
-  it("keeps the queue-wide album info when rawTracks is omitted", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0);
-
-    renderShuffle([alabaster, basalt, chalk], { withMetadata: false });
-
-    expect(screen.getAllByText("Road Trip").length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Next track" }));
-
-    expect(screen.getAllByText("Road Trip").length).toBeGreaterThan(0);
-    expect(screen.queryByText("White Record")).not.toBeInTheDocument();
-  });
-
   it("does nothing for an empty queue", () => {
-    renderShuffle([], { withMetadata: true });
+    renderShuffle([]);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -513,12 +414,7 @@ describe("extendQueue", () => {
     const queueIdRef = useRef<number | null>(null);
 
     const start = () => {
-      const begin = shuffle ? actions.shuffleQueue : actions.playQueue;
-      queueIdRef.current = begin(
-        initial.map(convertToAudioTrack),
-        playlistInfo,
-        initial,
-      );
+      queueIdRef.current = actions.playTracks(initial, { shuffle });
     };
 
     return (
@@ -563,7 +459,7 @@ describe("extendQueue", () => {
 
     fireEvent.click(harnessButton("start"));
     expect(screen.getByText("Track 1 of 2")).toBeInTheDocument();
-    // playQueue passed the rows' own artists on, not the playlist's name.
+    // Each row shows its own artist.
     expect(
       screen.getByRole("dialog", { name: "Now playing: Song 1 by Band 1" }),
     ).toBeInTheDocument();
@@ -589,8 +485,7 @@ describe("extendQueue", () => {
     });
 
     fireEvent.click(harnessButton("start"));
-    // [1,2,3,4] rotates to [2,3,4,1]. shuffleQueue passed the rows' own artists
-    // on: a shuffled playlist used to show its own name for every track.
+    // [1,2,3,4] rotates to [2,3,4,1], each row with its own artist.
     expect(screen.getByText("Track 1 of 4")).toBeInTheDocument();
     expect(
       screen.getByRole("dialog", { name: "Now playing: Song 2 by Band 2" }),
@@ -623,7 +518,6 @@ describe("extendQueue", () => {
 // asks this between requests, so it has to turn false for every way the
 // queue can end.
 describe("isQueueLive", () => {
-  const playlistInfo = { cover: null, title: "Road Trip", musician: null };
   const track = (id: number) =>
     rawTrack({ id, title: `Song ${id}`, albumTitle: null, musician: "Band", cover: null });
 
@@ -647,7 +541,7 @@ describe("isQueueLive", () => {
   ) => {
     let queueId: number | null = null;
     act(() => {
-      queueId = actions.playQueue([convertToAudioTrack(track(id))], playlistInfo);
+      queueId = actions.playTracks([track(id)]);
     });
     return queueId!;
   };

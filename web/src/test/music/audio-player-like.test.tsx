@@ -58,7 +58,7 @@ function PlayerHarness() {
     <>
       <button
         type="button"
-        onClick={() => actions.playTrackFromList([rawTrack], TRACK_ID)}
+        onClick={() => actions.playTracks([rawTrack], { startTrackId: TRACK_ID })}
       >
         start playback
       </button>

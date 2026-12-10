@@ -639,7 +639,7 @@ const TrackListItem = memo(function TrackListItem({
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   const handlePlay = () => {
-    audioPlayer.playTrackFromList(queueRef.current, track.id);
+    audioPlayer.playTracks(queueRef.current, { startTrackId: track.id });
   };
 
   return (
@@ -698,7 +698,7 @@ function LikedTracks({ back }: { back: LikedViewBack }) {
 
   // Raw rows keep each track's own cover and artist as the queue advances.
   const handlePlayTrack = (track: TrackListItemType) => {
-    audioPlayer.playTrackFromList(tracks, track.id);
+    audioPlayer.playTracks(tracks, { startTrackId: track.id });
   };
 
   return (

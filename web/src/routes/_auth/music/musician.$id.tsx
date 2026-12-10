@@ -46,7 +46,6 @@ import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import TrackItem from "@/components/music/TrackItem";
 import VirtualTrackList from "@/components/music/VirtualTrackList";
 import { formatDuration, pluralize } from "@/lib/format";
-import { convertToAudioTrack } from "@/lib/audio-utils";
 import { trackRowProps } from "@/lib/track-row-props";
 import {
   DETAIL_PAGE_CONTENT_ENTER_CLASS,
@@ -165,8 +164,7 @@ function MusicianDetailsContent({
     label: musician.name,
   });
 
-  // Each row keeps its own album and cover, or the queue-wide fallback shows
-  // the musician's photo for every track.
+  // Each row keeps its own album and cover as the queue advances.
   const playableTracks: PlayableTrackData[] = tracks.map((track) => ({
     id: track.id,
     title: track.title,
@@ -180,34 +178,21 @@ function MusicianDetailsContent({
     musician_name: { String: musician.name, Valid: true },
   }));
 
-  const albumInfo = {
-    cover: thumbUrl || null,
-    title: musician.name,
-    musician: musician.name,
-  };
-
   const startMusicianQueue = (shuffle: boolean) => {
-    if (playableTracks.length === 0) return;
-
-    const audioTracks = playableTracks.map(convertToAudioTrack);
-    if (shuffle) {
-      audioPlayer.shuffleQueue(audioTracks, albumInfo, playableTracks);
-    } else {
-      audioPlayer.playQueue(audioTracks, albumInfo, playableTracks);
-    }
+    audioPlayer.playTracks(playableTracks, { shuffle });
   };
 
-  // Not playQueue: a click on the current row toggles instead of restarting.
+  // startTrackId: a click on the current row toggles instead of restarting.
   const handlePlayTrack = (trackId: number) => {
     const trackIndex = playableTracks.findIndex((t) => t.id === trackId);
     if (trackIndex < 0) return;
 
-    audioPlayer.playTrackFromList(
+    audioPlayer.playTracks(
       [
         ...playableTracks.slice(trackIndex),
         ...playableTracks.slice(0, trackIndex),
       ],
-      trackId,
+      { startTrackId: trackId },
     );
   };
 
