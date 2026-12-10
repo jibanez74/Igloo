@@ -289,18 +289,20 @@ function AlbumDetailsContent({
   const pageAnnouncement = `${album.title}${musicianName ? ` by ${musicianName}` : ""}. ${pluralize(tracks.length, "track")}. Total duration: ${formatDuration(total_duration)}.${album_genres.length > 0 ? ` Genres: ${album_genres.join(", ")}.` : ""}`;
   const pageAnnouncementId = `album-${album.id}-summary`;
 
-  const queueTracks = albumTracksForQueue(tracks, {
-    cover: coverUrl,
-    title: album.title,
-    musician: musicianName,
-  });
+  // Built on click, not on every render of the page.
+  const queueTracks = () =>
+    albumTracksForQueue(tracks, {
+      cover: coverUrl,
+      title: album.title,
+      musician: musicianName,
+    });
 
   const handleToggleTrack = (track: TrackType) => {
-    audioPlayer.playTracks(queueTracks, { startTrackId: track.id });
+    audioPlayer.playTracks(queueTracks(), { startTrackId: track.id });
   };
 
   const startAlbumQueue = (shuffle: boolean) => {
-    audioPlayer.playTracks(queueTracks, { shuffle });
+    audioPlayer.playTracks(queueTracks(), { shuffle });
   };
 
   return (
