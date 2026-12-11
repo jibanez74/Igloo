@@ -343,3 +343,51 @@ func TestGetRandomTracksHonoursTheLimit(t *testing.T) {
 		t.Fatalf("expected 7 tracks, got %d", len(tracks))
 	}
 }
+
+// The web player names a format it cannot play from the queued row's type, so
+// every list a queue starts from carries it.
+func TestTrackListsCarryTheStoredMimeType(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Listener", "listener@example.com", false)
+	handler := authenticatedRouter(t, app, user.ID)
+
+	musicianID := createTestMusician(t, app, "Glacier Band")
+	albumID := createTestAlbum(t, app, "Glacier Album", "Glacier Band")
+	trackID := createTestTrack(t, app, "Glacier", "/music/glacier.aiff", albumID, musicianID)
+	_, err := app.DB.Exec("UPDATE tracks SET mime_type = 'audio/aiff' WHERE id = ?", trackID)
+	must.NoErr(t, err, "store AIFF type")
+	err = app.Queries.LikeTrack(t.Context(), database.LikeTrackParams{UserID: user.ID, TrackID: trackID})
+	must.NoErr(t, err, "like track")
+	playlistID := createTrackPlaylistWithTrack(t, app, user.ID, trackID)
+	seedTrackRelationships(t, app, trackID, musicianID, "ambient")
+
+	paths := []struct{ path, listKey string }{
+		{"/api/music/tracks", "tracks"},
+		{"/api/music/tracks/shuffle", "tracks"},
+		{"/api/music/tracks/liked", "tracks"},
+		{fmt.Sprintf("/api/music/playlists/%d/tracks", playlistID), "tracks"},
+		{fmt.Sprintf("/api/music/musicians/%d", musicianID), "tracks"},
+		{"/api/search/tracks?q=glacier", "results"},
+	}
+	for _, tc := range paths {
+		t.Run(tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			must.Status(t, w, http.StatusOK)
+
+			var body struct {
+				Data map[string]json.RawMessage `json:"data"`
+			}
+			must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &body))
+			var rows []struct {
+				ID       int64  `json:"id"`
+				MimeType string `json:"mime_type"`
+			}
+			must.NoErr(t, json.Unmarshal(body.Data[tc.listKey], &rows))
+			if len(rows) != 1 || rows[0].ID != trackID || rows[0].MimeType != "audio/aiff" {
+				t.Fatalf("rows = %+v, want track %d with audio/aiff", rows, trackID)
+			}
+		})
+	}
+}

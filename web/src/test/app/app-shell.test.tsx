@@ -63,6 +63,7 @@ function PlayerHarness() {
       title: "Test Track",
       duration: 100,
       codec: "flac",
+      mime_type: "audio/flac",
       bit_rate: 1,
       album_id: { Int64: 0, Valid: false },
       musician_id: { Int64: 0, Valid: false },

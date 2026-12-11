@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   dedupeById,
   playMediaElement,
+  resumeMediaElement,
   shuffleArray,
   toggleMediaPlayback,
+  unplayableTrackMessage,
 } from "@/lib/audio-utils";
+import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 
 function makeTracks(count: number) {
   return Array.from({ length: count }, (_, index) => ({ id: index + 1 }));
@@ -25,20 +28,69 @@ describe("playMediaElement", () => {
   });
 });
 
+function fakeMedia(state: Partial<Pick<HTMLMediaElement, "paused" | "error" | "networkState">>) {
+  return {
+    paused: true,
+    error: null,
+    networkState: HTMLMediaElement.NETWORK_IDLE,
+    load: vi.fn(),
+    play: vi.fn().mockResolvedValue(undefined),
+    pause: vi.fn(),
+    ...state,
+  } as unknown as HTMLMediaElement;
+}
+
 describe("toggleMediaPlayback", () => {
   it("plays when paused and pauses when playing", () => {
-    const media = {
-      paused: true,
-      play: vi.fn().mockResolvedValue(undefined),
-      pause: vi.fn(),
-    } as unknown as HTMLMediaElement;
+    const media = fakeMedia({ paused: true });
 
     toggleMediaPlayback(media);
     expect(media.play).toHaveBeenCalledOnce();
+    expect(media.load).not.toHaveBeenCalled();
 
     (media as unknown as { paused: boolean }).paused = false;
     toggleMediaPlayback(media);
     expect(media.pause).toHaveBeenCalledOnce();
+  });
+
+  // A failed load leaves `paused` false, so a plain toggle would only pause.
+  it.each([
+    ["a rejected source", { networkState: HTMLMediaElement.NETWORK_NO_SOURCE }],
+    ["a media error", { error: { code: 2 } as MediaError }],
+  ])("loads and plays again after %s", (_, state) => {
+    const media = fakeMedia({ paused: false, ...state });
+
+    toggleMediaPlayback(media);
+
+    expect(media.pause).not.toHaveBeenCalled();
+    expect(media.load).toHaveBeenCalledOnce();
+    expect(media.play).toHaveBeenCalledOnce();
+  });
+});
+
+describe("resumeMediaElement", () => {
+  it("plays on without loading again when the load did not fail", () => {
+    const media = fakeMedia({ paused: true });
+
+    void resumeMediaElement(media);
+
+    expect(media.load).not.toHaveBeenCalled();
+    expect(media.play).toHaveBeenCalledOnce();
+  });
+
+  it("loads a rejected source again before playing", () => {
+    const media = fakeMedia({
+      paused: false,
+      networkState: HTMLMediaElement.NETWORK_NO_SOURCE,
+    });
+
+    void resumeMediaElement(media);
+
+    expect(media.load).toHaveBeenCalledOnce();
+    expect(media.play).toHaveBeenCalledOnce();
+    expect(vi.mocked(media.load).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(media.play).mock.invocationCallOrder[0],
+    );
   });
 });
 
@@ -101,5 +153,28 @@ describe("shuffleArray", () => {
     expect(shuffleArray(makeTracks(4)).map(track => track.id)).toEqual([
       2, 3, 4, 1,
     ]);
+  });
+});
+
+describe("unplayableTrackMessage", () => {
+  const media = (answer: string) =>
+    ({ canPlayType: vi.fn(() => answer) }) as unknown as HTMLMediaElement;
+
+  it("names the format the browser cannot play", () => {
+    expect(unplayableTrackMessage(media(""), "audio/aiff")).toBe(
+      "AIFF audio isn't supported in this browser.",
+    );
+    expect(unplayableTrackMessage(media(""), "audio/x-aiff")).toBe(
+      "AIFF audio isn't supported in this browser.",
+    );
+  });
+
+  it("falls back to the generic failure for a playable or unknown type", () => {
+    expect(unplayableTrackMessage(media("maybe"), "audio/flac")).toBe(
+      PLAYBACK_FAILED_MESSAGE,
+    );
+    expect(unplayableTrackMessage(media(""), undefined)).toBe(
+      PLAYBACK_FAILED_MESSAGE,
+    );
   });
 });

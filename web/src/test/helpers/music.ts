@@ -16,6 +16,7 @@ export function trackListItem(
   return {
     duration: 180,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900000,
     album_id: nullableInt64(),
     album_title: nullableString(),
@@ -93,6 +94,7 @@ export function playlistTrack(
     added_by: nullableInt64(),
     duration: 180,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900000,
     album_id: nullableInt64(),
     musician_id: nullableInt64(),

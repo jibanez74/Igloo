@@ -109,6 +109,7 @@ SELECT
   t.title,
   t.duration,
   t.codec,
+  t.mime_type,
   t.bit_rate,
   a.id AS album_id,
   a.title AS album_title,
@@ -145,6 +146,7 @@ type GetRandomTracksRow struct {
 	Title        string         `json:"title"`
 	Duration     int64          `json:"duration"`
 	Codec        string         `json:"codec"`
+	MimeType     string         `json:"mime_type"`
 	BitRate      int64          `json:"bit_rate"`
 	AlbumID      sql.NullInt64  `json:"album_id"`
 	AlbumTitle   sql.NullString `json:"album_title"`
@@ -171,6 +173,7 @@ func (q *Queries) GetRandomTracks(ctx context.Context, arg GetRandomTracksParams
 			&i.Title,
 			&i.Duration,
 			&i.Codec,
+			&i.MimeType,
 			&i.BitRate,
 			&i.AlbumID,
 			&i.AlbumTitle,
@@ -316,6 +319,7 @@ SELECT
   t.title,
   t.duration,
   t.codec,
+  t.mime_type,
   t.bit_rate,
   a.id AS album_id,
   a.title AS album_title,
@@ -360,6 +364,7 @@ type GetTracksAlphabeticalRow struct {
 	Title        string         `json:"title"`
 	Duration     int64          `json:"duration"`
 	Codec        string         `json:"codec"`
+	MimeType     string         `json:"mime_type"`
 	BitRate      int64          `json:"bit_rate"`
 	AlbumID      sql.NullInt64  `json:"album_id"`
 	AlbumTitle   sql.NullString `json:"album_title"`
@@ -385,6 +390,7 @@ func (q *Queries) GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphab
 			&i.Title,
 			&i.Duration,
 			&i.Codec,
+			&i.MimeType,
 			&i.BitRate,
 			&i.AlbumID,
 			&i.AlbumTitle,

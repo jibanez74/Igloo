@@ -35,6 +35,7 @@ SELECT
   t.title,
   t.duration,
   t.codec,
+  t.mime_type,
   t.bit_rate,
   t.album_id,
   t.musician_id,

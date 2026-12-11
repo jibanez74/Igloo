@@ -28,6 +28,7 @@ function musicianTrack(
     title,
     duration: 180,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900000,
     album_id: nullableInt64(albumId),
     album_title: nullableString(albumTitle),

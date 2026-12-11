@@ -1,4 +1,4 @@
-import { ChevronUp, Disc3, X } from "lucide-react";
+import { ChevronUp, CircleAlert, Disc3, X } from "lucide-react";
 import PlayerLikeButton from "@/components/playback/PlayerLikeButton";
 import PlayerTransportControls from "@/components/playback/PlayerTransportControls";
 import type { PlayerTransportProps } from "@/components/playback/PlayerTransportControls";
@@ -20,6 +20,8 @@ type MiniPlayerBarProps = {
   onExpand: () => void;
   onClose?: () => void;
   expandButtonRef: React.RefObject<HTMLButtonElement | null>;
+  // Takes the artist line's place.
+  playbackError: string | null;
 
   currentTime: number;
   duration: number;
@@ -37,6 +39,7 @@ export default function MiniPlayerBar({
   onExpand,
   onClose,
   expandButtonRef,
+  playbackError,
   currentTime,
   duration,
   onSeek,
@@ -66,7 +69,11 @@ export default function MiniPlayerBar({
               FOCUS_VISIBLE_RING_CLASS,
               "flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left hover:opacity-80",
             )}
-            aria-label={`Expand player. Now playing: ${track.title} by ${artist}`}
+            aria-label={
+              playbackError
+                ? `Expand player. Can't play ${track.title}. ${playbackError}`
+                : `Expand player. Now playing: ${track.title} by ${artist}`
+            }
           >
             <div
               className="size-12 shrink-0 overflow-hidden rounded-lg bg-muted shadow-lg"
@@ -89,7 +96,14 @@ export default function MiniPlayerBar({
               <p className="truncate text-sm font-medium text-foreground">
                 {track.title}
               </p>
-              <p className="truncate text-xs text-muted-foreground">{artist}</p>
+              {playbackError ? (
+                <p className="flex items-center gap-1 text-xs text-destructive">
+                  <CircleAlert className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{playbackError}</span>
+                </p>
+              ) : (
+                <p className="truncate text-xs text-muted-foreground">{artist}</p>
+              )}
             </div>
           </button>
 

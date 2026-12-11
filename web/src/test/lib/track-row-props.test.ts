@@ -8,6 +8,7 @@ function track(overrides: Partial<PlayableTrackData> = {}): PlayableTrackData {
     title: "Driftwood",
     duration: 214_000,
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 960_000,
     album_id: { Int64: 8, Valid: true },
     musician_id: { Int64: 20, Valid: true },

@@ -1,3 +1,4 @@
+import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 import { unwrapString } from "@/lib/nullable";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { TrackType } from "@/types/music";
@@ -13,14 +14,44 @@ export async function playMediaElement(media: HTMLMediaElement | null) {
   }
 }
 
+// A failed load leaves `paused` false with nothing to play; a rejected
+// <source> sets no `error`, only NETWORK_NO_SOURCE.
+function loadFailed(media: HTMLMediaElement) {
+  return (
+    media.error !== null ||
+    media.networkState === HTMLMediaElement.NETWORK_NO_SOURCE
+  );
+}
+
+/** Plays on, or loads the source again first when its load failed. */
+export function resumeMediaElement(media: HTMLMediaElement | null) {
+  if (media && loadFailed(media)) media.load();
+  return playMediaElement(media);
+}
+
 export function toggleMediaPlayback(media: HTMLMediaElement | null) {
   if (!media) return;
 
-  if (media.paused) {
-    void playMediaElement(media);
+  if (media.paused || loadFailed(media)) {
+    void resumeMediaElement(media);
   } else {
     media.pause();
   }
+}
+
+/**
+ * Why a track did not start: its format, when the browser reports it cannot
+ * play the track's type (AIFF outside Safari), else the generic failure.
+ */
+export function unplayableTrackMessage(
+  media: HTMLMediaElement,
+  mimeType: string | undefined,
+): string {
+  if (!mimeType || media.canPlayType(mimeType) !== "") {
+    return PLAYBACK_FAILED_MESSAGE;
+  }
+  const format = mimeType.replace(/^audio\/(x-)?/, "").toUpperCase();
+  return `${format} audio isn't supported in this browser.`;
 }
 
 // An album's rows carry no cover, artist or album title of their own.

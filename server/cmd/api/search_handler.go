@@ -145,7 +145,7 @@ SELECT COUNT(*) FROM tracks_search_fts WHERE tracks_search_fts MATCH ?`
 
 const searchTracksJoinedSQL = `
 SELECT
-  t.id, t.title, t.duration, t.codec, t.bit_rate,
+  t.id, t.title, t.duration, t.codec, t.mime_type, t.bit_rate,
   a.id AS album_id, a.title AS album_title, a.cover AS album_cover,
   mu.id AS musician_id, mu.name AS musician_name
 FROM tracks_search_fts
@@ -246,7 +246,7 @@ var trackSearchEntity = searchEntity[database.GetTracksAlphabeticalRow]{
 	scan: func(rows *sql.Rows) (database.GetTracksAlphabeticalRow, error) {
 		var row database.GetTracksAlphabeticalRow
 		err := rows.Scan(
-			&row.ID, &row.Title, &row.Duration, &row.Codec, &row.BitRate,
+			&row.ID, &row.Title, &row.Duration, &row.Codec, &row.MimeType, &row.BitRate,
 			&row.AlbumID, &row.AlbumTitle, &row.AlbumCover,
 			&row.MusicianID, &row.MusicianName,
 		)

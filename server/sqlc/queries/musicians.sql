@@ -105,6 +105,7 @@ SELECT
   t.title,
   t.duration,
   t.codec,
+  t.mime_type,
   t.bit_rate,
   a.id AS album_id,
   a.title AS album_title,

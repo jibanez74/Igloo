@@ -61,7 +61,7 @@ function toQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
     track: {
       id: raw.id,
       title: raw.title,
-      mime_type: raw.mime_type ?? "",
+      mime_type: raw.mime_type,
       album_id: raw.album_id,
     },
     ...extractTrackMetadata(raw),

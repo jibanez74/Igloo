@@ -48,6 +48,7 @@ function musicianTrack(
 ): Schema["MusicianTrack"] {
   return {
     codec: "flac",
+    mime_type: "audio/flac",
     bit_rate: 900_000,
     album_id: nullableInt64(GLACIER_SESSIONS_ID),
     album_title: nullableString("Glacier Sessions"),

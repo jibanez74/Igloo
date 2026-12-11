@@ -20,8 +20,8 @@ export type PlayableTrackData = {
   musician_name: NullableString;
 
   album_title?: NullableString;
-  // Album rows know it; the player hands it to <source type>.
-  mime_type?: string;
+  // The player hands it to <source type> and names it when it cannot play.
+  mime_type: string;
 };
 
 // Primitives that change only on real playback events.

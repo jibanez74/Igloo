@@ -7,7 +7,11 @@ import {
   useAudioMediaSession,
 } from "@/hooks/useAudioMediaSession";
 import { useAudioPlaybackKeyboard } from "@/hooks/useAudioPlaybackKeyboard";
-import { playMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
+import {
+  playMediaElement,
+  toggleMediaPlayback,
+  unplayableTrackMessage,
+} from "@/lib/audio-utils";
 
 type AudioPlayerProps = {
   track: QueueTrack | null;
@@ -64,6 +68,8 @@ export default function AudioPlayer({
   // state transition, so useTransition does not apply.
   // react-doctor-disable-next-line react-doctor/rendering-usetransition-loading
   const [isLoading, setIsLoading] = useState(false);
+  // Cleared by the next load, of this track or another.
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
 
   const artist = musicianName || albumTitle;
 
@@ -80,21 +86,24 @@ export default function AudioPlayer({
     currentTrackId !== lastState.trackId ||
     isPlaying !== lastState.isPlaying
   ) {
-    if (currentTrackId !== lastState.trackId) {
+    const trackChanged = currentTrackId !== lastState.trackId;
+    if (trackChanged) {
       // The <audio> persists, so the old position would show until new events.
       setCurrentTime(0);
       setDuration(0);
+      setPlaybackError(null);
     }
     if (!track) {
       setAnnouncement("");
-    } else if (lastState.trackId !== null) {
-      setAnnouncement(
-        track.id !== lastState.trackId
-          ? `Now playing: ${track.title} by ${artist}`
-          : isPlaying
-            ? "Playing"
-            : "Paused",
-      );
+    } else if (trackChanged) {
+      if (lastState.trackId !== null) {
+        setAnnouncement(`Now playing: ${track.title} by ${artist}`);
+      }
+    } else if (isPlaying) {
+      setAnnouncement("Playing");
+    } else if (!playbackError) {
+      // A failure stops playback too; its own announcement stays.
+      setAnnouncement("Paused");
     }
     setLastState({ trackId: currentTrackId, isPlaying });
   }
@@ -195,14 +204,27 @@ export default function AudioPlayer({
 
   const handleAudioLoadStart = useEffectEvent(() => {
     setIsLoading(true);
+    setPlaybackError(null);
   });
 
   const handleAudioCanPlay = useEffectEvent(() => {
     setIsLoading(false);
   });
 
-  const handleAudioError = useEffectEvent(() => {
+  // A rejected <source> fires `error` on the source, not on the <audio>,
+  // which only reports a failure after its source was chosen.
+  const handlePlaybackFailure = () => {
+    const audio = audioRef.current;
     setIsLoading(false);
+    if (!audio || !track) return;
+    const message = unplayableTrackMessage(audio, track.mime_type || undefined);
+    setPlaybackError(message);
+    setAnnouncement(`Can't play ${track.title}. ${message}`);
+    onPlayStateChange(false);
+  };
+
+  const handleAudioError = useEffectEvent(() => {
+    handlePlaybackFailure();
   });
 
   const handleAudioEnded = useEffectEvent(() => {
@@ -305,7 +327,11 @@ export default function AudioPlayer({
       {/* react-doctor-disable-next-line react-doctor/media-has-caption */}
       <audio ref={audioRef} preload="metadata" className="hidden">
         {streamUrl && (
-          <source src={streamUrl} type={track.mime_type || undefined} />
+          <source
+            src={streamUrl}
+            type={track.mime_type || undefined}
+            onError={handlePlaybackFailure}
+          />
         )}
       </audio>
 
@@ -328,6 +354,7 @@ export default function AudioPlayer({
         audioRef={audioRef}
         trackPosition={trackPosition}
         trackTotal={trackTotal}
+        playbackError={playbackError}
         transport={{ ...transport, playPauseButtonRef }}
       />
 
@@ -339,6 +366,7 @@ export default function AudioPlayer({
           onExpand={onExpand}
           onClose={onClose}
           expandButtonRef={expandButtonRef}
+          playbackError={playbackError}
           currentTime={currentTime}
           duration={duration}
           onSeek={handleSeek}
