@@ -332,39 +332,3 @@ func TestPinAttempts_RateLimited(t *testing.T) {
 		}
 	}
 }
-
-func TestGetCurrentAuthUser_IncludesHasPin(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	user := createTestUser(t, app, "TV Owner", "tv@example.com", false)
-	token := createTestDevice(t, app, user.ID, "TV", "android_tv")
-
-	fetchHasPin := func() (bool, string) {
-		req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		app.Router.ServeHTTP(w, req)
-		must.Status(t, w, http.StatusOK)
-		return decodeHasPin(t, w.Body.Bytes()), w.Body.String()
-	}
-
-	hasPin, body := fetchHasPin()
-	if hasPin {
-		t.Fatalf("expected has_pin false before setting, got: %s", body)
-	}
-
-	_, err := app.Queries.UpdateUserPin(context.Background(), database.UpdateUserPinParams{
-		Pin: sql.NullString{String: "1234", Valid: true},
-		ID:  user.ID,
-	})
-	must.NoErr(t, err, "seed pin")
-
-	hasPin, body = fetchHasPin()
-	if !hasPin {
-		t.Fatalf("expected has_pin true after setting, got: %s", body)
-	}
-	if strings.Contains(body, "1234") {
-		t.Fatalf("plaintext pin leaked in auth user response: %s", body)
-	}
-}

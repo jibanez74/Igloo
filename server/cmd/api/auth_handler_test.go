@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -132,4 +136,91 @@ func TestLogout_SessionCookieDoesNotRevokeDevices(t *testing.T) {
 	app.Router.ServeHTTP(w, req)
 
 	must.Status(t, w, http.StatusOK)
+}
+
+func TestAuthenticateDevice_IssuesToken(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+
+	createTestUser(t, app, "Device User", "device@example.com", false)
+
+	body := fmt.Sprintf(`{"email":"device@example.com","password":%q,"device_name":"Pixel","platform":"android"}`, testUserPassword)
+	req := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/device-login", body)
+	// A client whose token was revoked still sends it; the login must
+	// authenticate the credentials instead of rejecting the stale token.
+	req.Header.Set("Authorization", "Bearer "+deviceTokenPrefix+"stale-token")
+	w := serveOpenAPIExchange(t, app.Router, "authenticateDevice", req, http.StatusOK)
+
+	var resp quickConnectRedeemResponse
+	err := json.Unmarshal(w.Body.Bytes(), &resp)
+	must.NoErr(t, err, "decode device login response")
+	if !strings.HasPrefix(resp.Data.Token, deviceTokenPrefix) {
+		t.Fatalf("token = %q, want %q prefix", resp.Data.Token, deviceTokenPrefix)
+	}
+
+	// The device login must not create a session cookie.
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == app.SessionManager.Cookie.Name && cookie.Value != "" {
+			t.Fatalf("device login set a session cookie: %v", cookie)
+		}
+	}
+}
+
+func TestAuthenticateDevice_IsRateLimited(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+
+	body := `{"email":"nobody@example.com","password":"wrong","device_name":"Pixel"}`
+	for i := 0; i < 10; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/device-login", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		app.Router.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d, want 401", i+1, w.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/device-login", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	app.Router.ServeHTTP(w, req)
+	must.Status(t, w, http.StatusTooManyRequests, "11th attempt")
+	if got, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || got < 1 || got > 300 {
+		t.Fatalf("Retry-After = %q, want whole seconds within the 5-minute window", w.Header().Get("Retry-After"))
+	}
+}
+
+func TestGetCurrentAuthUser_IncludesHasPin(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+
+	user := createTestUser(t, app, "TV Owner", "tv@example.com", false)
+	token := createTestDevice(t, app, user.ID, "TV", "android_tv")
+
+	fetchHasPin := func() (bool, string) {
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		app.Router.ServeHTTP(w, req)
+		must.Status(t, w, http.StatusOK)
+		return decodeHasPin(t, w.Body.Bytes()), w.Body.String()
+	}
+
+	hasPin, body := fetchHasPin()
+	if hasPin {
+		t.Fatalf("expected has_pin false before setting, got: %s", body)
+	}
+
+	_, err := app.Queries.UpdateUserPin(context.Background(), database.UpdateUserPinParams{
+		Pin: sql.NullString{String: "1234", Valid: true},
+		ID:  user.ID,
+	})
+	must.NoErr(t, err, "seed pin")
+
+	hasPin, body = fetchHasPin()
+	if !hasPin {
+		t.Fatalf("expected has_pin true after setting, got: %s", body)
+	}
+	if strings.Contains(body, "1234") {
+		t.Fatalf("plaintext pin leaked in auth user response: %s", body)
+	}
 }

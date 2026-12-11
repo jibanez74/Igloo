@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestServerErrorLogLevel(t *testing.T) {
@@ -58,5 +59,27 @@ func TestServerErrorLogLevel(t *testing.T) {
 				t.Fatalf("body = %+v, want the client message only", body)
 			}
 		})
+	}
+}
+
+func TestTooManyAttemptsRoundsRetryAfterUp(t *testing.T) {
+	for _, tc := range []struct {
+		wait time.Duration
+		want string
+	}{
+		{4 * time.Minute, "240"},
+		{4*time.Minute + time.Millisecond, "241"},
+		{time.Millisecond, "1"},
+		{0, "1"},
+	} {
+		w := httptest.NewRecorder()
+		tooManyAttempts(w, tc.wait)
+
+		if w.Code != http.StatusTooManyRequests {
+			t.Fatalf("tooManyAttempts(%v) status = %d, want 429", tc.wait, w.Code)
+		}
+		if got := w.Header().Get("Retry-After"); got != tc.want {
+			t.Fatalf("tooManyAttempts(%v) Retry-After = %q, want %q", tc.wait, got, tc.want)
+		}
 	}
 }

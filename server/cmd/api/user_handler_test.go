@@ -455,3 +455,29 @@ func TestDeleteUserAccount_RefusesAdminsAndEndsTheSession(t *testing.T) {
 	memberHandler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/devices/", nil))
 	must.Status(t, w, http.StatusUnauthorized)
 }
+
+// Devices cascade away with their user, so the cached bearer resolution has to
+// go with them; otherwise a deleted user's token keeps authenticating.
+func TestDeleteUserAccount_InvalidatesDeviceTokens(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+
+	user := createTestUser(t, app, "Leaving", "leaving@example.com", false)
+	token := createTestDevice(t, app, user.ID, "Phone", "android")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	app.Router.ServeHTTP(w, req)
+	must.Status(t, w, http.StatusOK)
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/user/", nil)
+	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
+	serveOpenAPIExchange(t, app.Router, "deleteUserAccount", req, http.StatusOK)
+
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w = httptest.NewRecorder()
+	app.Router.ServeHTTP(w, req)
+	must.Status(t, w, http.StatusUnauthorized)
+}
