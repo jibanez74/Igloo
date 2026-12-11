@@ -592,8 +592,8 @@ export const LIBRARY_TABS_LIST_CLASS =
 export const LIBRARY_TAB_TRIGGER_CLASS = "min-h-10 min-w-0 p-2 sm:px-4";
 
 /** Both values encode the mini player's height and must change together. */
-export const MINI_PLAYER_CLEARANCE_PADDING_CLASS = "pb-28 sm:pb-24";
-export const MINI_PLAYER_CLEARANCE_BOTTOM_CLASS = "bottom-28 sm:bottom-24";
+export const MINI_PLAYER_CLEARANCE_PADDING_CLASS = "pb-28 md:pb-24";
+export const MINI_PLAYER_CLEARANCE_BOTTOM_CLASS = "bottom-28 md:bottom-24";
 
 export const CONTENT_FADE_TRANSITION_MS = MOTION_DURATION_STANDARD_MS;
 export const CONTENT_FADE_ENTER_CLASS = MOTION_SECTION_ENTER_CLASS;

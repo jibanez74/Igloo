@@ -16,6 +16,10 @@ import {
   glacierSessions,
 } from "./fixtures/music";
 
+// The `sm` breakpoint, where the mini bar gains its like, volume, expand and
+// close buttons.
+const SM_VIEWPORT = { width: 640, height: 900 };
+
 async function mockAlbumDetailsApi(page: Page, album = glacierSessions) {
   const likedTrackIds = new Set([101]);
 
@@ -117,6 +121,45 @@ test("audio player like button toggles the current track's liked state", async (
   await expectNoOverflowingElements(page);
 });
 
+// From `sm` the mini bar is one row; the progress bar joins it only from `md`,
+// so between the two the title still gets room to read.
+test("the mini bar leaves the title room to read at every width", async ({ page }) => {
+  await mockAlbumDetailsApi(page);
+
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
+  await page.getByRole("button", { name: "Play Northern Drift" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Minimize player (Escape)" }).click();
+
+  const miniBar = page.getByRole("region", { name: "Audio player" });
+  const expand = miniBar.getByRole("button", { name: /^Expand player\./ });
+  const title = expand.getByText("Northern Drift", { exact: true });
+  const progress = miniBar.getByRole("group", { name: "Playback progress" });
+
+  for (const [viewport, inline] of [
+    [VIEWPORTS.phone, false],
+    [SM_VIEWPORT, false],
+    [{ width: 767, height: 900 }, false],
+    [VIEWPORTS.tablet, true],
+    [VIEWPORTS.desktop, true],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    const label = `${viewport.width}px`;
+    await expect(progress, label).toHaveCount(1);
+    const titleBox = await title.boundingBox();
+    const expandBox = await expand.boundingBox();
+    const progressBox = await progress.boundingBox();
+    expect(titleBox!.width, label).toBeGreaterThanOrEqual(100);
+    // Inline, the progress bar shares the row; otherwise it sits under it.
+    if (inline) {
+      expect(progressBox!.y, label).toBeLessThan(expandBox!.y + expandBox!.height);
+    } else {
+      expect(progressBox!.y, label).toBeGreaterThanOrEqual(expandBox!.y + expandBox!.height);
+    }
+  }
+  await expectNoOverflowingElements(page);
+});
+
 test("the player says which format the browser cannot play", async ({ page }) => {
   // Chromium cannot decode AIFF (only Safari can), so it rejects the source
   // by its type without fetching it.
@@ -163,7 +206,7 @@ test("the player says which format the browser cannot play", async ({ page }) =>
 
   // The mini bar truncates the line; the format must stay clear of the "…",
   // which is drawn over the end of the line.
-  for (const viewport of [VIEWPORTS.phone, VIEWPORTS.tablet]) {
+  for (const viewport of [VIEWPORTS.phone, SM_VIEWPORT, VIEWPORTS.tablet]) {
     await page.setViewportSize(viewport);
     const formatFits = await miniBar.getByText(/AIFF/).evaluate(line => {
       const text = line.firstChild;

@@ -38,7 +38,7 @@ describe("app sidebar beside the mini player", () => {
 
     const sidebar = await renderSidebar();
 
-    expect(sidebar).toHaveClass("pb-28", "sm:pb-24");
+    expect(sidebar).toHaveClass("pb-28", "md:pb-24");
   });
 
   it("runs the column to the bottom without the bar", async () => {
