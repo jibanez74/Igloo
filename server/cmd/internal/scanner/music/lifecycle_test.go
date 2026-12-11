@@ -444,7 +444,7 @@ func recordLookups(t *testing.T, s *Scanner) func() []lookupRequest {
 	scannertest.WaitForGroup(t, s.launcher.Wait, 5*time.Second, "music lookups")
 	var mu sync.Mutex
 	var requests []lookupRequest
-	s.lookups.run =func(_ context.Context, request lookupRequest) lookupRequest {
+	s.lookups.run = func(_ context.Context, request lookupRequest) lookupRequest {
 		mu.Lock()
 		defer mu.Unlock()
 		requests = append(requests, request)
