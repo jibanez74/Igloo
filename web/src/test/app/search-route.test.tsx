@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,7 +7,9 @@ import {
   MOTION_SECTION_ENTER_DELAYED_CLASS,
   SEARCH_PER_PAGE,
 } from "@/lib/constants";
-import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { jsonResponse, LIKED_TRACK_IDS_URL, requestURL, stubApi } from "../helpers/api";
+import { audioPlayerActionsMock } from "../helpers/audio-player";
+import { simpleMusician, trackListItem } from "../helpers/music";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
 
@@ -266,5 +268,117 @@ describe("search route", () => {
         ([, delay]) => delay === CONTENT_FADE_TRANSITION_MS,
       ),
     ).toBe(false);
+  });
+});
+
+// One category's page of results, as /api/search/{kind} answers it.
+function categoryPage<T>(results: T[], { page = 1, total = results.length, totalPages = 1 } = {}) {
+  return { query: "Casino", results, total, page, per_page: SEARCH_PER_PAGE, total_pages: totalPages };
+}
+
+const categoryURL = (kind: string, page = 1) =>
+  `/api/search/${kind}?q=Casino&page=${page}&per_page=${SEARCH_PER_PAGE}`;
+
+describe("search route category tabs", () => {
+  it("plays a track result with the results around it as the queue", async () => {
+    const tracks = [
+      trackListItem({ id: 1, title: "Casino Theme" }),
+      trackListItem({ id: 2, title: "Casino Reprise" }),
+    ];
+    stubApi({
+      [categoryURL("tracks")]: categoryPage(tracks),
+      [LIKED_TRACK_IDS_URL]: { liked_track_ids: [] },
+    });
+    const user = userEvent.setup();
+    await renderRoute("/search/?q=Casino&tab=tracks");
+
+    const list = await screen.findByRole("list", { name: "Track results" });
+    await user.click(within(list).getByRole("button", { name: "Play Casino Reprise" }));
+
+    expect(audioPlayerActionsMock.playTracks).toHaveBeenCalledExactlyOnceWith(tracks, {
+      startTrackId: 2,
+    });
+  });
+
+  it("says when a category has no matches", async () => {
+    stubApi({ [categoryURL("musicians")]: categoryPage([]) });
+    await renderRoute("/search/?q=Casino&tab=musicians");
+
+    expect(await screen.findByText("No musicians match ‘Casino’.")).toBeInTheDocument();
+  });
+
+  it("moves to the next page of a category", async () => {
+    stubApi({
+      [categoryURL("musicians")]: categoryPage(
+        [simpleMusician({ id: 3, name: "Casino Band" })],
+        { total: 2, totalPages: 2 },
+      ),
+      [categoryURL("musicians", 2)]: categoryPage(
+        [simpleMusician({ id: 4, name: "Casino Quartet" })],
+        { page: 2, total: 2, totalPages: 2 },
+      ),
+    });
+    const user = userEvent.setup();
+    const { router } = await renderRoute("/search/?q=Casino&tab=musicians");
+
+    expect(await screen.findByText("Casino Band")).toBeInTheDocument();
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByText("Casino Quartet")).toBeInTheDocument();
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ tab: "musicians", page: 2 });
+  });
+
+  it("offers to retry a category that failed to load", async () => {
+    let fail = true;
+    stubApi({
+      [categoryURL("albums")]: () =>
+        fail
+          ? jsonResponse({ error: true, message: "search index busy" }, 503)
+          : categoryPage([{
+              id: 12,
+              title: "Casino Original Soundtrack",
+              cover: { String: "", Valid: false },
+              musician: { String: "Various Artists", Valid: true },
+              year: { Int64: 1995, Valid: true },
+            }]),
+    });
+    const user = userEvent.setup();
+    await renderRoute("/search/?q=Casino&tab=albums");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load albums.");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Casino Original Soundtrack")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers to retry a search that failed", async () => {
+    let fail = true;
+    stubApi({
+      "/api/search?q=Casino": () =>
+        fail
+          ? jsonResponse({ error: true, message: "search index busy" }, 503)
+          : {
+              query: "Casino",
+              movies: { results: [], total: 0 },
+              shows: { results: [], total: 0 },
+              albums: { results: [], total: 0 },
+              musicians: { results: [], total: 0 },
+              tracks: { results: [], total: 0 },
+            },
+    });
+    const user = userEvent.setup();
+    await renderRoute("/search/?q=Casino");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t run that search.");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(
+      await screen.findByText("No results found for ‘Casino’. Try a different search term."),
+    ).toBeInTheDocument();
   });
 });

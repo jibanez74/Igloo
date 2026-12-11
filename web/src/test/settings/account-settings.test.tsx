@@ -2,6 +2,7 @@ import type React from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { USER_NAME_MAX_LENGTH } from "@/lib/constants";
 import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
 import type { AuthUser } from "@/types/user";
 import { deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
@@ -73,6 +74,8 @@ type AccountFetchOptions = {
   uploadResponse?: Promise<Response>;
   /** Answers an email change; by default the server saves it. */
   emailResponse?: Promise<Response>;
+  /** Answers the account deletion; by default the server deletes it. */
+  deleteResponse?: Promise<Response>;
 };
 
 function setupAccountFetch(
@@ -86,6 +89,7 @@ function setupAccountFetch(
     passwordResponse,
     uploadResponse,
     emailResponse,
+    deleteResponse,
   }: AccountFetchOptions = {},
 ) {
   let currentUser: AuthUser | null = user;
@@ -152,6 +156,7 @@ function setupAccountFetch(
       "POST /api/user/avatar/upload": () =>
         uploadResponse ?? { user: currentUser },
       "DELETE /api/user": () => {
+        if (deleteResponse) return deleteResponse;
         currentUser = null;
         return jsonResponse({
           error: false,
@@ -832,5 +837,145 @@ describe("Account settings", () => {
         .slice(deleteIndex)
         .filter(request => request.url === "/api/auth/user"),
     ).toEqual([]);
+  });
+  it.each([
+    // The email field's maxlength already stops a longer address.
+    { field: "Email", value: "", error: "Email is required." },
+    { field: "Name", value: "   ", error: "Name is required." },
+    {
+      field: "Name",
+      value: "n".repeat(USER_NAME_MAX_LENGTH + 1),
+      error: `Name must be ${USER_NAME_MAX_LENGTH} characters or less.`,
+    },
+  ])("keeps an invalid $field on its field: $error", async ({ field, value, error }) => {
+    const user = userEvent.setup();
+    const { fetchMock } = await renderAccountRoute();
+
+    const input = screen.getByLabelText(field);
+    await user.clear(input);
+    // Typing a hundred characters one by one is slow; paste them.
+    if (value) {
+      input.focus();
+      await user.paste(value);
+    }
+    fireEvent.submit(input.closest("form")!);
+
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveFocus();
+    expect(
+      capturedRequests(fetchMock).filter(request => request.method === "PUT"),
+    ).toEqual([]);
+  });
+
+  it("keeps a refused email on its field and still saves a valid name", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = await renderAccountRoute(testUser(), {
+      acceptName: true,
+      emailResponse: jsonResponse(
+        { error: true, message: "email is already in use" },
+        409,
+      ),
+    });
+
+    const email = screen.getByLabelText("Email");
+    await user.clear(email);
+    await user.type(email, "fox@example.com");
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    await user.type(name, "Fox Mulder");
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+
+    await waitFor(() =>
+      expect(showSuccessMock).toHaveBeenCalledWith("Name updated successfully"),
+    );
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("email is already in use")).toBeInTheDocument();
+    expect(showActionFailedMock).toHaveBeenCalledWith(
+      "update email",
+      expect.objectContaining({ status: 409 }),
+    );
+    expect(requestsFor(fetchMock, "PUT", "/api/user/name")).toEqual([
+      expect.objectContaining({ body: { name: "Fox Mulder" } }),
+    ]);
+  });
+
+  it("asks for an image URL before Set URL sends one", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = await renderAccountRoute();
+
+    await user.click(screen.getByRole("button", { name: "Set URL" }));
+
+    expect(screen.getByText("Avatar URL is required.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Image URL")).toHaveFocus();
+    expect(requestsFor(fetchMock, "PUT", "/api/user/avatar")).toEqual([]);
+  });
+
+  it("refuses an image over 20 MB before uploading it", async () => {
+    const { fetchMock } = await renderAccountRoute();
+    const upload = screen.getByLabelText("Upload image");
+    const file = new File(["image"], "huge.png", { type: "image/png" });
+    Object.defineProperty(file, "size", { value: 20 * 1024 * 1024 + 1 });
+
+    fireEvent.change(upload, { target: { files: [file] } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "That file is too large. The limit is 20 MB.",
+    );
+    expect(upload).toHaveFocus();
+    expect(requestsFor(fetchMock, "POST", "/api/user/avatar/upload")).toEqual([]);
+  });
+
+  it("keeps an upload the server refuses on the upload field", async () => {
+    await renderAccountRoute(testUser(), {
+      uploadResponse: jsonResponse(
+        { error: true, message: "image could not be decoded" },
+        400,
+      ),
+    });
+    const upload = screen.getByLabelText("Upload image");
+    const file = new File(["image"], "avatar.png", { type: "image/png" });
+
+    fireEvent.change(upload, { target: { files: [file] } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "image could not be decoded",
+    );
+    expect(upload).toHaveAttribute("aria-invalid", "true");
+    expect(showActionFailedMock).toHaveBeenCalledWith(
+      "upload avatar",
+      expect.objectContaining({ status: 400 }),
+    );
+    expect(showSuccessMock).not.toHaveBeenCalled();
+  });
+
+  it("stays signed in and closes the dialog when the deletion fails", async () => {
+    const user = userEvent.setup();
+    const { router } = await renderAccountRoute(testUser(), {
+      deleteResponse: jsonResponse({ error: true, message: "internal error" }, 500),
+    });
+
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete account" });
+    await user.type(within(dialog).getByLabelText("Type DELETE to confirm"), "DELETE");
+    await user.click(within(dialog).getByRole("button", { name: "Delete account" }));
+
+    await waitFor(() =>
+      expect(showActionFailedMock).toHaveBeenCalledWith(
+        "delete account",
+        expect.objectContaining({ status: 500 }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(router.state.location.pathname).toBe("/settings/account");
+    expect(showSuccessMock).not.toHaveBeenCalled();
+
+    // Opened again, the confirmation starts empty.
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    expect(
+      within(screen.getByRole("dialog", { name: "Delete account" })).getByLabelText(
+        "Type DELETE to confirm",
+      ),
+    ).toHaveValue("");
   });
 });
