@@ -163,7 +163,6 @@ describe("MusicRequestPicker", () => {
     await user.clear(title);
     await user.type(title, "   ");
     expect(screen.getByRole("button", { name: "Search" })).toBeDisabled();
-    fireEvent.keyDown(title, { key: "Enter" });
 
     await user.type(title, "B");
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();

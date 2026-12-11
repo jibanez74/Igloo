@@ -2,6 +2,7 @@ import type React from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { USER_NAME_MAX_LENGTH } from "@/lib/constants";
 import type { AuthUser } from "@/types/user";
 import { jsonResponse, requestURL, stubApi, type StubApiRequest, type StubApiRoute } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
@@ -453,7 +454,11 @@ describe("Users settings", () => {
   });
   it.each([
     { field: "Name", value: "", error: "Name is required." },
-    { field: "Name", value: "n".repeat(101), error: "Name must be 100 characters or less." },
+    {
+      field: "Name",
+      value: "n".repeat(USER_NAME_MAX_LENGTH + 1),
+      error: `Name must be ${USER_NAME_MAX_LENGTH} characters or less.`,
+    },
     { field: "Email", value: "", error: "Email is required." },
     { field: "Email", value: "not-an-email", error: "Enter a valid email address." },
   ])("keeps an invalid new user's $field on its field: $error", async ({ field, value, error }) => {

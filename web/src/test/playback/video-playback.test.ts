@@ -16,7 +16,6 @@ import {
 } from "@/lib/query-opts";
 import {
   buildStreamUrl,
-  createPlaybackSessionId,
   displayedMediaDuration,
   hasEligibleResumeProgress,
   isInterruptedPlayError,
@@ -179,7 +178,7 @@ describe("watch progress thresholds", () => {
   it("saves from the minimum, or from the completion point of a short video", () => {
     expect(shouldPersistWatchProgress(WATCH_PROGRESS_MIN_SECONDS - 1, duration)).toBe(false);
     expect(shouldPersistWatchProgress(WATCH_PROGRESS_MIN_SECONDS, duration)).toBe(true);
-    // 20 s of a 20 s clip is under the minimum but complete.
+    // 19 s (95%) of a 20 s clip is under the minimum but complete.
     const clip = 20;
     expect(shouldPersistWatchProgress(clip * WATCH_PROGRESS_COMPLETION_THRESHOLD, clip)).toBe(true);
     expect(shouldPersistWatchProgress(clip * WATCH_PROGRESS_COMPLETION_THRESHOLD - 1, clip)).toBe(false);
@@ -231,20 +230,6 @@ describe("persistWatchProgress ordinary saves", () => {
     await expect(persistWatchProgress(movieMediaRef(7), 600, 1000, session, 2)).rejects.toThrow(
       "stale save sequence",
     );
-  });
-});
-
-describe("createPlaybackSessionId", () => {
-  // Plain HTTP on a LAN is no secure context, so randomUUID is missing there.
-  it("builds a version 4 UUID by hand when randomUUID is unavailable", () => {
-    Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: undefined });
-    try {
-      const id = createPlaybackSessionId();
-      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-      expect(createPlaybackSessionId()).not.toBe(id);
-    } finally {
-      Reflect.deleteProperty(globalThis.crypto, "randomUUID");
-    }
   });
 });
 

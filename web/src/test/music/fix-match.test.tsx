@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -7,6 +7,7 @@ import type {
   MusicianDetailsResponseType,
   MusicianMatchResultType,
 } from "@/types/music";
+import { forgetEndedSession } from "@/lib/session";
 import {
   countFetchRequests,
   deferredResponse,
@@ -15,7 +16,6 @@ import {
   type StubApiRequest,
   type StubApiRoute,
 } from "../helpers/api";
-import { forgetEndedSession } from "@/lib/session";
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
@@ -326,7 +326,7 @@ describe("album Fix match", () => {
   it("drops a fix that lands after a sign-out", async () => {
     const user = userEvent.setup();
     const held = deferredResponse();
-    stubMusic({
+    const fetchMock = stubMusic({
       routes: {
         "POST /api/music/albums/42/match/search": { results: [albumMatch()] },
         "POST /api/music/albums/42/match": () => held.promise,
@@ -340,11 +340,17 @@ describe("album Fix match", () => {
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
+    await waitFor(() =>
+      expect(countFetchRequests(fetchMock, "/api/music/albums/42/match")).toBe(1),
+    );
 
     forgetEndedSession();
-    held.resolve(jsonResponse({ error: false, data: {} }));
-    await held.promise;
-    await new Promise(resolve => setTimeout(resolve, 0));
+    // One task covers the response body and the handler after it; the same
+    // wait shows the toast when the session is still the same.
+    await act(async () => {
+      held.resolve(jsonResponse({ error: false, data: {} }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
 
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
     expect(toastMocks.showActionFailed).not.toHaveBeenCalled();

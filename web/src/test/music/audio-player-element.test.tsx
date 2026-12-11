@@ -43,6 +43,7 @@ function renderPlayer({
   isExpanded = false,
   isKeyboardSuspended = false,
 }: Options = {}) {
+  const audioRef = createRef<HTMLAudioElement>();
   const callbacks = {
     onNext: vi.fn(),
     onPrevious: vi.fn(),
@@ -54,7 +55,7 @@ function renderPlayer({
     const [expanded, setExpanded] = useState(isExpanded);
     return (
       <AudioPlayer
-        audioRef={createRef<HTMLAudioElement>()}
+        audioRef={audioRef}
         track={track}
         albumCover={null}
         albumTitle="Blue Record"
@@ -119,11 +120,12 @@ describe("AudioPlayer element events", () => {
 
     fireEvent.play(audio);
     setPosition(audio, 120);
+    expect(screen.getAllByText("2:00").length).toBeGreaterThan(0);
     fireEvent.ended(audio);
 
     expect(onNext).not.toHaveBeenCalled();
     expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
-    expect(screen.getAllByText("0:00").length).toBeGreaterThan(0);
+    expect(screen.queryByText("2:00")).not.toBeInTheDocument();
   });
 });
 
@@ -191,9 +193,10 @@ describe("AudioPlayer minimize", () => {
   it("leaves focus alone when the player was never minimized from the full view", async () => {
     renderPlayer();
 
-    act(() => screen.getByRole("region", { name: "Audio player" }).focus());
+    const play = screen.getByRole("button", { name: /^Play/ });
+    act(() => play.focus());
     await nextAnimationFrame();
 
-    expect(screen.getByRole("button", { name: /^Expand player\./ })).not.toHaveFocus();
+    expect(play).toHaveFocus();
   });
 });

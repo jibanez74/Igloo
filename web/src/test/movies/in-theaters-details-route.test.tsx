@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
@@ -97,7 +98,7 @@ describe("in-theaters videos", () => {
       },
     });
 
-    await renderRoute("/movies/in-theaters/550");
+    const { router } = await renderRoute("/movies/in-theaters/550");
 
     const list = await screen.findByRole("list", { name: "Extra videos, 2 clips" });
     expect(within(list).getAllByRole("link").map(link => link.textContent)).toEqual([
@@ -109,6 +110,9 @@ describe("in-theaters videos", () => {
       "href",
       "/movies/in-theaters/550",
     );
+    await userEvent.setup().click(screen.getByRole("link", { name: "Play Trailer" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/trailer"));
+    expect(router.state.location.search).toMatchObject({ mediaType: "movie", tmdbId: 550 });
   });
 
   it("offers no trailer when TMDB has none on YouTube", async () => {

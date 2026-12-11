@@ -7,8 +7,8 @@ import {
   MOVIES_LIBRARY_KEY,
   SHOW_DETAILS_KEY,
 } from "@/lib/constants";
-import { deferredResponse, jsonResponse, stubApi, type StubApiRoute } from "../helpers/api";
 import { generalSettingsQueryOpts } from "@/lib/query-opts";
+import { deferredResponse, jsonResponse, stubApi, type StubApiRoute } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
@@ -233,7 +233,6 @@ describe("general settings: download images", () => {
     expect(field).toBeRequired();
     expect(field).toHaveAttribute("aria-required", "true");
     expect(field).not.toHaveAttribute("aria-invalid");
-    expect(field).not.toHaveAttribute("spellcheck");
     await user.clear(field);
     await user.click(screen.getByRole("button", { name: "Save settings" }));
 

@@ -1,9 +1,10 @@
 import type React from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { USER_NAME_MAX_LENGTH } from "@/lib/constants";
 import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
+import { forgetEndedSession, isSessionEnding } from "@/lib/session";
 import type { AuthUser } from "@/types/user";
 import { deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
@@ -205,6 +206,12 @@ async function fillPasswordForm(
   await user.type(screen.getByLabelText("New password"), next);
   await user.type(screen.getByLabelText("Confirm new password"), next);
 }
+
+// Deleting the account ends the session; a test that stops before the login
+// page forgets it would leave it ending for the next one.
+afterEach(() => {
+  if (isSessionEnding()) forgetEndedSession();
+});
 
 describe("Account settings", () => {
   it("keeps the signed-in user when the server refuses a name change", async () => {

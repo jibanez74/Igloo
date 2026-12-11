@@ -109,9 +109,9 @@ describe("general settings: Spotify", () => {
     await user.click(screen.getByRole("button", { name: "Save settings" }));
 
     await waitFor(() => expect(saves).toHaveLength(1));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save settings" })).not.toHaveAttribute("aria-busy", "true"),
-    );
+    // Saved: the bar is back from Saving... with nothing left to save. A
+    // refused save would keep the edit, and Save enabled.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled());
     expect(queryClient.getQueryState(spotifyStatusQueryOpts().queryKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(albumSearchStatusQueryOpts().queryKey)?.isInvalidated).toBe(false);
   });

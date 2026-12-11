@@ -163,12 +163,12 @@ describe("stream window session recovery", () => {
 
   it("opens the new incident exactly one incident window after the last attempt", () => {
     const exhausted = () => {
-      const window = openWindow();
+      const opened = openWindow();
       for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
         if (attempt > 0) vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
-        window.controller.sessionLost(42);
+        opened.controller.sessionLost(42);
       }
-      return window;
+      return opened;
     };
 
     const early = exhausted();

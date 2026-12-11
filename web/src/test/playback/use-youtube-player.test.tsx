@@ -277,6 +277,10 @@ describe("useYouTubePlayer API script", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(document.querySelector(scriptSelector)).not.toBe(second);
+      // The third load times out too, so no load is left pending for later tests.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
     } finally {
       document.querySelectorAll('script[src*="youtube.com/iframe_api"]').forEach((node) => node.remove());
     }
