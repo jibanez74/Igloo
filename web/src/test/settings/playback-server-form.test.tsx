@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AudioPlayerNowPlayingContext } from "@/context/audio-player-contexts";
 import type { PlaybackSettingsType } from "@/types/settings";
-import { jsonResponse, requestURL } from "../helpers/api";
-import { authUser, playbackSettings } from "../helpers/fixtures";
+import { jsonResponse, stubApi } from "../helpers/api";
+import { playbackSettings } from "../helpers/fixtures";
+import { scanStatuses } from "../helpers/scan-status";
 import { renderRoute } from "../helpers/render-route";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 
@@ -30,24 +31,18 @@ async function renderPlaybackSettings(
   settings: PlaybackSettingsType,
   saveResponse?: Promise<Response>,
 ) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = requestURL(input);
-      if (url === "/api/auth/user") {
-        return jsonResponse(authUser({ is_admin: true }));
-      }
-      if (url === "/api/settings/playback" && init?.method === "PUT" && saveResponse) {
-        return saveResponse;
-      }
-      if (url === "/api/settings/playback") {
-        return jsonResponse({ error: false, data: { settings } });
-      }
-      return jsonResponse(
-        { error: true, message: `Unexpected request: ${url}` },
-        500,
-      );
-    }),
+  stubApi(
+    {
+      "GET /api/settings/playback": { settings },
+      "PUT /api/settings/playback": () =>
+        saveResponse ?? jsonResponse({ error: false, data: { settings } }),
+      // The settings shell's own requests, and the trailer card beside the form.
+      "/api/notifications/unread-count": { unread_count: 0 },
+      "/api/settings/scan": scanStatuses(),
+      "/api/user/preferences/trailers": { enabled: false, count: 2, source: "both" },
+      "/api/tmdb/status": { available: true },
+    },
+    { user: { is_admin: true } },
   );
 
   await renderRoute("/settings/playback", {
