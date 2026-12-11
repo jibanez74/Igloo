@@ -865,6 +865,9 @@ describe("Account settings", () => {
       input.focus();
       await user.paste(value);
     }
+    // Editing left focus on the input; move it so only the form can put it back.
+    screen.getByRole("button", { name: "Save profile" }).focus();
+    expect(input).not.toHaveFocus();
     fireEvent.submit(input.closest("form")!);
 
     expect(await screen.findByText(error)).toBeInTheDocument();
