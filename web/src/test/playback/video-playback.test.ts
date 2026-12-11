@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  HLS_FORWARD_REBASE_THRESHOLD_SEC,
+  WATCH_PROGRESS_COMPLETION_THRESHOLD,
+  WATCH_PROGRESS_MIN_SECONDS,
   EPISODE_TECHNICAL_DETAILS_KEY,
   EPISODE_WATCH_PROGRESS_KEY,
   MOVIE_TECHNICAL_DETAILS_KEY,
@@ -13,9 +16,16 @@ import {
 } from "@/lib/query-opts";
 import {
   buildStreamUrl,
+  createPlaybackSessionId,
+  displayedMediaDuration,
+  hasEligibleResumeProgress,
   isInterruptedPlayError,
   isSourceFailurePlayError,
+  persistWatchProgress,
   releaseResponseBody,
+  shouldPersistWatchProgress,
+  shouldRebaseHlsSession,
+  stopHlsPlaybackSession,
 } from "@/lib/video-playback";
 
 const session = "4a5d0cb7-66f7-45ec-95d9-93fbe6e9eea4";
@@ -152,3 +162,123 @@ describe("isSourceFailurePlayError", () => {
   });
 });
 
+
+describe("watch progress thresholds", () => {
+  const duration = 1000;
+  const complete = duration * WATCH_PROGRESS_COMPLETION_THRESHOLD;
+
+  it("offers a resume from the minimum up to, not at, the completion point", () => {
+    expect(hasEligibleResumeProgress(WATCH_PROGRESS_MIN_SECONDS - 1, duration)).toBe(false);
+    expect(hasEligibleResumeProgress(WATCH_PROGRESS_MIN_SECONDS, duration)).toBe(true);
+    expect(hasEligibleResumeProgress(complete - 1, duration)).toBe(true);
+    expect(hasEligibleResumeProgress(complete, duration)).toBe(false);
+    expect(hasEligibleResumeProgress(WATCH_PROGRESS_MIN_SECONDS, null)).toBe(false);
+    expect(hasEligibleResumeProgress(null, duration)).toBe(false);
+  });
+
+  it("saves from the minimum, or from the completion point of a short video", () => {
+    expect(shouldPersistWatchProgress(WATCH_PROGRESS_MIN_SECONDS - 1, duration)).toBe(false);
+    expect(shouldPersistWatchProgress(WATCH_PROGRESS_MIN_SECONDS, duration)).toBe(true);
+    // 20 s of a 20 s clip is under the minimum but complete.
+    const clip = 20;
+    expect(shouldPersistWatchProgress(clip * WATCH_PROGRESS_COMPLETION_THRESHOLD, clip)).toBe(true);
+    expect(shouldPersistWatchProgress(clip * WATCH_PROGRESS_COMPLETION_THRESHOLD - 1, clip)).toBe(false);
+    expect(shouldPersistWatchProgress(WATCH_PROGRESS_MIN_SECONDS, 0)).toBe(false);
+  });
+});
+
+describe("persistWatchProgress", () => {
+  const media = movieMediaRef(7);
+
+  it("sends nothing, and counts as saved, for progress too early to keep", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      persistWatchProgress(media, WATCH_PROGRESS_MIN_SECONDS - 1, 1000, session, 1),
+    ).resolves.toBe(true);
+    await expect(persistWatchProgress(media, 500, 0, session, 2)).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports whether a keepalive save landed, so a failed one can be retried", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+    const save = () => persistWatchProgress(media, 600, 1000, session, 1, { keepalive: true });
+
+    await expect(save()).resolves.toBe(true);
+    await expect(save()).resolves.toBe(false);
+    await expect(save()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("persistWatchProgress ordinary saves", () => {
+  it("resolves once the server stored the position, and throws when it refused", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: false, data: {} }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: true, message: "stale save sequence" }), { status: 409 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(persistWatchProgress(movieMediaRef(7), 600, 1000, session, 1)).resolves.toBe(true);
+    await expect(persistWatchProgress(movieMediaRef(7), 600, 1000, session, 2)).rejects.toThrow(
+      "stale save sequence",
+    );
+  });
+});
+
+describe("createPlaybackSessionId", () => {
+  // Plain HTTP on a LAN is no secure context, so randomUUID is missing there.
+  it("builds a version 4 UUID by hand when randomUUID is unavailable", () => {
+    Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: undefined });
+    try {
+      const id = createPlaybackSessionId();
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(createPlaybackSessionId()).not.toBe(id);
+    } finally {
+      Reflect.deleteProperty(globalThis.crypto, "randomUUID");
+    }
+  });
+});
+
+describe("stopHlsPlaybackSession", () => {
+  it("sends no stop for a media id that cannot exist", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await stopHlsPlaybackSession(movieMediaRef(0), session);
+    await stopHlsPlaybackSession(movieMediaRef(Number.NaN), session);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("HLS timing", () => {
+  it("shows the media's own duration for HLS, and the element's otherwise", () => {
+    expect(displayedMediaDuration(60, { isHlsPlayback: true, mediaDurationSec: 7200 })).toBe(7200);
+    expect(displayedMediaDuration(60, { isHlsPlayback: false, mediaDurationSec: 7200 })).toBe(60);
+    expect(displayedMediaDuration(60, { isHlsPlayback: true, mediaDurationSec: 0 })).toBe(60);
+  });
+
+  it("rebases for a seek before the session start or far ahead, not at the start", () => {
+    const at = (targetTimeSec: number) =>
+      shouldRebaseHlsSession({
+        isHlsPlayback: true,
+        targetTimeSec,
+        actualHlsStartSec: 600,
+        currentVideoTimeSec: 700,
+      });
+
+    expect(at(599)).toBe(true);
+    expect(at(600)).toBe(false);
+    expect(at(700 + HLS_FORWARD_REBASE_THRESHOLD_SEC)).toBe(false);
+    expect(at(700 + HLS_FORWARD_REBASE_THRESHOLD_SEC + 1)).toBe(true);
+  });
+});

@@ -93,6 +93,22 @@ describe("buildSubtitleTrackInfo", () => {
   });
 });
 
+describe("buildSubtitleTrackInfo out of range", () => {
+  it("shows no subtitles for an index past the last stream, or below the first", () => {
+    const subtitleStreams = [subtitleStream()];
+    for (const resolvedSubtitleTrack of [1, -1]) {
+      expect(
+        buildSubtitleTrackInfo({
+          media: movieMediaRef(7),
+          resolvedSubtitleTrack,
+          techLoaded: true,
+          subtitleStreams,
+        }),
+      ).toBeNull();
+    }
+  });
+});
+
 describe("effectiveModeLabel", () => {
   it("names the profile that actually ran when remux fell back", () => {
     expect(effectiveModeLabel("remux", "2160p_16mbps")).toBe(
