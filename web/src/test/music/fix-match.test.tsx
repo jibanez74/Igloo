@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -7,6 +7,7 @@ import type {
   MusicianDetailsResponseType,
   MusicianMatchResultType,
 } from "@/types/music";
+import { forgetEndedSession } from "@/lib/session";
 import {
   countFetchRequests,
   deferredResponse,
@@ -118,6 +119,15 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("menu");
 }
 
+async function openFixMatch(
+  user: ReturnType<typeof userEvent.setup>,
+  name: "Fix Album Match" | "Fix Artist Match",
+) {
+  const menu = await openMenu(user);
+  await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+  return screen.findByRole("dialog", { name });
+}
+
 describe("album Fix match", () => {
   it("offers Fix match and Refresh, and Reset only for a fixed match", async () => {
     const user = userEvent.setup();
@@ -187,6 +197,7 @@ describe("album Fix match", () => {
           provider: "spotify",
           provider_id: "sp-free",
           provider_url: "https://open.spotify.com/album/sp-free",
+          album_type: "",
           total_tracks: 12,
         }),
       ],
@@ -200,9 +211,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    const menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    const dialog = await openFixMatch(user, "Fix Album Match");
     expect(within(dialog).getByLabelText("Album title")).toHaveValue("Blue Record");
     expect(within(dialog).getByLabelText("Artist (optional)")).toHaveValue("The Band");
 
@@ -218,6 +227,9 @@ describe("album Fix match", () => {
     expect(results[1]).toHaveAccessibleDescription(
       "Another album in your library has this match.",
     );
+    // A pick no library album holds carries no note, and an untyped one reads as an album.
+    expect(within(dialog).getAllByText(/in your library has this match|The current match/)).toHaveLength(2);
+    expect(within(dialog).getByText("album - 12 tracks")).toBeInTheDocument();
     // The count reaches a screen reader through a live region.
     await waitFor(() =>
       expect(
@@ -264,9 +276,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    const menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    const dialog = await openFixMatch(user, "Fix Album Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
@@ -292,9 +302,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    let menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    let dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    let dialog = await openFixMatch(user, "Fix Album Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
@@ -304,9 +312,7 @@ describe("album Fix match", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Fix Album Match" })).not.toBeInTheDocument(),
     );
-    menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    dialog = await openFixMatch(user, "Fix Album Match");
 
     held.resolve(jsonResponse({ error: false, data: {} }));
 
@@ -315,6 +321,41 @@ describe("album Fix match", () => {
       expect(countFetchRequests(fetchMock, "/api/music/albums/details/42")).toBe(2),
     );
     expect(screen.getByRole("dialog", { name: "Fix Album Match" })).toBe(dialog);
+  });
+
+  // The next user must not see the previous one's result. The same-session case
+  // shows that the one-task wait below is long enough for the toast.
+  it.each([
+    ["shows a fix that lands in the same session", false],
+    ["drops a fix that lands after a sign-out", true],
+  ])("%s", async (_name, signedOut) => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    const fetchMock = stubMusic({
+      routes: {
+        "POST /api/music/albums/42/match/search": { results: [albumMatch()] },
+        "POST /api/music/albums/42/match": () => held.promise,
+      },
+    });
+    await renderRoute("/music/album/42");
+
+    const dialog = await openFixMatch(user, "Fix Album Match");
+    await user.click(within(dialog).getByRole("button", { name: "Search" }));
+    await user.click(await within(dialog).findByRole("radio"));
+    await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
+    await waitFor(() =>
+      expect(countFetchRequests(fetchMock, "/api/music/albums/42/match")).toBe(1),
+    );
+
+    if (signedOut) forgetEndedSession();
+    // One task covers the response body and the handler after it.
+    await act(async () => {
+      held.resolve(jsonResponse({ error: false, data: {} }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(toastMocks.showUpdated).toHaveBeenCalledTimes(signedOut ? 0 : 1);
+    expect(toastMocks.showActionFailed).not.toHaveBeenCalled();
   });
 
   it("hides the menu from non-admins", async () => {
@@ -393,6 +434,29 @@ describe("artist Fix match", () => {
       "Artist match",
       '"The Band" now uses the MusicBrainz match.',
     );
+  });
+
+  it("reports a failed artist search and lists nothing", async () => {
+    const user = userEvent.setup();
+    stubMusic({
+      routes: {
+        "/api/music/musicians/20": musicianDetails(),
+        "POST /api/music/musicians/20/match/search": () =>
+          jsonResponse({ error: true, message: "MusicBrainz is down" }, 503),
+      },
+    });
+    await renderRoute("/music/musician/20");
+
+    const dialog = await openFixMatch(user, "Fix Artist Match");
+    await user.click(within(dialog).getByRole("button", { name: "Search" }));
+
+    await waitFor(() =>
+      expect(toastMocks.showActionFailed).toHaveBeenCalledWith(
+        "search artists",
+        expect.objectContaining({ error: true, status: 503 }),
+      ),
+    );
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
   });
 
   it("hides the menu from non-admins", async () => {

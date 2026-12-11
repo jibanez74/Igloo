@@ -8,11 +8,12 @@ import LibraryPlaylistsTab, {
   LikedViewBreadcrumb,
   type LikedViewBack,
 } from "@/components/shared/LibraryPlaylistsTab";
-import { LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
 import type { ApiResponseType } from "@/types/api";
 import type { PlaylistsListResponseType } from "@/types/music";
 import { playlistSummary } from "@/test/helpers/music";
 import { renderWithQueryClient } from "@/test/helpers/render";
+import { deferred } from "../helpers/api";
+import { nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
@@ -134,7 +135,7 @@ describe("LibraryPlaylistsTab", () => {
 
     renderWithQueryClient(<Harness fetchList={async () => listed(2)} />);
     await screen.findByText("2 playlists");
-    await new Promise(resolve => setTimeout(resolve, LIVE_ANNOUNCE_DELAY_MS + 50));
+    await waitOutLiveAnnounceDelay();
     expect(
       screen.queryAllByRole("status").some(r => r.textContent === "2 playlists loaded"),
     ).toBe(false);
@@ -184,9 +185,48 @@ describe("LibraryPlaylistsTab", () => {
     await screen.findByText("1 playlist");
     await user.click(screen.getByRole("button", { name: "More: liked" }));
     await user.click(screen.getByRole("button", { name: "Land the page" }));
-    // Focus moves a frame later.
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await nextAnimationFrame();
 
     expect(screen.getByRole("button", { name: "Land the page" })).toHaveFocus();
+  });
+
+  it("leaves focus where the More menu left it when the playlists come back", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<Harness fetchList={async () => listed(1)} withMoreMenu />);
+
+    await user.click(screen.getByRole("button", { name: "More: liked" }));
+    await user.click(screen.getByRole("button", { name: "More: playlists" }));
+    await screen.findByText("1 playlist");
+    await nextAnimationFrame();
+
+    expect(screen.getByRole("button", { name: "More: playlists" })).toHaveFocus();
+  });
+
+  it("shows the liked view's count beside its title", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<Harness fetchList={async () => listed(1)} />);
+
+    await user.click(screen.getByRole("button", { name: "View liked tracks" }));
+
+    expect(screen.getByText("2 tracks")).toBeInTheDocument();
+  });
+
+  it("shows a loading skeleton until the list arrives", async () => {
+    const list = deferred<Response>();
+    renderWithQueryClient(<Harness fetchList={() => list.promise} />);
+
+    expect(await screen.findByRole("status", { name: "Loading playlists" })).toBeInTheDocument();
+    list.resolve(listed(2));
+    expect(await screen.findByText("2 playlists")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading playlists" })).not.toBeInTheDocument();
+  });
+
+  it("opens the new playlist dialog from New playlist", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<Harness fetchList={async () => listed(1)} />);
+
+    await user.click(screen.getByRole("button", { name: "Create new playlist" }));
+
+    expect(await screen.findByRole("dialog", { name: "Create New Playlist" })).toBeInTheDocument();
   });
 });

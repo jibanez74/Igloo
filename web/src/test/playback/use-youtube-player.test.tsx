@@ -233,11 +233,16 @@ describe("useYouTubePlayer controls", () => {
   });
 });
 
+const scriptSelector = 'script[src="https://www.youtube.com/iframe_api"]';
+
+function removeApiScripts() {
+  document.querySelectorAll(scriptSelector).forEach(node => node.remove());
+}
+
 describe("useYouTubePlayer API script", () => {
   it("marks a replacement script that also timed out, so the next retry replaces it", async () => {
     vi.useFakeTimers();
     try {
-      const scriptSelector = 'script[src="https://www.youtube.com/iframe_api"]';
       function Loader() {
         const { containerRef, error, retry } = useYouTubePlayer({
           videoId: "one",
@@ -278,7 +283,120 @@ describe("useYouTubePlayer API script", () => {
       });
       expect(document.querySelector(scriptSelector)).not.toBe(second);
     } finally {
-      document.querySelectorAll('script[src*="youtube.com/iframe_api"]').forEach((node) => node.remove());
+      // The last load times out too, so none is left pending for later tests.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      removeApiScripts();
+    }
+  });
+});
+
+function StatusProbe({ onError, onEnd }: { onError?: (code: number) => void; onEnd?: () => void }) {
+  const { containerRef, isPlaying, error } = useYouTubePlayer({
+    videoId: "one",
+    onError,
+    onEnd,
+  });
+  return (
+    <div>
+      <div ref={containerRef} />
+      <output>{`${isPlaying ? "playing" : "paused"}:${error ?? "no error"}`}</output>
+    </div>
+  );
+}
+
+async function renderStatusProbe(props: Parameters<typeof StatusProbe>[0] = {}) {
+  installFakeYouTube();
+  render(<StatusProbe {...props} />);
+  await waitFor(() => expect(instances).toHaveLength(1));
+  const player = instances[0];
+  return { player, target: player as unknown as YT.Player };
+}
+
+describe("useYouTubePlayer status", () => {
+  it.each([
+    { code: 2, message: "Invalid video ID." },
+    { code: 5, message: "Video playback error." },
+    { code: 100, message: "Video not found." },
+    { code: 101, message: "Video is not available for embedding." },
+    { code: 150, message: "Video is not available for embedding." },
+    { code: 999, message: "Unable to play video." },
+  ])("says what YouTube error $code means and stops playing", async ({ code, message }) => {
+    const onError = vi.fn();
+    const { player, target } = await renderStatusProbe({ onError });
+    act(() => player.events.onReady?.({ target }));
+    player.state = 1;
+    act(() => player.events.onStateChange?.({ target, data: 1 }));
+    expect(screen.getByText("playing:no error")).toBeInTheDocument();
+
+    act(() => player.events.onError?.({ target, data: code }));
+
+    expect(screen.getByText(`paused:${message}`)).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(code);
+  });
+
+  it("reports the end of the video", async () => {
+    const onEnd = vi.fn();
+    const { player, target } = await renderStatusProbe({ onEnd });
+    act(() => player.events.onReady?.({ target }));
+
+    act(() => player.events.onStateChange?.({ target, data: 1 }));
+    expect(onEnd).not.toHaveBeenCalled();
+    act(() => player.events.onStateChange?.({ target, data: 0 }));
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("says the player may be blocked when it never becomes ready", async () => {
+    vi.useFakeTimers();
+    installFakeYouTube();
+    render(<StatusProbe />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(instances).toHaveLength(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(11_999));
+    expect(screen.getByText("paused:no error")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(
+      screen.getByText(
+        "paused:The video player took too long to load. It may be blocked by an ad blocker or browser extension.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a player that became ready in time", async () => {
+    vi.useFakeTimers();
+    installFakeYouTube();
+    render(<StatusProbe />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const target = instances[0] as unknown as YT.Player;
+    act(() => instances[0].events.onReady?.({ target }));
+
+    await act(() => vi.advanceTimersByTimeAsync(12_000));
+    expect(screen.getByText("paused:no error")).toBeInTheDocument();
+  });
+});
+
+describe("useYouTubePlayer API script failure", () => {
+  it("reports a script that fails to load without waiting for the timeout", async () => {
+    try {
+      render(<StatusProbe />);
+      const script = await waitFor(() => {
+        const node = document.querySelector(scriptSelector);
+        expect(node).not.toBeNull();
+        return node!;
+      });
+
+      act(() => {
+        script.dispatchEvent(new Event("error"));
+      });
+
+      expect(
+        await screen.findByText("paused:Failed to load the YouTube player."),
+      ).toBeInTheDocument();
+      expect(script).toHaveAttribute("data-yt-api-load-error", "true");
+    } finally {
+      removeApiScripts();
     }
   });
 });

@@ -31,6 +31,7 @@ describe("HLS playback sessions", () => {
       expect(id).toMatch(uuidPattern);
       expect(id[14]).toBe("4");
       expect(["8", "9", "a", "b"]).toContain(id[19]);
+      expect(createPlaybackSessionId()).not.toBe(id);
     } finally {
       delete (globalThis.crypto as { randomUUID?: unknown }).randomUUID;
     }

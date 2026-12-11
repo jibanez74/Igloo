@@ -73,6 +73,8 @@ describe("general settings: MusicBrainz", () => {
     const field = screen.getByLabelText("MusicBrainz server");
     expect(field).toHaveValue("https://musicbrainz.org");
     expect(field).toHaveAttribute("inputmode", "url");
+    // An address is not prose.
+    expect(field).toHaveAttribute("spellcheck", "false");
     expect(field).toHaveAccessibleDescription(URL_HINT);
 
     await user.click(lookups);

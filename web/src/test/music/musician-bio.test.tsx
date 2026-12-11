@@ -35,8 +35,12 @@ describe("MusicianBio", () => {
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument();
   });
 
-  it("offers no button for a biography that fits", () => {
-    stubHeights({ scroll: 72, client: 72 });
+  // A browser rounds the two heights apart by up to a pixel for text that fits.
+  it.each([
+    ["exactly", 72],
+    ["within a pixel of rounding", 73],
+  ])("offers no button for a biography that fits %s", (_case, scroll) => {
+    stubHeights({ scroll, client: 72 });
     render(<MusicianBio text="Short." />);
 
     expect(screen.getByText("Short.")).toBeInTheDocument();

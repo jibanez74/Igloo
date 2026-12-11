@@ -161,6 +161,27 @@ describe("stream window session recovery", () => {
     );
   });
 
+  it("opens the new incident exactly one incident window after the last attempt", () => {
+    const exhausted = () => {
+      const opened = openWindow();
+      for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+        if (attempt > 0) vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+        opened.controller.sessionLost(42);
+      }
+      return opened;
+    };
+
+    const early = exhausted();
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS - 1);
+    early.controller.sessionLost(3_600);
+    expect(early.decisions.at(-1)).toMatchObject({ kind: "give-up" });
+
+    const onTime = exhausted();
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
+    onTime.controller.sessionLost(3_600);
+    expect(onTime.decisions.at(-1)).toEqual({ kind: "reload", atSec: 3_600 });
+  });
+
   it("restores the budget and drops a pending retry on reset", () => {
     const { controller, decisions } = openWindow();
 
@@ -201,6 +222,18 @@ describe("stream window capacity retry", () => {
     // The retry request itself can park server-side for up to 15s waiting for
     // a transcode permit, so the explanation must stay up across it.
     expect(controller.getView().waitingForCapacity).toBe(true);
+  });
+
+  // A re-render enters the window it is already in; that must not restart it.
+  it("keeps a pending capacity retry when the same window is entered again", () => {
+    const { controller, decisions, move } = openWindow();
+
+    controller.capacityBusy(7);
+    move({});
+
+    expect(controller.getView().waitingForCapacity).toBe(true);
+    vi.advanceTimersByTime(7_000);
+    expect(decisions).toEqual([{ kind: "reload", atSec: null }]);
   });
 
   it("keeps the capacity notice up until a manifest arrives", () => {

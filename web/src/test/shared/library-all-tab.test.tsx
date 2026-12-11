@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import LibraryAllTab from "@/components/shared/LibraryAllTab";
 import type { ApiResponseType } from "@/types/api";
 import { renderWithQueryClient } from "../helpers/render";
+import { waitOutLiveAnnounceDelay } from "../helpers/dom";
 
 type Item = { id: number; name: string };
 type Payload = {
@@ -214,9 +215,7 @@ describe("LibraryAllTab", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Shows are unavailable.");
 
-    // LiveAnnouncer defers its text by 100ms, so give a wrong announcement
-    // time to land before asserting that none did.
-    await act(() => new Promise(resolve => setTimeout(resolve, 150)));
+    await waitOutLiveAnnounceDelay();
     expect(
       screen
         .queryAllByRole("status")

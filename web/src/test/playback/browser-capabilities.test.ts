@@ -184,4 +184,17 @@ describe("browserCapabilities", () => {
 
     expect(createElement.mock.calls).toEqual([["video"]]);
   });
+
+  it("reads the display's dynamic range from the page's matchMedia", async () => {
+    vi.resetModules();
+    vi.stubGlobal("MediaSource", mediaSource(true));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({ matches: query === "(dynamic-range: high)" })),
+    );
+
+    const { browserCapabilities: fresh } = await import("@/lib/browser-capabilities");
+
+    expect(fresh.hevcCopy).toEqual({ decodesHevc: true, hdrDisplay: true });
+  });
 });

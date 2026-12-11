@@ -1,16 +1,24 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ALBUM_DETAILS_KEY,
   MOVIES_LIBRARY_KEY,
   SHOW_DETAILS_KEY,
 } from "@/lib/constants";
-import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { generalSettingsQueryOpts } from "@/lib/query-opts";
+import { deferredResponse, jsonResponse, stubApi, type StubApiRoute } from "../helpers/api";
+import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
+
+const showSuccess = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showSuccess,
+}));
 
 const savedSettings = {
   tmdb_key: null,
@@ -27,7 +35,13 @@ const savedSettings = {
   transcode_dir: "/var/lib/igloo/transcode",
 };
 
-function mockGeneralSettings(saveResponse?: Promise<Response>) {
+function mockGeneralSettings(
+  saveResponse?: Promise<Response>,
+  {
+    restartRequired = false,
+    load = { settings: savedSettings },
+  }: { restartRequired?: boolean; load?: StubApiRoute } = {},
+) {
   const saves: Record<string, unknown>[] = [];
   stubApi(
     {
@@ -40,11 +54,11 @@ function mockGeneralSettings(saveResponse?: Promise<Response>) {
           message: "Settings updated",
           data: {
             settings: { ...savedSettings, ...body, tmdb_key: null },
-            restart_required: false,
+            restart_required: restartRequired,
           },
         });
       },
-      "GET /api/settings/general": { settings: savedSettings },
+      "GET /api/settings/general": load,
       // The shell's own requests.
       "/api/notifications/unread-count": { unread_count: 0 },
       "/api/settings/scan": scanStatuses(),
@@ -186,6 +200,9 @@ describe("general settings: download images", () => {
     expect(field).toBeEnabled();
     expect(field).toHaveFocus();
     expect(field).toHaveClass(...BUSY_CONTROL_CLASS.split(" "));
+    // Enter again while the save runs starts no second one.
+    await user.keyboard("{Enter}");
+    expect(saves).toHaveLength(1);
 
     save.resolve(
       jsonResponse({
@@ -204,26 +221,59 @@ describe("general settings: download images", () => {
 
   // The message is in the Save bar's status line; the field it is about has
   // to point at it, or focus lands on an invalid field that says nothing.
-  it("ties a missing directory's message to its field", async () => {
-    mockGeneralSettings();
+  it.each([
+    ["Static directory", "Transcode directory"],
+    ["Transcode directory", "Static directory"],
+  ])("ties a missing %s's message to its field", async (label, other) => {
+    const saves = mockGeneralSettings();
     const user = userEvent.setup();
     await renderRoute("/settings");
 
-    const field = await screen.findByLabelText("Static directory");
+    const field = await screen.findByLabelText(label);
+    expect(field).toBeRequired();
+    expect(field).toHaveAttribute("aria-required", "true");
+    expect(field).not.toHaveAttribute("aria-invalid");
     await user.clear(field);
     await user.click(screen.getByRole("button", { name: "Save settings" }));
 
+    expect(saves).toEqual([]);
     expect(field).toHaveFocus();
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveAccessibleDescription(
-      "The server must be able to write to this directory. Static directory is required.",
+      `The server must be able to write to this directory. ${label} is required.`,
     );
     // The other field is not described by a message that is not about it.
-    expect(
-      screen.getByLabelText("Transcode directory"),
-    ).toHaveAccessibleDescription(
+    expect(screen.getByLabelText(other)).toHaveAccessibleDescription(
       "The server must be able to write to this directory.",
     );
+    expect(screen.getByLabelText(other)).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("says when a save needs a restart to apply everywhere", async () => {
+    mockGeneralSettings(undefined, { restartRequired: true });
+    const user = userEvent.setup();
+    await renderRoute("/settings");
+
+    await user.type(await screen.findByLabelText("Transcode directory"), "-new");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() =>
+      expect(showSuccess).toHaveBeenCalledWith(
+        "Settings saved",
+        "Restart Igloo to apply service and path changes everywhere.",
+      ),
+    );
+  });
+
+  it("shows an error card when the settings cannot load", async () => {
+    mockGeneralSettings(undefined, {
+      load: () => jsonResponse({ error: true, message: "Database is locked" }, 500),
+    });
+    await renderRoute("/settings");
+
+    expect(await screen.findByText("Settings unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Failed to load general settings.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Static directory")).not.toBeInTheDocument();
   });
 });
 
@@ -258,5 +308,45 @@ describe("general settings: a refused save", () => {
     // Editing the field clears its mark, as with the form's own validation.
     await user.type(staticDir, "x");
     expect(staticDir).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("follows a later server change once the refused edits are reset", async () => {
+    mockGeneralSettings(
+      jsonResponse({ error: true, message: "static directory is not accessible" }, 400),
+    );
+    const queryClient = createTestQueryClient();
+    const user = userEvent.setup();
+    await renderRoute("/settings", { queryClient });
+
+    const staticDir = await screen.findByLabelText("Static directory");
+    await user.type(staticDir, "/unreadable");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(staticDir).toHaveAttribute("aria-invalid", "true"));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(staticDir).toHaveValue(savedSettings.static_dir);
+
+    act(() => {
+      queryClient.setQueryData(generalSettingsQueryOpts().queryKey, {
+        error: false,
+        data: { settings: { ...savedSettings, static_dir: "/srv/igloo/static" } },
+      });
+    });
+
+    await waitFor(() => expect(staticDir).toHaveValue("/srv/igloo/static"));
+  });
+
+  it("marks the transcode directory when the server refuses it", async () => {
+    mockGeneralSettings(
+      jsonResponse({ error: true, message: "transcode directory is not writable" }, 400),
+    );
+    const user = userEvent.setup();
+    await renderRoute("/settings");
+
+    const transcodeDir = await screen.findByLabelText("Transcode directory");
+    await user.type(transcodeDir, "/readonly");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(transcodeDir).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByLabelText("Static directory")).not.toHaveAttribute("aria-invalid");
   });
 });

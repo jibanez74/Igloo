@@ -1072,21 +1072,21 @@ describe("movie play route HEVC copy", () => {
     // The first lost session retries at once; the second waits its turn.
     fail(2); // MEDIA_ERR_NETWORK
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    // The waiting retry goes on the fake clock, so the test can run past it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     fail(2); // MEDIA_ERR_NETWORK
     fail(MEDIA_ERR_DECODE);
     await waitFor(() => {
-      const search = searchOf(router);
-      expect(search.mode).toBe("1080p_8mbps");
+      expect(searchOf(router).mode).toBe("1080p_8mbps");
+      expect(manifestUrls(fetchMock)).toHaveLength(3);
     });
 
-    await act(
-      () =>
-        new Promise((resolve) =>
-          setTimeout(resolve, HLS_SESSION_LOST_MIN_INTERVAL_MS + 300),
-        ),
+    // A retry that fired anyway would reload the new source.
+    await act(() =>
+      vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS + 300),
     );
-    const search = searchOf(router);
-    expect(search.mode).toBe("1080p_8mbps");
+    expect(searchOf(router).mode).toBe("1080p_8mbps");
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
   });
 
   it("recovers lost sessions again on coming back to the failed window", async () => {

@@ -101,3 +101,49 @@ describe("derivePlaybackStatus", () => {
     ).toEqual({ kind: "ready" });
   });
 });
+
+describe("derivePlaybackStatus precedence", () => {
+  const ready = {
+    mediaNoun: "movie",
+    notFound: false,
+    detailsPending: false,
+    hasDetails: true,
+    requestedMode: "direct" as StreamModeId,
+    techPending: false,
+    techError: null,
+    playbackPreferencesReady: true,
+    modeUnavailable: false,
+    playbackError: null,
+  };
+
+  it("reports a missing movie before anything still loading", () => {
+    expect(
+      derivePlaybackStatus({ ...ready, notFound: true, detailsPending: true, techPending: true }),
+    ).toEqual({ kind: "notFound" });
+  });
+
+  it("keeps loading while the details are absent though no request is pending", () => {
+    expect(derivePlaybackStatus({ ...ready, hasDetails: false })).toEqual({
+      kind: "loading",
+      message: "Loading movie...",
+    });
+  });
+
+  it("reports a playback failure once everything else is ready", () => {
+    expect(derivePlaybackStatus({ ...ready, playbackError: "Decoder failed" })).toEqual({
+      kind: "error",
+      message: "Decoder failed",
+    });
+  });
+
+  it("names an unavailable mode before a playback failure", () => {
+    expect(
+      derivePlaybackStatus({
+        ...ready,
+        requestedMode: "720p_3mbps",
+        modeUnavailable: true,
+        playbackError: "Decoder failed",
+      }),
+    ).toMatchObject({ kind: "modeUnavailable" });
+  });
+});

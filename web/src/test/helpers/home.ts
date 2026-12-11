@@ -1,7 +1,18 @@
+import { afterEach, expect } from "vitest";
 import { jsonResponse, requestURL } from "./api";
 import { authUser } from "./fixtures";
 
-/** An authenticated Home page with empty libraries and no notifications. */
+// The app reads a rejected fetch as a network error, so an unexpected request
+// would not fail the test by itself; each test checks the list when it ends.
+const unexpected: string[] = [];
+afterEach(() => {
+  expect(unexpected.splice(0), "requests the home shell does not answer").toEqual([]);
+});
+
+/**
+ * An authenticated Home page with empty libraries and no notifications. Any
+ * other request is rejected and fails the test.
+ */
 export function homeShellResponse(input: RequestInfo | URL) {
   const url = requestURL(input);
   switch (url) {
@@ -21,6 +32,7 @@ export function homeShellResponse(input: RequestInfo | URL) {
     case "/api/notifications/unread-count":
       return jsonResponse({ error: false, data: { unread_count: 0 } });
     default:
-      throw new Error(`Unexpected request: ${url}`);
+      unexpected.push(url);
+      return Promise.reject(new TypeError(`Unexpected request: ${url}`));
   }
 }

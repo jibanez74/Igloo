@@ -11,9 +11,15 @@ import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 // status call fails too and shows its own unavailable notice.
 function mockLibrariesFetch({
   musicScanStart,
+  saveResponse,
+  settingsResponse,
 }: {
   /** Makes the music library scannable; answers the request that starts it. */
   musicScanStart?: Promise<Response>;
+  /** Answers a save in place of one that never answers. */
+  saveResponse?: Promise<Response>;
+  /** Answers the settings load in place of the paths below. */
+  settingsResponse?: Promise<Response>;
 } = {}) {
   const serverError = () =>
     jsonResponse({ error: true, message: "internal server error" }, 500);
@@ -22,17 +28,18 @@ function mockLibrariesFetch({
     {
       // A save that never answers: the tests that save are about the time it
       // takes.
-      "PUT /api/settings/libraries": () => new Promise<Response>(() => {}),
+      "PUT /api/settings/libraries": () => saveResponse ?? new Promise<Response>(() => {}),
       "POST /api/settings/scan/music": () => musicScanStart ?? serverError(),
       "/api/settings/scan": () =>
         musicScanStart
           ? scanStatuses({ music: musicScanStatus({ state: "completed" }) })
           : serverError(),
-      "/api/settings": {
-        movies_dir: "",
-        shows_dir: "/media/shows",
-        music_dir: "/media/music",
-      },
+      "/api/settings": () =>
+        settingsResponse ?? {
+          movies_dir: "",
+          shows_dir: "/media/shows",
+          music_dir: "/media/music",
+        },
       "/api/music/stats": {
         total_albums: 12,
         total_tracks: 140,
@@ -150,5 +157,41 @@ describe("starting a scan", () => {
     await user.click(scan);
 
     expect(await screen.findByText(shown)).toBeInTheDocument();
+  });
+});
+
+describe("library path errors", () => {
+  it.each([
+    ["movies directory does not exist", "Movies library path"],
+    ["shows directory is not readable", "TV shows library path"],
+    ["music directory does not exist", "Music library path"],
+  ])("puts the server's %j on the %s field", async (message, field) => {
+    mockLibrariesFetch({ saveResponse: jsonResponse({ error: true, message }, 400) });
+    const user = userEvent.setup();
+
+    await renderRoute("/settings/libraries");
+    const path = await screen.findByLabelText("Music library path");
+    await user.type(path, "-moved{Enter}");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(field)).toHaveAttribute("aria-invalid", "true"),
+    );
+    expect(screen.getByText(message)).toBeInTheDocument();
+    const others = ["Movies library path", "TV shows library path", "Music library path"]
+      .filter(label => label !== field);
+    for (const label of others) {
+      expect(screen.getByLabelText(label)).not.toHaveAttribute("aria-invalid", "true");
+    }
+  });
+
+  it("says the settings are unavailable when they fail to load", async () => {
+    mockLibrariesFetch({
+      settingsResponse: jsonResponse({ error: true, message: "database is locked" }, 500),
+    });
+
+    await renderRoute("/settings/libraries");
+
+    expect(await screen.findByText("Library settings unavailable")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Music library path")).not.toBeInTheDocument();
   });
 });
