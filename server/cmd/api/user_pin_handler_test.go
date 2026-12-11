@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -48,24 +47,6 @@ func storedPin(t *testing.T, app *Application, userID int64) sql.NullString {
 	user, err := app.Queries.GetUser(context.Background(), userID)
 	must.NoErr(t, err, "GetUser")
 	return user.Pin
-}
-
-type pinUserEnvelope struct {
-	Data struct {
-		User struct {
-			HasPin bool `json:"has_pin"`
-		} `json:"user"`
-	} `json:"data"`
-}
-
-func decodeHasPin(t *testing.T, body []byte) bool {
-	t.Helper()
-	var env pinUserEnvelope
-	err := json.Unmarshal(body, &env)
-	if err != nil {
-		t.Fatalf("decode user envelope: %v\nbody=%s", err, string(body))
-	}
-	return env.Data.User.HasPin
 }
 
 func TestUserPinHandlers_ConformToOpenAPI(t *testing.T) {

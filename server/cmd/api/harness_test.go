@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -387,6 +389,46 @@ func serveAs(t *testing.T, app *Application, userID int64, method, target, body 
 	t.Helper()
 
 	return serveRequest(t, authenticatedRouter(t, app, userID), method, target, body)
+}
+
+type pinUserEnvelope struct {
+	Data struct {
+		User struct {
+			HasPin bool `json:"has_pin"`
+		} `json:"user"`
+	} `json:"data"`
+}
+
+func decodeHasPin(t *testing.T, body []byte) bool {
+	t.Helper()
+	var env pinUserEnvelope
+	err := json.Unmarshal(body, &env)
+	if err != nil {
+		t.Fatalf("decode user envelope: %v\nbody=%s", err, string(body))
+	}
+	return env.Data.User.HasPin
+}
+
+// playlistTrackIDs returns the track ids a playlist serves, in playlist order.
+func playlistTrackIDs(t *testing.T, app *Application, userID, playlistID int64) []int64 {
+	t.Helper()
+
+	w := serveAs(t, app, userID, http.MethodGet, "/api/music/playlists/"+strconv.FormatInt(playlistID, 10)+"/tracks", "")
+	must.Status(t, w, http.StatusOK)
+	var body struct {
+		Data struct {
+			Tracks []struct {
+				ID int64 `json:"id"`
+			} `json:"tracks"`
+		} `json:"data"`
+	}
+	err := json.Unmarshal(w.Body.Bytes(), &body)
+	must.NoErr(t, err, "decode tracks")
+	ids := make([]int64, 0, len(body.Data.Tracks))
+	for _, track := range body.Data.Tracks {
+		ids = append(ids, track.ID)
+	}
+	return ids
 }
 
 // restartTestApp simulates a server restart: a fresh Application with fresh

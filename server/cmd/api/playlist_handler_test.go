@@ -641,28 +641,6 @@ func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 	}
 }
 
-// playlistTrackIDs returns the track ids a playlist serves, in playlist order.
-func playlistTrackIDs(t *testing.T, app *Application, userID, playlistID int64) []int64 {
-	t.Helper()
-
-	w := serveAs(t, app, userID, http.MethodGet, "/api/music/playlists/"+strconv.FormatInt(playlistID, 10)+"/tracks", "")
-	must.Status(t, w, http.StatusOK)
-	var body struct {
-		Data struct {
-			Tracks []struct {
-				ID int64 `json:"id"`
-			} `json:"tracks"`
-		} `json:"data"`
-	}
-	err := json.Unmarshal(w.Body.Bytes(), &body)
-	must.NoErr(t, err, "decode tracks")
-	ids := make([]int64, 0, len(body.Data.Tracks))
-	for _, track := range body.Data.Tracks {
-		ids = append(ids, track.ID)
-	}
-	return ids
-}
-
 func TestDeletePlaylists_OnlyTheOwnerMay(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)

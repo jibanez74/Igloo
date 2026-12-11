@@ -487,7 +487,7 @@ These tests provide complementary evidence:
 | --- | --- |
 | Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go` |
 | Probed metadata and scanner persistence | `ffprobe_metadata_test.go`, scanner stream/fingerprint/probe integration tests |
-| Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_handler_test.go`, `watch_room_handler_test.go` |
+| Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_handler_test.go`, `watch_room_media_handler_test.go` |
 | HLS keys, admission, eviction, shutdown, HTTP | API `hls_session_test.go`, `hls_registry_test.go`, `hls_limiter_test.go`, `shutdown_test.go`, `hls_handler_test.go` |
 | Remux safety | FFmpeg `remux_validator_test.go`; box reader `isobmff_test.go`; API `hls_remux_safety_test.go` |
 | Profiles, audio, hardware arguments, real CPU output | Helpers profile tests; API `hls_decision_test.go`; FFmpeg `ffmpeg_hls_test.go`, `ffmpeg_hls_externalbin_test.go` |
