@@ -154,7 +154,10 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
             const progress = [...bar.querySelectorAll("[aria-label='Playback progress']")]
               .map(group => group.getBoundingClientRect())
               .filter(box => box.height > 0);
+            // The page reserves pb-28 (112 px) below `md`, pb-24 (96 px) from it.
+            const clearance = window.innerWidth >= 768 ? 96 : 112;
             return {
+              clearsContent: bar.getBoundingClientRect().height <= clearance,
               titleFits: title.width >= 100,
               // Inline, the progress bar shares the row; otherwise it sits under it.
               inline: progress.length === 1 && progress[0].top < row.bottom,
@@ -163,7 +166,7 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
           }),
         { message: label },
       )
-      .toEqual({ titleFits: true, inline, stacked: !inline });
+      .toEqual({ clearsContent: true, titleFits: true, inline, stacked: !inline });
     await expectNoOverflowingElements(page);
   }
 });

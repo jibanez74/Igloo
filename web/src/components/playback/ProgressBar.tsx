@@ -65,7 +65,7 @@ const variantStyles: Record<
       timesLayout: "inline",
     },
     mobile: {
-      container: "mt-2 md:hidden",
+      container: "mt-2.5 md:hidden",
       bar: cn("h-1", barBase),
       thumb: "",
       timeText: cn("text-xs", timeTextBase),
