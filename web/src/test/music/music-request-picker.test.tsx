@@ -35,14 +35,21 @@ function albumResult(
   };
 }
 
+type SearchResponse = ApiResponseType<{ results: AlbumSearchResultType[] }>;
+
 function renderPicker(
   kind: "album" | "track",
   results: AlbumSearchResultType[],
+  {
+    search,
+    onConfirm = async () => {},
+  }: {
+    search?: () => Promise<SearchResponse>;
+    onConfirm?: (result: AlbumSearchResultType) => Promise<void>;
+  } = {},
 ) {
   const searchFn = vi.fn(
-    async (): Promise<
-      ApiResponseType<{ results: AlbumSearchResultType[] }>
-    > => ({ error: false, data: { results } }),
+    search ?? (async (): Promise<SearchResponse> => ({ error: false, data: { results } })),
   );
 
   renderWithQueryClient(
@@ -51,7 +58,7 @@ function renderPicker(
       confirmLabel="Send Request"
       initialTitle="Blue"
       searchFn={searchFn}
-      onConfirm={async () => {}}
+      onConfirm={onConfirm}
       getResultId={result => result.provider_id}
       getProviderLine={result => `MusicBrainz ID: ${result.provider_id}`}
       getTitleSuffix={result => result.release_date.slice(0, 4)}
@@ -146,5 +153,91 @@ describe("MusicRequestPicker", () => {
 
     expect(card?.querySelector("img")).toBeNull();
     expect(card?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("holds Search until the title has more than spaces", async () => {
+    const user = userEvent.setup();
+    const { searchFn } = renderPicker("album", []);
+
+    const title = screen.getByLabelText("Album title");
+    await user.clear(title);
+    await user.type(title, "   ");
+    expect(screen.getByRole("button", { name: "Search" })).toBeDisabled();
+    fireEvent.keyDown(title, { key: "Enter" });
+
+    await user.type(title, "B");
+    expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
+    expect(searchFn).not.toHaveBeenCalled();
+  });
+
+  it("shows Searching while a search runs and lists nothing before one", async () => {
+    const user = userEvent.setup();
+    let answer: (response: SearchResponse) => void = () => {};
+    renderPicker("album", [], {
+      search: () => new Promise<SearchResponse>(resolve => (answer = resolve)),
+    });
+    expect(screen.queryByText(/results? found/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("button", { name: /Searching\.\.\./ })).toBeDisabled();
+
+    answer({ error: false, data: { results: [albumResult()] } });
+    expect(await screen.findByText("1 result found")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
+  });
+
+  it("reports a failed search with the server's response and lists nothing", async () => {
+    const user = userEvent.setup();
+    const failure: SearchResponse = { error: true, status: 503, message: "MusicBrainz is down" };
+    renderPicker("album", [], { search: async () => failure });
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    await waitFor(() =>
+      expect(toastMocks.showActionFailed).toHaveBeenCalledWith("search albums", failure),
+    );
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(toastMocks.showInfo).not.toHaveBeenCalled();
+  });
+
+  it("reports a success that carries no results as a failed search", async () => {
+    const user = userEvent.setup();
+    renderPicker("album", [], {
+      search: async () => ({ error: false, data: {} }) as SearchResponse,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    await waitFor(() =>
+      expect(toastMocks.showActionFailed).toHaveBeenCalledWith("search albums", undefined),
+    );
+  });
+
+  it("names an unknown artist and leaves out an empty year", async () => {
+    const user = userEvent.setup();
+    renderPicker("album", [albumResult({ artist_names: [], release_date: "" })]);
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    const card = (await screen.findByRole("radio", { name: /Blue Record/ })).closest("li");
+    expect(card).toHaveTextContent("Unknown artist");
+    expect(card).not.toHaveTextContent("()");
+  });
+
+  it("holds the confirm button while the pick is sent", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    const onConfirm = vi.fn(() => new Promise<void>(resolve => (finish = resolve)));
+    renderPicker("album", [albumResult()], { onConfirm });
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("button", { name: "Send Request" })).toBeDisabled();
+    await user.click(await screen.findByRole("radio", { name: /Blue Record/ }));
+    await user.click(screen.getByRole("button", { name: "Send Request" }));
+
+    expect(onConfirm).toHaveBeenCalledWith(albumResult());
+    expect(screen.getByRole("button", { name: /Send Request\.\.\./ })).toBeDisabled();
+    finish();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send Request" })).toBeEnabled());
   });
 });

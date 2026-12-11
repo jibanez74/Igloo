@@ -80,5 +80,39 @@ describe("general settings: Spotify", () => {
     // Spotify backs up Request Album, so its menu item asks again too.
     expect(queryClient.getQueryState(albumSearchStatusQueryOpts().queryKey)?.isInvalidated).toBe(true);
   });
-});
 
+  it("keeps the Spotify answer when a save leaves the credentials alone", async () => {
+    const saves: unknown[] = [];
+    stubApi(
+      {
+        "GET /api/settings/general": { settings: savedSettings },
+        "PUT /api/settings/general": ({ init }) => {
+          saves.push(JSON.parse(String(init?.body)));
+          return jsonResponse({
+            error: false,
+            message: "Settings updated",
+            data: { settings: { ...savedSettings, ...JSON.parse(String(init?.body)) }, restart_required: false },
+          });
+        },
+        "/api/notifications/unread-count": { unread_count: 0 },
+        "/api/settings/scan": scanStatuses(),
+      },
+      { user: { is_admin: true } },
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(spotifyStatusQueryOpts().queryKey, { error: false, data: { available: true } });
+    queryClient.setQueryData(albumSearchStatusQueryOpts().queryKey, { error: false, data: { available: true } });
+    const user = userEvent.setup();
+    await renderRoute("/settings", { queryClient });
+
+    await user.type(await screen.findByLabelText("Transcode directory"), "-new");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save settings" })).not.toHaveAttribute("aria-busy", "true"),
+    );
+    expect(queryClient.getQueryState(spotifyStatusQueryOpts().queryKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(albumSearchStatusQueryOpts().queryKey)?.isInvalidated).toBe(false);
+  });
+});

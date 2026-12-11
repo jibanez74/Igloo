@@ -42,6 +42,12 @@ function viewer(overrides: Partial<Viewer> = {}): Viewer {
   };
 }
 
+function videoWithMetadata() {
+  const video = document.createElement("video");
+  Object.defineProperty(video, "readyState", { value: HTMLMediaElement.HAVE_METADATA });
+  return video;
+}
+
 const directPlay = (overrides: Partial<Viewer> = {}): Partial<HookProps> => ({
   windowKey: "movie:7:direct:0:session:0",
   streamUrl: "/api/movies/7/stream",
@@ -108,6 +114,8 @@ describe("useStreamWindow direct-play stall guard", () => {
       "direct play that is still undecided",
       directPlay({ techLoaded: false }),
     ],
+    ["a player with no video element yet", directPlay({ videoRef: { current: null } })],
+    ["a video that already has its metadata", directPlay({ videoRef: { current: videoWithMetadata() } })],
   ])("stays disarmed for %s", async (_name, overrides) => {
     const { decisions } = renderStreamWindow(overrides);
 
@@ -380,6 +388,32 @@ describe("useStreamWindow session stop", () => {
       expect.any(String),
       expect.objectContaining({ method: "POST", keepalive: false }),
     );
+  });
+
+  it("stops the session with keepalive when the page goes away, and only once", async () => {
+    const { unmount } = renderStreamWindow();
+
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    unmount();
+    await advance(0);
+
+    expect(fetchedUrls()).toEqual([
+      `/api/movies/7/hls/session/stop?playback_session=${SESSION_ID}`,
+    ]);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ keepalive: true }),
+    );
+  });
+
+  // A page kept in the back-forward cache comes back still playing.
+  it("keeps the session when the page is only cached", async () => {
+    renderStreamWindow();
+
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await advance(0);
+
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("leaves a watch room's session to the room", async () => {

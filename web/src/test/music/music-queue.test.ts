@@ -471,6 +471,37 @@ describe("extend", () => {
     queue.step(-1);
     expect(title()).toBe("Song 1");
   });
+
+  it("reshuffles everything after the first track while the first is playing", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { queue, title } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 3)));
+
+    queue.extend(queueId, songs(4, 1), { reshuffleTail: true });
+
+    // [2, 3, 4] rotates to [3, 4, 2].
+    const tail = [];
+    while (queue.getView().hasNext) {
+      queue.step(1);
+      tail.push(title());
+    }
+    expect(tail).toEqual(["Song 3", "Song 4", "Song 2"]);
+  });
+
+  it("appends in order when no reshuffle was asked for", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { queue, title } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 3)));
+
+    queue.extend(queueId, songs(4, 1));
+
+    const tail = [];
+    while (queue.getView().hasNext) {
+      queue.step(1);
+      tail.push(title());
+    }
+    expect(tail).toEqual(["Song 2", "Song 3", "Song 4"]);
+  });
 });
 
 // A caller still downloading tracks for a queue asks this between requests, so

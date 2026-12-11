@@ -15,6 +15,7 @@ import {
   type StubApiRequest,
   type StubApiRoute,
 } from "../helpers/api";
+import { forgetEndedSession } from "@/lib/session";
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
@@ -187,6 +188,7 @@ describe("album Fix match", () => {
           provider: "spotify",
           provider_id: "sp-free",
           provider_url: "https://open.spotify.com/album/sp-free",
+          album_type: "",
           total_tracks: 12,
         }),
       ],
@@ -218,6 +220,9 @@ describe("album Fix match", () => {
     expect(results[1]).toHaveAccessibleDescription(
       "Another album in your library has this match.",
     );
+    // A pick no library album holds carries no note, and an untyped one reads as an album.
+    expect(within(dialog).getAllByText(/in your library has this match|The current match/)).toHaveLength(2);
+    expect(within(dialog).getByText("album - 12 tracks")).toBeInTheDocument();
     // The count reaches a screen reader through a live region.
     await waitFor(() =>
       expect(
@@ -317,6 +322,34 @@ describe("album Fix match", () => {
     expect(screen.getByRole("dialog", { name: "Fix Album Match" })).toBe(dialog);
   });
 
+  // The next user must not see the previous one's result.
+  it("drops a fix that lands after a sign-out", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    stubMusic({
+      routes: {
+        "POST /api/music/albums/42/match/search": { results: [albumMatch()] },
+        "POST /api/music/albums/42/match": () => held.promise,
+      },
+    });
+    await renderRoute("/music/album/42");
+
+    const menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    await user.click(within(dialog).getByRole("button", { name: "Search" }));
+    await user.click(await within(dialog).findByRole("radio"));
+    await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
+
+    forgetEndedSession();
+    held.resolve(jsonResponse({ error: false, data: {} }));
+    await held.promise;
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(toastMocks.showUpdated).not.toHaveBeenCalled();
+    expect(toastMocks.showActionFailed).not.toHaveBeenCalled();
+  });
+
   it("hides the menu from non-admins", async () => {
     stubMusic({ isAdmin: false });
     await renderRoute("/music/album/42");
@@ -393,6 +426,31 @@ describe("artist Fix match", () => {
       "Artist match",
       '"The Band" now uses the MusicBrainz match.',
     );
+  });
+
+  it("reports a failed artist search and lists nothing", async () => {
+    const user = userEvent.setup();
+    stubMusic({
+      routes: {
+        "/api/music/musicians/20": musicianDetails(),
+        "POST /api/music/musicians/20/match/search": () =>
+          jsonResponse({ error: true, message: "MusicBrainz is down" }, 503),
+      },
+    });
+    await renderRoute("/music/musician/20");
+
+    const menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Fix Artist Match" });
+    await user.click(within(dialog).getByRole("button", { name: "Search" }));
+
+    await waitFor(() =>
+      expect(toastMocks.showActionFailed).toHaveBeenCalledWith(
+        "search artists",
+        expect.objectContaining({ error: true, status: 503 }),
+      ),
+    );
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
   });
 
   it("hides the menu from non-admins", async () => {

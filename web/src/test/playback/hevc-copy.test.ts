@@ -50,6 +50,7 @@ describe("isRemuxSafeHevc mirrors the server's HEVC gate", () => {
     ["absent fields", { codec_profile: nullableString(), bit_depth: nullableInt64(), pixel_format: nullableString() }],
     ["a Blu-ray profile 7 base layer", { dv_bl_signal_compatibility_id: nullableInt64(6) }],
     ["an HDR10 profile 8 base layer", { dv_bl_signal_compatibility_id: nullableInt64(1) }],
+    ["progressive", { field_order: { String: "progressive", Valid: true } }],
   ])("accepts %s", (_name, overrides) => {
     expect(isRemuxSafeHevc(hevcVideo(overrides))).toBe(true);
   });
