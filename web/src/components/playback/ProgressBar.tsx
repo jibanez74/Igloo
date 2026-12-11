@@ -57,7 +57,7 @@ const variantStyles: Record<
   return {
     expanded,
     minimized: {
-      container: "hidden max-w-md flex-1 items-center gap-3 sm:flex",
+      container: "hidden max-w-md flex-1 items-center gap-3 md:flex",
       bar: cn("group h-1.5 flex-1", barBase),
       thumb: cn("size-3 shadow-md", thumbBase),
       timeText: cn("w-10 text-xs", timeTextBase),
@@ -65,7 +65,7 @@ const variantStyles: Record<
       timesLayout: "inline",
     },
     mobile: {
-      container: "mt-2 sm:hidden",
+      container: "mt-2.5 md:hidden",
       bar: cn("h-1", barBase),
       thumb: "",
       timeText: cn("text-xs", timeTextBase),

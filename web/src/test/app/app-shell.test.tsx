@@ -181,7 +181,7 @@ describe("AppShell", () => {
       // While the modal player dialog is open the harness is aria-hidden, so
       // query by text instead of role.
       fireEvent.click(screen.getByText("minimize player"));
-      expect(scroller).toHaveClass("pb-28", "sm:pb-24");
+      expect(scroller).toHaveClass("pb-28", "md:pb-24");
 
       fireEvent.click(screen.getByRole("button", { name: "stop playback" }));
       expect(scroller).not.toHaveClass("pb-28");

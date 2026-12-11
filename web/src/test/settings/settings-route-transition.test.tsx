@@ -222,7 +222,7 @@ describe("settings route tab transitions", () => {
     // The offset only matters once the bar sticks, which it does while dirty.
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Static directory"), "x");
-    expect(savePanel).toHaveClass("sticky", "bottom-28", "sm:bottom-24");
+    expect(savePanel).toHaveClass("sticky", "bottom-28", "md:bottom-24");
     expect(savePanel).not.toHaveClass("bottom-4");
   });
 });

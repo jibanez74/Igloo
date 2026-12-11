@@ -16,6 +16,10 @@ import {
   glacierSessions,
 } from "./fixtures/music";
 
+// The `sm` breakpoint, where the mini bar gains its like, volume, expand and
+// close buttons.
+const SM_VIEWPORT = { width: 640, height: 900 };
+
 async function mockAlbumDetailsApi(page: Page, album = glacierSessions) {
   const likedTrackIds = new Set([101]);
 
@@ -117,6 +121,57 @@ test("audio player like button toggles the current track's liked state", async (
   await expectNoOverflowingElements(page);
 });
 
+// Below `md` the progress bar runs under the row; it joins the row only from
+// `md`, where the title still gets room to read beside it.
+test("the mini bar leaves the title room to read at every width", async ({ page }) => {
+  await mockAlbumDetailsApi(page);
+
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
+  await page.getByRole("button", { name: "Play Northern Drift" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Minimize player (Escape)" }).click();
+
+  const miniBar = page.getByRole("region", { name: "Audio player" });
+  await expect(miniBar).toBeVisible();
+
+  for (const [viewport, inline] of [
+    [VIEWPORTS.phone, false],
+    [SM_VIEWPORT, false],
+    [{ width: 767, height: 900 }, false],
+    [VIEWPORTS.tablet, true],
+    [VIEWPORTS.desktop, true],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    const label = `${viewport.width}px`;
+    // One read, so the bar's slide-in cannot move it between the boxes.
+    await expect
+      .poll(
+        () =>
+          miniBar.evaluate(bar => {
+            const expand = bar.querySelector("button[aria-label^='Expand player.']")!;
+            const title = expand.querySelector("p")!.getBoundingClientRect();
+            const row = expand.parentElement!.getBoundingClientRect();
+            // The range input is the seek hit area, taller than the drawn strip.
+            const progress = [...bar.querySelectorAll("[aria-label='Playback progress'] input")]
+              .map(input => input.getBoundingClientRect())
+              .filter(box => box.height > 0);
+            // The shell's bottom padding is what keeps content clear of the bar.
+            const clearance = parseFloat(getComputedStyle(document.getElementById("main")!).paddingBottom);
+            return {
+              clearsContent: bar.getBoundingClientRect().height <= clearance,
+              titleFits: title.width >= 100,
+              // Inline, the progress bar shares the row; otherwise it sits under it.
+              inline: progress.length === 1 && progress[0].top < row.bottom,
+              stacked: progress.length === 1 && progress[0].top >= row.bottom,
+            };
+          }),
+        { message: label },
+      )
+      .toEqual({ clearsContent: true, titleFits: true, inline, stacked: !inline });
+    await expectNoOverflowingElements(page);
+  }
+});
+
 test("the player says which format the browser cannot play", async ({ page }) => {
   // Chromium cannot decode AIFF (only Safari can), so it rejects the source
   // by its type without fetching it.
@@ -163,7 +218,7 @@ test("the player says which format the browser cannot play", async ({ page }) =>
 
   // The mini bar truncates the line; the format must stay clear of the "…",
   // which is drawn over the end of the line.
-  for (const viewport of [VIEWPORTS.phone, VIEWPORTS.tablet]) {
+  for (const viewport of [VIEWPORTS.phone, SM_VIEWPORT, VIEWPORTS.tablet]) {
     await page.setViewportSize(viewport);
     const formatFits = await miniBar.getByText(/AIFF/).evaluate(line => {
       const text = line.firstChild;

@@ -41,8 +41,11 @@ describe("SettingsPage", () => {
   it("keeps focused controls clear of a sticky Save bar", () => {
     render(<SettingsPage data-testid="page" />);
 
-    expect(screen.getByTestId("page").className).toContain(
-      "[&_:is(button,input,select)]:scroll-mb-72",
-    );
+    const page = screen.getByTestId("page");
+    expect(page).toHaveClass("[&_:is(button,input,select)]:scroll-mb-72");
+    // The bar wraps beside the sidebar until `lg`, and sits above the
+    // two-row mini player below `md`: the smaller margin waits for `lg`.
+    expect(page).toHaveClass("lg:[&_:is(button,input,select)]:scroll-mb-44");
+    expect(page.className).not.toMatch(/(?:^|\s)(?:sm|md):\[&_:is\(button,input,select\)\]:scroll-mb/);
   });
 });

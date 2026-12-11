@@ -2,9 +2,10 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 // The scroll margin keeps a focused control above a sticky Save bar (tallest
-// on a phone with the mini player).
+// below `lg`: the mini player is two rows tall below `md`, and the bar
+// itself wraps beside the sidebar up to `lg`).
 const PAGE_CLASS =
-  "@container max-w-5xl space-y-6 [&_:is(button,input,select)]:scroll-mb-72 sm:[&_:is(button,input,select)]:scroll-mb-44";
+  "@container max-w-5xl space-y-6 [&_:is(button,input,select)]:scroll-mb-72 lg:[&_:is(button,input,select)]:scroll-mb-44";
 
 type SettingsPageProps =
   | ({ as?: "div" } & ComponentProps<"div">)

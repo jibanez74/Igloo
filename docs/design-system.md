@@ -1130,7 +1130,7 @@ collapse, while the mobile trigger controls the sheet.
   is taller than the window (its player card alone goes fullscreen, §3.5).
   Nothing moves in the route tree and no URL changes.
 - Content: `px-4 py-6 sm:px-6 lg:px-8`; when the mini audio player is visible
-  the shell adds `MINI_PLAYER_CLEARANCE_PADDING_CLASS` (`pb-28 sm:pb-24`) so
+  the shell adds `MINI_PLAYER_CLEARANCE_PADDING_CLASS` (`pb-28 md:pb-24`) so
   content never hides behind it. The desktop sidebar column takes the same
   class, so its footer (the account block) sits above the full-width bar instead of under
   it; the mobile sheet opens above the bar and needs none. **Scrolling happens on the window** — virtual
@@ -2016,9 +2016,12 @@ require the full playback test pass.
   player (Escape)" (no suffix on touch, §1.7) collapses it to the **docked
   mini bar**
   (`fixed inset-x-0 bottom-0 z-chrome bg-background/95 backdrop-blur`)
-  with track info, transport, close, and a bottom progress strip; below `sm`
-  the like and close buttons give way so the title keeps room to read (both
-  stay reachable from the fullscreen view). A track the browser cannot start
+  with track info, transport, close, and a progress bar; below `sm`
+  the like, volume, expand and close buttons give way so the title keeps room
+  to read (the track info still opens the fullscreen view, which keeps like,
+  volume and close), and below `md` the progress bar
+  runs as a strip under the row rather than inline, for the same reason (the
+  clearance constants follow that height change at `md`). A track the browser cannot start
   says why (`unplayableTrackMessage` in `lib/audio-utils.ts`: the format it
   cannot play, else the generic playback failure): a `text-destructive` line
   behind a `CircleAlert` icon takes the mini bar's artist line and joins the
