@@ -69,13 +69,17 @@ function setupUsersFetch(
   {
     failList = false,
     stallListAfterDelete = false,
+    refuse = {},
   }: {
     failList?: boolean;
     /** The list's refetch after a delete never answers. */
     stallListAfterDelete?: boolean;
+    /** The message the server refuses each named change with. */
+    refuse?: Partial<Record<"create" | "update" | "delete" | "reset", string>>;
   } = {},
 ) {
   let listStalled = false;
+  const refusal = (message: string) => jsonResponse({ error: true, message }, 409);
   const routes: Record<string, StubApiRoute> = {
     "/api/auth/user": () => ({ user: users[0] }),
     // The shell polls scan progress for administrators.
@@ -88,7 +92,7 @@ function setupUsersFetch(
       return { users };
     },
     "POST /api/admin/users": ({ init }: StubApiRequest) =>
-      jsonResponse(
+      refuse.create ? refusal(refuse.create) : jsonResponse(
         {
           error: false,
           data: { user: testUser({ id: 10, ...requestBody(init) }) },
@@ -99,12 +103,16 @@ function setupUsersFetch(
   // stubApi keys are literal paths, so each listed user gets its own routes.
   for (const { id } of users) {
     const path = `/api/admin/users/${id}`;
-    routes[`PATCH ${path}`] = ({ init }: StubApiRequest) => ({
-      user: testUser({ id: 2, ...requestBody(init) }),
-    });
+    routes[`PATCH ${path}`] = ({ init }: StubApiRequest) =>
+      refuse.update ? refusal(refuse.update) : {
+        user: testUser({ id: 2, ...requestBody(init) }),
+      };
     routes[`PUT ${path}/password`] = () =>
-      jsonResponse({ error: false, message: "Password reset successfully" });
+      refuse.reset
+        ? refusal(refuse.reset)
+        : jsonResponse({ error: false, message: "Password reset successfully" });
     routes[`DELETE ${path}`] = () => {
+      if (refuse.delete) return refusal(refuse.delete);
       users = users.filter(user => user.id !== id);
       listStalled = stallListAfterDelete;
       return jsonResponse({ error: false, message: "User deleted" });
@@ -442,5 +450,94 @@ describe("Users settings", () => {
     await waitFor(() => {
       expect(addUserButton).toHaveFocus();
     });
+  });
+  it.each([
+    { field: "Name", value: "", error: "Name is required." },
+    { field: "Name", value: "n".repeat(101), error: "Name must be 100 characters or less." },
+    { field: "Email", value: "", error: "Email is required." },
+    { field: "Email", value: "not-an-email", error: "Enter a valid email address." },
+  ])("keeps an invalid new user's $field on its field: $error", async ({ field, value, error }) => {
+    const user = userEvent.setup();
+    const { fetchMock } = await renderUsersRoute();
+
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    const values: Record<string, string> = {
+      Name: "New User",
+      Email: "new@example.com",
+      Password: "ValidPass123",
+      [field]: value,
+    };
+    for (const [label, text] of Object.entries(values)) {
+      if (!text) continue;
+      screen.getByLabelText(label).focus();
+      await user.paste(text);
+    }
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(screen.getByLabelText(field)).toHaveAttribute("aria-invalid", "true");
+    expect(mutationRequests(fetchMock, "POST")).toHaveLength(0);
+  });
+
+  it("keeps the dialog open with the server's reason when it refuses a new user", async () => {
+    const user = userEvent.setup();
+    await renderUsersRoute(defaultUsers(), {
+      refuse: { create: "email is already registered" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    await user.type(screen.getByLabelText("Name"), "New User");
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.type(screen.getByLabelText("Password"), "ValidPass123");
+    await user.click(screen.getByRole("button", { name: "Create user" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("email is already registered")).toBeInTheDocument();
+    expect(showActionFailedMock).toHaveBeenCalledWith(
+      "create user",
+      expect.objectContaining({ status: 409 }),
+    );
+    expect(showSuccessMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      action: "update",
+      open: "Edit Dana Scully",
+      submit: "Save changes",
+      message: "email is already registered",
+    },
+    {
+      action: "delete",
+      open: "Delete Dana Scully",
+      submit: "Delete user",
+      message: "cannot delete the last admin",
+    },
+    {
+      action: "reset",
+      open: "Reset password for Dana Scully",
+      submit: "Reset password",
+      message: "password was used recently",
+    },
+  ] as const)("keeps the $action dialog open with the server's reason", async ({ action, open, submit, message }) => {
+    const user = userEvent.setup();
+    await renderUsersRoute(defaultUsers(), { refuse: { [action]: message } });
+
+    await user.click(screen.getByRole("button", { name: open }));
+    const dialog = await screen.findByRole("dialog");
+    if (action === "delete") {
+      await user.type(within(dialog).getByLabelText("Type DELETE to confirm"), "DELETE");
+    }
+    if (action === "reset") {
+      await user.type(within(dialog).getByLabelText("New password"), "ValidPass123");
+      await user.type(within(dialog).getByLabelText("Confirm new password"), "ValidPass123");
+    }
+    await user.click(within(dialog).getByRole("button", { name: submit }));
+
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(showSuccessMock).not.toHaveBeenCalled();
+    // The row is still listed.
+    expect(screen.getByRole("button", { name: "Edit Dana Scully", hidden: true })).toBeInTheDocument();
   });
 });

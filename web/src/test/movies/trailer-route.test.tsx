@@ -6,6 +6,12 @@ import { renderRoute } from "../helpers/render-route";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 
+const showInfoMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showInfo: showInfoMock,
+}));
+
 function mockTrailerFetch(movieResponse: () => Promise<Response>, tmdbId = "19") {
   stubApi({ [`/api/tmdb/movies/${tmdbId}`]: () => movieResponse() });
 }
@@ -82,6 +88,7 @@ describe("trailer route with a hand-edited link", () => {
 });
 
 type FakeTrailerPlayer = {
+  videoId?: string;
   events: YT.PlayerEvents;
   volume: number;
   muted: boolean;
@@ -101,7 +108,9 @@ function installFakeYouTube(players: FakeTrailerPlayer[]) {
     setVolume = vi.fn((level: number) => {
       this.volume = level;
     });
+    videoId?: string;
     constructor(_id: string, options: YT.PlayerOptions) {
+      this.videoId = options.videoId;
       this.events = options.events ?? {};
       players.push(this);
     }
@@ -175,7 +184,7 @@ describe("trailer route player", () => {
     await waitFor(() => expect(players).toHaveLength(1));
     const player = players[0];
     act(() => player.events.onReady?.({ target: player as unknown as YT.Player }));
-    return { ...view, player, handlers };
+    return { ...view, player, players, handlers };
   }
 
   // A Tab stop there handed focus, the shortcuts and Escape to the iframe.
@@ -209,5 +218,101 @@ describe("trailer route player", () => {
     await waitFor(() => {
       expect(document.activeElement?.id).toBe("main");
     });
+  });
+  it("offers Try Again when the video cannot play, with focus on it", async () => {
+    const { player, players } = await openPlayer();
+
+    act(() =>
+      player.events.onError?.({ target: player as unknown as YT.Player, data: 100 }),
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Unable to Play Trailer" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Video not found.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole("button", { name: "Try Again" });
+    await waitFor(() => expect(tryAgain).toHaveFocus());
+
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(players).toHaveLength(2));
+    expect(players[1].videoId).toBe("signal-fire");
+  });
+
+  it("says full screen is unavailable when the browser cannot enter it", async () => {
+    await openPlayer();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Fullscreen/ }));
+
+    expect(showInfoMock).toHaveBeenCalledExactlyOnceWith(
+      "Full screen isn't available in this browser.",
+    );
+  });
+
+  it("leaves full screen on Escape instead of closing the trailer", async () => {
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    const exitFullscreen = vi.fn(() => Promise.resolve());
+    HTMLElement.prototype.requestFullscreen = requestFullscreen;
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exitFullscreen });
+    try {
+      const { router } = await openPlayer();
+
+      fireEvent.click(screen.getByRole("button", { name: /^Fullscreen/ }));
+      expect(requestFullscreen).toHaveBeenCalledOnce();
+      const dialog = screen.getByRole("dialog");
+      Object.defineProperty(document, "fullscreenElement", { configurable: true, value: dialog });
+      act(() => {
+        document.dispatchEvent(new Event("fullscreenchange"));
+      });
+      expect(screen.getByRole("button", { name: /^Exit fullscreen/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+
+      fireEvent.keyDown(dialog, { key: "Escape" });
+
+      expect(exitFullscreen).toHaveBeenCalledOnce();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe("/trailer");
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
+      Reflect.deleteProperty(document, "fullscreenEnabled");
+      Reflect.deleteProperty(document, "exitFullscreen");
+      Reflect.deleteProperty(document, "fullscreenElement");
+    }
+  });
+});
+
+describe("trailer route from a TMDB id", () => {
+  afterEach(() => {
+    delete (window as unknown as { YT?: unknown }).YT;
+  });
+
+  it("plays the movie's YouTube trailer, passing over teasers and other sites", async () => {
+    const players: FakeTrailerPlayer[] = [];
+    installFakeYouTube(players);
+    mockTrailerFetch(() =>
+      jsonResponse({
+        error: false,
+        data: {
+          movie: {
+            title: "Signal Fire",
+            videos: {
+              results: [
+                { key: "teaser-key", site: "YouTube", type: "Teaser" },
+                { key: "vimeo-key", site: "Vimeo", type: "Trailer" },
+                { key: "trailer-key", site: "YouTube", type: "Trailer" },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    await renderRoute("/trailer?mediaType=movie&tmdbId=19");
+
+    await waitFor(() => expect(players).toHaveLength(1));
+    expect(players[0].videoId).toBe("trailer-key");
+    expect(screen.getByText("Signal Fire - Trailer")).toBeInTheDocument();
   });
 });
