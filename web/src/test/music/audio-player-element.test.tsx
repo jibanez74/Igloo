@@ -118,14 +118,18 @@ describe("AudioPlayer element events", () => {
   it("stops at the start of the last track once it ends", () => {
     const { audio, onNext, onPlayStateChange } = renderPlayer();
 
+    Object.defineProperty(audio, "duration", { configurable: true, value: 180 });
+    fireEvent.durationChange(audio);
     fireEvent.play(audio);
     setPosition(audio, 120);
     expect(screen.getAllByText("2:00").length).toBeGreaterThan(0);
+    expect(screen.queryByText("0:00")).not.toBeInTheDocument();
     fireEvent.ended(audio);
 
     expect(onNext).not.toHaveBeenCalled();
     expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
     expect(screen.queryByText("2:00")).not.toBeInTheDocument();
+    expect(screen.getAllByText("0:00").length).toBeGreaterThan(0);
   });
 });
 
