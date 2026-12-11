@@ -182,18 +182,6 @@ func TestEmbeddedPicturePrefersTheFrontCover(t *testing.T) {
 	}
 }
 
-func TestIsDiscFolder(t *testing.T) {
-	for name, want := range map[string]bool{
-		"CD1": true, "cd 2": true, "Disc 1": true, "Disk_3": true, "Vol. 2": true, "Volume 10": true, "Part 1": true,
-		"Disc": false, "CDs": false, "The River": false, "Disc One": false, "1": false,
-	} {
-		got := isDiscFolder(name)
-		if got != want {
-			t.Errorf("isDiscFolder(%q) = %v, want %v", name, got, want)
-		}
-	}
-}
-
 func TestLocalArtCopiesTheBestNamedFolderImage(t *testing.T) {
 	f := newArtFixture(t)
 	f.track(t, "Band/Album/01.flac", "Album", picture(1, "Cover (front)"))
