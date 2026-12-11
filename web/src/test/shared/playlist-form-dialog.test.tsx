@@ -20,6 +20,10 @@ const apiMocks = vi.hoisted(() => ({
   updatePlaylist: vi.fn(),
   updateMoviePlaylist: vi.fn(),
 }));
+const toastMocks = vi.hoisted(() => ({
+  showActionFailed: vi.fn(),
+  showValidationError: vi.fn(),
+}));
 const routerMocks = vi.hoisted(() => ({
   invalidate: vi.fn(() => Promise.resolve()),
 }));
@@ -36,6 +40,11 @@ vi.mock("@/lib/api", async () => {
       apiMocks.updateMoviePlaylist(...args),
   };
 });
+
+vi.mock("@/lib/toast-helpers", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/toast-helpers")>("@/lib/toast-helpers")),
+  ...toastMocks,
+}));
 
 // A rename reloads the playlist route so its head picks up the new name; the
 // tests render without a router.
@@ -205,7 +214,7 @@ describe("PlaylistFormDialog", () => {
   it.each([
     ["name", /^Name/, PLAYLIST_NAME_MAX_LENGTH],
     ["description", /^Description/, PLAYLIST_DESCRIPTION_MAX_LENGTH],
-  ])("sends nothing for a %s over its limit", async (_field, label, limit) => {
+  ])("sends nothing for a %s over its limit", async (field, label, limit) => {
     const user = userEvent.setup();
     const { onOpenChange } = renderCreateDialog();
 
@@ -215,6 +224,9 @@ describe("PlaylistFormDialog", () => {
     await user.paste("x".repeat(limit + 1));
     await user.click(screen.getByRole("button", { name: "Create Playlist" }));
 
+    expect(toastMocks.showValidationError).toHaveBeenCalledWith(
+      `Playlist ${field} is too long (max ${limit} characters)`,
+    );
     expect(apiMocks.createPlaylist).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
   });
@@ -234,6 +246,10 @@ describe("PlaylistFormDialog", () => {
     await waitFor(() => expect(apiMocks.createPlaylist).toHaveBeenCalledOnce());
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Create Playlist" })).toBeEnabled(),
+    );
+    expect(toastMocks.showActionFailed).toHaveBeenCalledWith(
+      "create playlist",
+      expect.objectContaining({ message: "playlist name already exists", status: 409 }),
     );
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("Road Trip");

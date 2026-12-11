@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 
@@ -110,9 +110,22 @@ describe("in-theaters videos", () => {
       "href",
       "/movies/in-theaters/550",
     );
+    // A ready API keeps the trailer's iframe_api script, and its pending load,
+    // out of the later tests.
+    const videoIds: string[] = [];
+    vi.stubGlobal("YT", {
+      Player: class {
+        constructor(_id: string, options: YT.PlayerOptions) {
+          videoIds.push(options.videoId ?? "");
+        }
+        destroy() {}
+      },
+    });
     await userEvent.setup().click(screen.getByRole("link", { name: "Play Trailer" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/trailer"));
     expect(router.state.location.search).toMatchObject({ mediaType: "movie", tmdbId: 550 });
+    await waitFor(() => expect(videoIds).toEqual(["official"]));
+    expect(document.querySelector('script[src="https://www.youtube.com/iframe_api"]')).toBeNull();
   });
 
   it("offers no trailer when TMDB has none on YouTube", async () => {

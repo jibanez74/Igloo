@@ -323,8 +323,12 @@ describe("album Fix match", () => {
     expect(screen.getByRole("dialog", { name: "Fix Album Match" })).toBe(dialog);
   });
 
-  // The next user must not see the previous one's result.
-  it("drops a fix that lands after a sign-out", async () => {
+  // The next user must not see the previous one's result. The same-session case
+  // shows that the one-task wait below is long enough for the toast.
+  it.each([
+    ["shows a fix that lands in the same session", false],
+    ["drops a fix that lands after a sign-out", true],
+  ])("%s", async (_name, signedOut) => {
     const user = userEvent.setup();
     const held = deferredResponse();
     const fetchMock = stubMusic({
@@ -343,15 +347,14 @@ describe("album Fix match", () => {
       expect(countFetchRequests(fetchMock, "/api/music/albums/42/match")).toBe(1),
     );
 
-    forgetEndedSession();
-    // One task covers the response body and the handler after it; the same
-    // wait shows the toast when the session is still the same.
+    if (signedOut) forgetEndedSession();
+    // One task covers the response body and the handler after it.
     await act(async () => {
       held.resolve(jsonResponse({ error: false, data: {} }));
       await new Promise(resolve => setTimeout(resolve, 0));
     });
 
-    expect(toastMocks.showUpdated).not.toHaveBeenCalled();
+    expect(toastMocks.showUpdated).toHaveBeenCalledTimes(signedOut ? 0 : 1);
     expect(toastMocks.showActionFailed).not.toHaveBeenCalled();
   });
 
