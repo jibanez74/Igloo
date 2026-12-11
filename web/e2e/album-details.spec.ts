@@ -154,8 +154,8 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
             const progress = [...bar.querySelectorAll("[aria-label='Playback progress']")]
               .map(group => group.getBoundingClientRect())
               .filter(box => box.height > 0);
-            // The page reserves pb-28 (112 px) below `md`, pb-24 (96 px) from it.
-            const clearance = window.innerWidth >= 768 ? 96 : 112;
+            // The shell's bottom padding is what keeps content clear of the bar.
+            const clearance = parseFloat(getComputedStyle(document.getElementById("main")!).paddingBottom);
             return {
               clearsContent: bar.getBoundingClientRect().height <= clearance,
               titleFits: title.width >= 100,

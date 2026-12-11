@@ -58,7 +58,8 @@ export default function MiniPlayerBar({
     >
       <div className="mx-auto max-w-7xl px-4 py-3">
         {/* Below `sm` like, volume, expand and close give way; the track
-           info still opens the fullscreen view, which keeps them. Below `md`
+           info still opens the fullscreen view, which keeps like, volume and
+           close. Below `md`
            the progress bar moves under the row, which otherwise squeezes the
            title. */}
         <div className="flex items-center gap-3 sm:gap-4">
