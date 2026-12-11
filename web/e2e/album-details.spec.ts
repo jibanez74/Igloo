@@ -121,8 +121,8 @@ test("audio player like button toggles the current track's liked state", async (
   await expectNoOverflowingElements(page);
 });
 
-// From `sm` the mini bar is one row; the progress bar joins it only from `md`,
-// so between the two the title still gets room to read.
+// Below `md` the progress bar runs under the row; it joins the row only from
+// `md`, where the title still gets room to read beside it.
 test("the mini bar leaves the title room to read at every width", async ({ page }) => {
   await mockAlbumDetailsApi(page);
 
@@ -132,9 +132,7 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
   await page.getByRole("dialog").getByRole("button", { name: "Minimize player (Escape)" }).click();
 
   const miniBar = page.getByRole("region", { name: "Audio player" });
-  const expand = miniBar.getByRole("button", { name: /^Expand player\./ });
-  const title = expand.getByText("Northern Drift", { exact: true });
-  const progress = miniBar.getByRole("group", { name: "Playback progress" });
+  await expect(miniBar).toBeVisible();
 
   for (const [viewport, inline] of [
     [VIEWPORTS.phone, false],
@@ -145,19 +143,29 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
   ] as const) {
     await page.setViewportSize(viewport);
     const label = `${viewport.width}px`;
-    await expect(progress, label).toHaveCount(1);
-    const titleBox = await title.boundingBox();
-    const expandBox = await expand.boundingBox();
-    const progressBox = await progress.boundingBox();
-    expect(titleBox!.width, label).toBeGreaterThanOrEqual(100);
-    // Inline, the progress bar shares the row; otherwise it sits under it.
-    if (inline) {
-      expect(progressBox!.y, label).toBeLessThan(expandBox!.y + expandBox!.height);
-    } else {
-      expect(progressBox!.y, label).toBeGreaterThanOrEqual(expandBox!.y + expandBox!.height);
-    }
+    // One read, so the bar's slide-in cannot move it between the boxes.
+    await expect
+      .poll(
+        () =>
+          miniBar.evaluate(bar => {
+            const expand = bar.querySelector("button[aria-label^='Expand player.']")!;
+            const title = expand.querySelector("p")!.getBoundingClientRect();
+            const row = expand.getBoundingClientRect();
+            const progress = [...bar.querySelectorAll("[aria-label='Playback progress']")]
+              .map(group => group.getBoundingClientRect())
+              .filter(box => box.height > 0);
+            return {
+              titleFits: title.width >= 100,
+              // Inline, the progress bar shares the row; otherwise it sits under it.
+              inline: progress.length === 1 && progress[0].top < row.bottom,
+              stacked: progress.length === 1 && progress[0].top >= row.bottom,
+            };
+          }),
+        { message: label },
+      )
+      .toEqual({ titleFits: true, inline, stacked: !inline });
+    await expectNoOverflowingElements(page);
   }
-  await expectNoOverflowingElements(page);
 });
 
 test("the player says which format the browser cannot play", async ({ page }) => {

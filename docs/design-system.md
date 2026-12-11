@@ -2017,8 +2017,8 @@ require the full playback test pass.
   mini bar**
   (`fixed inset-x-0 bottom-0 z-chrome bg-background/95 backdrop-blur`)
   with track info, transport, close, and a progress bar; below `sm`
-  the like and close buttons give way so the title keeps room to read (both
-  stay reachable from the fullscreen view), and below `md` the progress bar
+  the like, volume, expand and close buttons give way so the title keeps room
+  to read (the fullscreen view keeps them), and below `md` the progress bar
   runs as a strip under the row rather than inline, for the same reason (the
   clearance constants follow that height change at `md`). A track the browser cannot start
   says why (`unplayableTrackMessage` in `lib/audio-utils.ts`: the format it

@@ -782,7 +782,7 @@ describe("AudioPlayer Media Session", () => {
       fireEvent(audio, new Event("durationchange"));
       fireEvent(audio, new Event("timeupdate"));
 
-      // The mini bar renders the sm+ strip and the mobile strip; either works.
+      // The mini bar renders the md+ inline bar and the strip under the row; either works.
       const [seekSlider] = screen.getAllByRole("slider", {
         name: "Seek through track",
       });
