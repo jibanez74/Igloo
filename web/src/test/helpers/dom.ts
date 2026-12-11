@@ -3,7 +3,9 @@
 // undo spies and stubbed globals between tests, but `Object.defineProperty`
 // writes are not tracked, so matchMedia callers must restore it themselves.
 
+import { act } from "@testing-library/react";
 import { expect, vi } from "vitest";
+import { LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
 
 const realMatchMedia = window.matchMedia;
 
@@ -75,4 +77,22 @@ export function expectNoClass(
   for (const className of classNames) {
     expect(element, `must not have ${className}`).not.toHaveClass(className);
   }
+}
+
+/**
+ * Lets LiveAnnouncer's delay pass on the real clock, so a test can assert that
+ * an announcement did not land: one that was coming has landed by then.
+ */
+export async function waitOutLiveAnnounceDelay() {
+  await act(
+    () => new Promise(resolve => setTimeout(resolve, LIVE_ANNOUNCE_DELAY_MS + 50)),
+  );
+}
+
+/**
+ * Resolves after the next animation frame. A focus move deferred by one
+ * `requestAnimationFrame` (focusDialogRestoreTarget) has run by then.
+ */
+export async function nextAnimationFrame() {
+  await act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
 }

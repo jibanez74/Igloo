@@ -8,11 +8,11 @@ import LibraryPlaylistsTab, {
   LikedViewBreadcrumb,
   type LikedViewBack,
 } from "@/components/shared/LibraryPlaylistsTab";
-import { LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
 import type { ApiResponseType } from "@/types/api";
 import type { PlaylistsListResponseType } from "@/types/music";
 import { playlistSummary } from "@/test/helpers/music";
 import { renderWithQueryClient } from "@/test/helpers/render";
+import { nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
@@ -134,7 +134,7 @@ describe("LibraryPlaylistsTab", () => {
 
     renderWithQueryClient(<Harness fetchList={async () => listed(2)} />);
     await screen.findByText("2 playlists");
-    await new Promise(resolve => setTimeout(resolve, LIVE_ANNOUNCE_DELAY_MS + 50));
+    await waitOutLiveAnnounceDelay();
     expect(
       screen.queryAllByRole("status").some(r => r.textContent === "2 playlists loaded"),
     ).toBe(false);
@@ -184,8 +184,7 @@ describe("LibraryPlaylistsTab", () => {
     await screen.findByText("1 playlist");
     await user.click(screen.getByRole("button", { name: "More: liked" }));
     await user.click(screen.getByRole("button", { name: "Land the page" }));
-    // Focus moves a frame later.
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await nextAnimationFrame();
 
     expect(screen.getByRole("button", { name: "Land the page" })).toHaveFocus();
   });

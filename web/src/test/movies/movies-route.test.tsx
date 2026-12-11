@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,10 +12,7 @@ import {
 import type { MoviePlaylistSummaryType } from "@/types/movies";
 import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
-import {
-  restoreMatchMedia,
-  setReducedMotionPreference,
-} from "../helpers/dom";
+import { restoreMatchMedia, setReducedMotionPreference, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { renderRoute } from "../helpers/render-route";
 
@@ -401,8 +398,7 @@ describe("movies route genre failures", () => {
     expect(
       await screen.findByText("Couldn’t load movies for this genre."),
     ).toBeInTheDocument();
-    // LiveAnnouncer speaks 100 ms after its message changes.
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await waitOutLiveAnnounceDelay();
     expect(screen.queryByText("No movies in this genre")).not.toBeInTheDocument();
   });
 });
@@ -520,9 +516,7 @@ describe("movies route focus restoration", () => {
     expect(
       await screen.findByText("1 movie", { exact: true }),
     ).toBeInTheDocument();
-    await act(async () => {
-      await new Promise(resolve => window.setTimeout(resolve, 50));
-    });
+    await nextAnimationFrame();
     expect(screen.getByRole("button", { name: "More options" })).toHaveFocus();
   });
 

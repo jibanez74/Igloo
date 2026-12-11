@@ -8,6 +8,7 @@ import {
   storageKeyForUser,
 } from "@/lib/playback-preferences";
 import { playbackSettings } from "../helpers/fixtures";
+import { waitOutLiveAnnounceDelay } from "../helpers/dom";
 
 const USER_ID = 1;
 
@@ -23,12 +24,8 @@ function downloadInput() {
   });
 }
 
-// LiveAnnouncer waits out a short delay before it writes into a live region,
-// so an absent announcement can only be asserted after that window passes.
 async function expectNoAnnouncement() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  });
+  await waitOutLiveAnnounceDelay();
   expect(screen.queryByText(/Download speed set to/)).toBeNull();
 }
 
