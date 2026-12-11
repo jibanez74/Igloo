@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
@@ -80,5 +80,50 @@ describe("in-theaters person links", () => {
     expect(screen.getByRole("link", { name: "Filmmaker" })).toHaveAttribute("href", expect.stringContaining("/people/8?returnTo="));
     await (await import("@testing-library/user-event")).default.click(screen.getByRole("button", { name: "Show all crew" }));
     expect(screen.getAllByRole("link", { name: "Filmmaker" })).toHaveLength(2);
+  });
+});
+
+describe("in-theaters videos", () => {
+  it("lists the movie's YouTube videos, trailers first, and links the trailer", async () => {
+    mockInTheatersFetch({
+      id: 550,
+      title: "Fight Club",
+      videos: {
+        results: [
+          { key: "vimeo", name: "Vimeo Trailer", site: "Vimeo", type: "Trailer" },
+          { key: "clip", name: "A Clip", site: "YouTube", type: "Clip" },
+          { key: "official", name: "Official Trailer", site: "YouTube", type: "Trailer" },
+        ],
+      },
+    });
+
+    await renderRoute("/movies/in-theaters/550");
+
+    const list = await screen.findByRole("list", { name: "Extra videos, 2 clips" });
+    expect(within(list).getAllByRole("link").map(link => link.textContent)).toEqual([
+      expect.stringContaining("Official Trailer"),
+      expect.stringContaining("A Clip"),
+    ]);
+    // The trailer opens over the page, so its address stays the page's.
+    expect(screen.getByRole("link", { name: "Play Trailer" })).toHaveAttribute(
+      "href",
+      "/movies/in-theaters/550",
+    );
+  });
+
+  it("offers no trailer when TMDB has none on YouTube", async () => {
+    mockInTheatersFetch({
+      id: 550,
+      title: "Fight Club",
+      videos: {
+        results: [{ key: "vimeo", name: "Vimeo Trailer", site: "Vimeo", type: "Trailer" }],
+      },
+    });
+
+    await renderRoute("/movies/in-theaters/550");
+
+    await screen.findByRole("heading", { name: "Fight Club" });
+    expect(screen.queryByRole("link", { name: /Trailer/ })).toBeNull();
+    expect(screen.queryByRole("list", { name: /^Extra videos/ })).toBeNull();
   });
 });

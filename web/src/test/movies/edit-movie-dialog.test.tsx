@@ -410,4 +410,74 @@ describe("EditMovieDialog", () => {
     });
     expectRefetchedBeforeReload(refreshOrder, [LIBRARY_MOVIE_DETAILS_KEY, 17]);
   });
+  it("sends each changed manual field, and 0 for a year cleared", async () => {
+    apiMocks.updateMovieMetadata.mockResolvedValue(success({}));
+    const user = userEvent.setup();
+    renderDialog();
+    await openManualTab(user);
+
+    await user.clear(getManualInput("Year"));
+    const replace = async (label: string, value: string) => {
+      const input = getManualInput(label);
+      await user.clear(input);
+      await user.type(input, value);
+    };
+    await replace("Certification", "PG-13");
+    await replace("Language", "ja");
+    await replace("Tagline", "Free your mind.");
+    await replace("Poster Path", "/new-poster.jpg");
+    await replace("Backdrop Path", "/new-backdrop.jpg");
+    getManualInput("Release Date").focus();
+    await user.clear(getManualInput("Release Date"));
+    await user.type(getManualInput("Release Date"), "1999-06-11");
+    await user.clear(getManualOverviewInput());
+    await user.type(getManualOverviewInput(), "Neo wakes up.");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(apiMocks.updateMovieMetadata).toHaveBeenCalledOnce());
+    expect(apiMocks.updateMovieMetadata).toHaveBeenCalledWith(17, {
+      year: 0,
+      release_date: "1999-06-11",
+      overview: "Neo wakes up.",
+      tag_line: "Free your mind.",
+      certification: "PG-13",
+      poster_path: "/new-poster.jpg",
+      backdrop_path: "/new-backdrop.jpg",
+      language: "ja",
+    });
+  });
+
+  it("saves nothing, and says so, when no field changed", async () => {
+    const user = userEvent.setup();
+    const { onOpenChange } = renderDialog();
+    await openManualTab(user);
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(toastMocks.info).toHaveBeenCalledWith("No changes to save", undefined);
+    expect(apiMocks.updateMovieMetadata).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+  });
+
+  it("keeps the dialog open with the edit when the server refuses it", async () => {
+    apiMocks.updateMovieMetadata.mockResolvedValue({
+      error: true,
+      message: "title is too long",
+      status: 400,
+    });
+    const user = userEvent.setup();
+    const { onOpenChange } = renderDialog();
+    await openManualTab(user);
+
+    await user.clear(getManualInput("Title"));
+    await user.type(getManualInput("Title"), "The Matrix: Director's Cut");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(toastMocks.error).toHaveBeenCalledOnce());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(getManualInput("Title")).toHaveValue("The Matrix: Director's Cut");
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+    expect(routerMocks.invalidate).not.toHaveBeenCalled();
+  });
 });

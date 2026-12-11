@@ -30,10 +30,11 @@ function nvidiaSettings(
 async function renderPlaybackSettings(
   settings: PlaybackSettingsType,
   saveResponse?: Promise<Response>,
+  loadResponse?: Promise<Response>,
 ) {
-  stubApi(
+  const fetchMock = stubApi(
     {
-      "GET /api/settings/playback": { settings },
+      "GET /api/settings/playback": () => loadResponse ?? { settings },
       "PUT /api/settings/playback": () =>
         saveResponse ?? jsonResponse({ error: false, data: { settings } }),
       // The settings shell's own requests, and the trailer card beside the form.
@@ -52,6 +53,13 @@ async function renderPlaybackSettings(
       </AudioPlayerNowPlayingContext.Provider>
     ),
   });
+  return fetchMock;
+}
+
+function savedBodies(fetchMock: ReturnType<typeof stubApi>) {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method === "PUT")
+    .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
 }
 
 // The dropdown shows the stored device, but transcodes run on the effective
@@ -169,5 +177,51 @@ describe("server playback form effective device notice", () => {
     expect(input).toBeEnabled();
     expect(input).toHaveFocus();
     expect(input).toHaveClass(...BUSY_CONTROL_CLASS.split(" "));
+  });
+});
+
+describe("server playback form saving", () => {
+  it("saves the hardware mode picked from the list", async () => {
+    const user = userEvent.setup();
+    const fetchMock = await renderPlaybackSettings(nvidiaSettings());
+
+    const select = await screen.findByRole("combobox", { name: "Hardware acceleration" });
+    select.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("listbox");
+    await user.click(screen.getByRole("option", { name: /^CPU/ }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(savedBodies(fetchMock)).toHaveLength(1));
+    expect(savedBodies(fetchMock)[0]).toMatchObject({ hardware_acceleration_device: "cpu" });
+  });
+
+  it("drops the upload cap error once the value is back in range", async () => {
+    const user = userEvent.setup();
+    const fetchMock = await renderPlaybackSettings(nvidiaSettings());
+
+    const input = await screen.findByLabelText("Server upload bandwidth (Mbps)");
+    await user.clear(input);
+    await user.type(input, "0");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(input).toHaveAttribute("aria-invalid", "true");
+
+    await user.clear(input);
+    await user.type(input, "40");
+
+    expect(input).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText(/Server upload bandwidth must be greater than 0/)).toBeNull();
+    expect(savedBodies(fetchMock)).toEqual([]);
+  });
+
+  it("says the settings are unavailable when they fail to load", async () => {
+    await renderPlaybackSettings(
+      nvidiaSettings(),
+      undefined,
+      jsonResponse({ error: true, message: "database is locked" }, 500),
+    );
+
+    expect(await screen.findByText("Settings unavailable")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Server upload bandwidth (Mbps)")).toBeNull();
   });
 });

@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import {
   MOVIE_PLAYLIST_DETAILS_KEY,
+  PLAYLIST_DESCRIPTION_MAX_LENGTH,
   PLAYLIST_DETAILS_KEY,
+  PLAYLIST_NAME_MAX_LENGTH,
+  PLAYLISTS_KEY,
 } from "@/lib/constants";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
@@ -13,6 +16,7 @@ import {
 } from "../helpers/route-refresh";
 
 const apiMocks = vi.hoisted(() => ({
+  createPlaylist: vi.fn(),
   updatePlaylist: vi.fn(),
   updateMoviePlaylist: vi.fn(),
 }));
@@ -26,6 +30,7 @@ vi.mock("@/lib/api", async () => {
 
   return {
     ...actual,
+    createPlaylist: (...args: unknown[]) => apiMocks.createPlaylist(...args),
     updatePlaylist: (...args: unknown[]) => apiMocks.updatePlaylist(...args),
     updateMoviePlaylist: (...args: unknown[]) =>
       apiMocks.updateMoviePlaylist(...args),
@@ -163,5 +168,86 @@ describe("PlaylistFormDialog", () => {
     ).toHaveAccessibleDescription(
       "Create a playlist for movies. Track playlists stay on the Music page.",
     );
+  });
+  it("creates a playlist from the trimmed name, leaving a blank description out", async () => {
+    apiMocks.createPlaylist.mockResolvedValue({ error: false, data: {} });
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData([PLAYLISTS_KEY], { error: false, data: {} });
+    const onOpenChange = vi.fn();
+    renderWithQueryClient(
+      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={onOpenChange} />,
+      { queryClient },
+    );
+
+    await user.type(screen.getByLabelText(/^Name/), "  Road Trip  ");
+    await user.type(screen.getByRole("textbox", { name: /^Description/ }), "   ");
+    await user.click(screen.getByRole("button", { name: "Create Playlist" }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(apiMocks.createPlaylist).toHaveBeenCalledExactlyOnceWith({
+      name: "Road Trip",
+      description: undefined,
+      is_public: false,
+    });
+    expect(queryClient.getQueryState([PLAYLISTS_KEY])?.isInvalidated).toBe(true);
+  });
+
+  it("holds Create until the name has more than spaces", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={vi.fn()} />,
+      { queryClient: createTestQueryClient() },
+    );
+
+    await user.type(screen.getByLabelText(/^Name/), "   ");
+    expect(screen.getByRole("button", { name: "Create Playlist" })).toBeDisabled();
+    await user.type(screen.getByLabelText(/^Name/), "x");
+    expect(screen.getByRole("button", { name: "Create Playlist" })).toBeEnabled();
+  });
+
+  it.each([
+    ["name", /^Name/, PLAYLIST_NAME_MAX_LENGTH],
+    ["description", /^Description/, PLAYLIST_DESCRIPTION_MAX_LENGTH],
+  ])("sends nothing for a %s over its limit", async (_field, label, limit) => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderWithQueryClient(
+      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={onOpenChange} />,
+      { queryClient: createTestQueryClient() },
+    );
+
+    screen.getByLabelText(/^Name/).focus();
+    await user.paste("Road Trip");
+    screen.getByLabelText(label).focus();
+    await user.paste("x".repeat(limit + 1));
+    await user.click(screen.getByRole("button", { name: "Create Playlist" }));
+
+    expect(apiMocks.createPlaylist).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog and the name when the server refuses the playlist", async () => {
+    apiMocks.createPlaylist.mockResolvedValue({
+      error: true,
+      message: "playlist name already exists",
+      status: 409,
+    });
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderWithQueryClient(
+      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={onOpenChange} />,
+      { queryClient: createTestQueryClient() },
+    );
+
+    await user.type(screen.getByLabelText(/^Name/), "Road Trip");
+    await user.click(screen.getByRole("button", { name: "Create Playlist" }));
+
+    await waitFor(() => expect(apiMocks.createPlaylist).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Create Playlist" })).toBeEnabled(),
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("Road Trip");
   });
 });

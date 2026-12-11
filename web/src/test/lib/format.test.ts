@@ -14,6 +14,8 @@ import {
   nounForCount,
   parseCatalogDate,
   parseServerTimestamp,
+  prepareYouTubeExtrasForDisplay,
+  sortLibraryCrewForDisplay,
 } from "@/lib/format";
 
 // format.ts keeps its own month names; mirror them here so a test expectation
@@ -381,5 +383,58 @@ describe("formatLanguageName", () => {
   it("returns nothing for a missing or blank code", () => {
     expect(formatLanguageName(undefined)).toBeUndefined();
     expect(formatLanguageName("  ")).toBeUndefined();
+  });
+});
+
+describe("prepareYouTubeExtrasForDisplay", () => {
+  it("keeps YouTube videos, trailers first, then features, other and the rest, each A to Z", () => {
+    const video = (title: string, type: string, site = "YouTube") => ({ title, type, site });
+
+    const shown = prepareYouTubeExtrasForDisplay([
+      video("zebra clip", "Clip"),
+      video("Behind the Scenes", "Special-Feature"),
+      video("Vimeo trailer", "Trailer", "Vimeo"),
+      video("b-roll", "Other"),
+      video("Teaser", "trailer", " youtube "),
+      video("Alpha clip", "Featurette"),
+      video("Making Of", "special_feature"),
+      video("Official Trailer", "Trailer"),
+    ]);
+
+    expect(shown.map(v => v.title)).toEqual([
+      "Official Trailer",
+      "Teaser",
+      "Behind the Scenes",
+      "Making Of",
+      "b-roll",
+      "Alpha clip",
+      "zebra clip",
+    ]);
+  });
+});
+
+describe("sortLibraryCrewForDisplay", () => {
+  it("orders crew by department, then job, then name, ignoring case", () => {
+    const credit = (department: string, job: string, artist_name: string) => ({
+      id: 0,
+      tmdb_id: 0,
+      department,
+      job,
+      artist_name,
+    });
+
+    const sorted = [
+      credit("Writing", "Screenplay", "Ann"),
+      credit("directing", "Director", "Zoe"),
+      credit("Directing", "Director", "amy"),
+      credit("Directing", "Assistant Director", "Bob"),
+    ].sort(sortLibraryCrewForDisplay);
+
+    expect(sorted.map(c => `${c.department}/${c.job}/${c.artist_name}`)).toEqual([
+      "Directing/Assistant Director/Bob",
+      "Directing/Director/amy",
+      "directing/Director/Zoe",
+      "Writing/Screenplay/Ann",
+    ]);
   });
 });

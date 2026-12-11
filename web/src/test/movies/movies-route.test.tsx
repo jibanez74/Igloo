@@ -10,7 +10,7 @@ import {
   MOVIES_STATS_KEY,
 } from "@/lib/constants";
 import type { MoviePlaylistSummaryType } from "@/types/movies";
-import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
+import { countFetchRequests, jsonResponse, stubApi, type StubApiRoute } from "../helpers/api";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import { restoreMatchMedia, setReducedMotionPreference, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
@@ -70,6 +70,8 @@ function playlist(
 function mockMoviesFetch(options?: {
   statsRefreshFailure?: boolean;
   tmdbAvailable?: boolean;
+  /** Routes that replace or add to the ones below. */
+  routes?: Record<string, StubApiRoute>;
 }) {
   const libraryMovies = [movie(1, "Arrival", 2016), movie(2, "Heat", 1995)];
   const likedMovies = [movie(3, "Moonlight", 2016)];
@@ -144,6 +146,7 @@ function mockMoviesFetch(options?: {
         };
       },
       "/api/tmdb/status": { available: tmdbAvailable },
+      ...options?.routes,
     },
     { user: { name: "Movie User", email: "movies@example.com" } },
   );
@@ -151,10 +154,7 @@ function mockMoviesFetch(options?: {
 
 async function renderMoviesRoute(
   initialEntry: string,
-  options?: {
-    statsRefreshFailure?: boolean;
-    tmdbAvailable?: boolean;
-  },
+  options?: Parameters<typeof mockMoviesFetch>[0],
 ) {
   const fetchMock = mockMoviesFetch(options);
 
@@ -391,6 +391,57 @@ describe("movies route genres", () => {
 });
 
 describe("movies route genre failures", () => {
+  it("offers to retry genres that failed to load", async () => {
+    let fail = true;
+    const user = userEvent.setup();
+    await renderMoviesRoute("/movies/?tab=genres", {
+      routes: {
+        "/api/movies/genres": () =>
+          fail
+            ? jsonResponse({ error: true, message: "internal_error" }, 500)
+            : { genres: [{ genre_id: 20, genre_tag: "Drama", movie_count: 1, backdrop_path: nullableString() }] },
+      },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load genres.");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("button", { name: /Drama/ })).toBeInTheDocument();
+  });
+
+  it("says when no genre has movies yet", async () => {
+    await renderMoviesRoute("/movies/?tab=genres", {
+      routes: { "/api/movies/genres": { genres: [] } },
+    });
+
+    expect(
+      await screen.findByText("No genres with movies in your library yet."),
+    ).toBeInTheDocument();
+  });
+
+  // The API does not clamp the page: past the end it answers an empty page
+  // with the real page count.
+  it("moves a page past the end of a genre back to its last page", async () => {
+    const genrePage = (page: number) =>
+      `/api/movies/genres/10/movies?page=${page}&per_page=${MOVIES_PER_PAGE}&sort=asc`;
+    const { router } = await renderMoviesRoute("/movies/?tab=genres&genreId=10&genresPage=5", {
+      routes: {
+        [genrePage(5)]: { movies: [], total: 25, page: 5, per_page: MOVIES_PER_PAGE, total_pages: 2 },
+        [genrePage(2)]: {
+          movies: [movie(4, "Die Hard", 1988)],
+          total: 25,
+          page: 2,
+          per_page: MOVIES_PER_PAGE,
+          total_pages: 2,
+        },
+      },
+    });
+
+    expect(await screen.findByText("Die Hard")).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ genreId: 10, genresPage: 2 });
+  });
+
   it("leaves a failed genre list to its alert instead of announcing it empty", async () => {
     // Genre 11's list request fails with a 500.
     await renderMoviesRoute("/movies/?tab=genres&genreId=11");
