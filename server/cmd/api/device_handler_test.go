@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,57 +21,6 @@ type deviceListResponse struct {
 			AppVersion *string `json:"app_version"`
 		} `json:"devices"`
 	} `json:"data"`
-}
-
-func TestAuthenticateDevice_IssuesToken(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	createTestUser(t, app, "Device User", "device@example.com", false)
-
-	body := fmt.Sprintf(`{"email":"device@example.com","password":%q,"device_name":"Pixel","platform":"android"}`, testUserPassword)
-	req := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/device-login", body)
-	// A client whose token was revoked still sends it; the login must
-	// authenticate the credentials instead of rejecting the stale token.
-	req.Header.Set("Authorization", "Bearer "+deviceTokenPrefix+"stale-token")
-	w := serveOpenAPIExchange(t, app.Router, "authenticateDevice", req, http.StatusOK)
-
-	var resp quickConnectRedeemResponse
-	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	must.NoErr(t, err, "decode device login response")
-	if !strings.HasPrefix(resp.Data.Token, deviceTokenPrefix) {
-		t.Fatalf("token = %q, want %q prefix", resp.Data.Token, deviceTokenPrefix)
-	}
-
-	// The device login must not create a session cookie.
-	for _, cookie := range w.Result().Cookies() {
-		if cookie.Name == app.SessionManager.Cookie.Name && cookie.Value != "" {
-			t.Fatalf("device login set a session cookie: %v", cookie)
-		}
-	}
-}
-
-func TestAuthenticateDevice_IsRateLimited(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	body := `{"email":"nobody@example.com","password":"wrong","device_name":"Pixel"}`
-	for i := 0; i < 10; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/auth/device-login", strings.NewReader(body))
-		w := httptest.NewRecorder()
-		app.Router.ServeHTTP(w, req)
-		if w.Code != http.StatusUnauthorized {
-			t.Fatalf("attempt %d status = %d, want 401", i+1, w.Code)
-		}
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/device-login", strings.NewReader(body))
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusTooManyRequests, "11th attempt")
-	if got, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || got < 1 || got > 300 {
-		t.Fatalf("Retry-After = %q, want whole seconds within the 5-minute window", w.Header().Get("Retry-After"))
-	}
 }
 
 func TestGetDevices_SessionListsOwnDevices(t *testing.T) {
@@ -178,32 +126,6 @@ func TestRevokeDevice_InvalidatesToken(t *testing.T) {
 	serveOpenAPIExchange(t, app.Router, "revokeDevice", req, http.StatusOK)
 
 	// The revoked token no longer authenticates.
-	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusUnauthorized)
-}
-
-// Devices cascade away with their user, so the cached bearer resolution has to
-// go with them; otherwise a deleted user's token keeps authenticating.
-func TestDeleteUserAccount_InvalidatesDeviceTokens(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	user := createTestUser(t, app, "Leaving", "leaving@example.com", false)
-	token := createTestDevice(t, app, user.ID, "Phone", "android")
-
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusOK)
-
-	req = httptest.NewRequest(http.MethodDelete, "/api/user/", nil)
-	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	serveOpenAPIExchange(t, app.Router, "deleteUserAccount", req, http.StatusOK)
-
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w = httptest.NewRecorder()

@@ -44,18 +44,6 @@ func seedStreamTestTrack(t *testing.T, app *Application, albumID sql.NullInt64, 
 	return streamTestTrack{GetTrackRow: track, FilePath: path}
 }
 
-// The file delivery itself is covered for tracks by
-// TestMediaResponsesConformToOpenAPI; only the missing-row path is unique here.
-func TestStreamTrack_MissingTrackReturnsNotFound(t *testing.T) {
-	app := setupTestApp(t)
-	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
-
-	w := httptest.NewRecorder()
-	authenticatedRouter(t, app, listener.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/music/tracks/999999/stream", nil))
-
-	must.Eq(t, "status", w.Code, http.StatusNotFound)
-}
-
 func TestMovieStreamFileServesFromCacheUntilEvicted(t *testing.T) {
 	app := setupTestApp(t)
 

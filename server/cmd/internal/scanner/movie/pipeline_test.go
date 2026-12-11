@@ -2,6 +2,7 @@ package movie
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -995,5 +996,46 @@ func TestMovieChangesRunKeepsTheIssuesInsideADirectoryItCannotRead(t *testing.T)
 	slices.Sort(names)
 	if !slices.Equal(names, []string{"Bad (2001)", "bad.mkv"}) {
 		t.Fatalf("issues after the unreadable run: %q", names)
+	}
+}
+
+func TestRunMovieScan_AcceptsConfiguredVideoExtensions(t *testing.T) {
+	testScanner := setupMovieScanner(t)
+
+	moviesDir := t.TempDir()
+	files := []struct {
+		path string
+		ext  string
+	}{
+		{path: filepath.Join(moviesDir, "Sample Movie (2020).mov"), ext: "mov"},
+		{path: filepath.Join(moviesDir, "Sample Movie (2021).m4v"), ext: "m4v"},
+		{path: filepath.Join(moviesDir, "Sample Movie (2022).webm"), ext: "webm"},
+	}
+	for _, file := range files {
+		scannertest.WriteFile(t, file.path, "movie")
+	}
+
+	ffprobeStub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	testScanner.scanner.Ffprobe = ffprobeStub
+	testScanner.moviesDir = sql.NullString{String: moviesDir, Valid: true}
+
+	testScanner.scanner.scan(testScanner.moviesDir.String)
+
+	must.Eq(t, "ffprobe calls", ffprobeStub.Calls(), len(files))
+
+	for _, file := range files {
+		var container string
+		err := testScanner.db.QueryRowContext(context.Background(), `
+			SELECT container
+			FROM movies
+			WHERE file_path = ?
+			LIMIT 1
+		`, file.path).Scan(&container)
+		if err != nil {
+			t.Fatalf("get movie %s: %v", file.path, err)
+		}
+		if container != file.ext {
+			t.Fatalf("movie container = %q, want %q", container, file.ext)
+		}
 	}
 }

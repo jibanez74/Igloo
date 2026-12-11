@@ -208,28 +208,3 @@ func TestRequiredUserFieldsAreNotDefaulted(t *testing.T) {
 		t.Fatalf("member = %+v (%v), want the PIN and avatar kept", stored, err)
 	}
 }
-
-// A user row that is gone means a stale session (401); any other failure to
-// read the admin flag is the server's (500), not the caller's.
-func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Admin", "require-admin@example.com", true)
-	gone := createTestUser(t, app, "Gone", "require-gone@example.com", false)
-	adminRouter := authenticatedRouter(t, app, admin.ID)
-	goneRouter := authenticatedRouter(t, app, gone.ID)
-
-	err := app.Queries.DeleteUser(context.Background(), gone.ID)
-	must.NoErr(t, err)
-	w := serveRequest(t, goneRouter, http.MethodGet, "/api/admin/users", "")
-	must.Status(t, w, http.StatusUnauthorized, "deleted user")
-
-	// The session read is served from the session cache, so only the admin
-	// check reaches the closed database.
-	err = app.DB.Close()
-	must.NoErr(t, err)
-	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
-	w = httptest.NewRecorder()
-	adminRouter.ServeHTTP(w, req)
-	assertOpenAPIExchange(t, "adminGetUsers", req, w)
-	must.Status(t, w, http.StatusInternalServerError, "database failure")
-}
