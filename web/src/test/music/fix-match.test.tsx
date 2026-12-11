@@ -119,6 +119,15 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("menu");
 }
 
+async function openFixMatch(
+  user: ReturnType<typeof userEvent.setup>,
+  name: "Fix Album Match" | "Fix Artist Match",
+) {
+  const menu = await openMenu(user);
+  await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+  return screen.findByRole("dialog", { name });
+}
+
 describe("album Fix match", () => {
   it("offers Fix match and Refresh, and Reset only for a fixed match", async () => {
     const user = userEvent.setup();
@@ -202,9 +211,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    const menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    const dialog = await openFixMatch(user, "Fix Album Match");
     expect(within(dialog).getByLabelText("Album title")).toHaveValue("Blue Record");
     expect(within(dialog).getByLabelText("Artist (optional)")).toHaveValue("The Band");
 
@@ -269,9 +276,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    const menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    const dialog = await openFixMatch(user, "Fix Album Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
@@ -297,9 +302,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    let menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    let dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    let dialog = await openFixMatch(user, "Fix Album Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
@@ -309,9 +312,7 @@ describe("album Fix match", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Fix Album Match" })).not.toBeInTheDocument(),
     );
-    menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    dialog = await openFixMatch(user, "Fix Album Match");
 
     held.resolve(jsonResponse({ error: false, data: {} }));
 
@@ -334,9 +335,7 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    const menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fix Album Match" });
+    const dialog = await openFixMatch(user, "Fix Album Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
@@ -445,9 +444,7 @@ describe("artist Fix match", () => {
     });
     await renderRoute("/music/musician/20");
 
-    const menu = await openMenu(user);
-    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fix Artist Match" });
+    const dialog = await openFixMatch(user, "Fix Artist Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
 
     await waitFor(() =>

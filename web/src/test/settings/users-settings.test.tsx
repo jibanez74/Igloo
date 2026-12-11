@@ -452,6 +452,7 @@ describe("Users settings", () => {
       expect(addUserButton).toHaveFocus();
     });
   });
+
   it.each([
     { field: "Name", value: "", error: "Name is required." },
     {

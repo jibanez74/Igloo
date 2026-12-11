@@ -12,6 +12,7 @@ import type { ApiResponseType } from "@/types/api";
 import type { PlaylistsListResponseType } from "@/types/music";
 import { playlistSummary } from "@/test/helpers/music";
 import { renderWithQueryClient } from "@/test/helpers/render";
+import { deferred } from "../helpers/api";
 import { nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 
 vi.mock("@tanstack/react-router", async () =>
@@ -211,13 +212,11 @@ describe("LibraryPlaylistsTab", () => {
   });
 
   it("shows a loading skeleton until the list arrives", async () => {
-    let answer: (response: Response) => void = () => {};
-    renderWithQueryClient(
-      <Harness fetchList={() => new Promise<Response>(resolve => (answer = resolve))} />,
-    );
+    const list = deferred<Response>();
+    renderWithQueryClient(<Harness fetchList={() => list.promise} />);
 
     expect(await screen.findByRole("status", { name: "Loading playlists" })).toBeInTheDocument();
-    answer(listed(2));
+    list.resolve(listed(2));
     expect(await screen.findByText("2 playlists")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading playlists" })).not.toBeInTheDocument();
   });

@@ -233,11 +233,16 @@ describe("useYouTubePlayer controls", () => {
   });
 });
 
+const scriptSelector = 'script[src="https://www.youtube.com/iframe_api"]';
+
+function removeApiScripts() {
+  document.querySelectorAll(scriptSelector).forEach(node => node.remove());
+}
+
 describe("useYouTubePlayer API script", () => {
   it("marks a replacement script that also timed out, so the next retry replaces it", async () => {
     vi.useFakeTimers();
     try {
-      const scriptSelector = 'script[src="https://www.youtube.com/iframe_api"]';
       function Loader() {
         const { containerRef, error, retry } = useYouTubePlayer({
           videoId: "one",
@@ -282,7 +287,7 @@ describe("useYouTubePlayer API script", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(15_000);
       });
-      document.querySelectorAll('script[src*="youtube.com/iframe_api"]').forEach((node) => node.remove());
+      removeApiScripts();
     }
   });
 });
@@ -374,7 +379,6 @@ describe("useYouTubePlayer status", () => {
 
 describe("useYouTubePlayer API script failure", () => {
   it("reports a script that fails to load without waiting for the timeout", async () => {
-    const scriptSelector = 'script[src="https://www.youtube.com/iframe_api"]';
     try {
       render(<StatusProbe />);
       const script = await waitFor(() => {
@@ -392,7 +396,7 @@ describe("useYouTubePlayer API script failure", () => {
       ).toBeInTheDocument();
       expect(script).toHaveAttribute("data-yt-api-load-error", "true");
     } finally {
-      document.querySelectorAll('script[src*="youtube.com/iframe_api"]').forEach((node) => node.remove());
+      removeApiScripts();
     }
   });
 });

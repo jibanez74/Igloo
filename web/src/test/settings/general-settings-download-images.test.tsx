@@ -312,7 +312,7 @@ describe("general settings: a refused save", () => {
 
   it("follows a later server change once the refused edits are reset", async () => {
     mockGeneralSettings(
-      Promise.resolve(jsonResponse({ error: true, message: "static directory is not accessible" }, 400)),
+      jsonResponse({ error: true, message: "static directory is not accessible" }, 400),
     );
     const queryClient = createTestQueryClient();
     const user = userEvent.setup();
@@ -337,9 +337,7 @@ describe("general settings: a refused save", () => {
 
   it("marks the transcode directory when the server refuses it", async () => {
     mockGeneralSettings(
-      Promise.resolve(
-        jsonResponse({ error: true, message: "transcode directory is not writable" }, 400),
-      ),
+      jsonResponse({ error: true, message: "transcode directory is not writable" }, 400),
     );
     const user = userEvent.setup();
     await renderRoute("/settings");

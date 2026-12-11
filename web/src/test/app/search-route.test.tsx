@@ -112,6 +112,11 @@ function mockSearchFetch() {
   );
 }
 
+function emptySearch(query: string) {
+  const none = { results: [], total: 0 };
+  return { query, movies: none, shows: none, albums: none, musicians: none, tracks: none };
+}
+
 async function renderSearchRoute(initialEntry: string) {
   const fetchMock = mockSearchFetch();
 
@@ -204,7 +209,6 @@ describe("search route", () => {
     await screen.findByText("Casino Royale");
 
     let slowSignal: AbortSignal | null | undefined;
-    const emptyCategory = { results: [], total: 0 };
     const suiteFetch = globalThis.fetch;
     vi.stubGlobal(
       "fetch",
@@ -217,17 +221,7 @@ describe("search route", () => {
         if (url !== "/api/search?q=Fast") {
           return suiteFetch(input, init);
         }
-        return jsonResponse({
-          error: false,
-          data: {
-            query: "Fast",
-            movies: emptyCategory,
-            shows: emptyCategory,
-            albums: emptyCategory,
-            musicians: emptyCategory,
-            tracks: emptyCategory,
-          },
-        });
+        return jsonResponse({ error: false, data: emptySearch("Fast") });
       }),
     );
 
@@ -271,7 +265,6 @@ describe("search route", () => {
   });
 });
 
-// One category's page of results, as /api/search/{kind} answers it.
 function categoryPage<T>(results: T[], { page = 1, total = results.length, totalPages = 1 } = {}) {
   return { query: "Casino", results, total, page, per_page: SEARCH_PER_PAGE, total_pages: totalPages };
 }
@@ -361,14 +354,7 @@ describe("search route category tabs", () => {
       "/api/search?q=Casino": () =>
         fail
           ? jsonResponse({ error: true, message: "search index busy" }, 503)
-          : {
-              query: "Casino",
-              movies: { results: [], total: 0 },
-              shows: { results: [], total: 0 },
-              albums: { results: [], total: 0 },
-              musicians: { results: [], total: 0 },
-              tracks: { results: [], total: 0 },
-            },
+          : emptySearch("Casino"),
     });
     const user = userEvent.setup();
     await renderRoute("/search/?q=Casino");

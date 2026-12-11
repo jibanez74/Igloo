@@ -40,8 +40,13 @@ export function countFetchRequests(
  * state) before deciding how the server answers.
  */
 export function deferredResponse() {
-  let resolve!: (response: Response | PromiseLike<Response>) => void;
-  const promise = new Promise<Response>(resolvePromise => {
+  return deferred<Response>();
+}
+
+/** A promise the test resolves by hand, for anything that is not a `fetch` result. */
+export function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>(resolvePromise => {
     resolve = resolvePromise;
   });
   return { promise, resolve };

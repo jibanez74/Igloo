@@ -92,6 +92,7 @@ function makeQueue() {
   });
   // Lets every fetch that has an answer run its continuation.
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+  const title = () => queue.getView().current?.track.title ?? null;
 
   return {
     queue,
@@ -100,7 +101,16 @@ function makeQueue() {
     onEmptyLibrary,
     onLibraryExhausted,
     stopListening,
-    title: () => queue.getView().current?.track.title ?? null,
+    title,
+    /** Steps to the end of the queue, returning each title it lands on. */
+    titlesAhead: () => {
+      const titles = [];
+      while (queue.getView().hasNext) {
+        queue.step(1);
+        titles.push(title());
+      }
+      return titles;
+    },
     settle,
     /** Steps forward one track at a time, letting refills land in between. */
     advanceTo: async (position: number) => {
@@ -447,7 +457,7 @@ describe("extend", () => {
   it("reshuffles only the tracks the listener has not reached yet", () => {
     // Fisher-Yates with random pinned to 0 is a left rotation by one.
     vi.spyOn(Math, "random").mockReturnValue(0);
-    const { queue, title } = makeQueue();
+    const { queue, title, titlesAhead } = makeQueue();
     const queueId = opened(queue.start(songs(1, 4)));
     queue.step(1);
 
@@ -457,12 +467,7 @@ describe("extend", () => {
     expect(title()).toBe("Song 2");
 
     // [3, 4, 5, 6] rotates to [4, 5, 6, 3].
-    const tail = [];
-    while (queue.getView().hasNext) {
-      queue.step(1);
-      tail.push(title());
-    }
-    expect(tail).toEqual(["Song 4", "Song 5", "Song 6", "Song 3"]);
+    expect(titlesAhead()).toEqual(["Song 4", "Song 5", "Song 6", "Song 3"]);
 
     queue.step(-1);
     queue.step(-1);
@@ -474,33 +479,23 @@ describe("extend", () => {
 
   it("reshuffles everything after the first track while the first is playing", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
-    const { queue, title } = makeQueue();
+    const { queue, titlesAhead } = makeQueue();
     const queueId = opened(queue.start(songs(1, 3)));
 
     queue.extend(queueId, songs(4, 1), { reshuffleTail: true });
 
     // [2, 3, 4] rotates to [3, 4, 2].
-    const tail = [];
-    while (queue.getView().hasNext) {
-      queue.step(1);
-      tail.push(title());
-    }
-    expect(tail).toEqual(["Song 3", "Song 4", "Song 2"]);
+    expect(titlesAhead()).toEqual(["Song 3", "Song 4", "Song 2"]);
   });
 
   it("appends in order when no reshuffle was asked for", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
-    const { queue, title } = makeQueue();
+    const { queue, titlesAhead } = makeQueue();
     const queueId = opened(queue.start(songs(1, 3)));
 
     queue.extend(queueId, songs(4, 1));
 
-    const tail = [];
-    while (queue.getView().hasNext) {
-      queue.step(1);
-      tail.push(title());
-    }
-    expect(tail).toEqual(["Song 2", "Song 3", "Song 4"]);
+    expect(titlesAhead()).toEqual(["Song 2", "Song 3", "Song 4"]);
   });
 });
 

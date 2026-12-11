@@ -161,7 +161,6 @@ describe("isSourceFailurePlayError", () => {
   });
 });
 
-
 describe("watch progress thresholds", () => {
   const duration = 1000;
   const complete = duration * WATCH_PROGRESS_COMPLETION_THRESHOLD;
@@ -214,9 +213,7 @@ describe("persistWatchProgress", () => {
     await expect(save()).resolves.toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
-});
 
-describe("persistWatchProgress ordinary saves", () => {
   it("resolves once the server stored the position, and throws when it refused", async () => {
     const fetchMock = vi
       .fn()
@@ -226,8 +223,8 @@ describe("persistWatchProgress ordinary saves", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(persistWatchProgress(movieMediaRef(7), 600, 1000, session, 1)).resolves.toBe(true);
-    await expect(persistWatchProgress(movieMediaRef(7), 600, 1000, session, 2)).rejects.toThrow(
+    await expect(persistWatchProgress(media, 600, 1000, session, 1)).resolves.toBe(true);
+    await expect(persistWatchProgress(media, 600, 1000, session, 2)).rejects.toThrow(
       "stale save sequence",
     );
   });

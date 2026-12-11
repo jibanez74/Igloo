@@ -410,6 +410,7 @@ describe("EditMovieDialog", () => {
     });
     expectRefetchedBeforeReload(refreshOrder, [LIBRARY_MOVIE_DETAILS_KEY, 17]);
   });
+
   it("sends each changed manual field, and 0 for a year cleared", async () => {
     apiMocks.updateMovieMetadata.mockResolvedValue(success({}));
     const user = userEvent.setup();

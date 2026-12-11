@@ -145,11 +145,14 @@ function installFakeYouTube(players: FakeTrailerPlayer[]) {
   };
 }
 
+afterEach(() => {
+  delete (window as unknown as { YT?: unknown }).YT;
+});
+
 describe("trailer route player", () => {
   const originalSession = Object.getOwnPropertyDescriptor(navigator, "mediaSession");
 
   afterEach(() => {
-    delete (window as unknown as { YT?: unknown }).YT;
     if (originalSession) Object.defineProperty(navigator, "mediaSession", originalSession);
     else Reflect.deleteProperty(navigator, "mediaSession");
   });
@@ -219,6 +222,7 @@ describe("trailer route player", () => {
       expect(document.activeElement?.id).toBe("main");
     });
   });
+
   it("offers Try Again when the video cannot play, with focus on it", async () => {
     const { player, players } = await openPlayer();
 
@@ -284,10 +288,6 @@ describe("trailer route player", () => {
 });
 
 describe("trailer route from a TMDB id", () => {
-  afterEach(() => {
-    delete (window as unknown as { YT?: unknown }).YT;
-  });
-
   it("plays the movie's YouTube trailer, passing over teasers and other sites", async () => {
     const players: FakeTrailerPlayer[] = [];
     installFakeYouTube(players);

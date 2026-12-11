@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
 import type { AlbumSearchResultType } from "@/types/music";
 import type { ApiResponseType } from "@/types/api";
+import { deferred } from "../helpers/api";
 import { renderWithQueryClient } from "../helpers/render";
 
 const toastMocks = vi.hoisted(() => ({
@@ -171,16 +172,14 @@ describe("MusicRequestPicker", () => {
 
   it("shows Searching while a search runs and lists nothing before one", async () => {
     const user = userEvent.setup();
-    let answer: (response: SearchResponse) => void = () => {};
-    renderPicker("album", [], {
-      search: () => new Promise<SearchResponse>(resolve => (answer = resolve)),
-    });
+    const search = deferred<SearchResponse>();
+    renderPicker("album", [], { search: () => search.promise });
     expect(screen.queryByText(/results? found/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByRole("button", { name: /Searching\.\.\./ })).toBeDisabled();
 
-    answer({ error: false, data: { results: [albumResult()] } });
+    search.resolve({ error: false, data: { results: [albumResult()] } });
     expect(await screen.findByText("1 result found")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
   });
@@ -225,8 +224,8 @@ describe("MusicRequestPicker", () => {
 
   it("holds the confirm button while the pick is sent", async () => {
     const user = userEvent.setup();
-    let finish: () => void = () => {};
-    const onConfirm = vi.fn(() => new Promise<void>(resolve => (finish = resolve)));
+    const sent = deferred<void>();
+    const onConfirm = vi.fn(() => sent.promise);
     renderPicker("album", [albumResult()], { onConfirm });
 
     await user.click(screen.getByRole("button", { name: "Search" }));
@@ -236,7 +235,7 @@ describe("MusicRequestPicker", () => {
 
     expect(onConfirm).toHaveBeenCalledWith(albumResult());
     expect(screen.getByRole("button", { name: /Send Request\.\.\./ })).toBeDisabled();
-    finish();
+    sent.resolve();
     await waitFor(() => expect(screen.getByRole("button", { name: "Send Request" })).toBeEnabled());
   });
 });

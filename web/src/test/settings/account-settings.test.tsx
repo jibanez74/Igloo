@@ -845,6 +845,7 @@ describe("Account settings", () => {
         .filter(request => request.url === "/api/auth/user"),
     ).toEqual([]);
   });
+
   it.each([
     // The email field's maxlength already stops a longer address.
     { field: "Email", value: "", error: "Email is required." },

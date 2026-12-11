@@ -163,7 +163,6 @@ describe("AudioPlayer Previous", () => {
     const { audio, onPrevious } = renderPlayer({ hasPrevious: true });
 
     setPosition(audio, 3);
-    expect(screen.getByRole("button", { name: /^Previous track/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Previous track/ }));
 
     expect(onPrevious).toHaveBeenCalledOnce();

@@ -45,14 +45,21 @@ vi.mock("@tanstack/react-router", async () =>
   }),
 );
 
+function renderCreateDialog(
+  kind: "music" | "movie" = "music",
+  queryClient = createTestQueryClient(),
+) {
+  const onOpenChange = vi.fn();
+  renderWithQueryClient(
+    <PlaylistFormDialog kind={kind} mode="create" open onOpenChange={onOpenChange} />,
+    { queryClient },
+  );
+  return { onOpenChange };
+}
+
 describe("PlaylistFormDialog", () => {
   it("gives the description textarea an accessible name from the visible label", () => {
-    const queryClient = createTestQueryClient();
-
-    renderWithQueryClient(
-      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={vi.fn()} />,
-      { queryClient },
-    );
+    renderCreateDialog();
 
     expect(
       screen.getByRole("textbox", { name: /^Description/ }),
@@ -156,12 +163,7 @@ describe("PlaylistFormDialog", () => {
   });
 
   it("names the create dialog's purpose per library", () => {
-    const queryClient = createTestQueryClient();
-
-    renderWithQueryClient(
-      <PlaylistFormDialog kind="movie" mode="create" open onOpenChange={vi.fn()} />,
-      { queryClient },
-    );
+    renderCreateDialog("movie");
 
     expect(
       screen.getByRole("dialog", { name: "Create New Playlist" }),
@@ -169,16 +171,13 @@ describe("PlaylistFormDialog", () => {
       "Create a playlist for movies. Track playlists stay on the Music page.",
     );
   });
+
   it("creates a playlist from the trimmed name, leaving a blank description out", async () => {
     apiMocks.createPlaylist.mockResolvedValue({ error: false, data: {} });
     const user = userEvent.setup();
     const queryClient = createTestQueryClient();
     queryClient.setQueryData([PLAYLISTS_KEY], { error: false, data: {} });
-    const onOpenChange = vi.fn();
-    renderWithQueryClient(
-      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={onOpenChange} />,
-      { queryClient },
-    );
+    const { onOpenChange } = renderCreateDialog("music", queryClient);
 
     await user.type(screen.getByLabelText(/^Name/), "  Road Trip  ");
     await user.type(screen.getByRole("textbox", { name: /^Description/ }), "   ");
@@ -195,10 +194,7 @@ describe("PlaylistFormDialog", () => {
 
   it("holds Create until the name has more than spaces", async () => {
     const user = userEvent.setup();
-    renderWithQueryClient(
-      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={vi.fn()} />,
-      { queryClient: createTestQueryClient() },
-    );
+    renderCreateDialog();
 
     await user.type(screen.getByLabelText(/^Name/), "   ");
     expect(screen.getByRole("button", { name: "Create Playlist" })).toBeDisabled();
@@ -211,11 +207,7 @@ describe("PlaylistFormDialog", () => {
     ["description", /^Description/, PLAYLIST_DESCRIPTION_MAX_LENGTH],
   ])("sends nothing for a %s over its limit", async (_field, label, limit) => {
     const user = userEvent.setup();
-    const onOpenChange = vi.fn();
-    renderWithQueryClient(
-      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={onOpenChange} />,
-      { queryClient: createTestQueryClient() },
-    );
+    const { onOpenChange } = renderCreateDialog();
 
     screen.getByLabelText(/^Name/).focus();
     await user.paste("Road Trip");
@@ -234,11 +226,7 @@ describe("PlaylistFormDialog", () => {
       status: 409,
     });
     const user = userEvent.setup();
-    const onOpenChange = vi.fn();
-    renderWithQueryClient(
-      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={onOpenChange} />,
-      { queryClient: createTestQueryClient() },
-    );
+    const { onOpenChange } = renderCreateDialog();
 
     await user.type(screen.getByLabelText(/^Name/), "Road Trip");
     await user.click(screen.getByRole("button", { name: "Create Playlist" }));
