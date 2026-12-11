@@ -150,9 +150,10 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
           miniBar.evaluate(bar => {
             const expand = bar.querySelector("button[aria-label^='Expand player.']")!;
             const title = expand.querySelector("p")!.getBoundingClientRect();
-            const row = expand.getBoundingClientRect();
-            const progress = [...bar.querySelectorAll("[aria-label='Playback progress']")]
-              .map(group => group.getBoundingClientRect())
+            const row = expand.parentElement!.getBoundingClientRect();
+            // The range input is the seek hit area, taller than the drawn strip.
+            const progress = [...bar.querySelectorAll("[aria-label='Playback progress'] input")]
+              .map(input => input.getBoundingClientRect())
               .filter(box => box.height > 0);
             // The shell's bottom padding is what keeps content clear of the bar.
             const clearance = parseFloat(getComputedStyle(document.getElementById("main")!).paddingBottom);
