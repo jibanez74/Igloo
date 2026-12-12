@@ -345,13 +345,15 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 		count += len(group.episodes)
 	}
 	titles, err := s.episodeFileTitles(ctx, show.ID)
-	if err != nil {
-		s.failEpisodes(report, show, count)
-		return err
+	var claimed []database.GetShowEpisodeTmdbClaimsRow
+	if err == nil {
+		claimed, err = s.Queries.GetShowEpisodeTmdbClaims(ctx, show.ID)
 	}
-	claimed, err := s.Queries.GetShowEpisodeTmdbClaims(ctx, show.ID)
 	if err != nil {
-		s.failEpisodes(report, show, count)
+		canceled := ctx.Err() != nil
+		if !canceled {
+			s.failEpisodes(report, show, count)
+		}
 		return err
 	}
 	claims := make(map[int]int64, len(claimed))

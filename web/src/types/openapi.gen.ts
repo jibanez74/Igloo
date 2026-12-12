@@ -5321,7 +5321,7 @@ export interface components {
             enriched: number;
             /** @description Entities whose enrichment failed. Their previous metadata and retry markers are preserved. */
             enrichment_failed: number;
-            /** @description Entities TMDB has no match for during this run: a show with a definitive no-match, whose seasons and episodes are not attempted until it matches; a season TMDB does not list under the local number; and an episode that neither its file name's title nor its number identifies. Repeated misses back off from one day up to seven. */
+            /** @description Entities TMDB has no match for during this run: a show with a definitive no-match, whose seasons and episodes are not attempted until it matches; a season TMDB does not list under the local number; and an episode the title and number rules could not match, including one whose number belongs to an episode another local episode holds or names. Repeated misses back off from one day up to seven. */
             enrichment_unmatched: number;
             /** @description Shows, seasons, and episodes still carrying a retry marker when the run finished, including those whose miss backoff has not elapsed. It does not by itself make the final state completed-with-issues. */
             pending_enrichment: number;

@@ -883,10 +883,14 @@ func TestShowUnservedSeasonIsAskedForOnce(t *testing.T) {
 }
 
 // A copy named with a placeholder does not hide the title another copy of the
-// same episode carries.
+// same episode carries, nor name the episode. The placeholder copy is imported
+// first, so it is the first copy the title query reads.
 func TestShowPlaceholderCopyDoesNotHideAnotherCopysTitle(t *testing.T) {
 	s, _, root := setupScanner(t)
-	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E02 - Episode 2.mkv"), "a")
+	s.Tmdb = nil
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E02 - TBA.mkv"), "a")
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "Episode 2 @ unmatched"})
 	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E02 - The Sign.avi"), "b")
 	s.Tmdb = showOnTMDB(remoteSeason(3, "The Sign", "Surprise!"))
 	scanOK(t, s, root)

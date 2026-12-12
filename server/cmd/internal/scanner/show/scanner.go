@@ -443,14 +443,19 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 		// every descriptive row.
 		for order, number := range local.episodes {
 			name := fmt.Sprintf(episodePlaceholderNameFormat, number)
+			titled := false
 			if order < len(titles) {
+				key, _ := titleKey(titles[order])
+				titled = key != ""
+			}
+			if titled {
 				name = titles[order]
 			}
 			ep, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: int64(number), Name: name})
 			if err != nil {
 				return err
 			}
-			retitled := order < len(titles) && !ep.TmdbID.Valid && ep.Name != name
+			retitled := titled && !ep.TmdbID.Valid && ep.Name != name
 			if retitled {
 				err = q.NameUnmatchedShowEpisode(ctx, database.NameUnmatchedShowEpisodeParams{Name: name, ID: ep.ID})
 				if err != nil {
