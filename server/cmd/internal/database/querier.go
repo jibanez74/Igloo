@@ -568,7 +568,8 @@ type Querier interface {
 	ReconcileMusicArtistSort(ctx context.Context, id int64) error
 	RecordMovieTmdbMiss(ctx context.Context, arg RecordMovieTmdbMissParams) error
 	RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error
-	RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error
+	// A miss is recorded only on an episode that is still pending.
+	RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) (int64, error)
 	RecordShowSeasonTmdbMiss(ctx context.Context, arg RecordShowSeasonTmdbMissParams) error
 	RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error
 	// A Spotify lock with no id would keep the album from being matched.

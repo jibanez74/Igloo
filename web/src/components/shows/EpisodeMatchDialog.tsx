@@ -44,6 +44,7 @@ type EpisodeMatchDialogProps = {
 
 type Candidate = {
   key: string;
+  tmdbId: number;
   seasonNumber: number;
   episodeNumber: number;
   name: string;
@@ -105,6 +106,7 @@ export default function EpisodeMatchDialog({
           <EpisodeMatchPicker
             episodeId={episodeId}
             localCode={localCode}
+            open={open}
             titleRef={titleRef}
             onMatched={() => onOpenChange(false)}
           />
@@ -117,6 +119,8 @@ export default function EpisodeMatchDialog({
 type EpisodeMatchPickerProps = {
   episodeId: number;
   localCode: string;
+  /** False while the dialog fades out after a close. */
+  open: boolean;
   titleRef: RefObject<HTMLElement | null>;
   onMatched: () => void;
 };
@@ -125,6 +129,7 @@ type EpisodeMatchPickerProps = {
 function EpisodeMatchPicker({
   episodeId,
   localCode,
+  open,
   titleRef,
   onMatched,
 }: EpisodeMatchPickerProps) {
@@ -177,6 +182,7 @@ function EpisodeMatchPicker({
   return (
     <EpisodeMatchList
       candidates={data.data}
+      open={open}
       titleRef={titleRef}
       saving={mutation.isPending}
       onConfirm={candidate =>
@@ -194,6 +200,7 @@ function EpisodeMatchPicker({
 
 type EpisodeMatchListProps = {
   candidates: ShowEpisodeTmdbCandidatesDataType;
+  open: boolean;
   titleRef: RefObject<HTMLElement | null>;
   saving: boolean;
   onConfirm: (candidate: Candidate) => void;
@@ -201,6 +208,7 @@ type EpisodeMatchListProps = {
 
 function EpisodeMatchList({
   candidates: { episode, seasons },
+  open,
   titleRef,
   saving,
   onConfirm,
@@ -208,8 +216,9 @@ function EpisodeMatchList({
   const pickerId = useId().replace(/:/g, "");
   const listRef = useRef<HTMLDivElement>(null);
   // "Use This Match" is disabled while it saves: the title holds focus and
-  // gives it back when a refused save leaves the dialog open.
-  useFocusHandoff(listRef, titleRef, { returns: true });
+  // gives it back when a refused save leaves the dialog open. Not while the
+  // dialog fades out after a match: focus is on its way to the row's menu.
+  useFocusHandoff(listRef, titleRef, { returns: open });
   const [title, setTitle] = useState("");
   const [pickedSeason, setPickedSeason] = useState<string | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -217,6 +226,7 @@ function EpisodeMatchList({
   const all: Candidate[] = seasons.flatMap(season =>
     season.episodes.map(candidate => ({
       key: candidateKey(season.season_number, candidate.episode_number),
+      tmdbId: candidate.tmdb_id,
       seasonNumber: season.season_number,
       episodeNumber: candidate.episode_number,
       name: candidate.name || `Episode ${candidate.episode_number}`,
@@ -224,15 +234,12 @@ function EpisodeMatchList({
     })),
   );
 
-  const matched =
-    episode.tmdb_season_number.Valid && episode.tmdb_episode_number.Valid;
-  const currentKey = matched
-    ? candidateKey(
-        episode.tmdb_season_number.Int64,
-        episode.tmdb_episode_number.Int64,
-      )
-    : null;
-  const current = all.find(candidate => candidate.key === currentKey);
+  // By TMDB's id, not by number: TMDB may have renumbered the season since.
+  const matched = episode.tmdb_id.Valid;
+  const current = matched
+    ? all.find(candidate => candidate.tmdbId === episode.tmdb_id.Int64)
+    : undefined;
+  const currentKey = current?.key ?? null;
 
   // Opens on the season that holds the current match, else the local one.
   const homeSeason = current?.seasonNumber ?? episode.season_number;
@@ -263,22 +270,25 @@ function EpisodeMatchList({
       onSelect: candidate => setPickedKey(candidate.key),
     });
 
-  if (all.length === 0) {
-    return (
-      <p className="py-6 text-center text-sm text-muted-foreground">
-        TMDB lists no episodes for this show.
-      </p>
-    );
-  }
-
-  const count = pluralize(shown.length, "episode");
-
   let currentNote = "Not matched to a TMDB episode yet.";
   if (current) {
     currentNote = `Current match: ${episodeCode(current.seasonNumber, current.episodeNumber)} “${current.name}”.`;
   } else if (matched) {
-    currentNote = `Current match: ${episodeCode(episode.tmdb_season_number.Int64, episode.tmdb_episode_number.Int64)}, which TMDB no longer lists.`;
+    currentNote = `Current match: an episode TMDB no longer lists (it was ${episodeCode(episode.tmdb_season_number.Int64, episode.tmdb_episode_number.Int64)}).`;
   }
+
+  if (all.length === 0) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">{currentNote}</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          TMDB lists no episodes for this show.
+        </p>
+      </div>
+    );
+  }
+
+  const count = pluralize(shown.length, "episode");
 
   // min-w-0 here and on the fieldset, or a long title pushes the dialog past a
   // phone's edge.

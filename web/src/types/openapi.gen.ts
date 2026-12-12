@@ -1025,7 +1025,7 @@ export interface paths {
         };
         /**
          * List the TMDB episodes a local episode can be matched to
-         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns the local episode with the TMDB season and episode numbers it is matched to, if any, and every episode TMDB lists for its show, by season number with specials (season 0) first. Seasons TMDB lists but does not serve, seasons whose TMDB data is invalid and seasons without episodes are left out. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; any failed TMDB lookup returns 500.
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns the local episode with the TMDB season and episode numbers it is matched to, if any, and every episode TMDB lists for its show, by season number with specials (season 0) first. Seasons TMDB lists but does not serve, seasons whose TMDB identity or episode numbering is invalid and seasons without episodes are left out. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; any failed TMDB lookup returns 500.
          */
         get: operations["getShowEpisodeTmdbCandidates"];
         put?: never;
@@ -1046,7 +1046,7 @@ export interface paths {
         get?: never;
         /**
          * Match a local episode to a TMDB episode of its show
-         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, or a season whose TMDB data is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, or a season whose TMDB identity or episode numbering is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.
          */
         put: operations["matchShowEpisode"];
         post?: never;
@@ -5626,12 +5626,16 @@ export interface components {
              */
             episode_number: number;
             name: string;
-            /** @description The season TMDB lists the matched episode under. Valid is false while the episode is unmatched. */
+            /** @description The TMDB episode the local episode is matched to: the candidate with this tmdb_id is the current match, wherever TMDB lists it now. Valid is false while the episode is unmatched. */
+            tmdb_id: components["schemas"]["SqlNullInt64"];
+            /** @description The season TMDB listed the matched episode under when it was matched. Valid is false while the episode is unmatched. */
             tmdb_season_number: components["schemas"]["SqlNullInt64"];
-            /** @description The matched episode's number on TMDB. Valid is false while the episode is unmatched. */
+            /** @description The matched episode's number on TMDB when it was matched. Valid is false while the episode is unmatched. */
             tmdb_episode_number: components["schemas"]["SqlNullInt64"];
         };
         TmdbEpisodeCandidate: {
+            /** @description TMDB's id of the episode. */
+            tmdb_id: number;
             episode_number: number;
             name: string;
             /** @description YYYY-MM-DD, or empty when TMDB has no date. */

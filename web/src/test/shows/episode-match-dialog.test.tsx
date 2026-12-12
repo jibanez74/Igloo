@@ -151,6 +151,7 @@ describe("EpisodeMatchDialog", () => {
         ...candidates,
         episode: {
           ...candidates.episode,
+          tmdb_id: nullableInt64(9001),
           tmdb_season_number: nullableInt64(0),
           tmdb_episode_number: nullableInt64(1),
         },
@@ -176,6 +177,7 @@ describe("EpisodeMatchDialog", () => {
           season_number: 4,
           episode_number: 2,
           name: "S1 Episode 2",
+          tmdb_id: nullableInt64(null),
           tmdb_season_number: nullableInt64(null),
           tmdb_episode_number: nullableInt64(null),
         },
@@ -310,6 +312,12 @@ describe("EpisodeMatchDialog", () => {
     expect(
       await within(dialog).findByText("TMDB lists no episodes for this show."),
     ).toBeInTheDocument();
+    // The match it has is still stated.
+    expect(
+      within(dialog).getByText(
+        "Current match: an episode TMDB no longer lists (it was S1 E2).",
+      ),
+    ).toBeInTheDocument();
     expect(
       within(dialog).queryByRole("button", { name: "Use This Match" }),
     ).not.toBeInTheDocument();
@@ -391,6 +399,28 @@ describe("EpisodeMatchDialog", () => {
     );
   });
 
+  // TMDB's id says which episode it is; the numbers stored with the match are
+  // where TMDB listed it then.
+  it("finds the current match by its TMDB id after TMDB renumbered the season", async () => {
+    const user = userEvent.setup();
+    const candidates = episodeTmdbCandidates();
+    stubShow({
+      [CANDIDATES]: {
+        ...candidates,
+        episode: { ...candidates.episode, tmdb_id: nullableInt64(1003) },
+      },
+    });
+
+    const dialog = await openFixMatch(user);
+    const radios = await within(dialog).findAllByRole("radio");
+    expect(
+      within(dialog).getByText("Current match: S1 E3 “Café Noir”."),
+    ).toBeInTheDocument();
+    expect(radios[2]).toBeChecked();
+    expect(radios[2]).toHaveAccessibleDescription("The current match.");
+    expect(radios[1]).not.toBeChecked();
+  });
+
   it("names a current match TMDB no longer lists", async () => {
     const user = userEvent.setup();
     const candidates = episodeTmdbCandidates();
@@ -399,6 +429,7 @@ describe("EpisodeMatchDialog", () => {
         ...candidates,
         episode: {
           ...candidates.episode,
+          tmdb_id: nullableInt64(4007),
           tmdb_season_number: nullableInt64(4),
           tmdb_episode_number: nullableInt64(7),
         },
@@ -408,7 +439,9 @@ describe("EpisodeMatchDialog", () => {
     const dialog = await openFixMatch(user);
     const radios = await within(dialog).findAllByRole("radio");
     expect(
-      within(dialog).getByText("Current match: S4 E7, which TMDB no longer lists."),
+      within(dialog).getByText(
+        "Current match: an episode TMDB no longer lists (it was S4 E7).",
+      ),
     ).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Season")).toHaveValue("1");
     expect(radios.some(radio => (radio as HTMLInputElement).checked)).toBe(false);

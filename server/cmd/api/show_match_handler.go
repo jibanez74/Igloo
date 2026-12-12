@@ -23,11 +23,13 @@ type episodeMatchLocal struct {
 	SeasonNumber      int64         `json:"season_number"`
 	EpisodeNumber     int64         `json:"episode_number"`
 	Name              string        `json:"name"`
+	TmdbID            sql.NullInt64 `json:"tmdb_id"`
 	TmdbSeasonNumber  sql.NullInt64 `json:"tmdb_season_number"`
 	TmdbEpisodeNumber sql.NullInt64 `json:"tmdb_episode_number"`
 }
 
 type episodeMatchCandidate struct {
+	TmdbID        int    `json:"tmdb_id"`
 	EpisodeNumber int    `json:"episode_number"`
 	Name          string `json:"name"`
 	AirDate       string `json:"air_date"`
@@ -107,7 +109,7 @@ func (app *Application) GetShowEpisodeTmdbCandidates(w http.ResponseWriter, r *h
 		}
 		season := episodeMatchSeason{SeasonNumber: summary.SeasonNumber, Name: remote.Name}
 		for _, ep := range remote.Episodes {
-			season.Episodes = append(season.Episodes, episodeMatchCandidate{EpisodeNumber: ep.EpisodeNumber, Name: ep.Name, AirDate: ep.AirDate})
+			season.Episodes = append(season.Episodes, episodeMatchCandidate{TmdbID: ep.ID, EpisodeNumber: ep.EpisodeNumber, Name: ep.Name, AirDate: ep.AirDate})
 		}
 		if len(season.Episodes) > 0 {
 			seasons = append(seasons, season)
@@ -121,6 +123,7 @@ func (app *Application) GetShowEpisodeTmdbCandidates(w http.ResponseWriter, r *h
 				SeasonNumber:      row.SeasonNumber,
 				EpisodeNumber:     row.EpisodeNumber,
 				Name:              row.Name,
+				TmdbID:            row.TmdbID,
 				TmdbSeasonNumber:  row.TmdbSeasonNumber,
 				TmdbEpisodeNumber: row.TmdbEpisodeNumber,
 			},

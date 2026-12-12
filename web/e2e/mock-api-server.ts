@@ -1238,6 +1238,7 @@ function handleShowsRoutes(
           season_number: 1,
           episode_number: isNext ? 4 : 3,
           name: isNext ? "The Long Night" : "The Thaw",
+          tmdb_id: nullableInt64(isNext ? null : 1003),
           tmdb_season_number: nullableInt64(isNext ? null : 1),
           tmdb_episode_number: nullableInt64(isNext ? null : 3),
         },

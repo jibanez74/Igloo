@@ -116,6 +116,7 @@ SELECT
   e.id,
   e.episode_number,
   e.name,
+  e.tmdb_id,
   e.tmdb_season_number,
   e.tmdb_episode_number,
   se.season_number,
@@ -138,9 +139,9 @@ UPDATE show_episodes SET name = ?, tmdb_id = ?, tmdb_season_number = ?, tmdb_epi
 -- name: MarkShowEpisodeRetry :exec
 INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL;
 
--- name: RecordShowEpisodeTmdbMiss :exec
-INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
-ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at;
+-- A miss is recorded only on an episode that is still pending.
+-- name: RecordShowEpisodeTmdbMiss :execrows
+UPDATE show_episode_tmdb_retries SET attempts = attempts + 1, last_attempt_at = ? WHERE episode_id = ?;
 
 -- name: ResetShowFileEpisodeRetries :exec
 UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL

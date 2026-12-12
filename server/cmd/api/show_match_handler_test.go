@@ -50,7 +50,7 @@ func episodeMatchPath(episodeID int64, suffix string) string {
 func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 	app := setupTestApp(t)
 	fixture := seedPlaybackEpisode(t, app)
-	_, err := app.DB.Exec(`UPDATE show_episodes SET tmdb_season_number = 1, tmdb_episode_number = 1 WHERE id = ?`, fixture.Episode1)
+	_, err := app.DB.Exec(`UPDATE show_episodes SET tmdb_id = 70101, tmdb_season_number = 1, tmdb_episode_number = 1 WHERE id = ?`, fixture.Episode1)
 	must.NoErr(t, err)
 	app.Tmdb = episodeMatchTmdb()
 	router := episodeMatchRouter(t, app, true)
@@ -63,15 +63,15 @@ func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 	}
 	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &body))
 	local := body.Data.Episode
-	if local.ID != fixture.Episode1 || local.SeasonNumber != 1 || local.EpisodeNumber != 1 || local.Name != "Pilot" ||
+	if local.ID != fixture.Episode1 || local.SeasonNumber != 1 || local.EpisodeNumber != 1 || local.Name != "Pilot" || local.TmdbID != (sql.NullInt64{Int64: 70101, Valid: true}) ||
 		local.TmdbSeasonNumber != (sql.NullInt64{Int64: 1, Valid: true}) || local.TmdbEpisodeNumber != (sql.NullInt64{Int64: 1, Valid: true}) {
 		t.Fatalf("episode = %+v", local)
 	}
 	// Specials first; the season without episodes, the season TMDB does not
 	// serve and the season with invalid data are left out.
 	want := []episodeMatchSeason{
-		{SeasonNumber: 0, Name: "Specials", Episodes: []episodeMatchCandidate{{EpisodeNumber: 3, Name: "Finale", AirDate: "2024-12-25"}, {EpisodeNumber: 4, Name: "Finale (2)"}}},
-		{SeasonNumber: 1, Name: "Season 1", Episodes: []episodeMatchCandidate{{EpisodeNumber: 1, Name: "Pilot", AirDate: "2024-03-08"}, {EpisodeNumber: 3, Name: "Third"}}},
+		{SeasonNumber: 0, Name: "Specials", Episodes: []episodeMatchCandidate{{TmdbID: 9003, EpisodeNumber: 3, Name: "Finale", AirDate: "2024-12-25"}, {TmdbID: 9004, EpisodeNumber: 4, Name: "Finale (2)"}}},
+		{SeasonNumber: 1, Name: "Season 1", Episodes: []episodeMatchCandidate{{TmdbID: 70101, EpisodeNumber: 1, Name: "Pilot", AirDate: "2024-03-08"}, {TmdbID: 70103, EpisodeNumber: 3, Name: "Third"}}},
 	}
 	got, _ := json.Marshal(body.Data.Seasons)
 	wanted, _ := json.Marshal(want)
@@ -83,7 +83,7 @@ func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, episodeMatchPath(fixture.Episode2, "/tmdb-candidates"), nil)
 	w = serveOpenAPIExchange(t, router, "getShowEpisodeTmdbCandidates", req, http.StatusOK)
 	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &body))
-	if body.Data.Episode.TmdbSeasonNumber.Valid || body.Data.Episode.TmdbEpisodeNumber.Valid {
+	if body.Data.Episode.TmdbID.Valid || body.Data.Episode.TmdbSeasonNumber.Valid || body.Data.Episode.TmdbEpisodeNumber.Valid {
 		t.Fatalf("unmatched episode = %+v", body.Data.Episode)
 	}
 }

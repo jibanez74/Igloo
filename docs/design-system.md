@@ -1653,7 +1653,8 @@ holds **Fix Match…**. Other users' rows are unchanged. It opens
 `EpisodeMatchDialog`, a scrolling dialog (`DIALOG_SCROLL_*`, §2.2) that focuses
 its title on open, because the fields are not there while TMDB's episodes load.
 Once loaded it states the current match ("Current match: S0 E27 “The Sign”.",
-that TMDB no longer lists it, or that there is none) and offers a **Title** filter that ignores case and accents,
+that TMDB no longer lists it, or that there is none), found by TMDB's episode
+id so a renumbered season still shows the right one, and offers a **Title** filter that ignores case and accents,
 a **Season** `NativeSelect` (a short filter list; it opens on the season of the
 current match, else the local season when TMDB lists it, else "All seasons"),
 and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
@@ -1662,7 +1663,7 @@ current match." through `aria-describedby`. The episode count is shown above the
 list and reaches a screen reader through `LiveAnnouncer`. "Use This Match" stays
 disabled until a listed episode is picked, and while it saves: the title holds
 focus for that time and gives it back if the match is refused
-(`useFocusHandoff`, §1.7). Saves for one episode run one at a time, so a pick
+(`useFocusHandoff`, §1.7), but not while the dialog fades out after a match. Saves for one episode run one at a time, so a pick
 made from a reopened dialog lands after the one still on its way. A refused
 match keeps the dialog open and toasts the server's reason; a match closes it, refetches the show queries
 and returns focus to the row's menu button. A list that fails to load is a

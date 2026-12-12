@@ -1216,6 +1216,7 @@ SELECT
   e.id,
   e.episode_number,
   e.name,
+  e.tmdb_id,
   e.tmdb_season_number,
   e.tmdb_episode_number,
   se.season_number,
@@ -1231,6 +1232,7 @@ type GetShowEpisodeMatchContextRow struct {
 	ID                int64         `json:"id"`
 	EpisodeNumber     int64         `json:"episode_number"`
 	Name              string        `json:"name"`
+	TmdbID            sql.NullInt64 `json:"tmdb_id"`
 	TmdbSeasonNumber  sql.NullInt64 `json:"tmdb_season_number"`
 	TmdbEpisodeNumber sql.NullInt64 `json:"tmdb_episode_number"`
 	SeasonNumber      int64         `json:"season_number"`
@@ -1246,6 +1248,7 @@ func (q *Queries) GetShowEpisodeMatchContext(ctx context.Context, id int64) (Get
 		&i.ID,
 		&i.EpisodeNumber,
 		&i.Name,
+		&i.TmdbID,
 		&i.TmdbSeasonNumber,
 		&i.TmdbEpisodeNumber,
 		&i.SeasonNumber,
@@ -2981,19 +2984,22 @@ func (q *Queries) PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) e
 	return err
 }
 
-const recordShowEpisodeTmdbMiss = `-- name: RecordShowEpisodeTmdbMiss :exec
-INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
-ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at
+const recordShowEpisodeTmdbMiss = `-- name: RecordShowEpisodeTmdbMiss :execrows
+UPDATE show_episode_tmdb_retries SET attempts = attempts + 1, last_attempt_at = ? WHERE episode_id = ?
 `
 
 type RecordShowEpisodeTmdbMissParams struct {
-	EpisodeID     int64         `json:"episode_id"`
 	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
+	EpisodeID     int64         `json:"episode_id"`
 }
 
-func (q *Queries) RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error {
-	_, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.EpisodeID, arg.LastAttemptAt)
-	return err
+// A miss is recorded only on an episode that is still pending.
+func (q *Queries) RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) (int64, error) {
+	result, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.LastAttemptAt, arg.EpisodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const recordShowSeasonTmdbMiss = `-- name: RecordShowSeasonTmdbMiss :exec

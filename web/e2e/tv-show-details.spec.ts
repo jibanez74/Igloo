@@ -85,6 +85,7 @@ async function mockEpisodeMatchApi(page: Page) {
             ...candidates,
             episode: {
               ...candidates.episode,
+              tmdb_id: nullableInt64(matched ? 9001 : 1002),
               tmdb_season_number: nullableInt64(matched ? 0 : 1),
               tmdb_episode_number: nullableInt64(matched ? 1 : 2),
             },
@@ -143,10 +144,24 @@ test("an admin fixes an episode's match from the keyboard", async ({ page }) => 
   await results.focus();
   await page.keyboard.press("Space");
   await expect(results).toBeChecked();
-  await dialog.getByRole("button", { name: "Use This Match" }).press("Enter");
+  await dialog.getByRole("button", { name: "Use This Match" }).focus();
+  await page.evaluate(() => {
+    const moves: string[] = [];
+    document.addEventListener("focusin", event => {
+      moves.push((event.target as HTMLElement).textContent.trim());
+    });
+    Object.assign(window, { focusMoves: moves });
+  });
+  await page.keyboard.press("Enter");
 
   await expect(dialog).toBeHidden();
   await expect(moreActions).toBeFocused();
+  // The title held focus during the save; the button did not take it back
+  // while the dialog faded out.
+  const focusMoves = await page.evaluate(
+    () => (window as unknown as { focusMoves: string[] }).focusMoves,
+  );
+  expect(focusMoves).toEqual(["Fix Episode Match", ""]);
   await expect(page.getByRole("article", { name: /2\.\s*The Thaw \(Extended\)/ })).toBeVisible();
   await expect(page.getByText("S1 E2 now uses “The Thaw (Extended)”.")).toBeVisible();
 

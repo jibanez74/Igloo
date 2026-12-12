@@ -536,7 +536,15 @@ func (s *Scanner) failEpisodes(report *scanReport, show database.Show, count int
 // does not settle which one it is.
 func (s *Scanner) missEpisode(ctx context.Context, report *scanReport, show database.Show, season database.ShowSeason, ep database.ShowEpisode) error {
 	err := s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error {
-		return q.RecordShowEpisodeTmdbMiss(ctx, database.RecordShowEpisodeTmdbMissParams{EpisodeID: ep.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
+		recorded, err := q.RecordShowEpisodeTmdbMiss(ctx, database.RecordShowEpisodeTmdbMissParams{EpisodeID: ep.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
+		if err != nil {
+			return err
+		}
+		// The retry was cleared since the scan listed the episode: it is settled.
+		if recorded == 0 {
+			return errStaleMetadata
+		}
+		return nil
 	})
 	if err != nil {
 		return err
