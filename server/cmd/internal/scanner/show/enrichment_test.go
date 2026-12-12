@@ -974,3 +974,22 @@ func TestShowFileChangesPreserveUnlistedSeasonBackoff(t *testing.T) {
 	must.Eq(t, "misses", scannertest.CountRows(t, s.DB, "SELECT attempts FROM show_season_tmdb_retries"), 2)
 	must.Eq(t, "last miss", scannertest.CountRows(t, s.DB, "SELECT last_attempt_at FROM show_season_tmdb_retries"), last)
 }
+
+func TestShowPlaceholderNamesUseLocalTitles(t *testing.T) {
+	s, _, root := setupScanner(t)
+	for i, title := range []string{"Alpha", "Beta", "Gamma", "TBA"} {
+		scannertest.WriteFile(t, filepath.Join(root, fmt.Sprintf("Show/S01E%02d - %s.mkv", i+1, title)), title)
+	}
+	scanOK(t, s, root)
+	// A previously imported episode can still have the name of a later copy.
+	_, err := s.DB.Exec("UPDATE show_episodes SET name = 'Stale' WHERE episode_number = 1")
+	must.NoErr(t, err)
+	s.Tmdb = showOnTMDB(remoteSeason(1, "", " TBA ", "TBD", "Episode 99"))
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{
+		{1, 1}: "Alpha @ S01E01",
+		{1, 2}: "Beta @ S01E02",
+		{1, 3}: "Gamma @ S01E03",
+		{1, 4}: "Episode 4 @ S01E04",
+	})
+}

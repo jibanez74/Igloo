@@ -325,6 +325,7 @@ type Querier interface {
 	// addressed by number, not internal id.
 	GetShowDetails(ctx context.Context, id int64) (GetShowDetailsRow, error)
 	GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, error)
+	GetShowEpisodeCopies(ctx context.Context, episodeID int64) ([]GetShowEpisodeCopiesRow, error)
 	// The names of the files behind a show's episodes, for the episode titles they
 	// carry. file_episodes is how many episodes the file holds.
 	GetShowEpisodeFileNames(ctx context.Context, showID int64) ([]GetShowEpisodeFileNamesRow, error)
@@ -581,7 +582,6 @@ type Querier interface {
 	// anew. A failed outcome keeps its retry time; Apple-overridden or admin-fixed
 	// matches are left alone.
 	ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error
-	ResetShowFileEpisodeRetries(ctx context.Context, fileID int64) error
 	RevertAlbumCoverArtwork(ctx context.Context) (int64, error)
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)
 	RevertMovieBackdropArtwork(ctx context.Context) (int64, error)

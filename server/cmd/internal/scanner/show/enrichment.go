@@ -431,6 +431,7 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 			}
 			match, matched := matches[ep.ID]
 			if matched {
+				ep.Name = localEpisodeName(ep.EpisodeNumber, titles[ep.ID])
 				err = s.enrichEpisode(ctx, show, group.season, ep, match)
 			} else {
 				err = s.missEpisode(ctx, report, show, group.season, ep)
@@ -464,13 +465,9 @@ func (s *Scanner) episodeFileTitles(ctx context.Context, showID int64) (map[int6
 		if titled {
 			continue
 		}
-		names := episodeTitles(row.FileName, int(row.FileEpisodes))
-		if int(row.EpisodeOrder) >= len(names) {
-			continue
-		}
-		key, _ := titleKey(names[row.EpisodeOrder])
-		if key != "" {
-			titles[row.EpisodeID] = names[row.EpisodeOrder]
+		title := episodeFileTitle(row.FileName, row.FileEpisodes, row.EpisodeOrder)
+		if title != "" {
+			titles[row.EpisodeID] = title
 		}
 	}
 	return titles, nil

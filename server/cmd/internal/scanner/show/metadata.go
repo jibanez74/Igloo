@@ -136,13 +136,21 @@ func applySeason(ctx context.Context, q *database.Queries, id int64, m *tmdb.TVS
 	return q.ClearShowSeasonRetry(ctx, id)
 }
 
+func localEpisodeName(number int64, title string) string {
+	if title != "" {
+		return title
+	}
+	return fmt.Sprintf(episodePlaceholderNameFormat, number)
+}
+
 // applyEpisode keeps the local name when TMDB has none, and a local part of an
 // episode TMDB lists whole keeps its part marker in the name.
 func applyEpisode(ctx context.Context, q *database.Queries, local database.ShowEpisode, match episodeMatch) error {
 	id, m := local.ID, match.remote
 	name := strings.TrimSpace(m.Name)
+	key, _ := titleKey(name)
 	switch {
-	case name == "":
+	case key == "":
 		name = local.Name
 	case match.part > 0:
 		name = fmt.Sprintf("%s (%d)", name, match.part)

@@ -189,6 +189,18 @@ func episodeTitles(fileName string, episodes int) []string {
 	return titles
 }
 
+func episodeFileTitle(fileName string, count, order int64) string {
+	titles := episodeTitles(fileName, int(count))
+	if int(order) >= len(titles) {
+		return ""
+	}
+	key, _ := titleKey(titles[order])
+	if key == "" {
+		return ""
+	}
+	return titles[order]
+}
+
 func parseSeasonDirectory(name string) (int, bool) {
 	if strings.EqualFold(name, "Specials") {
 		return 0, true

@@ -645,6 +645,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getShowEpisodeStmt, err = db.PrepareContext(ctx, getShowEpisode); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisode: %w", err)
 	}
+	if q.getShowEpisodeCopiesStmt, err = db.PrepareContext(ctx, getShowEpisodeCopies); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowEpisodeCopies: %w", err)
+	}
 	if q.getShowEpisodeFileNamesStmt, err = db.PrepareContext(ctx, getShowEpisodeFileNames); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodeFileNames: %w", err)
 	}
@@ -1160,9 +1163,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.reopenMusicAlbumSpotifyPairingStmt, err = db.PrepareContext(ctx, reopenMusicAlbumSpotifyPairing); err != nil {
 		return nil, fmt.Errorf("error preparing query ReopenMusicAlbumSpotifyPairing: %w", err)
-	}
-	if q.resetShowFileEpisodeRetriesStmt, err = db.PrepareContext(ctx, resetShowFileEpisodeRetries); err != nil {
-		return nil, fmt.Errorf("error preparing query ResetShowFileEpisodeRetries: %w", err)
 	}
 	if q.revertAlbumCoverArtworkStmt, err = db.PrepareContext(ctx, revertAlbumCoverArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertAlbumCoverArtwork: %w", err)
@@ -2489,6 +2489,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getShowEpisodeStmt: %w", cerr)
 		}
 	}
+	if q.getShowEpisodeCopiesStmt != nil {
+		if cerr := q.getShowEpisodeCopiesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowEpisodeCopiesStmt: %w", cerr)
+		}
+	}
 	if q.getShowEpisodeFileNamesStmt != nil {
 		if cerr := q.getShowEpisodeFileNamesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getShowEpisodeFileNamesStmt: %w", cerr)
@@ -3349,11 +3354,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing reopenMusicAlbumSpotifyPairingStmt: %w", cerr)
 		}
 	}
-	if q.resetShowFileEpisodeRetriesStmt != nil {
-		if cerr := q.resetShowFileEpisodeRetriesStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing resetShowFileEpisodeRetriesStmt: %w", cerr)
-		}
-	}
 	if q.revertAlbumCoverArtworkStmt != nil {
 		if cerr := q.revertAlbumCoverArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing revertAlbumCoverArtworkStmt: %w", cerr)
@@ -4075,6 +4075,7 @@ type Queries struct {
 	getShowChaptersByFileIDStmt                    *sql.Stmt
 	getShowDetailsStmt                             *sql.Stmt
 	getShowEpisodeStmt                             *sql.Stmt
+	getShowEpisodeCopiesStmt                       *sql.Stmt
 	getShowEpisodeFileNamesStmt                    *sql.Stmt
 	getShowEpisodePlaybackDetailsStmt              *sql.Stmt
 	getShowEpisodeTmdbClaimsStmt                   *sql.Stmt
@@ -4247,7 +4248,6 @@ type Queries struct {
 	removeWatchRoomMemberStmt                      *sql.Stmt
 	renameDeviceStmt                               *sql.Stmt
 	reopenMusicAlbumSpotifyPairingStmt             *sql.Stmt
-	resetShowFileEpisodeRetriesStmt                *sql.Stmt
 	revertAlbumCoverArtworkStmt                    *sql.Stmt
 	revertArtistProfileArtworkStmt                 *sql.Stmt
 	revertMovieBackdropArtworkStmt                 *sql.Stmt
@@ -4556,6 +4556,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getShowChaptersByFileIDStmt:                    q.getShowChaptersByFileIDStmt,
 		getShowDetailsStmt:                             q.getShowDetailsStmt,
 		getShowEpisodeStmt:                             q.getShowEpisodeStmt,
+		getShowEpisodeCopiesStmt:                       q.getShowEpisodeCopiesStmt,
 		getShowEpisodeFileNamesStmt:                    q.getShowEpisodeFileNamesStmt,
 		getShowEpisodePlaybackDetailsStmt:              q.getShowEpisodePlaybackDetailsStmt,
 		getShowEpisodeTmdbClaimsStmt:                   q.getShowEpisodeTmdbClaimsStmt,
@@ -4728,7 +4729,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		removeWatchRoomMemberStmt:                      q.removeWatchRoomMemberStmt,
 		renameDeviceStmt:                               q.renameDeviceStmt,
 		reopenMusicAlbumSpotifyPairingStmt:             q.reopenMusicAlbumSpotifyPairingStmt,
-		resetShowFileEpisodeRetriesStmt:                q.resetShowFileEpisodeRetriesStmt,
 		revertAlbumCoverArtworkStmt:                    q.revertAlbumCoverArtworkStmt,
 		revertArtistProfileArtworkStmt:                 q.revertArtistProfileArtworkStmt,
 		revertMovieBackdropArtworkStmt:                 q.revertMovieBackdropArtworkStmt,

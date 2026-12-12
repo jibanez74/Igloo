@@ -832,3 +832,36 @@ func TestNewEpisodesAreNamedByTheirFileTitles(t *testing.T) {
 		t.Fatalf("episode names = %q, want %q", names, want)
 	}
 }
+
+func TestShowDuplicateCopyTitles(t *testing.T) {
+	for _, change := range []string{"remove", "relink", "rename to placeholder"} {
+		t.Run(change, func(t *testing.T) {
+			s, _, root := setupScanner(t)
+			first := filepath.Join(root, "Show/S01E01 - Alpha.mkv")
+			second := filepath.Join(root, "Show/S01E01 - Beta.mkv")
+			scannertest.WriteFile(t, first, "a")
+			scanOK(t, s, root)
+			scannertest.WriteFile(t, second, "b")
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Alpha @ unmatched"})
+			err := os.Rename(second, filepath.Join(root, "Show/S01E01 - Gamma.mkv"))
+			must.NoErr(t, err)
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Alpha @ unmatched"})
+			switch change {
+			case "remove":
+				err = os.Remove(first)
+			case "relink":
+				err = os.Rename(first, filepath.Join(root, "Show/S01E02 - Delta.mkv"))
+			case "rename to placeholder":
+				err = os.Rename(first, filepath.Join(root, "Show/S01E01 - TBD.mkv"))
+			}
+			must.NoErr(t, err)
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Gamma @ unmatched"})
+			s.Tmdb = showOnTMDB(remoteSeason(1, "Alpha", "Delta", "Gamma"))
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Gamma @ S01E03"})
+		})
+	}
+}
