@@ -245,17 +245,26 @@ describe("EpisodeMatchDialog", () => {
 
   it("keeps the dialog open with the server's reason when the match is refused", async () => {
     const user = userEvent.setup();
-    stubShow({
-      [MATCH]: () =>
-        jsonResponse(
-          { error: true, message: "TMDB has no such episode for this show" },
-          400,
-        ),
-    });
+    const held = deferredResponse();
+    stubShow({ [MATCH]: () => held.promise });
 
     const dialog = await openFixMatch(user);
     await user.click((await within(dialog).findAllByRole("radio"))[0]);
     await user.click(useThisMatch(dialog));
+
+    // The button is disabled while it saves, so the title holds focus.
+    const saving = within(dialog).getByRole("button", { name: /Use This Match…/ });
+    expect(saving).toBeDisabled();
+    expect(
+      within(dialog).getByRole("heading", { name: "Fix Episode Match" }),
+    ).toHaveFocus();
+
+    held.resolve(
+      jsonResponse(
+        { error: true, message: "TMDB has no such episode for this show" },
+        400,
+      ),
+    );
 
     await waitFor(() =>
       expect(toastMocks.showActionFailed).toHaveBeenCalledWith(
@@ -265,6 +274,7 @@ describe("EpisodeMatchDialog", () => {
     );
     expect(dialog).toBeInTheDocument();
     expect(useThisMatch(dialog)).toBeEnabled();
+    expect(useThisMatch(dialog)).toHaveFocus();
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
   });
 
@@ -328,6 +338,81 @@ describe("EpisodeMatchDialog", () => {
     await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
     await within(dialog).findAllByRole("radio");
     expect(screen.getByRole("dialog", { name: "Fix Episode Match" })).toBe(dialog);
+  });
+
+  // The server applies picks in the order TMDB answers them, so the later
+  // pick must not be sent while the earlier one is still on its way.
+  it("sends a pick made from a reopened dialog only after the earlier save lands", async () => {
+    const user = userEvent.setup();
+    const first = deferredResponse();
+    const sent: unknown[] = [];
+    stubShow({
+      [MATCH]: request => {
+        sent.push(bodyOf(request));
+        return sent.length === 1
+          ? first.promise
+          : jsonResponse({ error: false, data: {} });
+      },
+    });
+
+    let dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    await user.click(useThisMatch(dialog));
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    dialog = await reopenFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[1]);
+    await user.click(useThisMatch(dialog));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(sent).toEqual([{ tmdb_season_number: 1, tmdb_episode_number: 1 }]);
+    expect(
+      within(dialog).getByRole("button", { name: /Use This Match…/ }),
+    ).toBeDisabled();
+
+    first.resolve(jsonResponse({ error: false, data: {} }));
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { tmdb_season_number: 1, tmdb_episode_number: 1 },
+        { tmdb_season_number: 1, tmdb_episode_number: 2 },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("names a current match TMDB no longer lists", async () => {
+    const user = userEvent.setup();
+    const candidates = episodeTmdbCandidates();
+    stubShow({
+      [CANDIDATES]: {
+        ...candidates,
+        episode: {
+          ...candidates.episode,
+          tmdb_season_number: nullableInt64(4),
+          tmdb_episode_number: nullableInt64(7),
+        },
+      },
+    });
+
+    const dialog = await openFixMatch(user);
+    const radios = await within(dialog).findAllByRole("radio");
+    expect(
+      within(dialog).getByText("Current match: S4 E7, which TMDB no longer lists."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Season")).toHaveValue("1");
+    expect(radios.some(radio => (radio as HTMLInputElement).checked)).toBe(false);
+    expect(useThisMatch(dialog)).toBeDisabled();
   });
 
   // The next user must not see the previous one's result. The same-session case

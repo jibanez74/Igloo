@@ -25,6 +25,8 @@ type episodeMatch struct {
 	// part is the local part number the stored name keeps when the files
 	// split an episode TMDB lists whole; zero otherwise.
 	part int
+	// numbered marks a match made by the number alone, not by a title.
+	numbered bool
 }
 
 var partMarker = regexp.MustCompile(`(?:[\s,:;(\-]+(?:part|pt)\.?\s*(\d{1,2}|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\)?|[\s,:;\-]*\((\d{1,2})\))[\s.!?]*$`)
@@ -238,7 +240,7 @@ func matchEpisodes(locals []localEpisode, catalog *episodeCatalog, claims map[in
 		if taken || reserved[catalog.keys[index]] {
 			continue
 		}
-		matches[local.id] = episodeMatch{remote: remote}
+		matches[local.id] = episodeMatch{remote: remote, numbered: true}
 		holders[remote.ID] = local.id
 	}
 	return matches

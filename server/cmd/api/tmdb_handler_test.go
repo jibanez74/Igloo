@@ -36,6 +36,7 @@ type stubTmdbClient struct {
 	shows         map[int]*tmdb.TVShow
 	seasons       map[[2]int]*tmdb.TVSeason
 	seasonErr     error
+	seasonErrs    map[[2]int]error
 }
 
 type stubTmdbSearchCall struct {
@@ -588,6 +589,10 @@ func (s *stubTmdbClient) GetShowDetails(_ context.Context, id int) (*tmdb.TVShow
 func (s *stubTmdbClient) GetSeasonDetails(_ context.Context, id, season int) (*tmdb.TVSeason, error) {
 	if s.seasonErr != nil {
 		return nil, s.seasonErr
+	}
+	err := s.seasonErrs[[2]int{id, season}]
+	if err != nil {
+		return nil, err
 	}
 	remote, ok := s.seasons[[2]int{id, season}]
 	if !ok {

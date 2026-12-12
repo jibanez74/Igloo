@@ -91,6 +91,12 @@ func (app *Application) GetShowEpisodeTmdbCandidates(w http.ResponseWriter, r *h
 	seasons := make([]episodeMatchSeason, 0, len(listed))
 	for _, summary := range listed {
 		remote, err := app.Tmdb.GetSeasonDetails(ctx, showTmdbID, summary.SeasonNumber)
+		// As in a scan, a season TMDB does not serve or whose data is invalid
+		// is left out: asking again returns the same answer.
+		if errors.Is(err, tmdb.ErrInvalidSeason) {
+			app.Logger.Warn("tmdb season left out of the episode candidates", "tmdb_id", showTmdbID, "season", summary.SeasonNumber, "error", err)
+			continue
+		}
 		if tmdb.IsNotFound(err) {
 			continue
 		}
@@ -101,9 +107,6 @@ func (app *Application) GetShowEpisodeTmdbCandidates(w http.ResponseWriter, r *h
 		}
 		season := episodeMatchSeason{SeasonNumber: summary.SeasonNumber, Name: remote.Name}
 		for _, ep := range remote.Episodes {
-			if !pickableEpisode(ep, summary.SeasonNumber) {
-				continue
-			}
 			season.Episodes = append(season.Episodes, episodeMatchCandidate{EpisodeNumber: ep.EpisodeNumber, Name: ep.Name, AirDate: ep.AirDate})
 		}
 		if len(season.Episodes) > 0 {
@@ -124,11 +127,6 @@ func (app *Application) GetShowEpisodeTmdbCandidates(w http.ResponseWriter, r *h
 			Seasons: seasons,
 		},
 	})
-}
-
-// The list offers exactly what the match accepts.
-func pickableEpisode(ep tmdb.TVEpisode, season int) bool {
-	return ep.ID > 0 && ep.EpisodeNumber > 0 && ep.SeasonNumber == season
 }
 
 func (app *Application) MatchShowEpisode(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +161,8 @@ func (app *Application) MatchShowEpisode(w http.ResponseWriter, r *http.Request)
 
 	showTmdbID := int(row.ShowTmdbID.Int64)
 	remote, err := app.Tmdb.GetSeasonDetails(ctx, showTmdbID, seasonNumber)
-	if err != nil && !tmdb.IsNotFound(err) {
+	unlisted := tmdb.IsNotFound(err) || errors.Is(err, tmdb.ErrInvalidSeason)
+	if err != nil && !unlisted {
 		app.serverError(w, err, "tmdb season details failed", "failed to fetch the episode from TMDB",
 			"tmdb_id", showTmdbID, "season", seasonNumber)
 		return
@@ -171,7 +170,7 @@ func (app *Application) MatchShowEpisode(w http.ResponseWriter, r *http.Request)
 	var picked *tmdb.TVEpisode
 	if remote != nil {
 		for i, ep := range remote.Episodes {
-			if ep.EpisodeNumber == episodeNumber && pickableEpisode(ep, seasonNumber) {
+			if ep.EpisodeNumber == episodeNumber {
 				picked = &remote.Episodes[i]
 				break
 			}

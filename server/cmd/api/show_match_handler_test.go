@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -16,10 +17,10 @@ import (
 )
 
 // The fixture's show is TMDB 4242. TMDB lists its specials, two seasons it
-// serves and one it does not; season 1 carries an entry without an identity.
+// serves, one it does not (3) and one whose data the client rejects (4).
 func episodeMatchTmdb() *stubTmdbClient {
 	return &stubTmdbClient{
-		shows: map[int]*tmdb.TVShow{4242: {ID: 4242, Seasons: []tmdb.TVSeasonSummary{{SeasonNumber: 2}, {SeasonNumber: 1}, {SeasonNumber: 3}, {SeasonNumber: 0}}}},
+		shows: map[int]*tmdb.TVShow{4242: {ID: 4242, Seasons: []tmdb.TVSeasonSummary{{SeasonNumber: 4}, {SeasonNumber: 2}, {SeasonNumber: 1}, {SeasonNumber: 3}, {SeasonNumber: 0}}}},
 		seasons: map[[2]int]*tmdb.TVSeason{
 			{4242, 0}: {ID: 900, SeasonNumber: 0, Name: "Specials", Episodes: []tmdb.TVEpisode{
 				{ID: 9003, SeasonNumber: 0, EpisodeNumber: 3, Name: "Finale", Overview: "It ends.", AirDate: "2024-12-25", StillPath: "/finale.jpg", Runtime: 61,
@@ -28,11 +29,11 @@ func episodeMatchTmdb() *stubTmdbClient {
 			}},
 			{4242, 1}: {ID: 901, SeasonNumber: 1, Name: "Season 1", Episodes: []tmdb.TVEpisode{
 				{ID: 70101, SeasonNumber: 1, EpisodeNumber: 1, Name: "Pilot", AirDate: "2024-03-08"},
-				{ID: 0, SeasonNumber: 1, EpisodeNumber: 2, Name: "No identity"},
 				{ID: 70103, SeasonNumber: 1, EpisodeNumber: 3, Name: "Third"},
 			}},
 			{4242, 2}: {ID: 902, SeasonNumber: 2},
 		},
+		seasonErrs: map[[2]int]error{{4242, 4}: fmt.Errorf("%w: duplicate number", tmdb.ErrInvalidSeason)},
 	}
 }
 
@@ -66,8 +67,8 @@ func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 		local.TmdbSeasonNumber != (sql.NullInt64{Int64: 1, Valid: true}) || local.TmdbEpisodeNumber != (sql.NullInt64{Int64: 1, Valid: true}) {
 		t.Fatalf("episode = %+v", local)
 	}
-	// Specials first; the entry without an identity, the season without
-	// episodes and the season TMDB does not serve are left out.
+	// Specials first; the season without episodes, the season TMDB does not
+	// serve and the season with invalid data are left out.
 	want := []episodeMatchSeason{
 		{SeasonNumber: 0, Name: "Specials", Episodes: []episodeMatchCandidate{{EpisodeNumber: 3, Name: "Finale", AirDate: "2024-12-25"}, {EpisodeNumber: 4, Name: "Finale (2)"}}},
 		{SeasonNumber: 1, Name: "Season 1", Episodes: []episodeMatchCandidate{{EpisodeNumber: 1, Name: "Pilot", AirDate: "2024-03-08"}, {EpisodeNumber: 3, Name: "Third"}}},
@@ -78,7 +79,7 @@ func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 		t.Fatalf("seasons = %s\nwant      %s", got, wanted)
 	}
 
-	// An unmatched episode answers with null coordinates.
+	// An unmatched episode answers without coordinates.
 	req = httptest.NewRequest(http.MethodGet, episodeMatchPath(fixture.Episode2, "/tmdb-candidates"), nil)
 	w = serveOpenAPIExchange(t, router, "getShowEpisodeTmdbCandidates", req, http.StatusOK)
 	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &body))
@@ -128,12 +129,13 @@ func TestShowEpisodeMatchRoutes_ErrorPaths(t *testing.T) {
 	serveOpenAPIExchange(t, router, "getShowEpisodeTmdbCandidates", candidates("999999"), http.StatusNotFound)
 	serveOpenAPIExchange(t, router, "matchShowEpisode", match("999999", pick), http.StatusNotFound)
 
-	// TMDB lists neither season 3 nor an episode 9 in the specials, and the
-	// season 1 entry without an identity cannot be picked.
+	// TMDB serves no season 3, no episode 9 in the specials, no episode 2 in
+	// season 1, and nothing usable for season 4.
 	for _, body := range []string{
 		`{"tmdb_season_number":3,"tmdb_episode_number":1}`,
 		`{"tmdb_season_number":0,"tmdb_episode_number":9}`,
 		`{"tmdb_season_number":1,"tmdb_episode_number":2}`,
+		`{"tmdb_season_number":4,"tmdb_episode_number":1}`,
 	} {
 		w = serveOpenAPIExchange(t, router, "matchShowEpisode", match(known, body), http.StatusBadRequest)
 		if !strings.Contains(w.Body.String(), "TMDB has no such episode") {

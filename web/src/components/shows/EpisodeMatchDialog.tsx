@@ -16,6 +16,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { RadioCard } from "@/components/ui/radio-card";
 import { Spinner } from "@/components/ui/spinner";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { useFocusHandoff } from "@/hooks/useFocusHandoff";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { matchShowEpisode } from "@/lib/api";
 import {
@@ -104,6 +105,7 @@ export default function EpisodeMatchDialog({
           <EpisodeMatchPicker
             episodeId={episodeId}
             localCode={localCode}
+            titleRef={titleRef}
             onMatched={() => onOpenChange(false)}
           />
         </div>
@@ -115,6 +117,7 @@ export default function EpisodeMatchDialog({
 type EpisodeMatchPickerProps = {
   episodeId: number;
   localCode: string;
+  titleRef: RefObject<HTMLElement | null>;
   onMatched: () => void;
 };
 
@@ -122,6 +125,7 @@ type EpisodeMatchPickerProps = {
 function EpisodeMatchPicker({
   episodeId,
   localCode,
+  titleRef,
   onMatched,
 }: EpisodeMatchPickerProps) {
   const queryClient = useQueryClient();
@@ -130,6 +134,9 @@ function EpisodeMatchPicker({
   );
 
   const mutation = useSessionMutation({
+    // One at a time per episode: the dialog can be closed and reopened during
+    // a save, and the server applies picks in the order TMDB answers them.
+    scope: { id: `episode-match-${episodeId}` },
     mutationFn: (candidate: Candidate) =>
       matchShowEpisode(episodeId, {
         tmdb_season_number: candidate.seasonNumber,
@@ -170,6 +177,7 @@ function EpisodeMatchPicker({
   return (
     <EpisodeMatchList
       candidates={data.data}
+      titleRef={titleRef}
       saving={mutation.isPending}
       onConfirm={candidate =>
         // Closes this opening only: a save that lands after the dialog was
@@ -186,16 +194,22 @@ function EpisodeMatchPicker({
 
 type EpisodeMatchListProps = {
   candidates: ShowEpisodeTmdbCandidatesDataType;
+  titleRef: RefObject<HTMLElement | null>;
   saving: boolean;
   onConfirm: (candidate: Candidate) => void;
 };
 
 function EpisodeMatchList({
   candidates: { episode, seasons },
+  titleRef,
   saving,
   onConfirm,
 }: EpisodeMatchListProps) {
   const pickerId = useId().replace(/:/g, "");
+  const listRef = useRef<HTMLDivElement>(null);
+  // "Use This Match" is disabled while it saves: the title holds focus and
+  // gives it back when a refused save leaves the dialog open.
+  useFocusHandoff(listRef, titleRef, { returns: true });
   const [title, setTitle] = useState("");
   const [pickedSeason, setPickedSeason] = useState<string | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -259,16 +273,19 @@ function EpisodeMatchList({
 
   const count = pluralize(shown.length, "episode");
 
+  let currentNote = "Not matched to a TMDB episode yet.";
+  if (current) {
+    currentNote = `Current match: ${episodeCode(current.seasonNumber, current.episodeNumber)} “${current.name}”.`;
+  } else if (matched) {
+    currentNote = `Current match: ${episodeCode(episode.tmdb_season_number.Int64, episode.tmdb_episode_number.Int64)}, which TMDB no longer lists.`;
+  }
+
   // min-w-0 here and on the fieldset, or a long title pushes the dialog past a
   // phone's edge.
   return (
-    <div className="min-w-0 space-y-4">
+    <div ref={listRef} className="min-w-0 space-y-4">
       <LiveAnnouncer message={`${count} listed`} />
-      <p className="text-sm text-muted-foreground">
-        {current
-          ? `Current match: ${episodeCode(current.seasonNumber, current.episodeNumber)} “${current.name}”.`
-          : "Not matched to a TMDB episode yet."}
-      </p>
+      <p className="text-sm text-muted-foreground">{currentNote}</p>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>

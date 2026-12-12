@@ -2,6 +2,7 @@ package show
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -34,11 +35,13 @@ func (s *Scanner) attemptEnrichment(report *scanReport, name string, err error) 
 }
 
 type pendingShow struct {
-	show           database.Show
-	lookup         bool
-	seasons        []database.ShowSeason
-	seasonPending  map[int64]bool
-	episodePending map[int64]bool
+	show          database.Show
+	lookup        bool
+	seasons       []database.ShowSeason
+	seasonPending map[int64]bool
+	// episodePending maps each pending episode to the TMDB identity it had
+	// when the scan listed it.
+	episodePending map[int64]sql.NullInt64
 	// seasonUnlisted holds the seasons TMDB did not list on an earlier scan
 	// and whose backoff has not elapsed: they are not asked for again.
 	seasonUnlisted map[int64]bool
@@ -88,7 +91,7 @@ func (s *Scanner) collectPendingShows(ctx context.Context, scan *showScanContext
 			if len(touched) == 0 {
 				continue
 			}
-			item := pendingShow{show: show, lookup: lookup, seasons: touched, seasonPending: make(map[int64]bool), episodePending: make(map[int64]bool), seasonUnlisted: make(map[int64]bool)}
+			item := pendingShow{show: show, lookup: lookup, seasons: touched, seasonPending: make(map[int64]bool), episodePending: make(map[int64]sql.NullInt64), seasonUnlisted: make(map[int64]bool)}
 			seasonRows, err := s.Queries.GetShowPendingSeasons(ctx, show.ID)
 			if err != nil {
 				return nil, 0, err
@@ -111,7 +114,7 @@ func (s *Scanner) collectPendingShows(ctx context.Context, scan *showScanContext
 			for _, row := range episodeRows {
 				due := scan.episodes[row.EpisodeID] && scanner.MissBackoffElapsed(row.Attempts, row.LastAttemptAt, now)
 				if due {
-					item.episodePending[row.EpisodeID] = true
+					item.episodePending[row.EpisodeID] = row.TmdbID
 				}
 			}
 			item.entities = len(item.seasonPending) + len(item.episodePending)
@@ -270,9 +273,16 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 	}
 	pendingEpisodes := make([]database.ShowEpisode, 0)
 	for _, ep := range episodes {
-		if item.episodePending[ep.ID] {
-			pendingEpisodes = append(pendingEpisodes, ep)
+		listedAs, listed := item.episodePending[ep.ID]
+		if !listed {
+			continue
 		}
+		// An admin matched it by hand since the scan listed it: that settles it.
+		if ep.TmdbID != listedAs {
+			report.status.EnrichmentProcessed++
+			continue
+		}
+		pendingEpisodes = append(pendingEpisodes, ep)
 	}
 	if !pending && len(pendingEpisodes) == 0 {
 		return nil, nil
@@ -543,7 +553,20 @@ func (s *Scanner) enrichEpisode(ctx context.Context, show database.Show, season 
 	if changedIdentity {
 		return errors.New("TMDB episode identity changed")
 	}
-	return s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error { return applyEpisode(ctx, q, ep, match) })
+	return s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error {
+		if match.numbered {
+			// A number never takes an episode another local episode holds, and
+			// an admin may have matched one to it since the scan read the claims.
+			holders, err := q.CountShowEpisodeTmdbHolders(ctx, database.CountShowEpisodeTmdbHoldersParams{ShowID: show.ID, TmdbID: helpers.NullInt64(int64(match.remote.ID)), ExceptEpisodeID: ep.ID})
+			if err != nil {
+				return err
+			}
+			if holders > 0 {
+				return errStaleMetadata
+			}
+		}
+		return applyEpisode(ctx, q, ep, match)
+	})
 }
 
 // Network requests finish before taking the writer mutex, so recheck every

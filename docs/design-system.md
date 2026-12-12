@@ -623,7 +623,8 @@ of its own, as tall as its text: the size for the two link variants).
     Continue). Where there is no field, a heading takes it and gives it
     back once the button can be pressed again: the step's heading for Quick
     Connect's "Approve device", the library's heading for "Scan … library",
-    which stays disabled for as long as its scan runs.
+    which stays disabled for as long as its scan runs, the dialog's title for
+    the episode Fix Match dialog's "Use This Match".
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
@@ -1651,16 +1652,19 @@ named for its row ("More actions for S1 E3", the track row's wording) whose menu
 holds **Fix Match…**. Other users' rows are unchanged. It opens
 `EpisodeMatchDialog`, a scrolling dialog (`DIALOG_SCROLL_*`, §2.2) that focuses
 its title on open, because the fields are not there while TMDB's episodes load.
-Once loaded it states the current match ("Current match: S0 E27 “The Sign”.", or
-that there is none) and offers a **Title** filter that ignores case and accents,
+Once loaded it states the current match ("Current match: S0 E27 “The Sign”.",
+that TMDB no longer lists it, or that there is none) and offers a **Title** filter that ignores case and accents,
 a **Season** `NativeSelect` (a short filter list; it opens on the season of the
 current match, else the local season when TMDB lists it, else "All seasons"),
 and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
 code, title and air date; the current match is preselected and carries "The
 current match." through `aria-describedby`. The episode count is shown above the
 list and reaches a screen reader through `LiveAnnouncer`. "Use This Match" stays
-disabled until a listed episode is picked. A refused match keeps the dialog open
-and toasts the server's reason; a match closes it, refetches the show queries
+disabled until a listed episode is picked, and while it saves: the title holds
+focus for that time and gives it back if the match is refused
+(`useFocusHandoff`, §1.7). Saves for one episode run one at a time, so a pick
+made from a reopened dialog lands after the one still on its way. A refused
+match keeps the dialog open and toasts the server's reason; a match closes it, refetches the show queries
 and returns focus to the row's menu button. A list that fails to load is a
 `LoadErrorAlert` with the server's reason and a retry.
 

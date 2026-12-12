@@ -172,7 +172,7 @@ WHERE s.id > sqlc.arg(after_id) AND (
 SELECT r.season_id, r.attempts, r.last_attempt_at FROM show_season_tmdb_retries r JOIN show_seasons se ON se.id = r.season_id WHERE se.show_id = ?;
 
 -- name: GetShowPendingEpisodes :many
-SELECT r.episode_id, r.attempts, r.last_attempt_at FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?;
+SELECT r.episode_id, r.attempts, r.last_attempt_at, e.tmdb_id FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?;
 
 -- The names of the files behind a show's episodes, for the episode titles they
 -- carry. file_episodes is how many episodes the file holds.
@@ -186,6 +186,10 @@ WHERE se.show_id = ? ORDER BY l.episode_id, f.id;
 -- name: GetShowEpisodeTmdbClaims :many
 SELECT e.id, e.tmdb_id FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
 WHERE se.show_id = ? AND e.tmdb_id IS NOT NULL ORDER BY e.id;
+
+-- name: CountShowEpisodeTmdbHolders :one
+SELECT COUNT(*) FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
+WHERE se.show_id = ? AND e.tmdb_id = ? AND e.id <> sqlc.arg(except_episode_id);
 
 -- name: CountShowRetries :one
 SELECT (SELECT COUNT(*) FROM show_tmdb_retries) + (SELECT COUNT(*) FROM show_season_tmdb_retries) + (SELECT COUNT(*) FROM show_episode_tmdb_retries);

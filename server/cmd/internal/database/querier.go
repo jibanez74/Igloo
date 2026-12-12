@@ -48,6 +48,7 @@ type Querier interface {
 	CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error)
 	CountPlaylistMovies(ctx context.Context, playlistID int64) (int64, error)
 	CountPlaylistTracks(ctx context.Context, playlistID int64) (int64, error)
+	CountShowEpisodeTmdbHolders(ctx context.Context, arg CountShowEpisodeTmdbHoldersParams) (int64, error)
 	CountShowRetries(ctx context.Context) (int64, error)
 	CountShowsForGenre(ctx context.Context, genreID int64) (int64, error)
 	CountUserLikedMovies(ctx context.Context, userID int64) (int64, error)
@@ -353,7 +354,7 @@ type Querier interface {
 	// selected file must differ from the one that just played, which skips
 	// metadata-only episodes and siblings of a combined file.
 	GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisodeParams) (GetShowNextEpisodeRow, error)
-	GetShowPendingEpisodes(ctx context.Context, showID int64) ([]ShowEpisodeTmdbRetry, error)
+	GetShowPendingEpisodes(ctx context.Context, showID int64) ([]GetShowPendingEpisodesRow, error)
 	GetShowPendingSeasons(ctx context.Context, showID int64) ([]ShowSeasonTmdbRetry, error)
 	// The caller treats a stored-fingerprint mismatch as a miss.
 	GetShowRemuxSafetyVerdict(ctx context.Context, arg GetShowRemuxSafetyVerdictParams) (GetShowRemuxSafetyVerdictRow, error)

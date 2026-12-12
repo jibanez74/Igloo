@@ -37,6 +37,24 @@ func (q *Queries) ClearShowSeasonRetry(ctx context.Context, seasonID int64) erro
 	return err
 }
 
+const countShowEpisodeTmdbHolders = `-- name: CountShowEpisodeTmdbHolders :one
+SELECT COUNT(*) FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
+WHERE se.show_id = ? AND e.tmdb_id = ? AND e.id <> ?3
+`
+
+type CountShowEpisodeTmdbHoldersParams struct {
+	ShowID          int64         `json:"show_id"`
+	TmdbID          sql.NullInt64 `json:"tmdb_id"`
+	ExceptEpisodeID int64         `json:"except_episode_id"`
+}
+
+func (q *Queries) CountShowEpisodeTmdbHolders(ctx context.Context, arg CountShowEpisodeTmdbHoldersParams) (int64, error) {
+	row := q.queryRow(ctx, q.countShowEpisodeTmdbHoldersStmt, countShowEpisodeTmdbHolders, arg.ShowID, arg.TmdbID, arg.ExceptEpisodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countShowRetries = `-- name: CountShowRetries :one
 SELECT (SELECT COUNT(*) FROM show_tmdb_retries) + (SELECT COUNT(*) FROM show_season_tmdb_retries) + (SELECT COUNT(*) FROM show_episode_tmdb_retries)
 `
@@ -1780,19 +1798,31 @@ func (q *Queries) GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisode
 }
 
 const getShowPendingEpisodes = `-- name: GetShowPendingEpisodes :many
-SELECT r.episode_id, r.attempts, r.last_attempt_at FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?
+SELECT r.episode_id, r.attempts, r.last_attempt_at, e.tmdb_id FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?
 `
 
-func (q *Queries) GetShowPendingEpisodes(ctx context.Context, showID int64) ([]ShowEpisodeTmdbRetry, error) {
+type GetShowPendingEpisodesRow struct {
+	EpisodeID     int64         `json:"episode_id"`
+	Attempts      int64         `json:"attempts"`
+	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
+	TmdbID        sql.NullInt64 `json:"tmdb_id"`
+}
+
+func (q *Queries) GetShowPendingEpisodes(ctx context.Context, showID int64) ([]GetShowPendingEpisodesRow, error) {
 	rows, err := q.query(ctx, q.getShowPendingEpisodesStmt, getShowPendingEpisodes, showID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ShowEpisodeTmdbRetry{}
+	items := []GetShowPendingEpisodesRow{}
 	for rows.Next() {
-		var i ShowEpisodeTmdbRetry
-		if err := rows.Scan(&i.EpisodeID, &i.Attempts, &i.LastAttemptAt); err != nil {
+		var i GetShowPendingEpisodesRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.Attempts,
+			&i.LastAttemptAt,
+			&i.TmdbID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

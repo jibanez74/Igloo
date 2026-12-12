@@ -102,6 +102,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.countPlaylistTracksStmt, err = db.PrepareContext(ctx, countPlaylistTracks); err != nil {
 		return nil, fmt.Errorf("error preparing query CountPlaylistTracks: %w", err)
 	}
+	if q.countShowEpisodeTmdbHoldersStmt, err = db.PrepareContext(ctx, countShowEpisodeTmdbHolders); err != nil {
+		return nil, fmt.Errorf("error preparing query CountShowEpisodeTmdbHolders: %w", err)
+	}
 	if q.countShowRetriesStmt, err = db.PrepareContext(ctx, countShowRetries); err != nil {
 		return nil, fmt.Errorf("error preparing query CountShowRetries: %w", err)
 	}
@@ -1585,6 +1588,11 @@ func (q *Queries) Close() error {
 	if q.countPlaylistTracksStmt != nil {
 		if cerr := q.countPlaylistTracksStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countPlaylistTracksStmt: %w", cerr)
+		}
+	}
+	if q.countShowEpisodeTmdbHoldersStmt != nil {
+		if cerr := q.countShowEpisodeTmdbHoldersStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countShowEpisodeTmdbHoldersStmt: %w", cerr)
 		}
 	}
 	if q.countShowRetriesStmt != nil {
@@ -3902,6 +3910,7 @@ type Queries struct {
 	countMusicAppleAlbumCandidatesStmt             *sql.Stmt
 	countPlaylistMoviesStmt                        *sql.Stmt
 	countPlaylistTracksStmt                        *sql.Stmt
+	countShowEpisodeTmdbHoldersStmt                *sql.Stmt
 	countShowRetriesStmt                           *sql.Stmt
 	countShowsForGenreStmt                         *sql.Stmt
 	countUserLikedMoviesStmt                       *sql.Stmt
@@ -4384,6 +4393,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		countMusicAppleAlbumCandidatesStmt:             q.countMusicAppleAlbumCandidatesStmt,
 		countPlaylistMoviesStmt:                        q.countPlaylistMoviesStmt,
 		countPlaylistTracksStmt:                        q.countPlaylistTracksStmt,
+		countShowEpisodeTmdbHoldersStmt:                q.countShowEpisodeTmdbHoldersStmt,
 		countShowRetriesStmt:                           q.countShowRetriesStmt,
 		countShowsForGenreStmt:                         q.countShowsForGenreStmt,
 		countUserLikedMoviesStmt:                       q.countUserLikedMoviesStmt,

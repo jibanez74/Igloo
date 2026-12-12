@@ -273,6 +273,7 @@ func TestCommitMetadataRejectsStaleSeasonAndEpisode(t *testing.T) {
 	}{
 		{"season", "UPDATE show_seasons SET tmdb_id = 555", "SELECT count(*) FROM show_seasons WHERE tmdb_id = 555 AND name <> 'Enriched season'", 1, 1, 2},
 		{"episode", "UPDATE show_episodes SET episode_number = 9 WHERE episode_number = 2", "SELECT count(*) FROM show_episodes WHERE episode_number = 9 AND tmdb_id IS NULL", 1, 3, 4},
+		{"episode matched by hand", "UPDATE show_episodes SET tmdb_id = 777, name = 'Picked' WHERE episode_number = 2", "SELECT count(*) FROM show_episodes WHERE episode_number = 2 AND tmdb_id = 777 AND name = 'Picked'", 1, 3, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, root := setupScanner(t)
@@ -931,5 +932,70 @@ func TestShowCombinedFileTitlesMatchEachEpisode(t *testing.T) {
 	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 2}: "Beta @ S01E03", {1, 3}: "Alpha @ S01E02"})
 	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_files") != 2 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
 		t.Fatal("the combined file lost a link")
+	}
+}
+
+// An admin's pick made after the scan listed its work settles the episode: the
+// scan neither matches it again nor marks it unmatched.
+func TestShowEpisodeMatchedByHandAfterTheScanListedItIsLeftAlone(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E05 - Mystery.mkv"), "a")
+	client := showOnTMDB(remoteSeason(1, "Pilot", "Second"))
+	listed := client.showHook
+	client.showHook = func(id int) (*tmdb.TVShow, error) {
+		_, err := s.DB.Exec("UPDATE show_episodes SET tmdb_id = 1002, tmdb_season_number = 1, tmdb_episode_number = 2, name = 'Second'")
+		if err == nil {
+			_, err = s.DB.Exec("DELETE FROM show_episode_tmdb_retries")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return listed(id)
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 5}: "Second @ S01E02"})
+	status := s.Status()
+	retries := scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries")
+	if status.EnrichmentTotal != 3 || status.EnrichmentProcessed != 3 || status.Enriched != 2 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 0 || len(status.Issues) != 0 || retries != 0 {
+		t.Fatalf("matched by hand: %+v retries=%d", status, retries)
+	}
+}
+
+// A number does not take an episode an admin matched to another local episode
+// after the scan read the show's claims; the next scan reports the conflict.
+func TestShowNumberDoesNotTakeAnEpisodeMatchedByHandDuringTheScan(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E03 - Third.mkv"), "a")
+	client := showOnTMDB(remoteSeason(1, "Pilot", "Second", "Third"), remoteSeason(2, "Elsewhere"))
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 3}: "Third @ S01E03"})
+
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01.mkv"), "b")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E02 - Elsewhere.mkv"), "c")
+	listed := client.seasonHook
+	client.seasonHook = func(id, number int) (*tmdb.TVSeason, error) {
+		// The other seasons load after the claims are read.
+		if number == 2 {
+			_, err := s.DB.Exec("UPDATE show_episodes SET tmdb_id = 1001, tmdb_season_number = 1, tmdb_episode_number = 1, name = 'Pilot' WHERE episode_number = 3")
+			if err != nil {
+				return nil, err
+			}
+		}
+		return listed(id, number)
+	}
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Episode 1 @ unmatched", {1, 2}: "Elsewhere @ S02E01", {1, 3}: "Pilot @ S01E01"})
+	status := s.Status()
+	if status.EnrichmentFailed != 1 || status.Enriched != 1 {
+		t.Fatalf("claimed during the scan: %+v", status)
+	}
+
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Episode 1 @ unmatched"})
+	status = s.Status()
+	if status.EnrichmentUnmatched != 1 || !hasIssue(status, "Show S01E01", reasonEpisodeUnmatched) {
+		t.Fatalf("next scan: %+v", status)
 	}
 }
