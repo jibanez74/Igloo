@@ -206,6 +206,8 @@ func (app *Application) registerShowRoutes(r chi.Router) {
 		r.Route("/episodes/{id}", func(r chi.Router) {
 			r.Get("/", app.GetShowEpisode)
 			r.Get("/technical-details", app.GetShowEpisodeTechnicalDetails)
+			r.With(app.RequireAdmin).Get("/tmdb-candidates", app.GetShowEpisodeTmdbCandidates)
+			r.With(app.RequireAdmin).Put("/match", app.MatchShowEpisode)
 			r.Get("/watch-progress", app.GetEpisodeWatchProgress)
 			r.Put("/watch-progress", app.UpdateEpisodeWatchProgress)
 			r.Delete("/watch-progress", app.DeleteEpisodeWatchProgress)

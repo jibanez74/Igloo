@@ -1193,6 +1193,50 @@ func (q *Queries) GetShowEpisodeFileNames(ctx context.Context, showID int64) ([]
 	return items, nil
 }
 
+const getShowEpisodeMatchContext = `-- name: GetShowEpisodeMatchContext :one
+SELECT
+  e.id,
+  e.episode_number,
+  e.name,
+  e.tmdb_season_number,
+  e.tmdb_episode_number,
+  se.season_number,
+  sh.id AS show_id,
+  sh.tmdb_id AS show_tmdb_id
+FROM show_episodes e
+JOIN show_seasons se ON se.id = e.season_id
+JOIN shows sh ON sh.id = se.show_id
+WHERE e.id = ?
+`
+
+type GetShowEpisodeMatchContextRow struct {
+	ID                int64         `json:"id"`
+	EpisodeNumber     int64         `json:"episode_number"`
+	Name              string        `json:"name"`
+	TmdbSeasonNumber  sql.NullInt64 `json:"tmdb_season_number"`
+	TmdbEpisodeNumber sql.NullInt64 `json:"tmdb_episode_number"`
+	SeasonNumber      int64         `json:"season_number"`
+	ShowID            int64         `json:"show_id"`
+	ShowTmdbID        sql.NullInt64 `json:"show_tmdb_id"`
+}
+
+// What a manual TMDB match needs to know about a local episode.
+func (q *Queries) GetShowEpisodeMatchContext(ctx context.Context, id int64) (GetShowEpisodeMatchContextRow, error) {
+	row := q.queryRow(ctx, q.getShowEpisodeMatchContextStmt, getShowEpisodeMatchContext, id)
+	var i GetShowEpisodeMatchContextRow
+	err := row.Scan(
+		&i.ID,
+		&i.EpisodeNumber,
+		&i.Name,
+		&i.TmdbSeasonNumber,
+		&i.TmdbEpisodeNumber,
+		&i.SeasonNumber,
+		&i.ShowID,
+		&i.ShowTmdbID,
+	)
+	return i, err
+}
+
 const getShowEpisodePlaybackDetails = `-- name: GetShowEpisodePlaybackDetails :one
 SELECT
   e.id,

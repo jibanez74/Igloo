@@ -46,6 +46,7 @@ import type {
   ShowDetailsDataType,
   ShowEpisodePlaybackDataType,
   ShowEpisodeTechnicalDetailsDataType,
+  ShowEpisodeTmdbCandidatesDataType,
   ShowGenresDataType,
   ShowSeasonEpisodesDataType,
   ShowsLibraryDataType,
@@ -116,6 +117,7 @@ import {
   MOVIE_WATCH_PROGRESS_KEY,
   EPISODE_KEY,
   EPISODE_TECHNICAL_DETAILS_KEY,
+  EPISODE_TMDB_CANDIDATES_KEY,
   EPISODE_WATCH_PROGRESS_KEY,
   MOVIE_DETAILS_KEY,
   MOVIES_IN_THEATERS_KEY,
@@ -470,6 +472,19 @@ export function showSeasonEpisodesQueryOpts(
       ),
     enabled: showId > 0 && seasonNumber >= 0,
     staleTime: freshFor(STALE_LIST),
+  });
+}
+
+/** Admin only: every episode TMDB lists for the episode's show. */
+export function showEpisodeTmdbCandidatesQueryOpts(episodeId: number) {
+  return queryOptions({
+    queryKey: [EPISODE_TMDB_CANDIDATES_KEY, episodeId],
+    queryFn: ({ signal }) =>
+      apiRequest<ShowEpisodeTmdbCandidatesDataType>(
+        `/api/shows/episodes/${episodeId}/tmdb-candidates`, { signal },
+      ),
+    enabled: episodeId > 0,
+    staleTime: freshFor(STALE_TECH),
   });
 }
 

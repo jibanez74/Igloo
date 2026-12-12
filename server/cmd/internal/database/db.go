@@ -648,6 +648,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getShowEpisodeFileNamesStmt, err = db.PrepareContext(ctx, getShowEpisodeFileNames); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodeFileNames: %w", err)
 	}
+	if q.getShowEpisodeMatchContextStmt, err = db.PrepareContext(ctx, getShowEpisodeMatchContext); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowEpisodeMatchContext: %w", err)
+	}
 	if q.getShowEpisodePlaybackDetailsStmt, err = db.PrepareContext(ctx, getShowEpisodePlaybackDetails); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodePlaybackDetails: %w", err)
 	}
@@ -2494,6 +2497,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getShowEpisodeFileNamesStmt: %w", cerr)
 		}
 	}
+	if q.getShowEpisodeMatchContextStmt != nil {
+		if cerr := q.getShowEpisodeMatchContextStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowEpisodeMatchContextStmt: %w", cerr)
+		}
+	}
 	if q.getShowEpisodePlaybackDetailsStmt != nil {
 		if cerr := q.getShowEpisodePlaybackDetailsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getShowEpisodePlaybackDetailsStmt: %w", cerr)
@@ -4076,6 +4084,7 @@ type Queries struct {
 	getShowDetailsStmt                             *sql.Stmt
 	getShowEpisodeStmt                             *sql.Stmt
 	getShowEpisodeFileNamesStmt                    *sql.Stmt
+	getShowEpisodeMatchContextStmt                 *sql.Stmt
 	getShowEpisodePlaybackDetailsStmt              *sql.Stmt
 	getShowEpisodeTmdbClaimsStmt                   *sql.Stmt
 	getShowEpisodeWatchProgressStmt                *sql.Stmt
@@ -4557,6 +4566,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getShowDetailsStmt:                             q.getShowDetailsStmt,
 		getShowEpisodeStmt:                             q.getShowEpisodeStmt,
 		getShowEpisodeFileNamesStmt:                    q.getShowEpisodeFileNamesStmt,
+		getShowEpisodeMatchContextStmt:                 q.getShowEpisodeMatchContextStmt,
 		getShowEpisodePlaybackDetailsStmt:              q.getShowEpisodePlaybackDetailsStmt,
 		getShowEpisodeTmdbClaimsStmt:                   q.getShowEpisodeTmdbClaimsStmt,
 		getShowEpisodeWatchProgressStmt:                q.getShowEpisodeWatchProgressStmt,

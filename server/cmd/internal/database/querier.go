@@ -328,6 +328,8 @@ type Querier interface {
 	// The names of the files behind a show's episodes, for the episode titles they
 	// carry. file_episodes is how many episodes the file holds.
 	GetShowEpisodeFileNames(ctx context.Context, showID int64) ([]GetShowEpisodeFileNamesRow, error)
+	// What a manual TMDB match needs to know about a local episode.
+	GetShowEpisodeMatchContext(ctx context.Context, id int64) (GetShowEpisodeMatchContextRow, error)
 	GetShowEpisodePlaybackDetails(ctx context.Context, id int64) (GetShowEpisodePlaybackDetailsRow, error)
 	// The TMDB episodes a show's local episodes already hold.
 	GetShowEpisodeTmdbClaims(ctx context.Context, showID int64) ([]GetShowEpisodeTmdbClaimsRow, error)

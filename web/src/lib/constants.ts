@@ -77,6 +77,7 @@ export const MOVIE_WATCH_PROGRESS_KEY = "movie-watch-progress";
 export const MOVIE_PREROLL_KEY = "movie-preroll";
 export const EPISODE_KEY = "episode";
 export const EPISODE_TECHNICAL_DETAILS_KEY = "episode-technical-details";
+export const EPISODE_TMDB_CANDIDATES_KEY = "episode-tmdb-candidates";
 export const EPISODE_WATCH_PROGRESS_KEY = "episode-watch-progress";
 export const MOVIE_PLAYLISTS_KEY = "movie-playlists";
 export const MOVIE_PLAYLIST_DETAILS_KEY = "movie-playlist-details";

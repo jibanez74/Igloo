@@ -1,0 +1,336 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import ShowSeasonEpisodeList from "@/components/shows/ShowSeasonEpisodeList";
+import { forgetEndedSession } from "@/lib/session";
+import {
+  type StubApiRequest,
+  type StubApiRoute,
+  countFetchRequests,
+  deferredResponse,
+  jsonResponse,
+  stubApi,
+} from "../helpers/api";
+import { nullableInt64 } from "../helpers/fixtures";
+import { renderWithQueryClient } from "../helpers/render";
+import {
+  SHOW_ID,
+  episodeTmdbCandidates,
+  seasonEpisodes,
+} from "../helpers/show-details";
+
+const toastMocks = vi.hoisted(() => ({
+  showActionFailed: vi.fn(),
+  showUpdated: vi.fn(),
+}));
+
+vi.mock("@/lib/toast-helpers", () => toastMocks);
+
+vi.mock("@tanstack/react-router", async () =>
+  (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
+);
+
+const SEASON = `/api/shows/${SHOW_ID}/seasons/1/episodes`;
+const CANDIDATES = "/api/shows/episodes/70102/tmdb-candidates";
+const MATCH = "PUT /api/shows/episodes/70102/match";
+
+function stubShow(routes: Record<string, StubApiRoute> = {}) {
+  return stubApi(
+    {
+      [SEASON]: seasonEpisodes(1),
+      [CANDIDATES]: episodeTmdbCandidates(),
+      ...routes,
+    },
+    { user: null },
+  );
+}
+
+async function openFixMatch(user: ReturnType<typeof userEvent.setup>) {
+  renderWithQueryClient(
+    <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+  );
+  return reopenFixMatch(user);
+}
+
+async function reopenFixMatch(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "More actions for S1 E2" }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Fix Match…" }));
+  return screen.findByRole("dialog", { name: "Fix Episode Match" });
+}
+
+const radioNames = (dialog: HTMLElement) =>
+  within(dialog)
+    .queryAllByRole("radio")
+    .map(radio => radio.getAttribute("aria-labelledby"))
+    .map(id => document.getElementById(id ?? "")?.textContent);
+
+const useThisMatch = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { name: "Use This Match" });
+
+function bodyOf(request: StubApiRequest) {
+  return JSON.parse(String(request.init?.body)) as unknown;
+}
+
+describe("EpisodeMatchDialog", () => {
+  it("opens on the current match's season with that episode picked", async () => {
+    const user = userEvent.setup();
+    stubShow();
+
+    const dialog = await openFixMatch(user);
+    expect(
+      within(dialog).getByRole("heading", { name: "Fix Episode Match" }),
+    ).toHaveFocus();
+    expect(dialog).toHaveAccessibleDescription(/for S1 E2 “S1 Episode 2”/);
+
+    const radios = await within(dialog).findAllByRole("radio");
+    expect(radioNames(dialog)).toEqual([
+      "S1 E1 PilotMarch 1, 2024",
+      "S1 E2 The ThawMarch 8, 2024",
+      "S1 E3 Café Noir",
+    ]);
+    expect(within(dialog).getByLabelText("Season")).toHaveValue("1");
+    expect(
+      within(dialog).getByText("Current match: S1 E2 “The Thaw”."),
+    ).toBeInTheDocument();
+    expect(radios.map(radio => (radio as HTMLInputElement).checked)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(radios[1]).toHaveAccessibleDescription("The current match.");
+    expect(radios[0]).not.toHaveAccessibleDescription();
+    // The count reaches a screen reader through a live region.
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("status")
+          .some(region => region.textContent === "3 episodes listed"),
+      ).toBe(true),
+    );
+  });
+
+  it("narrows by season and by title, ignoring case and accents", async () => {
+    const user = userEvent.setup();
+    stubShow();
+
+    const dialog = await openFixMatch(user);
+    await within(dialog).findAllByRole("radio");
+
+    await user.selectOptions(within(dialog).getByLabelText("Season"), "All seasons");
+    // An episode TMDB has not named yet goes by its number.
+    expect(radioNames(dialog)).toEqual([
+      "S0 E1 The Thaw (Extended)December 25, 2024",
+      "S1 E1 PilotMarch 1, 2024",
+      "S1 E2 The ThawMarch 8, 2024",
+      "S1 E3 Café Noir",
+      "S2 E1 Episode 1March 1, 2025",
+    ]);
+
+    await user.type(within(dialog).getByLabelText("Title"), "CAFE");
+    expect(radioNames(dialog)).toEqual(["S1 E3 Café Noir"]);
+    expect(within(dialog).getByText("1 episode")).toBeInTheDocument();
+    // The picked episode is filtered out, so there is nothing to confirm.
+    expect(useThisMatch(dialog)).toBeDisabled();
+
+    await user.type(within(dialog).getByLabelText("Title"), "zzz");
+    expect(radioNames(dialog)).toEqual([]);
+    expect(within(dialog).getByText("0 episodes")).toBeInTheDocument();
+
+    await user.clear(within(dialog).getByLabelText("Title"));
+    await user.selectOptions(within(dialog).getByLabelText("Season"), "Specials");
+    expect(radioNames(dialog)).toEqual(["S0 E1 The Thaw (Extended)December 25, 2024"]);
+  });
+
+  it("opens on every season for an unmatched episode whose season TMDB does not list", async () => {
+    const user = userEvent.setup();
+    stubShow({
+      [CANDIDATES]: episodeTmdbCandidates({
+        episode: {
+          id: 70102,
+          season_number: 4,
+          episode_number: 2,
+          name: "S1 Episode 2",
+          tmdb_season_number: nullableInt64(null),
+          tmdb_episode_number: nullableInt64(null),
+        },
+      }),
+    });
+
+    const dialog = await openFixMatch(user);
+    const radios = await within(dialog).findAllByRole("radio");
+    expect(radios).toHaveLength(5);
+    expect(within(dialog).getByLabelText("Season")).toHaveValue("all");
+    expect(
+      within(dialog).getByText("Not matched to a TMDB episode yet."),
+    ).toBeInTheDocument();
+    expect(radios.some(radio => (radio as HTMLInputElement).checked)).toBe(false);
+    expect(useThisMatch(dialog)).toBeDisabled();
+  });
+
+  it("moves the pick with the arrow keys", async () => {
+    const user = userEvent.setup();
+    stubShow();
+
+    const dialog = await openFixMatch(user);
+    const radios = await within(dialog).findAllByRole("radio");
+    radios[1].focus();
+    await user.keyboard("{ArrowDown}");
+    expect(radios[2]).toHaveFocus();
+    expect(radios[2]).toBeChecked();
+    await user.keyboard("{ArrowDown}");
+    expect(radios[0]).toBeChecked();
+  });
+
+  it("saves the pick, closes, refetches the season and returns focus to the row's menu", async () => {
+    const user = userEvent.setup();
+    const match = vi.fn<(request: StubApiRequest) => unknown>(() => ({}));
+    const fetchMock = stubShow({ [MATCH]: match });
+
+    const dialog = await openFixMatch(user);
+    await within(dialog).findAllByRole("radio");
+    await user.selectOptions(within(dialog).getByLabelText("Season"), "Specials");
+    await user.click(within(dialog).getByRole("radio"));
+    await user.click(useThisMatch(dialog));
+
+    await waitFor(() => expect(match).toHaveBeenCalledOnce());
+    expect(bodyOf(match.mock.calls[0][0])).toEqual({
+      tmdb_season_number: 0,
+      tmdb_episode_number: 1,
+    });
+    expect(toastMocks.showUpdated).toHaveBeenCalledWith(
+      "Episode match",
+      "S1 E2 now uses “The Thaw (Extended)”.",
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
+      ).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "More actions for S1 E2" }),
+      ).toHaveFocus(),
+    );
+    await waitFor(() => expect(countFetchRequests(fetchMock, SEASON)).toBe(2));
+    // The next opening reads the new match, not the cached list.
+    await reopenFixMatch(user);
+    await waitFor(() => expect(countFetchRequests(fetchMock, CANDIDATES)).toBe(2));
+  });
+
+  it("keeps the dialog open with the server's reason when the match is refused", async () => {
+    const user = userEvent.setup();
+    stubShow({
+      [MATCH]: () =>
+        jsonResponse(
+          { error: true, message: "TMDB has no such episode for this show" },
+          400,
+        ),
+    });
+
+    const dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    await user.click(useThisMatch(dialog));
+
+    await waitFor(() =>
+      expect(toastMocks.showActionFailed).toHaveBeenCalledWith(
+        "fix episode match",
+        expect.objectContaining({ error: true, status: 400 }),
+      ),
+    );
+    expect(dialog).toBeInTheDocument();
+    expect(useThisMatch(dialog)).toBeEnabled();
+    expect(toastMocks.showUpdated).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason when the episodes cannot be listed, and retries", async () => {
+    const user = userEvent.setup();
+    let refused = true;
+    stubShow({
+      [CANDIDATES]: () =>
+        refused
+          ? jsonResponse(
+              { error: true, message: "the show is not matched to TMDB" },
+              409,
+            )
+          : jsonResponse({ error: false, data: episodeTmdbCandidates() }),
+    });
+
+    const dialog = await openFixMatch(user);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "the show is not matched to TMDB",
+    );
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+
+    refused = false;
+    await user.click(within(dialog).getByRole("button", { name: /retry|try again/i }));
+    expect(await within(dialog).findAllByRole("radio")).toHaveLength(3);
+  });
+
+  it("says so when TMDB lists no episodes", async () => {
+    const user = userEvent.setup();
+    stubShow({ [CANDIDATES]: episodeTmdbCandidates({ seasons: [] }) });
+
+    const dialog = await openFixMatch(user);
+    expect(
+      await within(dialog).findByText("TMDB lists no episodes for this show."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Use This Match" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("leaves a reopened dialog open when an earlier save lands", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    stubShow({ [MATCH]: () => held.promise });
+
+    let dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    await user.click(useThisMatch(dialog));
+
+    // Closed while the save is on its way, and opened again.
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
+      ).not.toBeInTheDocument(),
+    );
+    dialog = await reopenFixMatch(user);
+
+    held.resolve(jsonResponse({ error: false, data: {} }));
+
+    await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
+    await within(dialog).findAllByRole("radio");
+    expect(screen.getByRole("dialog", { name: "Fix Episode Match" })).toBe(dialog);
+  });
+
+  // The next user must not see the previous one's result. The same-session case
+  // shows that the one-task wait below is long enough for the toast.
+  it.each([
+    ["shows a save that lands in the same session", false],
+    ["drops a save that lands after a sign-out", true],
+  ])("%s", async (_name, signedOut) => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    const fetchMock = stubShow({ [MATCH]: () => held.promise });
+
+    const dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    await user.click(useThisMatch(dialog));
+    await waitFor(() =>
+      expect(countFetchRequests(fetchMock, "/api/shows/episodes/70102/match")).toBe(1),
+    );
+
+    if (signedOut) forgetEndedSession();
+    // One task covers the response body and the handler after it.
+    await act(async () => {
+      held.resolve(jsonResponse({ error: false, data: {} }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(toastMocks.showUpdated).toHaveBeenCalledTimes(signedOut ? 0 : 1);
+    expect(toastMocks.showActionFailed).not.toHaveBeenCalled();
+  });
+});

@@ -1016,6 +1016,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/episodes/{id}/tmdb-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the TMDB episodes a local episode can be matched to
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns the local episode with the TMDB season and episode numbers it is matched to, if any, and every episode TMDB lists for its show, by season number with specials (season 0) first. Seasons TMDB lists but does not serve and seasons without episodes are left out. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; any failed TMDB lookup returns 500.
+         */
+        get: operations["getShowEpisodeTmdbCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/episodes/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Match a local episode to a TMDB episode of its show
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.
+         */
+        put: operations["matchShowEpisode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shows/episodes/{id}/watch-progress": {
         parameters: {
             query?: never;
@@ -5571,6 +5611,50 @@ export interface components {
         ShowEpisodeTechnicalDetailsEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["ShowEpisodeTechnicalDetailsData"];
         };
+        /** @description The local episode a match is chosen for. */
+        ShowEpisodeMatchTarget: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The local season number, from the folder.
+             */
+            season_number: number;
+            /**
+             * Format: int64
+             * @description The local episode number, from the file name.
+             */
+            episode_number: number;
+            name: string;
+            /** @description The season TMDB lists the matched episode under; null while unmatched. */
+            tmdb_season_number: components["schemas"]["SqlNullInt64"];
+            /** @description The matched episode's number on TMDB; null while unmatched. */
+            tmdb_episode_number: components["schemas"]["SqlNullInt64"];
+        };
+        TmdbEpisodeCandidate: {
+            episode_number: number;
+            name: string;
+            /** @description YYYY-MM-DD, or empty when TMDB has no date. */
+            air_date: string;
+        };
+        TmdbSeasonCandidates: {
+            /** @description 0 is the specials. */
+            season_number: number;
+            name: string;
+            episodes: components["schemas"]["TmdbEpisodeCandidate"][];
+        };
+        ShowEpisodeTmdbCandidatesData: {
+            episode: components["schemas"]["ShowEpisodeMatchTarget"];
+            seasons: components["schemas"]["TmdbSeasonCandidates"][];
+        };
+        ShowEpisodeTmdbCandidatesEnvelope: components["schemas"]["JsonSuccess"] & {
+            data: components["schemas"]["ShowEpisodeTmdbCandidatesData"];
+        };
+        MatchShowEpisodeRequest: {
+            /** @description 0 is the specials. */
+            tmdb_season_number: number;
+            tmdb_episode_number: number;
+        };
         EpisodeWatchedData: {
             /** Format: int64 */
             episode_id: number;
@@ -6876,6 +6960,15 @@ export interface components {
                 "application/json": components["schemas"]["ShowEpisodeTechnicalDetailsEnvelope"];
             };
         };
+        /** @description TMDB episode candidates response. */
+        ShowEpisodeTmdbCandidatesResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ShowEpisodeTmdbCandidatesEnvelope"];
+            };
+        };
         /** @description TV episode watched status response. */
         EpisodeWatchedResponse: {
             headers: {
@@ -7150,6 +7243,11 @@ export interface components {
         IdentifyMovieRequest: {
             content: {
                 "application/json": components["schemas"]["IdentifyMovieRequest"];
+            };
+        };
+        MatchShowEpisodeRequest: {
+            content: {
+                "application/json": components["schemas"]["MatchShowEpisodeRequest"];
             };
         };
         UpdateMovieMetadataRequest: {
@@ -8227,6 +8325,48 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+        };
+    };
+    getShowEpisodeTmdbCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ShowEpisodeTmdbCandidatesResponse"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TmdbNotConfigured"];
+        };
+    };
+    matchShowEpisode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MatchShowEpisodeRequest"];
+        responses: {
+            200: components["responses"]["MessageSuccess"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TmdbNotConfigured"];
         };
     };
     getEpisodeWatchProgress: {

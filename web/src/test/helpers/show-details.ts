@@ -1,5 +1,6 @@
 import type {
   ShowDetailsDataType,
+  ShowEpisodeTmdbCandidatesDataType,
   ShowEpisodeType,
   ShowSeasonEpisodesDataType,
   ShowSeasonSummaryType,
@@ -151,5 +152,48 @@ export function seasonEpisodes(
     episodes: Array.from({ length: count }, (_, index) =>
       episode(seasonNumber, index + 1),
     ),
+  };
+}
+
+/**
+ * What TMDB lists for the show of local S1 E2 (episode 70102), which is
+ * matched to TMDB S1 E2.
+ */
+export function episodeTmdbCandidates(
+  overrides: Partial<ShowEpisodeTmdbCandidatesDataType> = {},
+): ShowEpisodeTmdbCandidatesDataType {
+  return {
+    episode: {
+      id: 70102,
+      season_number: 1,
+      episode_number: 2,
+      name: "S1 Episode 2",
+      tmdb_season_number: nullableInt64(1),
+      tmdb_episode_number: nullableInt64(2),
+    },
+    seasons: [
+      {
+        season_number: 0,
+        name: "Specials",
+        episodes: [
+          { episode_number: 1, name: "The Thaw (Extended)", air_date: "2024-12-25" },
+        ],
+      },
+      {
+        season_number: 1,
+        name: "Season 1",
+        episodes: [
+          { episode_number: 1, name: "Pilot", air_date: "2024-03-01" },
+          { episode_number: 2, name: "The Thaw", air_date: "2024-03-08" },
+          { episode_number: 3, name: "Café Noir", air_date: "" },
+        ],
+      },
+      {
+        season_number: 2,
+        name: "Season 2",
+        episodes: [{ episode_number: 1, name: "", air_date: "2025-03-01" }],
+      },
+    ],
+    ...overrides,
   };
 }

@@ -12,14 +12,20 @@ import {
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { expectThreeStageStagger } from "../helpers/motion";
+import { scanStatuses } from "../helpers/scan-status";
 import { SHOW_ID, seasonEpisodes, showDetails } from "../helpers/show-details";
 
 type MockOptions = {
   detailsStatus?: number;
   detailsBody?: unknown;
+  isAdmin?: boolean;
 };
 
-function mockShowDetailsFetch({ detailsStatus, detailsBody }: MockOptions = {}) {
+function mockShowDetailsFetch({
+  detailsStatus,
+  detailsBody,
+  isAdmin = false,
+}: MockOptions = {}) {
   // Only this show's seasons are served, so an episode URL built against the
   // wrong show fails the test.
   const seasons = Object.fromEntries(
@@ -39,8 +45,21 @@ function mockShowDetailsFetch({ detailsStatus, detailsBody }: MockOptions = {}) 
       // A season the show lacks: the loader asks for the URL's season beside
       // the details, before it can know the show has none.
       [`/api/shows/${SHOW_ID}/seasons/47/episodes`]: seasonEpisodes(47),
+      // What the shell asks for on an admin's behalf.
+      ...(isAdmin
+        ? {
+            "/api/notifications/unread-count": { unread_count: 0 },
+            "/api/settings/scan": scanStatuses(),
+          }
+        : {}),
     },
-    { user: { name: "Show User", email: "shows@example.com" } },
+    {
+      user: {
+        name: "Show User",
+        email: "shows@example.com",
+        is_admin: isAdmin,
+      },
+    },
   );
 }
 
@@ -67,6 +86,24 @@ describe("show details route", () => {
     ).toBeInTheDocument();
     expect(countFetchRequests(fetchMock, detailsUrl)).toBe(1);
     expect(countFetchRequests(fetchMock, episodesUrl)).toBe(1);
+  });
+
+  it.each([
+    ["gives an admin each episode's More actions menu", true, 2],
+    ["gives other users no episode menu", false, 0],
+  ])("%s", async (_name, isAdmin, menus) => {
+    mockShowDetailsFetch({ isAdmin });
+
+    await renderRoute(`/tv-shows/${SHOW_ID}`);
+
+    await screen.findByRole("list", {
+      name: /Season 1 episodes, 2 in this library/,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryAllByRole("button", { name: /^More actions for S1 E/ }),
+      ).toHaveLength(menus),
+    );
   });
 
   it("titles the page with the show's name, premiere year and overview", async () => {

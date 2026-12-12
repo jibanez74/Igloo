@@ -110,6 +110,22 @@ DELETE FROM show_season_tmdb_retries WHERE season_id = ?;
 -- name: GetShowEpisode :one
 SELECT * FROM show_episodes WHERE id = ?;
 
+-- name: GetShowEpisodeMatchContext :one
+-- What a manual TMDB match needs to know about a local episode.
+SELECT
+  e.id,
+  e.episode_number,
+  e.name,
+  e.tmdb_season_number,
+  e.tmdb_episode_number,
+  se.season_number,
+  sh.id AS show_id,
+  sh.tmdb_id AS show_tmdb_id
+FROM show_episodes e
+JOIN show_seasons se ON se.id = e.season_id
+JOIN shows sh ON sh.id = se.show_id
+WHERE e.id = ?;
+
 -- name: UpsertLocalShowEpisode :one
 INSERT INTO show_episodes (season_id, episode_number, name) VALUES (?, ?, ?) ON CONFLICT (season_id, episode_number) DO UPDATE SET id = show_episodes.id RETURNING *;
 
