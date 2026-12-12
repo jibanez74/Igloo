@@ -829,6 +829,23 @@ func TestShowOwnInvalidSeasonDoesNotHoldBackTheOthers(t *testing.T) {
 	}
 }
 
+// A season that answered but could not be saved fails by itself too: its
+// episodes are still there to match against, and the whole show is loaded.
+func TestShowSeasonSaveFailureDoesNotHoldBackTheOthers(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01 - Alpha.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 2/Show - S02E01 - Gamma.mkv"), "b")
+	unsaved := remoteSeason(1, "Alpha")
+	unsaved.AggregateCredits.Cast = []tmdb.TVAggregateCast{{Roles: []tmdb.TVRole{{Character: "Nobody", CreditID: "c1"}}}}
+	client := showOnTMDB(unsaved, remoteSeason(2, "Beta"), remoteSeason(3, "Gamma"))
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Alpha @ unmatched", {2, 1}: "Gamma @ S03E01"})
+	if !slices.Equal(client.seasonsAsked, []int{1, 2, 3}) {
+		t.Fatalf("asked=%v", client.seasonsAsked)
+	}
+}
+
 // A whole-show load refused by TMDB stops the run, and the episode that was
 // waiting on it is counted as failed, not left without an outcome.
 func TestShowWholeShowLoadThatStopsTheRunCountsItsEpisodes(t *testing.T) {

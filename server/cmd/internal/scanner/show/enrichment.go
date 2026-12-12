@@ -209,10 +209,13 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 		if err != nil {
 			// Invalid data stays invalid: the season is left out of matching
 			// instead of holding the show's other episodes back on every scan.
+			// Only a season that gave no answer leaves the show incomplete.
 			invalid := errors.Is(err, tmdb.ErrInvalidSeason)
 			if invalid {
 				fetched[int(season.SeasonNumber)] = nil
-			} else {
+			}
+			_, answered := fetched[int(season.SeasonNumber)]
+			if !answered {
 				complete = false
 			}
 			s.Logger.Warn("show season enrichment pending", "show_id", show.ID, "season", season.SeasonNumber, "error", err)
