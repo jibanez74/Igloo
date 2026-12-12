@@ -160,6 +160,7 @@ func TestEpisodeTitles(t *testing.T) {
 		{"Show.S01E01.Pilot.WEB.DDP5.1.H.264-GRP.mkv", 1, []string{"Pilot"}},
 		{"Show.S01E01.Pilot.NF.WEBRip.x264-GRP.mkv", 1, []string{"Pilot"}},
 		{"Show - S01E05 - Finale Remux-1080p.mkv", 1, []string{"Finale"}},
+		{"Show - S01E01 - Dark Web.h264-GRP.mkv", 1, []string{"Dark Web"}},
 		{"Superman The Animated Series (1996) - S04E02 - Legacy (1).mkv", 1, []string{"Legacy (1)"}},
 		{"Bluey (2018) - S03E50 - Surprise! WEBDL-1080p.mkv", 1, []string{"Surprise!"}},
 		{"Friends (1994) - S06E20 - The One with Mac and C.H.E.E.S.E. Bluray-1080p.mkv", 1, []string{"The One with Mac and C.H.E.E.S.E"}},

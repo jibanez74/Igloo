@@ -12,6 +12,10 @@ func TestTitleKey(t *testing.T) {
 		part       int
 	}{
 		{"The Demon Reborn", "demonreborn", 0},
+		{"Finale(2)", "finale", 2},
+		// Nobody titled a placeholder: it names no episode.
+		{"Episode 5", "", 0},
+		{"Episode #1.5", "", 0},
 		{"Legacy (1)", "legacy", 1},
 		{"Legacy, Part II", "legacy", 2},
 		{"Legacy: Part Two", "legacy", 2},
@@ -157,6 +161,13 @@ func TestMatchEpisodes(t *testing.T) {
 			[]localEpisode{{1, 0, 1, "Brainiac Attacks!"}, {2, 0, 2, ""}},
 			nil,
 			[]want{none, {0, 2, 0}},
+		},
+		{
+			"a placeholder title is no title: the number decides",
+			[]*tmdb.TVSeason{remoteSeason(1, "One", "Real Title"), remoteSeason(3, "Episode 1", "Episode 2")},
+			[]localEpisode{{1, 1, 2, "Episode 2"}},
+			nil,
+			[]want{{1, 2, 0}},
 		},
 		{
 			"an agreeing own number beats the same title elsewhere",

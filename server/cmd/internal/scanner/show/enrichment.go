@@ -207,7 +207,14 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 			return contextErr
 		}
 		if err != nil {
-			complete = false
+			// Invalid data stays invalid: the season is left out of matching
+			// instead of holding the show's other episodes back on every scan.
+			invalid := errors.Is(err, tmdb.ErrInvalidSeason)
+			if invalid {
+				fetched[int(season.SeasonNumber)] = nil
+			} else {
+				complete = false
+			}
 			s.Logger.Warn("show season enrichment pending", "show_id", show.ID, "season", season.SeasonNumber, "error", err)
 			continue
 		}
@@ -282,7 +289,7 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 	if err == nil && remote != nil {
 		changedIdentity := season.TmdbID.Valid && season.TmdbID.Int64 != int64(remote.ID)
 		if changedIdentity {
-			err = errors.New("invalid or changed TMDB season identity")
+			err = fmt.Errorf("%w: the stored season identity changed", tmdb.ErrInvalidSeason)
 		}
 	}
 	if err != nil {
@@ -373,14 +380,15 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 		}
 	}
 	complete = complete && !breaker.Stopped
+	var loadErr error
 	if complete && len(waiting) > 0 {
-		complete, err = s.fetchRemainingSeasons(ctx, breaker, show, details, fetched)
+		complete, loadErr = s.fetchRemainingSeasons(ctx, breaker, show, details, fetched)
 		contextErr := ctx.Err()
 		if contextErr != nil {
 			return contextErr
 		}
-		if err != nil {
-			s.Logger.Warn("show episodes pending: TMDB seasons unavailable", "show_id", show.ID, "error", err)
+		if loadErr != nil {
+			s.Logger.Warn("show episodes pending: TMDB seasons unavailable", "show_id", show.ID, "error", loadErr)
 		}
 		catalog = newEpisodeCatalog(slices.Collect(maps.Values(fetched)))
 	}
@@ -388,7 +396,7 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 		clear(waiting)
 	}
 	// A stopped run leaves what it did not reach uncounted.
-	failed := len(waiting) > 0 && !breaker.Stopped
+	failed := len(waiting) > 0 && (loadErr != nil || !breaker.Stopped)
 	if failed {
 		s.failEpisodes(report, show, len(waiting))
 	}

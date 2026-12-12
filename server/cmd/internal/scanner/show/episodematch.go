@@ -27,7 +27,7 @@ type episodeMatch struct {
 	part int
 }
 
-var partMarker = regexp.MustCompile(`[\s,:;(\-]+(?:(?:part|pt)\.?\s*(\d{1,2}|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\)?|\((\d{1,2})\))[\s.!?]*$`)
+var partMarker = regexp.MustCompile(`(?:[\s,:;(\-]+(?:part|pt)\.?\s*(\d{1,2}|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\)?|[\s,:;\-]*\((\d{1,2})\))[\s.!?]*$`)
 var partNumbers = map[string]int{
 	"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10,
 	"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -35,10 +35,15 @@ var partNumbers = map[string]int{
 var apostrophes = strings.NewReplacer("’", "'", "‘", "'")
 var leadingArticle = regexp.MustCompile(`^(?:the|an|a)\s+`)
 
+// TMDB and TheTVDB both name an episode nobody titled "Episode N", so the
+// same text in two seasons says nothing about which episode it is.
+var placeholderKey = regexp.MustCompile(`^episode\d+$`)
+
 // titleKey reduces an episode title to the letters and digits that identify
 // it, so case, accents, punctuation, spacing and a leading article do not
 // matter, and splits a trailing part marker ("(2)", "Part Two", "Pt. II") off
-// into its number. A title that is only a part marker keeps it in the key.
+// into its number. A title that is only a part marker keeps it in the key,
+// and a placeholder ("Episode 5") has no key.
 func titleKey(title string) (string, int) {
 	text := apostrophes.Replace(strings.ToLower(norm.NFD.String(title)))
 	// "Ross's" and "Ross'" are one spelling.
@@ -56,7 +61,8 @@ func titleKey(title string) (string, int) {
 		if !named {
 			number, _ = strconv.Atoi(value)
 		}
-		if number > 0 {
+		titled := strings.TrimSpace(text[:marker[0]]) != ""
+		if number > 0 && titled {
 			part = number
 			text = text[:marker[0]]
 		}
@@ -67,6 +73,9 @@ func titleKey(title string) (string, int) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			key.WriteRune(r)
 		}
+	}
+	if placeholderKey.MatchString(key.String()) {
+		return "", 0
 	}
 	return key.String(), part
 }

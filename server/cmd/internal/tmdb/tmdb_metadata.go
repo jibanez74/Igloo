@@ -338,8 +338,9 @@ func ProviderFailure(err error) (authentication, transient bool) {
 	if isStatus {
 		return status.StatusCode == http.StatusUnauthorized || status.StatusCode == http.StatusForbidden, retryableTmdbStatus(status.StatusCode)
 	}
-	noMatch := errors.Is(err, ErrNoMoviesFound) || errors.Is(err, ErrNoShowsFound)
-	return false, err != nil && !noMatch
+	// The provider answered: asking again returns the same thing.
+	answered := errors.Is(err, ErrNoMoviesFound) || errors.Is(err, ErrNoShowsFound) || errors.Is(err, ErrInvalidSeason)
+	return false, err != nil && !answered
 }
 
 func tmdbStatusError(statusCode int, fallback string) error {
