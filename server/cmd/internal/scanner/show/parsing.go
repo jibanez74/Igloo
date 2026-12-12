@@ -25,7 +25,7 @@ const (
 	releaseName   = `(?:sdtv|dvd(?:rip)?|hdtv|web-?dl|webrip|blu-?ray|bdrip|brrip|remux|raw-hd|\d{3,4}[pi]|\d{3,4}x\d{3,4}|[xh][ .]?26[45]|hevc|xvid|divx|ddp?\d|aac\d?|e?ac3)`
 )
 
-var releaseToken = regexp.MustCompile(`(?i)\[|(?:(?:^|[._])(?:` + releasePrefix + `[._])+|(?:^|[\s._(]))` + releaseName + `(?:$|[^a-z0-9])`)
+var releaseToken = regexp.MustCompile(`(?i)\[|(?:(?:^|[._])(?:` + releasePrefix + `[._])+|(?:^|[\s._(-]))` + releaseName + `(?:$|[^a-z0-9])`)
 var combinedTitleSeparator = regexp.MustCompile(`\s+\+\s+`)
 
 type localEpisodeFile struct {

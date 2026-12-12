@@ -35,15 +35,15 @@ var partNumbers = map[string]int{
 var apostrophes = strings.NewReplacer("’", "'", "‘", "'")
 var leadingArticle = regexp.MustCompile(`^(?:the|an|a)\s+`)
 
-// TMDB and TheTVDB both name an episode nobody titled "Episode N", so the
-// same text in two seasons says nothing about which episode it is.
-var placeholderKey = regexp.MustCompile(`^episode\d+$`)
+// TMDB and TheTVDB name an episode nobody titled yet "Episode N" or "TBA", so
+// the same text on two episodes says nothing about which one a file is.
+var placeholderKey = regexp.MustCompile(`^(?:episode\d+|tba|tbd)$`)
 
 // titleKey reduces an episode title to the letters and digits that identify
 // it, so case, accents, punctuation, spacing and a leading article do not
 // matter, and splits a trailing part marker ("(2)", "Part Two", "Pt. II") off
 // into its number. A title that is only a part marker keeps it in the key,
-// and a placeholder ("Episode 5") has no key.
+// and a placeholder ("Episode 5", "TBA") has no key.
 func titleKey(title string) (string, int) {
 	text := apostrophes.Replace(strings.ToLower(norm.NFD.String(title)))
 	// "Ross's" and "Ross'" are one spelling.

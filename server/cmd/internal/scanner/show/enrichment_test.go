@@ -882,6 +882,17 @@ func TestShowUnservedSeasonIsAskedForOnce(t *testing.T) {
 	}
 }
 
+// A copy named with a placeholder does not hide the title another copy of the
+// same episode carries.
+func TestShowPlaceholderCopyDoesNotHideAnotherCopysTitle(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E02 - Episode 2.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E02 - The Sign.avi"), "b")
+	s.Tmdb = showOnTMDB(remoteSeason(3, "The Sign", "Surprise!"))
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "The Sign @ S03E01"})
+}
+
 // A combined file names each of its episodes, and each follows its own title;
 // the file keeps both links.
 func TestShowCombinedFileTitlesMatchEachEpisode(t *testing.T) {

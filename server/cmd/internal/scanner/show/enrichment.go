@@ -446,7 +446,8 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 }
 
 // episodeFileTitles maps a show's episodes to the titles their file names
-// carry. An episode with several copies takes the first copy that has one.
+// carry. An episode with several copies takes the first copy that has one; a
+// placeholder is not one.
 func (s *Scanner) episodeFileTitles(ctx context.Context, showID int64) (map[int64]string, error) {
 	rows, err := s.Queries.GetShowEpisodeFileNames(ctx, showID)
 	if err != nil {
@@ -459,7 +460,11 @@ func (s *Scanner) episodeFileTitles(ctx context.Context, showID int64) (map[int6
 			continue
 		}
 		names := episodeTitles(row.FileName, int(row.FileEpisodes))
-		if int(row.EpisodeOrder) < len(names) {
+		if int(row.EpisodeOrder) >= len(names) {
+			continue
+		}
+		key, _ := titleKey(names[row.EpisodeOrder])
+		if key != "" {
 			titles[row.EpisodeID] = names[row.EpisodeOrder]
 		}
 	}
