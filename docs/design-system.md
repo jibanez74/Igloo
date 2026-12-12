@@ -1654,7 +1654,8 @@ holds **Fix Match…**. Other users' rows are unchanged. It opens
 its title on open, because the fields are not there while TMDB's episodes load.
 Once loaded it states the current match ("Current match: S0 E27 “The Sign”.",
 that TMDB no longer lists it, or that there is none), found by TMDB's episode
-id so a renumbered season still shows the right one, and offers a **Title** filter that ignores case and accents,
+id so a renumbered season still shows the right one (the pick is held by that id
+too), and offers a **Title** filter that ignores case and accents,
 a **Season** `NativeSelect` (a short filter list; it opens on the season of the
 current match, else the local season when TMDB lists it, else "All seasons"),
 and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
@@ -1665,7 +1666,8 @@ disabled until a listed episode is picked, and while it saves: the title holds
 focus for that time and gives it back if the match is refused
 (`useFocusHandoff`, §1.7), but not while the dialog fades out after a match. Saves for one episode run one at a time, so a pick
 made from a reopened dialog lands after the one still on its way. A refused
-match keeps the dialog open and toasts the server's reason; a match closes it, refetches the show queries
+match keeps the dialog open, toasts the server's reason and reads TMDB's list
+again; a match closes it, refetches the show queries
 and returns focus to the row's menu button. A list that fails to load is a
 `LoadErrorAlert` with the server's reason and a retry.
 

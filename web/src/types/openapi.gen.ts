@@ -1046,7 +1046,7 @@ export interface paths {
         get?: never;
         /**
          * Match a local episode to a TMDB episode of its show
-         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, or a season whose TMDB identity or episode numbering is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, a tmdb_id that is not the episode TMDB lists under those numbers, or a season whose TMDB identity or episode numbering is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.
          */
         put: operations["matchShowEpisode"];
         post?: never;
@@ -5655,6 +5655,8 @@ export interface components {
             data: components["schemas"]["ShowEpisodeTmdbCandidatesData"];
         };
         MatchShowEpisodeRequest: {
+            /** @description The candidate's tmdb_id. The match is refused with 400 when TMDB no longer lists this episode under the given season and episode number. */
+            tmdb_id: number;
             /** @description 0 is the specials. */
             tmdb_season_number: number;
             tmdb_episode_number: number;

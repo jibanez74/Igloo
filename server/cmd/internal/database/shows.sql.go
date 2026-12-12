@@ -37,6 +37,17 @@ func (q *Queries) ClearShowSeasonRetry(ctx context.Context, seasonID int64) erro
 	return err
 }
 
+const countShowEpisodeRetry = `-- name: CountShowEpisodeRetry :one
+SELECT COUNT(*) FROM show_episode_tmdb_retries WHERE episode_id = ?
+`
+
+func (q *Queries) CountShowEpisodeRetry(ctx context.Context, episodeID int64) (int64, error) {
+	row := q.queryRow(ctx, q.countShowEpisodeRetryStmt, countShowEpisodeRetry, episodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countShowEpisodeTmdbHolders = `-- name: CountShowEpisodeTmdbHolders :one
 SELECT COUNT(*) FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
 WHERE se.show_id = ? AND e.tmdb_id = ? AND e.id <> ?3
@@ -2984,7 +2995,7 @@ func (q *Queries) PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) e
 	return err
 }
 
-const recordShowEpisodeTmdbMiss = `-- name: RecordShowEpisodeTmdbMiss :execrows
+const recordShowEpisodeTmdbMiss = `-- name: RecordShowEpisodeTmdbMiss :exec
 UPDATE show_episode_tmdb_retries SET attempts = attempts + 1, last_attempt_at = ? WHERE episode_id = ?
 `
 
@@ -2993,13 +3004,9 @@ type RecordShowEpisodeTmdbMissParams struct {
 	EpisodeID     int64         `json:"episode_id"`
 }
 
-// A miss is recorded only on an episode that is still pending.
-func (q *Queries) RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) (int64, error) {
-	result, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.LastAttemptAt, arg.EpisodeID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error {
+	_, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.LastAttemptAt, arg.EpisodeID)
+	return err
 }
 
 const recordShowSeasonTmdbMiss = `-- name: RecordShowSeasonTmdbMiss :exec

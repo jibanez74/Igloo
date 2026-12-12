@@ -139,18 +139,19 @@ func (app *Application) MatchShowEpisode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Pointers: an omitted season must not read as season zero, the specials.
+	// The numbers say where TMDB lists the episode and the id says which one
+	// it is. A pointer: an omitted season must not read as the specials.
 	var payload struct {
+		TmdbID            int  `json:"tmdb_id"`
 		TmdbSeasonNumber  *int `json:"tmdb_season_number"`
-		TmdbEpisodeNumber *int `json:"tmdb_episode_number"`
+		TmdbEpisodeNumber int  `json:"tmdb_episode_number"`
 	}
 	err = helpers.ReadJSON(w, r, &payload)
-	if err != nil || payload.TmdbSeasonNumber == nil || payload.TmdbEpisodeNumber == nil ||
-		*payload.TmdbSeasonNumber < 0 || *payload.TmdbEpisodeNumber <= 0 {
-		helpers.ErrorJSON(w, errors.New("valid tmdb_season_number and tmdb_episode_number are required"), http.StatusBadRequest)
+	if err != nil || payload.TmdbSeasonNumber == nil || *payload.TmdbSeasonNumber < 0 || payload.TmdbEpisodeNumber <= 0 || payload.TmdbID <= 0 {
+		helpers.ErrorJSON(w, errors.New("valid tmdb_id, tmdb_season_number and tmdb_episode_number are required"), http.StatusBadRequest)
 		return
 	}
-	seasonNumber, episodeNumber := *payload.TmdbSeasonNumber, *payload.TmdbEpisodeNumber
+	seasonNumber, episodeNumber := *payload.TmdbSeasonNumber, payload.TmdbEpisodeNumber
 
 	if !app.ensureTmdbAvailable(w) {
 		return
@@ -173,7 +174,8 @@ func (app *Application) MatchShowEpisode(w http.ResponseWriter, r *http.Request)
 	var picked *tmdb.TVEpisode
 	if remote != nil {
 		for i, ep := range remote.Episodes {
-			if ep.EpisodeNumber == episodeNumber {
+			// TMDB may have renumbered the season since the list was read.
+			if ep.EpisodeNumber == episodeNumber && ep.ID == payload.TmdbID {
 				picked = &remote.Episodes[i]
 				break
 			}

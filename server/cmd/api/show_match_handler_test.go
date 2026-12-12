@@ -92,7 +92,7 @@ func TestShowEpisodeMatchRoutes_ErrorPaths(t *testing.T) {
 	app := setupTestApp(t)
 	fixture := seedPlaybackEpisode(t, app)
 	router := episodeMatchRouter(t, app, true)
-	pick := `{"tmdb_season_number":0,"tmdb_episode_number":3}`
+	pick := `{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":3}`
 	candidates := func(id string) *http.Request {
 		return httptest.NewRequest(http.MethodGet, "/api/shows/episodes/"+id+"/tmdb-candidates", nil)
 	}
@@ -116,10 +116,12 @@ func TestShowEpisodeMatchRoutes_ErrorPaths(t *testing.T) {
 
 	for _, body := range []string{
 		`{}`,
-		`{"tmdb_episode_number":3}`,
-		`{"tmdb_season_number":0}`,
-		`{"tmdb_season_number":-1,"tmdb_episode_number":3}`,
-		`{"tmdb_season_number":0,"tmdb_episode_number":0}`,
+		`{"tmdb_id":9003,"tmdb_episode_number":3}`,
+		`{"tmdb_id":9003,"tmdb_season_number":0}`,
+		`{"tmdb_id":9003,"tmdb_season_number":-1,"tmdb_episode_number":3}`,
+		`{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":0}`,
+		`{"tmdb_season_number":0,"tmdb_episode_number":3}`,
+		`{"tmdb_id":0,"tmdb_season_number":0,"tmdb_episode_number":3}`,
 	} {
 		w = httptest.NewRecorder()
 		router.ServeHTTP(w, match(known, body))
@@ -130,12 +132,14 @@ func TestShowEpisodeMatchRoutes_ErrorPaths(t *testing.T) {
 	serveOpenAPIExchange(t, router, "matchShowEpisode", match("999999", pick), http.StatusNotFound)
 
 	// TMDB serves no season 3, no episode 9 in the specials, no episode 2 in
-	// season 1, and nothing usable for season 4.
+	// season 1, and nothing usable for season 4; the last one names an episode
+	// TMDB now lists another one in place of.
 	for _, body := range []string{
-		`{"tmdb_season_number":3,"tmdb_episode_number":1}`,
-		`{"tmdb_season_number":0,"tmdb_episode_number":9}`,
-		`{"tmdb_season_number":1,"tmdb_episode_number":2}`,
-		`{"tmdb_season_number":4,"tmdb_episode_number":1}`,
+		`{"tmdb_id":3001,"tmdb_season_number":3,"tmdb_episode_number":1}`,
+		`{"tmdb_id":9009,"tmdb_season_number":0,"tmdb_episode_number":9}`,
+		`{"tmdb_id":70102,"tmdb_season_number":1,"tmdb_episode_number":2}`,
+		`{"tmdb_id":4001,"tmdb_season_number":4,"tmdb_episode_number":1}`,
+		`{"tmdb_id":9004,"tmdb_season_number":0,"tmdb_episode_number":3}`,
 	} {
 		w = serveOpenAPIExchange(t, router, "matchShowEpisode", match(known, body), http.StatusBadRequest)
 		if !strings.Contains(w.Body.String(), "TMDB has no such episode") {
@@ -171,7 +175,7 @@ func TestShowEpisodeMatchRoutes_RequireAdmin(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, episodeMatchPath(fixture.Episode2, "/tmdb-candidates"), nil)
 	serveOpenAPIExchange(t, router, "getShowEpisodeTmdbCandidates", req, http.StatusForbidden)
-	req = newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_season_number":0,"tmdb_episode_number":3}`)
+	req = newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":3}`)
 	serveOpenAPIExchange(t, router, "matchShowEpisode", req, http.StatusForbidden)
 }
 
@@ -185,7 +189,7 @@ func TestMatchShowEpisode_AppliesThePickedEpisode(t *testing.T) {
 	app.Artwork = artwork
 	router := episodeMatchRouter(t, app, true)
 
-	req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_season_number":0,"tmdb_episode_number":3}`)
+	req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":3}`)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	must.Status(t, w, http.StatusOK)
@@ -213,7 +217,7 @@ func TestMatchShowEpisode_AppliesThePickedEpisode(t *testing.T) {
 	}
 
 	// A matched episode can be corrected, and its old credits go with it.
-	req = newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_season_number":1,"tmdb_episode_number":3}`)
+	req = newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_id":70103,"tmdb_season_number":1,"tmdb_episode_number":3}`)
 	serveOpenAPIExchange(t, router, "matchShowEpisode", req, http.StatusOK)
 	episode, err = app.Queries.GetShowEpisode(ctx, fixture.Episode2)
 	must.NoErr(t, err)
@@ -234,7 +238,7 @@ func TestMatchShowEpisode_KeepsTheFilesPartMarker(t *testing.T) {
 	router := episodeMatchRouter(t, app, true)
 
 	for _, id := range []int64{fixture.Episode1, fixture.Episode2} {
-		req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(id, "/match"), `{"tmdb_season_number":0,"tmdb_episode_number":3}`)
+		req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(id, "/match"), `{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":3}`)
 		serveOpenAPIExchange(t, router, "matchShowEpisode", req, http.StatusOK)
 	}
 	first, err := app.Queries.GetShowEpisode(ctx, fixture.Episode1)
@@ -246,7 +250,7 @@ func TestMatchShowEpisode_KeepsTheFilesPartMarker(t *testing.T) {
 	}
 
 	// TMDB's own marker is not doubled.
-	marked := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_season_number":0,"tmdb_episode_number":4}`)
+	marked := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_id":9004,"tmdb_season_number":0,"tmdb_episode_number":4}`)
 	serveOpenAPIExchange(t, router, "matchShowEpisode", marked, http.StatusOK)
 	second, err = app.Queries.GetShowEpisode(ctx, fixture.Episode2)
 	must.NoErr(t, err)
@@ -255,7 +259,7 @@ func TestMatchShowEpisode_KeepsTheFilesPartMarker(t *testing.T) {
 	}
 
 	// A title that is not the picked episode's lends it no marker.
-	req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_season_number":1,"tmdb_episode_number":3}`)
+	req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_id":70103,"tmdb_season_number":1,"tmdb_episode_number":3}`)
 	serveOpenAPIExchange(t, router, "matchShowEpisode", req, http.StatusOK)
 	second, err = app.Queries.GetShowEpisode(ctx, fixture.Episode2)
 	must.NoErr(t, err)
@@ -276,7 +280,7 @@ func (c changingTmdb) GetSeasonDetails(ctx context.Context, id, season int) (*tm
 }
 
 func TestMatchShowEpisode_RechecksTheLibraryBeforeWriting(t *testing.T) {
-	pick := `{"tmdb_season_number":0,"tmdb_episode_number":3}`
+	pick := `{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":3}`
 	for _, tc := range []struct {
 		name   string
 		during string

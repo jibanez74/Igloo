@@ -222,6 +222,7 @@ describe("EpisodeMatchDialog", () => {
 
     await waitFor(() => expect(match).toHaveBeenCalledOnce());
     expect(bodyOf(match.mock.calls[0][0])).toEqual({
+      tmdb_id: 9001,
       tmdb_season_number: 0,
       tmdb_episode_number: 1,
     });
@@ -278,6 +279,60 @@ describe("EpisodeMatchDialog", () => {
     expect(useThisMatch(dialog)).toBeEnabled();
     expect(useThisMatch(dialog)).toHaveFocus();
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
+  });
+
+  // A refusal can mean TMDB's list changed under the dialog. The list is read
+  // again, and the pick stays on its episode, not on the number it had.
+  it("reloads the list after a refusal and keeps the pick on its episode", async () => {
+    const user = userEvent.setup();
+    const candidates = episodeTmdbCandidates();
+    let renumbered = false;
+    const fetchMock = stubShow({
+      [CANDIDATES]: () =>
+        jsonResponse({
+          error: false,
+          data: renumbered
+            ? {
+                ...candidates,
+                seasons: [
+                  {
+                    season_number: 1,
+                    name: "Season 1",
+                    episodes: [
+                      { tmdb_id: 1001, episode_number: 1, name: "Pilot", air_date: "" },
+                      { tmdb_id: 1002, episode_number: 2, name: "The Thaw", air_date: "" },
+                      { tmdb_id: 1004, episode_number: 3, name: "Interlude", air_date: "" },
+                      { tmdb_id: 1003, episode_number: 4, name: "Café Noir", air_date: "" },
+                    ],
+                  },
+                ],
+              }
+            : candidates,
+        }),
+      [MATCH]: () => {
+        renumbered = true;
+        return jsonResponse(
+          { error: true, message: "TMDB has no such episode for this show" },
+          400,
+        );
+      },
+    });
+
+    const dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[2]);
+    await user.click(useThisMatch(dialog));
+
+    await waitFor(() => expect(countFetchRequests(fetchMock, CANDIDATES)).toBe(2));
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(4));
+    expect(radioNames(dialog)).toEqual([
+      "S1 E1 Pilot",
+      "S1 E2 The Thaw",
+      "S1 E3 Interlude",
+      "S1 E4 Café Noir",
+    ]);
+    const radios = within(dialog).getAllByRole("radio");
+    expect(radios[3]).toBeChecked();
+    expect(radios[2]).not.toBeChecked();
   });
 
   it("shows the server's reason when the episodes cannot be listed, and retries", async () => {
@@ -379,7 +434,9 @@ describe("EpisodeMatchDialog", () => {
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 0));
     });
-    expect(sent).toEqual([{ tmdb_season_number: 1, tmdb_episode_number: 1 }]);
+    expect(sent).toEqual([
+      { tmdb_id: 1001, tmdb_season_number: 1, tmdb_episode_number: 1 },
+    ]);
     expect(
       within(dialog).getByRole("button", { name: /Use This Match…/ }),
     ).toBeDisabled();
@@ -388,8 +445,8 @@ describe("EpisodeMatchDialog", () => {
 
     await waitFor(() =>
       expect(sent).toEqual([
-        { tmdb_season_number: 1, tmdb_episode_number: 1 },
-        { tmdb_season_number: 1, tmdb_episode_number: 2 },
+        { tmdb_id: 1001, tmdb_season_number: 1, tmdb_episode_number: 1 },
+        { tmdb_id: 1002, tmdb_season_number: 1, tmdb_episode_number: 2 },
       ]),
     );
     await waitFor(() =>

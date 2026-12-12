@@ -20,6 +20,10 @@ import (
 
 var errStaleMetadata = errors.New("catalog ownership or TMDB identity changed during enrichment")
 
+// errEpisodeSettled is an episode whose retry was cleared since the scan
+// listed it: an admin matched it by hand, and it is no longer the scan's.
+var errEpisodeSettled = errors.New("the episode was matched by hand during enrichment")
+
 // Entity counts (shows, seasons, episodes) are unrelated to local file counts.
 // A failure leaves the retry marker and previous metadata in place.
 func (s *Scanner) attemptEnrichment(report *scanReport, name string, err error) error {
@@ -449,6 +453,11 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 			if contextErr != nil {
 				return contextErr
 			}
+			if errors.Is(err, errEpisodeSettled) {
+				report.status.EnrichmentProcessed++
+				s.publish(report)
+				continue
+			}
 			if matched || err != nil {
 				err = s.attemptEnrichment(report, episodeName(show, group.season, ep), err)
 			}
@@ -536,15 +545,7 @@ func (s *Scanner) failEpisodes(report *scanReport, show database.Show, count int
 // does not settle which one it is.
 func (s *Scanner) missEpisode(ctx context.Context, report *scanReport, show database.Show, season database.ShowSeason, ep database.ShowEpisode) error {
 	err := s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error {
-		recorded, err := q.RecordShowEpisodeTmdbMiss(ctx, database.RecordShowEpisodeTmdbMissParams{EpisodeID: ep.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
-		if err != nil {
-			return err
-		}
-		// The retry was cleared since the scan listed the episode: it is settled.
-		if recorded == 0 {
-			return errStaleMetadata
-		}
-		return nil
+		return q.RecordShowEpisodeTmdbMiss(ctx, database.RecordShowEpisodeTmdbMissParams{EpisodeID: ep.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
 	})
 	if err != nil {
 		return err
@@ -601,6 +602,13 @@ func (s *Scanner) commitMetadata(ctx context.Context, show database.Show, season
 			current, err := q.GetShowEpisode(ctx, episode.ID)
 			if err != nil {
 				return err
+			}
+			retries, err := q.CountShowEpisodeRetry(ctx, episode.ID)
+			if err != nil {
+				return err
+			}
+			if retries == 0 {
+				return errEpisodeSettled
 			}
 			if current.SeasonID != season.ID || current.EpisodeNumber != episode.EpisodeNumber || current.TmdbID != episode.TmdbID {
 				return errStaleMetadata

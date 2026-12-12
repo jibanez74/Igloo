@@ -144,6 +144,7 @@ function EpisodeMatchPicker({
     scope: { id: `episode-match-${episodeId}` },
     mutationFn: (candidate: Candidate) =>
       matchShowEpisode(episodeId, {
+        tmdb_id: candidate.tmdbId,
         tmdb_season_number: candidate.seasonNumber,
         tmdb_episode_number: candidate.episodeNumber,
       }),
@@ -151,6 +152,10 @@ function EpisodeMatchPicker({
     onSuccess: (response, candidate) => {
       if (response.error) {
         showActionFailed(FAILURE, response);
+        // TMDB's list may have changed under the dialog: read it again.
+        void queryClient.invalidateQueries({
+          queryKey: showEpisodeTmdbCandidatesQueryOpts(episodeId).queryKey,
+        });
         return;
       }
       invalidateLibraryQueries(queryClient, "shows");
@@ -221,7 +226,8 @@ function EpisodeMatchList({
   useFocusHandoff(listRef, titleRef, { returns: open });
   const [title, setTitle] = useState("");
   const [pickedSeason, setPickedSeason] = useState<string | null>(null);
-  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  // The pick is TMDB's id, so it stays on its episode when the list reloads.
+  const [pickedId, setPickedId] = useState<number | null>(null);
 
   const all: Candidate[] = seasons.flatMap(season =>
     season.episodes.map(candidate => ({
@@ -239,7 +245,6 @@ function EpisodeMatchList({
   const current = matched
     ? all.find(candidate => candidate.tmdbId === episode.tmdb_id.Int64)
     : undefined;
-  const currentKey = current?.key ?? null;
 
   // Opens on the season that holds the current match, else the local one.
   const homeSeason = current?.seasonNumber ?? episode.season_number;
@@ -255,8 +260,8 @@ function EpisodeMatchList({
       (season === ALL_SEASONS || String(candidate.seasonNumber) === season) &&
       foldTitle(candidate.name).includes(wanted),
   );
-  const selectedKey = pickedKey ?? currentKey;
-  const selected = shown.find(candidate => candidate.key === selectedKey);
+  const selectedId = pickedId ?? current?.tmdbId;
+  const selected = shown.find(candidate => candidate.tmdbId === selectedId);
 
   const inputId = (candidate: Candidate) => `${pickerId}-${candidate.key}`;
   const noteId = `${pickerId}-current`;
@@ -267,7 +272,7 @@ function EpisodeMatchList({
   ) =>
     handleRadioListKey(event, shown, index, {
       inputId,
-      onSelect: candidate => setPickedKey(candidate.key),
+      onSelect: candidate => setPickedId(candidate.tmdbId),
     });
 
   let currentNote = "Not matched to a TMDB episode yet.";
@@ -337,7 +342,7 @@ function EpisodeMatchList({
         {shown.length > 0 && (
           <ul className="max-h-72 space-y-2 overflow-y-auto">
             {shown.map((candidate, index) => {
-              const isCurrent = candidate.key === currentKey;
+              const isCurrent = candidate === current;
 
               return (
                 <RadioCard
@@ -345,8 +350,8 @@ function EpisodeMatchList({
                   as="li"
                   id={inputId(candidate)}
                   name={`${pickerId}-episode`}
-                  checked={candidate.key === selectedKey}
-                  onChange={() => setPickedKey(candidate.key)}
+                  checked={candidate === selected}
+                  onChange={() => setPickedId(candidate.tmdbId)}
                   onKeyDown={event => handleArrowKey(event, index)}
                   aria-describedby={isCurrent ? noteId : undefined}
                   footer={

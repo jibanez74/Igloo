@@ -102,6 +102,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.countPlaylistTracksStmt, err = db.PrepareContext(ctx, countPlaylistTracks); err != nil {
 		return nil, fmt.Errorf("error preparing query CountPlaylistTracks: %w", err)
 	}
+	if q.countShowEpisodeRetryStmt, err = db.PrepareContext(ctx, countShowEpisodeRetry); err != nil {
+		return nil, fmt.Errorf("error preparing query CountShowEpisodeRetry: %w", err)
+	}
 	if q.countShowEpisodeTmdbHoldersStmt, err = db.PrepareContext(ctx, countShowEpisodeTmdbHolders); err != nil {
 		return nil, fmt.Errorf("error preparing query CountShowEpisodeTmdbHolders: %w", err)
 	}
@@ -1588,6 +1591,11 @@ func (q *Queries) Close() error {
 	if q.countPlaylistTracksStmt != nil {
 		if cerr := q.countPlaylistTracksStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countPlaylistTracksStmt: %w", cerr)
+		}
+	}
+	if q.countShowEpisodeRetryStmt != nil {
+		if cerr := q.countShowEpisodeRetryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countShowEpisodeRetryStmt: %w", cerr)
 		}
 	}
 	if q.countShowEpisodeTmdbHoldersStmt != nil {
@@ -3910,6 +3918,7 @@ type Queries struct {
 	countMusicAppleAlbumCandidatesStmt             *sql.Stmt
 	countPlaylistMoviesStmt                        *sql.Stmt
 	countPlaylistTracksStmt                        *sql.Stmt
+	countShowEpisodeRetryStmt                      *sql.Stmt
 	countShowEpisodeTmdbHoldersStmt                *sql.Stmt
 	countShowRetriesStmt                           *sql.Stmt
 	countShowsForGenreStmt                         *sql.Stmt
@@ -4393,6 +4402,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		countMusicAppleAlbumCandidatesStmt:             q.countMusicAppleAlbumCandidatesStmt,
 		countPlaylistMoviesStmt:                        q.countPlaylistMoviesStmt,
 		countPlaylistTracksStmt:                        q.countPlaylistTracksStmt,
+		countShowEpisodeRetryStmt:                      q.countShowEpisodeRetryStmt,
 		countShowEpisodeTmdbHoldersStmt:                q.countShowEpisodeTmdbHoldersStmt,
 		countShowRetriesStmt:                           q.countShowRetriesStmt,
 		countShowsForGenreStmt:                         q.countShowsForGenreStmt,

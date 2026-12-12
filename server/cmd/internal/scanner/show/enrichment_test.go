@@ -936,16 +936,18 @@ func TestShowCombinedFileTitlesMatchEachEpisode(t *testing.T) {
 }
 
 // An admin's pick made after the scan listed its work settles the episode: the
-// scan neither matches it again nor marks it unmatched.
+// scan does not place it again, so its file title holds no TMDB episode against
+// another episode's number.
 func TestShowEpisodeMatchedByHandAfterTheScanListedItIsLeftAlone(t *testing.T) {
 	s, _, root := setupScanner(t)
-	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E05 - Mystery.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01 - Second.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E02.mkv"), "b")
 	client := showOnTMDB(remoteSeason(1, "Pilot", "Second"))
 	listed := client.showHook
 	client.showHook = func(id int) (*tmdb.TVShow, error) {
-		_, err := s.DB.Exec("UPDATE show_episodes SET tmdb_id = 1002, tmdb_season_number = 1, tmdb_episode_number = 2, name = 'Second'")
+		_, err := s.DB.Exec("UPDATE show_episodes SET tmdb_id = 1001, tmdb_season_number = 1, tmdb_episode_number = 1, name = 'Pilot' WHERE episode_number = 1")
 		if err == nil {
-			_, err = s.DB.Exec("DELETE FROM show_episode_tmdb_retries")
+			_, err = s.DB.Exec("DELETE FROM show_episode_tmdb_retries WHERE episode_id = (SELECT id FROM show_episodes WHERE episode_number = 1)")
 		}
 		if err != nil {
 			return nil, err
@@ -954,10 +956,10 @@ func TestShowEpisodeMatchedByHandAfterTheScanListedItIsLeftAlone(t *testing.T) {
 	}
 	s.Tmdb = client
 	scanOK(t, s, root)
-	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 5}: "Second @ S01E02"})
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Pilot @ S01E01", {1, 2}: "Second @ S01E02"})
 	status := s.Status()
 	retries := scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries")
-	if status.EnrichmentTotal != 3 || status.EnrichmentProcessed != 3 || status.Enriched != 2 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 0 || len(status.Issues) != 0 || retries != 0 {
+	if status.EnrichmentTotal != 4 || status.EnrichmentProcessed != 4 || status.Enriched != 3 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 0 || len(status.Issues) != 0 || retries != 0 {
 		t.Fatalf("matched by hand: %+v retries=%d", status, retries)
 	}
 }
@@ -1000,32 +1002,45 @@ func TestShowNumberDoesNotTakeAnEpisodeMatchedByHandDuringTheScan(t *testing.T) 
 	}
 }
 
-// A miss is recorded only on an episode that is still pending: a manual match
-// that kept the TMDB identity cleared the retry, and the scan does not put it
-// back.
-func TestShowMissIsNotRecordedOnceTheRetryIsCleared(t *testing.T) {
-	s, _, root := setupScanner(t)
-	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01.mkv"), "a")
-	client := showOnTMDB(remoteSeason(1, "Pilot", "Second"))
-	s.Tmdb = client
-	scanOK(t, s, root)
-	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Pilot @ S01E01"})
-	_, err := s.DB.Exec("INSERT INTO show_episode_tmdb_retries(episode_id) SELECT id FROM show_episodes")
-	must.NoErr(t, err)
-	client.seasonHook = func(_, number int) (*tmdb.TVSeason, error) {
-		_, err := s.DB.Exec("DELETE FROM show_episode_tmdb_retries")
-		if err != nil {
-			return nil, err
-		}
-		remote := remoteSeason(number, "Pilot", "Second")
-		remote.Episodes = remote.Episodes[1:]
-		return remote, nil
+// The commit rechecks that the episode is still pending. A manual match clears
+// the retry even when it keeps the TMDB identity, and the scan then neither
+// overwrites the match nor records a miss; the episode is not a failure.
+func TestShowEpisodeSettledDuringTheScanIsNotWritten(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		listed int
+	}{
+		{"the scan would match it", 0},
+		{"the scan would miss it", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, root := setupScanner(t)
+			scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01.mkv"), "a")
+			client := showOnTMDB(remoteSeason(1, "Pilot", "Second"))
+			s.Tmdb = client
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Pilot @ S01E01"})
+			_, err := s.DB.Exec("INSERT INTO show_episode_tmdb_retries(episode_id) SELECT id FROM show_episodes")
+			must.NoErr(t, err)
+			client.seasonHook = func(_, number int) (*tmdb.TVSeason, error) {
+				_, err := s.DB.Exec("UPDATE show_episodes SET name = 'Picked', tmdb_season_number = 2")
+				if err == nil {
+					_, err = s.DB.Exec("DELETE FROM show_episode_tmdb_retries")
+				}
+				if err != nil {
+					return nil, err
+				}
+				remote := remoteSeason(number, "Pilot", "Second")
+				remote.Episodes = remote.Episodes[tc.listed:]
+				return remote, nil
+			}
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Picked @ S02E01"})
+			status := s.Status()
+			retries := scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries")
+			if retries != 0 || status.EnrichmentTotal != 1 || status.EnrichmentProcessed != 1 || status.Enriched != 0 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 0 || len(status.Issues) != 0 {
+				t.Fatalf("settled episode: %+v retries=%d", status, retries)
+			}
+		})
 	}
-	scanOK(t, s, root)
-	status := s.Status()
-	retries := scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries")
-	if retries != 0 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 1 {
-		t.Fatalf("cleared retry: %+v retries=%d", status, retries)
-	}
-	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Pilot @ S01E01"})
 }

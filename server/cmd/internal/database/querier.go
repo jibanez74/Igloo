@@ -48,6 +48,7 @@ type Querier interface {
 	CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error)
 	CountPlaylistMovies(ctx context.Context, playlistID int64) (int64, error)
 	CountPlaylistTracks(ctx context.Context, playlistID int64) (int64, error)
+	CountShowEpisodeRetry(ctx context.Context, episodeID int64) (int64, error)
 	CountShowEpisodeTmdbHolders(ctx context.Context, arg CountShowEpisodeTmdbHoldersParams) (int64, error)
 	CountShowRetries(ctx context.Context) (int64, error)
 	CountShowsForGenre(ctx context.Context, genreID int64) (int64, error)
@@ -568,8 +569,7 @@ type Querier interface {
 	ReconcileMusicArtistSort(ctx context.Context, id int64) error
 	RecordMovieTmdbMiss(ctx context.Context, arg RecordMovieTmdbMissParams) error
 	RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error
-	// A miss is recorded only on an episode that is still pending.
-	RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) (int64, error)
+	RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error
 	RecordShowSeasonTmdbMiss(ctx context.Context, arg RecordShowSeasonTmdbMissParams) error
 	RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error
 	// A Spotify lock with no id would keep the album from being matched.
