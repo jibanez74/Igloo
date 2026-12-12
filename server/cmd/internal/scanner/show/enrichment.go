@@ -294,10 +294,6 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 	if item.seasonUnlisted[season.ID] {
 		return pendingEpisodes, nil
 	}
-	entities := len(pendingEpisodes)
-	if pending {
-		entities++
-	}
 	remote, err := s.fetchSeason(ctx, breaker, show, int(season.SeasonNumber))
 	contextErr := ctx.Err()
 	if contextErr != nil {
@@ -310,10 +306,11 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 		}
 	}
 	if err != nil {
-		report.status.EnrichmentProcessed += entities
-		report.status.EnrichmentFailed += entities
-		report.Issue(seasonName(show, *season), scanner.PhaseEnrichment, reasonEnrichment)
-		s.publish(report)
+		affected := make(map[int64]bool, len(pendingEpisodes))
+		for _, ep := range pendingEpisodes {
+			affected[ep.ID] = true
+		}
+		s.failDependents(ctx, report, show.ID, seasonName(show, *season), pending, affected)
 		return nil, err
 	}
 	unlisted := remote == nil
@@ -357,20 +354,19 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 	if len(pending) == 0 {
 		return nil
 	}
-	count := 0
-	for _, group := range pending {
-		count += len(group.episodes)
-	}
 	titles, err := s.episodeFileTitles(ctx, show.ID)
 	var claimed []database.GetShowEpisodeTmdbClaimsRow
 	if err == nil {
 		claimed, err = s.Queries.GetShowEpisodeTmdbClaims(ctx, show.ID)
 	}
 	if err != nil {
-		canceled := ctx.Err() != nil
-		if !canceled {
-			s.failEpisodes(report, show, count)
+		affected := make(map[int64]bool)
+		for _, group := range pending {
+			for _, ep := range group.episodes {
+				affected[ep.ID] = true
+			}
 		}
+		s.failDependents(ctx, report, show.ID, show.DirectoryPath, false, affected)
 		return err
 	}
 	claims := make(map[int]int64, len(claimed))
@@ -417,7 +413,7 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 	// A stopped run leaves what it did not reach uncounted.
 	failed := len(waiting) > 0 && (loadErr != nil || !breaker.Stopped)
 	if failed {
-		s.failEpisodes(report, show, len(waiting))
+		s.failDependents(ctx, report, show.ID, show.DirectoryPath, false, waiting)
 	}
 	locals = slices.DeleteFunc(locals, func(local localEpisode) bool { return waiting[local.id] })
 	// The show's other unmatched episodes are not placed in this pass: they
@@ -531,12 +527,40 @@ func (s *Scanner) fetchRemainingSeasons(ctx context.Context, breaker *scanner.Pr
 	return true, nil
 }
 
-// failEpisodes counts episodes that could not be matched this scan under one
-// issue for the show. Their retry markers stay, so the next scan asks again.
-func (s *Scanner) failEpisodes(report *scanReport, show database.Show, count int) {
-	report.status.EnrichmentProcessed += count
-	report.status.EnrichmentFailed += count
-	report.Issue(show.DirectoryPath, scanner.PhaseEnrichment, reasonEnrichment)
+// A manual match can clear a retry while TMDB is answering, even without
+// changing the episode's identity. Keep the recheck and report together under
+// the same mutex as Fix Match. The season's own failure is independent.
+func (s *Scanner) failDependents(ctx context.Context, report *scanReport, showID int64, name string, seasonPending bool, affected map[int64]bool) {
+	s.ScannerDBMu.Lock()
+	defer s.ScannerDBMu.Unlock()
+
+	var retries []database.GetShowPendingEpisodesRow
+	var err error
+	if len(affected) > 0 {
+		retries, err = s.Queries.GetShowPendingEpisodes(ctx, showID)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	processed, failed := len(affected), 0
+	if err != nil {
+		s.Logger.Warn("could not recheck pending episodes", "show_id", showID, "error", err)
+		failed = processed
+	}
+	for _, retry := range retries {
+		if affected[retry.EpisodeID] {
+			failed++
+		}
+	}
+	if seasonPending {
+		processed++
+		failed++
+	}
+	report.status.EnrichmentProcessed += processed
+	report.status.EnrichmentFailed += failed
+	if failed > 0 {
+		report.Issue(name, scanner.PhaseEnrichment, reasonEnrichment)
+	}
 	s.publish(report)
 }
 
