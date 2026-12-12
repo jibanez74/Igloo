@@ -2862,6 +2862,20 @@ func (q *Queries) MoveShowFile(ctx context.Context, arg MoveShowFileParams) (int
 	return result.RowsAffected()
 }
 
+const nameUnmatchedShowEpisode = `-- name: NameUnmatchedShowEpisode :exec
+UPDATE show_episodes SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tmdb_id IS NULL
+`
+
+type NameUnmatchedShowEpisodeParams struct {
+	Name string `json:"name"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) NameUnmatchedShowEpisode(ctx context.Context, arg NameUnmatchedShowEpisodeParams) error {
+	_, err := q.exec(ctx, q.nameUnmatchedShowEpisodeStmt, nameUnmatchedShowEpisode, arg.Name, arg.ID)
+	return err
+}
+
 const pruneShow = `-- name: PruneShow :exec
 DELETE FROM shows WHERE shows.id = ? AND NOT EXISTS (SELECT 1 FROM show_seasons s WHERE s.show_id = shows.id)
 `
@@ -2935,18 +2949,6 @@ type RecordShowTmdbMissParams struct {
 
 func (q *Queries) RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error {
 	_, err := q.exec(ctx, q.recordShowTmdbMissStmt, recordShowTmdbMiss, arg.ShowID, arg.LastAttemptAt)
-	return err
-}
-
-const resetShowFileEpisodeRetries = `-- name: ResetShowFileEpisodeRetries :exec
-UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
-WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?)
-`
-
-// A renamed file may now carry the episode title, so its unmatched episodes
-// are asked for again on this scan.
-func (q *Queries) ResetShowFileEpisodeRetries(ctx context.Context, fileID int64) error {
-	_, err := q.exec(ctx, q.resetShowFileEpisodeRetriesStmt, resetShowFileEpisodeRetries, fileID)
 	return err
 }
 

@@ -151,9 +151,7 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 		if err != nil || rows == 0 {
 			return false, err
 		}
-		// The new name may carry the episode title the old one lacked.
-		err = q.ResetShowFileEpisodeRetries(ctx, move.From.ID)
-		return true, err
+		return true, nil
 	}, func() {
 		s.InvalidateCommittedShowFile(entry.ID, entry.Episodes)
 	})
@@ -171,7 +169,10 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 	delete(scan.index, old)
 	entry.FilePath = move.To
 	relink := !slices.Equal(move.before.episodes, move.local.episodes)
-	if relink {
+	// A new title is processed like new numbers: an unmatched episode is
+	// named by it and tried again at once.
+	retitled := !slices.Equal(episodeTitles(filepath.Base(old), len(move.before.episodes)), episodeTitles(filepath.Base(move.To), len(move.local.episodes)))
+	if relink || retitled {
 		entry.FileFingerprint = scanner.FileFingerprint{}
 	}
 	scan.index[move.To] = entry

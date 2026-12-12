@@ -161,7 +161,8 @@ func (s *Scanner) enrich(ctx context.Context, report *scanReport) error {
 // A show that cannot be resolved this run drops its descendants from the
 // total instead of counting them as failures. Episodes are matched after
 // every season has answered, because a title can name an episode TMDB lists
-// under another season.
+// under another season. fetched holds each season's answer, nil for a season
+// TMDB does not list.
 func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, item pendingShow) error {
 	show := item.show
 	var details *tmdb.TVShow
@@ -195,6 +196,7 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 	}
 	fetched := make(map[int]*tmdb.TVSeason)
 	var pending []seasonEpisodes
+	complete := true
 	for _, season := range item.seasons {
 		if breaker.Stopped {
 			break
@@ -205,6 +207,7 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 			return contextErr
 		}
 		if err != nil {
+			complete = false
 			s.Logger.Warn("show season enrichment pending", "show_id", show.ID, "season", season.SeasonNumber, "error", err)
 			continue
 		}
@@ -212,7 +215,7 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 			pending = append(pending, seasonEpisodes{season: season, episodes: episodes})
 		}
 	}
-	return s.enrichEpisodes(ctx, report, breaker, show, details, fetched, pending)
+	return s.enrichEpisodes(ctx, report, breaker, show, details, fetched, pending, complete)
 }
 
 // fetchSeason returns (nil, nil) when TMDB does not list the season.
@@ -265,6 +268,7 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 		return nil, nil
 	}
 	if item.seasonUnlisted[season.ID] {
+		fetched[int(season.SeasonNumber)] = nil
 		return pendingEpisodes, nil
 	}
 	entities := len(pendingEpisodes)
@@ -304,6 +308,7 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 		s.publish(report)
 	}
 	if unlisted {
+		fetched[int(season.SeasonNumber)] = nil
 		return pendingEpisodes, nil
 	}
 	fetched[remote.SeasonNumber] = remote
@@ -322,17 +327,26 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 // enrichEpisodes matches a show's pending episodes against the seasons already
 // fetched. An episode whose file title does not name the TMDB episode under
 // its own number needs every season TMDB lists; a library that agrees with
-// TMDB makes no further request.
-func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, show database.Show, details *tmdb.TVShow, fetched map[int]*tmdb.TVSeason, pending []seasonEpisodes) error {
+// TMDB makes no further request. complete is false when a season of the show
+// failed: like a failed load of the other seasons, that leaves every episode
+// its own title does not confirm for a later scan, because a title that could
+// not be placed may name the episode a number would take.
+func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, show database.Show, details *tmdb.TVShow, fetched map[int]*tmdb.TVSeason, pending []seasonEpisodes, complete bool) error {
 	if len(pending) == 0 {
 		return nil
 	}
+	count := 0
+	for _, group := range pending {
+		count += len(group.episodes)
+	}
 	titles, err := s.episodeFileTitles(ctx, show.ID)
 	if err != nil {
+		s.failEpisodes(report, show, count)
 		return err
 	}
 	claimed, err := s.Queries.GetShowEpisodeTmdbClaims(ctx, show.ID)
 	if err != nil {
+		s.failEpisodes(report, show, count)
 		return err
 	}
 	claims := make(map[int]int64, len(claimed))
@@ -344,39 +358,46 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 	}
 	catalog := newEpisodeCatalog(slices.Collect(maps.Values(fetched)))
 	var locals []localEpisode
-	// waiting holds the episodes whose title does not name the TMDB episode
-	// under their own number: only the whole show can place them.
+	// waiting holds the episodes their own title does not confirm. One with a
+	// title needs the whole show to be placed.
 	waiting := make(map[int64]bool)
+	wholeShow := false
 	for _, group := range pending {
 		for _, ep := range group.episodes {
 			local := localEpisode{id: ep.ID, season: int(group.season.SeasonNumber), number: int(ep.EpisodeNumber), title: titles[ep.ID]}
 			locals = append(locals, local)
+			confirmed := catalog.agrees(local)
+			if confirmed {
+				continue
+			}
+			waiting[ep.ID] = true
 			key, _ := titleKey(local.title)
-			settled := key == "" || catalog.agrees(local)
-			if !settled {
-				waiting[ep.ID] = true
+			if key != "" {
+				wholeShow = true
 			}
 		}
 	}
-	if len(waiting) > 0 {
-		loaded, err := s.fetchRemainingSeasons(ctx, breaker, show, details, fetched)
+	complete = complete && !breaker.Stopped
+	if complete && wholeShow {
+		complete, err = s.fetchRemainingSeasons(ctx, breaker, show, details, fetched)
 		contextErr := ctx.Err()
 		if contextErr != nil {
 			return contextErr
 		}
 		if err != nil {
-			report.status.EnrichmentProcessed += len(waiting)
-			report.status.EnrichmentFailed += len(waiting)
-			report.Issue(show.DirectoryPath, scanner.PhaseEnrichment, reasonEnrichment)
-			s.publish(report)
 			s.Logger.Warn("show episodes pending: TMDB seasons unavailable", "show_id", show.ID, "error", err)
 		}
-		if loaded {
-			clear(waiting)
-			catalog = newEpisodeCatalog(slices.Collect(maps.Values(fetched)))
-		}
-		locals = slices.DeleteFunc(locals, func(local localEpisode) bool { return waiting[local.id] })
+		catalog = newEpisodeCatalog(slices.Collect(maps.Values(fetched)))
 	}
+	if complete {
+		clear(waiting)
+	}
+	// A stopped run leaves what it did not reach uncounted.
+	failed := len(waiting) > 0 && !breaker.Stopped
+	if failed {
+		s.failEpisodes(report, show, len(waiting))
+	}
+	locals = slices.DeleteFunc(locals, func(local localEpisode) bool { return waiting[local.id] })
 	matches := matchEpisodes(locals, catalog, claims)
 	for _, group := range pending {
 		for _, ep := range group.episodes {
@@ -425,9 +446,9 @@ func (s *Scanner) episodeFileTitles(ctx context.Context, showID int64) (map[int6
 	return titles, nil
 }
 
-// fetchRemainingSeasons adds every season TMDB lists for the show to fetched.
-// loaded is false when the run stopped or a request failed, which leaves the
-// whole-show matches for a later scan.
+// fetchRemainingSeasons adds every season TMDB lists for the show to fetched,
+// leaving out the seasons this scan already has an answer for. loaded is false
+// when the run stopped or a request failed.
 func (s *Scanner) fetchRemainingSeasons(ctx context.Context, breaker *scanner.ProviderBreaker, show database.Show, details *tmdb.TVShow, fetched map[int]*tmdb.TVSeason) (loaded bool, err error) {
 	if breaker.Stopped {
 		return false, nil
@@ -450,11 +471,18 @@ func (s *Scanner) fetchRemainingSeasons(ctx context.Context, breaker *scanner.Pr
 		if err != nil {
 			return false, err
 		}
-		if remote != nil {
-			fetched[remote.SeasonNumber] = remote
-		}
+		fetched[listed.SeasonNumber] = remote
 	}
 	return true, nil
+}
+
+// failEpisodes counts episodes that could not be matched this scan under one
+// issue for the show. Their retry markers stay, so the next scan asks again.
+func (s *Scanner) failEpisodes(report *scanReport, show database.Show, count int) {
+	report.status.EnrichmentProcessed += count
+	report.status.EnrichmentFailed += count
+	report.Issue(show.DirectoryPath, scanner.PhaseEnrichment, reasonEnrichment)
+	s.publish(report)
 }
 
 // missEpisode records that nothing identified the episode this scan: TMDB

@@ -146,6 +146,13 @@ func TestEpisodeTitles(t *testing.T) {
 		titles   []string
 	}{
 		{"Superman The Animated Series (1996) - S04E01 - The Demon Reborn.mkv", 1, []string{"The Demon Reborn"}},
+		{"Show.S01E01.WEB.H264-GRP.mkv", 1, nil},
+		{"Show.S01E01.Pilot.WEB.h264-GRP.mkv", 1, []string{"Pilot"}},
+		{"Show.S01E01.Pilot.AMZN.WEB-DL.DDP5.1.H.264-GRP.mkv", 1, []string{"Pilot"}},
+		{"Show.S01E01.HEVC.x265-GRP.mkv", 1, nil},
+		{"Show.S01E01.Pilot.XviD-GRP.avi", 1, []string{"Pilot"}},
+		{"Show - S01E01 - The Web of Lies x265.mkv", 1, []string{"The Web of Lies"}},
+		{"Show.S01E01.Charlottes.Web.720p.mkv", 1, []string{"Charlottes Web"}},
 		{"Superman The Animated Series (1996) - S04E02 - Legacy (1).mkv", 1, []string{"Legacy (1)"}},
 		{"Bluey (2018) - S03E50 - Surprise! WEBDL-1080p.mkv", 1, []string{"Surprise!"}},
 		{"Friends (1994) - S06E20 - The One with Mac and C.H.E.E.S.E. Bluray-1080p.mkv", 1, []string{"The One with Mac and C.H.E.E.S.E"}},

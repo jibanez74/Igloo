@@ -27,7 +27,7 @@ type episodeMatch struct {
 	part int
 }
 
-var partMarker = regexp.MustCompile(`[\s,:;(\-]+(?:(?:part|pt)\.?\s*(\d{1,2}|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\)?|\((\d{1,2})\))\s*$`)
+var partMarker = regexp.MustCompile(`[\s,:;(\-]+(?:(?:part|pt)\.?\s*(\d{1,2}|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\)?|\((\d{1,2})\))[\s.!?]*$`)
 var partNumbers = map[string]int{
 	"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10,
 	"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -74,6 +74,7 @@ func titleKey(title string) (string, int) {
 // episodeCatalog is the TMDB episodes of one show that a scan has fetched.
 type episodeCatalog struct {
 	episodes []tmdb.TVEpisode
+	keys     []string
 	parts    []int
 	byTitle  map[string][]int
 	byNumber map[[2]int]int
@@ -82,10 +83,15 @@ type episodeCatalog struct {
 func newEpisodeCatalog(seasons []*tmdb.TVSeason) *episodeCatalog {
 	catalog := &episodeCatalog{byTitle: make(map[string][]int), byNumber: make(map[[2]int]int)}
 	for _, season := range seasons {
+		// A season TMDB does not list is held as nil.
+		if season == nil {
+			continue
+		}
 		for _, episode := range season.Episodes {
 			index := len(catalog.episodes)
 			key, part := titleKey(episode.Name)
 			catalog.episodes = append(catalog.episodes, episode)
+			catalog.keys = append(catalog.keys, key)
 			catalog.parts = append(catalog.parts, part)
 			catalog.byNumber[[2]int{episode.SeasonNumber, episode.EpisodeNumber}] = index
 			if key != "" {
@@ -96,16 +102,21 @@ func newEpisodeCatalog(seasons []*tmdb.TVSeason) *episodeCatalog {
 	return catalog
 }
 
-// titled finds the TMDB episode a local title names. An exact title wins.
-// Failing that, a title that differs only in one side carrying a part marker
-// matches: TMDB lists whole an episode the files split, or labels a part the
-// file does not. Several candidates settle on the local season, then the
-// local number. ambiguous reports a title that fits more than one episode.
+// titled finds the TMDB episode a local title names. The episode under the
+// local number wins when the title agrees with it, so the answer does not
+// depend on which other seasons are loaded. Then an exact title wins. Failing
+// that, a title that differs only in one side carrying a part marker matches:
+// TMDB lists whole an episode the files split, or labels a part the file does
+// not. Several candidates settle on the local season, then the local number.
+// ambiguous reports a title that fits more than one episode.
 func (c *episodeCatalog) titled(local localEpisode) (match episodeMatch, found, ambiguous bool) {
 	key, part := titleKey(local.title)
 	candidates := c.byTitle[key]
 	if key == "" || len(candidates) == 0 {
 		return match, false, false
+	}
+	if c.agrees(local) {
+		candidates = []int{c.byNumber[[2]int{local.season, local.number}]}
 	}
 	var exact, loose []int
 	for _, index := range candidates {
@@ -159,23 +170,24 @@ func (c *episodeCatalog) settle(local localEpisode, candidates []int) (int, bool
 
 // agrees reports whether the TMDB episode under the local season and number
 // is the one the local title names, which settles the episode without the
-// rest of the show.
+// rest of the show. Part markers may differ only by one side having none.
 func (c *episodeCatalog) agrees(local localEpisode) bool {
 	index, listed := c.byNumber[[2]int{local.season, local.number}]
 	if !listed {
 		return false
 	}
 	key, part := titleKey(local.title)
-	remoteKey, remotePart := titleKey(c.episodes[index].Name)
+	remotePart := c.parts[index]
 	sameParts := part == remotePart || part == 0 || remotePart == 0
-	return key == remoteKey && sameParts
+	return key != "" && key == c.keys[index] && sameParts
 }
 
 // matchEpisodes pairs local episodes with TMDB episodes. Titles are settled
 // for every episode first; an episode whose title names nothing then takes
 // the TMDB episode under its own season and number, unless another local
-// episode holds it or it is a special. claims maps TMDB episode ids to the local episodes that
-// already hold them. An episode missing from the result has no match.
+// episode holds it or it is a special. claims maps TMDB episode ids to the
+// local episodes that already hold them. An episode missing from the result
+// has no match.
 func matchEpisodes(locals []localEpisode, catalog *episodeCatalog, claims map[int]int64) map[int64]episodeMatch {
 	matches := make(map[int64]episodeMatch, len(locals))
 	holders := maps.Clone(claims)

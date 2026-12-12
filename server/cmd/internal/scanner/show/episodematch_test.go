@@ -18,6 +18,8 @@ func TestTitleKey(t *testing.T) {
 		{"Legacy - Pt. 2", "legacy", 2},
 		{"Legacy (Part 2)", "legacy", 2},
 		{"Road Rally Part 1", "roadrally", 1},
+		{"Finale (2)!", "finale", 2},
+		{"Finale, Part 2.", "finale", 2},
 		// A title that is only a part marker is the title.
 		{"Part One", "partone", 0},
 		{"(1)", "1", 0},
@@ -155,6 +157,20 @@ func TestMatchEpisodes(t *testing.T) {
 			[]localEpisode{{1, 0, 1, "Brainiac Attacks!"}, {2, 0, 2, ""}},
 			nil,
 			[]want{none, {0, 2, 0}},
+		},
+		{
+			"an agreeing own number beats the same title elsewhere",
+			[]*tmdb.TVSeason{remoteSeason(0, "Pilot"), remoteSeason(1, "Pilot (1)", "Pilot (2)")},
+			[]localEpisode{{1, 1, 1, "Pilot"}},
+			nil,
+			[]want{{1, 1, 0}},
+		},
+		{
+			"an agreeing own number beats an exact part elsewhere",
+			[]*tmdb.TVSeason{remoteSeason(1, "Finale"), remoteSeason(2, "Opening", "Other", "Finale (2)")},
+			[]localEpisode{{1, 1, 1, "Finale (2)"}},
+			nil,
+			[]want{{1, 1, 2}},
 		},
 		{
 			"both parts on TMDB, one unparted file",

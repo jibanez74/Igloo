@@ -113,6 +113,9 @@ SELECT * FROM show_episodes WHERE id = ?;
 -- name: UpsertLocalShowEpisode :one
 INSERT INTO show_episodes (season_id, episode_number, name) VALUES (?, ?, ?) ON CONFLICT (season_id, episode_number) DO UPDATE SET id = show_episodes.id RETURNING *;
 
+-- name: NameUnmatchedShowEpisode :exec
+UPDATE show_episodes SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tmdb_id IS NULL;
+
 -- name: UpdateShowEpisodeMetadata :exec
 UPDATE show_episodes SET name = ?, tmdb_id = ?, tmdb_season_number = ?, tmdb_episode_number = ?, overview = ?, air_date = ?, still_path_source = ?, production_code = ?, tmdb_runtime = ?, vote_average = ?, vote_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
@@ -122,12 +125,6 @@ INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episo
 -- name: RecordShowEpisodeTmdbMiss :exec
 INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
 ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at;
-
--- A renamed file may now carry the episode title, so its unmatched episodes
--- are asked for again on this scan.
--- name: ResetShowFileEpisodeRetries :exec
-UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
-WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?);
 
 -- name: ClearShowEpisodeRetry :exec
 DELETE FROM show_episode_tmdb_retries WHERE episode_id = ?;

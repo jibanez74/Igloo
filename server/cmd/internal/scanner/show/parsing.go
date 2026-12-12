@@ -16,9 +16,12 @@ var episodeTitleSeparator = regexp.MustCompile(`^\s+-\s+`)
 var explicitYear = regexp.MustCompile(`^(.*?)\s*\(\s*((?:19|20)\d{2})\s*\)\s*$`)
 var titleYear = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
 
-// releaseToken is where an episode title ends in a file name: a quality or
-// source name, a resolution, or a bracketed group.
-var releaseToken = regexp.MustCompile(`(?i)\[|(?:^|[\s._(])(?:sdtv|dvd(?:rip)?|hdtv|web-?dl|webrip|blu-?ray|bdrip|brrip|remux|raw-hd|proper|repack|\d{3,4}[pi]|\d{3,4}x\d{3,4})(?:$|[^a-z0-9])`)
+const releaseCodec = `(?:[xh][ .]?26[45]|hevc|xvid|divx)`
+
+// releaseToken is where an episode title ends in a file name: a quality,
+// source or codec name, a resolution, or a bracketed group. A bare "WEB" or a
+// service name ends a title only before another token: both are also words.
+var releaseToken = regexp.MustCompile(`(?i)\[|(?:^|[\s._(])(?:sdtv|dvd(?:rip)?|hdtv|web-?dl|webrip|blu-?ray|bdrip|brrip|remux|raw-hd|proper|repack|\d{3,4}[pi]|\d{3,4}x\d{3,4}|` + releaseCodec + `|web[ ._-]` + releaseCodec + `|(?:amzn|atvp|dsnp|hmax|hulu|nf|pcok)[ ._]web)(?:$|[^a-z0-9])`)
 var combinedTitleSeparator = regexp.MustCompile(`\s+\+\s+`)
 
 type localEpisodeFile struct {

@@ -545,6 +545,7 @@ type Querier interface {
 	// means no artists; no rows means no track.
 	MusicTrackAffected(ctx context.Context, filePath string) ([]MusicTrackAffectedRow, error)
 	MusicianIsCredited(ctx context.Context, musicianID int64) (bool, error)
+	NameUnmatchedShowEpisode(ctx context.Context, arg NameUnmatchedShowEpisodeParams) error
 	PruneShow(ctx context.Context, id int64) error
 	PruneShowSeason(ctx context.Context, id int64) (int64, error)
 	// Pruning is scoped to the touched season: a full-table NOT EXISTS per file did
@@ -580,9 +581,6 @@ type Querier interface {
 	// anew. A failed outcome keeps its retry time; Apple-overridden or admin-fixed
 	// matches are left alone.
 	ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error
-	// A renamed file may now carry the episode title, so its unmatched episodes
-	// are asked for again on this scan.
-	ResetShowFileEpisodeRetries(ctx context.Context, fileID int64) error
 	RevertAlbumCoverArtwork(ctx context.Context) (int64, error)
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)
 	RevertMovieBackdropArtwork(ctx context.Context) (int64, error)

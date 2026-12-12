@@ -622,14 +622,54 @@ func TestShowEpisodeNothingIdentifiesBacksOff(t *testing.T) {
 	if attempts() != 1 || client.seasonCalls != 3 {
 		t.Fatalf("a re-processed file kept its backoff: attempts=%d calls=%d", attempts(), client.seasonCalls)
 	}
-	_, err := s.DB.Exec("UPDATE show_episode_tmdb_retries SET attempts = 3, last_attempt_at = ?", clock.Unix())
+}
+
+// A renamed file whose new title TMDB still does not have renames its
+// unmatched episode and is asked for again at once; one whose new title TMDB
+// has is matched. The file is a symlink, so nothing but its name changes: the
+// row is kept and only the new title sends it through processing again.
+func TestShowRenamedFileIsNamedAndMatchedByItsNewTitle(t *testing.T) {
+	s, p, root := setupScanner(t)
+	season := filepath.Join(root, "Bluey (2018)/Season 3")
+	media := filepath.Join(t.TempDir(), "media.mkv")
+	scannertest.WriteFile(t, media, "a")
+	err := os.MkdirAll(season, 0o755)
 	must.NoErr(t, err)
-	err = os.Rename(sign, filepath.Join(season, "Bluey (2018) - S03E02 - Tina WEBDL-1080p.mkv"))
+	first := filepath.Join(season, "Bluey (2018) - S03E02 - The Sign WEBDL-1080p.mkv")
+	err = os.Symlink(media, first)
+	must.NoErr(t, err)
+	scannertest.WriteFile(t, filepath.Join(season, "Bluey (2018) - S03E03 - Surprise! WEBDL-1080p.mkv"), "b")
+	client := showOnTMDB(remoteSeason(3, "Tina", "Surprise!"))
+	s.Tmdb = client
+	clock := scannertest.SettledNow()
+	s.Now = func() time.Time { return clock }
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "The Sign @ unmatched"})
+	fileID := scannertest.CountRows(t, s.DB, "SELECT id FROM show_files WHERE file_name LIKE '%The Sign%'")
+	backOff := func() {
+		_, err := s.DB.Exec("UPDATE show_episode_tmdb_retries SET attempts = 3, last_attempt_at = ?", clock.Unix())
+		must.NoErr(t, err)
+	}
+
+	backOff()
+	second := filepath.Join(season, "Bluey (2018) - S03E02 - The Signal WEBDL-1080p.mkv")
+	err = os.Rename(first, second)
+	must.NoErr(t, err)
+	calls := client.seasonCalls
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "The Signal @ unmatched"})
+	if client.seasonCalls != calls+1 || scannertest.CountRows(t, s.DB, "SELECT attempts FROM show_episode_tmdb_retries") != 1 {
+		t.Fatalf("the renamed file kept its backoff: calls=%d", client.seasonCalls-calls)
+	}
+
+	backOff()
+	err = os.Rename(second, filepath.Join(season, "Bluey (2018) - S03E02 - Tina WEBDL-1080p.mkv"))
 	must.NoErr(t, err)
 	scanOK(t, s, root)
 	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "Tina @ S03E01"})
-	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries") != 0 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 2 {
-		t.Fatal("the renamed file was not matched in place")
+	kept := scannertest.CountRows(t, s.DB, "SELECT id FROM show_files WHERE file_name LIKE '%Tina%'") == fileID
+	if !kept || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries") != 0 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 2 {
+		t.Fatalf("the renamed file was not matched in place: kept=%v probes=%d", kept, p.Calls())
 	}
 }
 
@@ -659,6 +699,86 @@ func TestShowEpisodeWaitsWhenTheOtherSeasonsFail(t *testing.T) {
 	unavailable = false
 	scanOK(t, s, root)
 	assertStoredMatches(t, s.DB, map[[2]int]string{{4, 1}: "Lost @ S02E01"})
+}
+
+// While the show's other seasons cannot be loaded, an untitled neighbour does
+// not take by number the episode a waiting title names: both wait, and the
+// title claims it once the seasons answer.
+func TestShowNumberWaitsWhileATitleCannotBePlaced(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E01 - Surprise!.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 3/Show - S03E02.mkv"), "b")
+	client := showOnTMDB(remoteSeason(1, "Pilot"), remoteSeason(3, "Tina", "Surprise!", "Third"))
+	listed := client.seasonHook
+	unavailable := true
+	client.seasonHook = func(id, number int) (*tmdb.TVSeason, error) {
+		if number == 1 && unavailable {
+			return nil, &tmdb.StatusError{StatusCode: http.StatusServiceUnavailable}
+		}
+		return listed(id, number)
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 1}: "Surprise! @ unmatched", {3, 2}: "Episode 2 @ unmatched"})
+	status := s.Status()
+	if status.EnrichmentTotal != 4 || status.Enriched != 2 || status.EnrichmentFailed != 2 || status.EnrichmentUnmatched != 0 || !hasIssue(status, "Show", reasonEnrichment) {
+		t.Fatalf("failed load: %+v", status)
+	}
+	unavailable = false
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 1}: "Surprise! @ S03E02", {3, 2}: "Episode 2 @ unmatched"})
+}
+
+// A season that fails is asked for once, and holds back the episodes of the
+// show's other seasons that their own titles do not confirm.
+func TestShowFailedSeasonHoldsBackUnconfirmedEpisodes(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E02 - Second.mkv"), "b")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E03 - Elsewhere.mkv"), "c")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 2/Show - S02E01 - Pilot.mkv"), "d")
+	client := showOnTMDB(remoteSeason(1, "Pilot", "Second", "Third"), remoteSeason(2, "Opening"))
+	listed := client.seasonHook
+	unavailable := true
+	client.seasonHook = func(id, number int) (*tmdb.TVSeason, error) {
+		if number == 2 && unavailable {
+			return nil, &tmdb.StatusError{StatusCode: http.StatusServiceUnavailable}
+		}
+		return listed(id, number)
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Episode 1 @ unmatched", {1, 2}: "Second @ S01E02", {1, 3}: "Elsewhere @ unmatched", {2, 1}: "Pilot @ unmatched"})
+	status := s.Status()
+	// Show, season 1 and S01E02 are enriched; season 2 with its episode, and
+	// the two unconfirmed episodes of season 1, fail.
+	if !slices.Equal(client.seasonsAsked, []int{1, 2}) || status.EnrichmentTotal != 7 || status.Enriched != 3 || status.EnrichmentFailed != 4 || status.EnrichmentUnmatched != 0 {
+		t.Fatalf("asked=%v status=%+v", client.seasonsAsked, status)
+	}
+	unavailable = false
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Episode 1 @ unmatched", {1, 3}: "Third @ S01E03", {2, 1}: "Pilot @ S01E01"})
+}
+
+// A season TMDB lists but does not serve is asked for once in a scan.
+func TestShowUnservedSeasonIsAskedForOnce(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01 - Pilot.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 4/Show - S04E01 - Lost.mkv"), "b")
+	client := showOnTMDB(remoteSeason(1, "Pilot"), remoteSeason(2, "Lost"), remoteSeason(4))
+	listed := client.seasonHook
+	client.seasonHook = func(id, number int) (*tmdb.TVSeason, error) {
+		if number == 4 {
+			return nil, &tmdb.StatusError{StatusCode: http.StatusNotFound}
+		}
+		return listed(id, number)
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{4, 1}: "Lost @ S02E01"})
+	if !slices.Equal(client.seasonsAsked, []int{1, 4, 2}) {
+		t.Fatalf("asked=%v", client.seasonsAsked)
+	}
 }
 
 // A combined file names each of its episodes, and each follows its own title;

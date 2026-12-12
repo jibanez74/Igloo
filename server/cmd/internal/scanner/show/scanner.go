@@ -450,6 +450,13 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 			if err != nil {
 				return err
 			}
+			retitled := order < len(titles) && !ep.TmdbID.Valid && ep.Name != name
+			if retitled {
+				err = q.NameUnmatchedShowEpisode(ctx, database.NameUnmatchedShowEpisodeParams{Name: name, ID: ep.ID})
+				if err != nil {
+					return err
+				}
+			}
 			err = q.LinkShowEpisodeFile(ctx, database.LinkShowEpisodeFileParams{EpisodeID: ep.ID, FileID: id, SeasonID: season.ID, EpisodeOrder: int64(order)})
 			if err != nil {
 				return err
