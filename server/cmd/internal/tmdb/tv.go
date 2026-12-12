@@ -77,6 +77,7 @@ type TVShow struct {
 	Popularity          float64             `json:"popularity"`
 	NumberOfSeasons     int                 `json:"number_of_seasons"`
 	NumberOfEpisodes    int                 `json:"number_of_episodes"`
+	Seasons             []TVSeasonSummary   `json:"seasons"`
 	Genres              []Genre             `json:"genres"`
 	ProductionCompanies []ProductionCompany `json:"production_companies"`
 	Networks            []ProductionCompany `json:"networks"`
@@ -92,6 +93,9 @@ type TVShow struct {
 			Rating  string `json:"rating"`
 		} `json:"results"`
 	} `json:"content_ratings"`
+}
+type TVSeasonSummary struct {
+	SeasonNumber int `json:"season_number"`
 }
 type TVSeason struct {
 	ID               int                `json:"id"`

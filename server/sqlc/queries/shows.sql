@@ -98,7 +98,11 @@ INSERT INTO show_seasons (show_id, season_number, name) VALUES (?, ?, ?) ON CONF
 UPDATE show_seasons SET name = ?, tmdb_id = ?, overview = ?, air_date = ?, poster_path_source = ?, vote_average = ?, tmdb_episode_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: MarkShowSeasonRetry :exec
-INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT DO NOTHING;
+INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL;
+
+-- name: RecordShowSeasonTmdbMiss :exec
+INSERT INTO show_season_tmdb_retries (season_id, attempts, last_attempt_at) VALUES (?, 1, ?)
+ON CONFLICT (season_id) DO UPDATE SET attempts = show_season_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at;
 
 -- name: ClearShowSeasonRetry :exec
 DELETE FROM show_season_tmdb_retries WHERE season_id = ?;
@@ -110,10 +114,20 @@ SELECT * FROM show_episodes WHERE id = ?;
 INSERT INTO show_episodes (season_id, episode_number, name) VALUES (?, ?, ?) ON CONFLICT (season_id, episode_number) DO UPDATE SET id = show_episodes.id RETURNING *;
 
 -- name: UpdateShowEpisodeMetadata :exec
-UPDATE show_episodes SET name = ?, tmdb_id = ?, overview = ?, air_date = ?, still_path_source = ?, production_code = ?, tmdb_runtime = ?, vote_average = ?, vote_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
+UPDATE show_episodes SET name = ?, tmdb_id = ?, tmdb_season_number = ?, tmdb_episode_number = ?, overview = ?, air_date = ?, still_path_source = ?, production_code = ?, tmdb_runtime = ?, vote_average = ?, vote_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: MarkShowEpisodeRetry :exec
-INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT DO NOTHING;
+INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL;
+
+-- name: RecordShowEpisodeTmdbMiss :exec
+INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
+ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at;
+
+-- A renamed file may now carry the episode title, so its unmatched episodes
+-- are asked for again on this scan.
+-- name: ResetShowFileEpisodeRetries :exec
+UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
+WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?);
 
 -- name: ClearShowEpisodeRetry :exec
 DELETE FROM show_episode_tmdb_retries WHERE episode_id = ?;
@@ -137,11 +151,24 @@ WHERE s.id > sqlc.arg(after_id) AND (
  s.id IN (SELECT se.show_id FROM show_episode_tmdb_retries er CROSS JOIN show_episodes e ON e.id = er.episode_id CROSS JOIN show_seasons se ON se.id = e.season_id))
  ORDER BY s.id LIMIT 100;
 
--- name: GetShowPendingSeasonIDs :many
-SELECT r.season_id FROM show_season_tmdb_retries r JOIN show_seasons se ON se.id = r.season_id WHERE se.show_id = ?;
+-- name: GetShowPendingSeasons :many
+SELECT r.season_id, r.attempts, r.last_attempt_at FROM show_season_tmdb_retries r JOIN show_seasons se ON se.id = r.season_id WHERE se.show_id = ?;
 
--- name: GetShowPendingEpisodeIDs :many
-SELECT r.episode_id FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?;
+-- name: GetShowPendingEpisodes :many
+SELECT r.episode_id, r.attempts, r.last_attempt_at FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?;
+
+-- The names of the files behind a show's episodes, for the episode titles they
+-- carry. file_episodes is how many episodes the file holds.
+-- name: GetShowEpisodeFileNames :many
+SELECT l.episode_id, l.episode_order, f.file_name,
+ (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
+FROM show_seasons se JOIN show_files f ON f.season_id = se.id JOIN show_episode_files l ON l.file_id = f.id
+WHERE se.show_id = ? ORDER BY l.episode_id, f.id;
+
+-- The TMDB episodes a show's local episodes already hold.
+-- name: GetShowEpisodeTmdbClaims :many
+SELECT e.id, e.tmdb_id FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
+WHERE se.show_id = ? AND e.tmdb_id IS NOT NULL ORDER BY e.id;
 
 -- name: CountShowRetries :one
 SELECT (SELECT COUNT(*) FROM show_tmdb_retries) + (SELECT COUNT(*) FROM show_season_tmdb_retries) + (SELECT COUNT(*) FROM show_episode_tmdb_retries);

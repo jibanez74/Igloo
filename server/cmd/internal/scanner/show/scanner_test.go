@@ -269,6 +269,7 @@ func TestConcurrentScannerWrites(t *testing.T) {
 type testTMDB struct {
 	tmdb.TmdbInterface
 	searchCalls, showCalls, seasonCalls int
+	seasonsAsked                        []int
 	searchCtx                           context.Context
 	showHook                            func(int) (*tmdb.TVShow, error)
 	seasonHook                          func(int, int) (*tmdb.TVSeason, error)
@@ -296,6 +297,7 @@ func (c *testTMDB) GetShowDetails(_ context.Context, id int) (*tmdb.TVShow, erro
 }
 func (c *testTMDB) GetSeasonDetails(_ context.Context, id, season int) (*tmdb.TVSeason, error) {
 	c.seasonCalls++
+	c.seasonsAsked = append(c.seasonsAsked, season)
 	if c.seasonHook != nil {
 		return c.seasonHook(id, season)
 	}
@@ -400,11 +402,15 @@ func TestMissingEpisodeAndStaleResponse(t *testing.T) {
 			if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries") != 2 {
 				t.Fatal("failure cleared episode retries")
 			}
-			// Episodes TMDB does not list yet stay pending without an outcome.
+			// Episodes TMDB does not list yet stay pending as unmatched, not
+			// failed, and each records a miss for the backoff.
 			if mode == "missing" {
 				status := s.Status()
-				if status.EnrichmentFailed != 0 || status.EnrichmentUnmatched != 0 || status.EnrichmentProcessed != status.EnrichmentTotal || status.EnrichmentTotal != 2 {
-					t.Fatalf("missing episodes counted as an outcome: %+v", status)
+				if status.EnrichmentFailed != 0 || status.EnrichmentUnmatched != 2 || status.EnrichmentProcessed != status.EnrichmentTotal || status.EnrichmentTotal != 4 {
+					t.Fatalf("missing episodes: %+v", status)
+				}
+				if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries WHERE attempts = 1") != 2 {
+					t.Fatal("missing episodes recorded no miss")
 				}
 			}
 			// The trigger aborts only the cast insert, and SQLite rolls a RAISE
@@ -798,5 +804,31 @@ func TestShowChangesRunKeepsTheIssuesOfFilesItDidNotLookAt(t *testing.T) {
 	status := s.Status()
 	if status.IssueCount != 1 || status.Issues[0].Filename != "S01E02.mkv" {
 		t.Fatalf("after a run of changes elsewhere: %+v", status.Issues)
+	}
+}
+
+// Before TMDB names it, an episode shows the title its file carries; a file
+// without one, or a combined file that does not name every episode, keeps the
+// numbered placeholder.
+func TestNewEpisodesAreNamedByTheirFileTitles(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01 - The Pilot WEBDL-1080p.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E02-E03 - Beta + Gamma SDTV.mkv"), "b")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E04-E05 - One Shared Title.mkv"), "c")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/S01E06.mkv"), "d")
+	scanOK(t, s, root)
+	rows, err := s.DB.Query("SELECT name FROM show_episodes ORDER BY episode_number")
+	must.NoErr(t, err)
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		err = rows.Scan(&name)
+		must.NoErr(t, err)
+		names = append(names, name)
+	}
+	want := []string{"The Pilot", "Beta", "Gamma", "Episode 4", "Episode 5", "Episode 6"}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("episode names = %q, want %q", names, want)
 	}
 }

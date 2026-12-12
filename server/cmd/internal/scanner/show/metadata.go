@@ -136,23 +136,32 @@ func applySeason(ctx context.Context, q *database.Queries, id int64, m *tmdb.TVS
 	return q.ClearShowSeasonRetry(ctx, id)
 }
 
-func applyEpisode(ctx context.Context, q *database.Queries, id int64, m tmdb.TVEpisode) error {
+// applyEpisode keeps the local name when TMDB has none, and a local part of an
+// episode TMDB lists whole keeps its part marker in the name.
+func applyEpisode(ctx context.Context, q *database.Queries, local database.ShowEpisode, match episodeMatch) error {
+	id, m := local.ID, match.remote
 	name := strings.TrimSpace(m.Name)
-	if name == "" {
-		name = fmt.Sprintf(episodePlaceholderNameFormat, m.EpisodeNumber)
+	switch {
+	case name == "":
+		name = local.Name
+	case match.part > 0:
+		name = fmt.Sprintf("%s (%d)", name, match.part)
 	}
-	// Rating and count keep an explicit Valid: true; see applyShow.
+	// Rating and count keep an explicit Valid: true; see applyShow. So does the
+	// TMDB season number: specials are season zero.
 	err := q.UpdateShowEpisodeMetadata(ctx, database.UpdateShowEpisodeMetadataParams{
-		ID:              id,
-		Name:            name,
-		TmdbID:          helpers.NullInt64(int64(m.ID)),
-		Overview:        helpers.NullString(m.Overview),
-		AirDate:         helpers.NullString(m.AirDate),
-		StillPathSource: helpers.NullString(m.StillPath),
-		ProductionCode:  helpers.NullString(m.ProductionCode),
-		TmdbRuntime:     helpers.NullInt64(int64(m.Runtime)),
-		VoteAverage:     sql.NullFloat64{Float64: m.VoteAverage, Valid: true},
-		VoteCount:       sql.NullInt64{Int64: int64(m.VoteCount), Valid: true},
+		ID:                id,
+		Name:              name,
+		TmdbID:            helpers.NullInt64(int64(m.ID)),
+		TmdbSeasonNumber:  sql.NullInt64{Int64: int64(m.SeasonNumber), Valid: true},
+		TmdbEpisodeNumber: helpers.NullInt64(int64(m.EpisodeNumber)),
+		Overview:          helpers.NullString(m.Overview),
+		AirDate:           helpers.NullString(m.AirDate),
+		StillPathSource:   helpers.NullString(m.StillPath),
+		ProductionCode:    helpers.NullString(m.ProductionCode),
+		TmdbRuntime:       helpers.NullInt64(int64(m.Runtime)),
+		VoteAverage:       sql.NullFloat64{Float64: m.VoteAverage, Valid: true},
+		VoteCount:         sql.NullInt64{Int64: int64(m.VoteCount), Valid: true},
 	})
 	if err != nil {
 		return err

@@ -137,3 +137,42 @@ func TestParseSeasonDirectoryAndAllowDirectory(t *testing.T) {
 		}
 	}
 }
+
+// The names are the forms Sonarr writes, taken from a real library.
+func TestEpisodeTitles(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		episodes int
+		titles   []string
+	}{
+		{"Superman The Animated Series (1996) - S04E01 - The Demon Reborn.mkv", 1, []string{"The Demon Reborn"}},
+		{"Superman The Animated Series (1996) - S04E02 - Legacy (1).mkv", 1, []string{"Legacy (1)"}},
+		{"Bluey (2018) - S03E50 - Surprise! WEBDL-1080p.mkv", 1, []string{"Surprise!"}},
+		{"Friends (1994) - S06E20 - The One with Mac and C.H.E.E.S.E. Bluray-1080p.mkv", 1, []string{"The One with Mac and C.H.E.E.S.E"}},
+		{"Mickey Mouse Clubhouse (2006) - S04E13 - Donald Jr. WEBDL-720p.mkv", 1, []string{"Donald Jr"}},
+		{"Pinky and the Brain (1995) - S01E01 - Das Mouse SDTV.mkv", 1, []string{"Das Mouse"}},
+		{"Seinfeld (1989) - S01E01 - The Seinfeld Chronicles Bluray-2160p Remux.mkv", 1, []string{"The Seinfeld Chronicles"}},
+		{"The Mandalorian (2019) - S01E01 - Chapter 1 The Mandalorian Bluray-2160p Remux DV HDR [FraMeSToR].mkv", 1, []string{"Chapter 1 The Mandalorian"}},
+		{"Show - S01E02 - Title [1080p].mkv", 1, []string{"Title"}},
+		{"Show - S01E02 - Title 1920x1080.mkv", 1, []string{"Title"}},
+		{"Breaking Bad - S02E09 - 4 Days Out.mkv", 1, []string{"4 Days Out"}},
+		{"1x02 - 1984.mkv", 1, []string{"1984"}},
+		{"Show.S01E02.Episode.Title.1080p.WEB.x264-GRP.mkv", 1, []string{"Episode Title"}},
+		{"Friends (1994) - S09E23-E24 - The One in Barbados (1) + The One in Barbados (2) Bluray-1080p.mkv", 2, []string{"The One in Barbados (1)", "The One in Barbados (2)"}},
+		{"Pinky and the Brain (1995) - S01E03-E05 - Tokyo Grows + That Smarts + Brainstem SDTV.mkv", 3, []string{"Tokyo Grows", "That Smarts", "Brainstem"}},
+		{"Show - S01E02-E03 - One Shared Title.mkv", 2, nil},
+		{"Show - S01E02 - A + B.mkv", 1, []string{"A + B"}},
+		{"S01E02.mkv", 1, nil},
+		{"Show.S01E02.1080p.WEB.x264-GRP.mkv", 1, nil},
+		{"Show - S01E02 - WEBDL-1080p.mkv", 1, nil},
+		{"Show - S01E02 - .mkv", 1, nil},
+		{"No numbering.mkv", 1, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := episodeTitles(tc.name, tc.episodes)
+			if !reflect.DeepEqual(got, tc.titles) {
+				t.Fatalf("titles = %q, want %q", got, tc.titles)
+			}
+		})
+	}
+}

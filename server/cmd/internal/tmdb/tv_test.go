@@ -34,7 +34,7 @@ func TestTVRequestsCachingAndFallback(t *testing.T) {
 			if r.URL.Query().Get("append_to_response") != "aggregate_credits,content_ratings,external_ids,videos" {
 				t.Error("missing appended show endpoints")
 			}
-			fmt.Fprint(w, `{"id":7,"name":"Example","aggregate_credits":{"cast":[{"id":8,"name":"Person","roles":[{"character":"A"},{"character":"B"}]}]},"external_ids":{"imdb_id":"tt7"},"content_ratings":{"results":[{"iso_3166_1":"GB","rating":"15"},{"iso_3166_1":"US","rating":"TV-14"}]},"videos":{"results":[]}}`)
+			fmt.Fprint(w, `{"id":7,"name":"Example","seasons":[{"id":70,"season_number":0,"episode_count":1},{"id":71,"season_number":1,"episode_count":8}],"aggregate_credits":{"cast":[{"id":8,"name":"Person","roles":[{"character":"A"},{"character":"B"}]}]},"external_ids":{"imdb_id":"tt7"},"content_ratings":{"results":[{"iso_3166_1":"GB","rating":"15"},{"iso_3166_1":"US","rating":"TV-14"}]},"videos":{"results":[]}}`)
 		case "/tv/7/season/0":
 			if r.URL.Query().Get("append_to_response") != "aggregate_credits,videos" {
 				t.Error("missing appended season endpoints")
@@ -58,6 +58,10 @@ func TestTVRequestsCachingAndFallback(t *testing.T) {
 	must.NoErr(t, err)
 	if show.Certification() != "TV-14" || len(show.AggregateCredits.Cast[0].Roles) != 2 || show.ExternalIDs.IMDbID != "tt7" {
 		t.Fatalf("mapping: %+v", show)
+	}
+	// The scanner reads the season list to match episodes across seasons.
+	if len(show.Seasons) != 2 || show.Seasons[0].SeasonNumber != 0 || show.Seasons[1].SeasonNumber != 1 {
+		t.Fatalf("seasons: %+v", show.Seasons)
 	}
 	show.AggregateCredits.Cast[0].Roles[0].Character = "changed"
 	again, err := client.GetShowDetails(ctx, 7)

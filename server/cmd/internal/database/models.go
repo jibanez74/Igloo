@@ -196,21 +196,29 @@ type ShowChapter struct {
 }
 
 type ShowEpisode struct {
-	ID              int64           `json:"id"`
-	SeasonID        int64           `json:"season_id"`
-	EpisodeNumber   int64           `json:"episode_number"`
-	Name            string          `json:"name"`
-	TmdbID          sql.NullInt64   `json:"tmdb_id"`
-	Overview        sql.NullString  `json:"overview"`
-	AirDate         sql.NullString  `json:"air_date"`
-	StillPath       sql.NullString  `json:"still_path"`
-	StillPathSource sql.NullString  `json:"-"`
-	ProductionCode  sql.NullString  `json:"production_code"`
-	TmdbRuntime     sql.NullInt64   `json:"tmdb_runtime"`
-	VoteAverage     sql.NullFloat64 `json:"vote_average"`
-	VoteCount       sql.NullInt64   `json:"vote_count"`
-	CreatedAt       string          `json:"created_at"`
-	UpdatedAt       string          `json:"updated_at"`
+	ID                int64           `json:"id"`
+	SeasonID          int64           `json:"season_id"`
+	EpisodeNumber     int64           `json:"episode_number"`
+	Name              string          `json:"name"`
+	TmdbID            sql.NullInt64   `json:"tmdb_id"`
+	TmdbSeasonNumber  sql.NullInt64   `json:"tmdb_season_number"`
+	TmdbEpisodeNumber sql.NullInt64   `json:"tmdb_episode_number"`
+	Overview          sql.NullString  `json:"overview"`
+	AirDate           sql.NullString  `json:"air_date"`
+	StillPath         sql.NullString  `json:"still_path"`
+	StillPathSource   sql.NullString  `json:"-"`
+	ProductionCode    sql.NullString  `json:"production_code"`
+	TmdbRuntime       sql.NullInt64   `json:"tmdb_runtime"`
+	VoteAverage       sql.NullFloat64 `json:"vote_average"`
+	VoteCount         sql.NullInt64   `json:"vote_count"`
+	CreatedAt         string          `json:"created_at"`
+	UpdatedAt         string          `json:"updated_at"`
+}
+
+type ShowEpisodeTmdbRetry struct {
+	EpisodeID     int64         `json:"episode_id"`
+	Attempts      int64         `json:"attempts"`
+	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
 }
 
 type ShowFile struct {
@@ -240,6 +248,12 @@ type ShowSeason struct {
 	TmdbEpisodeCount sql.NullInt64   `json:"tmdb_episode_count"`
 	CreatedAt        string          `json:"created_at"`
 	UpdatedAt        string          `json:"updated_at"`
+}
+
+type ShowSeasonTmdbRetry struct {
+	SeasonID      int64         `json:"season_id"`
+	Attempts      int64         `json:"attempts"`
+	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
 }
 
 type Subtitle struct {

@@ -148,7 +148,12 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 	entry := scan.index[old]
 	moved, err := reconciliation.MoveConfirmed(ctx, s.tx, move.Move, &report.Report, func(q *database.Queries) (bool, error) {
 		rows, err := q.MoveShowFile(ctx, database.MoveShowFileParams{NewPath: move.To, FileName: filepath.Base(move.To), ID: move.From.ID, FilePath: move.From.Path})
-		return rows > 0, err
+		if err != nil || rows == 0 {
+			return false, err
+		}
+		// The new name may carry the episode title the old one lacked.
+		err = q.ResetShowFileEpisodeRetries(ctx, move.From.ID)
+		return true, err
 	}, func() {
 		s.InvalidateCommittedShowFile(entry.ID, entry.Episodes)
 	})

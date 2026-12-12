@@ -16,6 +16,11 @@ var episodeTitleSeparator = regexp.MustCompile(`^\s+-\s+`)
 var explicitYear = regexp.MustCompile(`^(.*?)\s*\(\s*((?:19|20)\d{2})\s*\)\s*$`)
 var titleYear = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
 
+// releaseToken is where an episode title ends in a file name: a quality or
+// source name, a resolution, or a bracketed group.
+var releaseToken = regexp.MustCompile(`(?i)\[|(?:^|[\s._(])(?:sdtv|dvd(?:rip)?|hdtv|web-?dl|webrip|blu-?ray|bdrip|brrip|remux|raw-hd|proper|repack|\d{3,4}[pi]|\d{3,4}x\d{3,4})(?:$|[^a-z0-9])`)
+var combinedTitleSeparator = regexp.MustCompile(`\s+\+\s+`)
+
 type localEpisodeFile struct {
 	showPath string
 	title    string
@@ -55,18 +60,7 @@ func parseFile(root, path string) (localEpisodeFile, error) {
 	}
 	name := parts[len(parts)-1]
 	base := strings.TrimSuffix(name, filepath.Ext(name))
-	matches := episodeToken.FindAllStringSubmatchIndex(base, -1)
-	episodeMatches := matches[:0]
-	for _, m := range matches {
-		isResolution := m[8] >= 0 && m[9]-m[8] >= 3 && m[11]-m[10] >= 3
-		validPrefix := m[0] == 0 || !isASCIIAlphaNumeric(base[m[0]-1])
-		validSuffix := m[1] == len(base) || !isASCIIAlphaNumeric(base[m[1]])
-		if isResolution && validPrefix && validSuffix {
-			continue
-		}
-		episodeMatches = append(episodeMatches, m)
-	}
-	matches = episodeMatches
+	matches := episodeTokens(base)
 	if len(matches) != 1 {
 		return result, fmt.Errorf("missing or conflicting episode numbering")
 	}
@@ -132,6 +126,59 @@ func parseFile(root, path string) (localEpisodeFile, error) {
 	}
 	result.season = season
 	return result, nil
+}
+
+// episodeTokens finds the numbering tokens in a file name without its
+// extension, leaving out standalone resolutions such as 1920x1080.
+func episodeTokens(base string) [][]int {
+	matches := episodeToken.FindAllStringSubmatchIndex(base, -1)
+	tokens := matches[:0]
+	for _, m := range matches {
+		isResolution := m[8] >= 0 && m[9]-m[8] >= 3 && m[11]-m[10] >= 3
+		validPrefix := m[0] == 0 || !isASCIIAlphaNumeric(base[m[0]-1])
+		validSuffix := m[1] == len(base) || !isASCIIAlphaNumeric(base[m[1]])
+		if isResolution && validPrefix && validSuffix {
+			continue
+		}
+		tokens = append(tokens, m)
+	}
+	return tokens
+}
+
+// episodeTitles reads the episode titles a file name carries after its
+// numbering, one per episode the file holds: "Show - S01E02 - Title
+// WEBDL-1080p.mkv", or "S01E02-E03 - First + Second.mkv" for a combined file.
+// It returns nil when the name has no title, or a combined file does not name
+// every episode.
+func episodeTitles(fileName string, episodes int) []string {
+	base := strings.TrimSuffix(fileName, filepath.Ext(fileName))
+	tokens := episodeTokens(base)
+	if len(tokens) != 1 || episodes < 1 {
+		return nil
+	}
+	tail := base[tokens[0][1]:]
+	release := releaseToken.FindStringIndex(tail)
+	if release != nil {
+		tail = tail[:release[0]]
+	}
+	dotted := !strings.ContainsAny(tail, " \t")
+	if dotted {
+		tail = strings.NewReplacer(".", " ", "_", " ").Replace(tail)
+	}
+	titles := []string{tail}
+	if episodes > 1 {
+		titles = combinedTitleSeparator.Split(tail, -1)
+	}
+	if len(titles) != episodes {
+		return nil
+	}
+	for i, title := range titles {
+		titles[i] = strings.Trim(title, " \t._-")
+		if titles[i] == "" {
+			return nil
+		}
+	}
+	return titles
 }
 
 func parseSeasonDirectory(name string) (int, bool) {

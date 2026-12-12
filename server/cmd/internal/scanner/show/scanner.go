@@ -42,6 +42,9 @@ const (
 	reasonEnrichment = "TMDB metadata could not be applied. The local entry is usable and the next scan retries it."
 	reasonUnmatched  = "TMDB returned no matching show. Rename the folder or wait for a later scan; repeated misses back off."
 	reasonStopped    = "TMDB enrichment stopped after provider failures. Pending shows will retry on a later scan."
+	// Both leave the local season, episodes and files as they are.
+	reasonSeasonUnlisted   = "TMDB does not list this season under this number. Its episodes are matched by the titles in their file names, and the season is asked for again on later scans."
+	reasonEpisodeUnmatched = "TMDB has no episode that this file's title or number identifies. The local entry is usable; a file name carrying TMDB's title for the episode is matched on the next scan, and repeated misses back off."
 
 	seasonPlaceholderNameFormat  = "Season %d"
 	episodePlaceholderNameFormat = "Episode %d"
@@ -433,11 +436,17 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 			return err
 		}
 		linked := make([]int64, 0, len(local.episodes))
+		// Until TMDB names an episode it shows the title its file carries.
+		titles := episodeTitles(filepath.Base(file.Path), len(local.episodes))
 		// A confirmed TMDB match survives a technical change: a new mtime says
 		// nothing about which entity the file is, and re-queueing would rewrite
 		// every descriptive row.
 		for order, number := range local.episodes {
-			ep, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: int64(number), Name: fmt.Sprintf(episodePlaceholderNameFormat, number)})
+			name := fmt.Sprintf(episodePlaceholderNameFormat, number)
+			if order < len(titles) {
+				name = titles[order]
+			}
+			ep, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: int64(number), Name: name})
 			if err != nil {
 				return err
 			}

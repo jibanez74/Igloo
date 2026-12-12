@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,7 +39,17 @@ type pendingShow struct {
 	seasons        []database.ShowSeason
 	seasonPending  map[int64]bool
 	episodePending map[int64]bool
+	// seasonUnlisted holds the seasons TMDB did not list on an earlier scan
+	// and whose backoff has not elapsed: they are not asked for again.
+	seasonUnlisted map[int64]bool
 	entities       int
+}
+
+// seasonEpisodes is one local season's pending episodes, held until every
+// season of the show has answered.
+type seasonEpisodes struct {
+	season   database.ShowSeason
+	episodes []database.ShowEpisode
 }
 
 // Resolving the work before any request lets the total be published up front.
@@ -76,23 +88,30 @@ func (s *Scanner) collectPendingShows(ctx context.Context, scan *showScanContext
 			if len(touched) == 0 {
 				continue
 			}
-			item := pendingShow{show: show, lookup: lookup, seasons: touched, seasonPending: make(map[int64]bool), episodePending: make(map[int64]bool)}
-			seasonIDs, err := s.Queries.GetShowPendingSeasonIDs(ctx, show.ID)
+			item := pendingShow{show: show, lookup: lookup, seasons: touched, seasonPending: make(map[int64]bool), episodePending: make(map[int64]bool), seasonUnlisted: make(map[int64]bool)}
+			seasonRows, err := s.Queries.GetShowPendingSeasons(ctx, show.ID)
 			if err != nil {
 				return nil, 0, err
 			}
-			for _, id := range seasonIDs {
-				if scan.seasons[id] {
-					item.seasonPending[id] = true
+			for _, row := range seasonRows {
+				if !scan.seasons[row.SeasonID] {
+					continue
+				}
+				elapsed := scanner.MissBackoffElapsed(row.Attempts, row.LastAttemptAt, now)
+				if elapsed {
+					item.seasonPending[row.SeasonID] = true
+				} else {
+					item.seasonUnlisted[row.SeasonID] = true
 				}
 			}
-			episodeIDs, err := s.Queries.GetShowPendingEpisodeIDs(ctx, show.ID)
+			episodeRows, err := s.Queries.GetShowPendingEpisodes(ctx, show.ID)
 			if err != nil {
 				return nil, 0, err
 			}
-			for _, id := range episodeIDs {
-				if scan.episodes[id] {
-					item.episodePending[id] = true
+			for _, row := range episodeRows {
+				due := scan.episodes[row.EpisodeID] && scanner.MissBackoffElapsed(row.Attempts, row.LastAttemptAt, now)
+				if due {
+					item.episodePending[row.EpisodeID] = true
 				}
 			}
 			item.entities = len(item.seasonPending) + len(item.episodePending)
@@ -140,9 +159,12 @@ func (s *Scanner) enrich(ctx context.Context, report *scanReport) error {
 }
 
 // A show that cannot be resolved this run drops its descendants from the
-// total instead of counting them as failures.
+// total instead of counting them as failures. Episodes are matched after
+// every season has answered, because a title can name an episode TMDB lists
+// under another season.
 func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, item pendingShow) error {
 	show := item.show
+	var details *tmdb.TVShow
 	if item.lookup {
 		remote, err := s.lookupShow(ctx, breaker, show)
 		unmatched := err == nil && remote == nil
@@ -169,28 +191,69 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 			return err
 		}
 		show.TmdbID = helpers.NullInt64(int64(remote.ID))
+		details = remote
 	}
+	fetched := make(map[int]*tmdb.TVSeason)
+	var pending []seasonEpisodes
 	for _, season := range item.seasons {
 		if breaker.Stopped {
-			return nil
+			break
 		}
-		err := s.enrichSeason(ctx, report, breaker, show, season, item)
+		episodes, err := s.enrichSeason(ctx, report, breaker, show, &season, item, fetched)
 		contextErr := ctx.Err()
 		if contextErr != nil {
 			return contextErr
 		}
 		if err != nil {
 			s.Logger.Warn("show season enrichment pending", "show_id", show.ID, "season", season.SeasonNumber, "error", err)
+			continue
+		}
+		if len(episodes) > 0 {
+			pending = append(pending, seasonEpisodes{season: season, episodes: episodes})
 		}
 	}
-	return nil
+	return s.enrichEpisodes(ctx, report, breaker, show, details, fetched, pending)
 }
 
-func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, show database.Show, season database.ShowSeason, item pendingShow) error {
+// fetchSeason returns (nil, nil) when TMDB does not list the season.
+func (s *Scanner) fetchSeason(ctx context.Context, breaker *scanner.ProviderBreaker, show database.Show, number int) (*tmdb.TVSeason, error) {
+	lookupCtx, cancel := context.WithTimeout(ctx, scanner.TmdbLookupTimeout)
+	remote, err := s.Tmdb.GetSeasonDetails(lookupCtx, int(show.TmdbID.Int64), number)
+	cancel()
+	contextErr := ctx.Err()
+	if contextErr != nil {
+		return nil, contextErr
+	}
+	breaker.Observe(err)
+	unlisted := tmdb.IsNotFound(err)
+	if unlisted {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	validIdentity := remote != nil && remote.ID > 0 && remote.SeasonNumber == number
+	if !validIdentity {
+		return nil, errors.New("invalid TMDB season identity or numbering")
+	}
+	seen := make(map[int]bool)
+	for _, ep := range remote.Episodes {
+		if ep.ID <= 0 || ep.EpisodeNumber <= 0 || ep.SeasonNumber != remote.SeasonNumber || seen[ep.EpisodeNumber] {
+			return nil, errors.New("invalid TMDB season episode numbering")
+		}
+		seen[ep.EpisodeNumber] = true
+	}
+	return remote, nil
+}
+
+// enrichSeason applies the season's own metadata and returns its pending
+// episodes for enrichEpisodes. A season TMDB does not list under the local
+// number is a miss, not a failure: its episodes can still be matched by title.
+func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, show database.Show, season *database.ShowSeason, item pendingShow, fetched map[int]*tmdb.TVSeason) ([]database.ShowEpisode, error) {
 	pending := item.seasonPending[season.ID]
 	episodes, err := s.Queries.GetShowEpisodes(ctx, season.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pendingEpisodes := make([]database.ShowEpisode, 0)
 	for _, ep := range episodes {
@@ -199,85 +262,224 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 		}
 	}
 	if !pending && len(pendingEpisodes) == 0 {
-		return nil
+		return nil, nil
+	}
+	if item.seasonUnlisted[season.ID] {
+		return pendingEpisodes, nil
 	}
 	entities := len(pendingEpisodes)
 	if pending {
 		entities++
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, scanner.TmdbLookupTimeout)
-	remote, err := s.Tmdb.GetSeasonDetails(lookupCtx, int(show.TmdbID.Int64), int(season.SeasonNumber))
-	cancel()
+	remote, err := s.fetchSeason(ctx, breaker, show, int(season.SeasonNumber))
 	contextErr := ctx.Err()
 	if contextErr != nil {
-		return contextErr
+		return nil, contextErr
 	}
-	breaker.Observe(err)
-	if err == nil {
-		validIdentity := remote != nil && remote.ID > 0 && remote.SeasonNumber == int(season.SeasonNumber)
-		if !validIdentity {
-			err = errors.New("invalid TMDB season identity or numbering")
-		}
-	}
-	if err == nil {
+	if err == nil && remote != nil {
 		changedIdentity := season.TmdbID.Valid && season.TmdbID.Int64 != int64(remote.ID)
 		if changedIdentity {
 			err = errors.New("invalid or changed TMDB season identity")
 		}
 	}
-	byNumber := make(map[int]tmdb.TVEpisode)
-	if err == nil {
-		for _, ep := range remote.Episodes {
-			_, duplicate := byNumber[ep.EpisodeNumber]
-			if ep.ID <= 0 || ep.EpisodeNumber <= 0 || ep.SeasonNumber != remote.SeasonNumber || duplicate {
-				err = errors.New("invalid TMDB season episode numbering")
-				break
-			}
-			byNumber[ep.EpisodeNumber] = ep
-		}
-	}
 	if err != nil {
 		report.status.EnrichmentProcessed += entities
 		report.status.EnrichmentFailed += entities
-		report.Issue(seasonName(show, season), scanner.PhaseEnrichment, reasonEnrichment)
+		report.Issue(seasonName(show, *season), scanner.PhaseEnrichment, reasonEnrichment)
 		s.publish(report)
-		return err
+		return nil, err
 	}
-	if pending {
-		err = s.commitMetadata(ctx, show, &season, nil, func(q *database.Queries) error { return applySeason(ctx, q, season.ID, remote) })
-		err = s.attemptEnrichment(report, seasonName(show, season), err)
+	unlisted := remote == nil
+	if unlisted && pending {
+		err = s.commitMetadata(ctx, show, season, nil, func(q *database.Queries) error {
+			return q.RecordShowSeasonTmdbMiss(ctx, database.RecordShowSeasonTmdbMissParams{SeasonID: season.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
+		})
 		if err != nil {
 			report.status.EnrichmentTotal -= len(pendingEpisodes)
-			return err
+			return nil, s.attemptEnrichment(report, seasonName(show, *season), err)
+		}
+		report.status.EnrichmentProcessed++
+		report.status.EnrichmentUnmatched++
+		report.Issue(seasonName(show, *season), scanner.PhaseEnrichment, reasonSeasonUnlisted)
+		s.publish(report)
+	}
+	if unlisted {
+		return pendingEpisodes, nil
+	}
+	fetched[remote.SeasonNumber] = remote
+	if pending {
+		err = s.commitMetadata(ctx, show, season, nil, func(q *database.Queries) error { return applySeason(ctx, q, season.ID, remote) })
+		err = s.attemptEnrichment(report, seasonName(show, *season), err)
+		if err != nil {
+			report.status.EnrichmentTotal -= len(pendingEpisodes)
+			return nil, err
 		}
 		season.TmdbID = helpers.NullInt64(int64(remote.ID))
 	}
-	for _, ep := range pendingEpisodes {
-		metadata, found := byNumber[int(ep.EpisodeNumber)]
-		if !found {
-			report.status.EnrichmentTotal--
-			s.Logger.Warn("TMDB episode missing", "show_id", show.ID, "season", season.SeasonNumber, "episode", ep.EpisodeNumber)
-			continue
+	return pendingEpisodes, nil
+}
+
+// enrichEpisodes matches a show's pending episodes against the seasons already
+// fetched. An episode whose file title does not name the TMDB episode under
+// its own number needs every season TMDB lists; a library that agrees with
+// TMDB makes no further request.
+func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breaker *scanner.ProviderBreaker, show database.Show, details *tmdb.TVShow, fetched map[int]*tmdb.TVSeason, pending []seasonEpisodes) error {
+	if len(pending) == 0 {
+		return nil
+	}
+	titles, err := s.episodeFileTitles(ctx, show.ID)
+	if err != nil {
+		return err
+	}
+	claimed, err := s.Queries.GetShowEpisodeTmdbClaims(ctx, show.ID)
+	if err != nil {
+		return err
+	}
+	claims := make(map[int]int64, len(claimed))
+	for _, row := range claimed {
+		_, held := claims[int(row.TmdbID.Int64)]
+		if !held {
+			claims[int(row.TmdbID.Int64)] = row.ID
 		}
-		err = s.enrichEpisode(ctx, show, season, ep, metadata)
+	}
+	catalog := newEpisodeCatalog(slices.Collect(maps.Values(fetched)))
+	var locals []localEpisode
+	// waiting holds the episodes whose title does not name the TMDB episode
+	// under their own number: only the whole show can place them.
+	waiting := make(map[int64]bool)
+	for _, group := range pending {
+		for _, ep := range group.episodes {
+			local := localEpisode{id: ep.ID, season: int(group.season.SeasonNumber), number: int(ep.EpisodeNumber), title: titles[ep.ID]}
+			locals = append(locals, local)
+			key, _ := titleKey(local.title)
+			settled := key == "" || catalog.agrees(local)
+			if !settled {
+				waiting[ep.ID] = true
+			}
+		}
+	}
+	if len(waiting) > 0 {
+		loaded, err := s.fetchRemainingSeasons(ctx, breaker, show, details, fetched)
 		contextErr := ctx.Err()
 		if contextErr != nil {
 			return contextErr
 		}
-		err = s.attemptEnrichment(report, episodeName(show, season, ep), err)
 		if err != nil {
-			s.Logger.Warn("show episode enrichment pending", "episode_id", ep.ID, "error", err)
+			report.status.EnrichmentProcessed += len(waiting)
+			report.status.EnrichmentFailed += len(waiting)
+			report.Issue(show.DirectoryPath, scanner.PhaseEnrichment, reasonEnrichment)
+			s.publish(report)
+			s.Logger.Warn("show episodes pending: TMDB seasons unavailable", "show_id", show.ID, "error", err)
+		}
+		if loaded {
+			clear(waiting)
+			catalog = newEpisodeCatalog(slices.Collect(maps.Values(fetched)))
+		}
+		locals = slices.DeleteFunc(locals, func(local localEpisode) bool { return waiting[local.id] })
+	}
+	matches := matchEpisodes(locals, catalog, claims)
+	for _, group := range pending {
+		for _, ep := range group.episodes {
+			if waiting[ep.ID] {
+				continue
+			}
+			match, matched := matches[ep.ID]
+			if matched {
+				err = s.enrichEpisode(ctx, show, group.season, ep, match)
+			} else {
+				err = s.missEpisode(ctx, report, show, group.season, ep)
+			}
+			contextErr := ctx.Err()
+			if contextErr != nil {
+				return contextErr
+			}
+			if matched || err != nil {
+				err = s.attemptEnrichment(report, episodeName(show, group.season, ep), err)
+			}
+			if err != nil {
+				s.Logger.Warn("show episode enrichment pending", "episode_id", ep.ID, "error", err)
+			}
 		}
 	}
 	return nil
 }
 
-func (s *Scanner) enrichEpisode(ctx context.Context, show database.Show, season database.ShowSeason, ep database.ShowEpisode, remote tmdb.TVEpisode) error {
-	changedIdentity := ep.TmdbID.Valid && ep.TmdbID.Int64 != int64(remote.ID)
+// episodeFileTitles maps a show's episodes to the titles their file names
+// carry. An episode with several copies takes the first copy that has one.
+func (s *Scanner) episodeFileTitles(ctx context.Context, showID int64) (map[int64]string, error) {
+	rows, err := s.Queries.GetShowEpisodeFileNames(ctx, showID)
+	if err != nil {
+		return nil, err
+	}
+	titles := make(map[int64]string)
+	for _, row := range rows {
+		_, titled := titles[row.EpisodeID]
+		if titled {
+			continue
+		}
+		names := episodeTitles(row.FileName, int(row.FileEpisodes))
+		if int(row.EpisodeOrder) < len(names) {
+			titles[row.EpisodeID] = names[row.EpisodeOrder]
+		}
+	}
+	return titles, nil
+}
+
+// fetchRemainingSeasons adds every season TMDB lists for the show to fetched.
+// loaded is false when the run stopped or a request failed, which leaves the
+// whole-show matches for a later scan.
+func (s *Scanner) fetchRemainingSeasons(ctx context.Context, breaker *scanner.ProviderBreaker, show database.Show, details *tmdb.TVShow, fetched map[int]*tmdb.TVSeason) (loaded bool, err error) {
+	if breaker.Stopped {
+		return false, nil
+	}
+	if details == nil {
+		details, err = s.lookupShow(ctx, breaker, show)
+		if err != nil {
+			return false, err
+		}
+	}
+	for _, listed := range details.Seasons {
+		_, have := fetched[listed.SeasonNumber]
+		if have {
+			continue
+		}
+		if breaker.Stopped {
+			return false, nil
+		}
+		remote, err := s.fetchSeason(ctx, breaker, show, listed.SeasonNumber)
+		if err != nil {
+			return false, err
+		}
+		if remote != nil {
+			fetched[remote.SeasonNumber] = remote
+		}
+	}
+	return true, nil
+}
+
+// missEpisode records that nothing identified the episode this scan: TMDB
+// lists none under its number, or the numbering differs and the file name
+// does not settle which one it is.
+func (s *Scanner) missEpisode(ctx context.Context, report *scanReport, show database.Show, season database.ShowSeason, ep database.ShowEpisode) error {
+	err := s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error {
+		return q.RecordShowEpisodeTmdbMiss(ctx, database.RecordShowEpisodeTmdbMissParams{EpisodeID: ep.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
+	})
+	if err != nil {
+		return err
+	}
+	report.status.EnrichmentProcessed++
+	report.status.EnrichmentUnmatched++
+	report.Issue(episodeName(show, season, ep), scanner.PhaseEnrichment, reasonEpisodeUnmatched)
+	s.publish(report)
+	return nil
+}
+
+func (s *Scanner) enrichEpisode(ctx context.Context, show database.Show, season database.ShowSeason, ep database.ShowEpisode, match episodeMatch) error {
+	changedIdentity := ep.TmdbID.Valid && ep.TmdbID.Int64 != int64(match.remote.ID)
 	if changedIdentity {
 		return errors.New("TMDB episode identity changed")
 	}
-	return s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error { return applyEpisode(ctx, q, ep.ID, remote) })
+	return s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error { return applyEpisode(ctx, q, ep, match) })
 }
 
 // Network requests finish before taking the writer mutex, so recheck every

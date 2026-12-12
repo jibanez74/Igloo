@@ -102,7 +102,7 @@ func TestApplySeasonAndEpisodeStoreZeroRatingsAndNullUnknownRuntime(t *testing.T
 	err = applySeason(ctx, q, season.ID, &tmdb.TVSeason{Name: "Season 1"})
 	must.NoErr(t, err, "applySeason")
 
-	err = applyEpisode(ctx, q, episode.ID, tmdb.TVEpisode{Name: "Episode 1"})
+	err = applyEpisode(ctx, q, episode, episodeMatch{remote: tmdb.TVEpisode{Name: "Episode 1"}})
 	must.NoErr(t, err, "applyEpisode")
 
 	got := nullableColumn(t, db, "SELECT vote_average FROM show_seasons WHERE id = ?", season.ID)
@@ -208,9 +208,41 @@ func TestApplyEpisodeStoresCrew(t *testing.T) {
 	must.NoErr(t, err, "create season")
 	episode, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: 1, Name: "Episode 1"})
 	must.NoErr(t, err, "create episode")
-	err = applyEpisode(ctx, q, episode.ID, tmdb.TVEpisode{Name: "Pilot", Crew: []tmdb.TVCrewCredit{{TVPerson: tmdb.TVPerson{ID: 5, Name: "Director"}, Department: "Directing", Job: "Director", CreditID: "d"}}})
+	err = applyEpisode(ctx, q, episode, episodeMatch{remote: tmdb.TVEpisode{Name: "Pilot", Crew: []tmdb.TVCrewCredit{{TVPerson: tmdb.TVPerson{ID: 5, Name: "Director"}, Department: "Directing", Job: "Director", CreditID: "d"}}}})
 	must.NoErr(t, err, "applyEpisode")
 	if scannertest.CountRows(t, db, "SELECT count(*) FROM show_episode_crew WHERE job = 'Director' AND department = 'Directing'") != 1 {
 		t.Fatal("episode crew credit not stored")
+	}
+}
+
+// An episode TMDB leaves unnamed keeps its local name, a local part keeps its
+// marker, and the TMDB coordinates are stored, season zero included.
+func TestApplyEpisodeKeepsLocalNumberingAndStoresTmdbCoordinates(t *testing.T) {
+	db, q := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
+	ctx := context.Background()
+	show, err := q.UpsertLocalShow(ctx, database.UpsertLocalShowParams{DirectoryPath: "/shows/Parts", LocalName: "Parts", Name: "Parts"})
+	must.NoErr(t, err, "create show")
+	season, err := q.UpsertLocalShowSeason(ctx, database.UpsertLocalShowSeasonParams{ShowID: show.ID, SeasonNumber: 4, Name: "Season 4"})
+	must.NoErr(t, err, "create season")
+	for _, tc := range []struct {
+		number int64
+		match  episodeMatch
+		name   string
+	}{
+		{1, episodeMatch{remote: tmdb.TVEpisode{ID: 11, SeasonNumber: 3, EpisodeNumber: 12, Name: "Finale"}, part: 2}, "Finale (2)"},
+		{2, episodeMatch{remote: tmdb.TVEpisode{ID: 12, SeasonNumber: 0, EpisodeNumber: 7, Name: " Special "}}, "Special"},
+		{3, episodeMatch{remote: tmdb.TVEpisode{ID: 13, SeasonNumber: 3, EpisodeNumber: 13}, part: 1}, "placeholder"},
+	} {
+		episode, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: tc.number, Name: "placeholder"})
+		must.NoErr(t, err, "create episode")
+		err = applyEpisode(ctx, q, episode, tc.match)
+		must.NoErr(t, err, "applyEpisode")
+		var name string
+		var tmdbSeason, tmdbEpisode sql.NullInt64
+		err = db.QueryRow("SELECT name, tmdb_season_number, tmdb_episode_number FROM show_episodes WHERE id = ? AND episode_number = ?", episode.ID, tc.number).Scan(&name, &tmdbSeason, &tmdbEpisode)
+		must.NoErr(t, err, "read episode")
+		if name != tc.name || !tmdbSeason.Valid || tmdbSeason.Int64 != int64(tc.match.remote.SeasonNumber) || tmdbEpisode.Int64 != int64(tc.match.remote.EpisodeNumber) {
+			t.Errorf("episode %d: name %q, TMDB S%vE%v, want %q at %+v", tc.number, name, tmdbSeason, tmdbEpisode, tc.name, tc.match.remote)
+		}
 	}
 }
