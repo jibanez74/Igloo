@@ -490,6 +490,9 @@ func (s *Scanner) fetchRemainingSeasons(ctx context.Context, breaker *scanner.Pr
 			return false, err
 		}
 	}
+	if details == nil || details.Seasons == nil {
+		return false, errors.New("missing TMDB season listing")
+	}
 	for _, listed := range details.Seasons {
 		_, have := fetched[listed.SeasonNumber]
 		if have {

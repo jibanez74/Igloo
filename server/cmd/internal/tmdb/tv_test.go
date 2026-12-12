@@ -92,9 +92,11 @@ func TestTVRequestsCachingAndFallback(t *testing.T) {
 
 func TestTVFailuresAreNotCached(t *testing.T) {
 	for _, body := range []string{
-		`{"id":8,"name":"wrong","aggregate_credits":{},"content_ratings":{},"external_ids":{},"videos":{}}`,
-		`{"id":7,"name":"partial","aggregate_credits":{"success":false,"status_code":25},"content_ratings":{},"external_ids":{},"videos":{}}`,
-		`{"id":7,"name":"missing","content_ratings":{},"external_ids":{},"videos":{}}`,
+		`{"id":7,"name":"missing seasons","aggregate_credits":{},"content_ratings":{},"external_ids":{},"videos":{}}`,
+		`{"id":7,"name":"null seasons","seasons":null,"aggregate_credits":{},"content_ratings":{},"external_ids":{},"videos":{}}`,
+		`{"id":8,"name":"wrong","aggregate_credits":{},"seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`,
+		`{"id":7,"name":"partial","aggregate_credits":{"success":false,"status_code":25},"seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`,
+		`{"id":7,"name":"missing","seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`,
 	} {
 		t.Run(body, func(t *testing.T) {
 			var calls atomic.Int32
@@ -189,9 +191,9 @@ func TestTVResponseErrors(t *testing.T) {
 	}{
 		{"not found", http.StatusNotFound, `{"status_message":"missing"}`, "tmdb status 404: unable to get metadata from tmdb"},
 		{"malformed json", http.StatusOK, `{"id":`, "unexpected end of JSON input"},
-		{"required field null", http.StatusOK, `{"id":7,"name":"Example","aggregate_credits":null,"content_ratings":{},"external_ids":{},"videos":{}}`, "missing TMDB metadata field aggregate_credits"},
-		{"identity mismatch", http.StatusOK, `{"id":8,"name":"Example","aggregate_credits":{},"content_ratings":{},"external_ids":{},"videos":{}}`, "invalid TMDB show identity or name"},
-		{"blank name", http.StatusOK, `{"id":7,"name":" ","aggregate_credits":{},"content_ratings":{},"external_ids":{},"videos":{}}`, "invalid TMDB show identity or name"},
+		{"required field null", http.StatusOK, `{"id":7,"name":"Example","aggregate_credits":null,"seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`, "missing TMDB metadata field aggregate_credits"},
+		{"identity mismatch", http.StatusOK, `{"id":8,"name":"Example","aggregate_credits":{},"seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`, "invalid TMDB show identity or name"},
+		{"blank name", http.StatusOK, `{"id":7,"name":" ","aggregate_credits":{},"seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`, "invalid TMDB show identity or name"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -230,7 +232,7 @@ func TestTVCacheEntryOfWrongTypeIsRefetched(t *testing.T) {
 	var calls atomic.Int32
 	client := newServerClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		fmt.Fprint(w, `{"id":7,"name":"Example","aggregate_credits":{},"content_ratings":{},"external_ids":{},"videos":{}}`)
+		fmt.Fprint(w, `{"id":7,"name":"Example","aggregate_credits":{},"seasons":[],"content_ratings":{},"external_ids":{},"videos":{}}`)
 	}))
 	params := url.Values{"append_to_response": {"aggregate_credits,content_ratings,external_ids,videos"}, "language": {tmdbRequestLanguage}}
 	key := "tv:/tv/7?" + params.Encode()

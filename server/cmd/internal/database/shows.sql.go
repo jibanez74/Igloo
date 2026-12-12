@@ -2789,7 +2789,7 @@ func (q *Queries) MarkShowRetry(ctx context.Context, showID int64) error {
 }
 
 const markShowSeasonRetry = `-- name: MarkShowSeasonRetry :exec
-INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL
+INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO NOTHING
 `
 
 func (q *Queries) MarkShowSeasonRetry(ctx context.Context, seasonID int64) error {

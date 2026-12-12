@@ -410,7 +410,7 @@ func TestShowRankingAmbiguousYearAndDeterministicTies(t *testing.T) {
 func showOnTMDB(seasons ...*tmdb.TVSeason) *testTMDB {
 	client := &testTMDB{}
 	client.showHook = func(id int) (*tmdb.TVShow, error) {
-		show := &tmdb.TVShow{ID: id, Name: "Enriched show"}
+		show := &tmdb.TVShow{ID: id, Name: "Enriched show", Seasons: []tmdb.TVSeasonSummary{}}
 		for _, season := range seasons {
 			show.Seasons = append(show.Seasons, tmdb.TVSeasonSummary{SeasonNumber: season.SeasonNumber})
 		}
@@ -932,4 +932,45 @@ func TestShowCombinedFileTitlesMatchEachEpisode(t *testing.T) {
 	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_files") != 2 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
 		t.Fatal("the combined file lost a link")
 	}
+}
+
+func TestShowMissingSeasonListDefersNumberedFallback(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/S01E01 - Shifted.mkv"), "a")
+	client := showOnTMDB(remoteSeason(1, "Wrong"), remoteSeason(2, "Shifted"))
+	listed := client.showHook
+	client.showHook = func(id int) (*tmdb.TVShow, error) {
+		return &tmdb.TVShow{ID: id, Name: "Show"}, nil
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Shifted @ unmatched"})
+	status := s.Status()
+	if status.EnrichmentFailed != 1 || status.PendingEnrichment != 1 || status.EnrichmentUnmatched != 0 {
+		t.Fatalf("missing listing: %+v", status)
+	}
+	client.showHook = listed
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Shifted @ S02E01"})
+}
+
+func TestShowFileChangesPreserveUnlistedSeasonBackoff(t *testing.T) {
+	s, _, root := setupScanner(t)
+	first := filepath.Join(root, "Show/S04E01 - Alpha.mkv")
+	scannertest.WriteFile(t, first, "a")
+	s.Tmdb = showOnTMDB(remoteSeason(3, "Other"))
+	scanOK(t, s, root)
+	scanOK(t, s, root)
+	last := scannertest.CountRows(t, s.DB, "SELECT last_attempt_at FROM show_season_tmdb_retries")
+	scannertest.WriteFile(t, first, "replaced")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/S04E02 - Beta.mkv"), "b")
+	client := showOnTMDB(remoteSeason(3, "Alpha", "Beta"))
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{4, 1}: "Alpha @ S03E01", {4, 2}: "Beta @ S03E02"})
+	if !slices.Equal(client.seasonsAsked, []int{3}) {
+		t.Errorf("asked for seasons %v", client.seasonsAsked)
+	}
+	must.Eq(t, "misses", scannertest.CountRows(t, s.DB, "SELECT attempts FROM show_season_tmdb_retries"), 2)
+	must.Eq(t, "last miss", scannertest.CountRows(t, s.DB, "SELECT last_attempt_at FROM show_season_tmdb_retries"), last)
 }

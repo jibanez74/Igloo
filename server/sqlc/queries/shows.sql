@@ -98,7 +98,7 @@ INSERT INTO show_seasons (show_id, season_number, name) VALUES (?, ?, ?) ON CONF
 UPDATE show_seasons SET name = ?, tmdb_id = ?, overview = ?, air_date = ?, poster_path_source = ?, vote_average = ?, tmdb_episode_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: MarkShowSeasonRetry :exec
-INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL;
+INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO NOTHING;
 
 -- name: RecordShowSeasonTmdbMiss :exec
 INSERT INTO show_season_tmdb_retries (season_id, attempts, last_attempt_at) VALUES (?, 1, ?)
