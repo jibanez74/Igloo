@@ -17,6 +17,7 @@ type ShowSeasonsSectionProps = {
   seasons: ShowSeasonSummaryType[];
   selectedSeason: number;
   onSelectSeason: (seasonNumber: number) => void;
+  isAdmin: boolean;
 };
 
 export default function ShowSeasonsSection({
@@ -24,6 +25,7 @@ export default function ShowSeasonsSection({
   seasons,
   selectedSeason,
   onSelectSeason,
+  isAdmin,
 }: ShowSeasonsSectionProps) {
   if (seasons.length === 0) return null;
 
@@ -63,6 +65,7 @@ export default function ShowSeasonsSection({
           <ShowSeasonEpisodeList
             showId={showId}
             seasonNumber={selectedSeason}
+            isAdmin={isAdmin}
           />
         </TabsContent>
       </Tabs>

@@ -188,6 +188,25 @@ func applyEpisode(ctx context.Context, q *database.Queries, local database.ShowE
 	return q.ClearShowEpisodeRetry(ctx, id)
 }
 
+// ApplyEpisodeMatch stores the TMDB episode an admin picked for a local
+// episode through the write the scan uses, so the two cannot drift. As in a
+// scan, the file's part marker is kept when TMDB lists the two-parter whole.
+func ApplyEpisodeMatch(ctx context.Context, q *database.Queries, local database.ShowEpisode, remote tmdb.TVEpisode) error {
+	copies, err := q.GetShowEpisodeCopies(ctx, local.ID)
+	if err != nil {
+		return err
+	}
+	title := firstCopyTitle(copies)
+	local.Name = localEpisodeName(local.EpisodeNumber, title)
+	match := episodeMatch{remote: remote}
+	key, part := titleKey(title)
+	remoteKey, remotePart := titleKey(remote.Name)
+	if key != "" && key == remoteKey && remotePart == 0 {
+		match.part = part
+	}
+	return applyEpisode(ctx, q, local, match)
+}
+
 type metadataOwner struct{ show, season, episode int64 }
 type credit struct {
 	person                               tmdb.TVPerson

@@ -998,3 +998,182 @@ func TestShowPlaceholderNamesUseLocalTitles(t *testing.T) {
 		{1, 4}: "Episode 4 @ S01E04",
 	})
 }
+
+// An admin's pick made after the scan listed its work settles the episode: the
+// scan does not place it again, so its file title holds no TMDB episode against
+// another episode's number.
+func TestShowEpisodeMatchedByHandAfterTheScanListedItIsLeftAlone(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01 - Second.mkv"), "a")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E02.mkv"), "b")
+	client := showOnTMDB(remoteSeason(1, "Pilot", "Second"))
+	listed := client.showHook
+	client.showHook = func(id int) (*tmdb.TVShow, error) {
+		_, err := s.DB.Exec("UPDATE show_episodes SET tmdb_id = 1001, tmdb_season_number = 1, tmdb_episode_number = 1, name = 'Pilot' WHERE episode_number = 1")
+		if err == nil {
+			_, err = s.DB.Exec("DELETE FROM show_episode_tmdb_retries WHERE episode_id = (SELECT id FROM show_episodes WHERE episode_number = 1)")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return listed(id)
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Pilot @ S01E01", {1, 2}: "Second @ S01E02"})
+	status := s.Status()
+	retries := scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries")
+	if status.EnrichmentTotal != 4 || status.EnrichmentProcessed != 4 || status.Enriched != 3 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 0 || len(status.Issues) != 0 || retries != 0 {
+		t.Fatalf("matched by hand: %+v retries=%d", status, retries)
+	}
+}
+
+// A number does not take an episode an admin matched to another local episode
+// after the scan read the show's claims; the next scan reports the conflict.
+func TestShowNumberDoesNotTakeAnEpisodeMatchedByHandDuringTheScan(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E03 - Third.mkv"), "a")
+	client := showOnTMDB(remoteSeason(1, "Pilot", "Second", "Third"), remoteSeason(2, "Elsewhere"))
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 3}: "Third @ S01E03"})
+
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01.mkv"), "b")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E02 - Elsewhere.mkv"), "c")
+	listed := client.seasonHook
+	client.seasonHook = func(id, number int) (*tmdb.TVSeason, error) {
+		// The other seasons load after the claims are read.
+		if number == 2 {
+			_, err := s.DB.Exec("UPDATE show_episodes SET tmdb_id = 1001, tmdb_season_number = 1, tmdb_episode_number = 1, name = 'Pilot' WHERE episode_number = 3")
+			if err != nil {
+				return nil, err
+			}
+		}
+		return listed(id, number)
+	}
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Episode 1 @ unmatched", {1, 2}: "Elsewhere @ S02E01", {1, 3}: "Pilot @ S01E01"})
+	status := s.Status()
+	if status.EnrichmentFailed != 1 || status.Enriched != 1 {
+		t.Fatalf("claimed during the scan: %+v", status)
+	}
+
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Episode 1 @ unmatched"})
+	status = s.Status()
+	if status.EnrichmentUnmatched != 1 || !hasIssue(status, "Show S01E01", reasonEpisodeUnmatched) {
+		t.Fatalf("next scan: %+v", status)
+	}
+}
+
+// The commit rechecks that the episode is still pending. A manual match clears
+// the retry even when it keeps the TMDB identity, and the scan then neither
+// overwrites the match nor records a miss; the episode is not a failure.
+func TestShowEpisodeSettledDuringTheScanIsNotWritten(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(remote *tmdb.TVSeason)
+	}{
+		{"the scan would match it", func(*tmdb.TVSeason) {}},
+		{"the scan would miss it", func(remote *tmdb.TVSeason) { remote.Episodes = remote.Episodes[1:] }},
+		{"the scan would find another identity", func(remote *tmdb.TVSeason) { remote.Episodes[0].ID = 5001 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, root := setupScanner(t)
+			scannertest.WriteFile(t, filepath.Join(root, "Show/Season 1/Show - S01E01.mkv"), "a")
+			client := showOnTMDB(remoteSeason(1, "Pilot", "Second"))
+			s.Tmdb = client
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Pilot @ S01E01"})
+			_, err := s.DB.Exec("INSERT INTO show_episode_tmdb_retries(episode_id) SELECT id FROM show_episodes")
+			must.NoErr(t, err)
+			client.seasonHook = func(_, number int) (*tmdb.TVSeason, error) {
+				_, err := s.DB.Exec("UPDATE show_episodes SET name = 'Picked', tmdb_season_number = 2")
+				if err == nil {
+					_, err = s.DB.Exec("DELETE FROM show_episode_tmdb_retries")
+				}
+				if err != nil {
+					return nil, err
+				}
+				remote := remoteSeason(number, "Pilot", "Second")
+				tc.change(remote)
+				return remote, nil
+			}
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Picked @ S02E01"})
+			status := s.Status()
+			retries := scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_tmdb_retries")
+			if retries != 0 || status.EnrichmentTotal != 1 || status.EnrichmentProcessed != 1 || status.Enriched != 0 || status.EnrichmentUnmatched != 0 || status.EnrichmentFailed != 0 || len(status.Issues) != 0 {
+				t.Fatalf("settled episode: %+v retries=%d", status, retries)
+			}
+		})
+	}
+}
+
+func TestShowFailedLookupCountsOnlyPendingDependents(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		failSeason                 int
+		pendingSeason, mixed, stop bool
+	}{
+		{name: "own season", failSeason: 1},
+		{name: "own season mixed", failSeason: 1, mixed: true},
+		{name: "own season still pending", failSeason: 1, pendingSeason: true},
+		{name: "whole show", failSeason: 2},
+		{name: "whole show mixed", failSeason: 2, mixed: true},
+		{name: "whole show provider stop", failSeason: 2, stop: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, root := setupScanner(t)
+			client := showOnTMDB(remoteSeason(1, "First", "Second", "Third"), remoteSeason(2, "Alpha", "Beta"))
+			s.Tmdb = client
+			if !tc.pendingSeason {
+				scannertest.WriteFile(t, filepath.Join(root, "Show/S01E03.mkv"), "c")
+				scanOK(t, s, root)
+			}
+			scannertest.WriteFile(t, filepath.Join(root, "Show/S01E01 - Alpha.mkv"), "a")
+			if tc.mixed {
+				scannertest.WriteFile(t, filepath.Join(root, "Show/S01E02 - Beta.mkv"), "b")
+			}
+			listed := client.seasonHook
+			client.seasonHook = func(id, number int) (*tmdb.TVSeason, error) {
+				if number != tc.failSeason {
+					return listed(id, number)
+				}
+				// The admin's write completes while the scan is waiting on TMDB.
+				episodeID := scannertest.CountRows(t, s.DB, "SELECT id FROM show_episodes WHERE episode_number = 1")
+				ctx := context.Background()
+				err := s.tx.Run(ctx, func(q *database.Queries) error {
+					local, err := q.GetShowEpisode(ctx, int64(episodeID))
+					if err != nil {
+						return err
+					}
+					return ApplyEpisodeMatch(ctx, q, local, tmdb.TVEpisode{ID: 2001, Name: "Picked", SeasonNumber: 2, EpisodeNumber: 1})
+				}, nil)
+				must.NoErr(t, err)
+				if tc.stop {
+					return nil, &tmdb.StatusError{StatusCode: http.StatusUnauthorized}
+				}
+				return nil, errors.New("season unavailable")
+			}
+			scanOK(t, s, root)
+			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Picked @ S02E01"})
+			status := s.Status()
+			total, failed, issues := 1, 0, 0
+			if tc.pendingSeason {
+				total += 2 // show and season
+				failed++
+			}
+			if tc.mixed {
+				total++
+				failed++
+			}
+			if failed > 0 || tc.stop {
+				issues++
+			}
+			if status.EnrichmentTotal != total || status.EnrichmentProcessed != total || status.EnrichmentFailed != failed || status.PendingEnrichment != failed || status.IssueCount != issues || hasIssue(status, "", reasonStopped) != tc.stop {
+				t.Fatalf("lookup failure after manual match: %+v", status)
+			}
+		})
+	}
+}

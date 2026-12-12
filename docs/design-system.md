@@ -511,7 +511,8 @@ of its own, as tall as its text: the size for the two link variants).
   AlertDialog has one default size; dropdown items are non-inset; Select uses
   item-aligned content; Separator is horizontal and decorative. Add a branch only when a production surface requires it.
 - **A dialog that can outgrow the viewport scrolls its body, not itself.**
-  Technical Details and Edit Movie compose `DIALOG_SCROLL_CONTENT_CLASS` on
+  Technical Details, Edit Movie and the episode Fix Match dialog compose
+  `DIALOG_SCROLL_CONTENT_CLASS` on
   `DialogContent` (a flex column capped at `100svh - 2rem`, no padding of its
   own), `DIALOG_SCROLL_HEADER_CLASS` on the `DialogHeader`, and
   `DIALOG_SCROLL_BODY_CLASS` on the one element that scrolls. The close
@@ -622,7 +623,8 @@ of its own, as tall as its text: the size for the two link variants).
     Continue). Where there is no field, a heading takes it and gives it
     back once the button can be pressed again: the step's heading for Quick
     Connect's "Approve device", the library's heading for "Scan … library",
-    which stays disabled for as long as its scan runs.
+    which stays disabled for as long as its scan runs, the dialog's title for
+    the episode Fix Match dialog's "Use This Match".
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
@@ -794,7 +796,8 @@ of its own, as tall as its text: the size for the two link variants).
     card is its label, so a click anywhere picks it. `footer` is content
     under the label that is not part of the radio's name (tie it in with
     `aria-describedby`); `as="li"` when the group is a list. The TMDB movie
-    picker and the music request picker are its two users.
+    picker, the music request picker and the episode Fix Match dialog are its
+    users.
   - `Skeleton` is one muted box of a loading layout: size, and any radius
     other than the small default, from `className` (`rounded-none` for a
     square one). It has no role and does not pulse; the `SkeletonStatus`
@@ -1643,6 +1646,31 @@ inside the last minute ("45 sec left"), and — like every other abbreviated
 readout (§1.7) — the note is `aria-hidden` beside an `sr-only` span speaking it
 in full ("1 hour 35 minutes left"). The movie hero's resume strip is the same
 pair.
+
+An admin's row ends with one more control: a ghost `MoreVertical` icon button
+named for its row ("More actions for S1 E3", the track row's wording) whose menu
+holds **Fix Match…**. Other users' rows are unchanged. It opens
+`EpisodeMatchDialog`, a scrolling dialog (`DIALOG_SCROLL_*`, §2.2) that focuses
+its title on open, because the fields are not there while TMDB's episodes load.
+Once loaded it states the current match ("Current match: S0 E27 “The Sign”.",
+that TMDB no longer lists it, or that there is none), found by TMDB's episode
+id so a renumbered season still shows the right one (the pick is held by that id
+too), and offers a **Title** filter that ignores case and accents,
+a **Season** `NativeSelect` (a short filter list; it opens on the season of the
+current match, else the local season when TMDB lists it, else "All seasons", and
+returns there when a reload no longer has the season that was chosen),
+and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
+code, title and air date; the current match is preselected and carries "The
+current match." through `aria-describedby`. The episode count is shown above the
+list and reaches a screen reader through `LiveAnnouncer`. "Use This Match" stays
+disabled until a listed episode is picked, and while it saves: the title holds
+focus for that time and gives it back if the match is refused
+(`useFocusHandoff`, §1.7), but not while the dialog fades out after a match. Saves for one episode run one at a time, so a pick
+made from a reopened dialog lands after the one still on its way. A refused
+match keeps the dialog open, toasts the server's reason and reads TMDB's list
+again; a match closes it, refetches the show queries
+and returns focus to the row's menu button. A list that fails to load is a
+`LoadErrorAlert` with the server's reason and a retry.
 
 The show hero's `actionsSlot` is `ShowDetailsHeroActions`: one accent button
 that reads the same season query and picks its target for the viewer — "Resume

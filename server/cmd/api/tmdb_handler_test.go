@@ -33,6 +33,10 @@ type stubTmdbClient struct {
 	detailMovies  map[int]tmdb.TmdbMovie
 	theaterMovies []*tmdb.TmdbMovie
 	searchCalls   []stubTmdbSearchCall
+	shows         map[int]*tmdb.TVShow
+	seasons       map[[2]int]*tmdb.TVSeason
+	seasonErr     error
+	seasonErrs    map[[2]int]error
 }
 
 type stubTmdbSearchCall struct {
@@ -573,11 +577,28 @@ func TestSearchTmdbMovies_NoResultsSentinelIsEmpty(t *testing.T) {
 func (*stubTmdbClient) SearchShowsByTitleAndYear(context.Context, string, ...int) ([]tmdb.TVShow, error) {
 	return nil, tmdb.ErrNoShowsFound
 }
-func (*stubTmdbClient) GetShowDetails(context.Context, int) (*tmdb.TVShow, error) {
-	return nil, tmdb.ErrNoShowsFound
+func (s *stubTmdbClient) GetShowDetails(_ context.Context, id int) (*tmdb.TVShow, error) {
+	show, ok := s.shows[id]
+	if !ok {
+		return nil, tmdb.ErrNoShowsFound
+	}
+	return show, nil
 }
-func (*stubTmdbClient) GetSeasonDetails(context.Context, int, int) (*tmdb.TVSeason, error) {
-	return nil, tmdb.ErrNoShowsFound
+
+// A season the stub does not hold is one TMDB does not serve.
+func (s *stubTmdbClient) GetSeasonDetails(_ context.Context, id, season int) (*tmdb.TVSeason, error) {
+	if s.seasonErr != nil {
+		return nil, s.seasonErr
+	}
+	err := s.seasonErrs[[2]int{id, season}]
+	if err != nil {
+		return nil, err
+	}
+	remote, ok := s.seasons[[2]int{id, season}]
+	if !ok {
+		return nil, &tmdb.StatusError{StatusCode: http.StatusNotFound, Message: "unable to get season from tmdb"}
+	}
+	return remote, nil
 }
 
 func (s *stubTmdbClient) GetPersonDetails(_ context.Context, _ int) (*tmdb.Person, error) {

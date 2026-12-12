@@ -2,11 +2,14 @@ import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
 import {
   SHOW_ID,
+  episode,
+  episodeTmdbCandidates,
   seasonEpisodes,
   showDetails,
 } from "../src/test/helpers/show-details";
+import type { MatchShowEpisodeRequest } from "../src/types/shows";
 import { expectPageHasNoHorizontalScroll, tabTo, VIEWPORTS } from "./e2e-layout";
-import { apiResponse, fulfillJSON, gateRoute } from "./e2e-api";
+import { apiResponse, fulfillJSON, gateRoute, nullableInt64 } from "./e2e-api";
 import { mockApi } from "./e2e-mock-api";
 
 // The page's content, seasons and URL state are unit-tested
@@ -45,6 +48,159 @@ async function mockShowDetailsApi(page: Page) {
     },
   });
 }
+
+/**
+ * The show page for an admin, whose Fix Match applies the pick to S1 E2: the
+ * season and the candidates then come back on the picked episode. Every write
+ * is recorded.
+ */
+async function mockEpisodeMatchApi(page: Page) {
+  const FINALE = "The Thaw (Extended)";
+  let matched = false;
+  const writes: string[] = [];
+
+  await mockApi(page, {
+    user: { is_admin: true },
+    handle: async ({ route, url, method }) => {
+      if (url.pathname === `/api/shows/details/${SHOW_ID}` && method === "GET") {
+        await fulfillJSON(route, apiResponse(showDetails()));
+        return true;
+      }
+      if (url.pathname === `/api/shows/${SHOW_ID}/seasons/1/episodes` && method === "GET") {
+        const season = seasonEpisodes(1);
+        await fulfillJSON(
+          route,
+          apiResponse({
+            ...season,
+            episodes: [episode(1, 1), episode(1, 2, matched ? { name: FINALE } : {})],
+          }),
+        );
+        return true;
+      }
+      if (url.pathname === "/api/shows/episodes/70102/tmdb-candidates" && method === "GET") {
+        const candidates = episodeTmdbCandidates();
+        await fulfillJSON(
+          route,
+          apiResponse({
+            ...candidates,
+            episode: {
+              ...candidates.episode,
+              tmdb_id: nullableInt64(matched ? 9001 : 1002),
+              tmdb_season_number: nullableInt64(matched ? 0 : 1),
+              tmdb_episode_number: nullableInt64(matched ? 1 : 2),
+            },
+          }),
+        );
+        return true;
+      }
+      if (url.pathname === "/api/shows/episodes/70102/match" && method === "PUT") {
+        const body = route.request().postDataJSON() as MatchShowEpisodeRequest;
+        writes.push(`match S${body.tmdb_season_number} E${body.tmdb_episode_number}`);
+        matched = true;
+        await fulfillJSON(route, { error: false, message: "episode matched successfully" });
+        return true;
+      }
+      return false;
+    },
+  });
+
+  return writes;
+}
+
+test("an admin fixes an episode's match from the keyboard", async ({ page }) => {
+  const writes = await mockEpisodeMatchApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/tv-shows/${SHOW_ID}`);
+  await expect(
+    page.getByRole("list", { name: /Season 1 episodes, 2 in this library/ }),
+  ).toBeVisible();
+
+  const moreActions = page.getByRole("button", { name: "More actions for S1 E2" });
+  await moreActions.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Fix Match…" }).press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "Fix Episode Match" });
+  await expect(dialog.getByRole("heading", { name: "Fix Episode Match" })).toBeFocused();
+  await expect(dialog.getByText("Current match: S1 E2 “The Thaw”.")).toBeVisible();
+  const results = dialog.getByRole("radio");
+  await expect(results).toHaveCount(3);
+  await expect(results.nth(1)).toBeChecked();
+  await expect(results.nth(1)).toHaveAccessibleDescription("The current match.");
+
+  // Title, then Season, then the picked radio: the order the dialog reads in.
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Title")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Season")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(results.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(results.nth(2)).toBeChecked();
+
+  await dialog.getByLabel("Season").selectOption("Specials");
+  await expect(results).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Use This Match" })).toBeDisabled();
+  await results.focus();
+  await page.keyboard.press("Space");
+  await expect(results).toBeChecked();
+  await dialog.getByRole("button", { name: "Use This Match" }).focus();
+  await page.evaluate(() => {
+    const moves: string[] = [];
+    document.addEventListener("focusin", event => {
+      moves.push((event.target as HTMLElement).textContent.trim());
+    });
+    Object.assign(window, { focusMoves: moves });
+  });
+  await page.keyboard.press("Enter");
+
+  await expect(dialog).toBeHidden();
+  await expect(moreActions).toBeFocused();
+  // The title held focus during the save; the button did not take it back
+  // while the dialog faded out.
+  const focusMoves = await page.evaluate(
+    () => (window as unknown as { focusMoves: string[] }).focusMoves,
+  );
+  expect(focusMoves).toEqual(["Fix Episode Match", ""]);
+  await expect(page.getByRole("article", { name: /2\.\s*The Thaw \(Extended\)/ })).toBeVisible();
+  await expect(page.getByText("S1 E2 now uses “The Thaw (Extended)”.")).toBeVisible();
+
+  // The next opening starts from the new match.
+  await moreActions.click();
+  await page.getByRole("menuitem", { name: "Fix Match…" }).click();
+  await expect(dialog.getByText("Current match: S0 E1 “The Thaw (Extended)”.")).toBeVisible();
+  await expect(dialog.getByLabel("Season")).toHaveValue("0");
+
+  expect(writes).toEqual(["match S0 E1"]);
+});
+
+test("the episode match dialog fits a phone", async ({ page }) => {
+  await mockEpisodeMatchApi(page);
+  await page.setViewportSize(VIEWPORTS.phone);
+  await page.goto(`/tv-shows/${SHOW_ID}`);
+
+  await page.getByRole("button", { name: "More actions for S1 E2" }).click();
+  await page.getByRole("menuitem", { name: "Fix Match…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Fix Episode Match" });
+  await expect(dialog.getByRole("radio")).toHaveCount(3);
+  await dialog.getByLabel("Season").selectOption("All seasons");
+  await expect(dialog.getByRole("radio")).toHaveCount(5);
+
+  await expectPageHasNoHorizontalScroll(page);
+  const box = await dialog.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= VIEWPORTS.phone.width).toBe(true);
+  await expect(dialog.getByRole("button", { name: "Use This Match" })).toBeInViewport();
+});
+
+test("other users get no episode menu", async ({ page }) => {
+  await mockShowDetailsApi(page);
+  await page.goto(`/tv-shows/${SHOW_ID}`);
+
+  await expect(
+    page.getByRole("list", { name: /Season 1 episodes, 2 in this library/ }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /More actions/ })).toHaveCount(0);
+});
 
 for (const { label, viewport } of [
   { label: "desktop", viewport: VIEWPORTS.desktop },

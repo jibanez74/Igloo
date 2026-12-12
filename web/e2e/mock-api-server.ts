@@ -28,6 +28,7 @@ import {
 import { scanStatuses } from "../src/test/helpers/scan-status";
 import {
   episode as showEpisode,
+  episodeTmdbCandidates,
   seasonEpisodes,
   showDetails,
 } from "../src/test/helpers/show-details";
@@ -1218,12 +1219,33 @@ function handleShowsRoutes(
   }
 
   const episodeMatch = url.pathname.match(
-    /^\/api\/shows\/episodes\/(\d+)(\/technical-details|\/watch-progress)?$/,
+    /^\/api\/shows\/episodes\/(\d+)(\/technical-details|\/watch-progress|\/tmdb-candidates)?$/,
   );
   if (!episodeMatch) {
     return false;
   }
   const episodeId = Number(episodeMatch[1]);
+
+  // What an admin's Fix Match lists for either mocked episode: S1 E3 is
+  // matched to TMDB's S1 E3, and S1 E4 is not matched.
+  if (episodeMatch[2] === "/tmdb-candidates" && method === "GET") {
+    const isNext = episodeId === MOCK_NEXT_EPISODE_ID;
+    sendSuccess(
+      response,
+      episodeTmdbCandidates({
+        episode: {
+          id: episodeId,
+          season_number: 1,
+          episode_number: isNext ? 4 : 3,
+          name: isNext ? "The Long Night" : "The Thaw",
+          tmdb_id: nullableInt64(isNext ? null : 1003),
+          tmdb_season_number: nullableInt64(isNext ? null : 1),
+          tmdb_episode_number: nullableInt64(isNext ? null : 3),
+        },
+      }),
+    );
+    return true;
+  }
 
   // The finished-episode test saves progress when the video ends; nothing
   // reads it back.

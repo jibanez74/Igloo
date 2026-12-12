@@ -37,6 +37,35 @@ func (q *Queries) ClearShowSeasonRetry(ctx context.Context, seasonID int64) erro
 	return err
 }
 
+const countShowEpisodeRetry = `-- name: CountShowEpisodeRetry :one
+SELECT COUNT(*) FROM show_episode_tmdb_retries WHERE episode_id = ?
+`
+
+func (q *Queries) CountShowEpisodeRetry(ctx context.Context, episodeID int64) (int64, error) {
+	row := q.queryRow(ctx, q.countShowEpisodeRetryStmt, countShowEpisodeRetry, episodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countShowEpisodeTmdbHolders = `-- name: CountShowEpisodeTmdbHolders :one
+SELECT COUNT(*) FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
+WHERE se.show_id = ? AND e.tmdb_id = ? AND e.id <> ?3
+`
+
+type CountShowEpisodeTmdbHoldersParams struct {
+	ShowID          int64         `json:"show_id"`
+	TmdbID          sql.NullInt64 `json:"tmdb_id"`
+	ExceptEpisodeID int64         `json:"except_episode_id"`
+}
+
+func (q *Queries) CountShowEpisodeTmdbHolders(ctx context.Context, arg CountShowEpisodeTmdbHoldersParams) (int64, error) {
+	row := q.queryRow(ctx, q.countShowEpisodeTmdbHoldersStmt, countShowEpisodeTmdbHolders, arg.ShowID, arg.TmdbID, arg.ExceptEpisodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countShowRetries = `-- name: CountShowRetries :one
 SELECT (SELECT COUNT(*) FROM show_tmdb_retries) + (SELECT COUNT(*) FROM show_season_tmdb_retries) + (SELECT COUNT(*) FROM show_episode_tmdb_retries)
 `
@@ -1248,6 +1277,50 @@ func (q *Queries) GetShowEpisodeFileNames(ctx context.Context, showID int64) ([]
 	return items, nil
 }
 
+const getShowEpisodeMatchContext = `-- name: GetShowEpisodeMatchContext :one
+SELECT
+  e.id,
+  e.episode_number,
+  e.name,
+  e.tmdb_id,
+  e.tmdb_season_number,
+  e.tmdb_episode_number,
+  se.season_number,
+  sh.tmdb_id AS show_tmdb_id
+FROM show_episodes e
+JOIN show_seasons se ON se.id = e.season_id
+JOIN shows sh ON sh.id = se.show_id
+WHERE e.id = ?
+`
+
+type GetShowEpisodeMatchContextRow struct {
+	ID                int64         `json:"id"`
+	EpisodeNumber     int64         `json:"episode_number"`
+	Name              string        `json:"name"`
+	TmdbID            sql.NullInt64 `json:"tmdb_id"`
+	TmdbSeasonNumber  sql.NullInt64 `json:"tmdb_season_number"`
+	TmdbEpisodeNumber sql.NullInt64 `json:"tmdb_episode_number"`
+	SeasonNumber      int64         `json:"season_number"`
+	ShowTmdbID        sql.NullInt64 `json:"show_tmdb_id"`
+}
+
+// What a manual TMDB match needs to know about a local episode.
+func (q *Queries) GetShowEpisodeMatchContext(ctx context.Context, id int64) (GetShowEpisodeMatchContextRow, error) {
+	row := q.queryRow(ctx, q.getShowEpisodeMatchContextStmt, getShowEpisodeMatchContext, id)
+	var i GetShowEpisodeMatchContextRow
+	err := row.Scan(
+		&i.ID,
+		&i.EpisodeNumber,
+		&i.Name,
+		&i.TmdbID,
+		&i.TmdbSeasonNumber,
+		&i.TmdbEpisodeNumber,
+		&i.SeasonNumber,
+		&i.ShowTmdbID,
+	)
+	return i, err
+}
+
 const getShowEpisodePlaybackDetails = `-- name: GetShowEpisodePlaybackDetails :one
 SELECT
   e.id,
@@ -1791,19 +1864,31 @@ func (q *Queries) GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisode
 }
 
 const getShowPendingEpisodes = `-- name: GetShowPendingEpisodes :many
-SELECT r.episode_id, r.attempts, r.last_attempt_at FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?
+SELECT r.episode_id, r.attempts, r.last_attempt_at, e.tmdb_id FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?
 `
 
-func (q *Queries) GetShowPendingEpisodes(ctx context.Context, showID int64) ([]ShowEpisodeTmdbRetry, error) {
+type GetShowPendingEpisodesRow struct {
+	EpisodeID     int64         `json:"episode_id"`
+	Attempts      int64         `json:"attempts"`
+	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
+	TmdbID        sql.NullInt64 `json:"tmdb_id"`
+}
+
+func (q *Queries) GetShowPendingEpisodes(ctx context.Context, showID int64) ([]GetShowPendingEpisodesRow, error) {
 	rows, err := q.query(ctx, q.getShowPendingEpisodesStmt, getShowPendingEpisodes, showID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ShowEpisodeTmdbRetry{}
+	items := []GetShowPendingEpisodesRow{}
 	for rows.Next() {
-		var i ShowEpisodeTmdbRetry
-		if err := rows.Scan(&i.EpisodeID, &i.Attempts, &i.LastAttemptAt); err != nil {
+		var i GetShowPendingEpisodesRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.Attempts,
+			&i.LastAttemptAt,
+			&i.TmdbID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2963,17 +3048,16 @@ func (q *Queries) PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) e
 }
 
 const recordShowEpisodeTmdbMiss = `-- name: RecordShowEpisodeTmdbMiss :exec
-INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
-ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at
+UPDATE show_episode_tmdb_retries SET attempts = attempts + 1, last_attempt_at = ? WHERE episode_id = ?
 `
 
 type RecordShowEpisodeTmdbMissParams struct {
-	EpisodeID     int64         `json:"episode_id"`
 	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
+	EpisodeID     int64         `json:"episode_id"`
 }
 
 func (q *Queries) RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error {
-	_, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.EpisodeID, arg.LastAttemptAt)
+	_, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.LastAttemptAt, arg.EpisodeID)
 	return err
 }
 

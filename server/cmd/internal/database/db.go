@@ -102,6 +102,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.countPlaylistTracksStmt, err = db.PrepareContext(ctx, countPlaylistTracks); err != nil {
 		return nil, fmt.Errorf("error preparing query CountPlaylistTracks: %w", err)
 	}
+	if q.countShowEpisodeRetryStmt, err = db.PrepareContext(ctx, countShowEpisodeRetry); err != nil {
+		return nil, fmt.Errorf("error preparing query CountShowEpisodeRetry: %w", err)
+	}
+	if q.countShowEpisodeTmdbHoldersStmt, err = db.PrepareContext(ctx, countShowEpisodeTmdbHolders); err != nil {
+		return nil, fmt.Errorf("error preparing query CountShowEpisodeTmdbHolders: %w", err)
+	}
 	if q.countShowRetriesStmt, err = db.PrepareContext(ctx, countShowRetries); err != nil {
 		return nil, fmt.Errorf("error preparing query CountShowRetries: %w", err)
 	}
@@ -653,6 +659,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getShowEpisodeFileNamesStmt, err = db.PrepareContext(ctx, getShowEpisodeFileNames); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodeFileNames: %w", err)
+	}
+	if q.getShowEpisodeMatchContextStmt, err = db.PrepareContext(ctx, getShowEpisodeMatchContext); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowEpisodeMatchContext: %w", err)
 	}
 	if q.getShowEpisodePlaybackDetailsStmt, err = db.PrepareContext(ctx, getShowEpisodePlaybackDetails); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodePlaybackDetails: %w", err)
@@ -1587,6 +1596,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing countPlaylistTracksStmt: %w", cerr)
 		}
 	}
+	if q.countShowEpisodeRetryStmt != nil {
+		if cerr := q.countShowEpisodeRetryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countShowEpisodeRetryStmt: %w", cerr)
+		}
+	}
+	if q.countShowEpisodeTmdbHoldersStmt != nil {
+		if cerr := q.countShowEpisodeTmdbHoldersStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countShowEpisodeTmdbHoldersStmt: %w", cerr)
+		}
+	}
 	if q.countShowRetriesStmt != nil {
 		if cerr := q.countShowRetriesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countShowRetriesStmt: %w", cerr)
@@ -2505,6 +2524,11 @@ func (q *Queries) Close() error {
 	if q.getShowEpisodeFileNamesStmt != nil {
 		if cerr := q.getShowEpisodeFileNamesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getShowEpisodeFileNamesStmt: %w", cerr)
+		}
+	}
+	if q.getShowEpisodeMatchContextStmt != nil {
+		if cerr := q.getShowEpisodeMatchContextStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowEpisodeMatchContextStmt: %w", cerr)
 		}
 	}
 	if q.getShowEpisodePlaybackDetailsStmt != nil {
@@ -3902,6 +3926,8 @@ type Queries struct {
 	countMusicAppleAlbumCandidatesStmt             *sql.Stmt
 	countPlaylistMoviesStmt                        *sql.Stmt
 	countPlaylistTracksStmt                        *sql.Stmt
+	countShowEpisodeRetryStmt                      *sql.Stmt
+	countShowEpisodeTmdbHoldersStmt                *sql.Stmt
 	countShowRetriesStmt                           *sql.Stmt
 	countShowsForGenreStmt                         *sql.Stmt
 	countUserLikedMoviesStmt                       *sql.Stmt
@@ -4086,6 +4112,7 @@ type Queries struct {
 	getShowEpisodeStmt                             *sql.Stmt
 	getShowEpisodeCopiesStmt                       *sql.Stmt
 	getShowEpisodeFileNamesStmt                    *sql.Stmt
+	getShowEpisodeMatchContextStmt                 *sql.Stmt
 	getShowEpisodePlaybackDetailsStmt              *sql.Stmt
 	getShowEpisodeTmdbClaimsStmt                   *sql.Stmt
 	getShowEpisodeWatchProgressStmt                *sql.Stmt
@@ -4384,6 +4411,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		countMusicAppleAlbumCandidatesStmt:             q.countMusicAppleAlbumCandidatesStmt,
 		countPlaylistMoviesStmt:                        q.countPlaylistMoviesStmt,
 		countPlaylistTracksStmt:                        q.countPlaylistTracksStmt,
+		countShowEpisodeRetryStmt:                      q.countShowEpisodeRetryStmt,
+		countShowEpisodeTmdbHoldersStmt:                q.countShowEpisodeTmdbHoldersStmt,
 		countShowRetriesStmt:                           q.countShowRetriesStmt,
 		countShowsForGenreStmt:                         q.countShowsForGenreStmt,
 		countUserLikedMoviesStmt:                       q.countUserLikedMoviesStmt,
@@ -4568,6 +4597,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getShowEpisodeStmt:                             q.getShowEpisodeStmt,
 		getShowEpisodeCopiesStmt:                       q.getShowEpisodeCopiesStmt,
 		getShowEpisodeFileNamesStmt:                    q.getShowEpisodeFileNamesStmt,
+		getShowEpisodeMatchContextStmt:                 q.getShowEpisodeMatchContextStmt,
 		getShowEpisodePlaybackDetailsStmt:              q.getShowEpisodePlaybackDetailsStmt,
 		getShowEpisodeTmdbClaimsStmt:                   q.getShowEpisodeTmdbClaimsStmt,
 		getShowEpisodeWatchProgressStmt:                q.getShowEpisodeWatchProgressStmt,

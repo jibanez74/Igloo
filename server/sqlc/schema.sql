@@ -1439,6 +1439,7 @@ CREATE TABLE IF NOT EXISTS show_episodes (
  UNIQUE (season_id, episode_number),
  UNIQUE (id, season_id)
 );
+CREATE INDEX IF NOT EXISTS idx_show_episodes_season_tmdb ON show_episodes(season_id, tmdb_id) WHERE tmdb_id IS NOT NULL;
 -- attempts counts the scans that found no TMDB episode for the local one.
 CREATE TABLE IF NOT EXISTS show_episode_tmdb_retries (
  episode_id INTEGER PRIMARY KEY NOT NULL REFERENCES show_episodes(id) ON DELETE CASCADE,

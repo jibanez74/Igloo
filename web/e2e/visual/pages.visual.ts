@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { loginPageViaApi } from "../e2e-auth";
 import { signedOutIssueRules } from "../e2e-browser-issues";
 import { VIEWPORTS } from "../e2e-layout";
+import { MOCK_SHOW_ID } from "../fixtures/shows";
 import { expectScreenshot, settle, THEMES, useTheme } from "./visual-helpers";
 
 // Whole pages on the mock API server (mock-api-server.ts). The gallery proves
@@ -76,6 +77,23 @@ for (const theme of THEMES) {
           page.getByRole("navigation", { name: "Main navigation" }),
         ).toBeVisible();
         await expectScreenshot(page, `nav-sheet-phone-${theme}.png`);
+      });
+
+      test("TV show, with an episode's Fix Match dialog", async ({ page }) => {
+        await openPage(page, `/tv-shows/${MOCK_SHOW_ID}`);
+        await expect(
+          page.getByRole("list", { name: /Season 1 episodes/ }),
+        ).toBeVisible();
+        await settle(page);
+        await expectScreenshot(page, `show-details-${theme}.png`, {
+          fullPage: true,
+        });
+
+        await page.getByRole("button", { name: "More actions for S1 E3" }).click();
+        await page.getByRole("menuitem", { name: "Fix Match…" }).click();
+        const dialog = page.getByRole("dialog", { name: "Fix Episode Match" });
+        await expect(dialog.getByRole("radio")).toHaveCount(3);
+        await expectScreenshot(page, `show-details-fix-match-${theme}.png`);
       });
 
       test("general settings", async ({ page }) => {

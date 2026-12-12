@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"igloo/cmd/internal/database"
@@ -95,5 +96,52 @@ func TestCatalogOwnershipAndRollback(t *testing.T) {
 		if scannertest.CountRows(t, db, "SELECT count(*) FROM "+table) != 0 {
 			t.Fatalf("cascade left %s", table)
 		}
+	}
+}
+
+// Capture the actual sqlc holder query so the plan check follows changes to it.
+type holderQueryDB struct {
+	*sql.DB
+	query string
+}
+
+func (db *holderQueryDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	db.query = query
+	return db.DB.QueryRowContext(ctx, query, args...)
+}
+
+func TestShowEpisodeHolderIndex(t *testing.T) {
+	db, _ := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
+	_, err := db.Exec(`
+		INSERT INTO shows (directory_path, local_name, name) VALUES ('/tv/A', 'A', 'A'), ('/tv/B', 'B', 'B');
+		INSERT INTO show_seasons (show_id, season_number, name) VALUES (1, 1, 'One'), (1, 2, 'Two'), (2, 1, 'One');
+		WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n < 1000)
+		INSERT INTO show_episodes (season_id, episode_number, name, tmdb_id)
+		SELECT 1, n, 'Episode', n FROM numbers;
+		INSERT INTO show_episodes (season_id, episode_number, name, tmdb_id)
+		VALUES (1, 1001, 'Split', 1), (2, 1, 'Copy', 1), (3, 1, 'Other show', 1);
+		ANALYZE;`)
+	must.NoErr(t, err)
+	capture := &holderQueryDB{DB: db}
+	holders, err := database.New(capture).CountShowEpisodeTmdbHolders(context.Background(), database.CountShowEpisodeTmdbHoldersParams{
+		ShowID: 1, TmdbID: sql.NullInt64{Int64: 1, Valid: true}, ExceptEpisodeID: 1,
+	})
+	must.NoErr(t, err)
+	must.Eq(t, "other holders in this show", holders, int64(2))
+
+	rows, err := db.Query("EXPLAIN QUERY PLAN "+capture.query, 1, 1, 1)
+	must.NoErr(t, err)
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		err = rows.Scan(&id, &parent, &unused, &detail)
+		must.NoErr(t, err)
+		plan = append(plan, detail)
+	}
+	must.NoErr(t, rows.Err())
+	if !strings.Contains(strings.Join(plan, "\n"), "USING COVERING INDEX idx_show_episodes_season_tmdb (season_id=? AND tmdb_id=?)") {
+		t.Fatalf("holder lookup plan: %v", plan)
 	}
 }

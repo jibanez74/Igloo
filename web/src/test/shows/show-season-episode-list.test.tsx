@@ -85,6 +85,33 @@ describe("ShowSeasonEpisodeList", () => {
     expect(linkSearch(play)).toEqual({ start: 0, audio_track: 0 });
   });
 
+  it("gives each row a More actions menu for an admin only", async () => {
+    const user = userEvent.setup();
+    stubSeason(1, seasonEpisodes(1));
+
+    const { rerender } = renderWithQueryClient(
+      <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} />,
+    );
+    await screen.findByRole("link", { name: "Play S1 E2 S1 Episode 2" });
+    expect(
+      screen.queryByRole("button", { name: /More actions/ }),
+    ).not.toBeInTheDocument();
+
+    rerender(<ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />);
+    expect(
+      screen.getAllByRole("button", { name: /More actions/ }).map(button =>
+        button.getAttribute("aria-label"),
+      ),
+    ).toEqual(["More actions for S1 E1", "More actions for S1 E2"]);
+
+    await user.click(screen.getByRole("button", { name: "More actions for S1 E1" }));
+    expect(
+      within(await screen.findByRole("menu"))
+        .getAllByRole("menuitem")
+        .map(item => item.textContent),
+    ).toEqual(["Fix Match…"]);
+  });
+
   it("shows resume progress and watched state from the season payload", async () => {
     stubSeason(1, seasonWithProgress());
 

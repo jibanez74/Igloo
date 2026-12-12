@@ -215,12 +215,6 @@ type ShowEpisode struct {
 	UpdatedAt         string          `json:"updated_at"`
 }
 
-type ShowEpisodeTmdbRetry struct {
-	EpisodeID     int64         `json:"episode_id"`
-	Attempts      int64         `json:"attempts"`
-	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
-}
-
 type ShowFile struct {
 	ID        int64           `json:"id"`
 	SeasonID  int64           `json:"season_id"`

@@ -63,6 +63,7 @@ import type {
   TrailerPreferencesData,
   UpdateTrailerPreferencesRequest,
 } from "@/types/playback";
+import type { MatchShowEpisodeRequest } from "@/types/shows";
 
 const ERROR_NOTFOUND: ApiFailureType = {
   error: true,
@@ -479,6 +480,15 @@ export const identifyMovie = (movieId: number, tmdbId: number) =>
   apiRequest<Record<string, never>>(`/api/movies/${movieId}/identify`, {
     method: "PUT",
     body: { tmdb_id: tmdbId },
+  });
+
+export const matchShowEpisode = (
+  episodeId: number,
+  body: MatchShowEpisodeRequest,
+) =>
+  apiRequest<Record<string, never>>(`/api/shows/episodes/${episodeId}/match`, {
+    method: "PUT",
+    body,
   });
 
 export const updateMovieMetadata = (

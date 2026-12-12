@@ -1907,6 +1907,101 @@
         "description": "The playback-relevant subset of the file behind the episode and its probed streams, in stream_index order, and chapters, by start time. A file that backs several episodes answers identically for each of them; playback always covers the whole file."
       }
     },
+    "/api/shows/episodes/{id}/tmdb-candidates": {
+      "get": {
+        "tags": [
+          "TV Shows"
+        ],
+        "summary": "List the TMDB episodes a local episode can be matched to",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns the local episode with the TMDB season and episode numbers it is matched to, if any, and every episode TMDB lists for its show, by season number with specials (season 0) first. Seasons TMDB lists but does not serve, seasons whose TMDB identity or episode numbering is invalid and seasons without episodes are left out. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; any failed TMDB lookup returns 500.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "operationId": "getShowEpisodeTmdbCandidates",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ShowEpisodeTmdbCandidatesResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/TmdbNotConfigured"
+          }
+        }
+      }
+    },
+    "/api/shows/episodes/{id}/match": {
+      "put": {
+        "tags": [
+          "TV Shows"
+        ],
+        "summary": "Match a local episode to a TMDB episode of its show",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, a tmdb_id that is not the episode TMDB lists under those numbers, or a season whose TMDB identity or episode numbering is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "operationId": "matchShowEpisode",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/MatchShowEpisodeRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MessageSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/TmdbNotConfigured"
+          }
+        }
+      }
+    },
     "/api/shows/episodes/{id}/watch-progress": {
       "get": {
         "tags": [
@@ -7735,6 +7830,16 @@
           }
         }
       },
+      "MatchShowEpisodeRequest": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MatchShowEpisodeRequest"
+            }
+          }
+        }
+      },
       "UpdateMovieMetadataRequest": {
         "required": true,
         "content": {
@@ -9646,6 +9751,16 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ShowEpisodeTechnicalDetailsEnvelope"
+            }
+          }
+        }
+      },
+      "ShowEpisodeTmdbCandidatesResponse": {
+        "description": "TMDB episode candidates response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ShowEpisodeTmdbCandidatesEnvelope"
             }
           }
         }
@@ -19252,6 +19367,167 @@
             }
           }
         ]
+      },
+      "ShowEpisodeMatchTarget": {
+        "type": "object",
+        "required": [
+          "id",
+          "season_number",
+          "episode_number",
+          "name",
+          "tmdb_id",
+          "tmdb_season_number",
+          "tmdb_episode_number"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "season_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The local season number, from the folder."
+          },
+          "episode_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The local episode number, from the file name."
+          },
+          "name": {
+            "type": "string"
+          },
+          "tmdb_id": {
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The TMDB episode the local episode is matched to: the candidate with this tmdb_id is the current match, wherever TMDB lists it now. Valid is false while the episode is unmatched."
+          },
+          "tmdb_season_number": {
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The season TMDB listed the matched episode under when it was matched. Valid is false while the episode is unmatched."
+          },
+          "tmdb_episode_number": {
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The matched episode's number on TMDB when it was matched. Valid is false while the episode is unmatched."
+          }
+        },
+        "additionalProperties": false,
+        "description": "The local episode a match is chosen for."
+      },
+      "TmdbEpisodeCandidate": {
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "episode_number",
+          "name",
+          "air_date"
+        ],
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "TMDB's id of the episode."
+          },
+          "episode_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "air_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD, or empty when TMDB has no date."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TmdbSeasonCandidates": {
+        "type": "object",
+        "required": [
+          "season_number",
+          "name",
+          "episodes"
+        ],
+        "properties": {
+          "season_number": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0 is the specials."
+          },
+          "name": {
+            "type": "string"
+          },
+          "episodes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/TmdbEpisodeCandidate"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShowEpisodeTmdbCandidatesData": {
+        "type": "object",
+        "required": [
+          "episode",
+          "seasons"
+        ],
+        "properties": {
+          "episode": {
+            "$ref": "#/components/schemas/ShowEpisodeMatchTarget"
+          },
+          "seasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TmdbSeasonCandidates"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShowEpisodeTmdbCandidatesEnvelope": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/JsonSuccess"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/ShowEpisodeTmdbCandidatesData"
+              }
+            }
+          }
+        ]
+      },
+      "MatchShowEpisodeRequest": {
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "tmdb_season_number",
+          "tmdb_episode_number"
+        ],
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The candidate's tmdb_id. The match is refused with 400 when TMDB no longer lists this episode under the given season and episode number."
+          },
+          "tmdb_season_number": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0 is the specials."
+          },
+          "tmdb_episode_number": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "EpisodeWatchedData": {
         "type": "object",

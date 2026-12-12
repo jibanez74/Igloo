@@ -44,7 +44,7 @@ const (
 	reasonStopped    = "TMDB enrichment stopped after provider failures. Pending shows will retry on a later scan."
 	// Both leave the local season, episodes and files as they are.
 	reasonSeasonUnlisted   = "TMDB does not list this season under this number. Its episodes are matched by the titles in their file names, and the season is asked for again on later scans."
-	reasonEpisodeUnmatched = "TMDB has no episode that this file's title or number identifies. The local entry is usable; a file name carrying TMDB's title for the episode is matched on the next scan, and repeated misses back off."
+	reasonEpisodeUnmatched = "TMDB has no episode that this file's title or number identifies. The local entry is usable; a file name carrying TMDB's title for the episode is matched on the next scan, and repeated misses back off. An admin can pick the episode with Fix Match on the show page."
 
 	seasonPlaceholderNameFormat  = "Season %d"
 	episodePlaceholderNameFormat = "Episode %d"

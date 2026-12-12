@@ -2,6 +2,8 @@ import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Tv } from "lucide-react";
 import {
+  authUserFrom,
+  authUserQueryOpts,
   showDetailsQueryOpts,
   showSeasonEpisodesQueryOpts,
 } from "@/lib/query-opts";
@@ -164,6 +166,8 @@ function ShowDetailsContent({
 }) {
   const { season } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  const { data: userData } = useQuery(authUserQueryOpts());
+  const isAdmin = authUserFrom(userData)?.is_admin === true;
 
   const {
     show,
@@ -284,6 +288,7 @@ function ShowDetailsContent({
               replace: true,
             });
           }}
+          isAdmin={isAdmin}
         />
 
         <ShowCrewSection creators={creators} crew={crew} />
