@@ -1277,7 +1277,6 @@ SELECT
   e.tmdb_season_number,
   e.tmdb_episode_number,
   se.season_number,
-  sh.id AS show_id,
   sh.tmdb_id AS show_tmdb_id
 FROM show_episodes e
 JOIN show_seasons se ON se.id = e.season_id
@@ -1293,7 +1292,6 @@ type GetShowEpisodeMatchContextRow struct {
 	TmdbSeasonNumber  sql.NullInt64 `json:"tmdb_season_number"`
 	TmdbEpisodeNumber sql.NullInt64 `json:"tmdb_episode_number"`
 	SeasonNumber      int64         `json:"season_number"`
-	ShowID            int64         `json:"show_id"`
 	ShowTmdbID        sql.NullInt64 `json:"show_tmdb_id"`
 }
 
@@ -1309,7 +1307,6 @@ func (q *Queries) GetShowEpisodeMatchContext(ctx context.Context, id int64) (Get
 		&i.TmdbSeasonNumber,
 		&i.TmdbEpisodeNumber,
 		&i.SeasonNumber,
-		&i.ShowID,
 		&i.ShowTmdbID,
 	)
 	return i, err

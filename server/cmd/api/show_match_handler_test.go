@@ -309,3 +309,42 @@ func TestMatchShowEpisode_RechecksTheLibraryBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestMatchShowEpisode_UnnamedReplacementUsesLocalTitle(t *testing.T) {
+	for _, tc := range []struct {
+		title, remote, want string
+	}{
+		{"Alpha", "", "Alpha"},
+		{"TBA", "Episode 3", "Episode 1"},
+		{"Beta (2)", "TBD", "Beta (2)"},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			app := setupTestApp(t)
+			ctx := context.Background()
+			fixture := seedPlaybackEpisodeAt(t, app, "/tmp/Show - S01E01E02 - "+tc.title+" + Second.mkv", "mkv")
+			client := episodeMatchTmdb()
+			client.seasons[[2]int{4242, 0}].Episodes[0].Name = tc.remote
+			app.Tmdb = client
+			actor := createTestUser(t, app, "Actor", "actor@example.com", true)
+			router := authenticatedRouter(t, app, actor.ID)
+			_, err := app.DB.Exec("INSERT INTO show_episode_watch_progress(user_id, episode_id, progress_sec) VALUES (?, ?, 123)", actor.ID, fixture.Episode1)
+			must.NoErr(t, err)
+			must.NoErr(t, app.Queries.MarkShowEpisodeRetry(ctx, fixture.Episode1))
+
+			req := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode1, "/match"), `{"tmdb_id":9003,"tmdb_season_number":0,"tmdb_episode_number":3}`)
+			serveOpenAPIExchange(t, router, "matchShowEpisode", req, http.StatusOK)
+			episode, err := app.Queries.GetShowEpisode(ctx, fixture.Episode1)
+			must.NoErr(t, err)
+			must.Eq(t, "replacement name", episode.Name, tc.want)
+			must.Eq(t, "TMDB id", episode.TmdbID.Int64, int64(9003))
+			must.Eq(t, "local episode", episode.EpisodeNumber, int64(1))
+			retries, err := app.Queries.CountShowEpisodeRetry(ctx, fixture.Episode1)
+			must.NoErr(t, err)
+			must.Eq(t, "retries", retries, int64(0))
+			var progress float64
+			err = app.DB.QueryRow("SELECT progress_sec FROM show_episode_watch_progress WHERE episode_id = ? AND user_id = ?", fixture.Episode1, actor.ID).Scan(&progress)
+			must.NoErr(t, err)
+			must.Eq(t, "progress", progress, 123.0)
+		})
+	}
+}

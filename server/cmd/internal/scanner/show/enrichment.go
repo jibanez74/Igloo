@@ -361,7 +361,7 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 	for _, group := range pending {
 		count += len(group.episodes)
 	}
-	titles, err := episodeFileTitles(ctx, s.Queries, show.ID)
+	titles, err := s.episodeFileTitles(ctx, show.ID)
 	var claimed []database.GetShowEpisodeTmdbClaimsRow
 	if err == nil {
 		claimed, err = s.Queries.GetShowEpisodeTmdbClaims(ctx, show.ID)
@@ -473,8 +473,8 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 // episodeFileTitles maps a show's episodes to the titles their file names
 // carry. An episode with several copies takes the first copy that has one; a
 // placeholder is not one.
-func episodeFileTitles(ctx context.Context, q *database.Queries, showID int64) (map[int64]string, error) {
-	rows, err := q.GetShowEpisodeFileNames(ctx, showID)
+func (s *Scanner) episodeFileTitles(ctx context.Context, showID int64) (map[int64]string, error) {
+	rows, err := s.Queries.GetShowEpisodeFileNames(ctx, showID)
 	if err != nil {
 		return nil, err
 	}

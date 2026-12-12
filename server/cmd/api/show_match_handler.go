@@ -204,7 +204,7 @@ func (app *Application) MatchShowEpisode(w http.ResponseWriter, r *http.Request)
 		if err != nil {
 			return err
 		}
-		return show.ApplyEpisodeMatch(ctx, qtx, current.ShowID, local, *picked)
+		return show.ApplyEpisodeMatch(ctx, qtx, local, *picked)
 	}, nil)
 	switch {
 	case errors.Is(err, errGone):

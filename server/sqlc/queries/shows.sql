@@ -120,7 +120,6 @@ SELECT
   e.tmdb_season_number,
   e.tmdb_episode_number,
   se.season_number,
-  sh.id AS show_id,
   sh.tmdb_id AS show_tmdb_id
 FROM show_episodes e
 JOIN show_seasons se ON se.id = e.season_id
