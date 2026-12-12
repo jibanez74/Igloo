@@ -247,12 +247,14 @@ function EpisodeMatchList({
     : undefined;
 
   // Opens on the season that holds the current match, else the local one.
-  const homeSeason = current?.seasonNumber ?? episode.season_number;
-  const listsHomeSeason = seasons.some(
-    season => season.season_number === homeSeason,
-  );
-  const season =
-    pickedSeason ?? (listsHomeSeason ? String(homeSeason) : ALL_SEASONS);
+  const homeSeason = String(current?.seasonNumber ?? episode.season_number);
+  const lists = (wanted: string) =>
+    seasons.some(season => String(season.season_number) === wanted);
+  // A season picked before the list was read again may be gone from it.
+  const keepsPickedSeason =
+    pickedSeason !== null && (pickedSeason === ALL_SEASONS || lists(pickedSeason));
+  let season = lists(homeSeason) ? homeSeason : ALL_SEASONS;
+  if (keepsPickedSeason) season = pickedSeason;
 
   const wanted = foldTitle(title.trim());
   const shown = all.filter(

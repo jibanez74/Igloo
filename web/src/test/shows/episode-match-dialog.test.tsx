@@ -335,6 +335,54 @@ describe("EpisodeMatchDialog", () => {
     expect(radios[2]).not.toBeChecked();
   });
 
+  it("falls back from a season the reloaded list no longer has", async () => {
+    const user = userEvent.setup();
+    const candidates = episodeTmdbCandidates();
+    let moved = false;
+    stubShow({
+      [CANDIDATES]: () =>
+        jsonResponse({
+          error: false,
+          data: moved
+            ? {
+                ...candidates,
+                seasons: [
+                  {
+                    season_number: 1,
+                    name: "Season 1",
+                    episodes: [
+                      { tmdb_id: 1002, episode_number: 2, name: "The Thaw", air_date: "" },
+                      { tmdb_id: 9001, episode_number: 4, name: "Extended", air_date: "" },
+                    ],
+                  },
+                ],
+              }
+            : candidates,
+        }),
+      [MATCH]: () => {
+        moved = true;
+        return jsonResponse(
+          { error: true, message: "TMDB has no such episode for this show" },
+          400,
+        );
+      },
+    });
+
+    const dialog = await openFixMatch(user);
+    await within(dialog).findAllByRole("radio");
+    await user.selectOptions(within(dialog).getByLabelText("Season"), "Specials");
+    await user.click(within(dialog).getByRole("radio"));
+    await user.click(useThisMatch(dialog));
+
+    // Specials is gone: the filter returns to the current match's season, and
+    // the pick is still the episode that moved there.
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(2));
+    expect(within(dialog).getByLabelText("Season")).toHaveValue("1");
+    expect(radioNames(dialog)).toEqual(["S1 E2 The Thaw", "S1 E4 Extended"]);
+    expect(within(dialog).getAllByRole("radio")[1]).toBeChecked();
+    expect(useThisMatch(dialog)).toBeEnabled();
+  });
+
   it("shows the server's reason when the episodes cannot be listed, and retries", async () => {
     const user = userEvent.setup();
     let refused = true;

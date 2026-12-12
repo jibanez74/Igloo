@@ -1008,10 +1008,11 @@ func TestShowNumberDoesNotTakeAnEpisodeMatchedByHandDuringTheScan(t *testing.T) 
 func TestShowEpisodeSettledDuringTheScanIsNotWritten(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		listed int
+		change func(remote *tmdb.TVSeason)
 	}{
-		{"the scan would match it", 0},
-		{"the scan would miss it", 1},
+		{"the scan would match it", func(*tmdb.TVSeason) {}},
+		{"the scan would miss it", func(remote *tmdb.TVSeason) { remote.Episodes = remote.Episodes[1:] }},
+		{"the scan would find another identity", func(remote *tmdb.TVSeason) { remote.Episodes[0].ID = 5001 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, root := setupScanner(t)
@@ -1031,7 +1032,7 @@ func TestShowEpisodeSettledDuringTheScanIsNotWritten(t *testing.T) {
 					return nil, err
 				}
 				remote := remoteSeason(number, "Pilot", "Second")
-				remote.Episodes = remote.Episodes[tc.listed:]
+				tc.change(remote)
 				return remote, nil
 			}
 			scanOK(t, s, root)

@@ -558,11 +558,13 @@ func (s *Scanner) missEpisode(ctx context.Context, report *scanReport, show data
 }
 
 func (s *Scanner) enrichEpisode(ctx context.Context, show database.Show, season database.ShowSeason, ep database.ShowEpisode, match episodeMatch) error {
-	changedIdentity := ep.TmdbID.Valid && ep.TmdbID.Int64 != int64(match.remote.ID)
-	if changedIdentity {
-		return errors.New("TMDB episode identity changed")
-	}
 	return s.commitMetadata(ctx, show, &season, &ep, func(q *database.Queries) error {
+		// Inside the commit, after its recheck that the episode is still
+		// pending: one an admin settled is not a failure.
+		changedIdentity := ep.TmdbID.Valid && ep.TmdbID.Int64 != int64(match.remote.ID)
+		if changedIdentity {
+			return errors.New("TMDB episode identity changed")
+		}
 		if match.numbered {
 			// A number never takes an episode another local episode holds, and
 			// an admin may have matched one to it since the scan read the claims.

@@ -1657,7 +1657,8 @@ that TMDB no longer lists it, or that there is none), found by TMDB's episode
 id so a renumbered season still shows the right one (the pick is held by that id
 too), and offers a **Title** filter that ignores case and accents,
 a **Season** `NativeSelect` (a short filter list; it opens on the season of the
-current match, else the local season when TMDB lists it, else "All seasons"),
+current match, else the local season when TMDB lists it, else "All seasons", and
+returns there when a reload no longer has the season that was chosen),
 and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
 code, title and air date; the current match is preselected and carries "The
 current match." through `aria-describedby`. The episode count is shown above the
