@@ -581,6 +581,7 @@ type Querier interface {
 	// anew. A failed outcome keeps its retry time; Apple-overridden or admin-fixed
 	// matches are left alone.
 	ReopenMusicAlbumSpotifyPairing(ctx context.Context, albumID int64) error
+	ResetShowFileEpisodeRetries(ctx context.Context, fileID int64) error
 	RevertAlbumCoverArtwork(ctx context.Context) (int64, error)
 	RevertArtistProfileArtwork(ctx context.Context) (int64, error)
 	RevertMovieBackdropArtwork(ctx context.Context) (int64, error)

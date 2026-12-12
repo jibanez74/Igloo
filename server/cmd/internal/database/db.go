@@ -1161,6 +1161,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.reopenMusicAlbumSpotifyPairingStmt, err = db.PrepareContext(ctx, reopenMusicAlbumSpotifyPairing); err != nil {
 		return nil, fmt.Errorf("error preparing query ReopenMusicAlbumSpotifyPairing: %w", err)
 	}
+	if q.resetShowFileEpisodeRetriesStmt, err = db.PrepareContext(ctx, resetShowFileEpisodeRetries); err != nil {
+		return nil, fmt.Errorf("error preparing query ResetShowFileEpisodeRetries: %w", err)
+	}
 	if q.revertAlbumCoverArtworkStmt, err = db.PrepareContext(ctx, revertAlbumCoverArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query RevertAlbumCoverArtwork: %w", err)
 	}
@@ -3346,6 +3349,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing reopenMusicAlbumSpotifyPairingStmt: %w", cerr)
 		}
 	}
+	if q.resetShowFileEpisodeRetriesStmt != nil {
+		if cerr := q.resetShowFileEpisodeRetriesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing resetShowFileEpisodeRetriesStmt: %w", cerr)
+		}
+	}
 	if q.revertAlbumCoverArtworkStmt != nil {
 		if cerr := q.revertAlbumCoverArtworkStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing revertAlbumCoverArtworkStmt: %w", cerr)
@@ -4239,6 +4247,7 @@ type Queries struct {
 	removeWatchRoomMemberStmt                      *sql.Stmt
 	renameDeviceStmt                               *sql.Stmt
 	reopenMusicAlbumSpotifyPairingStmt             *sql.Stmt
+	resetShowFileEpisodeRetriesStmt                *sql.Stmt
 	revertAlbumCoverArtworkStmt                    *sql.Stmt
 	revertArtistProfileArtworkStmt                 *sql.Stmt
 	revertMovieBackdropArtworkStmt                 *sql.Stmt
@@ -4719,6 +4728,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		removeWatchRoomMemberStmt:                      q.removeWatchRoomMemberStmt,
 		renameDeviceStmt:                               q.renameDeviceStmt,
 		reopenMusicAlbumSpotifyPairingStmt:             q.reopenMusicAlbumSpotifyPairingStmt,
+		resetShowFileEpisodeRetriesStmt:                q.resetShowFileEpisodeRetriesStmt,
 		revertAlbumCoverArtworkStmt:                    q.revertAlbumCoverArtworkStmt,
 		revertArtistProfileArtworkStmt:                 q.revertArtistProfileArtworkStmt,
 		revertMovieBackdropArtworkStmt:                 q.revertMovieBackdropArtworkStmt,

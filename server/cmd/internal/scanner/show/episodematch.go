@@ -186,9 +186,11 @@ func (c *episodeCatalog) agrees(local localEpisode) bool {
 // for every episode first; an episode whose title names nothing then takes
 // the TMDB episode under its own season and number, unless another local
 // episode holds it or it is a special. claims maps TMDB episode ids to the
-// local episodes that already hold them. An episode missing from the result
-// has no match.
-func matchEpisodes(locals []localEpisode, catalog *episodeCatalog, claims map[int]int64) map[int64]episodeMatch {
+// local episodes that already hold them. reserved holds the title keys of
+// unmatched local episodes this pass does not place: a number never takes an
+// episode one of those titles carries. An episode missing from the result has
+// no match.
+func matchEpisodes(locals []localEpisode, catalog *episodeCatalog, claims map[int]int64, reserved map[string]bool) map[int64]episodeMatch {
 	matches := make(map[int64]episodeMatch, len(locals))
 	holders := maps.Clone(claims)
 	if holders == nil {
@@ -223,7 +225,8 @@ func matchEpisodes(locals []localEpisode, catalog *episodeCatalog, claims map[in
 		}
 		remote := catalog.episodes[index]
 		holder, held := holders[remote.ID]
-		if held && holder != local.id {
+		taken := held && holder != local.id
+		if taken || reserved[catalog.keys[index]] {
 			continue
 		}
 		matches[local.id] = episodeMatch{remote: remote}

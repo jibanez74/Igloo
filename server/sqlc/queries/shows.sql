@@ -126,6 +126,10 @@ INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episo
 INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
 ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at;
 
+-- name: ResetShowFileEpisodeRetries :exec
+UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
+WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?);
+
 -- name: ClearShowEpisodeRetry :exec
 DELETE FROM show_episode_tmdb_retries WHERE episode_id = ?;
 

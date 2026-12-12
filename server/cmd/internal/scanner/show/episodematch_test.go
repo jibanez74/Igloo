@@ -188,7 +188,7 @@ func TestMatchEpisodes(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			matches := matchEpisodes(tc.locals, newEpisodeCatalog(tc.seasons), tc.claims)
+			matches := matchEpisodes(tc.locals, newEpisodeCatalog(tc.seasons), tc.claims, nil)
 			for i, local := range tc.locals {
 				got := none
 				match, matched := matches[local.id]
@@ -205,6 +205,18 @@ func TestMatchEpisodes(t *testing.T) {
 
 // agrees decides whether an episode needs the rest of the show, so it must be
 // true only when the title names the episode under the local number.
+// A number does not take an episode whose title an unmatched episode outside
+// the pass carries, whichever part it is; other numbers are unaffected.
+func TestMatchEpisodesLeavesReservedTitlesAlone(t *testing.T) {
+	catalog := newEpisodeCatalog([]*tmdb.TVSeason{remoteSeason(1, "Tina", "Surprise! (1)", "Third")})
+	locals := []localEpisode{{1, 1, 1, ""}, {2, 1, 2, ""}, {3, 1, 3, "Unknown"}}
+	matches := matchEpisodes(locals, catalog, nil, map[string]bool{"surprise": true})
+	_, second := matches[2]
+	if len(matches) != 2 || second || matches[1].remote.EpisodeNumber != 1 || matches[3].remote.EpisodeNumber != 3 {
+		t.Fatalf("matches = %+v", matches)
+	}
+}
+
 func TestEpisodeCatalogAgrees(t *testing.T) {
 	catalog := newEpisodeCatalog([]*tmdb.TVSeason{remoteSeason(1, "Pilot", "Road Rally", "Finale (1)")})
 	for _, tc := range []struct {

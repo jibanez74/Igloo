@@ -2952,6 +2952,16 @@ func (q *Queries) RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMiss
 	return err
 }
 
+const resetShowFileEpisodeRetries = `-- name: ResetShowFileEpisodeRetries :exec
+UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
+WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?)
+`
+
+func (q *Queries) ResetShowFileEpisodeRetries(ctx context.Context, fileID int64) error {
+	_, err := q.exec(ctx, q.resetShowFileEpisodeRetriesStmt, resetShowFileEpisodeRetries, fileID)
+	return err
+}
+
 const updateShowEpisodeMetadata = `-- name: UpdateShowEpisodeMetadata :exec
 UPDATE show_episodes SET name = ?, tmdb_id = ?, tmdb_season_number = ?, tmdb_episode_number = ?, overview = ?, air_date = ?, still_path_source = ?, production_code = ?, tmdb_runtime = ?, vote_average = ?, vote_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
 `

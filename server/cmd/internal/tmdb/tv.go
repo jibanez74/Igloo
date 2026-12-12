@@ -256,6 +256,10 @@ func (t *tmdbClient) GetShowDetails(ctx context.Context, id int) (*TVShow, error
 	return &result, nil
 }
 
+// ErrInvalidSeason is a season response whose identity or episode numbering
+// cannot be used; asking again returns the same data.
+var ErrInvalidSeason = errors.New("invalid TMDB season identity or episode numbering")
+
 func (t *tmdbClient) GetSeasonDetails(ctx context.Context, id, season int) (*TVSeason, error) {
 	if id <= 0 || season < 0 {
 		return nil, errors.New("invalid show ID or season")
@@ -263,12 +267,12 @@ func (t *tmdbClient) GetSeasonDetails(ctx context.Context, id, season int) (*TVS
 	var result TVSeason
 	err := t.getMetadata(ctx, fmt.Sprintf("/tv/%d/season/%d", id, season), url.Values{"append_to_response": {"aggregate_credits,videos"}}, &result, func() error {
 		if result.ID <= 0 || result.SeasonNumber != season {
-			return errors.New("invalid TMDB season identity or numbering")
+			return ErrInvalidSeason
 		}
 		seen := make(map[int]bool)
 		for _, ep := range result.Episodes {
 			if ep.ID <= 0 || ep.SeasonNumber != season || ep.EpisodeNumber <= 0 || seen[ep.EpisodeNumber] {
-				return errors.New("invalid TMDB episode identity or numbering")
+				return ErrInvalidSeason
 			}
 			seen[ep.EpisodeNumber] = true
 		}
