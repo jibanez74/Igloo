@@ -466,6 +466,15 @@ func (q *Queries) DeleteShowSeasonExtraVideo(ctx context.Context, seasonID int64
 	return err
 }
 
+const ensureShowEpisodeRetry = `-- name: EnsureShowEpisodeRetry :exec
+INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO NOTHING
+`
+
+func (q *Queries) EnsureShowEpisodeRetry(ctx context.Context, episodeID int64) error {
+	_, err := q.exec(ctx, q.ensureShowEpisodeRetryStmt, ensureShowEpisodeRetry, episodeID)
+	return err
+}
+
 const getCastByShowID = `-- name: GetCastByShowID :many
 SELECT
   sc.credit_id,

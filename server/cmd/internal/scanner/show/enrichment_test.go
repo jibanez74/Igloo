@@ -585,8 +585,9 @@ func TestShowTitleThatDiffersFallsBackToTheNumber(t *testing.T) {
 }
 
 // An episode whose number belongs to the episode a neighbour's title names
-// stays unmatched instead of taking wrong metadata. Its misses back off; a
-// re-processed or renamed file is asked for again at once.
+// stays unmatched instead of taking wrong metadata. Its misses back off, and a
+// re-processed file under the same name keeps the backoff: nothing new
+// identifies it. A renamed file is asked for again at once (see below).
 func TestShowEpisodeNothingIdentifiesBacksOff(t *testing.T) {
 	s, _, root := setupScanner(t)
 	season := filepath.Join(root, "Bluey (2018)/Season 3")
@@ -619,8 +620,9 @@ func TestShowEpisodeNothingIdentifiesBacksOff(t *testing.T) {
 
 	scannertest.WriteFile(t, sign, "replaced")
 	scanOK(t, s, root)
-	if attempts() != 1 || client.seasonCalls != 3 {
-		t.Fatalf("a re-processed file kept its backoff: attempts=%d calls=%d", attempts(), client.seasonCalls)
+	reprocessed := s.Status()
+	if reprocessed.Updated != 1 || reprocessed.EnrichmentTotal != 0 || attempts() != 2 || client.seasonCalls != 2 {
+		t.Fatalf("a re-processed file cleared its backoff: %+v attempts=%d calls=%d", reprocessed, attempts(), client.seasonCalls)
 	}
 }
 
@@ -967,7 +969,10 @@ func TestShowFileChangesPreserveUnlistedSeasonBackoff(t *testing.T) {
 	client := showOnTMDB(remoteSeason(3, "Alpha", "Beta"))
 	s.Tmdb = client
 	scanOK(t, s, root)
-	assertStoredMatches(t, s.DB, map[[2]int]string{{4, 1}: "Alpha @ S03E01", {4, 2}: "Beta @ S03E02"})
+	// The re-processed file keeps its episode's backoff too; the new file is
+	// matched at once.
+	assertStoredMatches(t, s.DB, map[[2]int]string{{4, 1}: "Alpha @ unmatched", {4, 2}: "Beta @ S03E02"})
+	must.Eq(t, "episode misses", scannertest.CountRows(t, s.DB, "SELECT attempts FROM show_episode_tmdb_retries"), 2)
 	if !slices.Equal(client.seasonsAsked, []int{3}) {
 		t.Errorf("asked for seasons %v", client.seasonsAsked)
 	}
