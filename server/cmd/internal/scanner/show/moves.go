@@ -146,9 +146,16 @@ func keepsMatch(before, target localEpisodeFile, firstAirDate string) bool {
 func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *scanReport, reconciliation *scanner.Reconciliation, move showMove) bool {
 	old := filepath.Clean(move.From.Path)
 	entry := scan.index[old]
+	relink := !slices.Equal(move.before.episodes, move.local.episodes)
+	titles := episodeTitles(filepath.Base(move.To), len(move.local.episodes))
+	retitled := !relink && !slices.Equal(episodeTitles(filepath.Base(old), len(move.before.episodes)), titles)
 	moved, err := reconciliation.MoveConfirmed(ctx, s.tx, move.Move, &report.Report, func(q *database.Queries) (bool, error) {
 		rows, err := q.MoveShowFile(ctx, database.MoveShowFileParams{NewPath: move.To, FileName: filepath.Base(move.To), ID: move.From.ID, FilePath: move.From.Path})
-		return rows > 0, err
+		if err != nil || rows == 0 || !retitled {
+			return rows > 0, err
+		}
+		err = refreshEpisodeNames(ctx, q, entry.Episodes, entry.Episodes, nil)
+		return err == nil, err
 	}, func() {
 		s.InvalidateCommittedShowFile(entry.ID, entry.Episodes)
 	})
@@ -165,7 +172,6 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 	}
 	delete(scan.index, old)
 	entry.FilePath = move.To
-	relink := !slices.Equal(move.before.episodes, move.local.episodes)
 	if relink {
 		entry.FileFingerprint = scanner.FileFingerprint{}
 	}

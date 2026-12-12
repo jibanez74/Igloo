@@ -139,6 +139,7 @@ type Querier interface {
 	DeleteTrackMusiciansExcept(ctx context.Context, arg DeleteTrackMusiciansExceptParams) error
 	DeleteUser(ctx context.Context, id int64) error
 	DeleteWatchRoom(ctx context.Context, id int64) error
+	EnsureShowEpisodeRetry(ctx context.Context, episodeID int64) error
 	FindMusicAlbumIdentity(ctx context.Context, arg FindMusicAlbumIdentityParams) (int64, error)
 	FindMusicArtistIdentity(ctx context.Context, identityKey string) (int64, error)
 	FindMusicGenreIdentity(ctx context.Context, identityKey string) (int64, error)
@@ -325,7 +326,13 @@ type Querier interface {
 	// addressed by number, not internal id.
 	GetShowDetails(ctx context.Context, id int64) (GetShowDetailsRow, error)
 	GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, error)
+	GetShowEpisodeCopies(ctx context.Context, episodeID int64) ([]GetShowEpisodeCopiesRow, error)
+	// The names of the files behind a show's episodes, for the episode titles they
+	// carry. file_episodes is how many episodes the file holds.
+	GetShowEpisodeFileNames(ctx context.Context, showID int64) ([]GetShowEpisodeFileNamesRow, error)
 	GetShowEpisodePlaybackDetails(ctx context.Context, id int64) (GetShowEpisodePlaybackDetailsRow, error)
+	// The TMDB episodes a show's local episodes already hold.
+	GetShowEpisodeTmdbClaims(ctx context.Context, showID int64) ([]GetShowEpisodeTmdbClaimsRow, error)
 	GetShowEpisodeWatchProgress(ctx context.Context, arg GetShowEpisodeWatchProgressParams) (GetShowEpisodeWatchProgressRow, error)
 	GetShowEpisodes(ctx context.Context, seasonID int64) ([]ShowEpisode, error)
 	// Addressed by (show_id, season_number) so the route never exposes an internal
@@ -346,8 +353,8 @@ type Querier interface {
 	// selected file must differ from the one that just played, which skips
 	// metadata-only episodes and siblings of a combined file.
 	GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisodeParams) (GetShowNextEpisodeRow, error)
-	GetShowPendingEpisodeIDs(ctx context.Context, showID int64) ([]int64, error)
-	GetShowPendingSeasonIDs(ctx context.Context, showID int64) ([]int64, error)
+	GetShowPendingEpisodes(ctx context.Context, showID int64) ([]ShowEpisodeTmdbRetry, error)
+	GetShowPendingSeasons(ctx context.Context, showID int64) ([]ShowSeasonTmdbRetry, error)
 	// The caller treats a stored-fingerprint mismatch as a miss.
 	GetShowRemuxSafetyVerdict(ctx context.Context, arg GetShowRemuxSafetyVerdictParams) (GetShowRemuxSafetyVerdictRow, error)
 	GetShowScanEpisodeLinks(ctx context.Context) ([]GetShowScanEpisodeLinksRow, error)
@@ -540,6 +547,7 @@ type Querier interface {
 	// means no artists; no rows means no track.
 	MusicTrackAffected(ctx context.Context, filePath string) ([]MusicTrackAffectedRow, error)
 	MusicianIsCredited(ctx context.Context, musicianID int64) (bool, error)
+	NameUnmatchedShowEpisode(ctx context.Context, arg NameUnmatchedShowEpisodeParams) error
 	PruneShow(ctx context.Context, id int64) error
 	PruneShowSeason(ctx context.Context, id int64) (int64, error)
 	// Pruning is scoped to the touched season: a full-table NOT EXISTS per file did
@@ -559,6 +567,8 @@ type Querier interface {
 	ReconcileMusicArtistSort(ctx context.Context, id int64) error
 	RecordMovieTmdbMiss(ctx context.Context, arg RecordMovieTmdbMissParams) error
 	RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error
+	RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error
+	RecordShowSeasonTmdbMiss(ctx context.Context, arg RecordShowSeasonTmdbMissParams) error
 	RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error
 	// A Spotify lock with no id would keep the album from being matched.
 	ReleaseMusicAlbumSpotifyLock(ctx context.Context, id int64) error

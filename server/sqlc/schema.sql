@@ -1409,13 +1409,23 @@ CREATE TABLE IF NOT EXISTS show_seasons (
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE (show_id, season_number)
 );
-CREATE TABLE IF NOT EXISTS show_season_tmdb_retries (season_id INTEGER PRIMARY KEY NOT NULL REFERENCES show_seasons(id) ON DELETE CASCADE);
+-- attempts counts the scans that found TMDB does not list the season under its
+-- local number; the backoff is the show one.
+CREATE TABLE IF NOT EXISTS show_season_tmdb_retries (
+ season_id INTEGER PRIMARY KEY NOT NULL REFERENCES show_seasons(id) ON DELETE CASCADE,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ last_attempt_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS show_episodes (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  season_id INTEGER NOT NULL REFERENCES show_seasons(id) ON DELETE CASCADE,
  episode_number INTEGER NOT NULL CHECK (episode_number > 0),
  name TEXT NOT NULL,
  tmdb_id INTEGER,
+ -- Where TMDB lists the matched episode. It differs from the local season and
+ -- episode_number when the files follow another numbering.
+ tmdb_season_number INTEGER,
+ tmdb_episode_number INTEGER,
  overview TEXT,
  air_date TEXT,
  still_path TEXT,
@@ -1429,7 +1439,12 @@ CREATE TABLE IF NOT EXISTS show_episodes (
  UNIQUE (season_id, episode_number),
  UNIQUE (id, season_id)
 );
-CREATE TABLE IF NOT EXISTS show_episode_tmdb_retries (episode_id INTEGER PRIMARY KEY NOT NULL REFERENCES show_episodes(id) ON DELETE CASCADE);
+-- attempts counts the scans that found no TMDB episode for the local one.
+CREATE TABLE IF NOT EXISTS show_episode_tmdb_retries (
+ episode_id INTEGER PRIMARY KEY NOT NULL REFERENCES show_episodes(id) ON DELETE CASCADE,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ last_attempt_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS show_files (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  season_id INTEGER NOT NULL REFERENCES show_seasons(id) ON DELETE CASCADE,

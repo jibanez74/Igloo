@@ -360,6 +360,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteWatchRoomStmt, err = db.PrepareContext(ctx, deleteWatchRoom); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteWatchRoom: %w", err)
 	}
+	if q.ensureShowEpisodeRetryStmt, err = db.PrepareContext(ctx, ensureShowEpisodeRetry); err != nil {
+		return nil, fmt.Errorf("error preparing query EnsureShowEpisodeRetry: %w", err)
+	}
 	if q.findMusicAlbumIdentityStmt, err = db.PrepareContext(ctx, findMusicAlbumIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query FindMusicAlbumIdentity: %w", err)
 	}
@@ -645,8 +648,17 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getShowEpisodeStmt, err = db.PrepareContext(ctx, getShowEpisode); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisode: %w", err)
 	}
+	if q.getShowEpisodeCopiesStmt, err = db.PrepareContext(ctx, getShowEpisodeCopies); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowEpisodeCopies: %w", err)
+	}
+	if q.getShowEpisodeFileNamesStmt, err = db.PrepareContext(ctx, getShowEpisodeFileNames); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowEpisodeFileNames: %w", err)
+	}
 	if q.getShowEpisodePlaybackDetailsStmt, err = db.PrepareContext(ctx, getShowEpisodePlaybackDetails); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodePlaybackDetails: %w", err)
+	}
+	if q.getShowEpisodeTmdbClaimsStmt, err = db.PrepareContext(ctx, getShowEpisodeTmdbClaims); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowEpisodeTmdbClaims: %w", err)
 	}
 	if q.getShowEpisodeWatchProgressStmt, err = db.PrepareContext(ctx, getShowEpisodeWatchProgress); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowEpisodeWatchProgress: %w", err)
@@ -675,11 +687,11 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getShowNextEpisodeStmt, err = db.PrepareContext(ctx, getShowNextEpisode); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowNextEpisode: %w", err)
 	}
-	if q.getShowPendingEpisodeIDsStmt, err = db.PrepareContext(ctx, getShowPendingEpisodeIDs); err != nil {
-		return nil, fmt.Errorf("error preparing query GetShowPendingEpisodeIDs: %w", err)
+	if q.getShowPendingEpisodesStmt, err = db.PrepareContext(ctx, getShowPendingEpisodes); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowPendingEpisodes: %w", err)
 	}
-	if q.getShowPendingSeasonIDsStmt, err = db.PrepareContext(ctx, getShowPendingSeasonIDs); err != nil {
-		return nil, fmt.Errorf("error preparing query GetShowPendingSeasonIDs: %w", err)
+	if q.getShowPendingSeasonsStmt, err = db.PrepareContext(ctx, getShowPendingSeasons); err != nil {
+		return nil, fmt.Errorf("error preparing query GetShowPendingSeasons: %w", err)
 	}
 	if q.getShowRemuxSafetyVerdictStmt, err = db.PrepareContext(ctx, getShowRemuxSafetyVerdict); err != nil {
 		return nil, fmt.Errorf("error preparing query GetShowRemuxSafetyVerdict: %w", err)
@@ -1077,6 +1089,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.musicianIsCreditedStmt, err = db.PrepareContext(ctx, musicianIsCredited); err != nil {
 		return nil, fmt.Errorf("error preparing query MusicianIsCredited: %w", err)
 	}
+	if q.nameUnmatchedShowEpisodeStmt, err = db.PrepareContext(ctx, nameUnmatchedShowEpisode); err != nil {
+		return nil, fmt.Errorf("error preparing query NameUnmatchedShowEpisode: %w", err)
+	}
 	if q.pruneShowStmt, err = db.PrepareContext(ctx, pruneShow); err != nil {
 		return nil, fmt.Errorf("error preparing query PruneShow: %w", err)
 	}
@@ -1118,6 +1133,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.recordPlayEventStmt, err = db.PrepareContext(ctx, recordPlayEvent); err != nil {
 		return nil, fmt.Errorf("error preparing query RecordPlayEvent: %w", err)
+	}
+	if q.recordShowEpisodeTmdbMissStmt, err = db.PrepareContext(ctx, recordShowEpisodeTmdbMiss); err != nil {
+		return nil, fmt.Errorf("error preparing query RecordShowEpisodeTmdbMiss: %w", err)
+	}
+	if q.recordShowSeasonTmdbMissStmt, err = db.PrepareContext(ctx, recordShowSeasonTmdbMiss); err != nil {
+		return nil, fmt.Errorf("error preparing query RecordShowSeasonTmdbMiss: %w", err)
 	}
 	if q.recordShowTmdbMissStmt, err = db.PrepareContext(ctx, recordShowTmdbMiss); err != nil {
 		return nil, fmt.Errorf("error preparing query RecordShowTmdbMiss: %w", err)
@@ -1996,6 +2017,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteWatchRoomStmt: %w", cerr)
 		}
 	}
+	if q.ensureShowEpisodeRetryStmt != nil {
+		if cerr := q.ensureShowEpisodeRetryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing ensureShowEpisodeRetryStmt: %w", cerr)
+		}
+	}
 	if q.findMusicAlbumIdentityStmt != nil {
 		if cerr := q.findMusicAlbumIdentityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing findMusicAlbumIdentityStmt: %w", cerr)
@@ -2471,9 +2497,24 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getShowEpisodeStmt: %w", cerr)
 		}
 	}
+	if q.getShowEpisodeCopiesStmt != nil {
+		if cerr := q.getShowEpisodeCopiesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowEpisodeCopiesStmt: %w", cerr)
+		}
+	}
+	if q.getShowEpisodeFileNamesStmt != nil {
+		if cerr := q.getShowEpisodeFileNamesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowEpisodeFileNamesStmt: %w", cerr)
+		}
+	}
 	if q.getShowEpisodePlaybackDetailsStmt != nil {
 		if cerr := q.getShowEpisodePlaybackDetailsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getShowEpisodePlaybackDetailsStmt: %w", cerr)
+		}
+	}
+	if q.getShowEpisodeTmdbClaimsStmt != nil {
+		if cerr := q.getShowEpisodeTmdbClaimsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowEpisodeTmdbClaimsStmt: %w", cerr)
 		}
 	}
 	if q.getShowEpisodeWatchProgressStmt != nil {
@@ -2521,14 +2562,14 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getShowNextEpisodeStmt: %w", cerr)
 		}
 	}
-	if q.getShowPendingEpisodeIDsStmt != nil {
-		if cerr := q.getShowPendingEpisodeIDsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getShowPendingEpisodeIDsStmt: %w", cerr)
+	if q.getShowPendingEpisodesStmt != nil {
+		if cerr := q.getShowPendingEpisodesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowPendingEpisodesStmt: %w", cerr)
 		}
 	}
-	if q.getShowPendingSeasonIDsStmt != nil {
-		if cerr := q.getShowPendingSeasonIDsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getShowPendingSeasonIDsStmt: %w", cerr)
+	if q.getShowPendingSeasonsStmt != nil {
+		if cerr := q.getShowPendingSeasonsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getShowPendingSeasonsStmt: %w", cerr)
 		}
 	}
 	if q.getShowRemuxSafetyVerdictStmt != nil {
@@ -3191,6 +3232,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing musicianIsCreditedStmt: %w", cerr)
 		}
 	}
+	if q.nameUnmatchedShowEpisodeStmt != nil {
+		if cerr := q.nameUnmatchedShowEpisodeStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing nameUnmatchedShowEpisodeStmt: %w", cerr)
+		}
+	}
 	if q.pruneShowStmt != nil {
 		if cerr := q.pruneShowStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing pruneShowStmt: %w", cerr)
@@ -3259,6 +3305,16 @@ func (q *Queries) Close() error {
 	if q.recordPlayEventStmt != nil {
 		if cerr := q.recordPlayEventStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing recordPlayEventStmt: %w", cerr)
+		}
+	}
+	if q.recordShowEpisodeTmdbMissStmt != nil {
+		if cerr := q.recordShowEpisodeTmdbMissStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing recordShowEpisodeTmdbMissStmt: %w", cerr)
+		}
+	}
+	if q.recordShowSeasonTmdbMissStmt != nil {
+		if cerr := q.recordShowSeasonTmdbMissStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing recordShowSeasonTmdbMissStmt: %w", cerr)
 		}
 	}
 	if q.recordShowTmdbMissStmt != nil {
@@ -3932,6 +3988,7 @@ type Queries struct {
 	deleteTrackMusiciansExceptStmt                 *sql.Stmt
 	deleteUserStmt                                 *sql.Stmt
 	deleteWatchRoomStmt                            *sql.Stmt
+	ensureShowEpisodeRetryStmt                     *sql.Stmt
 	findMusicAlbumIdentityStmt                     *sql.Stmt
 	findMusicArtistIdentityStmt                    *sql.Stmt
 	findMusicGenreIdentityStmt                     *sql.Stmt
@@ -4027,7 +4084,10 @@ type Queries struct {
 	getShowChaptersByFileIDStmt                    *sql.Stmt
 	getShowDetailsStmt                             *sql.Stmt
 	getShowEpisodeStmt                             *sql.Stmt
+	getShowEpisodeCopiesStmt                       *sql.Stmt
+	getShowEpisodeFileNamesStmt                    *sql.Stmt
 	getShowEpisodePlaybackDetailsStmt              *sql.Stmt
+	getShowEpisodeTmdbClaimsStmt                   *sql.Stmt
 	getShowEpisodeWatchProgressStmt                *sql.Stmt
 	getShowEpisodesStmt                            *sql.Stmt
 	getShowEpisodesBySeasonNumberStmt              *sql.Stmt
@@ -4037,8 +4097,8 @@ type Queries struct {
 	getShowFileForEpisodeStmt                      *sql.Stmt
 	getShowGenresWithCountsStmt                    *sql.Stmt
 	getShowNextEpisodeStmt                         *sql.Stmt
-	getShowPendingEpisodeIDsStmt                   *sql.Stmt
-	getShowPendingSeasonIDsStmt                    *sql.Stmt
+	getShowPendingEpisodesStmt                     *sql.Stmt
+	getShowPendingSeasonsStmt                      *sql.Stmt
 	getShowRemuxSafetyVerdictStmt                  *sql.Stmt
 	getShowScanEpisodeLinksStmt                    *sql.Stmt
 	getShowScanEpisodeLinksUnderStmt               *sql.Stmt
@@ -4171,6 +4231,7 @@ type Queries struct {
 	musicAppleAlbumCandidatesInStmt                *sql.Stmt
 	musicTrackAffectedStmt                         *sql.Stmt
 	musicianIsCreditedStmt                         *sql.Stmt
+	nameUnmatchedShowEpisodeStmt                   *sql.Stmt
 	pruneShowStmt                                  *sql.Stmt
 	pruneShowSeasonStmt                            *sql.Stmt
 	pruneShowSeasonEpisodesStmt                    *sql.Stmt
@@ -4185,6 +4246,8 @@ type Queries struct {
 	reconcileMusicArtistSortStmt                   *sql.Stmt
 	recordMovieTmdbMissStmt                        *sql.Stmt
 	recordPlayEventStmt                            *sql.Stmt
+	recordShowEpisodeTmdbMissStmt                  *sql.Stmt
+	recordShowSeasonTmdbMissStmt                   *sql.Stmt
 	recordShowTmdbMissStmt                         *sql.Stmt
 	releaseMusicAlbumSpotifyLockStmt               *sql.Stmt
 	releaseMusicianSpotifyLockStmt                 *sql.Stmt
@@ -4407,6 +4470,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteTrackMusiciansExceptStmt:                 q.deleteTrackMusiciansExceptStmt,
 		deleteUserStmt:                                 q.deleteUserStmt,
 		deleteWatchRoomStmt:                            q.deleteWatchRoomStmt,
+		ensureShowEpisodeRetryStmt:                     q.ensureShowEpisodeRetryStmt,
 		findMusicAlbumIdentityStmt:                     q.findMusicAlbumIdentityStmt,
 		findMusicArtistIdentityStmt:                    q.findMusicArtistIdentityStmt,
 		findMusicGenreIdentityStmt:                     q.findMusicGenreIdentityStmt,
@@ -4502,7 +4566,10 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getShowChaptersByFileIDStmt:                    q.getShowChaptersByFileIDStmt,
 		getShowDetailsStmt:                             q.getShowDetailsStmt,
 		getShowEpisodeStmt:                             q.getShowEpisodeStmt,
+		getShowEpisodeCopiesStmt:                       q.getShowEpisodeCopiesStmt,
+		getShowEpisodeFileNamesStmt:                    q.getShowEpisodeFileNamesStmt,
 		getShowEpisodePlaybackDetailsStmt:              q.getShowEpisodePlaybackDetailsStmt,
+		getShowEpisodeTmdbClaimsStmt:                   q.getShowEpisodeTmdbClaimsStmt,
 		getShowEpisodeWatchProgressStmt:                q.getShowEpisodeWatchProgressStmt,
 		getShowEpisodesStmt:                            q.getShowEpisodesStmt,
 		getShowEpisodesBySeasonNumberStmt:              q.getShowEpisodesBySeasonNumberStmt,
@@ -4512,8 +4579,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getShowFileForEpisodeStmt:                      q.getShowFileForEpisodeStmt,
 		getShowGenresWithCountsStmt:                    q.getShowGenresWithCountsStmt,
 		getShowNextEpisodeStmt:                         q.getShowNextEpisodeStmt,
-		getShowPendingEpisodeIDsStmt:                   q.getShowPendingEpisodeIDsStmt,
-		getShowPendingSeasonIDsStmt:                    q.getShowPendingSeasonIDsStmt,
+		getShowPendingEpisodesStmt:                     q.getShowPendingEpisodesStmt,
+		getShowPendingSeasonsStmt:                      q.getShowPendingSeasonsStmt,
 		getShowRemuxSafetyVerdictStmt:                  q.getShowRemuxSafetyVerdictStmt,
 		getShowScanEpisodeLinksStmt:                    q.getShowScanEpisodeLinksStmt,
 		getShowScanEpisodeLinksUnderStmt:               q.getShowScanEpisodeLinksUnderStmt,
@@ -4646,6 +4713,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		musicAppleAlbumCandidatesInStmt:                q.musicAppleAlbumCandidatesInStmt,
 		musicTrackAffectedStmt:                         q.musicTrackAffectedStmt,
 		musicianIsCreditedStmt:                         q.musicianIsCreditedStmt,
+		nameUnmatchedShowEpisodeStmt:                   q.nameUnmatchedShowEpisodeStmt,
 		pruneShowStmt:                                  q.pruneShowStmt,
 		pruneShowSeasonStmt:                            q.pruneShowSeasonStmt,
 		pruneShowSeasonEpisodesStmt:                    q.pruneShowSeasonEpisodesStmt,
@@ -4660,6 +4728,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		reconcileMusicArtistSortStmt:                   q.reconcileMusicArtistSortStmt,
 		recordMovieTmdbMissStmt:                        q.recordMovieTmdbMissStmt,
 		recordPlayEventStmt:                            q.recordPlayEventStmt,
+		recordShowEpisodeTmdbMissStmt:                  q.recordShowEpisodeTmdbMissStmt,
+		recordShowSeasonTmdbMissStmt:                   q.recordShowSeasonTmdbMissStmt,
 		recordShowTmdbMissStmt:                         q.recordShowTmdbMissStmt,
 		releaseMusicAlbumSpotifyLockStmt:               q.releaseMusicAlbumSpotifyLockStmt,
 		releaseMusicianSpotifyLockStmt:                 q.releaseMusicianSpotifyLockStmt,

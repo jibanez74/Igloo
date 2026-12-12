@@ -519,7 +519,7 @@ func TestProviderStatusClassificationThroughHTTP(t *testing.T) {
 // A definitive no-match from either catalog is not a provider failure, so it
 // never counts toward a scanner's circuit breaker.
 func TestProviderFailureIgnoresNoMatchSentinels(t *testing.T) {
-	for _, err := range []error{ErrNoMoviesFound, ErrNoShowsFound, nil} {
+	for _, err := range []error{ErrNoMoviesFound, ErrNoShowsFound, fmt.Errorf("%w: changed", ErrInvalidSeason), nil} {
 		authentication, transient := ProviderFailure(err)
 		if authentication || transient {
 			t.Fatalf("%v classified as a provider failure", err)

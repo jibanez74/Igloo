@@ -466,6 +466,15 @@ func (q *Queries) DeleteShowSeasonExtraVideo(ctx context.Context, seasonID int64
 	return err
 }
 
+const ensureShowEpisodeRetry = `-- name: EnsureShowEpisodeRetry :exec
+INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO NOTHING
+`
+
+func (q *Queries) EnsureShowEpisodeRetry(ctx context.Context, episodeID int64) error {
+	_, err := q.exec(ctx, q.ensureShowEpisodeRetryStmt, ensureShowEpisodeRetry, episodeID)
+	return err
+}
+
 const getCastByShowID = `-- name: GetCastByShowID :many
 SELECT
   sc.credit_id,
@@ -1121,7 +1130,7 @@ func (q *Queries) GetShowDetails(ctx context.Context, id int64) (GetShowDetailsR
 }
 
 const getShowEpisode = `-- name: GetShowEpisode :one
-SELECT id, season_id, episode_number, name, tmdb_id, overview, air_date, still_path, still_path_source, production_code, tmdb_runtime, vote_average, vote_count, created_at, updated_at FROM show_episodes WHERE id = ?
+SELECT id, season_id, episode_number, name, tmdb_id, tmdb_season_number, tmdb_episode_number, overview, air_date, still_path, still_path_source, production_code, tmdb_runtime, vote_average, vote_count, created_at, updated_at FROM show_episodes WHERE id = ?
 `
 
 func (q *Queries) GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, error) {
@@ -1133,6 +1142,8 @@ func (q *Queries) GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, er
 		&i.EpisodeNumber,
 		&i.Name,
 		&i.TmdbID,
+		&i.TmdbSeasonNumber,
+		&i.TmdbEpisodeNumber,
 		&i.Overview,
 		&i.AirDate,
 		&i.StillPath,
@@ -1145,6 +1156,96 @@ func (q *Queries) GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, er
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getShowEpisodeCopies = `-- name: GetShowEpisodeCopies :many
+SELECT e.name, e.episode_number, e.tmdb_id, l.episode_order, f.file_name,
+ (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
+FROM show_episode_files l JOIN show_files f ON f.id = l.file_id JOIN show_episodes e ON e.id = l.episode_id
+WHERE l.episode_id = ? ORDER BY l.file_id
+`
+
+type GetShowEpisodeCopiesRow struct {
+	Name          string        `json:"name"`
+	EpisodeNumber int64         `json:"episode_number"`
+	TmdbID        sql.NullInt64 `json:"tmdb_id"`
+	EpisodeOrder  int64         `json:"episode_order"`
+	FileName      string        `json:"file_name"`
+	FileEpisodes  int64         `json:"file_episodes"`
+}
+
+func (q *Queries) GetShowEpisodeCopies(ctx context.Context, episodeID int64) ([]GetShowEpisodeCopiesRow, error) {
+	rows, err := q.query(ctx, q.getShowEpisodeCopiesStmt, getShowEpisodeCopies, episodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetShowEpisodeCopiesRow{}
+	for rows.Next() {
+		var i GetShowEpisodeCopiesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.EpisodeNumber,
+			&i.TmdbID,
+			&i.EpisodeOrder,
+			&i.FileName,
+			&i.FileEpisodes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getShowEpisodeFileNames = `-- name: GetShowEpisodeFileNames :many
+SELECT l.episode_id, l.episode_order, f.file_name,
+ (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
+FROM show_seasons se JOIN show_files f ON f.season_id = se.id JOIN show_episode_files l ON l.file_id = f.id
+WHERE se.show_id = ? ORDER BY l.episode_id, f.id
+`
+
+type GetShowEpisodeFileNamesRow struct {
+	EpisodeID    int64  `json:"episode_id"`
+	EpisodeOrder int64  `json:"episode_order"`
+	FileName     string `json:"file_name"`
+	FileEpisodes int64  `json:"file_episodes"`
+}
+
+// The names of the files behind a show's episodes, for the episode titles they
+// carry. file_episodes is how many episodes the file holds.
+func (q *Queries) GetShowEpisodeFileNames(ctx context.Context, showID int64) ([]GetShowEpisodeFileNamesRow, error) {
+	rows, err := q.query(ctx, q.getShowEpisodeFileNamesStmt, getShowEpisodeFileNames, showID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetShowEpisodeFileNamesRow{}
+	for rows.Next() {
+		var i GetShowEpisodeFileNamesRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.EpisodeOrder,
+			&i.FileName,
+			&i.FileEpisodes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getShowEpisodePlaybackDetails = `-- name: GetShowEpisodePlaybackDetails :one
@@ -1214,8 +1315,42 @@ func (q *Queries) GetShowEpisodePlaybackDetails(ctx context.Context, id int64) (
 	return i, err
 }
 
+const getShowEpisodeTmdbClaims = `-- name: GetShowEpisodeTmdbClaims :many
+SELECT e.id, e.tmdb_id FROM show_episodes e JOIN show_seasons se ON se.id = e.season_id
+WHERE se.show_id = ? AND e.tmdb_id IS NOT NULL ORDER BY e.id
+`
+
+type GetShowEpisodeTmdbClaimsRow struct {
+	ID     int64         `json:"id"`
+	TmdbID sql.NullInt64 `json:"tmdb_id"`
+}
+
+// The TMDB episodes a show's local episodes already hold.
+func (q *Queries) GetShowEpisodeTmdbClaims(ctx context.Context, showID int64) ([]GetShowEpisodeTmdbClaimsRow, error) {
+	rows, err := q.query(ctx, q.getShowEpisodeTmdbClaimsStmt, getShowEpisodeTmdbClaims, showID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetShowEpisodeTmdbClaimsRow{}
+	for rows.Next() {
+		var i GetShowEpisodeTmdbClaimsRow
+		if err := rows.Scan(&i.ID, &i.TmdbID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getShowEpisodes = `-- name: GetShowEpisodes :many
-SELECT id, season_id, episode_number, name, tmdb_id, overview, air_date, still_path, still_path_source, production_code, tmdb_runtime, vote_average, vote_count, created_at, updated_at FROM show_episodes WHERE season_id = ? ORDER BY episode_number
+SELECT id, season_id, episode_number, name, tmdb_id, tmdb_season_number, tmdb_episode_number, overview, air_date, still_path, still_path_source, production_code, tmdb_runtime, vote_average, vote_count, created_at, updated_at FROM show_episodes WHERE season_id = ? ORDER BY episode_number
 `
 
 func (q *Queries) GetShowEpisodes(ctx context.Context, seasonID int64) ([]ShowEpisode, error) {
@@ -1233,6 +1368,8 @@ func (q *Queries) GetShowEpisodes(ctx context.Context, seasonID int64) ([]ShowEp
 			&i.EpisodeNumber,
 			&i.Name,
 			&i.TmdbID,
+			&i.TmdbSeasonNumber,
+			&i.TmdbEpisodeNumber,
 			&i.Overview,
 			&i.AirDate,
 			&i.StillPath,
@@ -1653,23 +1790,23 @@ func (q *Queries) GetShowNextEpisode(ctx context.Context, arg GetShowNextEpisode
 	return i, err
 }
 
-const getShowPendingEpisodeIDs = `-- name: GetShowPendingEpisodeIDs :many
-SELECT r.episode_id FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?
+const getShowPendingEpisodes = `-- name: GetShowPendingEpisodes :many
+SELECT r.episode_id, r.attempts, r.last_attempt_at FROM show_episode_tmdb_retries r JOIN show_episodes e ON e.id = r.episode_id JOIN show_seasons se ON se.id = e.season_id WHERE se.show_id = ?
 `
 
-func (q *Queries) GetShowPendingEpisodeIDs(ctx context.Context, showID int64) ([]int64, error) {
-	rows, err := q.query(ctx, q.getShowPendingEpisodeIDsStmt, getShowPendingEpisodeIDs, showID)
+func (q *Queries) GetShowPendingEpisodes(ctx context.Context, showID int64) ([]ShowEpisodeTmdbRetry, error) {
+	rows, err := q.query(ctx, q.getShowPendingEpisodesStmt, getShowPendingEpisodes, showID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []ShowEpisodeTmdbRetry{}
 	for rows.Next() {
-		var episode_id int64
-		if err := rows.Scan(&episode_id); err != nil {
+		var i ShowEpisodeTmdbRetry
+		if err := rows.Scan(&i.EpisodeID, &i.Attempts, &i.LastAttemptAt); err != nil {
 			return nil, err
 		}
-		items = append(items, episode_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1680,23 +1817,23 @@ func (q *Queries) GetShowPendingEpisodeIDs(ctx context.Context, showID int64) ([
 	return items, nil
 }
 
-const getShowPendingSeasonIDs = `-- name: GetShowPendingSeasonIDs :many
-SELECT r.season_id FROM show_season_tmdb_retries r JOIN show_seasons se ON se.id = r.season_id WHERE se.show_id = ?
+const getShowPendingSeasons = `-- name: GetShowPendingSeasons :many
+SELECT r.season_id, r.attempts, r.last_attempt_at FROM show_season_tmdb_retries r JOIN show_seasons se ON se.id = r.season_id WHERE se.show_id = ?
 `
 
-func (q *Queries) GetShowPendingSeasonIDs(ctx context.Context, showID int64) ([]int64, error) {
-	rows, err := q.query(ctx, q.getShowPendingSeasonIDsStmt, getShowPendingSeasonIDs, showID)
+func (q *Queries) GetShowPendingSeasons(ctx context.Context, showID int64) ([]ShowSeasonTmdbRetry, error) {
+	rows, err := q.query(ctx, q.getShowPendingSeasonsStmt, getShowPendingSeasons, showID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []ShowSeasonTmdbRetry{}
 	for rows.Next() {
-		var season_id int64
-		if err := rows.Scan(&season_id); err != nil {
+		var i ShowSeasonTmdbRetry
+		if err := rows.Scan(&i.SeasonID, &i.Attempts, &i.LastAttemptAt); err != nil {
 			return nil, err
 		}
-		items = append(items, season_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -2689,7 +2826,7 @@ func (q *Queries) LinkShowEpisodeFile(ctx context.Context, arg LinkShowEpisodeFi
 }
 
 const markShowEpisodeRetry = `-- name: MarkShowEpisodeRetry :exec
-INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT DO NOTHING
+INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL
 `
 
 func (q *Queries) MarkShowEpisodeRetry(ctx context.Context, episodeID int64) error {
@@ -2707,7 +2844,7 @@ func (q *Queries) MarkShowRetry(ctx context.Context, showID int64) error {
 }
 
 const markShowSeasonRetry = `-- name: MarkShowSeasonRetry :exec
-INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT DO NOTHING
+INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO NOTHING
 `
 
 func (q *Queries) MarkShowSeasonRetry(ctx context.Context, seasonID int64) error {
@@ -2780,6 +2917,20 @@ func (q *Queries) MoveShowFile(ctx context.Context, arg MoveShowFileParams) (int
 	return result.RowsAffected()
 }
 
+const nameUnmatchedShowEpisode = `-- name: NameUnmatchedShowEpisode :exec
+UPDATE show_episodes SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tmdb_id IS NULL
+`
+
+type NameUnmatchedShowEpisodeParams struct {
+	Name string `json:"name"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) NameUnmatchedShowEpisode(ctx context.Context, arg NameUnmatchedShowEpisodeParams) error {
+	_, err := q.exec(ctx, q.nameUnmatchedShowEpisodeStmt, nameUnmatchedShowEpisode, arg.Name, arg.ID)
+	return err
+}
+
 const pruneShow = `-- name: PruneShow :exec
 DELETE FROM shows WHERE shows.id = ? AND NOT EXISTS (SELECT 1 FROM show_seasons s WHERE s.show_id = shows.id)
 `
@@ -2811,6 +2962,36 @@ func (q *Queries) PruneShowSeasonEpisodes(ctx context.Context, seasonID int64) e
 	return err
 }
 
+const recordShowEpisodeTmdbMiss = `-- name: RecordShowEpisodeTmdbMiss :exec
+INSERT INTO show_episode_tmdb_retries (episode_id, attempts, last_attempt_at) VALUES (?, 1, ?)
+ON CONFLICT (episode_id) DO UPDATE SET attempts = show_episode_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at
+`
+
+type RecordShowEpisodeTmdbMissParams struct {
+	EpisodeID     int64         `json:"episode_id"`
+	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
+}
+
+func (q *Queries) RecordShowEpisodeTmdbMiss(ctx context.Context, arg RecordShowEpisodeTmdbMissParams) error {
+	_, err := q.exec(ctx, q.recordShowEpisodeTmdbMissStmt, recordShowEpisodeTmdbMiss, arg.EpisodeID, arg.LastAttemptAt)
+	return err
+}
+
+const recordShowSeasonTmdbMiss = `-- name: RecordShowSeasonTmdbMiss :exec
+INSERT INTO show_season_tmdb_retries (season_id, attempts, last_attempt_at) VALUES (?, 1, ?)
+ON CONFLICT (season_id) DO UPDATE SET attempts = show_season_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at
+`
+
+type RecordShowSeasonTmdbMissParams struct {
+	SeasonID      int64         `json:"season_id"`
+	LastAttemptAt sql.NullInt64 `json:"last_attempt_at"`
+}
+
+func (q *Queries) RecordShowSeasonTmdbMiss(ctx context.Context, arg RecordShowSeasonTmdbMissParams) error {
+	_, err := q.exec(ctx, q.recordShowSeasonTmdbMissStmt, recordShowSeasonTmdbMiss, arg.SeasonID, arg.LastAttemptAt)
+	return err
+}
+
 const recordShowTmdbMiss = `-- name: RecordShowTmdbMiss :exec
 INSERT INTO show_tmdb_retries (show_id, attempts, last_attempt_at) VALUES (?, 1, ?)
 ON CONFLICT (show_id) DO UPDATE SET attempts = show_tmdb_retries.attempts + 1, last_attempt_at = excluded.last_attempt_at
@@ -2827,26 +3008,30 @@ func (q *Queries) RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMiss
 }
 
 const updateShowEpisodeMetadata = `-- name: UpdateShowEpisodeMetadata :exec
-UPDATE show_episodes SET name = ?, tmdb_id = ?, overview = ?, air_date = ?, still_path_source = ?, production_code = ?, tmdb_runtime = ?, vote_average = ?, vote_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+UPDATE show_episodes SET name = ?, tmdb_id = ?, tmdb_season_number = ?, tmdb_episode_number = ?, overview = ?, air_date = ?, still_path_source = ?, production_code = ?, tmdb_runtime = ?, vote_average = ?, vote_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
 `
 
 type UpdateShowEpisodeMetadataParams struct {
-	Name            string          `json:"name"`
-	TmdbID          sql.NullInt64   `json:"tmdb_id"`
-	Overview        sql.NullString  `json:"overview"`
-	AirDate         sql.NullString  `json:"air_date"`
-	StillPathSource sql.NullString  `json:"-"`
-	ProductionCode  sql.NullString  `json:"production_code"`
-	TmdbRuntime     sql.NullInt64   `json:"tmdb_runtime"`
-	VoteAverage     sql.NullFloat64 `json:"vote_average"`
-	VoteCount       sql.NullInt64   `json:"vote_count"`
-	ID              int64           `json:"id"`
+	Name              string          `json:"name"`
+	TmdbID            sql.NullInt64   `json:"tmdb_id"`
+	TmdbSeasonNumber  sql.NullInt64   `json:"tmdb_season_number"`
+	TmdbEpisodeNumber sql.NullInt64   `json:"tmdb_episode_number"`
+	Overview          sql.NullString  `json:"overview"`
+	AirDate           sql.NullString  `json:"air_date"`
+	StillPathSource   sql.NullString  `json:"-"`
+	ProductionCode    sql.NullString  `json:"production_code"`
+	TmdbRuntime       sql.NullInt64   `json:"tmdb_runtime"`
+	VoteAverage       sql.NullFloat64 `json:"vote_average"`
+	VoteCount         sql.NullInt64   `json:"vote_count"`
+	ID                int64           `json:"id"`
 }
 
 func (q *Queries) UpdateShowEpisodeMetadata(ctx context.Context, arg UpdateShowEpisodeMetadataParams) error {
 	_, err := q.exec(ctx, q.updateShowEpisodeMetadataStmt, updateShowEpisodeMetadata,
 		arg.Name,
 		arg.TmdbID,
+		arg.TmdbSeasonNumber,
+		arg.TmdbEpisodeNumber,
 		arg.Overview,
 		arg.AirDate,
 		arg.StillPathSource,
@@ -3002,7 +3187,7 @@ func (q *Queries) UpsertLocalShow(ctx context.Context, arg UpsertLocalShowParams
 }
 
 const upsertLocalShowEpisode = `-- name: UpsertLocalShowEpisode :one
-INSERT INTO show_episodes (season_id, episode_number, name) VALUES (?, ?, ?) ON CONFLICT (season_id, episode_number) DO UPDATE SET id = show_episodes.id RETURNING id, season_id, episode_number, name, tmdb_id, overview, air_date, still_path, still_path_source, production_code, tmdb_runtime, vote_average, vote_count, created_at, updated_at
+INSERT INTO show_episodes (season_id, episode_number, name) VALUES (?, ?, ?) ON CONFLICT (season_id, episode_number) DO UPDATE SET id = show_episodes.id RETURNING id, season_id, episode_number, name, tmdb_id, tmdb_season_number, tmdb_episode_number, overview, air_date, still_path, still_path_source, production_code, tmdb_runtime, vote_average, vote_count, created_at, updated_at
 `
 
 type UpsertLocalShowEpisodeParams struct {
@@ -3020,6 +3205,8 @@ func (q *Queries) UpsertLocalShowEpisode(ctx context.Context, arg UpsertLocalSho
 		&i.EpisodeNumber,
 		&i.Name,
 		&i.TmdbID,
+		&i.TmdbSeasonNumber,
+		&i.TmdbEpisodeNumber,
 		&i.Overview,
 		&i.AirDate,
 		&i.StillPath,
