@@ -20,12 +20,13 @@ var titleYear = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
 // source, codec or audio name, a resolution, or a bracketed group. The words
 // in releasePrefix are also words in titles ("A Proper Goodbye", "The Web"),
 // so they end a title only in a dotted name, directly before one of those.
+// DVD also appears before a release token in names like "Pilot DVD-480p".
 const (
-	releasePrefix = `(?:proper|repack|internal|web|amzn|atvp|dsnp|hmax|hulu|nf|pcok)`
-	releaseName   = `(?:sdtv|dvd(?:rip)?|hdtv|web-?dl|webrip|blu-?ray|bdrip|brrip|remux|raw-hd|\d{3,4}[pi]|\d{3,4}x\d{3,4}|[xh][ .]?26[45]|hevc|xvid|divx|ddp?\d|aac\d?|e?ac3)`
+	releasePrefix = `(?:proper|repack|internal|web|dvd|amzn|atvp|dsnp|hmax|hulu|nf|pcok)`
+	releaseName   = `(?:sdtv|dvdrip|hdtv|web-?dl|webrip|blu-?ray|bdrip|brrip|remux|raw-hd|\d{3,4}[pi]|\d{3,4}x\d{3,4}|[xh][ .]?26[45]|hevc|xvid|divx|ddp?\d|aac\d?|e?ac3)`
 )
 
-var releaseToken = regexp.MustCompile(`(?i)\[|(?:(?:^|[._])(?:` + releasePrefix + `[._])+|(?:^|[\s._(-]))` + releaseName + `(?:$|[^a-z0-9])`)
+var releaseToken = regexp.MustCompile(`(?i)\[|(?:(?:^|[._])(?:` + releasePrefix + `[._])+|(?:^|[\s._(-])(?:dvd[\s._-]+)?)` + releaseName + `(?:$|[^a-z0-9])`)
 var combinedTitleSeparator = regexp.MustCompile(`\s+\+\s+`)
 
 type localEpisodeFile struct {
