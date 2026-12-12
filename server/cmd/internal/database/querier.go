@@ -141,6 +141,7 @@ type Querier interface {
 	DeleteTrackMusiciansExcept(ctx context.Context, arg DeleteTrackMusiciansExceptParams) error
 	DeleteUser(ctx context.Context, id int64) error
 	DeleteWatchRoom(ctx context.Context, id int64) error
+	EnsureShowEpisodeRetry(ctx context.Context, episodeID int64) error
 	FindMusicAlbumIdentity(ctx context.Context, arg FindMusicAlbumIdentityParams) (int64, error)
 	FindMusicArtistIdentity(ctx context.Context, identityKey string) (int64, error)
 	FindMusicGenreIdentity(ctx context.Context, identityKey string) (int64, error)

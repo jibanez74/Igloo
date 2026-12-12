@@ -476,7 +476,7 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 		evicted = slices.Concat(former, linked)
 		slices.Sort(evicted)
 		evicted = slices.Compact(evicted)
-		err = refreshEpisodeNames(ctx, q, evicted, linked)
+		err = refreshEpisodeNames(ctx, q, evicted, linked, former)
 		if err != nil {
 			return err
 		}
@@ -496,8 +496,10 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 
 // Re-read only the affected episodes after the file and its links have changed.
 // A rename to a placeholder alone keeps the previous local name. When a copy
-// disappears, only the remaining files can name the episode.
-func refreshEpisodeNames(ctx context.Context, q *database.Queries, affected, linked []int64) error {
+// disappears, only the remaining files can name the episode. An episode the
+// file already backed (kept) and that keeps its name was only reprocessed:
+// nothing new identifies it, so its miss backoff stays.
+func refreshEpisodeNames(ctx context.Context, q *database.Queries, affected, linked, kept []int64) error {
 	for _, id := range affected {
 		copies, err := q.GetShowEpisodeCopies(ctx, id)
 		if err != nil {
@@ -519,7 +521,11 @@ func refreshEpisodeNames(ctx context.Context, q *database.Queries, affected, lin
 		if !stillLinked && !rename {
 			continue
 		}
-		err = q.MarkShowEpisodeRetry(ctx, id)
+		if !rename && slices.Contains(kept, id) {
+			err = q.EnsureShowEpisodeRetry(ctx, id)
+		} else {
+			err = q.MarkShowEpisodeRetry(ctx, id)
+		}
 		if err != nil {
 			return err
 		}
@@ -566,7 +572,7 @@ func (s *Scanner) deleteMissing(ctx context.Context, r *scanner.Reconciliation, 
 		if err != nil {
 			return false, err
 		}
-		err = refreshEpisodeNames(ctx, q, episodeIDs, nil)
+		err = refreshEpisodeNames(ctx, q, episodeIDs, nil, nil)
 		if err != nil {
 			return false, err
 		}

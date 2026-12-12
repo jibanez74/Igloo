@@ -366,6 +366,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteWatchRoomStmt, err = db.PrepareContext(ctx, deleteWatchRoom); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteWatchRoom: %w", err)
 	}
+	if q.ensureShowEpisodeRetryStmt, err = db.PrepareContext(ctx, ensureShowEpisodeRetry); err != nil {
+		return nil, fmt.Errorf("error preparing query EnsureShowEpisodeRetry: %w", err)
+	}
 	if q.findMusicAlbumIdentityStmt, err = db.PrepareContext(ctx, findMusicAlbumIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query FindMusicAlbumIdentity: %w", err)
 	}
@@ -2031,6 +2034,11 @@ func (q *Queries) Close() error {
 	if q.deleteWatchRoomStmt != nil {
 		if cerr := q.deleteWatchRoomStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteWatchRoomStmt: %w", cerr)
+		}
+	}
+	if q.ensureShowEpisodeRetryStmt != nil {
+		if cerr := q.ensureShowEpisodeRetryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing ensureShowEpisodeRetryStmt: %w", cerr)
 		}
 	}
 	if q.findMusicAlbumIdentityStmt != nil {
@@ -4006,6 +4014,7 @@ type Queries struct {
 	deleteTrackMusiciansExceptStmt                 *sql.Stmt
 	deleteUserStmt                                 *sql.Stmt
 	deleteWatchRoomStmt                            *sql.Stmt
+	ensureShowEpisodeRetryStmt                     *sql.Stmt
 	findMusicAlbumIdentityStmt                     *sql.Stmt
 	findMusicArtistIdentityStmt                    *sql.Stmt
 	findMusicGenreIdentityStmt                     *sql.Stmt
@@ -4490,6 +4499,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteTrackMusiciansExceptStmt:                 q.deleteTrackMusiciansExceptStmt,
 		deleteUserStmt:                                 q.deleteUserStmt,
 		deleteWatchRoomStmt:                            q.deleteWatchRoomStmt,
+		ensureShowEpisodeRetryStmt:                     q.ensureShowEpisodeRetryStmt,
 		findMusicAlbumIdentityStmt:                     q.findMusicAlbumIdentityStmt,
 		findMusicArtistIdentityStmt:                    q.findMusicArtistIdentityStmt,
 		findMusicGenreIdentityStmt:                     q.findMusicGenreIdentityStmt,

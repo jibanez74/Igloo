@@ -138,6 +138,9 @@ UPDATE show_episodes SET name = ?, tmdb_id = ?, tmdb_season_number = ?, tmdb_epi
 -- name: MarkShowEpisodeRetry :exec
 INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL;
 
+-- name: EnsureShowEpisodeRetry :exec
+INSERT INTO show_episode_tmdb_retries (episode_id) VALUES (?) ON CONFLICT (episode_id) DO NOTHING;
+
 -- name: RecordShowEpisodeTmdbMiss :exec
 UPDATE show_episode_tmdb_retries SET attempts = attempts + 1, last_attempt_at = ? WHERE episode_id = ?;
 
