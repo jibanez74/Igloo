@@ -662,8 +662,15 @@ func TestShowRenamedFileIsNamedAndMatchedByItsNewTitle(t *testing.T) {
 		t.Fatalf("the renamed file kept its backoff: calls=%d", client.seasonCalls-calls)
 	}
 
+	// A placeholder is not a title: it does not rename the episode.
+	third := filepath.Join(season, "Bluey (2018) - S03E02 - TBA WEBDL-1080p.mkv")
+	err = os.Rename(second, third)
+	must.NoErr(t, err)
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "The Signal @ unmatched"})
+
 	backOff()
-	err = os.Rename(second, filepath.Join(season, "Bluey (2018) - S03E02 - Tina WEBDL-1080p.mkv"))
+	err = os.Rename(third, filepath.Join(season, "Bluey (2018) - S03E02 - Tina WEBDL-1080p.mkv"))
 	must.NoErr(t, err)
 	scanOK(t, s, root)
 	assertStoredMatches(t, s.DB, map[[2]int]string{{3, 2}: "Tina @ S03E01"})

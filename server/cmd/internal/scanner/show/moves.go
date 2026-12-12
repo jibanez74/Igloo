@@ -161,6 +161,10 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 			if err != nil || order >= len(titles) {
 				break
 			}
+			key, _ := titleKey(titles[order])
+			if key == "" {
+				continue
+			}
 			err = q.NameUnmatchedShowEpisode(ctx, database.NameUnmatchedShowEpisodeParams{Name: titles[order], ID: id})
 		}
 		return err == nil, err
