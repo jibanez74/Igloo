@@ -146,6 +146,10 @@ func TestEpisodeTitles(t *testing.T) {
 		titles   []string
 	}{
 		{"Superman The Animated Series (1996) - S04E01 - The Demon Reborn.mkv", 1, []string{"The Demon Reborn"}},
+		{"Show - S01E01 - The DVD Story.mkv", 1, []string{"The DVD Story"}},
+		{"Show.S01E01.The.DVD.Story.DVDRip.x264.mkv", 1, []string{"The DVD Story"}},
+		{"Show.S01E01.Pilot.DVD.XviD-GRP.mkv", 1, []string{"Pilot"}},
+		{"Show - S01E01 - Pilot DVD-480p.mkv", 1, []string{"Pilot"}},
 		{"Show.S01E01.WEB.H264-GRP.mkv", 1, nil},
 		{"Show.S01E01.Pilot.WEB.h264-GRP.mkv", 1, []string{"Pilot"}},
 		{"Show.S01E01.Pilot.AMZN.WEB-DL.DDP5.1.H.264-GRP.mkv", 1, []string{"Pilot"}},

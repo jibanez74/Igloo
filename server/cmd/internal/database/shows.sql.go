@@ -1178,6 +1178,52 @@ func (q *Queries) GetShowEpisode(ctx context.Context, id int64) (ShowEpisode, er
 	return i, err
 }
 
+const getShowEpisodeCopies = `-- name: GetShowEpisodeCopies :many
+SELECT e.name, e.episode_number, e.tmdb_id, l.episode_order, f.file_name,
+ (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
+FROM show_episode_files l JOIN show_files f ON f.id = l.file_id JOIN show_episodes e ON e.id = l.episode_id
+WHERE l.episode_id = ? ORDER BY l.file_id
+`
+
+type GetShowEpisodeCopiesRow struct {
+	Name          string        `json:"name"`
+	EpisodeNumber int64         `json:"episode_number"`
+	TmdbID        sql.NullInt64 `json:"tmdb_id"`
+	EpisodeOrder  int64         `json:"episode_order"`
+	FileName      string        `json:"file_name"`
+	FileEpisodes  int64         `json:"file_episodes"`
+}
+
+func (q *Queries) GetShowEpisodeCopies(ctx context.Context, episodeID int64) ([]GetShowEpisodeCopiesRow, error) {
+	rows, err := q.query(ctx, q.getShowEpisodeCopiesStmt, getShowEpisodeCopies, episodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetShowEpisodeCopiesRow{}
+	for rows.Next() {
+		var i GetShowEpisodeCopiesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.EpisodeNumber,
+			&i.TmdbID,
+			&i.EpisodeOrder,
+			&i.FileName,
+			&i.FileEpisodes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getShowEpisodeFileNames = `-- name: GetShowEpisodeFileNames :many
 SELECT l.episode_id, l.episode_order, f.file_name,
  (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
@@ -2877,7 +2923,7 @@ func (q *Queries) MarkShowRetry(ctx context.Context, showID int64) error {
 }
 
 const markShowSeasonRetry = `-- name: MarkShowSeasonRetry :exec
-INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL
+INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO NOTHING
 `
 
 func (q *Queries) MarkShowSeasonRetry(ctx context.Context, seasonID int64) error {
@@ -3036,16 +3082,6 @@ type RecordShowTmdbMissParams struct {
 
 func (q *Queries) RecordShowTmdbMiss(ctx context.Context, arg RecordShowTmdbMissParams) error {
 	_, err := q.exec(ctx, q.recordShowTmdbMissStmt, recordShowTmdbMiss, arg.ShowID, arg.LastAttemptAt)
-	return err
-}
-
-const resetShowFileEpisodeRetries = `-- name: ResetShowFileEpisodeRetries :exec
-UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
-WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?)
-`
-
-func (q *Queries) ResetShowFileEpisodeRetries(ctx context.Context, fileID int64) error {
-	_, err := q.exec(ctx, q.resetShowFileEpisodeRetriesStmt, resetShowFileEpisodeRetries, fileID)
 	return err
 }
 

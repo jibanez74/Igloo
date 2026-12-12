@@ -436,41 +436,18 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 			return err
 		}
 		linked := make([]int64, 0, len(local.episodes))
-		// Until TMDB names an episode it shows the title its file carries.
-		titles := episodeTitles(filepath.Base(file.Path), len(local.episodes))
 		// A confirmed TMDB match survives a technical change: a new mtime says
 		// nothing about which entity the file is, and re-queueing would rewrite
 		// every descriptive row.
 		for order, number := range local.episodes {
 			name := fmt.Sprintf(episodePlaceholderNameFormat, number)
-			titled := false
-			if order < len(titles) {
-				key, _ := titleKey(titles[order])
-				titled = key != ""
-			}
-			if titled {
-				name = titles[order]
-			}
 			ep, err := q.UpsertLocalShowEpisode(ctx, database.UpsertLocalShowEpisodeParams{SeasonID: season.ID, EpisodeNumber: int64(number), Name: name})
 			if err != nil {
 				return err
 			}
-			retitled := titled && !ep.TmdbID.Valid && ep.Name != name
-			if retitled {
-				err = q.NameUnmatchedShowEpisode(ctx, database.NameUnmatchedShowEpisodeParams{Name: name, ID: ep.ID})
-				if err != nil {
-					return err
-				}
-			}
 			err = q.LinkShowEpisodeFile(ctx, database.LinkShowEpisodeFileParams{EpisodeID: ep.ID, FileID: id, SeasonID: season.ID, EpisodeOrder: int64(order)})
 			if err != nil {
 				return err
-			}
-			if !ep.TmdbID.Valid {
-				err = q.MarkShowEpisodeRetry(ctx, ep.ID)
-				if err != nil {
-					return err
-				}
 			}
 			linked = append(linked, ep.ID)
 		}
@@ -499,6 +476,10 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 		evicted = slices.Concat(former, linked)
 		slices.Sort(evicted)
 		evicted = slices.Compact(evicted)
+		err = refreshEpisodeNames(ctx, q, evicted, linked)
+		if err != nil {
+			return err
+		}
 		return inspection.Validate(ctx)
 	}, func() {
 		// Evicting before commit lets a concurrent reader republish the
@@ -511,6 +492,49 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 	scan.index[file.Path] = entry
 	scan.touch(entry.SeasonID, entry.Episodes)
 	return nil
+}
+
+// Re-read only the affected episodes after the file and its links have changed.
+// A rename to a placeholder alone keeps the previous local name. When a copy
+// disappears, only the remaining files can name the episode.
+func refreshEpisodeNames(ctx context.Context, q *database.Queries, affected, linked []int64) error {
+	for _, id := range affected {
+		copies, err := q.GetShowEpisodeCopies(ctx, id)
+		if err != nil {
+			return err
+		}
+		if len(copies) == 0 || copies[0].TmdbID.Valid {
+			continue
+		}
+		stillLinked := slices.Contains(linked, id)
+		title := firstCopyTitle(copies)
+		name := localEpisodeName(copies[0].EpisodeNumber, title)
+		rename := name != copies[0].Name && (title != "" || !stillLinked)
+		if rename {
+			err = q.NameUnmatchedShowEpisode(ctx, database.NameUnmatchedShowEpisodeParams{Name: name, ID: id})
+			if err != nil {
+				return err
+			}
+		}
+		if !stillLinked && !rename {
+			continue
+		}
+		err = q.MarkShowEpisodeRetry(ctx, id)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func firstCopyTitle(copies []database.GetShowEpisodeCopiesRow) string {
+	for _, copy := range copies {
+		title := episodeFileTitle(copy.FileName, copy.FileEpisodes, copy.EpisodeOrder)
+		if title != "" {
+			return title
+		}
+	}
+	return ""
 }
 
 func (s *Scanner) cleanup(ctx context.Context, r *scanner.Reconciliation, report *scanReport) error {
@@ -539,6 +563,10 @@ func (s *Scanner) deleteMissing(ctx context.Context, r *scanner.Reconciliation, 
 			return false, err
 		}
 		err = q.PruneShowSeasonEpisodes(ctx, seasonID)
+		if err != nil {
+			return false, err
+		}
+		err = refreshEpisodeNames(ctx, q, episodeIDs, nil)
 		if err != nil {
 			return false, err
 		}

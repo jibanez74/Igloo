@@ -445,6 +445,7 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 			}
 			match, matched := matches[ep.ID]
 			if matched {
+				ep.Name = localEpisodeName(ep.EpisodeNumber, titles[ep.ID])
 				err = s.enrichEpisode(ctx, show, group.season, ep, match)
 			} else {
 				err = s.missEpisode(ctx, report, show, group.season, ep)
@@ -483,13 +484,9 @@ func episodeFileTitles(ctx context.Context, q *database.Queries, showID int64) (
 		if titled {
 			continue
 		}
-		names := episodeTitles(row.FileName, int(row.FileEpisodes))
-		if int(row.EpisodeOrder) >= len(names) {
-			continue
-		}
-		key, _ := titleKey(names[row.EpisodeOrder])
-		if key != "" {
-			titles[row.EpisodeID] = names[row.EpisodeOrder]
+		title := episodeFileTitle(row.FileName, row.FileEpisodes, row.EpisodeOrder)
+		if title != "" {
+			titles[row.EpisodeID] = title
 		}
 	}
 	return titles, nil
@@ -508,6 +505,9 @@ func (s *Scanner) fetchRemainingSeasons(ctx context.Context, breaker *scanner.Pr
 		if err != nil {
 			return false, err
 		}
+	}
+	if details == nil || details.Seasons == nil {
+		return false, errors.New("missing TMDB season listing")
 	}
 	for _, listed := range details.Seasons {
 		_, have := fetched[listed.SeasonNumber]

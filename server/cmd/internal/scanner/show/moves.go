@@ -154,19 +154,7 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 		if err != nil || rows == 0 || !retitled {
 			return rows > 0, err
 		}
-		// The new title names the file's unmatched episodes and has them tried
-		// again at once.
-		err = q.ResetShowFileEpisodeRetries(ctx, move.From.ID)
-		for order, id := range entry.Episodes {
-			if err != nil || order >= len(titles) {
-				break
-			}
-			key, _ := titleKey(titles[order])
-			if key == "" {
-				continue
-			}
-			err = q.NameUnmatchedShowEpisode(ctx, database.NameUnmatchedShowEpisodeParams{Name: titles[order], ID: id})
-		}
+		err = refreshEpisodeNames(ctx, q, entry.Episodes, entry.Episodes)
 		return err == nil, err
 	}, func() {
 		s.InvalidateCommittedShowFile(entry.ID, entry.Episodes)

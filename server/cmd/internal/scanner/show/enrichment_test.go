@@ -273,7 +273,6 @@ func TestCommitMetadataRejectsStaleSeasonAndEpisode(t *testing.T) {
 	}{
 		{"season", "UPDATE show_seasons SET tmdb_id = 555", "SELECT count(*) FROM show_seasons WHERE tmdb_id = 555 AND name <> 'Enriched season'", 1, 1, 2},
 		{"episode", "UPDATE show_episodes SET episode_number = 9 WHERE episode_number = 2", "SELECT count(*) FROM show_episodes WHERE episode_number = 9 AND tmdb_id IS NULL", 1, 3, 4},
-		{"episode matched by hand", "UPDATE show_episodes SET tmdb_id = 777, name = 'Picked' WHERE episode_number = 2", "SELECT count(*) FROM show_episodes WHERE episode_number = 2 AND tmdb_id = 777 AND name = 'Picked'", 1, 3, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, root := setupScanner(t)
@@ -411,7 +410,7 @@ func TestShowRankingAmbiguousYearAndDeterministicTies(t *testing.T) {
 func showOnTMDB(seasons ...*tmdb.TVSeason) *testTMDB {
 	client := &testTMDB{}
 	client.showHook = func(id int) (*tmdb.TVShow, error) {
-		show := &tmdb.TVShow{ID: id, Name: "Enriched show"}
+		show := &tmdb.TVShow{ID: id, Name: "Enriched show", Seasons: []tmdb.TVSeasonSummary{}}
 		for _, season := range seasons {
 			show.Seasons = append(show.Seasons, tmdb.TVSeasonSummary{SeasonNumber: season.SeasonNumber})
 		}
@@ -933,6 +932,66 @@ func TestShowCombinedFileTitlesMatchEachEpisode(t *testing.T) {
 	if scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_episode_files") != 2 || scannertest.CountRows(t, s.DB, "SELECT count(*) FROM show_files") != 1 {
 		t.Fatal("the combined file lost a link")
 	}
+}
+
+func TestShowMissingSeasonListDefersNumberedFallback(t *testing.T) {
+	s, _, root := setupScanner(t)
+	scannertest.WriteFile(t, filepath.Join(root, "Show/S01E01 - Shifted.mkv"), "a")
+	client := showOnTMDB(remoteSeason(1, "Wrong"), remoteSeason(2, "Shifted"))
+	listed := client.showHook
+	client.showHook = func(id int) (*tmdb.TVShow, error) {
+		return &tmdb.TVShow{ID: id, Name: "Show"}, nil
+	}
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Shifted @ unmatched"})
+	status := s.Status()
+	if status.EnrichmentFailed != 1 || status.PendingEnrichment != 1 || status.EnrichmentUnmatched != 0 {
+		t.Fatalf("missing listing: %+v", status)
+	}
+	client.showHook = listed
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Shifted @ S02E01"})
+}
+
+func TestShowFileChangesPreserveUnlistedSeasonBackoff(t *testing.T) {
+	s, _, root := setupScanner(t)
+	first := filepath.Join(root, "Show/S04E01 - Alpha.mkv")
+	scannertest.WriteFile(t, first, "a")
+	s.Tmdb = showOnTMDB(remoteSeason(3, "Other"))
+	scanOK(t, s, root)
+	scanOK(t, s, root)
+	last := scannertest.CountRows(t, s.DB, "SELECT last_attempt_at FROM show_season_tmdb_retries")
+	scannertest.WriteFile(t, first, "replaced")
+	scannertest.WriteFile(t, filepath.Join(root, "Show/S04E02 - Beta.mkv"), "b")
+	client := showOnTMDB(remoteSeason(3, "Alpha", "Beta"))
+	s.Tmdb = client
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{{4, 1}: "Alpha @ S03E01", {4, 2}: "Beta @ S03E02"})
+	if !slices.Equal(client.seasonsAsked, []int{3}) {
+		t.Errorf("asked for seasons %v", client.seasonsAsked)
+	}
+	must.Eq(t, "misses", scannertest.CountRows(t, s.DB, "SELECT attempts FROM show_season_tmdb_retries"), 2)
+	must.Eq(t, "last miss", scannertest.CountRows(t, s.DB, "SELECT last_attempt_at FROM show_season_tmdb_retries"), last)
+}
+
+func TestShowPlaceholderNamesUseLocalTitles(t *testing.T) {
+	s, _, root := setupScanner(t)
+	for i, title := range []string{"Alpha", "Beta", "Gamma", "TBA"} {
+		scannertest.WriteFile(t, filepath.Join(root, fmt.Sprintf("Show/S01E%02d - %s.mkv", i+1, title)), title)
+	}
+	scanOK(t, s, root)
+	// A previously imported episode can still have the name of a later copy.
+	_, err := s.DB.Exec("UPDATE show_episodes SET name = 'Stale' WHERE episode_number = 1")
+	must.NoErr(t, err)
+	s.Tmdb = showOnTMDB(remoteSeason(1, "", " TBA ", "TBD", "Episode 99"))
+	scanOK(t, s, root)
+	assertStoredMatches(t, s.DB, map[[2]int]string{
+		{1, 1}: "Alpha @ S01E01",
+		{1, 2}: "Beta @ S01E02",
+		{1, 3}: "Gamma @ S01E03",
+		{1, 4}: "Episode 4 @ S01E04",
+	})
 }
 
 // An admin's pick made after the scan listed its work settles the episode: the

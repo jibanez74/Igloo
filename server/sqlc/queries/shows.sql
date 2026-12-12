@@ -98,7 +98,7 @@ INSERT INTO show_seasons (show_id, season_number, name) VALUES (?, ?, ?) ON CONF
 UPDATE show_seasons SET name = ?, tmdb_id = ?, overview = ?, air_date = ?, poster_path_source = ?, vote_average = ?, tmdb_episode_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;
 
 -- name: MarkShowSeasonRetry :exec
-INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO UPDATE SET attempts = 0, last_attempt_at = NULL;
+INSERT INTO show_season_tmdb_retries (season_id) VALUES (?) ON CONFLICT (season_id) DO NOTHING;
 
 -- name: RecordShowSeasonTmdbMiss :exec
 INSERT INTO show_season_tmdb_retries (season_id, attempts, last_attempt_at) VALUES (?, 1, ?)
@@ -145,10 +145,6 @@ UPDATE show_episode_tmdb_retries SET attempts = attempts + 1, last_attempt_at = 
 -- name: CountShowEpisodeRetry :one
 SELECT COUNT(*) FROM show_episode_tmdb_retries WHERE episode_id = ?;
 
--- name: ResetShowFileEpisodeRetries :exec
-UPDATE show_episode_tmdb_retries SET attempts = 0, last_attempt_at = NULL
-WHERE episode_id IN (SELECT l.episode_id FROM show_episode_files l WHERE l.file_id = ?);
-
 -- name: ClearShowEpisodeRetry :exec
 DELETE FROM show_episode_tmdb_retries WHERE episode_id = ?;
 
@@ -184,6 +180,12 @@ SELECT l.episode_id, l.episode_order, f.file_name,
  (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
 FROM show_seasons se JOIN show_files f ON f.season_id = se.id JOIN show_episode_files l ON l.file_id = f.id
 WHERE se.show_id = ? ORDER BY l.episode_id, f.id;
+
+-- name: GetShowEpisodeCopies :many
+SELECT e.name, e.episode_number, e.tmdb_id, l.episode_order, f.file_name,
+ (SELECT COUNT(*) FROM show_episode_files n WHERE n.file_id = f.id) AS file_episodes
+FROM show_episode_files l JOIN show_files f ON f.id = l.file_id JOIN show_episodes e ON e.id = l.episode_id
+WHERE l.episode_id = ? ORDER BY l.file_id;
 
 -- The TMDB episodes a show's local episodes already hold.
 -- name: GetShowEpisodeTmdbClaims :many

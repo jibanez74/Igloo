@@ -249,7 +249,7 @@ func (t *tmdbClient) GetShowDetails(ctx context.Context, id int) (*TVShow, error
 			return errors.New("invalid TMDB show identity or name")
 		}
 		return nil
-	}, "aggregate_credits", "content_ratings", "external_ids", "videos")
+	}, "aggregate_credits", "content_ratings", "external_ids", "videos", "seasons")
 	if err != nil {
 		return nil, err
 	}
