@@ -24,6 +24,7 @@ func episodeMatchTmdb() *stubTmdbClient {
 			{4242, 0}: {ID: 900, SeasonNumber: 0, Name: "Specials", Episodes: []tmdb.TVEpisode{
 				{ID: 9003, SeasonNumber: 0, EpisodeNumber: 3, Name: "Finale", Overview: "It ends.", AirDate: "2024-12-25", StillPath: "/finale.jpg", Runtime: 61,
 					GuestStars: []tmdb.TVCastCredit{{TVPerson: tmdb.TVPerson{ID: 77, Name: "Guest Star"}, Character: "Herself", CreditID: "g1"}}},
+				{ID: 9004, SeasonNumber: 0, EpisodeNumber: 4, Name: "Finale (2)"},
 			}},
 			{4242, 1}: {ID: 901, SeasonNumber: 1, Name: "Season 1", Episodes: []tmdb.TVEpisode{
 				{ID: 70101, SeasonNumber: 1, EpisodeNumber: 1, Name: "Pilot", AirDate: "2024-03-08"},
@@ -68,7 +69,7 @@ func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 	// Specials first; the entry without an identity, the season without
 	// episodes and the season TMDB does not serve are left out.
 	want := []episodeMatchSeason{
-		{SeasonNumber: 0, Name: "Specials", Episodes: []episodeMatchCandidate{{EpisodeNumber: 3, Name: "Finale", AirDate: "2024-12-25"}}},
+		{SeasonNumber: 0, Name: "Specials", Episodes: []episodeMatchCandidate{{EpisodeNumber: 3, Name: "Finale", AirDate: "2024-12-25"}, {EpisodeNumber: 4, Name: "Finale (2)"}}},
 		{SeasonNumber: 1, Name: "Season 1", Episodes: []episodeMatchCandidate{{EpisodeNumber: 1, Name: "Pilot", AirDate: "2024-03-08"}, {EpisodeNumber: 3, Name: "Third"}}},
 	}
 	got, _ := json.Marshal(body.Data.Seasons)
@@ -240,6 +241,15 @@ func TestMatchShowEpisode_KeepsTheFilesPartMarker(t *testing.T) {
 	must.NoErr(t, err)
 	if first.Name != "Finale (1)" || second.Name != "Finale (2)" || first.TmdbID.Int64 != 9003 || second.TmdbID.Int64 != 9003 {
 		t.Fatalf("names = %q, %q", first.Name, second.Name)
+	}
+
+	// TMDB's own marker is not doubled.
+	marked := newOpenAPIJSONRequest(http.MethodPut, episodeMatchPath(fixture.Episode2, "/match"), `{"tmdb_season_number":0,"tmdb_episode_number":4}`)
+	serveOpenAPIExchange(t, router, "matchShowEpisode", marked, http.StatusOK)
+	second, err = app.Queries.GetShowEpisode(ctx, fixture.Episode2)
+	must.NoErr(t, err)
+	if second.Name != "Finale (2)" {
+		t.Fatalf("name = %q", second.Name)
 	}
 
 	// A title that is not the picked episode's lends it no marker.

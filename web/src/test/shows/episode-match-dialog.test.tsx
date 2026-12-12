@@ -128,7 +128,7 @@ describe("EpisodeMatchDialog", () => {
       "S2 E1 Episode 1March 1, 2025",
     ]);
 
-    await user.type(within(dialog).getByLabelText("Title"), "CAFE");
+    await user.type(within(dialog).getByLabelText("Title"), "CAFE N");
     expect(radioNames(dialog)).toEqual(["S1 E3 Café Noir"]);
     expect(within(dialog).getByText("1 episode")).toBeInTheDocument();
     // The picked episode is filtered out, so there is nothing to confirm.
@@ -141,6 +141,30 @@ describe("EpisodeMatchDialog", () => {
     await user.clear(within(dialog).getByLabelText("Title"));
     await user.selectOptions(within(dialog).getByLabelText("Season"), "Specials");
     expect(radioNames(dialog)).toEqual(["S0 E1 The Thaw (Extended)December 25, 2024"]);
+  });
+
+  it("opens on the season TMDB lists the current match under, not the local one", async () => {
+    const user = userEvent.setup();
+    const candidates = episodeTmdbCandidates();
+    stubShow({
+      [CANDIDATES]: {
+        ...candidates,
+        episode: {
+          ...candidates.episode,
+          tmdb_season_number: nullableInt64(0),
+          tmdb_episode_number: nullableInt64(1),
+        },
+      },
+    });
+
+    const dialog = await openFixMatch(user);
+    const radios = await within(dialog).findAllByRole("radio");
+    expect(within(dialog).getByLabelText("Season")).toHaveValue("0");
+    expect(radioNames(dialog)).toEqual(["S0 E1 The Thaw (Extended)December 25, 2024"]);
+    expect(radios[0]).toBeChecked();
+    expect(
+      within(dialog).getByText("Current match: S0 E1 “The Thaw (Extended)”."),
+    ).toBeInTheDocument();
   });
 
   it("opens on every season for an unmatched episode whose season TMDB does not list", async () => {
