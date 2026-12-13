@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -143,4 +145,37 @@ func TestCreateHLSSession_ThrottlePausesRunningFFmpeg(t *testing.T) {
 	if time.Since(started) >= 2*time.Second {
 		t.Fatalf("cleanup took %v", time.Since(started))
 	}
+}
+
+func TestCreateHLSSession_FailedResumeKillsFFmpeg(t *testing.T) {
+	app := setupTestApp(t)
+	app.HLS.throttleEnabled = true
+	plan := hlsRunPlan(transcodeFixture)
+	plan.RunBinary = fakebin.Write(t, "ffmpeg", "exec sleep 30")
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{plan}}
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+	must.NoErr(t, err, "createHLSSession returned error")
+	defer cleanupHLSSession(session)
+
+	writeLiveHLSPlaylist(t, session.TempDir, uniformSegments(50, 4)...)
+	session.throttle.check(false)
+	waitForProcessState(t, session.Cmd.Process.Pid, true)
+
+	// Keep the real process but fail every resume, as a stuck signal would.
+	session.throttle.mu.Lock()
+	realSignal := session.throttle.signal
+	session.throttle.signal = func(sig os.Signal) error {
+		if sig == syscall.SIGCONT {
+			return errors.New("operation not permitted")
+		}
+		return realSignal(sig)
+	}
+	session.throttle.mu.Unlock()
+
+	session.throttle.noteSegmentRequest(hlsSegmentFilename(49))
+	exited := waitForHLSSessionExit(session, 5*time.Second)
+	must.Eq(t, "exited", exited, true)
+	must.Eq(t, "failed", session.failed(), true)
 }

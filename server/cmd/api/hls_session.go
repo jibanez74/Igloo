@@ -356,8 +356,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to create transcode directory %s: %w", transcodeRoot, mkdirErr)
 	}
 
-	// A session writes the whole remaining movie, so refuse up front on a
-	// nearly full disk rather than truncate mid-stream.
+	// An unthrottled session writes the whole remaining movie, so refuse up
+	// front on a nearly full disk rather than truncate mid-stream.
 	spaceErr := app.checkHLSTranscodeSpace(transcodeRoot)
 	if spaceErr != nil {
 		return nil, spaceErr

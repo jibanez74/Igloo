@@ -261,6 +261,26 @@ func TestHLSThrottleUnreadablePlaylistResumes(t *testing.T) {
 	assertSignals(t, "no pause without a playlist", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }
 
+func TestHLSThrottleFinalizedPlaylistRunsOn(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+	finalized := liveHLSPlaylist(uniformSegments(50, 4)...) + "#EXT-X-ENDLIST\n"
+	err := os.WriteFile(filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME), []byte(finalized), 0o644)
+	must.NoErr(t, err, "write playlist")
+
+	// FFmpeg is exiting: pausing it would hold its permit with all output on disk.
+	throttle.check(false)
+	assertSignals(t, "finalized playlist", signals.got())
+
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+	throttle.check(false)
+	assertSignals(t, "live playlist", signals.got(), syscall.SIGSTOP)
+
+	err = os.WriteFile(filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME), []byte(finalized), 0o644)
+	must.NoErr(t, err, "write playlist")
+	throttle.check(false)
+	assertSignals(t, "finalized while paused", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
+}
+
 func TestHLSThrottleSignalFailureDisables(t *testing.T) {
 	tests := []struct {
 		name string

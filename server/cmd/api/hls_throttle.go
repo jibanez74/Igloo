@@ -137,9 +137,15 @@ func (t *hlsThrottle) check(onlyWhenPaused bool) {
 	t.setPausedLocked(wantPaused, aheadSec)
 }
 
+// A playlist FFmpeg has finalized counts as unmeasured: FFmpeg is about to
+// exit, and pausing it then would hold its permit with all output written.
 func (t *hlsThrottle) measure() (aheadSec float64, servedWritten bool, measured bool) {
 	playlist, err := readLiveHLSPlaylist(t.tempDir)
 	if err != nil {
+		return 0, false, false
+	}
+	finalized := strings.Contains(playlist, "#EXT-X-ENDLIST")
+	if finalized {
 		return 0, false, false
 	}
 	aheadSec, servedWritten = hlsOutputAheadSec(playlist, t.served.Load())
