@@ -59,7 +59,7 @@ func startThrottledSession(t *testing.T) *HLSSession {
 	must.NoErr(t, err, "start fake ffmpeg")
 
 	session := &HLSSession{TempDir: dir, Cmd: cmd, Cancel: cancel, throttle: newHLSThrottle(dir, nil)}
-	session.throttle.start(cmd.Process.Signal)
+	session.throttle.start(cmd.Process.Signal, cancel)
 	go func() {
 		exitErr := cmd.Wait()
 		session.ExitMu.Lock()

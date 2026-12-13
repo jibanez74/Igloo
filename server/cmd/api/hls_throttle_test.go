@@ -80,7 +80,7 @@ func newStartedTestThrottle(t *testing.T) (*hlsThrottle, *recordedSignals, strin
 	dir := t.TempDir()
 	throttle := newHLSThrottle(dir, nil)
 	signals := &recordedSignals{}
-	throttle.start(signals.send)
+	throttle.start(signals.send, nil)
 	return throttle, signals, dir
 }
 
@@ -301,6 +301,42 @@ func TestHLSThrottleFailedResumeEndsPause(t *testing.T) {
 	paused := throttle.paused
 	throttle.mu.Unlock()
 	must.Eq(t, "paused after a failed resume", paused, false)
+}
+
+func TestHLSThrottleFailedResumeKillsLiveProcess(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		wantKill bool
+	}{
+		// The process may still be stopped: end it so clients recover.
+		{"process alive", errors.New("operation not permitted"), true},
+		{"process gone", os.ErrProcessDone, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			throttle := newHLSThrottle(dir, nil)
+			signals := &recordedSignals{}
+			kills := 0
+			throttle.start(signals.send, func() { kills++ })
+			writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+			throttle.check(false)
+
+			signals.setErr(tt.err)
+			throttle.noteSegmentRequest(hlsSegmentFilename(49))
+			assertSignals(t, "pause then resume", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
+			must.Eq(t, "killed", kills == 1, tt.wantKill)
+
+			// A failed pause never kills: FFmpeg simply keeps running.
+			pauseFails := newHLSThrottle(dir, nil)
+			pauseSignals := &recordedSignals{err: tt.err}
+			pauseKills := 0
+			pauseFails.start(pauseSignals.send, func() { pauseKills++ })
+			pauseFails.check(false)
+			must.Eq(t, "kills after a failed pause", pauseKills, 0)
+		})
+	}
 }
 
 func TestHLSThrottleSummaryCountsOpenPause(t *testing.T) {

@@ -430,8 +430,10 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		StartedAt:      startedAt,
 	}
 	// Rooms never rebase a seek into a new session, so a far seek there needs
-	// output FFmpeg has already run ahead to write.
-	throttle := app.HLS.throttleEnabled && !params.IsRoom
+	// output FFmpeg has already run ahead to write. Copy-video serves FFmpeg's
+	// live playlist, which Media3 flags as stuck while it stops growing; a
+	// seek past its end after a resume would then fail playback on the TV.
+	throttle := app.HLS.throttleEnabled && !params.IsRoom && !copyVideo
 	if throttle {
 		session.throttle = newHLSThrottle(tempDir, app.Logger)
 	}
@@ -597,7 +599,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 
 	throttled := session.throttle != nil && cmd.Process != nil
 	if throttled {
-		session.throttle.start(cmd.Process.Signal)
+		session.throttle.start(cmd.Process.Signal, cancel)
 		app.Wait.Go(func() {
 			session.throttle.run(runCtx, func() bool {
 				exited, _ := session.exitStatus()

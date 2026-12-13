@@ -81,7 +81,7 @@ Some values apply every time the server starts:
 - `SESSION_COOKIE_SECURE` controls HTTPS-only session cookies. `DEBUG` and `LOG_TO_STDOUT` control logging.
 - `TRUSTED_PROXIES` lists the addresses or CIDRs of reverse proxies in front of Igloo, separated by commas or spaces. Requests from a listed proxy take their client address from `X-Forwarded-For`, so sign-in rate limits apply per client instead of to everyone behind the proxy. It is empty by default, and forwarded headers are then ignored.
 - `HLS_MAX_CPU_TRANSCODES` limits concurrent HLS sessions that encode video on the CPU, and `HLS_MAX_HW_TRANSCODES` limits those that encode video with a hardware encoder; copy-video sessions count against neither. `HLS_MAX_SESSIONS_PER_USER` limits personal HLS sessions, including remuxing. Their defaults are based on CPU count, `3`, and `3`, respectively.
-- `HLS_THROTTLE` (default `true`) pauses a personal HLS session's FFmpeg (not a watch room's) once its output is three minutes past the furthest segment a client has requested, and resumes it as the client catches up. Set it to `false` to let FFmpeg run to the end of the file.
+- `HLS_THROTTLE` (default `true`) pauses a personal HLS transcode's FFmpeg (not a remux's or a watch room's) once its output is three minutes past the furthest segment a client has requested, and resumes it as the client catches up. Set it to `false` to let FFmpeg run to the end of the file.
 - `IGLOO_FFMPEG_PATH` and `IGLOO_FFPROBE_PATH` can override executable lookup in development or other `externalbin` builds. Embedded production builds use their bundled tools.
 
 Other values seed **Settings only when the database has no Settings row**. After the first start, change them in the app:

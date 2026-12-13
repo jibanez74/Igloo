@@ -26,7 +26,7 @@ const (
 	hlsThrottleNoSegment      = int64(-1)
 )
 
-// hlsThrottle pauses a personal session's FFmpeg (SIGSTOP) once its output runs far
+// hlsThrottle pauses a personal transcode's FFmpeg (SIGSTOP) once its output runs far
 // ahead of what clients request, and resumes it (SIGCONT) as they catch up. A
 // paused process keeps its transcode permit. Every check fails open: when the
 // output cannot be measured, FFmpeg runs.
@@ -41,7 +41,10 @@ type hlsThrottle struct {
 	// send opposing signals out of order.
 	mu sync.Mutex
 	// Nil until FFmpeg has started; nothing is signalled before.
-	signal   func(os.Signal) error
+	signal func(os.Signal) error
+	// Ends FFmpeg when a resume fails, so clients see a failed session they
+	// recover from instead of one frozen for good.
+	kill     func()
 	paused   bool
 	pausedAt time.Time
 	// Set after a failed signal or once the process is gone; nothing more is
@@ -62,9 +65,10 @@ func newHLSThrottle(tempDir string, logger applogger.LoggerInterface) *hlsThrott
 	return t
 }
 
-func (t *hlsThrottle) start(signal func(os.Signal) error) {
+func (t *hlsThrottle) start(signal func(os.Signal) error, kill func()) {
 	t.mu.Lock()
 	t.signal = signal
+	t.kill = kill
 	t.mu.Unlock()
 }
 
@@ -160,9 +164,11 @@ func (t *hlsThrottle) setPausedLocked(pause bool, aheadSec float64) {
 			)
 		}
 		if !pause || processDone {
-			// A failed resume leaves the state unknown; the stop path kills
-			// with SIGKILL, which ends a stopped process too.
 			t.endPauseLocked()
+		}
+		failedResume := !pause && !processDone && t.kill != nil
+		if failedResume {
+			t.kill()
 		}
 		return
 	}
