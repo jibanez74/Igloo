@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ShowSeasonEpisodeList from "@/components/shows/ShowSeasonEpisodeList";
@@ -13,7 +13,12 @@ import {
 import { nullableFloat64 } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
 import { linkSearch } from "../helpers/router-link-mock";
-import { SHOW_ID, episode, seasonEpisodes } from "../helpers/show-details";
+import {
+  SHOW_ID,
+  episode,
+  episodeTmdbCandidates,
+  seasonEpisodes,
+} from "../helpers/show-details";
 
 const showActionFailedMock = vi.fn();
 
@@ -110,6 +115,49 @@ describe("ShowSeasonEpisodeList", () => {
         .getAllByRole("menuitem")
         .map(item => item.textContent),
     ).toEqual(["Fix Match…"]);
+  });
+
+  it("leaves focus in the Fix Match dialog when its menu finishes closing", async () => {
+    const user = userEvent.setup();
+    stubSeason(1, seasonEpisodes(1), {
+      "/api/shows/episodes/70102/tmdb-candidates": episodeTmdbCandidates(),
+    });
+
+    renderWithQueryClient(
+      <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+    );
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for S1 E2",
+    });
+    await user.click(trigger);
+    const focusTrigger = vi.spyOn(trigger, "focus");
+    await user.click(await screen.findByRole("menuitem", { name: "Fix Match…" }));
+
+    const title = await screen.findByRole("heading", { name: "Fix Episode Match" });
+    await waitFor(() => expect(title).toHaveFocus());
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // The closed menu hands focus back from a timer.
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+    expect(focusTrigger).not.toHaveBeenCalled();
+    expect(title).toHaveFocus();
+  });
+
+  it("gives focus back to the trigger when the menu is dismissed", async () => {
+    const user = userEvent.setup();
+    stubSeason(1, seasonEpisodes(1));
+
+    renderWithQueryClient(
+      <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+    );
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for S1 E2",
+    });
+    await user.click(trigger);
+    await screen.findByRole("menu");
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it("shows resume progress and watched state from the season payload", async () => {

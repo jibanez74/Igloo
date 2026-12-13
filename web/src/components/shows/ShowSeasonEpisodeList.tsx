@@ -86,7 +86,14 @@ function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
             <MoreVertical className="size-4" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          // The closed menu focuses its trigger once it has faded out; by then
+          // the dialog is open and its focus trap would throw focus back.
+          onCloseAutoFocus={event => {
+            if (isMatchOpen) event.preventDefault();
+          }}
+        >
           <DropdownMenuItem onClick={() => setIsMatchOpen(true)}>
             <Search className="mr-2 size-4" aria-hidden="true" />
             Fix Match…
