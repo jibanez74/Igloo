@@ -89,6 +89,8 @@ type HLSSession struct {
 	SourceFrameRate float64
 	StartedAt       time.Time
 	FirstServeOnce  sync.Once
+	// Nil when throttling is off; its methods accept a nil receiver.
+	throttle *hlsThrottle
 }
 
 func (s *HLSSession) setActualStartSec(startSec float64) {
@@ -427,6 +429,12 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		ActualStartSec: startSec,
 		StartedAt:      startedAt,
 	}
+	// Rooms never rebase a seek into a new session, so a far seek there needs
+	// output FFmpeg has already run ahead to write.
+	throttle := app.HLS.throttleEnabled && !params.IsRoom
+	if throttle {
+		session.throttle = newHLSThrottle(tempDir, app.Logger)
+	}
 
 	audioTrackLogValue := "none"
 	if decision.AudioTrack != nil {
@@ -539,6 +547,13 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 			"effective_audio_channels", exitAudioChannels,
 			"elapsed", elapsed.String(),
 		}
+		if session.throttle != nil {
+			pauses, pausedTotal := session.throttle.summary()
+			exitLogAttrs = append(exitLogAttrs,
+				"throttle_pauses", pauses,
+				"throttle_paused", pausedTotal.Round(time.Millisecond).String(),
+			)
+		}
 		switch {
 		case exitErr == nil:
 			app.Logger.Info("hls session finished", exitLogAttrs...)
@@ -579,6 +594,17 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	)
 
 	session.Cmd = cmd
+
+	throttled := session.throttle != nil && cmd.Process != nil
+	if throttled {
+		session.throttle.start(cmd.Process.Signal)
+		app.Wait.Go(func() {
+			session.throttle.run(runCtx, func() bool {
+				exited, _ := session.exitStatus()
+				return exited
+			})
+		})
+	}
 	return session, nil
 }
 

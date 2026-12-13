@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1995,4 +1996,36 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 	missRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(missRecorder, httptest.NewRequest(http.MethodGet, withoutCodecs, nil))
 	must.Status(t, missRecorder, http.StatusNotFound)
+}
+
+func TestHLSSegment_ResumesPausedThrottle(t *testing.T) {
+	app := setupTestApp(t)
+	dir := t.TempDir()
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+	err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(49)), []byte("segment"), 0o644)
+	must.NoErr(t, err, "write segment")
+
+	throttle := newHLSThrottle(dir, nil)
+	signals := &recordedSignals{}
+	throttle.start(signals.send)
+	throttle.check(false)
+	assertSignals(t, "paused before the request", signals.got(), syscall.SIGSTOP)
+
+	audioTrack := 0
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 7)
+	app.HLS.sessions.SetDefault(key, &HLSSession{
+		Media:           movieRef(5),
+		FileID:          5,
+		OwnerUserID:     7,
+		PlaybackSession: testPlaybackSessionID,
+		TempDir:         dir,
+		CopyVideo:       true,
+		throttle:        throttle,
+	})
+
+	url := fmt.Sprintf("/api/movies/5/hls/remux/segment_49.m4s?audio_track=0&playback_session=%s&start=0", testPlaybackSessionID)
+	w := serveAs(t, app, 7, http.MethodGet, url, "")
+	must.Status(t, w, http.StatusOK)
+	must.Eq(t, "served", throttle.served.Load(), int64(49))
+	assertSignals(t, "resumed by the request", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }

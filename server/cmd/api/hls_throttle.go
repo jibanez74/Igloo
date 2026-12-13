@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"igloo/cmd/internal/helpers"
+	applogger "igloo/cmd/internal/logger"
+)
+
+const (
+	// FFmpeg stops this far past the furthest segment a client asked for and
+	// goes on below the resume mark. The web and TV clients rebase a seek more
+	// than 120 s ahead, so one kept in the session lands on written output.
+	hlsThrottlePauseAheadSec  = 180.0
+	hlsThrottleResumeAheadSec = 120.0
+	hlsThrottleInterval       = 5 * time.Second
+	hlsThrottleNoSegment      = int64(-1)
+)
+
+// hlsThrottle pauses a personal session's FFmpeg (SIGSTOP) once its output runs far
+// ahead of what clients request, and resumes it (SIGCONT) as they catch up. A
+// paused process keeps its transcode permit. Every check fails open: when the
+// output cannot be measured, FFmpeg runs.
+type hlsThrottle struct {
+	tempDir string
+	logger  applogger.LoggerInterface
+
+	// Highest segment index requested; hlsThrottleNoSegment until the first.
+	served atomic.Int64
+
+	// mu serializes measuring and signalling, so a tick and a request never
+	// send opposing signals out of order.
+	mu sync.Mutex
+	// Nil until FFmpeg has started; nothing is signalled before.
+	signal   func(os.Signal) error
+	paused   bool
+	pausedAt time.Time
+	// Set after a failed signal or once the process is gone; nothing more is
+	// signalled.
+	disabled    bool
+	pauses      int
+	pausedTotal time.Duration
+}
+
+// HLS_THROTTLE=false turns throttling off without a rebuild.
+func configuredHLSThrottle() bool {
+	return envBool("HLS_THROTTLE", true)
+}
+
+func newHLSThrottle(tempDir string, logger applogger.LoggerInterface) *hlsThrottle {
+	t := &hlsThrottle{tempDir: tempDir, logger: logger}
+	t.served.Store(hlsThrottleNoSegment)
+	return t
+}
+
+func (t *hlsThrottle) start(signal func(os.Signal) error) {
+	t.mu.Lock()
+	t.signal = signal
+	t.mu.Unlock()
+}
+
+// run checks the output every interval until the context ends or exited
+// reports the process gone.
+func (t *hlsThrottle) run(ctx context.Context, exited func() bool) {
+	ticker := time.NewTicker(hlsThrottleInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		done := exited()
+		if done {
+			return
+		}
+		t.check(false)
+	}
+}
+
+// noteSegmentRequest records a segment request and, when FFmpeg is paused and
+// the request brings the client within the resume mark (or past the output),
+// resumes it before the request starts waiting for the file.
+func (t *hlsThrottle) noteSegmentRequest(filename string) {
+	if t == nil {
+		return
+	}
+	index, ok := hlsSegmentIndex(filename)
+	if !ok {
+		return
+	}
+	for {
+		current := t.served.Load()
+		if index <= current {
+			break
+		}
+		swapped := t.served.CompareAndSwap(current, index)
+		if swapped {
+			break
+		}
+	}
+	t.check(true)
+}
+
+// check measures the output and signals when the wanted state differs.
+// onlyWhenPaused skips the playlist read when FFmpeg is running, which is the
+// request path: pausing is left to the ticker.
+func (t *hlsThrottle) check(onlyWhenPaused bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	skip := t.disabled || t.signal == nil || (onlyWhenPaused && !t.paused)
+	if skip {
+		return
+	}
+
+	aheadSec, servedWritten, measured := t.measure()
+	wantPaused := measured && hlsThrottleWantPaused(t.paused, aheadSec, servedWritten)
+	if wantPaused == t.paused {
+		return
+	}
+	t.setPausedLocked(wantPaused, aheadSec)
+}
+
+func (t *hlsThrottle) measure() (aheadSec float64, servedWritten bool, measured bool) {
+	playlist, err := readLiveHLSPlaylist(t.tempDir)
+	if err != nil {
+		return 0, false, false
+	}
+	aheadSec, servedWritten = hlsOutputAheadSec(playlist, t.served.Load())
+	return aheadSec, servedWritten, true
+}
+
+func (t *hlsThrottle) setPausedLocked(pause bool, aheadSec float64) {
+	sig := syscall.SIGCONT
+	if pause {
+		sig = syscall.SIGSTOP
+	}
+
+	err := t.signal(sig)
+	if err != nil {
+		t.disabled = true
+		processDone := errors.Is(err, os.ErrProcessDone)
+		if !processDone && t.logger != nil {
+			t.logger.Error("hls throttle signal failed; throttling stopped for this session",
+				"session_dir", filepath.Base(t.tempDir),
+				"signal", sig.String(),
+				"error", err,
+			)
+		}
+		if !pause || processDone {
+			// A failed resume leaves the state unknown; the stop path kills
+			// with SIGKILL, which ends a stopped process too.
+			t.endPauseLocked()
+		}
+		return
+	}
+
+	if pause {
+		t.paused = true
+		t.pausedAt = time.Now()
+		t.pauses++
+	} else {
+		t.endPauseLocked()
+	}
+
+	if t.logger != nil {
+		t.logger.Debug("hls throttle",
+			"session_dir", filepath.Base(t.tempDir),
+			"paused", pause,
+			"ahead_sec", aheadSec,
+			"served_segment", t.served.Load(),
+		)
+	}
+}
+
+func (t *hlsThrottle) endPauseLocked() {
+	if !t.paused {
+		return
+	}
+	t.paused = false
+	t.pausedTotal += time.Since(t.pausedAt)
+}
+
+// summary reports pauses and total paused time, counting a pause still open
+// (a process killed while stopped).
+func (t *hlsThrottle) summary() (pauses int, pausedTotal time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	pausedTotal = t.pausedTotal
+	if t.paused {
+		pausedTotal += time.Since(t.pausedAt)
+	}
+	return t.pauses, pausedTotal
+}
+
+// hlsThrottleWantPaused is the hysteresis: pause at the pause mark, resume
+// below the resume mark, and always run while the furthest requested segment
+// is not written yet.
+func hlsThrottleWantPaused(paused bool, aheadSec float64, servedWritten bool) bool {
+	if !servedWritten {
+		return false
+	}
+	if paused {
+		return aheadSec >= hlsThrottleResumeAheadSec
+	}
+	return aheadSec >= hlsThrottlePauseAheadSec
+}
+
+// hlsOutputAheadSec reads FFmpeg's live playlist: the seconds of output written
+// past the end of segment served, and whether that segment is written. Durations
+// come from #EXTINF, since copy-video segments split on source keyframes. With
+// no segment served yet the client is at the session start.
+func hlsOutputAheadSec(playlist string, served int64) (aheadSec float64, servedWritten bool) {
+	var total, servedEnd, pending float64
+	servedWritten = served == hlsThrottleNoSegment
+
+	for line := range strings.SplitSeq(playlist, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+
+		isDuration := strings.HasPrefix(trimmed, "#EXTINF:")
+		if isDuration {
+			value := strings.TrimPrefix(trimmed, "#EXTINF:")
+			value, _, _ = strings.Cut(value, ",")
+			duration, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err != nil || duration < 0 {
+				duration = 0
+			}
+			pending = duration
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+
+		total += pending
+		pending = 0
+		index, ok := hlsSegmentIndex(trimmed)
+		if ok && index == served {
+			servedEnd = total
+			servedWritten = true
+		}
+	}
+
+	if !servedWritten {
+		return 0, false
+	}
+	return total - servedEnd, true
+}
+
+// hlsSegmentIndex parses segment_N.m4s; anything else (init.mp4) is not a
+// segment.
+func hlsSegmentIndex(filename string) (int64, bool) {
+	prefix := helpers.HLS_SEGMENT_FILENAME_PREFIX
+	suffix := helpers.HLS_SEGMENT_FILENAME_SUFFIX
+	isSegment := strings.HasPrefix(filename, prefix) && strings.HasSuffix(filename, suffix) &&
+		len(filename) > len(prefix)+len(suffix)
+	if !isSegment {
+		return 0, false
+	}
+
+	digits := filename[len(prefix) : len(filename)-len(suffix)]
+	index, err := strconv.ParseUint(digits, 10, 63)
+	if err != nil {
+		return 0, false
+	}
+	return int64(index), true
+}

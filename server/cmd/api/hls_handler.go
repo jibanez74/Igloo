@@ -348,6 +348,8 @@ func buildHLSPlaylistBody(
 }
 
 func serveReadyHLSSegment(w http.ResponseWriter, r *http.Request, session *HLSSession, filename string) {
+	session.throttle.noteSegmentRequest(filename)
+
 	filePath := filepath.Join(session.TempDir, filename)
 	requestStart := time.Now()
 
@@ -720,17 +722,6 @@ func isAllowedHLSFilename(name string) bool {
 		return true
 	}
 
-	p := helpers.HLS_SEGMENT_FILENAME_PREFIX
-	s := helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	if !strings.HasPrefix(name, p) || !strings.HasSuffix(name, s) {
-		return false
-	}
-
-	n := name[len(p) : len(name)-len(s)]
-	if n == "" {
-		return false
-	}
-
-	_, err := strconv.ParseUint(n, 10, 63)
-	return err == nil
+	_, isSegment := hlsSegmentIndex(name)
+	return isSegment
 }

@@ -31,6 +31,9 @@ type fakeFFmpegRunPlan struct {
 	WriteFiles func(outDir string) error
 	Started    chan<- struct{}
 	Continue   <-chan struct{}
+	// RunBinary, when set, is started as the FFmpeg process after WriteFiles;
+	// it exits on the run context and reports its exit through onExit.
+	RunBinary string
 }
 
 type fakeFFmpeg struct {
@@ -60,7 +63,7 @@ type fakeFFmpeg struct {
 }
 
 func (f *fakeFFmpeg) RunHLS(
-	_ context.Context,
+	ctx context.Context,
 	params ffmpeg.HLSParams,
 	onExit func(exitErr error, stderrTail []string),
 ) (*exec.Cmd, error) {
@@ -91,6 +94,21 @@ func (f *fakeFFmpeg) RunHLS(
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if plan.RunBinary != "" {
+		cmd := exec.CommandContext(ctx, plan.RunBinary)
+		err := cmd.Start()
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			exitErr := cmd.Wait()
+			if onExit != nil {
+				onExit(exitErr, nil)
+			}
+		}()
+		return cmd, nil
 	}
 
 	if onExit != nil {

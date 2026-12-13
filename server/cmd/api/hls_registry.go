@@ -48,6 +48,8 @@ type hlsSessionRegistry struct {
 	logger        applogger.LoggerInterface
 	wait          *sync.WaitGroup
 	transcodeRoot func() string
+	// Pauses FFmpeg that runs far ahead of its clients (hls_throttle.go).
+	throttleEnabled bool
 }
 
 type hlsRegistryConfig struct {
@@ -59,6 +61,7 @@ type hlsRegistryConfig struct {
 	MaxCPUTranscodes           int
 	MaxHWTranscodes            int
 	MaxPersonalSessionsPerUser int
+	Throttle                   bool
 }
 
 func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
@@ -72,6 +75,7 @@ func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
 		logger:             config.Logger,
 		wait:               config.Wait,
 		transcodeRoot:      config.TranscodeRoot,
+		throttleEnabled:    config.Throttle,
 	}
 	r.shutdownCtx, r.beginShutdown = context.WithCancel(context.Background())
 
