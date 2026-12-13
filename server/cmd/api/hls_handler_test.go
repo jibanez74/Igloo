@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1995,4 +1996,77 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 	missRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(missRecorder, httptest.NewRequest(http.MethodGet, withoutCodecs, nil))
 	must.Status(t, missRecorder, http.StatusNotFound)
+}
+
+func TestHLSSegment_ResumesPausedThrottle(t *testing.T) {
+	app := setupTestApp(t)
+	throttle, signals, dir := newStartedTestThrottle(t)
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+	err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(49)), []byte("segment"), 0o644)
+	must.NoErr(t, err, "write segment")
+
+	throttle.check()
+	assertSignals(t, "paused before the request", signals.got(), syscall.SIGSTOP)
+
+	audioTrack := 0
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 7)
+	app.HLS.sessions.SetDefault(key, &HLSSession{
+		Media:           movieRef(5),
+		FileID:          5,
+		OwnerUserID:     7,
+		PlaybackSession: testPlaybackSessionID,
+		TempDir:         dir,
+		throttle:        throttle,
+	})
+
+	url := fmt.Sprintf("/api/movies/5/hls/%s/segment_49.m4s?audio_track=0&playback_session=%s&start=0", helpers.HLS_PROFILE_720P_3MBPS, testPlaybackSessionID)
+	w := serveAs(t, app, 7, http.MethodGet, url, "")
+	must.Status(t, w, http.StatusOK)
+	must.Eq(t, "served", throttle.served.Load(), int64(49))
+	assertSignals(t, "resumed by the request", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
+}
+
+func TestHLSSegment_ResumesPausedThrottleBeforeWaiting(t *testing.T) {
+	app := setupTestApp(t)
+	dir := t.TempDir()
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+	target := filepath.Join(dir, hlsSegmentFilename(60))
+
+	// FFmpeg "writes" the sought segment only once it is resumed.
+	throttle := newHLSThrottle(dir, nil)
+	signals := &recordedSignals{}
+	throttle.start(func(sig os.Signal) error {
+		if sig == syscall.SIGCONT {
+			err := os.WriteFile(target, []byte("segment"), 0o644)
+			if err != nil {
+				return err
+			}
+		}
+		return signals.send(sig)
+	}, nil)
+	throttle.check()
+	assertSignals(t, "paused before the request", signals.got(), syscall.SIGSTOP)
+
+	audioTrack := 0
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 7)
+	app.HLS.sessions.SetDefault(key, &HLSSession{
+		Media:           movieRef(5),
+		FileID:          5,
+		OwnerUserID:     7,
+		PlaybackSession: testPlaybackSessionID,
+		TempDir:         dir,
+		throttle:        throttle,
+	})
+
+	// An in-session seek past the output: without the resume the request
+	// would poll a stopped FFmpeg for the whole segment wait.
+	started := time.Now()
+	url := fmt.Sprintf("/api/movies/5/hls/%s/segment_60.m4s?audio_track=0&playback_session=%s&start=0", helpers.HLS_PROFILE_720P_3MBPS, testPlaybackSessionID)
+	w := serveAs(t, app, 7, http.MethodGet, url, "")
+	must.Status(t, w, http.StatusOK)
+	elapsed := time.Since(started)
+	if elapsed > 5*time.Second {
+		t.Fatalf("segment served after %v", elapsed)
+	}
+	assertSignals(t, "resumed by the request", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }

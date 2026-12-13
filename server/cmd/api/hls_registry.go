@@ -48,6 +48,8 @@ type hlsSessionRegistry struct {
 	logger        applogger.LoggerInterface
 	wait          *sync.WaitGroup
 	transcodeRoot func() string
+	// Pauses FFmpeg that runs far ahead of its clients (hls_throttle.go).
+	throttleEnabled bool
 }
 
 type hlsRegistryConfig struct {
@@ -59,6 +61,7 @@ type hlsRegistryConfig struct {
 	MaxCPUTranscodes           int
 	MaxHWTranscodes            int
 	MaxPersonalSessionsPerUser int
+	Throttle                   bool
 }
 
 func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
@@ -72,6 +75,7 @@ func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
 		logger:             config.Logger,
 		wait:               config.Wait,
 		transcodeRoot:      config.TranscodeRoot,
+		throttleEnabled:    config.Throttle,
 	}
 	r.shutdownCtx, r.beginShutdown = context.WithCancel(context.Background())
 
@@ -799,9 +803,8 @@ func (r *hlsSessionRegistry) shutdown() int {
 
 	r.personalMu.Lock()
 	r.roomMu.Lock()
-	// Items skips expired entries and Flush skips OnEvicted, so expired ones are
-	// torn down through the eviction path first.
-	r.sessions.DeleteExpired()
+	// Snapshot live entries before the sweep: one can expire while an
+	// eviction callback runs, and Flush never calls OnEvicted.
 	var sessions []*HLSSession
 	for _, item := range r.sessions.Items() {
 		session, ok := item.Object.(*HLSSession)
@@ -809,6 +812,9 @@ func (r *hlsSessionRegistry) shutdown() int {
 			sessions = append(sessions, session)
 		}
 	}
+	// Items omitted already expired sessions. CleanupOnce covers any
+	// snapshot entry also picked up by this sweep.
+	r.sessions.DeleteExpired()
 	r.sessions.Flush()
 	r.roomMu.Unlock()
 	r.personalMu.Unlock()

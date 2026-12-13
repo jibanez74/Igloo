@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +33,9 @@ type fakeFFmpegRunPlan struct {
 	WriteFiles func(outDir string) error
 	Started    chan<- struct{}
 	Continue   <-chan struct{}
+	// RunBinary, when set, is started as the FFmpeg process after WriteFiles;
+	// it exits on the run context and reports its exit through onExit.
+	RunBinary string
 }
 
 type fakeFFmpeg struct {
@@ -60,7 +65,7 @@ type fakeFFmpeg struct {
 }
 
 func (f *fakeFFmpeg) RunHLS(
-	_ context.Context,
+	ctx context.Context,
 	params ffmpeg.HLSParams,
 	onExit func(exitErr error, stderrTail []string),
 ) (*exec.Cmd, error) {
@@ -91,6 +96,21 @@ func (f *fakeFFmpeg) RunHLS(
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if plan.RunBinary != "" {
+		cmd := exec.CommandContext(ctx, plan.RunBinary)
+		err := cmd.Start()
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			exitErr := cmd.Wait()
+			if onExit != nil {
+				onExit(exitErr, nil)
+			}
+		}()
+		return cmd, nil
 	}
 
 	if onExit != nil {
@@ -527,4 +547,71 @@ func roomTombstoned(r *hlsSessionRegistry, roomID int64) bool {
 	defer r.roomMu.Unlock()
 
 	return r.roomDeletedLocked(roomID)
+}
+
+// liveHLSPlaylist renders an FFmpeg-style EVENT playlist with one segment per
+// duration, numbered from zero.
+func liveHLSPlaylist(durations ...float64) string {
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n")
+	b.WriteString("#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n")
+	for i, duration := range durations {
+		fmt.Fprintf(&b, "#EXTINF:%.6f,\n%s\n", duration, hlsSegmentFilename(i))
+	}
+	return b.String()
+}
+
+func uniformSegments(count int, duration float64) []float64 {
+	durations := make([]float64, count)
+	for i := range durations {
+		durations[i] = duration
+	}
+	return durations
+}
+
+func writeLiveHLSPlaylist(t *testing.T, dir string, durations ...float64) {
+	t.Helper()
+	err := os.WriteFile(filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME), []byte(liveHLSPlaylist(durations...)), 0o644)
+	must.NoErr(t, err, "write playlist")
+}
+
+type recordedSignals struct {
+	mu      sync.Mutex
+	signals []os.Signal
+	err     error
+}
+
+func (r *recordedSignals) send(sig os.Signal) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.signals = append(r.signals, sig)
+	return r.err
+}
+
+func (r *recordedSignals) got() []os.Signal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]os.Signal(nil), r.signals...)
+}
+
+func (r *recordedSignals) setErr(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.err = err
+}
+
+func assertSignals(t *testing.T, label string, got []os.Signal, want ...os.Signal) {
+	t.Helper()
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("%s: signals = %v, want %v", label, got, want)
+	}
+}
+
+func newStartedTestThrottle(t *testing.T) (*hlsThrottle, *recordedSignals, string) {
+	t.Helper()
+	dir := t.TempDir()
+	throttle := newHLSThrottle(dir, nil)
+	signals := &recordedSignals{}
+	throttle.start(signals.send, nil)
+	return throttle, signals, dir
 }

@@ -1939,3 +1939,44 @@ func TestCreateHLSSession_HEVCRemuxFallsBack(t *testing.T) {
 		must.Eq(t, "fallback TonemapHDR", calls[1].TonemapHDR, true)
 	})
 }
+
+func TestCreateHLSSession_ThrottleFollowsConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		enabled bool
+		isRoom  bool
+		profile string
+		plan    fakeFFmpegRunPlan
+		want    bool
+	}{
+		{"enabled", true, false, helpers.HLS_PROFILE_720P_3MBPS, hlsRunPlan(transcodeFixture), true},
+		{"disabled", false, false, helpers.HLS_PROFILE_720P_3MBPS, hlsRunPlan(transcodeFixture), false},
+		// Rooms never rebase a seek into a new session.
+		{"room", true, true, helpers.HLS_PROFILE_720P_3MBPS, hlsRunPlan(transcodeFixture), false},
+		// Media3 flags a live playlist that stops growing as stuck.
+		{"remux", true, false, helpers.HLS_PROFILE_REMUX, hlsRunPlan(safeRemuxFixture), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			app.HLS.throttleEnabled = tt.enabled
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{tt.plan}}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, 0, tt.isRoom)
+			must.NoErr(t, err, "createHLSSession returned error")
+			defer cleanupHLSSession(session)
+
+			must.Eq(t, "copy video", session.CopyVideo, tt.profile == helpers.HLS_PROFILE_REMUX)
+			must.Eq(t, "has throttle", session.throttle != nil, tt.want)
+			if tt.want {
+				must.Eq(t, "throttle dir", session.throttle.tempDir, session.TempDir)
+				// The fake has no process, so nothing is ever signalled.
+				session.throttle.mu.Lock()
+				started := session.throttle.signal != nil
+				session.throttle.mu.Unlock()
+				must.Eq(t, "started without a process", started, false)
+			}
+		})
+	}
+}

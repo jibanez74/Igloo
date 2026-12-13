@@ -583,6 +583,7 @@ func (app *Application) initRuntimeCaches() {
 		MaxCPUTranscodes:           configuredHLSMaxCPUTranscodes(),
 		MaxHWTranscodes:            configuredHLSMaxHWTranscodes(),
 		MaxPersonalSessionsPerUser: configuredHLSMaxPersonalSessionsPerUser(),
+		Throttle:                   configuredHLSThrottle(),
 	})
 
 	app.SubtitleVTTCache = newSlidingGenerationCache[[]byte](subtitleCacheTTL, subtitleCacheCleanup)
