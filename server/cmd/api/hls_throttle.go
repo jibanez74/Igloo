@@ -36,6 +36,10 @@ type hlsThrottle struct {
 
 	// Highest segment index requested; hlsThrottleNoSegment until the first.
 	served atomic.Int64
+	// Mirrors paused for the request path, which skips the lock (and the
+	// ticker's playlist read) while FFmpeg runs. A pause publishes it before
+	// re-reading served, so a request either sees it or is seen.
+	pausedFlag atomic.Bool
 
 	// mu serializes measuring and signalling, so a tick and a request never
 	// send opposing signals out of order.
@@ -114,6 +118,10 @@ func (t *hlsThrottle) noteSegmentRequest(filename string) {
 			break
 		}
 	}
+	running := !t.pausedFlag.Load()
+	if running {
+		return
+	}
 	t.check(true)
 }
 
@@ -129,17 +137,18 @@ func (t *hlsThrottle) check(onlyWhenPaused bool) {
 		return
 	}
 
-	aheadSec, servedWritten, measured := t.measure()
+	served := t.served.Load()
+	aheadSec, servedWritten, measured := t.measure(served)
 	wantPaused := measured && hlsThrottleWantPaused(t.paused, aheadSec, servedWritten)
 	if wantPaused == t.paused {
 		return
 	}
-	t.setPausedLocked(wantPaused, aheadSec)
+	t.setPausedLocked(wantPaused, aheadSec, served)
 }
 
 // A playlist FFmpeg has finalized counts as unmeasured: FFmpeg is about to
 // exit, and pausing it then would hold its permit with all output written.
-func (t *hlsThrottle) measure() (aheadSec float64, servedWritten bool, measured bool) {
+func (t *hlsThrottle) measure(served int64) (aheadSec float64, servedWritten bool, measured bool) {
 	playlist, err := readLiveHLSPlaylist(t.tempDir)
 	if err != nil {
 		return 0, false, false
@@ -148,18 +157,28 @@ func (t *hlsThrottle) measure() (aheadSec float64, servedWritten bool, measured 
 	if finalized {
 		return 0, false, false
 	}
-	aheadSec, servedWritten = hlsOutputAheadSec(playlist, t.served.Load())
+	aheadSec, servedWritten = hlsOutputAheadSec(playlist, served)
 	return aheadSec, servedWritten, true
 }
 
-func (t *hlsThrottle) setPausedLocked(pause bool, aheadSec float64) {
+// measuredServed is the served index the decision was measured against. A
+// pause is dropped when a request moved it since: that request may be waiting
+// on output this measurement did not account for.
+func (t *hlsThrottle) setPausedLocked(pause bool, aheadSec float64, measuredServed int64) {
 	sig := syscall.SIGCONT
 	if pause {
 		sig = syscall.SIGSTOP
+		t.pausedFlag.Store(true)
+		stale := t.served.Load() != measuredServed
+		if stale {
+			t.pausedFlag.Store(false)
+			return
+		}
 	}
 
 	err := t.signal(sig)
 	if err != nil {
+		t.pausedFlag.Store(false)
 		t.disabled = true
 		processDone := errors.Is(err, os.ErrProcessDone)
 		if !processDone && t.logger != nil {
@@ -198,6 +217,7 @@ func (t *hlsThrottle) setPausedLocked(pause bool, aheadSec float64) {
 }
 
 func (t *hlsThrottle) endPauseLocked() {
+	t.pausedFlag.Store(false)
 	if !t.paused {
 		return
 	}

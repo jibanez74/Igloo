@@ -187,6 +187,8 @@ func TestHLSThrottleCheckPausesAndResumes(t *testing.T) {
 
 	throttle.noteSegmentRequest(hlsSegmentFilename(15))
 	assertSignals(t, "request below the resume mark", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
+	// Requests take the lock-free path again once FFmpeg runs.
+	must.Eq(t, "published pause after resume", throttle.pausedFlag.Load(), false)
 
 	pauses, _ := throttle.summary()
 	must.Eq(t, "pauses", pauses, 1)
@@ -227,6 +229,51 @@ func TestHLSThrottleRequestWhileRunningSignalsNothing(t *testing.T) {
 	// Pausing is left to the ticker, so a request never pays for it.
 	throttle.noteSegmentRequest(hlsSegmentFilename(0))
 	assertSignals(t, "request while running", signals.got())
+}
+
+func TestHLSThrottleRequestWhileRunningSkipsLock(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+	writeLiveHLSPlaylist(t, dir, uniformSegments(20, 4)...)
+
+	// A ticker stuck in its playlist read holds the lock; a request for a
+	// segment on disk must not wait behind it.
+	throttle.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		throttle.noteSegmentRequest(hlsSegmentFilename(3))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		throttle.mu.Unlock()
+		t.Fatal("request waited on the throttle lock while FFmpeg ran")
+	}
+	throttle.mu.Unlock()
+	must.Eq(t, "served", throttle.served.Load(), int64(3))
+	assertSignals(t, "running request", signals.got())
+}
+
+func TestHLSThrottlePauseDroppedWhenServedMoved(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+
+	// The ticker measured with nothing served; a request then moved served
+	// past the output and, seeing FFmpeg running, did not take the lock.
+	throttle.served.Store(70)
+	throttle.mu.Lock()
+	throttle.setPausedLocked(true, 200, hlsThrottleNoSegment)
+	paused := throttle.paused
+	throttle.mu.Unlock()
+
+	assertSignals(t, "stale pause", signals.got())
+	must.Eq(t, "paused", paused, false)
+	must.Eq(t, "published pause", throttle.pausedFlag.Load(), false)
+
+	// Measured against the current served index, the next tick decides anew:
+	// segment 70 is unwritten, so FFmpeg keeps running.
+	throttle.check(false)
+	assertSignals(t, "next tick", signals.got())
 }
 
 func TestHLSThrottleIgnoresInitAndUnstartedProcess(t *testing.T) {
