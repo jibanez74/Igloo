@@ -181,25 +181,41 @@ func TestCreateHLSSession_FailedResumeKillsFFmpeg(t *testing.T) {
 	must.Eq(t, "failed", session.failed(), true)
 }
 
-// checkWithStalledRead runs a ticker check whose playlist read blocks on a
-// FIFO, calls whileBlocked during the read, then lets the read return a
-// playlist with 200 s written and nothing served.
-func checkWithStalledRead(t *testing.T, throttle *hlsThrottle, dir string, whileBlocked func()) {
+// checkWithStalledRead runs a check (the request path's when requestPath is
+// set) whose playlist read blocks on a FIFO, calls whileBlocked during the
+// read, then lets the read return a playlist with 200 s written.
+func checkWithStalledRead(t *testing.T, throttle *hlsThrottle, dir string, requestPath bool, whileBlocked func()) {
 	t.Helper()
 	playlistPath := filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME)
-	err := syscall.Mkfifo(playlistPath, 0o644)
+	err := os.Remove(playlistPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("remove playlist: %v", err)
+	}
+	err = syscall.Mkfifo(playlistPath, 0o644)
 	must.NoErr(t, err, "mkfifo")
 
 	done := make(chan struct{})
 	go func() {
-		throttle.check(false)
+		throttle.check(requestPath)
 		close(done)
 	}()
 
 	// Opening the FIFO for writing returns once the check's read has opened
-	// it, so the read is now blocked on a stalled "volume".
-	writer, err := os.OpenFile(playlistPath, os.O_WRONLY, 0)
-	must.NoErr(t, err, "open fifo")
+	// it, so the read is now blocked on a stalled "volume". A check that never
+	// reads fails here rather than hanging the test.
+	opened := make(chan *os.File, 1)
+	go func() {
+		writer, openErr := os.OpenFile(playlistPath, os.O_WRONLY, 0)
+		if openErr == nil {
+			opened <- writer
+		}
+	}()
+	var writer *os.File
+	select {
+	case writer = <-opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("check never read the playlist")
+	}
 	whileBlocked()
 
 	_, err = writer.WriteString(liveHLSPlaylist(uniformSegments(50, 4)...))
@@ -211,7 +227,7 @@ func checkWithStalledRead(t *testing.T, throttle *hlsThrottle, dir string, while
 func TestHLSThrottleReadsPlaylistWithoutLock(t *testing.T) {
 	throttle, signals, dir := newStartedTestThrottle(t)
 	locked := false
-	checkWithStalledRead(t, throttle, dir, func() {
+	checkWithStalledRead(t, throttle, dir, false, func() {
 		locked = throttle.mu.TryLock()
 		if locked {
 			throttle.mu.Unlock()
@@ -227,11 +243,29 @@ func TestHLSThrottleRechecksStateAfterRead(t *testing.T) {
 
 	// A failed signal disables the throttle while the read is in flight; the
 	// measurement that follows must not signal a process given up on.
-	checkWithStalledRead(t, throttle, dir, func() {
+	checkWithStalledRead(t, throttle, dir, false, func() {
 		throttle.mu.Lock()
 		throttle.disabled = true
 		throttle.mu.Unlock()
 	})
 
 	assertSignals(t, "disabled during the read", signals.got())
+}
+
+func TestHLSThrottleRequestNeverPausesAfterRead(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+	throttle.check(false)
+	assertSignals(t, "paused", signals.got(), syscall.SIGSTOP)
+	throttle.served.Store(0)
+
+	// A request reads while FFmpeg is paused and the ticker resumes it
+	// meanwhile; the request's 196 s measurement must not pause it again.
+	checkWithStalledRead(t, throttle, dir, true, func() {
+		throttle.mu.Lock()
+		throttle.setPausedLocked(false, 0, 0)
+		throttle.mu.Unlock()
+	})
+
+	assertSignals(t, "request after a resume", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -472,4 +473,18 @@ func TestHLSThrottleRunStopsOnCancel(t *testing.T) {
 		<-done
 		assertSignals(t, "after cancel", signals.got())
 	})
+}
+
+func TestInitRuntimeCachesFollowsHLSThrottle(t *testing.T) {
+	tests := map[string]bool{"": true, "true": true, "false": false, "0": false, "maybe": true}
+	for raw, want := range tests {
+		t.Run(strconv.Quote(raw), func(t *testing.T) {
+			t.Setenv("HLS_THROTTLE", raw)
+			app := setupTestApp(t)
+
+			app.initRuntimeCaches()
+
+			must.Eq(t, "throttleEnabled", app.HLS.throttleEnabled, want)
+		})
+	}
 }
