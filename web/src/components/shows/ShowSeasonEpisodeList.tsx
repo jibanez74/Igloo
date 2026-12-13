@@ -70,6 +70,7 @@ type EpisodeAdminMenuProps = {
 function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
   const [isMatchOpen, setIsMatchOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const dialogOwnsFocusRef = useRef(false);
 
   return (
     <>
@@ -88,13 +89,20 @@ function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          // The closed menu focuses its trigger once it has faded out; by then
-          // the dialog is open and its focus trap would throw focus back.
+          // The closed menu focuses its trigger once it has faded out. After
+          // Fix Match the dialog has focus by then, and returns it on closing.
           onCloseAutoFocus={event => {
-            if (isMatchOpen) event.preventDefault();
+            if (!dialogOwnsFocusRef.current) return;
+            dialogOwnsFocusRef.current = false;
+            event.preventDefault();
           }}
         >
-          <DropdownMenuItem onClick={() => setIsMatchOpen(true)}>
+          <DropdownMenuItem
+            onClick={() => {
+              dialogOwnsFocusRef.current = true;
+              setIsMatchOpen(true);
+            }}
+          >
             <Search className="mr-2 size-4" aria-hidden="true" />
             Fix Match…
           </DropdownMenuItem>

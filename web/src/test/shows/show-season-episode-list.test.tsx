@@ -72,6 +72,36 @@ function stubSeason(
   );
 }
 
+/**
+ * jsdom runs no CSS animations, so Radix unmounts a closed menu or dialog at
+ * once. This gives the ones matching `selector` an exit animation that lasts
+ * until `endExitAnimation`.
+ */
+function holdExitAnimations(selector: string) {
+  const realGetComputedStyle = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = realGetComputedStyle(element, pseudo);
+    if (!element.matches(selector)) return style;
+    return new Proxy(style, {
+      get: (target, property) => {
+        if (property === "animationName") {
+          return element.getAttribute("data-state") === "closed" ? "exit" : "none";
+        }
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  });
+}
+
+function endExitAnimation(element: HTMLElement) {
+  const event = new Event("animationend", { bubbles: true });
+  Object.defineProperty(event, "animationName", { value: "exit" });
+  act(() => {
+    element.dispatchEvent(event);
+  });
+}
+
 describe("ShowSeasonEpisodeList", () => {
   it("links every row to its episode player", async () => {
     stubSeason(1, seasonEpisodes(1));
@@ -130,12 +160,14 @@ describe("ShowSeasonEpisodeList", () => {
       name: "More actions for S1 E2",
     });
     await user.click(trigger);
+    const menu = await screen.findByRole("menu");
     const focusTrigger = vi.spyOn(trigger, "focus");
-    await user.click(await screen.findByRole("menuitem", { name: "Fix Match…" }));
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
 
     const title = await screen.findByRole("heading", { name: "Fix Episode Match" });
     await waitFor(() => expect(title).toHaveFocus());
-    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // The element, not its role: the open dialog hides the menu from queries.
+    await waitFor(() => expect(menu).not.toBeInTheDocument());
     // The closed menu hands focus back from a timer.
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
 
@@ -143,7 +175,39 @@ describe("ShowSeasonEpisodeList", () => {
     expect(title).toHaveFocus();
   });
 
-  it("gives focus back to the trigger when the menu is dismissed", async () => {
+  it("lets the dialog return focus when it closes before the menu has faded out", async () => {
+    const user = userEvent.setup();
+    holdExitAnimations('[role="menu"], [role="dialog"]');
+    stubSeason(1, seasonEpisodes(1), {
+      "/api/shows/episodes/70102/tmdb-candidates": episodeTmdbCandidates(),
+    });
+
+    renderWithQueryClient(
+      <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+    );
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for S1 E2",
+    });
+    await user.click(trigger);
+    const menu = await screen.findByRole("menu");
+    const focusTrigger = vi.spyOn(trigger, "focus");
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Fix Episode Match" });
+    await user.keyboard("{Escape}");
+    expect(dialog).toHaveAttribute("data-state", "closed");
+
+    // The menu is gone first, while the dialog still fades out over the page.
+    endExitAnimation(menu);
+    expect(menu).not.toBeInTheDocument();
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(dialog).toBeInTheDocument();
+    expect(focusTrigger).not.toHaveBeenCalled();
+
+    endExitAnimation(dialog);
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("gives focus back to the trigger when Escape closes the menu", async () => {
     const user = userEvent.setup();
     stubSeason(1, seasonEpisodes(1));
 
