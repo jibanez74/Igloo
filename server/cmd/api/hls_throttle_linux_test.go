@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -178,4 +179,59 @@ func TestCreateHLSSession_FailedResumeKillsFFmpeg(t *testing.T) {
 	exited := waitForHLSSessionExit(session, 5*time.Second)
 	must.Eq(t, "exited", exited, true)
 	must.Eq(t, "failed", session.failed(), true)
+}
+
+// checkWithStalledRead runs a ticker check whose playlist read blocks on a
+// FIFO, calls whileBlocked during the read, then lets the read return a
+// playlist with 200 s written and nothing served.
+func checkWithStalledRead(t *testing.T, throttle *hlsThrottle, dir string, whileBlocked func()) {
+	t.Helper()
+	playlistPath := filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME)
+	err := syscall.Mkfifo(playlistPath, 0o644)
+	must.NoErr(t, err, "mkfifo")
+
+	done := make(chan struct{})
+	go func() {
+		throttle.check(false)
+		close(done)
+	}()
+
+	// Opening the FIFO for writing returns once the check's read has opened
+	// it, so the read is now blocked on a stalled "volume".
+	writer, err := os.OpenFile(playlistPath, os.O_WRONLY, 0)
+	must.NoErr(t, err, "open fifo")
+	whileBlocked()
+
+	_, err = writer.WriteString(liveHLSPlaylist(uniformSegments(50, 4)...))
+	must.NoErr(t, err, "write fifo")
+	must.NoErr(t, writer.Close(), "close fifo")
+	<-done
+}
+
+func TestHLSThrottleReadsPlaylistWithoutLock(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+	locked := false
+	checkWithStalledRead(t, throttle, dir, func() {
+		locked = throttle.mu.TryLock()
+		if locked {
+			throttle.mu.Unlock()
+		}
+	})
+
+	must.Eq(t, "lock free during the read", locked, true)
+	assertSignals(t, "measured after the read", signals.got(), syscall.SIGSTOP)
+}
+
+func TestHLSThrottleRechecksStateAfterRead(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+
+	// A failed signal disables the throttle while the read is in flight; the
+	// measurement that follows must not signal a process given up on.
+	checkWithStalledRead(t, throttle, dir, func() {
+		throttle.mu.Lock()
+		throttle.disabled = true
+		throttle.mu.Unlock()
+	})
+
+	assertSignals(t, "disabled during the read", signals.got())
 }

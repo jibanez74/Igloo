@@ -128,22 +128,36 @@ func (t *hlsThrottle) noteSegmentRequest(filename string) {
 // check measures the output and signals when the wanted state differs.
 // onlyWhenPaused skips the playlist read when FFmpeg is running, which is the
 // request path: pausing is left to the ticker.
+//
+// The playlist is read outside the lock, so a slow read never holds up a
+// request. The state can change during the read, so the skip test runs again
+// under the lock, and a pause measured against a served index that has moved
+// since is dropped (setPausedLocked).
 func (t *hlsThrottle) check(onlyWhenPaused bool) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	skip := t.disabled || t.signal == nil || (onlyWhenPaused && !t.paused)
+	skip := t.skipLocked(onlyWhenPaused)
+	t.mu.Unlock()
 	if skip {
 		return
 	}
 
 	served := t.served.Load()
 	aheadSec, servedWritten, measured := t.measure(served)
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.skipLocked(onlyWhenPaused) {
+		return
+	}
 	wantPaused := measured && hlsThrottleWantPaused(t.paused, aheadSec, servedWritten)
 	if wantPaused == t.paused {
 		return
 	}
 	t.setPausedLocked(wantPaused, aheadSec, served)
+}
+
+func (t *hlsThrottle) skipLocked(onlyWhenPaused bool) bool {
+	return t.disabled || t.signal == nil || (onlyWhenPaused && !t.paused)
 }
 
 // A playlist FFmpeg has finalized counts as unmeasured: FFmpeg is about to
@@ -168,6 +182,7 @@ func (t *hlsThrottle) setPausedLocked(pause bool, aheadSec float64, measuredServ
 	sig := syscall.SIGCONT
 	if pause {
 		sig = syscall.SIGSTOP
+		// Order matters: publish the pause before re-reading served.
 		t.pausedFlag.Store(true)
 		stale := t.served.Load() != measuredServed
 		if stale {
