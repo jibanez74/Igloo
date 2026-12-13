@@ -2000,15 +2000,12 @@ func TestHLSManifest_HEVCRemux(t *testing.T) {
 
 func TestHLSSegment_ResumesPausedThrottle(t *testing.T) {
 	app := setupTestApp(t)
-	dir := t.TempDir()
+	throttle, signals, dir := newStartedTestThrottle(t)
 	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
 	err := os.WriteFile(filepath.Join(dir, hlsSegmentFilename(49)), []byte("segment"), 0o644)
 	must.NoErr(t, err, "write segment")
 
-	throttle := newHLSThrottle(dir, nil)
-	signals := &recordedSignals{}
-	throttle.start(signals.send, nil)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "paused before the request", signals.got(), syscall.SIGSTOP)
 
 	audioTrack := 0
@@ -2047,7 +2044,7 @@ func TestHLSSegment_ResumesPausedThrottleBeforeWaiting(t *testing.T) {
 		}
 		return signals.send(sig)
 	}, nil)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "paused before the request", signals.got(), syscall.SIGSTOP)
 
 	audioTrack := 0

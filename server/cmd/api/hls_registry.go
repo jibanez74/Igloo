@@ -803,9 +803,8 @@ func (r *hlsSessionRegistry) shutdown() int {
 
 	r.personalMu.Lock()
 	r.roomMu.Lock()
-	// Items skips expired entries and Flush skips OnEvicted, so expired ones are
-	// torn down through the eviction path first.
-	r.sessions.DeleteExpired()
+	// Snapshot live entries before the sweep: one can expire while an
+	// eviction callback runs, and Flush never calls OnEvicted.
 	var sessions []*HLSSession
 	for _, item := range r.sessions.Items() {
 		session, ok := item.Object.(*HLSSession)
@@ -813,6 +812,9 @@ func (r *hlsSessionRegistry) shutdown() int {
 			sessions = append(sessions, session)
 		}
 	}
+	// Items omitted already expired sessions. CleanupOnce covers any
+	// snapshot entry also picked up by this sweep.
+	r.sessions.DeleteExpired()
 	r.sessions.Flush()
 	r.roomMu.Unlock()
 	r.personalMu.Unlock()

@@ -10,10 +10,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
+
+	"github.com/patrickmn/go-cache"
 )
 
 // newTestHLSRegistry builds a registry with no Application, database or FFmpeg:
@@ -181,6 +184,52 @@ func TestHLSRegistryGetOrCreatePersonal_FailedPlanKeepsSupersededWindow(t *testi
 		t.Fatal("a failed replacement ended the window it would have superseded")
 	}
 	assertNoPersonalReservations(t, r)
+}
+
+func TestHLSRegistryShutdown_ExpiresDuringEviction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// No janitor. Only shutdown can sweep these entries.
+		ctx, shutdown := context.WithCancel(t.Context())
+		r := &hlsSessionRegistry{
+			sessions:      cache.New(0, 0),
+			shutdownCtx:   ctx,
+			beginShutdown: shutdown,
+			wait:          &sync.WaitGroup{},
+		}
+		r.sessions.OnEvicted(func(key string, value any) {
+			must.Eq(t, "expired before shutdown", key, "expired")
+			time.Sleep(2 * time.Second)
+			r.wait.Go(func() { cleanupHLSSession(value.(*HLSSession)) })
+		})
+
+		expired := &HLSSession{TempDir: t.TempDir()}
+		runCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		active := &HLSSession{TempDir: t.TempDir(), Cancel: cancel}
+		active.throttle = newHLSThrottle(active.TempDir, nil)
+		r.wait.Go(func() { active.throttle.run(runCtx, func() bool { return false }) })
+
+		r.sessions.Set("expired", expired, time.Second)
+		r.sessions.Set("active", active, 2*time.Second)
+		time.Sleep(1500 * time.Millisecond)
+		stopped := r.shutdown()
+		must.Eq(t, "live sessions stopped", stopped, 1)
+		drained := make(chan struct{})
+		go func() {
+			r.wait.Wait()
+			close(drained)
+		}()
+		select {
+		case <-drained:
+		case <-time.After(time.Second):
+			t.Fatal("shutdown left a throttle worker running")
+		}
+		for _, session := range []*HLSSession{expired, active} {
+			must.Eq(t, "stopped", session.stopped(), true)
+			_, err := os.Stat(session.TempDir)
+			must.Eq(t, "output removed", os.IsNotExist(err), true)
+		}
+	})
 }
 
 // A start under way when shutdown begins is refused at publish and torn down,

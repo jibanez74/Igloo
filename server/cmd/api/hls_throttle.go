@@ -36,12 +36,11 @@ type hlsThrottle struct {
 
 	// Highest segment index requested; hlsThrottleNoSegment until the first.
 	served atomic.Int64
-	// Mirrors paused for the request path, which skips the lock (and the
-	// ticker's playlist read) while FFmpeg runs. A pause publishes it before
-	// re-reading served, so a request either sees it or is seen.
+	// Requests skip the lock while FFmpeg runs. A pause publishes this flag
+	// before re-reading served, so a request either sees it or is seen.
 	pausedFlag atomic.Bool
 
-	// mu serializes measuring and signalling, so a tick and a request never
+	// mu serializes state changes and signalling, so a tick and a request never
 	// send opposing signals out of order.
 	mu sync.Mutex
 	// Nil until FFmpeg has started; nothing is signalled before.
@@ -51,6 +50,7 @@ type hlsThrottle struct {
 	kill     func()
 	paused   bool
 	pausedAt time.Time
+	output   hlsThrottleOutput // Most recent measurement while paused.
 	// Set after a failed signal or once the process is gone; nothing more is
 	// signalled.
 	disabled    bool
@@ -93,7 +93,7 @@ func (t *hlsThrottle) run(ctx context.Context, exited func() bool) {
 		if done {
 			return
 		}
-		t.check(false)
+		t.check()
 	}
 }
 
@@ -122,57 +122,61 @@ func (t *hlsThrottle) noteSegmentRequest(filename string) {
 	if running {
 		return
 	}
-	t.check(true)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.paused {
+		return
+	}
+	served := t.served.Load()
+	aheadSec, written := t.output.aheadSec(served)
+	stayPaused := hlsThrottleWantPaused(true, aheadSec, written)
+	if !stayPaused {
+		t.setPausedLocked(false, aheadSec, served)
+	}
 }
 
-// check measures the output and signals when the wanted state differs.
-// onlyWhenPaused skips the playlist read when FFmpeg is running, which is the
-// request path: pausing is left to the ticker.
-//
-// The playlist is read outside the lock, so a slow read never holds up a
-// request. The state can change during the read, so the skip test runs again
-// under the lock, and a pause measured against a served index that has moved
-// since is dropped (setPausedLocked).
-func (t *hlsThrottle) check(onlyWhenPaused bool) {
+// Only the periodic worker reads the playlist. Discard a read that straddled
+// a resume, even if the new playlist would put FFmpeg past the pause mark.
+func (t *hlsThrottle) check() {
 	t.mu.Lock()
-	skip := t.skipLocked(onlyWhenPaused)
+	skip := t.disabled || t.signal == nil
+	paused := t.paused
 	t.mu.Unlock()
 	if skip {
 		return
 	}
 
 	served := t.served.Load()
-	aheadSec, servedWritten, measured := t.measure(served)
+	output := t.measure()
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.skipLocked(onlyWhenPaused) {
+	if t.disabled || t.paused != paused {
 		return
 	}
-	wantPaused := measured && hlsThrottleWantPaused(t.paused, aheadSec, servedWritten)
-	if wantPaused == t.paused {
-		return
+	if paused {
+		// A request may have advanced without resuming during the read.
+		served = t.served.Load()
 	}
-	t.setPausedLocked(wantPaused, aheadSec, served)
-}
-
-func (t *hlsThrottle) skipLocked(onlyWhenPaused bool) bool {
-	return t.disabled || t.signal == nil || (onlyWhenPaused && !t.paused)
+	aheadSec, written := output.aheadSec(served)
+	wantPaused := hlsThrottleWantPaused(paused, aheadSec, written)
+	if wantPaused != paused {
+		t.setPausedLocked(wantPaused, aheadSec, served)
+	}
+	if t.paused {
+		t.output = output
+	}
 }
 
 // A playlist FFmpeg has finalized counts as unmeasured: FFmpeg is about to
 // exit, and pausing it then would hold its permit with all output written.
-func (t *hlsThrottle) measure(served int64) (aheadSec float64, servedWritten bool, measured bool) {
+func (t *hlsThrottle) measure() hlsThrottleOutput {
 	playlist, err := readLiveHLSPlaylist(t.tempDir)
-	if err != nil {
-		return 0, false, false
-	}
 	finalized := strings.Contains(playlist, "#EXT-X-ENDLIST")
-	if finalized {
-		return 0, false, false
+	if err != nil || finalized {
+		return hlsThrottleOutput{}
 	}
-	aheadSec, servedWritten = hlsOutputAheadSec(playlist, served)
-	return aheadSec, servedWritten, true
+	return parseHLSThrottleOutput(playlist)
 }
 
 // measuredServed is the served index the decision was measured against. A
@@ -237,6 +241,7 @@ func (t *hlsThrottle) endPauseLocked() {
 		return
 	}
 	t.paused = false
+	t.output = hlsThrottleOutput{}
 	t.pausedTotal += time.Since(t.pausedAt)
 }
 
@@ -266,14 +271,27 @@ func hlsThrottleWantPaused(paused bool, aheadSec float64, servedWritten bool) bo
 	return aheadSec >= hlsThrottlePauseAheadSec
 }
 
-// hlsOutputAheadSec reads FFmpeg's live playlist: the seconds of output written
-// past the end of segment served, and whether that segment is written. Durations
-// come from #EXTINF, since copy-video segments split on source keyframes. With
-// no segment served yet the client is at the session start.
-func hlsOutputAheadSec(playlist string, served int64) (aheadSec float64, servedWritten bool) {
-	var total, servedEnd, pending float64
-	servedWritten = served == hlsThrottleNoSegment
+// Segment end times let a paused request measure the remaining output
+// without waiting for the playlist or assuming uniform segment durations.
+type hlsThrottleOutput struct {
+	totalSec float64
+	endSec   map[int64]float64
+}
 
+func (o hlsThrottleOutput) aheadSec(served int64) (float64, bool) {
+	if served == hlsThrottleNoSegment {
+		return o.totalSec, o.endSec != nil
+	}
+	end, written := o.endSec[served]
+	if !written {
+		return 0, false
+	}
+	return o.totalSec - end, true
+}
+
+func parseHLSThrottleOutput(playlist string) hlsThrottleOutput {
+	output := hlsThrottleOutput{endSec: make(map[int64]float64)}
+	var pending float64
 	for line := range strings.SplitSeq(playlist, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
@@ -295,19 +313,14 @@ func hlsOutputAheadSec(playlist string, served int64) (aheadSec float64, servedW
 			continue
 		}
 
-		total += pending
+		output.totalSec += pending
 		pending = 0
 		index, ok := hlsSegmentIndex(trimmed)
-		if ok && index == served {
-			servedEnd = total
-			servedWritten = true
+		if ok {
+			output.endSec[index] = output.totalSec
 		}
 	}
-
-	if !servedWritten {
-		return 0, false
-	}
-	return total - servedEnd, true
+	return output
 }
 
 // hlsSegmentIndex parses segment_N.m4s; anything else (init.mp4) is not a

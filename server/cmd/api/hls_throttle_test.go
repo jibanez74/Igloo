@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -17,73 +15,6 @@ import (
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 )
-
-// liveHLSPlaylist renders an FFmpeg-style EVENT playlist with one segment per
-// duration, numbered from zero.
-func liveHLSPlaylist(durations ...float64) string {
-	var b strings.Builder
-	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n")
-	b.WriteString("#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n")
-	for i, duration := range durations {
-		fmt.Fprintf(&b, "#EXTINF:%.6f,\n%s\n", duration, hlsSegmentFilename(i))
-	}
-	return b.String()
-}
-
-func uniformSegments(count int, duration float64) []float64 {
-	durations := make([]float64, count)
-	for i := range durations {
-		durations[i] = duration
-	}
-	return durations
-}
-
-func writeLiveHLSPlaylist(t *testing.T, dir string, durations ...float64) {
-	t.Helper()
-	err := os.WriteFile(filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME), []byte(liveHLSPlaylist(durations...)), 0o644)
-	must.NoErr(t, err, "write playlist")
-}
-
-type recordedSignals struct {
-	mu      sync.Mutex
-	signals []os.Signal
-	err     error
-}
-
-func (r *recordedSignals) send(sig os.Signal) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.signals = append(r.signals, sig)
-	return r.err
-}
-
-func (r *recordedSignals) got() []os.Signal {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]os.Signal(nil), r.signals...)
-}
-
-func (r *recordedSignals) setErr(err error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.err = err
-}
-
-func assertSignals(t *testing.T, label string, got []os.Signal, want ...os.Signal) {
-	t.Helper()
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("%s: signals = %v, want %v", label, got, want)
-	}
-}
-
-func newStartedTestThrottle(t *testing.T) (*hlsThrottle, *recordedSignals, string) {
-	t.Helper()
-	dir := t.TempDir()
-	throttle := newHLSThrottle(dir, nil)
-	signals := &recordedSignals{}
-	throttle.start(signals.send, nil)
-	return throttle, signals, dir
-}
 
 func TestHLSThrottleWantPaused(t *testing.T) {
 	tests := []struct {
@@ -128,6 +59,7 @@ func TestHLSOutputAheadSec(t *testing.T) {
 		{"last written segment", variable, 3, 0, true},
 		{"served past the output", variable, 4, 0, false},
 		{"served far past the output", variable, 400, 0, false},
+		{"gap in written indices", "#EXTINF:4,\nsegment_0.m4s\n#EXTINF:4,\nsegment_2.m4s\n", 1, 0, false},
 		{"empty playlist with nothing served", "#EXTM3U\n", hlsThrottleNoSegment, 0, true},
 		{"uniform transcode", liveHLSPlaylist(uniformSegments(60, 4)...), 9, 200, true},
 		{
@@ -138,7 +70,7 @@ func TestHLSOutputAheadSec(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ahead, written := hlsOutputAheadSec(tt.playlist, tt.served)
+			ahead, written := parseHLSThrottleOutput(tt.playlist).aheadSec(tt.served)
 			must.Eq(t, "written", written, tt.wantWritten)
 			must.Eq(t, "ahead", ahead, tt.wantAhead)
 		})
@@ -172,14 +104,14 @@ func TestHLSThrottleCheckPausesAndResumes(t *testing.T) {
 	throttle, signals, dir := newStartedTestThrottle(t)
 
 	writeLiveHLSPlaylist(t, dir, uniformSegments(44, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "176 s ahead of the start", signals.got())
 
 	writeLiveHLSPlaylist(t, dir, uniformSegments(45, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "180 s ahead of the start", signals.got(), syscall.SIGSTOP)
 
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "a second tick while paused", signals.got(), syscall.SIGSTOP)
 
 	// Segment 14 ends at 60 s: 120 s ahead, still paused.
@@ -195,10 +127,25 @@ func TestHLSThrottleCheckPausesAndResumes(t *testing.T) {
 	must.Eq(t, "pauses", pauses, 1)
 }
 
+func TestHLSThrottleRefreshesPausedOutput(t *testing.T) {
+	throttle, signals, dir := newStartedTestThrottle(t)
+	writeLiveHLSPlaylist(t, dir, uniformSegments(45, 4)...)
+	throttle.check()
+	assertSignals(t, "paused", signals.got(), syscall.SIGSTOP)
+
+	// FFmpeg published more output between measurement and SIGSTOP.
+	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
+	throttle.check()
+	throttle.noteSegmentRequest(hlsSegmentFilename(19))
+	assertSignals(t, "120 s left in refreshed output", signals.got(), syscall.SIGSTOP)
+	throttle.noteSegmentRequest(hlsSegmentFilename(20))
+	assertSignals(t, "116 s left", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
+}
+
 func TestHLSThrottleRequestPastOutputResumes(t *testing.T) {
 	throttle, signals, dir := newStartedTestThrottle(t)
 	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "paused", signals.got(), syscall.SIGSTOP)
 
 	// An in-session seek past what FFmpeg has written.
@@ -207,7 +154,7 @@ func TestHLSThrottleRequestPastOutputResumes(t *testing.T) {
 
 	// Until segment 70 exists the ticker keeps FFmpeg running.
 	writeLiveHLSPlaylist(t, dir, uniformSegments(70, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "still short of the seek", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }
 
@@ -219,7 +166,7 @@ func TestHLSThrottleRewindKeepsFurthestRequest(t *testing.T) {
 
 	// 60 segments end at 240 s; segment 30 ends at 124 s: 116 s ahead.
 	writeLiveHLSPlaylist(t, dir, uniformSegments(60, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "rewind measured from the furthest request", signals.got())
 }
 
@@ -236,8 +183,7 @@ func TestHLSThrottleRequestWhileRunningSkipsLock(t *testing.T) {
 	throttle, signals, dir := newStartedTestThrottle(t)
 	writeLiveHLSPlaylist(t, dir, uniformSegments(20, 4)...)
 
-	// A ticker stuck in its playlist read holds the lock; a request for a
-	// segment on disk must not wait behind it.
+	// A request for a ready segment skips the lock while FFmpeg runs.
 	throttle.mu.Lock()
 	done := make(chan struct{})
 	go func() {
@@ -273,7 +219,7 @@ func TestHLSThrottlePauseDroppedWhenServedMoved(t *testing.T) {
 
 	// Measured against the current served index, the next tick decides anew:
 	// segment 70 is unwritten, so FFmpeg keeps running.
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "next tick", signals.got())
 }
 
@@ -286,7 +232,7 @@ func TestHLSThrottleIgnoresInitAndUnstartedProcess(t *testing.T) {
 	must.Eq(t, "served after init", throttle.served.Load(), hlsThrottleNoSegment)
 
 	// No signal function yet: FFmpeg has not started.
-	throttle.check(false)
+	throttle.check()
 	pauses, _ := throttle.summary()
 	must.Eq(t, "pauses before start", pauses, 0)
 
@@ -297,15 +243,15 @@ func TestHLSThrottleIgnoresInitAndUnstartedProcess(t *testing.T) {
 func TestHLSThrottleUnreadablePlaylistResumes(t *testing.T) {
 	throttle, signals, dir := newStartedTestThrottle(t)
 	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "paused", signals.got(), syscall.SIGSTOP)
 
 	err := os.Remove(filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME))
 	must.NoErr(t, err, "remove playlist")
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "fails open", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "no pause without a playlist", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }
 
@@ -316,16 +262,16 @@ func TestHLSThrottleFinalizedPlaylistRunsOn(t *testing.T) {
 	must.NoErr(t, err, "write playlist")
 
 	// FFmpeg is exiting: pausing it would hold its permit with all output on disk.
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "finalized playlist", signals.got())
 
 	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "live playlist", signals.got(), syscall.SIGSTOP)
 
 	err = os.WriteFile(filepath.Join(dir, helpers.HLS_PLAYLIST_FILENAME), []byte(finalized), 0o644)
 	must.NoErr(t, err, "write playlist")
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "finalized while paused", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 }
 
@@ -343,8 +289,8 @@ func TestHLSThrottleSignalFailureDisables(t *testing.T) {
 			signals.setErr(tt.err)
 			writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
 
-			throttle.check(false)
-			throttle.check(false)
+			throttle.check()
+			throttle.check()
 			assertSignals(t, "one failed pause, then nothing", signals.got(), syscall.SIGSTOP)
 
 			pauses, pausedTotal := throttle.summary()
@@ -357,12 +303,12 @@ func TestHLSThrottleSignalFailureDisables(t *testing.T) {
 func TestHLSThrottleFailedResumeEndsPause(t *testing.T) {
 	throttle, signals, dir := newStartedTestThrottle(t)
 	writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "paused", signals.got(), syscall.SIGSTOP)
 
 	signals.setErr(os.ErrProcessDone)
 	throttle.noteSegmentRequest(hlsSegmentFilename(49))
-	throttle.check(false)
+	throttle.check()
 	assertSignals(t, "one resume attempt", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
 
 	throttle.mu.Lock()
@@ -389,7 +335,7 @@ func TestHLSThrottleFailedResumeKillsLiveProcess(t *testing.T) {
 			kills := 0
 			throttle.start(signals.send, func() { kills++ })
 			writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
-			throttle.check(false)
+			throttle.check()
 
 			signals.setErr(tt.err)
 			throttle.noteSegmentRequest(hlsSegmentFilename(49))
@@ -401,7 +347,7 @@ func TestHLSThrottleFailedResumeKillsLiveProcess(t *testing.T) {
 			pauseSignals := &recordedSignals{err: tt.err}
 			pauseKills := 0
 			pauseFails.start(pauseSignals.send, func() { pauseKills++ })
-			pauseFails.check(false)
+			pauseFails.check()
 			must.Eq(t, "kills after a failed pause", pauseKills, 0)
 		})
 	}
@@ -411,7 +357,7 @@ func TestHLSThrottleSummaryCountsOpenPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		throttle, _, dir := newStartedTestThrottle(t)
 		writeLiveHLSPlaylist(t, dir, uniformSegments(50, 4)...)
-		throttle.check(false)
+		throttle.check()
 
 		time.Sleep(90 * time.Second)
 		pauses, pausedTotal := throttle.summary()
