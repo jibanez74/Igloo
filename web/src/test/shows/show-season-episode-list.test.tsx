@@ -197,6 +197,7 @@ describe("ShowSeasonEpisodeList", () => {
     expect(dialog).toHaveAttribute("data-state", "closed");
 
     // The menu is gone first, while the dialog still fades out over the page.
+    expect(menu).toHaveAttribute("data-state", "closed");
     endExitAnimation(menu);
     expect(menu).not.toBeInTheDocument();
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
@@ -204,6 +205,41 @@ describe("ShowSeasonEpisodeList", () => {
     expect(focusTrigger).not.toHaveBeenCalled();
 
     endExitAnimation(dialog);
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("returns focus from a menu reopened while it was still fading out", async () => {
+    const user = userEvent.setup();
+    holdExitAnimations('[role="menu"], [role="dialog"]');
+    stubSeason(1, seasonEpisodes(1), {
+      "/api/shows/episodes/70102/tmdb-candidates": episodeTmdbCandidates(),
+    });
+
+    renderWithQueryClient(
+      <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+    );
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for S1 E2",
+    });
+    await user.click(trigger);
+    const menu = await screen.findByRole("menu");
+    await user.click(within(menu).getByRole("menuitem", { name: "Fix Match…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Fix Episode Match" });
+    await user.keyboard("{Escape}");
+    endExitAnimation(dialog);
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    // The first close never finished, so its focus return never ran.
+    expect(menu).toHaveAttribute("data-state", "closed");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(menu).toHaveAttribute("data-state", "open"));
+    // A menu that never unmounted does not take focus again by itself.
+    act(() => {
+      within(menu).getByRole("menuitem", { name: "Fix Match…" }).focus();
+    });
+    await user.keyboard("{Escape}");
+    endExitAnimation(menu);
+
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 

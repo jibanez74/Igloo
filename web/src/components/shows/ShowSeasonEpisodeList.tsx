@@ -74,7 +74,12 @@ function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu
+        // A menu reopened while it fades out never ran its focus return.
+        onOpenChange={open => {
+          if (open) dialogOwnsFocusRef.current = false;
+        }}
+      >
         <DropdownMenuTrigger asChild>
           <Button
             ref={buttonRef}
@@ -90,7 +95,7 @@ function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
         <DropdownMenuContent
           align="end"
           // The closed menu focuses its trigger once it has faded out. After
-          // Fix Match the dialog has focus by then, and returns it on closing.
+          // Fix Match the dialog returns focus itself, before or after that.
           onCloseAutoFocus={event => {
             if (!dialogOwnsFocusRef.current) return;
             dialogOwnsFocusRef.current = false;
