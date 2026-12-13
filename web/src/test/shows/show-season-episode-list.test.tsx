@@ -233,12 +233,16 @@ describe("ShowSeasonEpisodeList", () => {
     expect(menu).toHaveAttribute("data-state", "closed");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(menu).toHaveAttribute("data-state", "open"));
-    // A menu that never unmounted does not take focus again by itself.
+    // A menu that never unmounted does not take focus again by itself; this
+    // stands in for hovering an item.
+    const item = within(menu).getByRole("menuitem", { name: "Fix Match…" });
     act(() => {
-      within(menu).getByRole("menuitem", { name: "Fix Match…" }).focus();
+      item.focus();
     });
+    expect(item).toHaveFocus();
     await user.keyboard("{Escape}");
     endExitAnimation(menu);
+    expect(menu).not.toBeInTheDocument();
 
     await waitFor(() => expect(trigger).toHaveFocus());
   });
