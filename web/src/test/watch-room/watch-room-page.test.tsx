@@ -1577,6 +1577,62 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.currentTime).toBeLessThan(35);
   });
 
+  // hls.js recovering from a media error reattaches the same stream: the
+  // element empties and sits paused, with no `pause` event and no new URL.
+  it("plays on with the room after an in-place media recovery", async () => {
+    renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+
+    socket.emitMessage(playback("playback_changed", false, 30));
+    await waitFor(() => {
+      expect(mockVideoController.paused).toBe(false);
+    });
+    const src = lastVideoPlayerProps.current?.src;
+    const playsBeforeRecovery = mockVideoController.playCalls;
+
+    mockVideoController.paused = true;
+    mockVideoController.readyState = 0;
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("emptied"));
+    });
+    act(() => {
+      mockVideoController.setReadyState(4);
+    });
+
+    await waitFor(() => {
+      expect(mockVideoController.paused).toBe(false);
+    });
+    expect(mockVideoController.playCalls).toBe(playsBeforeRecovery + 1);
+    expect(lastVideoPlayerProps.current?.src).toBe(src);
+  });
+
+  it("keeps a paused room paused after an in-place media recovery", async () => {
+    renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+
+    socket.emitMessage(playback("playback_changed", true, 30));
+    await waitFor(() => {
+      expect(mockVideoController.currentTime).toBe(30);
+    });
+    const playsBeforeRecovery = mockVideoController.playCalls;
+
+    mockVideoController.readyState = 0;
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("emptied"));
+    });
+    act(() => {
+      mockVideoController.setReadyState(4);
+    });
+
+    await waitFor(() => {
+      expect(mockVideoController.currentTime).toBe(30);
+    });
+    expect(mockVideoController.paused).toBe(true);
+    expect(mockVideoController.playCalls).toBe(playsBeforeRecovery);
+  });
+
   it("re-applies this viewer's own last event to a reloaded stream", async () => {
     const user = userEvent.setup();
     renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));

@@ -542,12 +542,21 @@ export function useWatchRoomConnection({
     const handleReady = () => {
       void flushPendingPlayback();
     };
+    // An hls.js media-error recovery reattaches the same stream in place: the
+    // element is left paused, with no `pause` event and no new URL.
+    const handleEmptied = () => {
+      if (!pendingPlaybackRef.current && roomPlaybackRef.current) {
+        pendingPlaybackRef.current = roomPlaybackRef.current;
+      }
+    };
 
     video.addEventListener("loadedmetadata", handleReady);
     video.addEventListener("canplay", handleReady);
+    video.addEventListener("emptied", handleEmptied);
     return () => {
       video.removeEventListener("loadedmetadata", handleReady);
       video.removeEventListener("canplay", handleReady);
+      video.removeEventListener("emptied", handleEmptied);
     };
   }, [streamUrl, videoRef]);
 
