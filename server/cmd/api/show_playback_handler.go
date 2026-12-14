@@ -149,6 +149,8 @@ func (app *Application) GetShowEpisodeTechnicalDetails(w http.ResponseWriter, r 
 		}
 	}
 
+	_ = tx.Rollback()
+
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
 			"file": map[string]any{

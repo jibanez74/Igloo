@@ -94,8 +94,9 @@ func init() {
 // canceled, and the web client aborts requests constantly; each discard costs a
 // reconnect, a cold page cache and re-prepared statements. Queries still take
 // the request's context. The transaction holds the only connection, so callers
-// must defer tx.Rollback right away. Cancellation reaches the wait for the
-// connection but is detached once the transaction begins.
+// must defer tx.Rollback right away, and roll back before writing a success
+// response so a slow client never holds it. Cancellation reaches the wait for
+// the connection but is detached once the transaction begins.
 func (app *Application) beginReadTx(ctx context.Context) (*sql.Tx, error) {
 	txCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	detach := context.AfterFunc(ctx, cancel)

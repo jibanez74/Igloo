@@ -137,6 +137,8 @@ func (app *Application) GetAlbumDetails(w http.ResponseWriter, r *http.Request) 
 		totalDuration += track.Duration
 	}
 
+	_ = tx.Rollback()
+
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
 			"album": albumWithCatalogURLs{
