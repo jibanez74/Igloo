@@ -851,10 +851,11 @@ function VideoPlaybackSession({
       // the old start's stream first.
       retryPendingRef.current = true;
       // The guard's own check, so a session it accepts is fresh for it.
-      const fromPath = router.state.location.pathname;
+      const fromHref = router.state.location.href;
       const session = await signedInUser(queryClient);
-      // The viewer left meanwhile: the update would land on the new page.
-      if (router.state.location.pathname !== fromPath) {
+      // The viewer moved meanwhile: the update would land on the new page, or
+      // replace the start they went to.
+      if (router.state.location.href !== fromHref) {
         retryPendingRef.current = false;
         return;
       }

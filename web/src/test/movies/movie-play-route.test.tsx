@@ -1369,6 +1369,43 @@ describe("movie play route Try again after a playback failure", () => {
     expect(searchOf(router).start).toBeUndefined();
   });
 
+  // History can also move to another start of the same film meanwhile.
+  it("keeps a start the viewer moved to during the session check", async () => {
+    let held: Promise<Response> | null = null;
+    let release!: () => void;
+    mockMovieApi({ authUser: () => held ?? jsonResponse(authUser()) });
+    const { queryClient, router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    watchTo(video, 4800.6);
+    held = new Promise((resolve) => {
+      release = () => resolve(jsonResponse(authUser()));
+    });
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: [AUTH_USER_KEY] })!
+      .setState({ dataUpdatedAt: 0 });
+
+    failMedia(video, MEDIA_ERR_NETWORK);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    // The navigation's own guard joins the held check, so it commits
+    // only once the check answers.
+    const moved = router.navigate({
+      to: ".",
+      search: (prev: Record<string, unknown>) => ({ ...prev, start: 1200 }),
+    } as never);
+    await act(async () => {
+      held = null;
+      release();
+      await moved;
+    });
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(searchOf(router).start).toBe(1200);
+  });
+
   it("still signs a viewer whose session ended out on Try again", async () => {
     let signedIn = true;
     mockMovieApi({
