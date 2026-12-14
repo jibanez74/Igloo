@@ -1006,10 +1006,12 @@ func TestGetOrCreateRoomHLSSession_PreflightOutlivesItsStarter(t *testing.T) {
 	release := make(chan struct{})
 	staged := t.TempDir()
 	must.NoErr(t, fmp4testutil.WriteHLSFixture(staged, safeRemuxFixture), "stage the sample")
+	published := make(chan struct{})
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
 		Started: started,
 		WriteFiles: func(outDir string) error {
 			go func() {
+				defer close(published)
 				<-release
 				publishStagedHLSFiles(t, staged, outDir)
 			}()
@@ -1036,6 +1038,8 @@ func TestGetOrCreateRoomHLSSession_PreflightOutlivesItsStarter(t *testing.T) {
 	close(release)
 
 	got := <-result
+	// The publisher reports through t, so it must finish within the test.
+	<-published
 	must.NoErr(t, got.err, "GetOrCreateRoomHLSSession")
 	defer cleanupHLSSession(got.session)
 	if !got.session.CopyVideo {
