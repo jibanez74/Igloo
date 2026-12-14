@@ -946,10 +946,6 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 
 	startFallback := func() (*HLSSession, error) {
 		cleanupHLSSession(session)
-		// The client may have left while the preflight finished.
-		if preflightCtx.Err() != nil {
-			return nil, context.Cause(preflightCtx)
-		}
 		plan.params.Decision = plan.params.Decision.fallback()
 		return app.startHLSSession(preflightCtx, &plan.params)
 	}
@@ -965,7 +961,9 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		helpers.HLS_REMUX_PREVALIDATE_SEGMENTS,
 		hlsRemuxPrevalidateTimeout,
 	)
-	if waitErr != nil && waitCtx.Err() != nil {
+	// Checked even when the sample was ready, so a request that ended stores
+	// no verdict and publishes nothing.
+	if waitCtx.Err() != nil {
 		cleanupHLSSession(session)
 		if app.HLS.shuttingDown() {
 			return nil, errHLSShuttingDown

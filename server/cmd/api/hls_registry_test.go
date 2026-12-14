@@ -372,6 +372,52 @@ func TestHLSRegistryGetOrCreatePersonal_RequestAfterTheClaimStartsAFreshFlight(t
 	assertNoPersonalReservations(t, r)
 }
 
+// A joined request must not rerun an overtaken start just because the start's
+// own client left before the newer claim: it would retire the newer session.
+func TestHLSRegistryGetOrCreatePersonal_JoinerOfAnOvertakenStartDoesNotRerun(t *testing.T) {
+	r := newTestHLSRegistry(t)
+	window := testHLSWindow(100, 5, testPlaybackSessionID)
+	firstCtx, leave := context.WithCancel(context.Background())
+	defer leave()
+
+	parked := make(chan struct{})
+	unwind := make(chan struct{})
+	var olderStarts atomic.Int32
+	olderStart := planOnly(func(ctx context.Context, _ time.Duration) (*HLSSession, error) {
+		if olderStarts.Add(1) == 1 {
+			close(parked)
+			<-ctx.Done()
+			<-unwind
+			return nil, ctx.Err()
+		}
+		return stubHLSSession(t, window), nil
+	})
+	first := goGetOrCreatePersonal(r, firstCtx, "start=10", window, olderStart)
+	<-parked
+	joined := goGetOrCreatePersonal(r, context.Background(), "start=10", window, olderStart)
+	time.Sleep(50 * time.Millisecond)
+	leave()
+
+	newer := stubHLSSession(t, window)
+	defer cleanupHLSSession(newer)
+	_, err := r.getOrCreatePersonal(context.Background(), "start=20", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		return newer, nil
+	}))
+	must.NoErr(t, err, "newer getOrCreatePersonal")
+	close(unwind)
+
+	awaitHLSCreate(t, first)
+	rejoined := awaitHLSCreate(t, joined)
+	if !errors.Is(rejoined.err, errHLSWindowSuperseded) {
+		t.Fatalf("joined err = %v, want errHLSWindowSuperseded", rejoined.err)
+	}
+	must.Eq(t, "older starts", olderStarts.Load(), int32(1))
+	if r.get("start=20") != newer {
+		t.Fatal("the newer session was retired")
+	}
+	assertNoPersonalReservations(t, r)
+}
+
 // A start whose request ended while it met a full pool must not evict the
 // owner's idle session in that pool for a session nobody will play.
 func TestHLSRegistryGetOrCreatePersonal_EndedRequestReclaimsNothing(t *testing.T) {
@@ -403,44 +449,104 @@ func TestHLSRegistryGetOrCreatePersonal_EndedRequestReclaimsNothing(t *testing.T
 	assertNoPersonalReservations(t, r)
 }
 
+// The reclaim waits for the idle session's teardown; a request that ends
+// meanwhile does not take the permit that teardown freed.
+func TestHLSRegistryGetOrCreatePersonal_RequestEndingDuringTheReclaimStartsNothing(t *testing.T) {
+	r := newTestHLSRegistry(t)
+	window := testHLSWindow(100, 5, testPlaybackSessionID)
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+
+	idle := stubHLSSession(t, testHLSWindow(100, 6, testOtherPlaybackSessionID))
+	idle.TranscodePool = hlsTranscodePoolCPU
+	idle.Cancel = leave
+	r.sessions.Set("idle", idle, hlsPersonalSessionTTL-time.Minute)
+
+	var starts atomic.Int32
+	_, err := r.getOrCreatePersonal(ctx, "key", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		starts.Add(1)
+		return nil, &hlsTranscodeCapacityError{Pool: hlsTranscodePoolCPU, MaxActive: 1}
+	}))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	must.Eq(t, "starts", starts.Load(), int32(1))
+	if r.get("idle") != nil {
+		t.Fatal("the idle session was not reclaimed")
+	}
+	assertNoPersonalReservations(t, r)
+}
+
 // The older request's plan finishes after the newer one already claimed the
 // window: it starts nothing and ends nothing.
 func TestHLSRegistryGetOrCreatePersonal_PlanFinishingAfterANewerClaimStartsNothing(t *testing.T) {
-	r := newTestHLSRegistry(t)
-	window := testHLSWindow(100, 5, testPlaybackSessionID)
+	// The older request's own client may also have left before the newer
+	// claim; a request joined to it must still not rerun the start, whether
+	// the plan then succeeds or fails.
+	for _, tc := range []struct {
+		name       string
+		clientLeft bool
+		planFails  bool
+	}{
+		{name: "client still there"},
+		{name: "client left, plan succeeds", clientLeft: true},
+		{name: "client left, plan fails", clientLeft: true, planFails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTestHLSRegistry(t)
+			window := testHLSWindow(100, 5, testPlaybackSessionID)
+			olderCtx, leave := context.WithCancel(context.Background())
+			defer leave()
 
-	planning := make(chan struct{})
-	release := make(chan struct{})
-	var olderStarted atomic.Bool
-	olderResult := goGetOrCreatePersonal(r, context.Background(), "start=10", window, func() (hlsSessionStart, error) {
-		close(planning)
-		<-release
-		return func(context.Context, time.Duration) (*HLSSession, error) {
-			olderStarted.Store(true)
-			return stubHLSSession(t, window), nil
-		}, nil
-	})
-	<-planning
+			planning := make(chan struct{}, 2)
+			release := make(chan struct{})
+			var plans atomic.Int32
+			var olderStarted atomic.Bool
+			olderPlan := func() (hlsSessionStart, error) {
+				if plans.Add(1) > 1 {
+					t.Error("the older start was planned again")
+				}
+				planning <- struct{}{}
+				<-release
+				if tc.planFails {
+					return nil, context.Canceled
+				}
+				return func(context.Context, time.Duration) (*HLSSession, error) {
+					olderStarted.Store(true)
+					return stubHLSSession(t, window), nil
+				}, nil
+			}
+			olderResult := goGetOrCreatePersonal(r, olderCtx, "start=10", window, olderPlan)
+			<-planning
+			joinedResult := goGetOrCreatePersonal(r, context.Background(), "start=10", window, olderPlan)
+			time.Sleep(50 * time.Millisecond)
+			if tc.clientLeft {
+				leave()
+			}
 
-	newer := stubHLSSession(t, window)
-	defer cleanupHLSSession(newer)
-	_, err := r.getOrCreatePersonal(context.Background(), "start=20", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
-		return newer, nil
-	}))
-	must.NoErr(t, err, "newer getOrCreatePersonal")
+			newer := stubHLSSession(t, window)
+			defer cleanupHLSSession(newer)
+			_, err := r.getOrCreatePersonal(context.Background(), "start=20", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+				return newer, nil
+			}))
+			must.NoErr(t, err, "newer getOrCreatePersonal")
 
-	close(release)
-	created := awaitHLSCreate(t, olderResult)
-	if !errors.Is(created.err, errHLSWindowSuperseded) {
-		t.Fatalf("older err = %v, want errHLSWindowSuperseded", created.err)
+			close(release)
+			awaitHLSCreate(t, olderResult)
+			joined := awaitHLSCreate(t, joinedResult)
+			if !errors.Is(joined.err, errHLSWindowSuperseded) {
+				t.Fatalf("joined err = %v, want errHLSWindowSuperseded", joined.err)
+			}
+			must.Eq(t, "plans", plans.Load(), int32(1))
+			if olderStarted.Load() {
+				t.Fatal("the overtaken request started a session")
+			}
+			if r.get("start=20") != newer {
+				t.Fatal("the overtaken request ended the newer session")
+			}
+			assertNoPersonalReservations(t, r)
+		})
 	}
-	if olderStarted.Load() {
-		t.Fatal("the overtaken request started a session")
-	}
-	if r.get("start=20") != newer {
-		t.Fatal("the overtaken request ended the newer session")
-	}
-	assertNoPersonalReservations(t, r)
 }
 
 func TestHLSRegistryShutdown_ExpiresDuringEviction(t *testing.T) {

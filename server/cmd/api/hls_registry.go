@@ -154,7 +154,7 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 
 		start, planErr := plan()
 		if planErr != nil {
-			return nil, planErr
+			return nil, reservation.supersededOr(planErr)
 		}
 
 		// Only now that the replacement has a plan does it end what it
@@ -163,7 +163,7 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 		// needs, and any older start for the window still in flight.
 		claimErr := reservation.claim(key)
 		if claimErr != nil {
-			return nil, claimErr
+			return nil, reservation.supersededOr(claimErr)
 		}
 
 		startCtx := reservation.ctx
@@ -187,7 +187,12 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 						"pool", capErr.Pool.String(),
 					)
 				}
-				session, createErr = start(startCtx, hlsTranscodeAcquireWait)
+				// The reclaim waits for teardown; the request may end meanwhile.
+				if startCtx.Err() != nil {
+					createErr = context.Cause(startCtx)
+				} else {
+					session, createErr = start(startCtx, hlsTranscodeAcquireWait)
+				}
 			}
 		}
 		if createErr != nil {
@@ -491,8 +496,15 @@ func (reservation *hlsPersonalSessionReservation) claim(key string) error {
 // A start canceled by a newer claim fails with whatever its wait returned
 // (context.Canceled, a limiter error); report it as superseded instead, so a
 // joined request does not rerun the creation and cancel the newer one.
+// The overtaken flag decides, not the context cause: a reservation whose
+// client left first keeps context.Canceled as its cause, and answering that
+// would let a joined request rerun the start over the newer session.
 func (reservation *hlsPersonalSessionReservation) supersededOr(err error) error {
-	if errors.Is(context.Cause(reservation.ctx), errHLSWindowSuperseded) {
+	r := reservation.registry
+	r.personalMu.Lock()
+	overtaken := reservation.overtaken
+	r.personalMu.Unlock()
+	if overtaken {
 		return errHLSWindowSuperseded
 	}
 	return err

@@ -929,35 +929,53 @@ func TestGetOrCreateHLSSession_PreflightStopsWithItsRequest(t *testing.T) {
 	}
 }
 
-// A preflight that finds the remux unsafe just as its client leaves starts no
-// fallback transcode for nobody. The verdict it reached is still kept.
-func TestGetOrCreateHLSSession_NoFallbackForALeftClient(t *testing.T) {
-	app := setupTestApp(t)
-	started := make(chan struct{}, 1)
-	proceed := make(chan struct{})
-	plan := hlsRunPlan(unsafeRemuxFixture)
-	plan.Started = started
-	plan.Continue = proceed
-	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{plan, hlsRunPlan(transcodeFixture)}}
-	app.FFmpeg = fake
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+// A preflight whose client leaves just as its sample is ready stops all the
+// same: it publishes no session, stores no verdict and, for an unsafe sample,
+// starts no fallback transcode for nobody.
+func TestGetOrCreateHLSSession_ReadySampleStopsForALeftClient(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sample fmp4testutil.Fixture
+	}{
+		{name: "safe sample", sample: safeRemuxFixture},
+		{name: "unsafe sample", sample: unsafeRemuxFixture},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			started := make(chan struct{}, 1)
+			proceed := make(chan struct{})
+			plan := hlsRunPlan(tc.sample)
+			plan.Started = started
+			plan.Continue = proceed
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{plan, hlsRunPlan(transcodeFixture)}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	result := make(chan error, 1)
-	go func() {
-		_, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 0)
-		result <- err
-	}()
-	<-started
-	// The sample is complete on the preflight's first look.
-	cancel()
-	close(proceed)
+			ctx, cancel := context.WithCancel(context.Background())
+			result := make(chan error, 1)
+			go func() {
+				_, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 0)
+				result <- err
+			}()
+			<-started
+			// The sample is complete on the preflight's first look.
+			cancel()
+			close(proceed)
 
-	err := <-result
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
+			err := <-result
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled", err)
+			}
+			assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+			_, verdictErr := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
+				MovieID:     movieID,
+				StreamIndex: 0,
+			})
+			if !errors.Is(verdictErr, sql.ErrNoRows) {
+				t.Fatalf("GetRemuxSafetyVerdict error = %v, want sql.ErrNoRows", verdictErr)
+			}
+		})
 	}
-	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
 }
 
 // A watch room's session serves every member, so its preflight finishes even
