@@ -75,7 +75,11 @@ type VideoPlayerProps = {
   onPlay?: () => void;
   onPause?: () => void;
   onEnded?: () => void;
-  onTimeUpdate?: (sec: number) => void;
+  /**
+   * `moved`: the source has left the start of its own clock. There it reads
+   * the same after a load, a reset or a media recovery as after playing to it.
+   */
+  onTimeUpdate?: (sec: number, moved: boolean) => void;
   /** Where the loaded stream ends. */
   onDurationChange?: (sec: number) => void;
   onNativeError?: (
@@ -994,7 +998,7 @@ export default function VideoPlayer({
             }
             // The old session's time must not move a held target back.
             if (seekRunRef.current?.held) return;
-            onTimeUpdate?.(titleTime(video.currentTime));
+            onTimeUpdate?.(titleTime(video.currentTime), video.currentTime > 0);
           }}
           onDurationChange={
             onDurationChange

@@ -6,7 +6,7 @@ import {
   type ComponentType,
 } from "react";
 import { useBlocker, useRouter } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, type LucideProps } from "lucide-react";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { Spinner } from "@/components/ui/spinner";
@@ -83,7 +83,7 @@ type VideoPlaybackPageProps = {
   /** The URL is the player's state. */
   onNavigateSearch: (
     update: (prev: PlaySearchParams) => PlaySearchParams,
-  ) => void;
+  ) => Promise<void>;
   onBackFallback: () => void;
   title: string;
   artworkUrl: string | null;
@@ -124,6 +124,14 @@ export default function VideoPlaybackPage({
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const prerollSkipButtonRef = useRef<HTMLButtonElement>(null);
   const currentTimeRef = useRef(0);
+  // Where Try again restarts: the last place the viewer chose or a source
+  // played to. Null until one is known. Not the playhead, which a source
+  // that has not moved sets to where its own clock starts.
+  const retryPositionRef = useRef<number | null>(null);
+  // Position navigations still to render. Until then the old source plays
+  // on, and its reports must not replace the position just chosen.
+  const positionNavigationsRef = useRef(0);
+  const retryPendingRef = useRef(false);
   const durationRef = useRef(0);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
   const pendingAutoPlayOnLoadRef = useRef(search.autoplay === true);
@@ -226,7 +234,7 @@ export default function VideoPlaybackPage({
     playbackSessionId,
     fallbackDurationSec,
     onSyncSearch: (settings) => {
-      onNavigateSearch((prev) => ({
+      void onNavigateSearch((prev) => ({
         ...prev,
         ...playbackSettingsToPlaySearch(settings),
       }));
@@ -267,6 +275,13 @@ export default function VideoPlaybackPage({
   const setPlayhead = (timeSec: number) => {
     currentTimeRef.current = timeSec;
     setCurrentTime(timeSec);
+  };
+
+  const reportPlayhead = (timeSec: number, moved: boolean) => {
+    setPlayhead(timeSec);
+    if (moved && positionNavigationsRef.current === 0) {
+      retryPositionRef.current = timeSec;
+    }
   };
 
   const retractUpNext = () => {
@@ -315,6 +330,7 @@ export default function VideoPlaybackPage({
     options?: { forceReload?: boolean },
   ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
+    retryPositionRef.current = clampedTargetTime;
     const video = videoRef.current;
     const shouldResumePlayback = !!video && !video.paused && !video.ended;
 
@@ -326,7 +342,8 @@ export default function VideoPlaybackPage({
       setStreamReloadKey((prev) => prev + 1);
     }
 
-    onNavigateSearch((prev) => ({
+    positionNavigationsRef.current += 1;
+    void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
         mode: resolvedMode,
@@ -334,7 +351,9 @@ export default function VideoPlaybackPage({
         subtitleTrack: resolvedSubtitleTrack,
       }),
       start: Math.floor(clampedTargetTime),
-    }));
+    })).finally(() => {
+      positionNavigationsRef.current -= 1;
+    });
   };
 
   const switchModeAfterFailure = ({
@@ -365,7 +384,7 @@ export default function VideoPlaybackPage({
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
     }
-    onNavigateSearch((prev) => ({
+    void onNavigateSearch((prev) => ({
       ...prev,
       mode,
       // A failure before metadata leaves currentTime at 0.
@@ -488,6 +507,7 @@ export default function VideoPlaybackPage({
     // on it.
     player.seek(t);
     setPlayhead(t);
+    retryPositionRef.current = t;
   };
 
   const seekForward = () => seek(currentTime + MOVIE_SEEK_STEP_SEC);
@@ -540,7 +560,7 @@ export default function VideoPlaybackPage({
   // reloaded.
   const clearConsumedAutoplay = useEffectEvent(() => {
     if (search.autoplay === undefined) return;
-    onNavigateSearch((prev) => ({ ...prev, autoplay: undefined }));
+    void onNavigateSearch((prev) => ({ ...prev, autoplay: undefined }));
   });
 
   useEffect(() => {
@@ -691,7 +711,7 @@ export default function VideoPlaybackPage({
         setEnded(true);
         void handleEndedSave();
       }}
-      onTimeUpdate={setPlayhead}
+      onTimeUpdate={reportPlayhead}
       onDurationChange={(streamEndSec) => {
         const nextDuration = displayedMediaDuration(
           streamEndSec,
@@ -705,7 +725,7 @@ export default function VideoPlaybackPage({
       subtitleTrack={subtitleInfo}
       startSec={playbackStartSec}
       sessionStartSec={requestedHlsStartSec}
-      onStartApplied={setPlayhead}
+      onStartApplied={(sec) => reportPlayhead(sec, true)}
       onSessionLost={streamWindow.sessionLost}
       onCapacityBusy={streamWindow.capacityBusy}
       onManifestLoaded={streamWindow.manifestLoaded}
@@ -751,21 +771,50 @@ export default function VideoPlaybackPage({
       />
     ) : null;
 
+  const retryPlayback = async () => {
+    // A second press while the URL is still changing.
+    if (retryPendingRef.current) return;
+    if (techError) void refetchTech();
+    streamWindow.resetRecovery();
+    carriedPlayRef.current = false;
+    // The URL start is only rewritten by a rebase, so it can be far behind
+    // the failure. With no position known, it stands.
+    const retryAtSec =
+      retryPositionRef.current === null
+        ? null
+        : clampTime(retryPositionRef.current);
+    // At the press, not after the wait below, and not the retry position:
+    // leaving meanwhile would save it as watched to there.
+    setPlayhead(0);
+    // Offline, the navigation waits on the session check and the error would
+    // never clear: the retry runs from the URL start. The position is kept
+    // for the next press unless that stream starts first.
+    if (
+      retryAtSec !== null &&
+      Math.floor(retryAtSec) !== start &&
+      onlineManager.isOnline()
+    ) {
+      // Before the error clears: that remounts the player, which would open
+      // the old start's stream first.
+      retryPendingRef.current = true;
+      await onNavigateSearch((prev) => ({
+        ...prev,
+        start: Math.floor(retryAtSec),
+      }));
+      retryPendingRef.current = false;
+    }
+    setPlaybackError(null);
+    setPlaying(false);
+    setDuration(0);
+  };
+
   if (status.kind !== "ready") {
     return (
       <PlaybackStatusView
         status={status}
         mediaNoun={kind}
         onBack={handleBack}
-        onRetry={() => {
-          if (techError) void refetchTech();
-          streamWindow.resetRecovery();
-          carriedPlayRef.current = false;
-          setPlaybackError(null);
-          setPlaying(false);
-          setPlayhead(0);
-          setDuration(0);
-        }}
+        onRetry={() => void retryPlayback()}
         backButtonRef={backButtonRef}
         containerRef={containerRef}
       />
