@@ -1658,6 +1658,36 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.paused).toBe(false);
   });
 
+  // The element can be ready before its queued `loadedmetadata` runs; a Play
+  // pressed in between is newer than the room's paused state.
+  it("keeps a Play pressed before the recovered stream's queued apply", async () => {
+    renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+
+    socket.emitMessage(playback("playback_changed", true, 30));
+    await waitFor(() => {
+      expect(mockVideoController.currentTime).toBe(30);
+    });
+    mockVideoController.readyState = 0;
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("emptied"));
+    });
+    const pausesBeforePlay = mockVideoController.pauseCalls;
+
+    mockVideoController.readyState = 4;
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /play playback/i }));
+      mockVideoController.element?.dispatchEvent(new Event("loadedmetadata"));
+    });
+
+    await waitFor(() => {
+      expect(mockVideoController.paused).toBe(false);
+    });
+    expect(mockVideoController.pauseCalls).toBe(pausesBeforePlay);
+    expect(mockVideoController.currentTime).toBe(30);
+  });
+
   it("re-applies this viewer's own last event to a reloaded stream", async () => {
     const user = userEvent.setup();
     renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
