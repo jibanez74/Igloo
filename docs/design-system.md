@@ -646,6 +646,11 @@ of its own, as tall as its text: the size for the two link variants).
     the request, not at the next refetch, so the fallback is what the dialog
     finds. An inline form (renaming a device) returns focus to its trigger
     on Save, Cancel and Escape, unless focus has already moved elsewhere.
+  - A dropdown menu gives focus back to its trigger only once it has faded
+    out. `DropdownMenuContent` skips that when focus is by then in a dialog
+    that does not hold the trigger, so a menu item that opens a dialog
+    leaves focus there; the dialog returns focus when it closes. A menu
+    inside a dialog still returns to its trigger.
   - A button that removes itself focuses what it acted on first ("Clear
     movies library path" focuses the path field).
   - A server answer that marks a field (a refused password change) focuses
