@@ -6,7 +6,7 @@ import {
   type ComponentType,
 } from "react";
 import { useBlocker, useRouter } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, type LucideProps } from "lucide-react";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { Spinner } from "@/components/ui/spinner";
@@ -783,7 +783,14 @@ export default function VideoPlaybackPage({
       retryPositionRef.current === null
         ? null
         : clampTime(retryPositionRef.current);
-    if (retryAtSec !== null && Math.floor(retryAtSec) !== start) {
+    // Offline, the navigation waits on the session check and the error would
+    // never clear: the retry runs from the URL start, and the position is
+    // kept for the next press.
+    if (
+      retryAtSec !== null &&
+      Math.floor(retryAtSec) !== start &&
+      onlineManager.isOnline()
+    ) {
       // Before the error clears: that remounts the player, which would open
       // the old start's stream first.
       retryPendingRef.current = true;
@@ -795,7 +802,8 @@ export default function VideoPlaybackPage({
     }
     setPlaybackError(null);
     setPlaying(false);
-    setPlayhead(retryAtSec ?? 0);
+    // Not the retry position: leaving now would save it as watched to there.
+    setPlayhead(0);
     setDuration(0);
   };
 

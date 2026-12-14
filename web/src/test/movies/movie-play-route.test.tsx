@@ -1086,6 +1086,28 @@ describe("movie play route Try again after a playback failure", () => {
     expect(searchOf(router).start).toBe(900);
   });
 
+  // Offline, the URL change waits on the session check, and waiting for it
+  // left the error up with a dead button. The retry goes ahead from the URL
+  // start and the position waits for a press with the network back.
+  it("retries without the URL change while offline, and keeps the position", async () => {
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    watchTo(await movieVideo(), 4800.6);
+
+    onlineManager.setOnline(false);
+    try {
+      await failAndRetry(MEDIA_ERR_NETWORK);
+      expect(searchOf(router).start).toBe(900);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    await failAndRetry(MEDIA_ERR_NETWORK);
+    expect(searchOf(router).start).toBe(4800);
+  });
+
   // A 0 the viewer chose is a position, unlike the 0 an unloaded element reads.
   it("restarts at the beginning the viewer had sought to", async () => {
     mockMovieApi();
