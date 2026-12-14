@@ -1265,9 +1265,9 @@ exit 0
 `)
 	f := &ffmpeg{bin: script}
 	alpha := basicHLSParams(t.TempDir())
-	alpha.SourcePath = "alpha source"
+	alpha.SourcePath = "/alpha source"
 	beta := basicHLSParams(t.TempDir())
-	beta.SourcePath = "beta source"
+	beta.SourcePath = "/beta source"
 
 	alphaResults, _ := startHLS(t, context.Background(), f, alpha)
 	betaResults, _ := startHLS(t, context.Background(), f, beta)
@@ -1277,10 +1277,10 @@ exit 0
 	if alphaResult.exitErr != nil || betaResult.exitErr != nil {
 		t.Fatalf("concurrent exits: alpha=%v beta=%v", alphaResult.exitErr, betaResult.exitErr)
 	}
-	if strings.Join(alphaResult.stderrTail, " ") != "alpha source-first alpha source-last" {
+	if strings.Join(alphaResult.stderrTail, " ") != "/alpha source-first /alpha source-last" {
 		t.Fatalf("alpha stderr was not isolated: %v", alphaResult.stderrTail)
 	}
-	if strings.Join(betaResult.stderrTail, " ") != "beta source-first beta source-last" {
+	if strings.Join(betaResult.stderrTail, " ") != "/beta source-first /beta source-last" {
 		t.Fatalf("beta stderr was not isolated: %v", betaResult.stderrTail)
 	}
 }
@@ -1325,6 +1325,78 @@ func TestRunHLSUsesAbsoluteOutputDirectoryAndInternalCapabilities(t *testing.T) 
 	requireArgumentValue(t, args, "-hls_segment_filename", filepath.Join(outDir, "segment_%d.m4s"))
 	if args[len(args)-1] != filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME) {
 		t.Fatalf("playlist path = %q", args[len(args)-1])
+	}
+}
+
+// FFmpeg runs in the output directory, so a source path stored relative to the
+// server's working directory (a relative library path) must reach it absolute.
+func TestRunHLSPassesAnAbsoluteSourcePath(t *testing.T) {
+	parent := t.TempDir()
+	outDir := filepath.Join(parent, "output")
+	err := os.Mkdir(outDir, 0755)
+	must.NoErr(t, err, "mkdir output")
+	t.Chdir(parent)
+	workDir, err := os.Getwd()
+	must.NoErr(t, err, "getwd")
+
+	script := fakebin.Write(t, "fake ffmpeg", "printf '%s\\n' \"$@\" > args.txt\n")
+	f := &ffmpeg{bin: script}
+	params := basicHLSParams(outDir)
+	params.SourcePath = filepath.Join("movies", "source file.mkv")
+
+	results, _ := startHLS(t, context.Background(), f, params)
+	result := waitForHLSExit(t, results)
+	if result.exitErr != nil {
+		t.Fatalf("exitErr = %v", result.exitErr)
+	}
+
+	args := fakebin.ReadLog(t, filepath.Join(outDir, "args.txt"))
+	requireArgumentValue(t, args, "-i", filepath.Join(workDir, "movies", "source file.mkv"))
+}
+
+// Cleaning ".." out of the path names another file when the working directory
+// was reached through a symlink, which is how a relative open resolves it.
+func TestRunHLSSourcePathResolvesAsTheWorkingDirectoryDoes(t *testing.T) {
+	root := t.TempDir()
+	outDir := filepath.Join(root, "output")
+	serverDir := filepath.Join(root, "media", "server")
+	source := filepath.Join(root, "media", "movies", "film.mkv")
+	for _, dir := range []string{outDir, serverDir, filepath.Dir(source)} {
+		err := os.MkdirAll(dir, 0755)
+		must.NoErr(t, err, "mkdir")
+	}
+	err := os.WriteFile(source, []byte("film"), 0644)
+	must.NoErr(t, err, "write source")
+	link := filepath.Join(root, "igloo")
+	err = os.Symlink(serverDir, link)
+	must.NoErr(t, err, "symlink")
+	// Also sets PWD to the link, the spelling os.Getwd then reports.
+	t.Chdir(link)
+
+	script := fakebin.Write(t, "fake ffmpeg", "printf '%s\\n' \"$@\" > args.txt\n")
+	f := &ffmpeg{bin: script}
+	params := basicHLSParams(outDir)
+	params.SourcePath = filepath.Join("..", "movies", "film.mkv")
+
+	results, _ := startHLS(t, context.Background(), f, params)
+	result := waitForHLSExit(t, results)
+	if result.exitErr != nil {
+		t.Fatalf("exitErr = %v", result.exitErr)
+	}
+
+	args := fakebin.ReadLog(t, filepath.Join(outDir, "args.txt"))
+	input := args[slices.Index(args, "-i")+1]
+	if !filepath.IsAbs(input) {
+		t.Fatalf("-i = %q, want an absolute path", input)
+	}
+	want, err := os.Stat(source)
+	must.NoErr(t, err, "stat source")
+	got, err := os.Stat(input)
+	if err != nil {
+		t.Fatalf("-i = %q does not name the source: %v", input, err)
+	}
+	if !os.SameFile(got, want) {
+		t.Fatalf("-i = %q names another file than %q", input, source)
 	}
 }
 
