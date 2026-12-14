@@ -415,6 +415,25 @@ func waitForHLSSessionCleanupToBlock(t *testing.T, started <-chan struct{}, rele
 	}
 }
 
+// lockPersonalDuringBlockedHLSTeardown takes personalMu while a teardown is
+// wedged open, proving the registry does not hold it across the teardown. It
+// waits rather than trying once: removing a session from the cache starts the
+// background teardown, which can reach the wedge a few statements before the
+// registry unlocks. A registry that held the lock across the teardown would
+// never release it here.
+func lockPersonalDuringBlockedHLSTeardown(t *testing.T, r *hlsSessionRegistry, release func(), teardown string) {
+	t.Helper()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !r.personalMu.TryLock() {
+		if time.Now().After(deadline) {
+			release()
+			t.Fatalf("personalMu remained locked while %s teardown was blocked", teardown)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func waitForHLSSessionCleanupResult[T any](t *testing.T, result <-chan T) T {
 	t.Helper()
 
