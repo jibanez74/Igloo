@@ -1644,8 +1644,9 @@ describe("movie play route HEVC copy", () => {
       }
     });
 
-    // A Pause withdrawing the recovery's carried play fires no `pause` event,
-    // so a `play` queued from before the reset is the last event to arrive.
+    // Defensive: a spec browser drops events queued before the reset, but
+    // whatever arrives after a Pause that fired no `pause` event (it withdrew
+    // the recovery's carried play), the controls follow the element.
     it("shows Play when a late play event follows a Pause", async () => {
       mockMovieApi({ technical: hevcTechnicalDetails });
       await renderMovieRoute(

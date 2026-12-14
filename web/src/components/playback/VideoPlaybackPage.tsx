@@ -705,12 +705,13 @@ export default function VideoPlaybackPage({
       isFullscreen={chromeFullscreenMode}
       onError={streamWindow.playerError}
       onPlay={() => {
+        // Any Play dismisses Up Next, even one paused again since.
+        retractUpNext();
         // A `play` queued before a Pause arrives after it; the element's state
         // is the one to show.
         if (videoRef.current?.paused) return;
         viewerPausedRef.current = false;
         setPlaying(true);
-        retractUpNext();
       }}
       onPause={() => {
         setPlaying(false);
