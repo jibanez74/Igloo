@@ -2087,6 +2087,12 @@ require the full playback test pass.
   queue or re-opens the fullscreen view (the header-level "Play all" /
   "Shuffle" buttons are the explicit start-over entry points, and they
   rewind to 0:00 even when their first track is the one already playing).
+  In the two lists that load their pages as the reader scrolls, any other
+  row starts a queue on that track that **plays on through the whole list**,
+  not only the pages loaded so far: a playlist row loads the remaining pages
+  behind the music, as its "Play All" does, and a row of the music index's
+  Tracks tab goes on through the library as "Play all" does. A list paged by
+  URL (Liked tracks, search results) queues the page it shows.
   Sliders are native ranges (§1.7). Global keyboard map (mirrors the video
   player's aliases): Space/K toggle, J/L and ←/→ seek ±10s, ↑/↓ volume
   (unmuting as it goes), N/P (and the `MediaTrackNext`/`MediaTrackPrevious`

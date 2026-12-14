@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -310,27 +310,16 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     };
   };
 
-  // No startTrackId: these restart even when the first track is current.
-  const startPlaylistQueue = async (shuffle: boolean) => {
-    const action = shuffle ? "shuffle playlist" : "play playlist";
-
-    if (allTracks.length === 0) {
-      showActionFailed(action, "This playlist has no tracks to play yet.");
-      return;
-    }
-
-    const queueId = audioPlayer.playTracks(
-      allTracks.map(playlistTrackToPlayableData),
-      { shuffle },
-    );
-
-    if (queueId === null || !hasNextPage) return;
-
+  // A queue starts on the pages already loaded; the rest follows it here.
+  // `action` words the toast when a page fails.
+  const queueRemainingTracks = async (
+    queueId: number,
+    shuffle: boolean,
+    action: string,
+  ) => {
     const isLive = () => audioPlayer.isQueueLive(queueId);
 
-    setIsLoadingRest(true);
     const { tracks, total, complete } = await loadRemainingTracks(isLive);
-    setIsLoadingRest(false);
 
     // The reader left this queue: no shortfall toast about it.
     if (!isLive()) return;
@@ -348,6 +337,45 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
         `Only ${tracks.length} of ${total} tracks could be loaded.`,
       );
     }
+  };
+
+  // No startTrackId: these restart even when the first track is current.
+  const startPlaylistQueue = async (shuffle: boolean) => {
+    const action = shuffle ? "shuffle playlist" : "play playlist";
+
+    if (allTracks.length === 0) {
+      showActionFailed(action, "This playlist has no tracks to play yet.");
+      return;
+    }
+
+    const queueId = audioPlayer.playTracks(
+      allTracks.map(playlistTrackToPlayableData),
+      { shuffle },
+    );
+
+    if (queueId === null || !hasNextPage) return;
+
+    setIsLoadingRest(true);
+    await queueRemainingTracks(queueId, shuffle, action);
+    setIsLoadingRest(false);
+  };
+
+  // Raw rows keep each track's own cover and artist as the queue advances.
+  // A row plays on through the pages the list has not loaded, as Play All
+  // does, without the buttons' spinner: it is not their action.
+  const playFromRow = (
+    listed: PlaylistTrackType[],
+    track: PlaylistTrackType,
+  ) => {
+    const queueId = audioPlayer.playTracks(
+      listed.map(playlistTrackToPlayableData),
+      { startTrackId: track.id },
+    );
+
+    if (queueId === null || !hasNextPage) return;
+
+    // The row's track plays either way, so a failed page is not a failed play.
+    void queueRemainingTracks(queueId, false, "load the rest of the playlist");
   };
 
   const handlePlayAll = () => {
@@ -502,6 +530,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
                 : null
             }
             dropOrder={dropOrder}
+            onPlayTrack={playFromRow}
             onRemoveTrack={removeTrack}
             onReorderTracks={reorderTracks}
           />
@@ -528,6 +557,8 @@ type PlaylistTracksListProps = {
   fetchNextPage: FetchNextPage;
   loadMoreError: string | null;
   dropOrder: number[] | null;
+  /** Called with the rows as listed, which a pending reorder has moved. */
+  onPlayTrack: (listed: PlaylistTrackType[], track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
   onReorderTracks: (trackIds: number[]) => void;
 };
@@ -544,11 +575,10 @@ function PlaylistTracksList({
   fetchNextPage,
   loadMoreError,
   dropOrder,
+  onPlayTrack,
   onRemoveTrack,
   onReorderTracks,
 }: PlaylistTracksListProps) {
-  const audioPlayer = useAudioPlayerActions();
-
   // A removal landing meanwhile falls back to the server's list.
   const trackMap = new Map(tracks.map((track) => [track.id, track]));
   const orderedTracks =
@@ -560,25 +590,31 @@ function PlaylistTracksList({
           .filter((track): track is PlaylistTrackType => track !== undefined)
       : tracks;
 
-  // Raw rows keep each track's own cover and artist as the queue advances.
   const handlePlayTrack = (track: PlaylistTrackType) => {
-    audioPlayer.playTracks(orderedTracks.map(playlistTrackToPlayableData), {
-      startTrackId: track.id,
-    });
+    onPlayTrack(orderedTracks, track);
   };
 
   const useDraggableList = canEdit && orderedTracks.length <= DRAGGABLE_TRACK_LIMIT && !hasNextPage;
 
-  if (useDraggableList) {
-    return (
-      <>
-        <Suspense
-          fallback={
-            <div className="flex justify-center rounded-xl border border-primary/10 bg-muted/30 py-12">
-              <Spinner size="xl" tone="primary" />
-            </div>
-          }
-        >
+  // The last page landing swaps the lists under a reader who may be deep in
+  // them. Deferred, the swap is a transition: the virtual list they have stays
+  // up until the draggable chunk has loaded, where the spinner collapsed the
+  // page and threw the scroll back to the top. A playlist that opens draggable
+  // still shows the spinner. Only the switch to dragging waits: a list that
+  // stops being whole must stop taking drops at once.
+  const showDraggableList =
+    useDeferredValue(useDraggableList) && useDraggableList;
+
+  return (
+    <Suspense
+      fallback={
+        <div className="flex justify-center rounded-xl border border-primary/10 bg-muted/30 py-12">
+          <Spinner size="xl" tone="primary" />
+        </div>
+      }
+    >
+      {showDraggableList ? (
+        <>
           <DraggableTrackList
             tracks={orderedTracks}
             canEdit={canEdit}
@@ -586,29 +622,27 @@ function PlaylistTracksList({
             onPlayTrack={handlePlayTrack}
             onRemoveTrack={onRemoveTrack}
           />
-        </Suspense>
-        <InfiniteListFooter
+          <InfiniteListFooter
+            isFetchingNextPage={isFetchingNextPage}
+            loadMoreError={loadMoreError}
+            onRetry={() => void fetchNextPage()}
+          />
+        </>
+      ) : (
+        <VirtualizedPlaylistTracksList
+          playlistId={playlistId}
+          tracks={orderedTracks}
+          totalTracks={totalTracks}
+          canEdit={canEdit}
+          hasNextPage={hasNextPage}
           isFetchingNextPage={isFetchingNextPage}
+          fetchNextPage={fetchNextPage}
           loadMoreError={loadMoreError}
-          onRetry={() => void fetchNextPage()}
+          onPlayTrack={handlePlayTrack}
+          onRemoveTrack={onRemoveTrack}
         />
-      </>
-    );
-  }
-
-  return (
-    <VirtualizedPlaylistTracksList
-      playlistId={playlistId}
-      tracks={orderedTracks}
-      totalTracks={totalTracks}
-      canEdit={canEdit}
-      hasNextPage={hasNextPage}
-      isFetchingNextPage={isFetchingNextPage}
-      fetchNextPage={fetchNextPage}
-      loadMoreError={loadMoreError}
-      onPlayTrack={handlePlayTrack}
-      onRemoveTrack={onRemoveTrack}
-    />
+      )}
+    </Suspense>
   );
 }
 

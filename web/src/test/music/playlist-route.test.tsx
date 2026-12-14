@@ -309,6 +309,29 @@ describe("music playlist route", () => {
     expect(screen.getByText("Alabaster")).toBeInTheDocument();
   });
 
+  // The row's own track plays whatever the later pages do, so their failure
+  // is not worded as a failed play.
+  it("says the rest could not be loaded when a page fails after a row started", async () => {
+    const user = userEvent.setup();
+    audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
+    const mock = roadTrip({ track_count: 3 });
+    mockPlaylistFetch(mock, {
+      [TRACKS_PAGE_URL(0)]: { tracks: mock.tracks, total: 3, has_more: true, next_offset: 2 },
+      [TRACKS_PAGE_URL(2)]: () =>
+        jsonResponse({ error: true, message: "tracks query failed" }, 503),
+    });
+
+    await renderRoute("/music/playlist/21");
+    await user.click(await screen.findByRole("button", { name: "Play Alabaster" }));
+
+    await waitFor(() => {
+      expect(showActionFailedMock).toHaveBeenCalledWith(
+        "load the rest of the playlist",
+        "Only 2 of 3 tracks could be loaded.",
+      );
+    });
+  });
+
   describe("loading the rest of a playing playlist", () => {
     const pages = [
       [
@@ -391,6 +414,53 @@ describe("music playlist route", () => {
       expect(queued.map((track) => track.id)).toEqual([1, 2, 3, 4]);
       expect(queueId).toBe(7);
       expect(showActionFailedMock).not.toHaveBeenCalled();
+    });
+
+    // A row used to queue only the pages the list had loaded, so a long
+    // playlist stopped there while Play All on the same page played it all.
+    it("queues every page after a row starts the playlist", async () => {
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
+      const { release } = mockPagedPlaylist();
+      const user = userEvent.setup();
+      await renderRoute("/music/playlist/21");
+
+      await user.click(
+        await screen.findByRole("button", { name: "Play Borrowed Light" }),
+      );
+
+      const [started, startOptions] = audioPlayerActionsMock.playTracks.mock.calls[0];
+      expect(started.map((track) => track.id)).toEqual([1, 2]);
+      expect(startOptions).toEqual({ startTrackId: 2 });
+
+      release();
+
+      await waitFor(() => {
+        expect(audioPlayerActionsMock.extendQueue).toHaveBeenCalledTimes(1);
+      });
+      const [queued, queueId, extendOptions] =
+        audioPlayerActionsMock.extendQueue.mock.calls[0];
+      expect(queued.map((track) => track.id)).toEqual([1, 2, 3, 4]);
+      expect(queueId).toBe(7);
+      // The rows play in the playlist's order.
+      expect(extendOptions).toEqual({ reshuffleTail: false });
+      expect(showActionFailedMock).not.toHaveBeenCalled();
+    });
+
+    // The click on the playing row pauses it; no queue started to extend.
+    it("queues nothing more when the row only toggles the playing track", async () => {
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(null);
+      const { release } = mockPagedPlaylist();
+      const user = userEvent.setup();
+      await renderRoute("/music/playlist/21");
+
+      await user.click(
+        await screen.findByRole("button", { name: "Play Borrowed Light" }),
+      );
+      release();
+      // The list's own loader brings the last page in either way.
+      expect(await screen.findByText("Driftwood")).toBeInTheDocument();
+
+      expect(audioPlayerActionsMock.extendQueue).not.toHaveBeenCalled();
     });
 
     // Replacing the queue (another start, Stop, or a sign-out, which stops the

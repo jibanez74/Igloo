@@ -42,6 +42,8 @@ type MockMusicFetchOptions = {
   tracksFailing?: { current: boolean };
   /** The first page says there is more; the next page fails once with a 503. */
   failFirstNextTracksPage?: boolean;
+  /** The library's size by the time the next page answers; 3 by default. */
+  nextTracksPageTotal?: number;
   failFirstPlaylistsRequest?: boolean;
   failFirstLikedTracksRequest?: boolean;
 };
@@ -134,7 +136,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
 
           return {
             tracks: [track(3, "Cascade")],
-            total: 3,
+            total: options.nextTracksPageTotal ?? 3,
             offset: TRACKS_INFINITE_PAGE_SIZE,
             limit: TRACKS_INFINITE_PAGE_SIZE,
             has_more: false,
@@ -379,6 +381,62 @@ describe("music route tracks tab", () => {
     expect(await screen.findByText("Cascade")).toBeInTheDocument();
     expect(screen.getByText("Alabaster")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // The list holds only the pages it has loaded. A row used to queue just
+  // those, so playback stopped where the list stopped loading; it now names
+  // the library's size and the queue goes on from there, as Play all does.
+  it("starts a row's queue on the loaded tracks and says how long the library is", async () => {
+    const user = userEvent.setup();
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Play Borrowed Light" }),
+    );
+
+    const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
+    expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2]);
+    expect(options).toEqual({ startTrackId: 2, libraryTotal: 3 });
+  });
+
+  // A scan that adds tracks while the list loads makes the first page's count
+  // too small, and a queue told that count would stop at the loaded rows.
+  it("tells a row's queue the newest page's count of the library", async () => {
+    const user = userEvent.setup();
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+      nextTracksPageTotal: 5,
+    });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await user.click(await screen.findByRole("button", { name: "Play Cascade" }));
+
+    const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
+    expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2, 3]);
+    expect(options).toEqual({ startTrackId: 3, libraryTotal: 5 });
+  });
+
+  // The library shrank while the list loaded: the rows already listed stay,
+  // and the newest count alone would put a row past the end of its own set.
+  it("never counts fewer tracks than the rows it lists", async () => {
+    const user = userEvent.setup();
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+      nextTracksPageTotal: 2,
+    });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Play Cascade" });
+
+    const rows = screen
+      .getAllByRole("listitem")
+      .filter(row => row.hasAttribute("aria-setsize"));
+    expect(rows.map(row => row.getAttribute("aria-setsize"))).toEqual([
+      "3",
+      "3",
+      "3",
+    ]);
   });
 
   it("labels the virtualized track list and track action menus", async () => {
