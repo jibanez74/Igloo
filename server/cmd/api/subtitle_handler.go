@@ -150,15 +150,14 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 // a whole-file read for Matroska. Each caller waits in a goroutine counted in
 // app.Wait before returning, so shutdown never passes Wait with a run to start.
 func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, generation uint64) ([]byte, error) {
+	// Shutdown may already be waiting on app.Wait if its HTTP grace period ran
+	// out, so a run must not be counted once shutdown has begun.
+	if !app.HLS.addWorkUnlessShuttingDown() {
+		return nil, errHLSShuttingDown
+	}
 	// Buffered: a caller whose ctx ended stops reading, and the send must not
 	// strand this goroutine before its app.Wait.Done.
 	results := make(chan singleflight.Result, 1)
-	// HLS shutdown begins before the HTTP server drains, so a request still
-	// running when shutdown reaches app.Wait.Wait() has already returned here.
-	if app.HLS.shutdownContext().Err() != nil {
-		return nil, errHLSShuttingDown
-	}
-	app.Wait.Add(1)
 	go func() {
 		defer app.Wait.Done()
 

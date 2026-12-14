@@ -435,7 +435,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 
 | Setting or budget | Current value/default | Scope/source |
 | --- | --- | --- |
-| `IGLOO_FFMPEG_PATH`, `IGLOO_FFPROBE_PATH` | Unset: command on `PATH`; a relative path is anchored to the server's working directory | `externalbin` only; `mediabin` |
+| `IGLOO_FFMPEG_PATH`, `IGLOO_FFPROBE_PATH` | Unset: command on `PATH`. A bare name is looked up on `PATH`; a relative path with a directory, such as `./ffmpeg`, is anchored to the server's working directory | `externalbin` only; `mediabin` |
 | `TRANSCODE_DIR` | `./transcode` | Seeds Settings; writable HLS/subtitle workspace |
 | `HARDWARE_ACCELERATION_DEVICE` | `cpu`; choices `cpu`, `apple`, `nvidia`, `intel` | Seeds Settings; effective device depends on probes |
 | `HLS_MAX_CPU_TRANSCODES` | `max(1, runtime.NumCPU()/4)` | Startup environment; `hls_limiter.go` |

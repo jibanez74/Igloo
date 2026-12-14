@@ -337,7 +337,7 @@ func TestExtractSubtitleWebVTT_RefusesToStartOnceShutdownBegan(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{}
 	app.FFmpeg = fake
-	app.HLS.beginShutdown()
+	app.HLS.shutdown()
 
 	_, err := app.extractSubtitleWebVTT(context.Background(), helpers.SubtitleCacheKey("movie", 1, testSubtitleStreamIndex), subtitleTrackRef{
 		Kind:        mediaKindMovie,
