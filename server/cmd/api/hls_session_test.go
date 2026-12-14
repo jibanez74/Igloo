@@ -978,18 +978,40 @@ func TestGetOrCreateHLSSession_ReadySampleStopsForALeftClient(t *testing.T) {
 	}
 }
 
+// publishStagedHLSFiles moves complete files into outDir the way FFmpeg
+// publishes them, init first, so a polling preflight never reads a partial one.
+func publishStagedHLSFiles(t *testing.T, staged, outDir string) {
+	move := func(name string) {
+		err := os.Rename(filepath.Join(staged, name), filepath.Join(outDir, name))
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	move("init.mp4")
+	entries, err := os.ReadDir(staged)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, entry := range entries {
+		move(entry.Name())
+	}
+}
+
 // A watch room's session serves every member, so its preflight finishes even
 // when the member whose request started it leaves.
 func TestGetOrCreateRoomHLSSession_PreflightOutlivesItsStarter(t *testing.T) {
 	app := setupTestApp(t)
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
+	staged := t.TempDir()
+	must.NoErr(t, fmp4testutil.WriteHLSFixture(staged, safeRemuxFixture), "stage the sample")
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
 		Started: started,
 		WriteFiles: func(outDir string) error {
 			go func() {
 				<-release
-				_ = fmp4testutil.WriteHLSFixture(outDir, safeRemuxFixture)
+				publishStagedHLSFiles(t, staged, outDir)
 			}()
 			return nil
 		},

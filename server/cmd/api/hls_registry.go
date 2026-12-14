@@ -167,6 +167,11 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 		}
 
 		startCtx := reservation.ctx
+		// Retiring the displaced sessions waits for their FFmpeg to stop, and a
+		// newer claim or the client leaving may land meanwhile.
+		if startCtx.Err() != nil {
+			return nil, reservation.supersededOr(context.Cause(startCtx))
+		}
 		session, createErr := start(startCtx, 0)
 		if createErr != nil {
 			// On a full transcode pool an abandoned client may hold a permit:

@@ -963,7 +963,9 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 	)
 	// Checked even when the sample was ready, so a request that ended stores
 	// no verdict and publishes nothing.
-	if waitCtx.Err() != nil {
+	// Shutdown is checked directly as well: its AfterFunc runs on its own
+	// goroutine and may not have cancelled waitCtx yet.
+	if waitCtx.Err() != nil || app.HLS.shuttingDown() {
 		cleanupHLSSession(session)
 		if app.HLS.shuttingDown() {
 			return nil, errHLSShuttingDown

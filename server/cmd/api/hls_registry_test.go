@@ -449,6 +449,33 @@ func TestHLSRegistryGetOrCreatePersonal_EndedRequestReclaimsNothing(t *testing.T
 	assertNoPersonalReservations(t, r)
 }
 
+// Retiring the window's cached session waits for its FFmpeg to stop; a request
+// that ends meanwhile starts nothing.
+func TestHLSRegistryGetOrCreatePersonal_RequestEndingDuringRetirementStartsNothing(t *testing.T) {
+	r := newTestHLSRegistry(t)
+	window := testHLSWindow(100, 5, testPlaybackSessionID)
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+
+	displaced := stubHLSSession(t, window)
+	displaced.Cancel = leave
+	r.sessions.Set("start=10", displaced, hlsPersonalSessionTTL)
+
+	var starts atomic.Int32
+	_, err := r.getOrCreatePersonal(ctx, "start=20", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		starts.Add(1)
+		return stubHLSSession(t, window), nil
+	}))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	must.Eq(t, "starts", starts.Load(), int32(0))
+	if r.get("start=10") != nil {
+		t.Fatal("the displaced session was not retired")
+	}
+	assertNoPersonalReservations(t, r)
+}
+
 // The reclaim waits for the idle session's teardown; a request that ends
 // meanwhile does not take the permit that teardown freed.
 func TestHLSRegistryGetOrCreatePersonal_RequestEndingDuringTheReclaimStartsNothing(t *testing.T) {
