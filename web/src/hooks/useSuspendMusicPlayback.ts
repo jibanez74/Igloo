@@ -3,14 +3,17 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 
 /**
  * Runs on mount, before the page's media loads, so a failed video never
- * plays over music. Music stays paused afterwards.
+ * plays over music. Music stays paused afterwards: a start still waiting for
+ * its tracks is dropped too.
  */
 export function useSuspendMusicPlayback() {
-  const { pause, suspendKeyboard, resumeKeyboard } = useAudioPlayerActions();
+  const { pause, cancelPendingStart, suspendKeyboard, resumeKeyboard } =
+    useAudioPlayerActions();
 
   useEffect(() => {
     pause();
+    cancelPendingStart();
     suspendKeyboard();
     return () => resumeKeyboard();
-  }, [pause, suspendKeyboard, resumeKeyboard]);
+  }, [pause, cancelPendingStart, suspendKeyboard, resumeKeyboard]);
 }

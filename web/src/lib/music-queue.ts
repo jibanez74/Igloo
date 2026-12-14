@@ -96,6 +96,10 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   // one.
   let refillingQueueId: number | null = null;
 
+  // The last track ended before more arrived: the queue's next append moves on
+  // to its first new track. Keyed by queue, so a start or Stop ends the wait.
+  let waitingQueueId: number | null = null;
+
   const listeners = new Set<() => void>();
   const eventListeners = new Set<(event: MusicQueueEvent) => void>();
 
@@ -222,6 +226,14 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     entries = [...entries.slice(dropCount), ...batch];
     currentIndex -= dropCount;
     trimmedCount += dropCount;
+    appended();
+  };
+
+  const appended = () => {
+    if (waitingQueueId === queueId) {
+      waitingQueueId = null;
+      currentIndex += 1;
+    }
     queueChanged();
   };
 
@@ -377,10 +389,10 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       if (queueId !== forQueueId) return;
 
       const present = new Set(entries.map(entry => entry.track.id));
-      const appended = toQueueEntries(
+      const added = toQueueEntries(
         dedupeById(tracks).filter(track => !present.has(track.id)),
       );
-      if (appended.length === 0) return;
+      if (added.length === 0) return;
 
       // The button promised a shuffle of the whole playlist, so the unplayed
       // rest is re-shuffled; the played part keeps the current track's place.
@@ -390,20 +402,45 @@ export function createMusicQueue(deps: MusicQueueDeps) {
               ...entries.slice(0, currentIndex + 1),
               ...shuffleArray([
                 ...entries.slice(currentIndex + 1),
-                ...appended,
+                ...added,
               ]),
             ]
-          : [...entries, ...appended];
-      queueChanged();
+          : [...entries, ...added];
+      appended();
     },
 
     /** Moves to the next or previous track; a no-op at either end. */
     step: (direction: -1 | 1) => {
+      waitingQueueId = null;
       const target = currentIndex + direction;
       if (currentIndex < 0 || target < 0 || target >= entries.length) return;
 
       currentIndex = target;
       queueChanged();
+    },
+
+    /**
+     * The last track ended. A refill that failed or came back empty is asked
+     * again, and the next append plays on.
+     */
+    waitForNext: () => {
+      if (currentIndex < 0 || currentIndex < entries.length - 1) return;
+
+      waitingQueueId = queueId;
+      if (mode !== "fixed" && refillingQueueId !== queueId) {
+        void refill(queueId, mode);
+      }
+    },
+
+    /** The listener played on, or something else took the player. */
+    stopWaiting: () => {
+      waitingQueueId = null;
+    },
+
+    /** Drops a Shuffle all / Play all still waiting for its first page. */
+    cancelPendingStart: () => {
+      startIntent += 1;
+      waitingQueueId = null;
     },
 
     stop: () => {

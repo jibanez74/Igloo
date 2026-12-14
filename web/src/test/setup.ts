@@ -14,6 +14,8 @@ afterEach(() => {
   vi.useRealTimers();
   cleanup();
   vi.clearAllMocks();
+  // The music player keeps its volume here, so a mute must not outlive its test.
+  window.localStorage.clear();
 });
 
 // A timer still pending when a file ends must not fire after vitest has

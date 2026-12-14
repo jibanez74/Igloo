@@ -1,4 +1,10 @@
-import { useRef, useState, useEffect, useEffectEvent } from "react";
+import {
+  useRef,
+  useState,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+} from "react";
 import type { QueueTrack } from "@/types/audio-player";
 import MiniPlayerBar from "@/components/playback/MiniPlayerBar";
 import NowPlayingDialog from "@/components/playback/NowPlayingDialog";
@@ -12,6 +18,7 @@ import {
   toggleMediaPlayback,
   unplayableTrackMessage,
 } from "@/lib/audio-utils";
+import { readMusicVolume, storeMusicVolume } from "@/lib/music-volume";
 
 type AudioPlayerProps = {
   track: QueueTrack | null;
@@ -25,6 +32,8 @@ type AudioPlayerProps = {
   hasNext: boolean;
   onPrevious: () => void;
   onNext: () => void;
+  // The last track ended: the queue moves on if more tracks arrive.
+  onQueueEnd?: () => void;
   onClose?: () => void;
   audioRef: React.RefObject<HTMLAudioElement | null>;
   isPlaying: boolean;
@@ -49,6 +58,7 @@ export default function AudioPlayer({
   hasNext,
   onPrevious,
   onNext,
+  onQueueEnd,
   onClose,
   audioRef,
   isPlaying,
@@ -233,8 +243,25 @@ export default function AudioPlayer({
     } else {
       onPlayStateChange(false);
       setCurrentTime(0);
+      onQueueEnd?.();
     }
   });
+
+  // A layout effect, so VolumeControl's first read sees the stored level.
+  const hasTrack = currentTrackId !== null;
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    if (!hasTrack || !audio) return;
+
+    const stored = readMusicVolume();
+    audio.volume = stored.volume;
+    audio.muted = stored.muted;
+
+    const onVolumeChange = () =>
+      storeMusicVolume({ volume: audio.volume, muted: audio.muted });
+    audio.addEventListener("volumechange", onVolumeChange);
+    return () => audio.removeEventListener("volumechange", onVolumeChange);
+  }, [audioRef, hasTrack]);
 
   useEffect(() => {
     const audio = audioRef.current;
