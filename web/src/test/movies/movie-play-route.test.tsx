@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import {
+  AUTH_USER_KEY,
   HLS_ACTUAL_START_HEADER,
   HLS_EFFECTIVE_PROFILE_HEADER,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
@@ -22,6 +23,7 @@ import type {
 } from "@/types/movies";
 import type { PrerollTrailer } from "@/types/playback";
 import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { authUser } from "../helpers/fixtures";
 import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import { stubMediaElement } from "../helpers/dom";
 import {
@@ -230,12 +232,15 @@ type MovieApiOptions = {
   remuxProfile?: string;
   /** The X-Igloo-Actual-Start the remux manifest answers with. */
   remuxActualStart?: number;
+  /** Answers `GET /api/auth/user` in place of the standard test user. */
+  authUser?: () => unknown;
 };
 
 function mockMovieApi(options: MovieApiOptions = {}) {
   let technicalDetailsRequests = 0;
 
   return stubApi({
+    ...(options.authUser ? { "GET /api/auth/user": options.authUser } : {}),
     "/api/notifications/unread-count": { unread_count: 0 },
     "/api/settings/playback": {
       settings: { profiles: [], server_upload_mbps: null },
@@ -1274,6 +1279,82 @@ describe("movie play route Try again after a playback failure", () => {
     expect(retried.currentTime).toBe(0);
   });
 
+  // Native controls (a fullscreen scrubber) seek the element directly, and a
+  // seek to 0 then reads like an element that has not played.
+  it("restarts at the beginning a native control sought to", async () => {
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    watchTo(video, 4800.6);
+    video.currentTime = 0;
+    act(() => {
+      video.dispatchEvent(new Event("seeked"));
+    });
+    watchTo(video, 0);
+
+    const retried = await failAndRetry(MEDIA_ERR_NETWORK);
+
+    expect(searchOf(router).start).toBe(0);
+    reportMetadata(retried);
+    expect(retried.currentTime).toBe(0);
+  });
+
+  // The position change runs the session check, which with the server down
+  // and the cached session stale replaced the player with the app's error
+  // screen. The retry goes ahead from the URL start, as offline.
+  it("retries from the URL start when the session check cannot reach the server", async () => {
+    let reachable = true;
+    mockMovieApi({
+      authUser: () =>
+        reachable ? jsonResponse(authUser()) : Promise.reject(new TypeError("Failed to fetch")),
+    });
+    const { queryClient, router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    watchTo(await movieVideo(), 4800.6);
+    reachable = false;
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: [AUTH_USER_KEY] })!
+      .setState({ dataUpdatedAt: 0 });
+
+    await failAndRetry(MEDIA_ERR_NETWORK);
+    expect(searchOf(router).start).toBe(900);
+
+    // The failed check is asked again, not taken from the cache.
+    reachable = true;
+    await failAndRetry(MEDIA_ERR_NETWORK);
+    expect(searchOf(router).start).toBe(4800);
+  });
+
+  it("still signs a viewer whose session ended out on Try again", async () => {
+    let signedIn = true;
+    mockMovieApi({
+      authUser: () =>
+        signedIn
+          ? jsonResponse(authUser())
+          : jsonResponse({ error: true, message: "unauthorized" }, 401),
+    });
+    const { queryClient, router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    watchTo(video, 4800.6);
+    signedIn = false;
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: [AUTH_USER_KEY] })!
+      .setState({ dataUpdatedAt: 0 });
+
+    failMedia(video, MEDIA_ERR_NETWORK);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  });
+
   // Resume moves the URL start while the playhead still says where the old
   // start left it. Taken from the playhead, Try again went back there.
   it("keeps a resume target the stream failed before reaching", async () => {
@@ -1464,6 +1545,25 @@ describe("movie play route HEVC copy", () => {
       `/api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`,
     );
     expect(transcode.searchParams.has("video_codecs")).toBe(false);
+  });
+
+  // An element that has not played reads its window's start, a rewind before
+  // the URL start, and the switch went back there.
+  it("switches at the URL start when the copy failed where its window opens", async () => {
+    const fetchMock = mockMovieApi({ technical: hevcTechnicalDetails });
+    const { router } = await renderMovieRoute(
+      "mode=remux&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
+    act(() => {
+      video.dispatchEvent(new Event("timeupdate"));
+    });
+
+    failMedia(video, MEDIA_ERR_DECODE);
+
+    await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+    expect(searchOf(router).start).toBe(900);
   });
 
   it("cancels a session retry still waiting when it switches", async () => {

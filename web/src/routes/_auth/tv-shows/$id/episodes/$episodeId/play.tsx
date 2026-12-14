@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { Tv } from "lucide-react";
 import VideoPlaybackPage from "@/components/playback/VideoPlaybackPage";
 import { useLastSuccess } from "@/hooks/useLastSuccess";
@@ -13,6 +13,7 @@ import PlaybackRoutePending from "@/components/playback/PlaybackRoutePending";
 import { showEpisodeQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
+import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { playSearchSchema, type PlaySearchParams } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import type { UpNextItem } from "@/types/playback";
@@ -82,6 +83,8 @@ function PlayEpisodePage() {
   const { id, episodeId: episodeIdParam } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   // A malformed id's disabled query never leaves pending.
   const parsedId = parseRouteId(episodeIdParam);
   const episodeId = parsedId ?? 0;
@@ -96,6 +99,32 @@ function PlayEpisodePage() {
 
   const seasonNumber = payload?.season.season_number;
 
+  // The search is resolved before navigating, so the URL carries a mode: the
+  // loader then skips its wait, whose pending screen would unmount the player
+  // and drop fullscreen.
+  const playNextEpisode = async (nextId: number, startSec: number) => {
+    const session = sessionStamp();
+    const fromPath = router.state.location.pathname;
+    const resolved = await loadPlayRoute({
+      queryClient,
+      media: episodeMediaRef(nextId),
+      ensureDetails: () =>
+        queryClient.query({
+          ...showEpisodeQueryOpts(nextId),
+          staleTime: "static",
+        }),
+      deps: { start: startSec, autoplay: true },
+    });
+    // The viewer left the finished episode meanwhile.
+    if (sessionEndedSince(session)) return;
+    if (router.state.location.pathname !== fromPath) return;
+    await navigate({
+      to: "/tv-shows/$id/episodes/$episodeId/play",
+      params: { id, episodeId: String(nextId) },
+      search: resolved ?? { start: startSec, autoplay: true },
+    });
+  };
+
   // From its saved position, so the hand-off never stops on the resume dialog.
   // A push: Back returns to the episode that just ended.
   const nextEpisode = payload?.next_episode ?? null;
@@ -109,21 +138,14 @@ function PlayEpisodePage() {
           stillUrl: nextPresentation.stillUrl,
           resume: nextPresentation.resume,
           onPlay: () =>
-            void navigate({
-              to: "/tv-shows/$id/episodes/$episodeId/play",
-              params: { id, episodeId: String(nextEpisode.id) },
-              search: {
-                start: nextPresentation.startSec,
-                autoplay: true,
-              },
-            }),
+            void playNextEpisode(nextEpisode.id, nextPresentation.startSec),
         }
       : null;
 
   return (
-    // Keyed: the router reuses the component when only the param changes.
+    // Unkeyed: the page keys its own session, under a fullscreen target that
+    // stays across the hand-off.
     <VideoPlaybackPage
-      key={episodeId}
       media={episodeMediaRef(episodeId)}
       search={search}
       onNavigateSearch={(update) =>

@@ -153,3 +153,38 @@ test("a finished episode offers the next one and hands off with autoplay", async
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "Up next" })).toHaveCount(0);
 });
+
+// The page was keyed on the episode, so the hand-off removed the fullscreen
+// element and the browser left fullscreen under the next episode.
+test("the up-next hand-off stays in fullscreen", async ({ page }) => {
+  await holdMediaRequests(page, nextEpisode);
+  await openEpisodePlayer(page, directSearch);
+  await expect(playButton(page)).toBeVisible();
+
+  await page.getByRole("button", { name: /^Fullscreen/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement !== null))
+    .toBe(true);
+
+  await endEpisode(page);
+  await page.getByRole("button", { name: "Play now" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`${nextPlayPath}\\?`));
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Frost Harbor · S1 E4 · The Long Night",
+    }),
+  ).toBeVisible();
+  // The next episode's player is inside the element still in fullscreen.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.fullscreenElement?.querySelector(
+            '[role="region"][aria-label^="Video player for"]',
+          ) != null,
+      ),
+    )
+    .toBe(true);
+});

@@ -996,8 +996,13 @@ export default function VideoPlayer({
           onSeeked={(e) => {
             // Complete only with data at the target, so a run that already
             // played does not rebase.
-            settledTimeRef.current = e.currentTarget.currentTime;
+            const video = e.currentTarget;
+            settledTimeRef.current = video.currentTime;
             clearBufferingIndicator();
+            // A seek is a chosen position even at the clock's start, which
+            // `timeupdate` cannot tell from a source that has not moved.
+            if (seekRunRef.current?.held) return;
+            onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
             const video = e.currentTarget;
