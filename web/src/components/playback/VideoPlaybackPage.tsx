@@ -542,7 +542,8 @@ export default function VideoPlaybackPage({
       if (staysOnCurrentPlayback(current, next)) return false;
 
       await synchronizePlaybackExit({
-        pausePlayback: () => videoRef.current?.pause(),
+        // Also withdraws a play carried to the next source.
+        pausePlayback: pauseVideo,
         flushProgress,
         refreshWatchQueries: () => refreshWatchQueries(queryClient, media),
         onSaveError: () =>

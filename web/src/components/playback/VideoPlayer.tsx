@@ -755,6 +755,14 @@ export default function VideoPlayer({
               timeSec: fragmentBuffered ? titleTime(resumeAt) : null,
               playing: !video.paused && !video.ended,
             };
+            // The reattach pauses the element without a `pause` event, so the
+            // controls would keep showing Pause over a stopped video. Carried
+            // like a source swap: a Pause before the reattach withdraws it,
+            // and a teardown first hands it to the next source.
+            carryPlayRequest(video);
+            hls.once(Hls.Events.MEDIA_ATTACHED, () => {
+              void resumePlayRequest(video);
+            });
             hls.recoverMediaError();
             if (loadStarted) {
               hls.startLoad(resumeAt > 0 ? resumeAt : elementStartSec());

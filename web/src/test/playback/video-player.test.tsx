@@ -97,7 +97,14 @@ vi.mock("hls.js/light", () => {
     }
 
     once(event: string, listener: FakeHlsListener) {
-      this.on(event, listener);
+      const wrapped: FakeHlsListener = (...args) => {
+        this.listeners.set(
+          event,
+          (this.listeners.get(event) ?? []).filter((l) => l !== wrapped),
+        );
+        listener(...args);
+      };
+      this.on(event, wrapped);
     }
 
     trigger(event: string, data: unknown) {
@@ -672,6 +679,82 @@ describe("VideoPlayer hls.js error routing", () => {
     expect(onDecodeFailure).toHaveBeenCalledWith({
       timeSec: 600,
       playing: true,
+    });
+  });
+
+  // The reattach pauses the element without a `pause` event; the recovery
+  // carries the play like a source swap does.
+  describe("playing on after a media-error recovery", () => {
+    function attach(hls: FakeHlsInstance) {
+      act(() => {
+        hls.trigger("hlsMediaAttached", {});
+      });
+    }
+
+    async function renderRecovering(paused = false) {
+      const play = vi
+        .spyOn(window.HTMLMediaElement.prototype, "play")
+        .mockResolvedValue(undefined);
+      const carriedPlayRef = { current: false };
+      const { rerender } = renderPlayer({
+        src: hlsSrc,
+        isHlsSource: true,
+        carriedPlayRef,
+        startSec: 10,
+      });
+      await act(async () => {});
+      const hls = fakeHlsInstances[0];
+      // The creation's own attach, before anything played.
+      attach(hls);
+      const video = document.querySelector("video") as HTMLVideoElement;
+      setPaused(video, paused);
+      fail(hls, MEDIA_ERROR);
+      setPaused(video, true);
+      return { play, carriedPlayRef, hls, rerender };
+    }
+
+    it("plays again once the reattach completes, when the viewer was playing", async () => {
+      const { play, carriedPlayRef, hls } = await renderRecovering();
+      expect(carriedPlayRef.current).toBe(true);
+      expect(play).not.toHaveBeenCalled();
+
+      attach(hls);
+      attach(hls);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(carriedPlayRef.current).toBe(false);
+    });
+
+    it("leaves a paused viewer paused", async () => {
+      const { play, carriedPlayRef, hls } = await renderRecovering(true);
+      expect(carriedPlayRef.current).toBe(false);
+
+      attach(hls);
+
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it("hands the play to the next source when a rebuild comes first", async () => {
+      const { play, carriedPlayRef, hls, rerender } = await renderRecovering();
+
+      rerender({ startSec: 30 });
+      await act(async () => {});
+      expect(hls.destroyed).toBe(true);
+      expect(fakeHlsInstances).toHaveLength(2);
+      attach(fakeHlsInstances[1]);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(carriedPlayRef.current).toBe(false);
+    });
+
+    it("does not undo a Pause pressed before the reattach", async () => {
+      const { play, carriedPlayRef, hls } = await renderRecovering();
+      // The page's Pause withdraws a carried play.
+      carriedPlayRef.current = false;
+
+      attach(hls);
+
+      expect(play).not.toHaveBeenCalled();
     });
   });
 

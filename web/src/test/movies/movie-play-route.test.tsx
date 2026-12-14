@@ -832,6 +832,93 @@ describe("movie play route pause during a source swap", () => {
   });
 });
 
+describe("movie play route exit during a source swap", () => {
+  beforeEach(() => {
+    stubMediaElement();
+    capabilities.nativeHls = true;
+  });
+
+  // Leaving waits for the progress save. A play carried to the next source
+  // (a rebase, or an hls.js media-error recovery) must not start it then.
+  it("withdraws the carried play when the viewer leaves", async () => {
+    const baseFetch = mockMovieApi();
+    let releaseManifest: () => void = () => {};
+    const heldManifest = new Promise<Response>((resolve) => {
+      releaseManifest = () => resolve(new Response("#EXTM3U"));
+    });
+    let saveRequested = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestURL(input);
+        const replacementManifest =
+          url.includes("/hls/remux/playlist.m3u8") && !url.includes("start=890");
+        if (replacementManifest) return heldManifest;
+        if (url.includes("/watch-progress") && init?.method === "PUT") {
+          saveRequested = true;
+          return new Promise<Response>(() => {});
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
+    const { router } = await renderMovieRoute(
+      "mode=remux&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    await waitFor(() => expect(video.getAttribute("src")).toContain("start=890"));
+    let paused = true;
+    let readyState = 4;
+    Object.defineProperty(video, "duration", {
+      configurable: true,
+      get: () => 5110,
+    });
+    act(() => {
+      video.dispatchEvent(new Event("durationchange"));
+    });
+    Object.defineProperty(video, "paused", {
+      configurable: true,
+      get: () => paused,
+    });
+    Object.defineProperty(video, "readyState", {
+      configurable: true,
+      get: () => readyState,
+    });
+    playSpy().mockImplementation(async () => {
+      paused = false;
+      video.dispatchEvent(new Event("play"));
+    });
+    vi.mocked(window.HTMLMediaElement.prototype.load).mockImplementation(() => {
+      paused = true;
+      readyState = 0;
+    });
+    const controls = await screen.findByRole("group", {
+      name: "Playback controls",
+    });
+    await act(async () => {
+      fireEvent.click(within(controls).getByRole("button", { name: /^Play/ }));
+    });
+    expect(playSpy()).toHaveBeenCalledOnce();
+
+    fireEvent.keyDown(screen.getByRole("slider", { name: /seek/i }), {
+      key: "End",
+    });
+    await waitFor(() => expect(video.hasAttribute("src")).toBe(false));
+
+    act(() => {
+      void router.navigate({ to: `/movies/${MOVIE_ID}` } as never);
+    });
+    await waitFor(() => expect(saveRequested).toBe(true));
+    await act(async () => {
+      releaseManifest();
+    });
+    await waitFor(() => expect(video.hasAttribute("src")).toBe(true));
+    reportCanPlay(video);
+
+    expect(playSpy()).toHaveBeenCalledOnce();
+  });
+});
+
 describe("movie play route play button", () => {
   beforeEach(() => {
     stubMediaElement();
