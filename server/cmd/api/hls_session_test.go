@@ -929,6 +929,81 @@ func TestGetOrCreateHLSSession_PreflightStopsWithItsRequest(t *testing.T) {
 	}
 }
 
+// A preflight that finds the remux unsafe just as its client leaves starts no
+// fallback transcode for nobody. The verdict it reached is still kept.
+func TestGetOrCreateHLSSession_NoFallbackForALeftClient(t *testing.T) {
+	app := setupTestApp(t)
+	started := make(chan struct{}, 1)
+	proceed := make(chan struct{})
+	plan := hlsRunPlan(unsafeRemuxFixture)
+	plan.Started = started
+	plan.Continue = proceed
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{plan, hlsRunPlan(transcodeFixture)}}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 0)
+		result <- err
+	}()
+	<-started
+	// The sample is complete on the preflight's first look.
+	cancel()
+	close(proceed)
+
+	err := <-result
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+}
+
+// A watch room's session serves every member, so its preflight finishes even
+// when the member whose request started it leaves.
+func TestGetOrCreateRoomHLSSession_PreflightOutlivesItsStarter(t *testing.T) {
+	app := setupTestApp(t)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
+		Started: started,
+		WriteFiles: func(outDir string) error {
+			go func() {
+				<-release
+				_ = fmp4testutil.WriteHLSFixture(outDir, safeRemuxFixture)
+			}()
+			return nil
+		},
+		RunBinary: fakebin.Write(t, "ffmpeg", "exec sleep 30"),
+	}}}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	type created struct {
+		session *HLSSession
+		err     error
+	}
+	result := make(chan created, 1)
+	go func() {
+		session, err := app.GetOrCreateRoomHLSSession(ctx, 77, movieID, helpers.HLS_PROFILE_REMUX, 0, nil, nil)
+		result <- created{session, err}
+	}()
+	<-started
+	time.Sleep(2 * hlsRemuxPreflightPoll)
+	cancel()
+	close(release)
+
+	got := <-result
+	must.NoErr(t, got.err, "GetOrCreateRoomHLSSession")
+	defer cleanupHLSSession(got.session)
+	if !got.session.CopyVideo {
+		t.Fatal("the room session fell back instead of remuxing")
+	}
+	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+}
+
 // A file shorter than the preflight sample, or a start near the end of one,
 // exits cleanly with fewer than HLS_REMUX_PREVALIDATE_SEGMENTS segments. That
 // used to read as a failed preflight and transcode something the browser

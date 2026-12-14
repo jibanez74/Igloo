@@ -304,6 +304,86 @@ func TestHLSRegistryGetOrCreatePersonal_NewerClaimEndsAnOlderParkedStart(t *test
 	assertNoPersonalReservations(t, r)
 }
 
+// A seek back to the start of an overtaken flight, arriving after the newer
+// claim and while that flight still unwinds, is the newest request: it starts
+// its own flight rather than joining the doomed one and inheriting its 404.
+func TestHLSRegistryGetOrCreatePersonal_RequestAfterTheClaimStartsAFreshFlight(t *testing.T) {
+	r := newTestHLSRegistry(t)
+	window := testHLSWindow(100, 5, testPlaybackSessionID)
+
+	parked := make(chan struct{})
+	unwind := make(chan struct{})
+	firstResult := goGetOrCreatePersonal(r, context.Background(), "start=10", window, planOnly(func(ctx context.Context, _ time.Duration) (*HLSSession, error) {
+		close(parked)
+		<-ctx.Done()
+		<-unwind
+		return nil, ctx.Err()
+	}))
+	<-parked
+
+	newer := stubHLSSession(t, window)
+	newerStopped := make(chan struct{})
+	newer.Cancel = func() { close(newerStopped) }
+	_, err := r.getOrCreatePersonal(context.Background(), "start=20", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		return newer, nil
+	}))
+	must.NoErr(t, err, "newer getOrCreatePersonal")
+
+	back := stubHLSSession(t, window)
+	defer cleanupHLSSession(back)
+	backResult := goGetOrCreatePersonal(r, context.Background(), "start=10", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		return back, nil
+	}))
+	created := awaitHLSCreate(t, backResult)
+	close(unwind)
+	must.NoErr(t, created.err, "seek back")
+	if created.session != back {
+		t.Fatal("the seek back joined the overtaken flight")
+	}
+	if r.get("start=10") != back {
+		t.Fatal("the seek back is not published")
+	}
+	select {
+	case <-newerStopped:
+	default:
+		t.Fatal("the seek back did not retire the session it replaced")
+	}
+	first := awaitHLSCreate(t, firstResult)
+	if !errors.Is(first.err, errHLSWindowSuperseded) {
+		t.Fatalf("overtaken err = %v, want errHLSWindowSuperseded", first.err)
+	}
+	assertNoPersonalReservations(t, r)
+}
+
+// A start whose request ended while it met a full pool must not evict the
+// owner's idle session in that pool for a session nobody will play.
+func TestHLSRegistryGetOrCreatePersonal_EndedRequestReclaimsNothing(t *testing.T) {
+	r := newTestHLSRegistry(t)
+	window := testHLSWindow(100, 5, testPlaybackSessionID)
+
+	idle := stubHLSSession(t, testHLSWindow(100, 6, testOtherPlaybackSessionID))
+	idle.TranscodePool = hlsTranscodePoolCPU
+	defer cleanupHLSSession(idle)
+	r.sessions.Set("idle", idle, hlsPersonalSessionTTL-time.Minute)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var starts atomic.Int32
+	_, err := r.getOrCreatePersonal(ctx, "key", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		starts.Add(1)
+		cancel()
+		return nil, &hlsTranscodeCapacityError{Pool: hlsTranscodePoolCPU, MaxActive: 1}
+	}))
+	if err == nil {
+		t.Fatal("an ended request got a session")
+	}
+	must.Eq(t, "starts", starts.Load(), int32(1))
+	if r.get("idle") != idle {
+		t.Fatal("an ended request reclaimed the owner's idle session")
+	}
+	assertNoPersonalReservations(t, r)
+}
+
 // The older request's plan finishes after the newer one already claimed the
 // window: it starts nothing and ends nothing.
 func TestHLSRegistryGetOrCreatePersonal_PlanFinishingAfterANewerClaimStartsNothing(t *testing.T) {
@@ -507,7 +587,7 @@ func TestHLSRegistryClaim_RetiresOnlyTheSupersededWindow(t *testing.T) {
 	r.sessions.SetDefault(keepKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 	r.sessions.SetDefault(otherKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID + 1, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})
 
-	reservation, err := r.reservePersonal(t.Context(), hlsPlaybackWindow{ownerUserID: userID, media: movieRef(5), playbackSession: testPlaybackSessionID})
+	reservation, err := r.reservePersonal(t.Context(), "", hlsPlaybackWindow{ownerUserID: userID, media: movieRef(5), playbackSession: testPlaybackSessionID})
 	must.NoErr(t, err, "reservePersonal")
 	defer reservation.release()
 	must.NoErr(t, reservation.claim(keepKey), "claim")
@@ -863,9 +943,9 @@ func TestHLSRegistryReservePersonal_ConcurrentReplacementsKeepEachOthersWindows(
 		r.sessions.Set(key, session, hlsPersonalSessionTTL)
 	}
 
-	first, err := r.reservePersonal(t.Context(), hlsPlaybackWindow{ownerUserID: userID, media: movieRef(5), playbackSession: testPlaybackSessionID})
+	first, err := r.reservePersonal(t.Context(), "", hlsPlaybackWindow{ownerUserID: userID, media: movieRef(5), playbackSession: testPlaybackSessionID})
 	must.NoErr(t, err, "first replacement reservation error")
-	second, err := r.reservePersonal(t.Context(), hlsPlaybackWindow{ownerUserID: userID, media: movieRef(6), playbackSession: testOtherPlaybackSessionID})
+	second, err := r.reservePersonal(t.Context(), "", hlsPlaybackWindow{ownerUserID: userID, media: movieRef(6), playbackSession: testOtherPlaybackSessionID})
 	must.NoErr(t, err, "second replacement reservation error")
 
 	// Both plans fail.
@@ -911,7 +991,7 @@ func TestHLSRegistryReservePersonal_ReservationsAtLimitKeepCachedSessions(t *tes
 	}
 	r.reservations[userID] = 2
 
-	_, err := r.reservePersonal(t.Context(), hlsPlaybackWindow{ownerUserID: userID, media: movieRef(7), playbackSession: "11111111-2222-3333-4444-555555555555"})
+	_, err := r.reservePersonal(t.Context(), "", hlsPlaybackWindow{ownerUserID: userID, media: movieRef(7), playbackSession: "11111111-2222-3333-4444-555555555555"})
 	_, atPersonalCapacity := errors.AsType[*hlsPersonalSessionCapacityError](err)
 	if !atPersonalCapacity {
 		t.Fatalf("error = %v, want personal-session capacity error", err)
@@ -947,7 +1027,7 @@ func TestHLSRegistryReservePersonal_SupersededWindowsDoNotCountAgainstCap(t *tes
 		r.sessions.Set(key, session, hlsPersonalSessionTTL)
 	}
 
-	reservation, err := r.reservePersonal(t.Context(), hlsPlaybackWindow{ownerUserID: userID, media: movieRef(5), playbackSession: testPlaybackSessionID})
+	reservation, err := r.reservePersonal(t.Context(), "", hlsPlaybackWindow{ownerUserID: userID, media: movieRef(5), playbackSession: testPlaybackSessionID})
 	must.NoErr(t, err, "reservePersonal returned error")
 	reservation.release()
 
@@ -981,7 +1061,7 @@ func TestHLSRegistryReservePersonal_UpdatesCapacityBeforeBlockingTeardown(t *tes
 	}
 	resultCh := make(chan result, 1)
 	go func() {
-		reservation, err := r.reservePersonal(t.Context(), hlsPlaybackWindow{ownerUserID: userID, media: movieRef(movieID), playbackSession: testPlaybackSessionID})
+		reservation, err := r.reservePersonal(t.Context(), "", hlsPlaybackWindow{ownerUserID: userID, media: movieRef(movieID), playbackSession: testPlaybackSessionID})
 		resultCh <- result{reservation: reservation, err: err}
 	}()
 
@@ -1194,7 +1274,7 @@ func TestHLSRegistryReservationCommit_UpdatesAccountingBeforeBlockingTeardown(t 
 	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, oldSession)
 	r.sessions.Set(oldKey, oldSession, hlsPersonalSessionTTL)
 	window := hlsPlaybackWindow{ownerUserID: userID, media: movieRef(movieID), playbackSession: testPlaybackSessionID}
-	reservation, reserveErr := r.reservePersonal(t.Context(), window)
+	reservation, reserveErr := r.reservePersonal(t.Context(), newKey, window)
 	must.NoErr(t, reserveErr, "reservePersonal")
 	commitDone := make(chan struct{})
 	go func() {

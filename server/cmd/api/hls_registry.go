@@ -146,7 +146,7 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 			return existing, cacheErr
 		}
 
-		reservation, reserveErr := r.reservePersonal(ctx, window)
+		reservation, reserveErr := r.reservePersonal(ctx, key, window)
 		if reserveErr != nil {
 			return nil, reserveErr
 		}
@@ -168,7 +168,8 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 
 		startCtx := reservation.ctx
 		session, createErr := start(startCtx, 0)
-		if createErr != nil {
+		// A request that ended meanwhile reclaims nothing for itself.
+		if createErr != nil && startCtx.Err() == nil {
 			// On a full transcode pool an abandoned client may hold a permit:
 			// reclaim the owner's LRU idle session in that pool, then start
 			// again with a wait budget (parking covers permits held by
@@ -442,6 +443,7 @@ var errHLSWindowSuperseded = fmt.Errorf("a newer request for this playback repla
 
 type hlsPersonalSessionReservation struct {
 	registry *hlsSessionRegistry
+	key      string
 	window   hlsPlaybackWindow
 	// Orders the window's requests by arrival.
 	seq uint64
@@ -467,6 +469,9 @@ func (reservation *hlsPersonalSessionReservation) claim(key string) error {
 	for _, other := range r.replacing[window] {
 		if other.seq < reservation.seq {
 			other.cancel(errHLSWindowSuperseded)
+			// A request for that key arriving from now on is newer than this
+			// claim: it starts its own flight instead of joining the doomed one.
+			r.flights.Forget(other.key)
 		}
 	}
 	removed := r.windowSessionsLocked(window, key)
@@ -556,7 +561,7 @@ func (reservation *hlsPersonalSessionReservation) commit(key string, session *HL
 // Windows this start supersedes (and those other in-flight starts supersede) do
 // not count against the cap: the start retires them only once its plan
 // succeeds, so a failed replacement never ends them.
-func (r *hlsSessionRegistry) reservePersonal(ctx context.Context, window hlsPlaybackWindow) (*hlsPersonalSessionReservation, error) {
+func (r *hlsSessionRegistry) reservePersonal(ctx context.Context, key string, window hlsPlaybackWindow) (*hlsPersonalSessionReservation, error) {
 	r.personalMu.Lock()
 
 	r.sessions.DeleteExpired()
@@ -593,7 +598,7 @@ func (r *hlsSessionRegistry) reservePersonal(ctx context.Context, window hlsPlay
 
 	r.reservations[ownerUserID] = reserved + 1
 	r.nextReservation++
-	reservation := &hlsPersonalSessionReservation{registry: r, window: window, seq: r.nextReservation}
+	reservation := &hlsPersonalSessionReservation{registry: r, key: key, window: window, seq: r.nextReservation}
 	reservation.ctx, reservation.cancel = context.WithCancelCause(ctx)
 	r.replacing[window] = append(r.replacing[window], reservation)
 	r.personalMu.Unlock()

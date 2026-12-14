@@ -719,7 +719,10 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		audioTrackCopy := audioTrack
 		// Watch rooms always use legacy audio mode: room audio output is a
 		// room-level persisted setting concern, not a query-parameter one.
-		return app.createHLSSession(ctx, &source, hlsSessionRequest{
+		// The session serves every member, so its remux preflight finishes
+		// even if the member whose request started it leaves; only shutdown
+		// stops it.
+		return app.createHLSSession(context.WithoutCancel(ctx), &source, hlsSessionRequest{
 			Profile:        profile,
 			AudioTrack:     &audioTrackCopy,
 			PreloadedAudio: preloadedAudio,
@@ -937,6 +940,10 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 
 	startFallback := func() (*HLSSession, error) {
 		cleanupHLSSession(session)
+		// The client may have left while the preflight finished.
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
 		plan.params.Decision = plan.params.Decision.fallback()
 		return app.startHLSSession(ctx, &plan.params)
 	}
