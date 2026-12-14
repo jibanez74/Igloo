@@ -404,6 +404,8 @@ func (app *Application) GetMovieDetails(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	_ = tx.Rollback()
+
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
 			"movie":                movie,
@@ -470,6 +472,8 @@ func (app *Application) GetMovieTechnicalDetails(w http.ResponseWriter, r *http.
 	normalizedChapters := normalizeChaptersStartTimes(chapters, movie.Duration.Float64)
 	app.logNormalizedChapterStartTimes(movie, chapters, normalizedChapters)
 	chapters = normalizedChapters
+
+	_ = tx.Rollback()
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{

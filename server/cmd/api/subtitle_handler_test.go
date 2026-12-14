@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -327,6 +328,30 @@ func TestExtractSubtitleWebVTT_ShutdownWaitsForARunItsCallerLeft(t *testing.T) {
 	_, found := app.SubtitleVTTCache.entries.Get(cacheKey)
 	if !found {
 		t.Fatal("app.Wait.Wait() returned before the extraction was cached")
+	}
+}
+
+// Shutdown waits on app.Wait, so a run that starts after shutdown began could
+// call app.Wait.Add while app.Wait.Wait() is already waiting.
+func TestExtractSubtitleWebVTT_RefusesToStartOnceShutdownBegan(t *testing.T) {
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{}
+	app.FFmpeg = fake
+	app.HLS.shutdown()
+
+	_, err := app.extractSubtitleWebVTT(context.Background(), helpers.SubtitleCacheKey("movie", 1, testSubtitleStreamIndex), subtitleTrackRef{
+		Kind:        mediaKindMovie,
+		FileID:      1,
+		StreamIndex: testSubtitleStreamIndex,
+		SourcePath:  "/media/movie.mkv",
+	}, 0)
+
+	app.Wait.Wait()
+	if !errors.Is(err, errHLSShuttingDown) {
+		t.Fatalf("error = %v, want errHLSShuttingDown", err)
+	}
+	if fake.SubtitleCallCount() != 0 {
+		t.Fatalf("extractor call count = %d, want 0", fake.SubtitleCallCount())
 	}
 }
 

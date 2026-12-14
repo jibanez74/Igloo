@@ -48,6 +48,9 @@ type hlsSessionRegistry struct {
 	// after, and a start parked for a transcode permit gives up.
 	shutdownCtx   context.Context
 	beginShutdown context.CancelFunc
+	// Held while shutdown begins and by addWorkUnlessShuttingDown, so work
+	// admitted there is counted in wait before shutdown begins, or refused.
+	admissionMu sync.Mutex
 
 	logger        applogger.LoggerInterface
 	wait          *sync.WaitGroup
@@ -871,6 +874,18 @@ func (r *hlsSessionRegistry) shuttingDown() bool {
 	return r.shutdownCtx.Err() != nil
 }
 
+// Counts one unit of work in wait unless shutdown has begun. The caller must
+// call wait.Done when the work ends.
+func (r *hlsSessionRegistry) addWorkUnlessShuttingDown() bool {
+	r.admissionMu.Lock()
+	defer r.admissionMu.Unlock()
+	if r.shuttingDown() {
+		return false
+	}
+	r.wait.Add(1)
+	return true
+}
+
 // Done once shutdown begins; other media work stops with HLS.
 func (r *hlsSessionRegistry) shutdownContext() context.Context {
 	return r.shutdownCtx
@@ -882,7 +897,9 @@ func (r *hlsSessionRegistry) shutdownContext() context.Context {
 // publisher locks, so a creation racing shutdown is either in this snapshot or
 // refused. Returns how many sessions it stopped.
 func (r *hlsSessionRegistry) shutdown() int {
+	r.admissionMu.Lock()
 	r.beginShutdown()
+	r.admissionMu.Unlock()
 
 	r.personalMu.Lock()
 	r.roomMu.Lock()

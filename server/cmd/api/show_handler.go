@@ -103,6 +103,8 @@ func (app *Application) GetShowDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	_ = tx.Rollback()
+
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
 			"show":                 show,
@@ -170,6 +172,8 @@ func (app *Application) GetShowSeasonEpisodes(w http.ResponseWriter, r *http.Req
 			"show_id", id, "season_number", seasonNumber)
 		return
 	}
+
+	_ = tx.Rollback()
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
