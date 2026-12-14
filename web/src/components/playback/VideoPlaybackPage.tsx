@@ -442,6 +442,8 @@ export default function VideoPlaybackPage({
     const video = videoRef.current;
     if (!video) return;
 
+    // A reload can drop this press's `play` event, so the press clears it.
+    viewerPausedRef.current = false;
     try {
       await video.play();
       setPlaybackError(null);

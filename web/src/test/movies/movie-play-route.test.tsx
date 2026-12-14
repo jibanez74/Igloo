@@ -1607,9 +1607,11 @@ describe("movie play route HEVC copy", () => {
     // second decode failure then switches to a transcode, which plays on only
     // if the viewer was still playing.
     it.each([
-      ["plays the transcode for a viewer who was playing", false, true],
-      ["leaves the transcode paused after a Pause during recovery", true, false],
-    ])("%s", async (_name, pressPause, wantPlay) => {
+      ["plays the transcode for a viewer who was playing", [], true],
+      ["leaves the transcode paused after a Pause during recovery", ["Pause"], false],
+      // The reload drops the Play's queued `play` event; the press itself counts.
+      ["plays the transcode after a Pause and a Play during recovery", ["Pause", "Play"], true],
+    ])("%s", async (_name, presses: string[], wantPlay) => {
       mockMovieApi({ technical: hevcTechnicalDetails });
       const { router } = await renderMovieRoute(
         "mode=remux&audio_track=0&subtitle_track=off&start=900",
@@ -1628,8 +1630,10 @@ describe("movie play route HEVC copy", () => {
 
       act(() => hls.trigger("hlsError", fatalMediaError));
       paused = true;
-      if (pressPause) {
-        fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      for (const press of presses) {
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${press}`) }));
+        });
       }
       act(() => hls.trigger("hlsError", fatalMediaError));
 
