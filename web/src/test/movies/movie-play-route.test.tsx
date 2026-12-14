@@ -980,6 +980,67 @@ describe("movie play route technical details", () => {
   });
 });
 
+describe("movie play route Try again after a playback failure", () => {
+  const MEDIA_ERR_NETWORK = 2;
+
+  beforeEach(() => {
+    stubMediaElement();
+    capabilities.nativeHls = false;
+    vi.stubGlobal("MediaError", {
+      MEDIA_ERR_ABORTED: 1,
+      MEDIA_ERR_NETWORK,
+      MEDIA_ERR_DECODE,
+      MEDIA_ERR_SRC_NOT_SUPPORTED,
+    });
+  });
+
+  function watchTo(video: HTMLVideoElement, timeSec: number) {
+    video.currentTime = timeSec;
+    act(() => {
+      video.dispatchEvent(new Event("timeupdate"));
+    });
+  }
+
+  // The URL start is only rewritten by a rebase, so a direct play watched for
+  // an hour still carried the start it opened with, and Try again reloaded
+  // there with the resume offer already spent.
+  it("restarts where the failure interrupted, not at the URL start", async () => {
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    watchTo(await movieVideo(), 4800.6);
+
+    failMedia(await movieVideo(), MEDIA_ERR_NETWORK);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "A network error interrupted video playback.",
+    );
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    expect(await movieVideo()).toBeInTheDocument();
+    await waitFor(() => expect(searchOf(router).start).toBe(4800));
+    expect(searchOf(router).mode).toBe("direct");
+  });
+
+  // Before metadata the element reports 0, which is not where the viewer was.
+  it("keeps the URL start when the stream failed before it played", async () => {
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+
+    failMedia(video, MEDIA_ERR_NETWORK);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    expect(await movieVideo()).toBeInTheDocument();
+    expect(searchOf(router).start).toBe(900);
+  });
+});
+
 describe("movie play route HEVC copy", () => {
   const hevcTechnicalDetails: MovieTechnicalDetailsResponse = {
     ...technicalDetails,

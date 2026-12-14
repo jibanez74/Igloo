@@ -763,7 +763,17 @@ export default function VideoPlaybackPage({
           carriedPlayRef.current = false;
           setPlaybackError(null);
           setPlaying(false);
-          setPlayhead(0);
+          // The URL start is only rewritten by a rebase, so it can be far
+          // behind the failure. A failure before metadata leaves the playhead
+          // at 0, which is not a position: the URL start stands.
+          const failedAtSec = clampTime(currentTimeRef.current);
+          if (failedAtSec > 0) {
+            onNavigateSearch((prev) => ({
+              ...prev,
+              start: Math.floor(failedAtSec),
+            }));
+          }
+          setPlayhead(failedAtSec);
           setDuration(0);
         }}
         backButtonRef={backButtonRef}
