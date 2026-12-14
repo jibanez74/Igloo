@@ -783,9 +783,12 @@ export default function VideoPlaybackPage({
       retryPositionRef.current === null
         ? null
         : clampTime(retryPositionRef.current);
+    // At the press, not after the wait below, and not the retry position:
+    // leaving meanwhile would save it as watched to there.
+    setPlayhead(0);
     // Offline, the navigation waits on the session check and the error would
-    // never clear: the retry runs from the URL start, and the position is
-    // kept for the next press.
+    // never clear: the retry runs from the URL start. The position is kept
+    // for the next press unless that stream starts first.
     if (
       retryAtSec !== null &&
       Math.floor(retryAtSec) !== start &&
@@ -802,8 +805,6 @@ export default function VideoPlaybackPage({
     }
     setPlaybackError(null);
     setPlaying(false);
-    // Not the retry position: leaving now would save it as watched to there.
-    setPlayhead(0);
     setDuration(0);
   };
 
