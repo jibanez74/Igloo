@@ -128,6 +128,10 @@ export default function VideoPlaybackPage({
   // played to. Null until one is known. Not the playhead, which a source
   // that has not moved sets to where its own clock starts.
   const retryPositionRef = useRef<number | null>(null);
+  // Position navigations still to render. Until then the old source plays
+  // on, and its reports must not replace the position just chosen.
+  const positionNavigationsRef = useRef(0);
+  const retryPendingRef = useRef(false);
   const durationRef = useRef(0);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
   const pendingAutoPlayOnLoadRef = useRef(search.autoplay === true);
@@ -215,7 +219,6 @@ export default function VideoPlaybackPage({
     isHlsPlayback,
     playbackStartSec,
     requestedHlsStartSec,
-    actualHlsStartSec,
     streamUrl,
     subtitleInfo,
     playbackTiming,
@@ -274,11 +277,9 @@ export default function VideoPlaybackPage({
     setCurrentTime(timeSec);
   };
 
-  const reportPlayhead = (timeSec: number) => {
+  const reportPlayhead = (timeSec: number, moved: boolean) => {
     setPlayhead(timeSec);
-    // At its start (0, or an HLS window's) the source has not moved: after a
-    // reset, a recovery or a failed load it reads the same.
-    if (timeSec > actualHlsStartSec) {
+    if (moved && positionNavigationsRef.current === 0) {
       retryPositionRef.current = timeSec;
     }
   };
@@ -341,6 +342,7 @@ export default function VideoPlaybackPage({
       setStreamReloadKey((prev) => prev + 1);
     }
 
+    positionNavigationsRef.current += 1;
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
@@ -349,7 +351,9 @@ export default function VideoPlaybackPage({
         subtitleTrack: resolvedSubtitleTrack,
       }),
       start: Math.floor(clampedTargetTime),
-    }));
+    })).finally(() => {
+      positionNavigationsRef.current -= 1;
+    });
   };
 
   const switchModeAfterFailure = ({
@@ -721,7 +725,7 @@ export default function VideoPlaybackPage({
       subtitleTrack={subtitleInfo}
       startSec={playbackStartSec}
       sessionStartSec={requestedHlsStartSec}
-      onStartApplied={reportPlayhead}
+      onStartApplied={(sec) => reportPlayhead(sec, true)}
       onSessionLost={streamWindow.sessionLost}
       onCapacityBusy={streamWindow.capacityBusy}
       onManifestLoaded={streamWindow.manifestLoaded}
@@ -768,6 +772,8 @@ export default function VideoPlaybackPage({
     ) : null;
 
   const retryPlayback = async () => {
+    // A second press while the URL is still changing.
+    if (retryPendingRef.current) return;
     if (techError) void refetchTech();
     streamWindow.resetRecovery();
     carriedPlayRef.current = false;
@@ -777,13 +783,15 @@ export default function VideoPlaybackPage({
       retryPositionRef.current === null
         ? null
         : clampTime(retryPositionRef.current);
-    if (retryAtSec !== null) {
+    if (retryAtSec !== null && Math.floor(retryAtSec) !== start) {
       // Before the error clears: that remounts the player, which would open
       // the old start's stream first.
+      retryPendingRef.current = true;
       await onNavigateSearch((prev) => ({
         ...prev,
         start: Math.floor(retryAtSec),
       }));
+      retryPendingRef.current = false;
     }
     setPlaybackError(null);
     setPlaying(false);

@@ -1688,7 +1688,7 @@ describe("VideoPlayer title time", () => {
     Object.defineProperty(video, "duration", { configurable: true, value: 300 });
     fireEvent(video, new Event("durationchange"));
 
-    expect(onTimeUpdate).toHaveBeenLastCalledWith(1002);
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(1002, true);
     expect(onDurationChange).toHaveBeenLastCalledWith(1290);
   });
 
@@ -1704,7 +1704,18 @@ describe("VideoPlayer title time", () => {
     });
     playTo(video, 19);
 
-    expect(onTimeUpdate).toHaveBeenLastCalledWith(1000);
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(1000, true);
+  });
+
+  // A load, a reset and a media recovery all leave the element at 0, so a
+  // reading there is not where the viewer played to.
+  it("says when a reading is the start of the source's own clock", async () => {
+    const onTimeUpdate = vi.fn();
+    const { video } = await renderSessionPlayer({ onTimeUpdate });
+
+    playTo(video, 0);
+
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(990, false);
   });
 
   it("reports a lost session and a pre-recovery playhead in the title", async () => {
@@ -1892,7 +1903,7 @@ describe("VideoPlayer HLS seek reporting", () => {
     await settleSeeks();
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
     playTo(video, 4);
-    expect(onTimeUpdate).toHaveBeenLastCalledWith(994);
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(994, true);
   });
 
   it("holds a seek before the session's start", async () => {

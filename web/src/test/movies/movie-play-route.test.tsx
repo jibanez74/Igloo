@@ -1097,9 +1097,11 @@ describe("movie play route Try again after a playback failure", () => {
     seekToStart(video);
     watchTo(video, 0);
 
-    await failAndRetry(MEDIA_ERR_NETWORK);
+    const retried = await failAndRetry(MEDIA_ERR_NETWORK);
 
     expect(searchOf(router).start).toBe(0);
+    reportMetadata(retried);
+    expect(retried.currentTime).toBe(0);
   });
 
   // Resume moves the URL start while the playhead still says where the old
@@ -1179,9 +1181,34 @@ describe("movie play route Try again after a playback failure", () => {
 
   // The target is held while its rebase settles, with the old window still up.
   it("restarts at a far seek the window failed under", async () => {
-    const { router, video } = await openRemux();
+    const { fetchMock, router, video } = await openRemux();
     watchTo(video, 610.2);
     seekToStart(video);
+    // Still held: the old window is the one that fails.
+    expect(searchOf(router).start).toBe(900);
+    expect(manifestStarts(fetchMock)).toEqual(["890"]);
+
+    await failAndRetry(MEDIA_ERR_DECODE);
+
+    expect(searchOf(router).start).toBe(0);
+  });
+
+  // The old window plays on until the URL's new start has rendered, and its
+  // reports came after the target was recorded.
+  it("keeps a far seek's target over the old window's last reports", async () => {
+    const { router, video } = await openRemux();
+    watchTo(video, 610.2);
+    const navigate = router.navigate.bind(router);
+    vi.spyOn(router, "navigate").mockImplementation((options) => {
+      const navigation = navigate(options);
+      // The rebase has started and has not rendered.
+      video.dispatchEvent(new Event("timeupdate"));
+      return navigation;
+    });
+
+    seekToStart(video);
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    vi.mocked(router.navigate).mockRestore();
 
     await failAndRetry(MEDIA_ERR_DECODE);
 
