@@ -153,6 +153,11 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 	// Buffered: a caller whose ctx ended stops reading, and the send must not
 	// strand this goroutine before its app.Wait.Done.
 	results := make(chan singleflight.Result, 1)
+	// HLS shutdown begins before the HTTP server drains, so a request still
+	// running when shutdown reaches app.Wait.Wait() has already returned here.
+	if app.HLS.shutdownContext().Err() != nil {
+		return nil, errHLSShuttingDown
+	}
 	app.Wait.Add(1)
 	go func() {
 		defer app.Wait.Done()
