@@ -42,6 +42,8 @@ type MockMusicFetchOptions = {
   tracksFailing?: { current: boolean };
   /** The first page says there is more; the next page fails once with a 503. */
   failFirstNextTracksPage?: boolean;
+  /** The library's size by the time the next page answers; 3 by default. */
+  nextTracksPageTotal?: number;
   failFirstPlaylistsRequest?: boolean;
   failFirstLikedTracksRequest?: boolean;
 };
@@ -134,7 +136,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
 
           return {
             tracks: [track(3, "Cascade")],
-            total: 3,
+            total: options.nextTracksPageTotal ?? 3,
             offset: TRACKS_INFINITE_PAGE_SIZE,
             limit: TRACKS_INFINITE_PAGE_SIZE,
             has_more: false,
@@ -397,6 +399,23 @@ describe("music route tracks tab", () => {
     const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
     expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2]);
     expect(options).toEqual({ startTrackId: 2, libraryTotal: 3 });
+  });
+
+  // A scan that adds tracks while the list loads makes the first page's count
+  // too small, and a queue told that count would stop at the loaded rows.
+  it("tells a row's queue the newest page's count of the library", async () => {
+    const user = userEvent.setup();
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+      nextTracksPageTotal: 5,
+    });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await user.click(await screen.findByRole("button", { name: "Play Cascade" }));
+
+    const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
+    expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2, 3]);
+    expect(options).toEqual({ startTrackId: 3, libraryTotal: 5 });
   });
 
   it("labels the virtualized track list and track action menus", async () => {

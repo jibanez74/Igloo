@@ -122,6 +122,21 @@ function trackCounter(page: Page) {
   return page.getByText(/^Track \d+ of \d+$/);
 }
 
+// The play button of whichever row the virtual list has put nearest the middle
+// of the screen: which rows are mounted depends on the scroll position.
+function rowInTheMiddle(page: Page) {
+  return page.evaluate(() => {
+    const middle = window.innerHeight / 2;
+    const offCentre = (button: HTMLElement) =>
+      Math.abs(button.getBoundingClientRect().top - middle);
+    const buttons = [
+      ...document.querySelectorAll<HTMLElement>('button[aria-label^="Play Track "]'),
+    ].filter((button) => offCentre(button) < middle);
+    buttons.sort((a, b) => offCentre(a) - offCentre(b));
+    return buttons[0]?.getAttribute("aria-label") ?? "";
+  });
+}
+
 async function openPlaylist(page: Page) {
   await page.goto(`/music/playlist/${PLAYLIST_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Long Haul" })).toBeVisible();
@@ -189,6 +204,38 @@ test("a row plays on through the whole playlist", async ({ page }) => {
   await expect(trackCounter(page)).toHaveText(`Track 3 of ${TOTAL_TRACKS}`);
   await expect(page.getByRole("heading", { level: 1, name: "Track 3" })).toBeVisible();
   expect(trackPageRequests).toEqual(PAGE_OFFSETS);
+});
+
+// The last page landing swaps the virtual list for the draggable one an
+// editor gets. Its chunk used to load behind a spinner, which collapsed the
+// page and threw a reader who pressed a row deep in the list back to the top.
+test("a row deep in an editable playlist keeps the reader's place", async ({ page }) => {
+  await mockPlaylistApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+
+  await openPlaylist(page);
+  await expect(page.getByRole("button", { name: "Play Track 1", exact: true })).toBeVisible();
+
+  await page.evaluate(() => window.scrollBy(0, 1500));
+  await expect.poll(() => rowInTheMiddle(page)).not.toBe("");
+  const label = await rowInTheMiddle(page);
+  const position = label.replace("Play Track ", "");
+  const scrolledTo = await page.evaluate(() => window.scrollY);
+  expect(scrolledTo).toBeGreaterThan(1000);
+
+  // By keyboard: a pointer click may scroll the page itself to reach the row,
+  // which is the very thing measured here.
+  await page.getByRole("button", { name: label, exact: true }).press("Enter");
+
+  // The whole playlist is queued, so every page landed and the lists swapped.
+  await expect(trackCounter(page)).toHaveText(`Track ${position} of ${TOTAL_TRACKS}`);
+  // Back to the page behind the expanded player.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Drag to reorder" })).toHaveCount(TOTAL_TRACKS);
+
+  // Within a row of where it was: the collapse sent it to 0.
+  const scrolledNow = await page.evaluate(() => window.scrollY);
+  expect(Math.abs(scrolledNow - scrolledTo)).toBeLessThan(80);
 });
 
 test("playback starts on the loaded page while the rest downloads behind it", async ({

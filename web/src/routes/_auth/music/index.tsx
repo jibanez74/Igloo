@@ -390,7 +390,9 @@ function TracksTabContent() {
 
   const pages = data?.pages ?? [];
 
-  const totalTracks = pages[0]?.total ?? 0;
+  // The newest page's count: a row's queue walks the library up to it, and
+  // the first page's is stale once a scan has added tracks.
+  const totalTracks = pages.at(-1)?.total ?? 0;
 
   const allTracks = pages.flatMap(page => page.tracks);
 

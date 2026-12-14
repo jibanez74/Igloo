@@ -309,6 +309,29 @@ describe("music playlist route", () => {
     expect(screen.getByText("Alabaster")).toBeInTheDocument();
   });
 
+  // The row's own track plays whatever the later pages do, so their failure
+  // is not worded as a failed play.
+  it("says the rest could not be loaded when a page fails after a row started", async () => {
+    const user = userEvent.setup();
+    audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
+    const mock = roadTrip({ track_count: 3 });
+    mockPlaylistFetch(mock, {
+      [TRACKS_PAGE_URL(0)]: { tracks: mock.tracks, total: 3, has_more: true, next_offset: 2 },
+      [TRACKS_PAGE_URL(2)]: () =>
+        jsonResponse({ error: true, message: "tracks query failed" }, 503),
+    });
+
+    await renderRoute("/music/playlist/21");
+    await user.click(await screen.findByRole("button", { name: "Play Alabaster" }));
+
+    await waitFor(() => {
+      expect(showActionFailedMock).toHaveBeenCalledWith(
+        "load the rest of the playlist",
+        "Only 2 of 3 tracks could be loaded.",
+      );
+    });
+  });
+
   describe("loading the rest of a playing playlist", () => {
     const pages = [
       [

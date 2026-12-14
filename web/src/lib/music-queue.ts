@@ -155,37 +155,43 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   };
 
   const fetchPlayAllBatch = async (forQueueId: number) => {
-    if (playAllOffset >= playAllTotal) {
-      return [];
+    // More than one page when a page only repeats queued tracks: a listener on
+    // the last track has nowhere to step, so nothing would ask again.
+    while (playAllOffset < playAllTotal) {
+      const offset = playAllOffset;
+
+      const response = await deps.getTracksPaginated(
+        TRACKS_INFINITE_PAGE_SIZE,
+        offset,
+      );
+      // Before the cursor moves: a restart reset it, and moving it now would
+      // skip a page the new queue never fetched.
+      if (response.error || queueId !== forQueueId) {
+        return [];
+      }
+
+      // The library shrank under us: treat the cursor as the end.
+      if (response.data.tracks.length === 0) {
+        playAllTotal = offset;
+        return [];
+      }
+
+      playAllOffset = offset + response.data.tracks.length;
+      // The total the queue opened with is a count from before it started.
+      playAllTotal = response.data.total;
+
+      // A track added to the library behind the cursor shifts the offsets, and
+      // the page repeats tracks the last one ended on.
+      const queued = new Set(entries.map(entry => entry.track.id));
+      const fresh = response.data.tracks.filter(
+        track => !queued.has(track.id),
+      );
+      if (fresh.length > 0) {
+        return toQueueEntries(fresh);
+      }
     }
 
-    // Read before the await, never after: a restart resets it, and a later `+=`
-    // would skip a page the new queue never fetched.
-    const offset = playAllOffset;
-
-    const response = await deps.getTracksPaginated(
-      TRACKS_INFINITE_PAGE_SIZE,
-      offset,
-    );
-    if (response.error || queueId !== forQueueId) {
-      return [];
-    }
-
-    // The library shrank under us: treat the cursor as the end.
-    if (response.data.tracks.length === 0) {
-      playAllTotal = offset;
-      return [];
-    }
-
-    playAllOffset = offset + response.data.tracks.length;
-
-    // A track added to the library behind the cursor shifts the offsets, and
-    // the page repeats tracks the last one ended on.
-    const queued = new Set(entries.map(entry => entry.track.id));
-
-    return toQueueEntries(
-      response.data.tracks.filter(track => !queued.has(track.id)),
-    );
+    return [];
   };
 
   const refill = async (forQueueId: number, forMode: EndlessMode) => {
@@ -281,9 +287,9 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     /**
      * Replaces the queue and returns its id, which later work names so it is
      * dropped once the queue ended; null when `startTrackId` is not among
-     * `tracks` or there are none. A repeated id plays once. libraryTotal:
-     * `tracks` are the head of the library's track list, of that many, and
-     * the queue goes on from where they end as Play all does.
+     * `tracks` or there are none. A repeated id plays once. libraryTotal: the
+     * library's track count; `tracks` are the head of its list, and the queue
+     * goes on from where they end as Play all does.
      */
     start: (
       tracks: PlayableTrackData[],
