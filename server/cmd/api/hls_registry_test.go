@@ -331,15 +331,32 @@ func TestHLSRegistryGetOrCreatePersonal_RequestAfterTheClaimStartsAFreshFlight(t
 
 	back := stubHLSSession(t, window)
 	defer cleanupHLSSession(back)
+	backStarted := make(chan struct{})
+	releaseBack := make(chan struct{})
 	backResult := goGetOrCreatePersonal(r, context.Background(), "start=10", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		close(backStarted)
+		<-releaseBack
 		return back, nil
 	}))
+	<-backStarted
+	// The seek back's own claim passes the overtaken reservation again, which
+	// must not forget the seek back's flight: a duplicate joins it.
+	var duplicateStarts atomic.Int32
+	duplicateResult := goGetOrCreatePersonal(r, context.Background(), "start=10", window, planOnly(func(context.Context, time.Duration) (*HLSSession, error) {
+		duplicateStarts.Add(1)
+		return stubHLSSession(t, window), nil
+	}))
+	time.Sleep(50 * time.Millisecond)
+	close(releaseBack)
 	created := awaitHLSCreate(t, backResult)
 	close(unwind)
 	must.NoErr(t, created.err, "seek back")
 	if created.session != back {
 		t.Fatal("the seek back joined the overtaken flight")
 	}
+	duplicate := awaitHLSCreate(t, duplicateResult)
+	must.NoErr(t, duplicate.err, "duplicate")
+	must.Eq(t, "duplicate starts", duplicateStarts.Load(), int32(0))
 	if r.get("start=10") != back {
 		t.Fatal("the seek back is not published")
 	}
@@ -374,8 +391,10 @@ func TestHLSRegistryGetOrCreatePersonal_EndedRequestReclaimsNothing(t *testing.T
 		cancel()
 		return nil, &hlsTranscodeCapacityError{Pool: hlsTranscodePoolCPU, MaxActive: 1}
 	}))
-	if err == nil {
-		t.Fatal("an ended request got a session")
+	// Its cancellation, not the capacity error, so a live joined request
+	// reruns the start.
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	must.Eq(t, "starts", starts.Load(), int32(1))
 	if r.get("idle") != idle {

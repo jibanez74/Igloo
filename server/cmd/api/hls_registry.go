@@ -168,14 +168,17 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 
 		startCtx := reservation.ctx
 		session, createErr := start(startCtx, 0)
-		// A request that ended meanwhile reclaims nothing for itself.
-		if createErr != nil && startCtx.Err() == nil {
+		if createErr != nil {
 			// On a full transcode pool an abandoned client may hold a permit:
 			// reclaim the owner's LRU idle session in that pool, then start
 			// again with a wait budget (parking covers permits held by
 			// genuinely playing streams). Past the budget: 503 + Retry-After.
+			// A request that ended meanwhile reclaims nothing and answers its
+			// cancellation, so a live joined request reruns the start.
 			capErr, atCapacity := errors.AsType[*hlsTranscodeCapacityError](createErr)
-			if atCapacity {
+			if atCapacity && startCtx.Err() != nil {
+				createErr = context.Cause(startCtx)
+			} else if atCapacity {
 				reclaimed := r.reclaimIdlePersonal(window.ownerUserID, capErr.Pool)
 				if !reclaimed {
 					r.logger.Info("hls limiter reclaim found no idle session",
@@ -445,6 +448,8 @@ type hlsPersonalSessionReservation struct {
 	registry *hlsSessionRegistry
 	key      string
 	window   hlsPlaybackWindow
+	// Set, under personalMu, once a newer claim overtakes this reservation.
+	overtaken bool
 	// Orders the window's requests by arrival.
 	seq uint64
 	// Derived from the request's context; a newer claim on the window cancels
@@ -467,10 +472,12 @@ func (reservation *hlsPersonalSessionReservation) claim(key string) error {
 	}
 	r.claimed[window] = reservation.seq
 	for _, other := range r.replacing[window] {
-		if other.seq < reservation.seq {
+		if other.seq < reservation.seq && !other.overtaken {
+			other.overtaken = true
 			other.cancel(errHLSWindowSuperseded)
 			// A request for that key arriving from now on is newer than this
 			// claim: it starts its own flight instead of joining the doomed one.
+			// Only once: by a later claim the key's flight may be a newer one.
 			r.flights.Forget(other.key)
 		}
 	}

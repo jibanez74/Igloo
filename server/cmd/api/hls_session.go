@@ -719,10 +719,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 		audioTrackCopy := audioTrack
 		// Watch rooms always use legacy audio mode: room audio output is a
 		// room-level persisted setting concern, not a query-parameter one.
-		// The session serves every member, so its remux preflight finishes
-		// even if the member whose request started it leaves; only shutdown
-		// stops it.
-		return app.createHLSSession(context.WithoutCancel(ctx), &source, hlsSessionRequest{
+		return app.createHLSSession(ctx, &source, hlsSessionRequest{
 			Profile:        profile,
 			AudioTrack:     &audioTrackCopy,
 			PreloadedAudio: preloadedAudio,
@@ -938,20 +935,26 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		return session, nil
 	}
 
+	// Nobody is left to play the result once the client leaves, a newer
+	// request replaces this one, or shutdown begins: stop rather than wait out
+	// the preflight and then start a fallback. A watch room's session serves
+	// every member, so only shutdown stops its preflight.
+	preflightCtx := ctx
+	if plan.params.IsRoom {
+		preflightCtx = context.WithoutCancel(ctx)
+	}
+
 	startFallback := func() (*HLSSession, error) {
 		cleanupHLSSession(session)
 		// The client may have left while the preflight finished.
-		if ctx.Err() != nil {
-			return nil, context.Cause(ctx)
+		if preflightCtx.Err() != nil {
+			return nil, context.Cause(preflightCtx)
 		}
 		plan.params.Decision = plan.params.Decision.fallback()
-		return app.startHLSSession(ctx, &plan.params)
+		return app.startHLSSession(preflightCtx, &plan.params)
 	}
 
-	// Nobody is left to play the result once the client leaves, a newer
-	// request replaces this one, or shutdown begins: stop rather than wait out
-	// the preflight and then start a fallback.
-	waitCtx, cancelWait := context.WithCancel(ctx)
+	waitCtx, cancelWait := context.WithCancel(preflightCtx)
 	defer cancelWait()
 	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelWait)
 	defer stopOnShutdown()
@@ -967,7 +970,7 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		if app.HLS.shuttingDown() {
 			return nil, errHLSShuttingDown
 		}
-		return nil, context.Cause(ctx)
+		return nil, context.Cause(preflightCtx)
 	}
 	if waitErr != nil {
 		// Preflight wait failures can be transient (timeout, early exit,
