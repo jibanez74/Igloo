@@ -684,8 +684,8 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 		}
 		// Rerunning the plan after a capacity refusal avoids repaying the
 		// remux preflight.
-		return func(acquireWait time.Duration) (*HLSSession, error) {
-			return app.runHLSSessionPlan(ctx, plan, acquireWait)
+		return func(startCtx context.Context, acquireWait time.Duration) (*HLSSession, error) {
+			return app.runHLSSessionPlan(startCtx, plan, acquireWait)
 		}, nil
 	})
 	return session, target.key, err
@@ -935,17 +935,43 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		return session, nil
 	}
 
+	// Nobody is left to play the result once the client leaves, a newer
+	// request replaces this one, or shutdown begins: stop rather than wait out
+	// the preflight and then start a fallback. A watch room's session serves
+	// every member, so only shutdown stops its preflight.
+	preflightCtx := ctx
+	if plan.params.IsRoom {
+		preflightCtx = context.WithoutCancel(ctx)
+	}
+
 	startFallback := func() (*HLSSession, error) {
 		cleanupHLSSession(session)
 		plan.params.Decision = plan.params.Decision.fallback()
-		return app.startHLSSession(ctx, &plan.params)
+		return app.startHLSSession(preflightCtx, &plan.params)
 	}
 
+	waitCtx, cancelWait := context.WithCancel(preflightCtx)
+	defer cancelWait()
+	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelWait)
+	defer stopOnShutdown()
+
 	checked, waitErr := waitForRemuxPreflight(
+		waitCtx,
 		session,
 		helpers.HLS_REMUX_PREVALIDATE_SEGMENTS,
 		hlsRemuxPrevalidateTimeout,
 	)
+	// Checked even when the sample was ready, so a request that ended stores
+	// no verdict and publishes nothing.
+	// Shutdown is checked directly as well: its AfterFunc runs on its own
+	// goroutine and may not have cancelled waitCtx yet.
+	if waitCtx.Err() != nil || app.HLS.shuttingDown() {
+		cleanupHLSSession(session)
+		if app.HLS.shuttingDown() {
+			return nil, errHLSShuttingDown
+		}
+		return nil, context.Cause(preflightCtx)
+	}
 	if waitErr != nil {
 		// Preflight wait failures can be transient (timeout, early exit,
 		// partial output), so fall back without persisting an unsafe remux

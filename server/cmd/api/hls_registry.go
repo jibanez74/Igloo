@@ -32,7 +32,11 @@ type hlsSessionRegistry struct {
 	// In-flight reservations whose start will retire the owner's cached
 	// windows; those windows keep serving but are not counted against the cap,
 	// since the reservation stands in for them.
-	replacing map[hlsPlaybackWindow]int
+	replacing map[hlsPlaybackWindow][]*hlsPersonalSessionReservation
+	// The newest reservation per window that got past its plan. An older one
+	// may no longer retire or publish: the newest request for a window wins.
+	claimed         map[hlsPlaybackWindow]uint64
+	nextReservation uint64
 
 	roomMu     sync.Mutex
 	tombstones *cache.Cache
@@ -67,7 +71,8 @@ type hlsRegistryConfig struct {
 func newHLSSessionRegistry(config hlsRegistryConfig) *hlsSessionRegistry {
 	r := &hlsSessionRegistry{
 		reservations:       make(map[int64]int),
-		replacing:          make(map[hlsPlaybackWindow]int),
+		replacing:          make(map[hlsPlaybackWindow][]*hlsPersonalSessionReservation),
+		claimed:            make(map[hlsPlaybackWindow]uint64),
 		maxPersonalPerUser: config.MaxPersonalSessionsPerUser,
 		tombstones:         cache.New(hlsRoomSessionTTL, hlsSessionCacheSweep),
 		cpuLimiter:         newHLSTranscodeLimiter(hlsTranscodePoolCPU, config.MaxCPUTranscodes),
@@ -124,7 +129,8 @@ func (r *hlsSessionRegistry) flight(ctx context.Context, key string, create func
 const hlsSessionFlightAttempts = 3
 
 // Starts one planned session, parking up to acquireWait for a transcode permit.
-type hlsSessionStart func(acquireWait time.Duration) (*HLSSession, error)
+// ctx ends when the client leaves or a newer request for the window claims it.
+type hlsSessionStart func(ctx context.Context, acquireWait time.Duration) (*HLSSession, error)
 
 // plan runs once the owner holds a reservation; the windows it supersedes end
 // only after it succeeds, so a failed replacement never stops them.
@@ -140,7 +146,7 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 			return existing, cacheErr
 		}
 
-		reservation, reserveErr := r.reservePersonal(window)
+		reservation, reserveErr := r.reservePersonal(ctx, key, window)
 		if reserveErr != nil {
 			return nil, reserveErr
 		}
@@ -148,27 +154,36 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 
 		start, planErr := plan()
 		if planErr != nil {
-			return nil, planErr
+			return nil, reservation.supersededOr(planErr)
 		}
 
-		// Only now that the replacement has a plan does it end the windows it
-		// supersedes: their FFmpeg is stopped before the new one starts,
-		// handing back the permit and the CPU it needs. A request canceled
-		// meanwhile could not start a replacement, so it leaves them playing.
-		ctxErr := ctx.Err()
-		if ctxErr != nil {
-			return nil, ctxErr
+		// Only now that the replacement has a plan does it end what it
+		// supersedes: the window's cached sessions, whose FFmpeg is stopped
+		// before the new one starts, handing back the permit and the CPU it
+		// needs, and any older start for the window still in flight.
+		claimErr := reservation.claim(key)
+		if claimErr != nil {
+			return nil, reservation.supersededOr(claimErr)
 		}
-		r.retireSuperseded(window, key)
 
-		session, createErr := start(0)
+		startCtx := reservation.ctx
+		// Retiring the displaced sessions waits for their FFmpeg to stop, and a
+		// newer claim or the client leaving may land meanwhile.
+		if startCtx.Err() != nil {
+			return nil, reservation.supersededOr(context.Cause(startCtx))
+		}
+		session, createErr := start(startCtx, 0)
 		if createErr != nil {
 			// On a full transcode pool an abandoned client may hold a permit:
 			// reclaim the owner's LRU idle session in that pool, then start
 			// again with a wait budget (parking covers permits held by
 			// genuinely playing streams). Past the budget: 503 + Retry-After.
+			// A request that ended meanwhile reclaims nothing and answers its
+			// cancellation, so a live joined request reruns the start.
 			capErr, atCapacity := errors.AsType[*hlsTranscodeCapacityError](createErr)
-			if atCapacity {
+			if atCapacity && startCtx.Err() != nil {
+				createErr = context.Cause(startCtx)
+			} else if atCapacity {
 				reclaimed := r.reclaimIdlePersonal(window.ownerUserID, capErr.Pool)
 				if !reclaimed {
 					r.logger.Info("hls limiter reclaim found no idle session",
@@ -177,11 +192,16 @@ func (r *hlsSessionRegistry) getOrCreatePersonal(
 						"pool", capErr.Pool.String(),
 					)
 				}
-				session, createErr = start(hlsTranscodeAcquireWait)
+				// The reclaim waits for teardown; the request may end meanwhile.
+				if startCtx.Err() != nil {
+					createErr = context.Cause(startCtx)
+				} else {
+					session, createErr = start(startCtx, hlsTranscodeAcquireWait)
+				}
 			}
 		}
 		if createErr != nil {
-			return nil, createErr
+			return nil, reservation.supersededOr(createErr)
 		}
 		session.OwnerUserID = window.ownerUserID
 
@@ -283,14 +303,6 @@ func (r *hlsSessionRegistry) stopPlayback(window hlsPlaybackWindow) {
 	r.personalMu.Unlock()
 
 	cleanupHLSSessions(sessions)
-}
-
-func (r *hlsSessionRegistry) retireSuperseded(window hlsPlaybackWindow, keepKey string) {
-	r.personalMu.Lock()
-	removed := r.windowSessionsLocked(window, keepKey)
-	r.personalMu.Unlock()
-
-	r.retireDisplaced(removed)
 }
 
 // Requires personalMu. Removes only this client's windows (same media and
@@ -438,10 +450,69 @@ func canAccessPersonalHLSSession(session *HLSSession, media mediaRef, ownerUserI
 		session.OwnerUserID == ownerUserID
 }
 
+// A newer request for the same window replaced this one before it published.
+// It reads as a lost session: the client already moved on.
+var errHLSWindowSuperseded = fmt.Errorf("a newer request for this playback replaced it: %w", errHLSSessionNotFound)
+
 type hlsPersonalSessionReservation struct {
 	registry *hlsSessionRegistry
+	key      string
 	window   hlsPlaybackWindow
-	once     sync.Once
+	// Set, under personalMu, once a newer claim overtakes this reservation.
+	overtaken bool
+	// Orders the window's requests by arrival.
+	seq uint64
+	// Derived from the request's context; a newer claim on the window cancels
+	// it with errHLSWindowSuperseded.
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	once   sync.Once
+}
+
+// Fails when the request was canceled, a newer claim on the window included;
+// otherwise retires the window's cached sessions (except key) and cancels the
+// window's older starts still in flight.
+func (reservation *hlsPersonalSessionReservation) claim(key string) error {
+	r := reservation.registry
+	window := reservation.window
+	r.personalMu.Lock()
+	if reservation.ctx.Err() != nil {
+		r.personalMu.Unlock()
+		return context.Cause(reservation.ctx)
+	}
+	r.claimed[window] = reservation.seq
+	for _, other := range r.replacing[window] {
+		if other.seq < reservation.seq && !other.overtaken {
+			other.overtaken = true
+			other.cancel(errHLSWindowSuperseded)
+			// A request for that key arriving from now on is newer than this
+			// claim: it starts its own flight instead of joining the doomed one.
+			// Only once: by a later claim the key's flight may be a newer one.
+			r.flights.Forget(other.key)
+		}
+	}
+	removed := r.windowSessionsLocked(window, key)
+	r.personalMu.Unlock()
+
+	r.retireDisplaced(removed)
+	return nil
+}
+
+// A start canceled by a newer claim fails with whatever its wait returned
+// (context.Canceled, a limiter error); report it as superseded instead, so a
+// joined request does not rerun the creation and cancel the newer one.
+// The overtaken flag decides, not the context cause: a reservation whose
+// client left first keeps context.Canceled as its cause, and answering that
+// would let a joined request rerun the start over the newer session.
+func (reservation *hlsPersonalSessionReservation) supersededOr(err error) error {
+	r := reservation.registry
+	r.personalMu.Lock()
+	overtaken := reservation.overtaken
+	r.personalMu.Unlock()
+	if overtaken {
+		return errHLSWindowSuperseded
+	}
+	return err
 }
 
 func (reservation *hlsPersonalSessionReservation) release() {
@@ -464,16 +535,22 @@ func (reservation *hlsPersonalSessionReservation) endLocked() {
 		delete(r.reservations, ownerUserID)
 	}
 
-	replacing := r.replacing[reservation.window] - 1
-	if replacing > 0 {
-		r.replacing[reservation.window] = replacing
+	window := reservation.window
+	replacing := slices.DeleteFunc(r.replacing[window], func(other *hlsPersonalSessionReservation) bool {
+		return other == reservation
+	})
+	if len(replacing) > 0 {
+		r.replacing[window] = replacing
 	} else {
-		delete(r.replacing, reservation.window)
+		delete(r.replacing, window)
+		delete(r.claimed, window)
 	}
+	reservation.cancel(nil)
 }
 
-// Refuses and stops the session once shutdown has begun: the shutdown teardown
-// already emptied the cache, so a published session would outlive the server.
+// Refuses and stops the session once shutdown has begun (the shutdown teardown
+// already emptied the cache, so a published session would outlive the server)
+// or once a newer request claimed the window (it would retire the newer one).
 func (reservation *hlsPersonalSessionReservation) commit(key string, session *HLSSession) error {
 	var commitErr error
 	reservation.once.Do(func() {
@@ -481,9 +558,13 @@ func (reservation *hlsPersonalSessionReservation) commit(key string, session *HL
 		r.personalMu.Lock()
 		var removed []*HLSSession
 		shuttingDown := r.shuttingDown()
-		if shuttingDown {
+		superseded := r.claimed[reservation.window] > reservation.seq
+		switch {
+		case shuttingDown:
 			commitErr = errHLSShuttingDown
-		} else {
+		case superseded:
+			commitErr = errHLSWindowSuperseded
+		default:
 			removed = r.windowSessionsLocked(reservation.window, key)
 			r.sessions.Set(key, session, hlsPersonalSessionTTL)
 		}
@@ -492,7 +573,7 @@ func (reservation *hlsPersonalSessionReservation) commit(key string, session *HL
 		r.personalMu.Unlock()
 
 		// The new session was never cached, so nothing else tears it down.
-		if shuttingDown {
+		if commitErr != nil {
 			cleanupHLSSession(session)
 			return
 		}
@@ -504,7 +585,7 @@ func (reservation *hlsPersonalSessionReservation) commit(key string, session *HL
 // Windows this start supersedes (and those other in-flight starts supersede) do
 // not count against the cap: the start retires them only once its plan
 // succeeds, so a failed replacement never ends them.
-func (r *hlsSessionRegistry) reservePersonal(window hlsPlaybackWindow) (*hlsPersonalSessionReservation, error) {
+func (r *hlsSessionRegistry) reservePersonal(ctx context.Context, key string, window hlsPlaybackWindow) (*hlsPersonalSessionReservation, error) {
 	r.personalMu.Lock()
 
 	r.sessions.DeleteExpired()
@@ -540,8 +621,10 @@ func (r *hlsSessionRegistry) reservePersonal(window hlsPlaybackWindow) (*hlsPers
 	}
 
 	r.reservations[ownerUserID] = reserved + 1
-	r.replacing[window]++
-	reservation := &hlsPersonalSessionReservation{registry: r, window: window}
+	r.nextReservation++
+	reservation := &hlsPersonalSessionReservation{registry: r, key: key, window: window, seq: r.nextReservation}
+	reservation.ctx, reservation.cancel = context.WithCancelCause(ctx)
+	r.replacing[window] = append(r.replacing[window], reservation)
 	r.personalMu.Unlock()
 
 	r.retireDisplaced(removed)

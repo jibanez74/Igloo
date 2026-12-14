@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
@@ -854,6 +855,197 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("GetRemuxSafetyVerdict error = %v, want sql.ErrNoRows after a transient preflight failure", err)
 	}
+}
+
+// Nobody is left to play a remux once its client leaves or shutdown begins:
+// the preflight stops at once, its FFmpeg with it, and neither a fallback
+// start nor a verdict follows. It used to wait out the 30 s preflight and then
+// start the fallback transcode anyway.
+func TestGetOrCreateHLSSession_PreflightStopsWithItsRequest(t *testing.T) {
+	cases := []struct {
+		name string
+		stop func(app *Application, cancel context.CancelFunc)
+		want error
+	}{
+		{
+			name: "the client leaves",
+			stop: func(_ *Application, cancel context.CancelFunc) { cancel() },
+			want: context.Canceled,
+		},
+		{
+			name: "shutdown begins",
+			stop: func(app *Application, _ context.CancelFunc) { app.HLS.beginShutdown() },
+			want: errHLSShuttingDown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			started := make(chan struct{}, 1)
+			// Runs and never writes preflight output.
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
+				Started:   started,
+				RunBinary: fakebin.Write(t, "ffmpeg", "exec sleep 30"),
+			}}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				_, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
+				result <- err
+			}()
+			<-started
+			time.Sleep(2 * hlsRemuxPreflightPoll)
+			tc.stop(app, cancel)
+
+			var err error
+			select {
+			case err = <-result:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the preflight kept waiting after its request ended")
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+			fake.mu.Lock()
+			outDir := fake.calls[0].OutDir
+			fake.mu.Unlock()
+			_, statErr := os.Stat(outDir)
+			if !os.IsNotExist(statErr) {
+				t.Fatalf("the stopped preflight's output still exists: %v", statErr)
+			}
+			_, verdictErr := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
+				MovieID:     movieID,
+				StreamIndex: 0,
+			})
+			if !errors.Is(verdictErr, sql.ErrNoRows) {
+				t.Fatalf("GetRemuxSafetyVerdict error = %v, want sql.ErrNoRows", verdictErr)
+			}
+		})
+	}
+}
+
+// A preflight whose client leaves just as its sample is ready stops all the
+// same: it publishes no session, stores no verdict and, for an unsafe sample,
+// starts no fallback transcode for nobody.
+func TestGetOrCreateHLSSession_ReadySampleStopsForALeftClient(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sample fmp4testutil.Fixture
+	}{
+		{name: "safe sample", sample: safeRemuxFixture},
+		{name: "unsafe sample", sample: unsafeRemuxFixture},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			started := make(chan struct{}, 1)
+			proceed := make(chan struct{})
+			plan := hlsRunPlan(tc.sample)
+			plan.Started = started
+			plan.Continue = proceed
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{plan, hlsRunPlan(transcodeFixture)}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			result := make(chan error, 1)
+			go func() {
+				_, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 0)
+				result <- err
+			}()
+			<-started
+			// The sample is complete on the preflight's first look.
+			cancel()
+			close(proceed)
+
+			err := <-result
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled", err)
+			}
+			assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+			_, verdictErr := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
+				MovieID:     movieID,
+				StreamIndex: 0,
+			})
+			if !errors.Is(verdictErr, sql.ErrNoRows) {
+				t.Fatalf("GetRemuxSafetyVerdict error = %v, want sql.ErrNoRows", verdictErr)
+			}
+		})
+	}
+}
+
+// publishStagedHLSFiles moves complete files into outDir the way FFmpeg
+// publishes them, init first, so a polling preflight never reads a partial one.
+func publishStagedHLSFiles(t *testing.T, staged, outDir string) {
+	move := func(name string) {
+		err := os.Rename(filepath.Join(staged, name), filepath.Join(outDir, name))
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	move("init.mp4")
+	entries, err := os.ReadDir(staged)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, entry := range entries {
+		move(entry.Name())
+	}
+}
+
+// A watch room's session serves every member, so its preflight finishes even
+// when the member whose request started it leaves.
+func TestGetOrCreateRoomHLSSession_PreflightOutlivesItsStarter(t *testing.T) {
+	app := setupTestApp(t)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	staged := t.TempDir()
+	must.NoErr(t, fmp4testutil.WriteHLSFixture(staged, safeRemuxFixture), "stage the sample")
+	published := make(chan struct{})
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
+		Started: started,
+		WriteFiles: func(outDir string) error {
+			go func() {
+				defer close(published)
+				<-release
+				publishStagedHLSFiles(t, staged, outDir)
+			}()
+			return nil
+		},
+		RunBinary: fakebin.Write(t, "ffmpeg", "exec sleep 30"),
+	}}}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	type created struct {
+		session *HLSSession
+		err     error
+	}
+	result := make(chan created, 1)
+	go func() {
+		session, err := app.GetOrCreateRoomHLSSession(ctx, 77, movieID, helpers.HLS_PROFILE_REMUX, 0, nil, nil)
+		result <- created{session, err}
+	}()
+	<-started
+	time.Sleep(2 * hlsRemuxPreflightPoll)
+	cancel()
+	close(release)
+
+	got := <-result
+	// The publisher reports through t, so it must finish within the test.
+	<-published
+	must.NoErr(t, got.err, "GetOrCreateRoomHLSSession")
+	defer cleanupHLSSession(got.session)
+	if !got.session.CopyVideo {
+		t.Fatal("the room session fell back instead of remuxing")
+	}
+	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
 }
 
 // A file shorter than the preflight sample, or a start near the end of one,
