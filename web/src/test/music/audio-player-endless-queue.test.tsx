@@ -429,6 +429,46 @@ describe("a pending Shuffle all / Play all", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Song 101");
   });
 
+  // The tracks landed while the video page was still loading (a route's
+  // pending screen): the page pauses the music and closes the full player.
+  it("pauses and minimizes a start that landed before the video page mounted", async () => {
+    function VideoPage() {
+      useSuspendMusicPlayback();
+      return null;
+    }
+    function Harness() {
+      const [watching, setWatching] = useState(false);
+      return (
+        <>
+          <PendingStartHarness />
+          <button type="button" onClick={() => setWatching(true)}>
+            watch
+          </button>
+          {watching && <VideoPage />}
+        </>
+      );
+    }
+    const held = holdEveryRequest(getShuffleTracks);
+    const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+    renderWithQueryClient(
+      <AudioPlayerProvider>
+        <Harness />
+      </AudioPlayerProvider>,
+    );
+
+    click("start shuffle");
+    await waitFor(() => expect(held).toHaveLength(1));
+    await release(held[0], shufflePage(range(1, BATCH_SIZE)));
+    expect(screen.getByRole("dialog", { name: /^Now playing/ })).toBeInTheDocument();
+    pause.mockClear();
+
+    // The open dialog hides the harness from role queries.
+    fireEvent.click(screen.getByText("watch"));
+
+    expect(screen.queryByRole("dialog", { name: /^Now playing/ })).toBeNull();
+    expect(pause).toHaveBeenCalled();
+  });
+
   // The reader pressed Shuffle all and went straight to a movie.
   it.each([
     ["start shuffle", getShuffleTracks, shufflePage(range(1, BATCH_SIZE))],

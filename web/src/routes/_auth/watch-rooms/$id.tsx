@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { preloadHlsLight } from "@/lib/hls-loader";
 import { watchRoomQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
@@ -47,13 +48,20 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
         )
       : WATCH_ROOM_FALLBACK_HEAD;
   },
-  pendingComponent: () => (
+  pendingComponent: WatchRoomPending,
+  component: WatchRoomRoute,
+});
+
+// A Shuffle all can land while the room loads, before the page suspends music.
+function WatchRoomPending() {
+  useSuspendMusicPlayback();
+
+  return (
     <RoomFrame>
       <WatchRoomLoading />
     </RoomFrame>
-  ),
-  component: WatchRoomRoute,
-});
+  );
+}
 
 function RoomFrame({ children }: { children: ReactNode }) {
   return (

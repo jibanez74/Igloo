@@ -123,7 +123,9 @@ export default function VolumeControl({
     if (!media) return;
     if (isMuted) {
       media.muted = false;
-      media.volume = previousVolumeRef.current || 0.5;
+      // The element keeps its level while muted; a control mounted on a
+      // muted element (a new track after Stop) never saw it unmuted.
+      media.volume = media.volume || previousVolumeRef.current || 0.5;
     } else {
       previousVolumeRef.current = volume;
       media.muted = true;
