@@ -387,10 +387,7 @@ func TestHLSRegistryStopPlayback_ReleasesLockBeforeTeardown(t *testing.T) {
 		releaseCleanup()
 		t.Fatal("personal session remained cached while teardown was blocked")
 	}
-	if !r.personalMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("personalMu remained locked while explicit teardown was blocked")
-	}
+	lockPersonalDuringBlockedHLSTeardown(t, r, releaseCleanup, "explicit")
 	r.personalMu.Unlock()
 
 	releaseCleanup()
@@ -570,10 +567,7 @@ func TestHLSRegistryReclaimIdlePersonal_ReleasesLockBeforeTeardown(t *testing.T)
 		releaseCleanup()
 		t.Fatal("idle session remained cached while teardown was blocked")
 	}
-	if !r.personalMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("personalMu remained locked while idle-session teardown was blocked")
-	}
+	lockPersonalDuringBlockedHLSTeardown(t, r, releaseCleanup, "idle-session")
 	r.personalMu.Unlock()
 
 	releaseCleanup()
@@ -836,10 +830,7 @@ func TestHLSRegistryReservePersonal_UpdatesCapacityBeforeBlockingTeardown(t *tes
 		releaseCleanup()
 		t.Fatal("capacity victim remained cached while teardown was blocked")
 	}
-	if !r.personalMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("personalMu remained locked while capacity-victim teardown was blocked")
-	}
+	lockPersonalDuringBlockedHLSTeardown(t, r, releaseCleanup, "capacity-victim")
 	reserved := r.reservations[userID]
 	r.personalMu.Unlock()
 	if reserved != 1 {
@@ -1057,17 +1048,16 @@ func TestHLSRegistryReservationCommit_UpdatesAccountingBeforeBlockingTeardown(t 
 		releaseCleanup()
 		t.Fatal("superseded session remained cached while teardown was blocked")
 	}
+	// The commit publishes the replacement after removing the old session,
+	// under the lock: read the cache only once the lock is free.
+	lockPersonalDuringBlockedHLSTeardown(t, r, releaseCleanup, "superseded")
+	reserved := r.reservations[userID]
 	raw, newCached := r.sessions.Get(newKey)
+	r.personalMu.Unlock()
 	if !newCached || raw != newSession {
 		releaseCleanup()
 		t.Fatal("replacement session was not cached before superseded teardown")
 	}
-	if !r.personalMu.TryLock() {
-		releaseCleanup()
-		t.Fatal("personalMu remained locked while superseded teardown was blocked")
-	}
-	reserved := r.reservations[userID]
-	r.personalMu.Unlock()
 	if reserved != 0 {
 		releaseCleanup()
 		t.Fatalf("pending reservations during superseded teardown = %d, want 0", reserved)
