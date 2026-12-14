@@ -84,9 +84,7 @@ function PlayMoviePage() {
     Boolean(isError || data?.error || (data && !movie));
 
   return (
-    // Keyed: the router reuses the component when only the param changes.
     <VideoPlaybackPage
-      key={movieId}
       media={movieMediaRef(movieId)}
       search={search}
       onNavigateSearch={(update) =>

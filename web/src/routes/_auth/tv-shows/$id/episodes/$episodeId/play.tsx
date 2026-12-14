@@ -121,9 +121,9 @@ function PlayEpisodePage() {
       : null;
 
   return (
-    // Keyed: the router reuses the component when only the param changes.
+    // Unkeyed: the page keys its own session, under a fullscreen target that
+    // stays across the hand-off.
     <VideoPlaybackPage
-      key={episodeId}
       media={episodeMediaRef(episodeId)}
       search={search}
       onNavigateSearch={(update) =>

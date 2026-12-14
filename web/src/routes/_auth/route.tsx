@@ -1,14 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { redirect, Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
-import { authUserQueryOpts } from "@/lib/query-opts";
-import { STALE_1M } from "@/lib/query-client";
-import type { ApiResponseType } from "@/types/api";
-import type { AuthUser } from "@/types/user";
+import { authUserQueryOpts, signedInUser } from "@/lib/query-opts";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
-import { isSessionEnding } from "@/lib/session";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import AppLoadingScreen, { AppLoadError } from "@/components/app/AppLoadingScreen";
@@ -41,25 +36,6 @@ export const Route = createFileRoute("/_auth")({
   codeSplitGroupings: [["component"]],
   component: AuthLayout,
 });
-
-/**
- * Cached for a minute (STALE_1M) so navigations do not wait on the session;
- * past that the server check fails first and shows AppLoadError before an
- * unloadable chunk. A session that is ending always asks: if the way to
- * /login is superseded, the cached user would keep the shell while the
- * expiry handler ignores 401s.
- */
-async function signedInUser(queryClient: QueryClient) {
-  const options = authUserQueryOpts();
-  const query = queryClient
-    .getQueryCache()
-    .find<ApiResponseType<{ user: AuthUser }>>({ queryKey: options.queryKey, exact: true });
-  const cached = query?.state.data;
-  if (cached?.error === false && !query?.isStaleByTime(STALE_1M) && !isSessionEnding()) {
-    return cached;
-  }
-  return queryClient.query(authUserQueryOpts({ revalidate: true }));
-}
 
 // Under the shell: login never loads the player, and ending a session from
 // the shell can stop it first.

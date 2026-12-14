@@ -4,6 +4,7 @@ import {
   useEffectEvent,
   useState,
   type ComponentType,
+  type RefObject,
 } from "react";
 import { useBlocker, useRouter } from "@tanstack/react-router";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ import { mediaKey } from "@/lib/media-ref";
 import {
   mediaWatchProgressQueryKey,
   moviePrerollQueryOpts,
+  signedInUser,
 } from "@/lib/query-opts";
 import {
   clampPlaybackTime,
@@ -95,8 +97,41 @@ type VideoPlaybackPageProps = {
   upNext?: UpNextItem | null;
 };
 
-/** The route owns the header query and the URL; this owns all playback. */
-export default function VideoPlaybackPage({
+type VideoPlaybackSessionProps = VideoPlaybackPageProps & {
+  videoRef: RefObject<HTMLVideoElement | null>;
+  fullscreen: ReturnType<typeof useVideoFullscreen>;
+};
+
+/**
+ * The route owns the header query and the URL; this owns all playback. The
+ * fullscreen target sits outside the keyed session, so an up-next hand-off
+ * keeps the browser in fullscreen.
+ */
+export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const fullscreen = useVideoFullscreen({ containerRef: frameRef, videoRef });
+
+  return (
+    <div
+      ref={frameRef}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col [&:-webkit-full-screen]:fixed [&:-webkit-full-screen]:inset-0 [&:-webkit-full-screen]:h-screen [&:-webkit-full-screen]:w-screen [&:fullscreen]:fixed [&:fullscreen]:inset-0 [&:fullscreen]:h-screen [&:fullscreen]:w-screen",
+        fullscreen.isImmersiveViewport &&
+          "fixed inset-0 z-modal min-h-dvh w-full max-w-none overflow-hidden",
+      )}
+    >
+      <VideoPlaybackSession
+        key={mediaKey(props.media)}
+        {...props}
+        videoRef={videoRef}
+        fullscreen={fullscreen}
+      />
+    </div>
+  );
+}
+
+function VideoPlaybackSession({
   media,
   search,
   onNavigateSearch,
@@ -109,7 +144,9 @@ export default function VideoPlaybackPage({
   notFound,
   fallbackDurationSec,
   upNext,
-}: VideoPlaybackPageProps) {
+  videoRef,
+  fullscreen,
+}: VideoPlaybackSessionProps) {
   const { start } = search;
   const mode = search.mode ?? "direct";
   const { kind, id } = media;
@@ -119,7 +156,6 @@ export default function VideoPlaybackPage({
   useSuspendMusicPlayback();
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<VideoPlayerHandle>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const prerollSkipButtonRef = useRef<HTMLButtonElement>(null);
@@ -196,7 +232,7 @@ export default function VideoPlaybackPage({
     chromeFullscreenMode,
     toggleFullscreen,
     exitFullscreenIfActive,
-  } = useVideoFullscreen({ containerRef, videoRef });
+  } = fullscreen;
 
   const { visible: controlsVisible, showAndReset: showControlsAndResetIdle } =
     useIdleControls({
@@ -383,7 +419,10 @@ export default function VideoPlaybackPage({
     const wasPlaying =
       (!!before?.playing && !viewerPausedRef.current) ||
       (!!video && !video.paused && !video.ended);
-    const timeSec = before?.timeSec ?? currentTimeRef.current;
+    // Not the playhead: a source that has not moved reads its own clock
+    // start there, which for HLS is the rewind buffer before the URL start.
+    const knownSec = before?.timeSec ?? retryPositionRef.current;
+    const timeSec = knownSec !== null ? clampTime(knownSec) : null;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
@@ -391,9 +430,7 @@ export default function VideoPlaybackPage({
     void onNavigateSearch((prev) => ({
       ...prev,
       mode,
-      // A failure before metadata leaves currentTime at 0.
-      start:
-        timeSec > 0 ? Math.floor(clampTime(timeSec)) : (prev.start ?? 0),
+      start: timeSec !== null ? Math.floor(timeSec) : (prev.start ?? 0),
     }));
   };
 
@@ -603,7 +640,7 @@ export default function VideoPlaybackPage({
     };
     // The window, not streamUrl: the direct-play URL is constant. Also on mount
     // (an up-next hand-off) and when the pre-roll ends (warmed up underneath).
-  }, [sessionWindowKey, playerMounted, prerollPhase]);
+  }, [sessionWindowKey, playerMounted, prerollPhase, videoRef]);
 
   useEffect(() => {
     if (!isHlsPlayback || !(mediaDurationSec && mediaDurationSec > 0)) return;
@@ -800,9 +837,11 @@ export default function VideoPlaybackPage({
     // At the press, not after the wait below, and not the retry position:
     // leaving meanwhile would save it as watched to there.
     setPlayhead(0);
-    // Offline, the navigation waits on the session check and the error would
-    // never clear: the retry runs from the URL start. The position is kept
-    // for the next press unless that stream starts first.
+    // The navigation runs the session check. Offline it would wait and the
+    // error would never clear; with the server unreachable it would replace
+    // the player with the app's error screen. Either way the retry runs from
+    // the URL start, and the position is kept for the next press unless that
+    // stream starts first.
     if (
       retryAtSec !== null &&
       Math.floor(retryAtSec) !== start &&
@@ -811,10 +850,21 @@ export default function VideoPlaybackPage({
       // Before the error clears: that remounts the player, which would open
       // the old start's stream first.
       retryPendingRef.current = true;
-      await onNavigateSearch((prev) => ({
-        ...prev,
-        start: Math.floor(retryAtSec),
-      }));
+      // The guard's own check, so a session it accepts is fresh for it.
+      const fromHref = router.state.location.href;
+      const session = await signedInUser(queryClient);
+      // The viewer moved meanwhile: the update would land on the new page, or
+      // replace the start they went to.
+      if (router.state.location.href !== fromHref) {
+        retryPendingRef.current = false;
+        return;
+      }
+      if (!session.error || session.status === 401) {
+        await onNavigateSearch((prev) => ({
+          ...prev,
+          start: Math.floor(retryAtSec),
+        }));
+      }
       retryPendingRef.current = false;
     }
     setPlaybackError(null);
@@ -840,11 +890,7 @@ export default function VideoPlaybackPage({
       ref={containerRef}
       onMouseMove={chromeFullscreenMode ? showControlsAndResetIdle : undefined}
       onTouchStart={chromeFullscreenMode ? showControlsAndResetIdle : undefined}
-      className={cn(
-        "flex min-h-0 flex-1 flex-col bg-background [&:-webkit-full-screen]:fixed [&:-webkit-full-screen]:inset-0 [&:-webkit-full-screen]:h-screen [&:-webkit-full-screen]:w-screen [&:fullscreen]:fixed [&:fullscreen]:inset-0 [&:fullscreen]:h-screen [&:fullscreen]:w-screen",
-        isImmersiveViewport &&
-          "fixed inset-0 z-modal min-h-dvh w-full max-w-none overflow-hidden",
-      )}
+      className="flex min-h-0 flex-1 flex-col bg-background"
       role="region"
       aria-label={`Video player for ${title}`}
       tabIndex={-1}

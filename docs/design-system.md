@@ -1929,7 +1929,10 @@ require the full playback test pass.
   mode). Both readouts take `displayedDuration` — the catalog length while
   an HLS element has not yet reported one — so the two never disagree.
   In immersive/fullscreen mode (`isImmersiveViewport` /
-  `chromeFullscreenMode`) the container goes `fixed inset-0 z-modal`, chrome
+  `chromeFullscreenMode`) the container goes `fixed inset-0 z-modal`. The
+  container is a frame outside the session keyed on the media, so a change of
+  media (the up-next hand-off) stays in fullscreen or the expanded view, its
+  loading screen included. Chrome
   becomes absolute overlay panels (`MOTION_PLAYER_CHROME_PANEL_CLASS`,
   `bg-background/95 backdrop-blur-lg`) and **auto-hides on idle**
   (`useIdleControls`), sliding back on pointer/touch/key input. A `sr-only`

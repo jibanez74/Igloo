@@ -440,6 +440,45 @@ describe("episode play route", () => {
     }
   });
 
+  // The page was keyed on the episode, so the hand-off tore down the
+  // fullscreen target and the browser left fullscreen.
+  it("keeps the fullscreen target across the up-next hand-off", async () => {
+    mockEpisodeApi();
+    await renderEpisodeRoute(
+      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
+    );
+    const player = await screen.findByRole("region", { name: /Video player for/ });
+    const frame = player.parentElement!;
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      value: frame,
+    });
+
+    try {
+      fireEvent(document, new Event("fullscreenchange"));
+      fireEvent.ended(player.querySelector("video")!);
+      await screen.findByRole("region", { name: "Up next" });
+      fireEvent.click(screen.getByRole("button", { name: "Play now" }));
+
+      expect(
+        await screen.findByRole("heading", {
+          level: 1,
+          name: "Frost Harbor · S1 E4 · The Long Night",
+        }),
+      ).toBeInTheDocument();
+      const nextPlayer = await screen.findByRole("region", {
+        name: /Video player for/,
+      });
+      expect(nextPlayer).not.toBe(player);
+      expect(nextPlayer.parentElement).toBe(frame);
+      expect(frame.isConnected).toBe(true);
+      // The next episode opens in the fullscreen layout.
+      expect(nextPlayer.querySelector("header")!.className).toContain("absolute");
+    } finally {
+      delete (document as unknown as Record<string, unknown>).fullscreenElement;
+    }
+  });
+
   it("offers nothing after the show's last episode", async () => {
     mockEpisodeApi({ nextEpisode: null });
 

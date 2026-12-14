@@ -751,8 +751,10 @@ export default function VideoPlayer({
             // With autoStartLoad off nothing restarts loading after the
             // reattach. Read the playhead before the detach resets it.
             const resumeAt = video.currentTime;
+            // An element still at its clock's start has no position to give,
+            // as for `timeupdate`.
             mediaRecoverySnapshotRef.current = {
-              timeSec: fragmentBuffered ? titleTime(resumeAt) : null,
+              timeSec: fragmentBuffered && resumeAt > 0 ? titleTime(resumeAt) : null,
               playing: !video.paused && !video.ended,
             };
             // The reattach pauses the element without a `pause` event, so the
@@ -996,8 +998,13 @@ export default function VideoPlayer({
           onSeeked={(e) => {
             // Complete only with data at the target, so a run that already
             // played does not rebase.
-            settledTimeRef.current = e.currentTarget.currentTime;
+            const video = e.currentTarget;
+            settledTimeRef.current = video.currentTime;
             clearBufferingIndicator();
+            // A seek is a chosen position even at the clock's start, which
+            // `timeupdate` cannot tell from a source that has not moved.
+            if (seekRunRef.current?.held) return;
+            onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
             const video = e.currentTarget;
