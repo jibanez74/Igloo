@@ -361,6 +361,27 @@ describe("episode play route", () => {
     expect((router.state.location.search as Record<string, unknown>).start).toBe(600);
   });
 
+  // Play rewinds a finished episode and queues `play`; a Pause handled before
+  // that event still leaves the Play's intent: the countdown must not run on.
+  it("dismisses up next on a play event that a Pause overtook", async () => {
+    mockEpisodeApi();
+    const { router } = await renderEpisodeRoute(
+      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
+    );
+    const player = await screen.findByRole("region", { name: /Video player for/ });
+    const video = player.querySelector("video")!;
+    fireEvent.ended(video);
+    await screen.findByRole("region", { name: "Up next" });
+
+    // jsdom's element reports paused, as after the Pause.
+    fireEvent.play(video);
+
+    expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(
+      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play`,
+    );
+  });
+
   it("keeps the finished player when the up-next card is cancelled", async () => {
     mockEpisodeApi();
 

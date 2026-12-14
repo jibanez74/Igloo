@@ -542,12 +542,22 @@ export function useWatchRoomConnection({
     const handleReady = () => {
       void flushPendingPlayback();
     };
+    // An hls.js media-error recovery reattaches the same stream in place: the
+    // element is left paused, with no `pause` event and no new URL. Playing
+    // by the time the queued event runs, the viewer pressed Play since.
+    const handleEmptied = () => {
+      if (video.paused && !pendingPlaybackRef.current && roomPlaybackRef.current) {
+        pendingPlaybackRef.current = roomPlaybackRef.current;
+      }
+    };
 
     video.addEventListener("loadedmetadata", handleReady);
     video.addEventListener("canplay", handleReady);
+    video.addEventListener("emptied", handleEmptied);
     return () => {
       video.removeEventListener("loadedmetadata", handleReady);
       video.removeEventListener("canplay", handleReady);
+      video.removeEventListener("emptied", handleEmptied);
     };
   }, [streamUrl, videoRef]);
 
@@ -599,13 +609,12 @@ export function useWatchRoomConnection({
     const pending = pendingPlaybackRef.current;
     if (!video || !pending) return;
 
-    if (video.readyState < 1) {
-      // The press is newer than a paused state: only the position carries over.
-      if (pending.state.paused) {
-        pendingPlaybackRef.current = { ...pending, overtakenByPlay: true };
-      }
-      return;
+    // The press is newer than a paused state: only the position carries over,
+    // also when the element is ready but the queued apply has not run yet.
+    if (pending.state.paused) {
+      pendingPlaybackRef.current = { ...pending, overtakenByPlay: true };
     }
+    if (video.readyState < 1) return;
 
     const adjustedPos = projectedPosition(pending);
     const drift = Math.abs(video.currentTime - adjustedPos);

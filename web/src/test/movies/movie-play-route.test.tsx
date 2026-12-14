@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import {
@@ -72,6 +72,67 @@ const capabilities = vi.hoisted((): BrowserCapabilities => ({
 vi.mock("@/lib/browser-capabilities", () => ({
   browserCapabilities: capabilities,
 }));
+
+// Off unless a test opts in: jsdom has no MediaSource, so the real hls.js
+// reports itself unsupported too.
+type FakeHlsListener = (event: string, data: unknown) => void;
+const fakeHls = vi.hoisted(() => ({
+  supported: false,
+  instances: [] as Array<{
+    trigger: (event: string, data: unknown) => void;
+  }>,
+}));
+
+vi.mock("hls.js/light", () => {
+  class FakeHls {
+    static isSupported() {
+      return fakeHls.supported;
+    }
+    static Events = {
+      ERROR: "hlsError",
+      MANIFEST_PARSED: "hlsManifestParsed",
+      MANIFEST_LOADED: "hlsManifestLoaded",
+      FRAG_BUFFERED: "hlsFragBuffered",
+      BUFFER_EOS: "hlsBufferEos",
+      MEDIA_ATTACHED: "hlsMediaAttached",
+    };
+    static ErrorDetails = {
+      FRAG_LOAD_ERROR: "fragLoadError",
+      MANIFEST_LOAD_ERROR: "manifestLoadError",
+      MANIFEST_LOAD_TIMEOUT: "manifestLoadTimeOut",
+      LEVEL_LOAD_ERROR: "levelLoadError",
+    };
+    listeners = new Map<string, FakeHlsListener[]>();
+    constructor() {
+      fakeHls.instances.push(this);
+    }
+    on(event: string, listener: FakeHlsListener) {
+      this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+    }
+    once(event: string, listener: FakeHlsListener) {
+      const wrapped: FakeHlsListener = (...args) => {
+        this.listeners.set(
+          event,
+          (this.listeners.get(event) ?? []).filter((l) => l !== wrapped),
+        );
+        listener(...args);
+      };
+      this.on(event, wrapped);
+    }
+    trigger(event: string, data: unknown) {
+      for (const listener of this.listeners.get(event) ?? []) {
+        listener(event, data);
+      }
+    }
+    loadSource() {}
+    attachMedia() {}
+    recoverMediaError() {}
+    startLoad() {}
+    stopLoad() {}
+    destroy() {}
+  }
+  return { default: FakeHls };
+});
 
 const MOVIE_ID = 7;
 const PLAY_PATH = `/movies/${MOVIE_ID}/play`;
@@ -1524,6 +1585,134 @@ describe("movie play route HEVC copy", () => {
     } else {
       expect(playSpy()).not.toHaveBeenCalled();
     }
+  });
+
+  describe("after an hls.js recovery", () => {
+    beforeEach(() => {
+      capabilities.nativeHls = false;
+      fakeHls.supported = true;
+      fakeHls.instances.length = 0;
+    });
+    afterEach(() => {
+      fakeHls.supported = false;
+    });
+
+    const fatalMediaError = {
+      type: "mediaError",
+      details: "bufferAppendError",
+      fatal: true,
+    };
+
+    // The recovery's reattach pauses the element without a `pause` event; a
+    // second decode failure then switches to a transcode, which plays on only
+    // if the viewer was still playing.
+    it.each([
+      ["plays the transcode for a viewer who was playing", [], true],
+      ["leaves the transcode paused after a Pause during recovery", ["Pause"], false],
+      // Stands in for a Play pressed just before the first error, whose queued
+      // `play` event the reattach drops: the press itself counts.
+      ["plays the transcode after a Pause and a Play during recovery", ["Pause", "Play"], true],
+    ])("%s", async (_name, presses: string[], wantPlay) => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      const { router } = await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=900",
+      );
+      const video = await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      let paused = false;
+      Object.defineProperty(video, "paused", {
+        configurable: true,
+        get: () => paused,
+      });
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      paused = true;
+      for (const press of presses) {
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${press}`) }));
+        });
+      }
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      if (wantPlay) {
+        await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+      } else {
+        expect(playSpy()).not.toHaveBeenCalled();
+      }
+    });
+
+    // Defensive: a spec browser drops events queued before the reset, but
+    // whatever arrives after a Pause that fired no `pause` event (it withdrew
+    // the recovery's carried play), the controls follow the element.
+    it("shows Play when a late play event follows a Pause", async () => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=900",
+      );
+      const video = await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      let paused = false;
+      Object.defineProperty(video, "paused", {
+        configurable: true,
+        get: () => paused,
+      });
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      paused = true;
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      expect(screen.getByRole("button", { name: /^Play/ })).toBeInTheDocument();
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      expect(screen.getByRole("button", { name: /^Play/ })).toBeInTheDocument();
+    });
+
+    // The reattach's resume played, then the viewer paused: the `play` event
+    // the resume queued runs after the Pause.
+    it("keeps a Pause over a late play event from the recovery's resume", async () => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      const { router } = await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=900",
+      );
+      const video = await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      let paused = false;
+      Object.defineProperty(video, "paused", {
+        configurable: true,
+        get: () => paused,
+      });
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      paused = true;
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      expect(playSpy()).not.toHaveBeenCalled();
+    });
   });
 
   it("does not blame HEVC when the server already transcoded the remux", async () => {
