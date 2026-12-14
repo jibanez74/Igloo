@@ -138,6 +138,9 @@ export default function VideoPlaybackPage({
   // Set, the element sits paused without a `pause` event, so the controls show
   // Pause and a Pause press must withdraw it.
   const carriedPlayRef = useRef(false);
+  // A Pause that nothing has played over since. An hls.js recovery's
+  // snapshot predates it, so it must not bring playback back.
+  const viewerPausedRef = useRef(false);
 
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -378,7 +381,8 @@ export default function VideoPlaybackPage({
     // The auto-resume effect is keyed on the stream window and re-fires.
     const video = videoRef.current;
     const wasPlaying =
-      (before?.playing ?? false) || (!!video && !video.paused && !video.ended);
+      (!!before?.playing && !viewerPausedRef.current) ||
+      (!!video && !video.paused && !video.ended);
     const timeSec = before?.timeSec ?? currentTimeRef.current;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {
@@ -456,6 +460,7 @@ export default function VideoPlaybackPage({
   const pauseVideo = () => {
     carriedPlayRef.current = false;
     pendingAutoPlayOnLoadRef.current = false;
+    viewerPausedRef.current = true;
     const video = videoRef.current;
     if (!video) return;
 
@@ -700,6 +705,7 @@ export default function VideoPlaybackPage({
       isFullscreen={chromeFullscreenMode}
       onError={streamWindow.playerError}
       onPlay={() => {
+        viewerPausedRef.current = false;
         setPlaying(true);
         retractUpNext();
       }}
