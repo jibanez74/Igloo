@@ -1810,6 +1810,25 @@ describe("movie play route HEVC copy", () => {
       }
     });
 
+    // hls.js snapshots the element before its reset; one that has not left
+    // its clock's start reads 0 there, which is not a position.
+    it("switches at the URL start when the recovery caught an unmoved clock", async () => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      const { router } = await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=5",
+      );
+      await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      act(() => hls.trigger("hlsFragBuffered", {}));
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      expect(searchOf(router).start).toBe(5);
+    });
+
     // Defensive: a spec browser drops events queued before the reset, but
     // whatever arrives after a Pause that fired no `pause` event (it withdrew
     // the recovery's carried play), the controls follow the element.
