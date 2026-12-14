@@ -533,6 +533,17 @@ func (f *ffmpeg) RunHLS(
 	}
 
 	params.OutDir = absOutDir
+
+	// FFmpeg runs in the output directory, where a source path relative to
+	// the server's working directory (a relative library path) would not
+	// resolve. A blank path is left for buildHLSArgs to reject.
+	if strings.TrimSpace(params.SourcePath) != "" {
+		params.SourcePath, err = filepath.Abs(params.SourcePath)
+		if err != nil {
+			return nil, fmt.Errorf("resolve source path: %w", err)
+		}
+	}
+
 	if !params.Capabilities.Probed {
 		params.Capabilities = f.capabilities
 	}
