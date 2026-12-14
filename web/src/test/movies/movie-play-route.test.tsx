@@ -1644,6 +1644,36 @@ describe("movie play route HEVC copy", () => {
       }
     });
 
+    // A Pause withdrawing the recovery's carried play fires no `pause` event,
+    // so a `play` queued from before the reset is the last event to arrive.
+    it("shows Play when a late play event follows a Pause", async () => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=900",
+      );
+      const video = await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      let paused = false;
+      Object.defineProperty(video, "paused", {
+        configurable: true,
+        get: () => paused,
+      });
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      paused = true;
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      expect(screen.getByRole("button", { name: /^Play/ })).toBeInTheDocument();
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      expect(screen.getByRole("button", { name: /^Play/ })).toBeInTheDocument();
+    });
+
     // The reattach's resume played, then the viewer paused: the `play` event
     // the resume queued runs after the Pause.
     it("keeps a Pause over a late play event from the recovery's resume", async () => {
