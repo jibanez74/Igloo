@@ -48,8 +48,8 @@ type hlsSessionRegistry struct {
 	// after, and a start parked for a transcode permit gives up.
 	shutdownCtx   context.Context
 	beginShutdown context.CancelFunc
-	// Held while shutdown begins and by addWorkUnlessShuttingDown, so no work
-	// is counted in wait once shutdown can be waiting on it.
+	// Held while shutdown begins and by addWorkUnlessShuttingDown, so work
+	// admitted there is counted in wait before shutdown begins, or refused.
 	admissionMu sync.Mutex
 
 	logger        applogger.LoggerInterface
