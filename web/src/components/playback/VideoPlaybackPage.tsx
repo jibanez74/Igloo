@@ -421,9 +421,7 @@ function VideoPlaybackSession({
       (!!video && !video.paused && !video.ended);
     // Not the playhead: a source that has not moved reads its own clock
     // start there, which for HLS is the rewind buffer before the URL start.
-    // A recovery snapshot at 0 is such a clock too; a seek to 0 is kept.
-    const snapshotSec = before?.timeSec === 0 ? null : before?.timeSec;
-    const knownSec = snapshotSec ?? retryPositionRef.current;
+    const knownSec = before?.timeSec ?? retryPositionRef.current;
     const timeSec = knownSec !== null ? clampTime(knownSec) : null;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {

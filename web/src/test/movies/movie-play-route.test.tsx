@@ -1811,11 +1811,15 @@ describe("movie play route HEVC copy", () => {
     });
 
     // hls.js snapshots the element before its reset; one that has not left
-    // its clock's start reads 0 there, which is not a position.
-    it("switches at the URL start when the recovery caught an unmoved clock", async () => {
+    // its clock's start reads the window's start there, a rewind before the
+    // URL start (or 0), which is not a position.
+    it.each([
+      ["a window opened before the URL start", 900, 900],
+      ["a window opened at 0", 5, 5],
+    ])("switches at the URL start when the recovery caught an unmoved clock in %s", async (_name, start, want) => {
       mockMovieApi({ technical: hevcTechnicalDetails });
       const { router } = await renderMovieRoute(
-        "mode=remux&audio_track=0&subtitle_track=off&start=5",
+        `mode=remux&audio_track=0&subtitle_track=off&start=${start}`,
       );
       await movieVideo();
       await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
@@ -1826,7 +1830,27 @@ describe("movie play route HEVC copy", () => {
       act(() => hls.trigger("hlsError", fatalMediaError));
 
       await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
-      expect(searchOf(router).start).toBe(5);
+      expect(searchOf(router).start).toBe(want);
+    });
+
+    // A position the element played to is kept through the recovery.
+    it("switches where the recovery caught a clock that had moved", async () => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      const { router } = await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=900",
+      );
+      const video = await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      act(() => hls.trigger("hlsFragBuffered", {}));
+      video.currentTime = 610.2;
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      video.currentTime = 0;
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      expect(searchOf(router).start).toBe(1500);
     });
 
     // Defensive: a spec browser drops events queued before the reset, but

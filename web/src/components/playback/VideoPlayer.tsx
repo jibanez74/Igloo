@@ -751,8 +751,10 @@ export default function VideoPlayer({
             // With autoStartLoad off nothing restarts loading after the
             // reattach. Read the playhead before the detach resets it.
             const resumeAt = video.currentTime;
+            // An element still at its clock's start has no position to give,
+            // as for `timeupdate`.
             mediaRecoverySnapshotRef.current = {
-              timeSec: fragmentBuffered ? titleTime(resumeAt) : null,
+              timeSec: fragmentBuffered && resumeAt > 0 ? titleTime(resumeAt) : null,
               playing: !video.paused && !video.ended,
             };
             // The reattach pauses the element without a `pause` event, so the
