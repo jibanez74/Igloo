@@ -1643,6 +1643,40 @@ describe("movie play route HEVC copy", () => {
         expect(playSpy()).not.toHaveBeenCalled();
       }
     });
+
+    // The reattach's resume played, then the viewer paused: the `play` event
+    // the resume queued runs after the Pause.
+    it("keeps a Pause over a late play event from the recovery's resume", async () => {
+      mockMovieApi({ technical: hevcTechnicalDetails });
+      const { router } = await renderMovieRoute(
+        "mode=remux&audio_track=0&subtitle_track=off&start=900",
+      );
+      const video = await movieVideo();
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
+      const hls = fakeHls.instances[0];
+      let paused = false;
+      Object.defineProperty(video, "paused", {
+        configurable: true,
+        get: () => paused,
+      });
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      paused = true;
+      act(() => {
+        video.dispatchEvent(new Event("play"));
+      });
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      expect(playSpy()).not.toHaveBeenCalled();
+    });
   });
 
   it("does not blame HEVC when the server already transcoded the remux", async () => {

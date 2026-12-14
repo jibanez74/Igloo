@@ -1618,6 +1618,7 @@ describe("WatchRoomPageContent", () => {
     });
     const playsBeforeRecovery = mockVideoController.playCalls;
 
+    mockVideoController.currentTime = 25;
     mockVideoController.readyState = 0;
     act(() => {
       mockVideoController.element?.dispatchEvent(new Event("emptied"));
@@ -1631,6 +1632,30 @@ describe("WatchRoomPageContent", () => {
     });
     expect(mockVideoController.paused).toBe(true);
     expect(mockVideoController.playCalls).toBe(playsBeforeRecovery);
+  });
+
+  // The `emptied` event is queued: a Play pressed after the reset runs first.
+  it("keeps a Play pressed during an in-place media recovery", async () => {
+    renderRoomPage(buildRoom({ is_owner: false, playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+
+    socket.emitMessage(playback("playback_changed", true, 30));
+    await waitFor(() => {
+      expect(mockVideoController.currentTime).toBe(30);
+    });
+    const pausesBeforeRecovery = mockVideoController.pauseCalls;
+
+    mockVideoController.paused = false;
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("emptied"));
+    });
+    act(() => {
+      mockVideoController.setReadyState(4);
+    });
+
+    expect(mockVideoController.pauseCalls).toBe(pausesBeforeRecovery);
+    expect(mockVideoController.paused).toBe(false);
   });
 
   it("re-applies this viewer's own last event to a reloaded stream", async () => {

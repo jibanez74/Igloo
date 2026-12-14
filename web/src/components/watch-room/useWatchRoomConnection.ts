@@ -543,9 +543,10 @@ export function useWatchRoomConnection({
       void flushPendingPlayback();
     };
     // An hls.js media-error recovery reattaches the same stream in place: the
-    // element is left paused, with no `pause` event and no new URL.
+    // element is left paused, with no `pause` event and no new URL. Playing
+    // by the time the queued event runs, the viewer pressed Play since.
     const handleEmptied = () => {
-      if (!pendingPlaybackRef.current && roomPlaybackRef.current) {
+      if (video.paused && !pendingPlaybackRef.current && roomPlaybackRef.current) {
         pendingPlaybackRef.current = roomPlaybackRef.current;
       }
     };

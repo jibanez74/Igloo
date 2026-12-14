@@ -705,7 +705,8 @@ export default function VideoPlaybackPage({
       isFullscreen={chromeFullscreenMode}
       onError={streamWindow.playerError}
       onPlay={() => {
-        viewerPausedRef.current = false;
+        // A `play` queued before a Pause arrives after it.
+        if (!videoRef.current?.paused) viewerPausedRef.current = false;
         setPlaying(true);
         retractUpNext();
       }}
