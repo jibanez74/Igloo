@@ -393,6 +393,53 @@ describe("music playlist route", () => {
       expect(showActionFailedMock).not.toHaveBeenCalled();
     });
 
+    // A row used to queue only the pages the list had loaded, so a long
+    // playlist stopped there while Play All on the same page played it all.
+    it("queues every page after a row starts the playlist", async () => {
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
+      const { release } = mockPagedPlaylist();
+      const user = userEvent.setup();
+      await renderRoute("/music/playlist/21");
+
+      await user.click(
+        await screen.findByRole("button", { name: "Play Borrowed Light" }),
+      );
+
+      const [started, startOptions] = audioPlayerActionsMock.playTracks.mock.calls[0];
+      expect(started.map((track) => track.id)).toEqual([1, 2]);
+      expect(startOptions).toEqual({ startTrackId: 2 });
+
+      release();
+
+      await waitFor(() => {
+        expect(audioPlayerActionsMock.extendQueue).toHaveBeenCalledTimes(1);
+      });
+      const [queued, queueId, extendOptions] =
+        audioPlayerActionsMock.extendQueue.mock.calls[0];
+      expect(queued.map((track) => track.id)).toEqual([1, 2, 3, 4]);
+      expect(queueId).toBe(7);
+      // The rows play in the playlist's order.
+      expect(extendOptions).toEqual({ reshuffleTail: false });
+      expect(showActionFailedMock).not.toHaveBeenCalled();
+    });
+
+    // The click on the playing row pauses it; no queue started to extend.
+    it("queues nothing more when the row only toggles the playing track", async () => {
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(null);
+      const { release } = mockPagedPlaylist();
+      const user = userEvent.setup();
+      await renderRoute("/music/playlist/21");
+
+      await user.click(
+        await screen.findByRole("button", { name: "Play Borrowed Light" }),
+      );
+      release();
+      // The list's own loader brings the last page in either way.
+      expect(await screen.findByText("Driftwood")).toBeInTheDocument();
+
+      expect(audioPlayerActionsMock.extendQueue).not.toHaveBeenCalled();
+    });
+
     // Replacing the queue (another start, Stop, or a sign-out, which stops the
     // player) leaves nothing to load the rest for: the drain ends at the next
     // page, adds nothing, and says nothing about a shortfall.

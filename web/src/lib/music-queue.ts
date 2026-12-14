@@ -179,7 +179,13 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
     playAllOffset = offset + response.data.tracks.length;
 
-    return toQueueEntries(response.data.tracks);
+    // A track added to the library behind the cursor shifts the offsets, and
+    // the page repeats tracks the last one ended on.
+    const queued = new Set(entries.map(entry => entry.track.id));
+
+    return toQueueEntries(
+      response.data.tracks.filter(track => !queued.has(track.id)),
+    );
   };
 
   const refill = async (forQueueId: number, forMode: EndlessMode) => {
@@ -275,11 +281,17 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     /**
      * Replaces the queue and returns its id, which later work names so it is
      * dropped once the queue ended; null when `startTrackId` is not among
-     * `tracks` or there are none. A repeated id plays once.
+     * `tracks` or there are none. A repeated id plays once. libraryTotal:
+     * `tracks` are the head of the library's track list, of that many, and
+     * the queue goes on from where they end as Play all does.
      */
     start: (
       tracks: PlayableTrackData[],
-      options?: { startTrackId?: number; shuffle?: boolean },
+      options?: {
+        startTrackId?: number;
+        shuffle?: boolean;
+        libraryTotal?: number;
+      },
     ) => {
       const unique = dedupeById(tracks);
       const ordered = options?.shuffle ? shuffleArray(unique) : unique;
@@ -288,6 +300,14 @@ export function createMusicQueue(deps: MusicQueueDeps) {
           ? 0
           : ordered.findIndex(track => track.id === options.startTrackId);
       if (ordered.length === 0 || startIndex < 0) return null;
+
+      if (options?.libraryTotal !== undefined && !options.shuffle) {
+        // The cursor counts what the list loaded, repeats included.
+        return open(toQueueEntries(ordered), startIndex, "playAll", {
+          offset: tracks.length,
+          total: options.libraryTotal,
+        });
+      }
 
       return open(toQueueEntries(ordered), startIndex, "fixed");
     },

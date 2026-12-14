@@ -940,6 +940,78 @@ describe("an endless play-all queue", () => {
     ]);
     expect(queue.getView().total).toBe(2 * BATCH_SIZE);
   });
+
+  // A scan adding a track that sorts before the cursor shifts every offset, so
+  // the next page starts with the track the last one ended on. Queued twice in
+  // a row, its stream URL does not change and the player sits at its end.
+  it("drops a track the next page repeats because the library grew", async () => {
+    const { queue, getTracksPaginated, advanceTo, titlesAhead } = makeQueue();
+    getTracksPaginated
+      .mockResolvedValueOnce(libraryPage(0))
+      .mockResolvedValueOnce(
+        playAllPage(range(BATCH_SIZE, BATCH_SIZE), LIBRARY_SIZE, BATCH_SIZE),
+      );
+
+    await queue.startEndless("playAll");
+    await advanceTo(2);
+
+    expect(queue.getView().total).toBe(2 * BATCH_SIZE - 1);
+    expect(titlesAhead()).toEqual(
+      range(3, 2 * BATCH_SIZE - 3).map(id => `Song ${id}`),
+    );
+  });
+});
+
+// A row of the Tracks tab starts on the pages the list has loaded, which are
+// the head of what Play all walks.
+describe("a queue started from a row of the library's track list", () => {
+  const LIBRARY_SIZE = 1000;
+
+  const libraryPage = (offset: number) =>
+    playAllPage(range(offset + 1, BATCH_SIZE), LIBRARY_SIZE, offset);
+
+  it("goes on through the library from where the loaded tracks end", async () => {
+    const { queue, getTracksPaginated, advanceTo, title } = makeQueue();
+    getTracksPaginated.mockImplementation(async (_limit, offset) =>
+      libraryPage(offset),
+    );
+
+    queue.start(songs(1, 2 * BATCH_SIZE), {
+      startTrackId: 15,
+      libraryTotal: LIBRARY_SIZE,
+    });
+    expect(title()).toBe("Song 15");
+    await advanceTo(2 * BATCH_SIZE + 3);
+
+    expect(getTracksPaginated.mock.calls.map(([limit, offset]) => [limit, offset])).toEqual([
+      [50, 2 * BATCH_SIZE],
+      [50, 3 * BATCH_SIZE],
+    ]);
+    expect(title()).toBe(`Song ${2 * BATCH_SIZE + 3}`);
+    expect(queue.getView()).toMatchObject({ total: 4 * BATCH_SIZE });
+  });
+
+  it("asks for nothing when the list already holds the whole library", async () => {
+    const { queue, getTracksPaginated, advanceTo } = makeQueue();
+
+    queue.start(songs(1, BATCH_SIZE), {
+      startTrackId: 5,
+      libraryTotal: BATCH_SIZE,
+    });
+    await advanceTo(BATCH_SIZE);
+
+    expect(getTracksPaginated).not.toHaveBeenCalled();
+    expect(queue.getView()).toMatchObject({ total: BATCH_SIZE, hasNext: false });
+  });
+
+  it("stays a fixed queue without a library total", async () => {
+    const { queue, getTracksPaginated, advanceTo } = makeQueue();
+
+    queue.start(songs(1, BATCH_SIZE), { startTrackId: 5 });
+    await advanceTo(BATCH_SIZE);
+
+    expect(getTracksPaginated).not.toHaveBeenCalled();
+  });
 });
 
 // Shuffle all and Play all await their first page before any queue exists, so

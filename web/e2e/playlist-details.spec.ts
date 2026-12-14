@@ -177,6 +177,20 @@ test("play all queues every track too", async ({ page }) => {
   expect(trackPageRequests).toEqual(PAGE_OFFSETS);
 });
 
+// A row used to queue only the pages the list had loaded: the counter read
+// "Track 3 of 50" and playback stopped at the fiftieth track.
+test("a row plays on through the whole playlist", async ({ page }) => {
+  const { trackPageRequests } = await mockPlaylistApi(page);
+
+  await openPlaylist(page);
+
+  await page.getByRole("button", { name: "Play Track 3", exact: true }).click();
+
+  await expect(trackCounter(page)).toHaveText(`Track 3 of ${TOTAL_TRACKS}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Track 3" })).toBeVisible();
+  expect(trackPageRequests).toEqual(PAGE_OFFSETS);
+});
+
 test("playback starts on the loaded page while the rest downloads behind it", async ({
   page,
 }) => {

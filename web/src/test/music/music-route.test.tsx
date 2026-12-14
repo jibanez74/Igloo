@@ -381,6 +381,24 @@ describe("music route tracks tab", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  // The list holds only the pages it has loaded. A row used to queue just
+  // those, so playback stopped where the list stopped loading; it now names
+  // the library's size and the queue goes on from there, as Play all does.
+  it("starts a row's queue on the loaded tracks and says how long the library is", async () => {
+    const user = userEvent.setup();
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Play Borrowed Light" }),
+    );
+
+    const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
+    expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2]);
+    expect(options).toEqual({ startTrackId: 2, libraryTotal: 3 });
+  });
+
   it("labels the virtualized track list and track action menus", async () => {
     await renderMusicRoute("/music/?tab=tracks");
 

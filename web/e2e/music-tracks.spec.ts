@@ -132,6 +132,17 @@ async function mockMusicApi(page: Page) {
         return true;
       }
 
+      // A started queue loads its track; the stream itself is irrelevant here,
+      // it just must not count as an unexpected request.
+      if (/^\/api\/music\/tracks\/\d+\/stream$/.test(url.pathname)) {
+        await route.fulfill({
+          status: 200,
+          contentType: "audio/flac",
+          body: Buffer.alloc(0),
+        });
+        return true;
+      }
+
       if (url.pathname === "/api/music/tracks") {
         const limit = Number(
           url.searchParams.get("limit") ?? String(TRACKS_INFINITE_PAGE_SIZE),
@@ -291,4 +302,29 @@ test("tracks tab keeps fetching pages while the virtualized list grows", async (
   for (const size of rowSizes) {
     expect(size).toEqual({ cover: [40, 40], row: VIRTUAL_LIST_TRACK_HEIGHT });
   }
+});
+
+// A row used to queue only the pages the list had loaded, so playback ended
+// where the list had stopped loading while Play all walked the whole library.
+test("a track row plays on past the pages the list has loaded", async ({ page }) => {
+  const { trackOffsets } = await mockMusicApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto("/music?tab=tracks");
+
+  await page.getByRole("button", { name: "Play Track 0003", exact: true }).click();
+
+  const counter = page.getByText(/^Track \d+ of \d+$/);
+  await expect(counter).toHaveText(`Track 3 of ${TRACKS_INFINITE_PAGE_SIZE}`);
+  expect(trackOffsets).toEqual([0]);
+
+  // The queue asks for the next page once fewer than ten tracks are left.
+  const nearTheEnd = TRACKS_INFINITE_PAGE_SIZE - 8;
+  for (let position = 3; position < nearTheEnd; position += 1) {
+    await page.keyboard.press("n");
+  }
+
+  await expect(counter).toHaveText(
+    `Track ${nearTheEnd} of ${TRACKS_INFINITE_PAGE_SIZE * 2}`,
+  );
+  expect(trackOffsets).toEqual([0, TRACKS_INFINITE_PAGE_SIZE]);
 });

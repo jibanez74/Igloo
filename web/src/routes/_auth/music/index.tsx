@@ -454,6 +454,9 @@ function TracksTabContent() {
   );
 }
 
+// The pages of the library's track list loaded so far, and its size.
+type LoadedLibrary = { tracks: TrackListItemType[]; total: number };
+
 type VirtualizedTracksListProps = {
   virtualItems: VirtualItem[];
   allTracks: TrackListItemType[];
@@ -474,9 +477,12 @@ function VirtualizedTracksList({
   loadMoreError,
 }: VirtualizedTracksListProps) {
   // Rows are memoized, so they read the list through a stable ref.
-  const allTracksRef = useRef<TrackListItemType[]>(allTracks);
+  const libraryRef = useRef<LoadedLibrary>({
+    tracks: allTracks,
+    total: totalTracks,
+  });
   useEffect(() => {
-    allTracksRef.current = allTracks;
+    libraryRef.current = { tracks: allTracks, total: totalTracks };
   });
 
   const onChange = useVirtualizedInfiniteLoader({
@@ -516,7 +522,7 @@ function VirtualizedTracksList({
                 {sectionCueLabel(item.sectionLetter)}
               </span>
             )}
-            <TrackListItem track={item.track} queueRef={allTracksRef} />
+            <TrackListItem track={item.track} libraryRef={libraryRef} />
           </>
         );
       }}
@@ -630,16 +636,22 @@ function LetterHeader({ letter }: { letter: string }) {
 // react-doctor-disable-next-line react-doctor/react-compiler-no-manual-memoization
 const TrackListItem = memo(function TrackListItem({
   track,
-  queueRef,
+  libraryRef,
 }: {
   track: TrackListItemType;
-  queueRef: React.RefObject<TrackListItemType[]>;
+  libraryRef: React.RefObject<LoadedLibrary>;
 }) {
   const audioPlayer = useAudioPlayerActions();
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
+  // The loaded pages are the head of what Play all walks, so the queue goes on
+  // past them instead of ending where the list stopped loading.
   const handlePlay = () => {
-    audioPlayer.playTracks(queueRef.current, { startTrackId: track.id });
+    const { tracks, total } = libraryRef.current;
+    audioPlayer.playTracks(tracks, {
+      startTrackId: track.id,
+      libraryTotal: total,
+    });
   };
 
   return (

@@ -35,9 +35,11 @@ export type AudioPlayerActions = {
   // startTrackId names a row's track: when it already plays, the click toggles
   // instead of restarting. Without it the queue restarts from its first track.
   // Returns the id extendQueue needs, or null when nothing started.
+  // libraryTotal: the tracks are the head of the library's track list, of that
+  // many, and the queue goes on from where they end as Play all does.
   playTracks: (
     tracks: PlayableTrackData[],
-    options?: { startTrackId?: number; shuffle?: boolean }
+    options?: { startTrackId?: number; shuffle?: boolean; libraryTotal?: number }
   ) => number | null;
 
   // Discards tracks for a replaced queue and ids already queued. reshuffleTail:
