@@ -1331,20 +1331,18 @@ func TestRunHLSUsesAbsoluteOutputDirectoryAndInternalCapabilities(t *testing.T) 
 // FFmpeg runs in the output directory, so a source path stored relative to the
 // server's working directory (a relative library path) must reach it absolute.
 func TestRunHLSPassesAnAbsoluteSourcePath(t *testing.T) {
-	cwd, err := os.Getwd()
-	must.NoErr(t, err, "getwd")
 	parent := t.TempDir()
 	outDir := filepath.Join(parent, "output")
-	err = os.Mkdir(outDir, 0755)
+	err := os.Mkdir(outDir, 0755)
 	must.NoErr(t, err, "mkdir output")
-	source := filepath.Join(parent, "movies", "source file.mkv")
-	relativeSource, err := filepath.Rel(cwd, source)
-	must.NoErr(t, err, "relative source path")
+	t.Chdir(parent)
+	workDir, err := os.Getwd()
+	must.NoErr(t, err, "getwd")
 
 	script := fakebin.Write(t, "fake ffmpeg", "printf '%s\\n' \"$@\" > args.txt\n")
 	f := &ffmpeg{bin: script}
 	params := basicHLSParams(outDir)
-	params.SourcePath = relativeSource
+	params.SourcePath = filepath.Join("movies", "source file.mkv")
 
 	results, _ := startHLS(t, context.Background(), f, params)
 	result := waitForHLSExit(t, results)
@@ -1353,7 +1351,53 @@ func TestRunHLSPassesAnAbsoluteSourcePath(t *testing.T) {
 	}
 
 	args := fakebin.ReadLog(t, filepath.Join(outDir, "args.txt"))
-	requireArgumentValue(t, args, "-i", source)
+	requireArgumentValue(t, args, "-i", filepath.Join(workDir, "movies", "source file.mkv"))
+}
+
+// Cleaning ".." out of the path names another file when the working directory
+// was reached through a symlink, which is how a relative open resolves it.
+func TestRunHLSSourcePathResolvesAsTheWorkingDirectoryDoes(t *testing.T) {
+	root := t.TempDir()
+	outDir := filepath.Join(root, "output")
+	serverDir := filepath.Join(root, "media", "server")
+	source := filepath.Join(root, "media", "movies", "film.mkv")
+	for _, dir := range []string{outDir, serverDir, filepath.Dir(source)} {
+		err := os.MkdirAll(dir, 0755)
+		must.NoErr(t, err, "mkdir")
+	}
+	err := os.WriteFile(source, []byte("film"), 0644)
+	must.NoErr(t, err, "write source")
+	link := filepath.Join(root, "igloo")
+	err = os.Symlink(serverDir, link)
+	must.NoErr(t, err, "symlink")
+	// Also sets PWD to the link, the spelling os.Getwd then reports.
+	t.Chdir(link)
+
+	script := fakebin.Write(t, "fake ffmpeg", "printf '%s\\n' \"$@\" > args.txt\n")
+	f := &ffmpeg{bin: script}
+	params := basicHLSParams(outDir)
+	params.SourcePath = filepath.Join("..", "movies", "film.mkv")
+
+	results, _ := startHLS(t, context.Background(), f, params)
+	result := waitForHLSExit(t, results)
+	if result.exitErr != nil {
+		t.Fatalf("exitErr = %v", result.exitErr)
+	}
+
+	args := fakebin.ReadLog(t, filepath.Join(outDir, "args.txt"))
+	input := args[slices.Index(args, "-i")+1]
+	if !filepath.IsAbs(input) {
+		t.Fatalf("-i = %q, want an absolute path", input)
+	}
+	want, err := os.Stat(source)
+	must.NoErr(t, err, "stat source")
+	got, err := os.Stat(input)
+	if err != nil {
+		t.Fatalf("-i = %q does not name the source: %v", input, err)
+	}
+	if !os.SameFile(got, want) {
+		t.Fatalf("-i = %q names another file than %q", input, source)
+	}
 }
 
 func TestHLSSegmentCount(t *testing.T) {
