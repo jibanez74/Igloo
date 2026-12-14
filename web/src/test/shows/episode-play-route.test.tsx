@@ -4,7 +4,7 @@ import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { EPISODE_KEY, MOVIE_CONTROLS_IDLE_MS } from "@/lib/constants";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
-import { deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { SHOW_ID, seasonEpisodes, showDetails } from "../helpers/show-details";
 
@@ -121,8 +121,6 @@ type EpisodeApiOptions = {
   progress?: { progress_sec: number; duration_sec: number };
   /** The header's next_episode; undefined keeps the fixture's, null ends the show. */
   nextEpisode?: ReturnType<typeof nextEpisode> | null;
-  /** Answers the next episode's technical details, to hold the hand-off. */
-  nextTechnicalDetails?: () => unknown;
 };
 
 const unwatchedProgress = {
@@ -161,8 +159,7 @@ function mockEpisodeApi(options: EpisodeApiOptions = {}) {
       next_episode: null,
     },
     [`GET ${episodes(EPISODE_ID)}/technical-details`]: technicalDetails,
-    [`GET ${episodes(NEXT_EPISODE_ID)}/technical-details`]:
-      options.nextTechnicalDetails ?? technicalDetails,
+    [`GET ${episodes(NEXT_EPISODE_ID)}/technical-details`]: technicalDetails,
     [`GET ${episodes(EPISODE_ID)}/watch-progress`]: () =>
       options.progress
         ? { ...options.progress, watched: false, updated_at: "2026-09-01T00:00:00Z" }
@@ -444,11 +441,10 @@ describe("episode play route", () => {
   });
 
   // The page was keyed on the episode, so the hand-off tore down the
-  // fullscreen target and the browser left fullscreen. A link without a mode
-  // also waited on the loader, whose pending screen unmounts the whole page.
+  // fullscreen target and the browser left fullscreen.
   it("keeps the fullscreen target across the up-next hand-off", async () => {
     mockEpisodeApi();
-    const { router } = await renderEpisodeRoute(
+    await renderEpisodeRoute(
       `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
     );
     const player = await screen.findByRole("region", { name: /Video player for/ });
@@ -457,10 +453,6 @@ describe("episode play route", () => {
       configurable: true,
       value: frame,
     });
-    const entries: { type: string; href: string }[] = [];
-    const unsubscribe = router.history.subscribe(({ location, action }) =>
-      entries.push({ type: action.type, href: location.href }),
-    );
 
     try {
       fireEvent(document, new Event("fullscreenchange"));
@@ -482,47 +474,9 @@ describe("episode play route", () => {
       expect(frame.isConnected).toBe(true);
       // The next episode opens in the fullscreen layout.
       expect(nextPlayer.querySelector("header")!.className).toContain("absolute");
-
-      // One push, already carrying the mode: nothing for the loader to wait on.
-      expect(entries).toEqual([
-        {
-          type: "PUSH",
-          href: expect.stringContaining(`/episodes/${NEXT_EPISODE_ID}/play?`),
-        },
-      ]);
-      expect(entries[0].href).toContain("mode=direct");
-      expect(entries[0].href).toContain("autoplay=true");
     } finally {
-      unsubscribe();
       delete (document as unknown as Record<string, unknown>).fullscreenElement;
     }
-  });
-
-  // The hand-off resolves the next episode's settings before it navigates; a
-  // viewer who leaves meanwhile must not be pulled into the next episode.
-  it("drops a hand-off the viewer left before it resolved", async () => {
-    const held = deferredResponse();
-    mockEpisodeApi({ nextTechnicalDetails: () => held.promise });
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-    fireEvent.ended(player.querySelector("video")!);
-    await screen.findByRole("region", { name: "Up next" });
-    fireEvent.click(screen.getByRole("button", { name: "Play now" }));
-
-    fireEvent.click(screen.getByRole("button", { name: "Back to previous page" }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(`/tv-shows/${SHOW_ID}`),
-    );
-    await act(async () => {
-      held.resolve(jsonResponse({ error: false, data: technicalDetails }));
-      await held.promise;
-    });
-
-    // Let a late navigation land if there were one.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(router.state.location.pathname).toBe(`/tv-shows/${SHOW_ID}`);
   });
 
   it("offers nothing after the show's last episode", async () => {

@@ -422,7 +422,7 @@ function VideoPlaybackSession({
     // Not the playhead: a source that has not moved reads its own clock
     // start there, which for HLS is the rewind buffer before the URL start.
     const knownSec = before?.timeSec ?? retryPositionRef.current;
-    const timeSec = knownSec !== null && knownSec > 0 ? clampTime(knownSec) : null;
+    const timeSec = knownSec !== null ? clampTime(knownSec) : null;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
@@ -851,7 +851,10 @@ function VideoPlaybackSession({
       // the old start's stream first.
       retryPendingRef.current = true;
       // The guard's own check, so a session it accepts is fresh for it.
+      const fromPath = router.state.location.pathname;
       const session = await signedInUser(queryClient);
+      // The viewer left meanwhile: the update would land on the new page.
+      if (router.state.location.pathname !== fromPath) return;
       if (!session.error || session.status === 401) {
         await onNavigateSearch((prev) => ({
           ...prev,

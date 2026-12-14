@@ -1970,11 +1970,8 @@ require the full playback test pass.
   Cancelling, or seeking back into the episode, retracts the card, restores the
   chrome, and returns focus to the player region.
 
-  The hand-off resolves the next episode's default settings first, then
-  pushes to its play route with them, `start` at its saved position and
-  `autoplay=true`. A URL with a mode keeps the route's loader from showing its
-  pending screen, which would unmount the player and leave fullscreen. The
-  player treats `autoplay` like a rebase
+  The hand-off pushes to the next episode's play route with `start` at its
+  saved position and `autoplay=true`, which the player treats like a rebase
   resume: it plays on the first `canplay`, then drops the spent flag from the
   URL (replace) so a reload does not replay it. If the browser refuses
   autoplay, the viewer sees the paused player and presses Play.

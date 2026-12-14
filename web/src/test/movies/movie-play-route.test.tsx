@@ -234,6 +234,8 @@ type MovieApiOptions = {
   remuxActualStart?: number;
   /** Answers `GET /api/auth/user` in place of the standard test user. */
   authUser?: () => unknown;
+  /** Tolerates requests no route answers, for a test that leaves the player. */
+  onUnhandled?: (request: string) => void;
 };
 
 function mockMovieApi(options: MovieApiOptions = {}) {
@@ -299,7 +301,7 @@ function mockMovieApi(options: MovieApiOptions = {}) {
         headers: { "Content-Type": "application/vnd.apple.mpegurl" },
       }),
     [`POST /api/movies/${MOVIE_ID}/hls/session/stop`]: {},
-  });
+  }, { onUnhandled: options.onUnhandled });
 }
 
 function requestsTo(
@@ -1329,6 +1331,44 @@ describe("movie play route Try again after a playback failure", () => {
     expect(searchOf(router).start).toBe(4800);
   });
 
+  // The session check is a wait the press did not have before; Back during it
+  // must not have the position written onto the page the viewer went to.
+  it("drops the retry when the viewer leaves during the session check", async () => {
+    let held: Promise<Response> | null = null;
+    let release!: () => void;
+    mockMovieApi({
+      authUser: () => held ?? jsonResponse(authUser()),
+      onUnhandled: () => {},
+    });
+    const { queryClient, router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    watchTo(video, 4800.6);
+    held = new Promise((resolve) => {
+      release = () => resolve(jsonResponse(authUser()));
+    });
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: [AUTH_USER_KEY] })!
+      .setState({ dataUpdatedAt: 0 });
+
+    failMedia(video, MEDIA_ERR_NETWORK);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/movies"));
+    await act(async () => {
+      held = null;
+      release();
+    });
+
+    // Let a late navigation land if there were one.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(router.state.location.pathname).toBe("/movies");
+    expect(searchOf(router).start).toBeUndefined();
+  });
+
   it("still signs a viewer whose session ended out on Try again", async () => {
     let signedIn = true;
     mockMovieApi({
@@ -1564,6 +1604,27 @@ describe("movie play route HEVC copy", () => {
 
     await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
     expect(searchOf(router).start).toBe(900);
+  });
+
+  // A seek to the beginning is a known position, held while its rebase
+  // settles; the switch went back to the URL start instead.
+  it("switches at a beginning the viewer sought to before the copy failed", async () => {
+    const fetchMock = mockMovieApi({ technical: hevcTechnicalDetails });
+    const { router } = await renderMovieRoute(
+      "mode=remux&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
+    Object.defineProperty(video, "readyState", {
+      configurable: true,
+      get: () => 4,
+    });
+    fireEvent.keyDown(document.body, { key: "Home" });
+
+    failMedia(video, MEDIA_ERR_DECODE);
+
+    await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+    expect(searchOf(router).start).toBe(0);
   });
 
   it("cancels a session retry still waiting when it switches", async () => {
