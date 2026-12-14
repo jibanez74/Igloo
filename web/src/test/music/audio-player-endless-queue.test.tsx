@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useAudioPlayerNowPlaying } from "@/hooks/useAudioPlayerNowPlaying";
+import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
@@ -426,5 +427,84 @@ describe("a pending Shuffle all / Play all", () => {
 
     await release(heldShuffle[0], shufflePage(range(1, BATCH_SIZE)), starts[0]);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Song 101");
+  });
+
+  // The tracks landed while the video page was still loading (a route's
+  // pending screen): the page pauses the music and closes the full player.
+  it("pauses and minimizes a start that landed before the video page mounted", async () => {
+    function VideoPage() {
+      useSuspendMusicPlayback();
+      return null;
+    }
+    function Harness() {
+      const [watching, setWatching] = useState(false);
+      return (
+        <>
+          <PendingStartHarness />
+          <button type="button" onClick={() => setWatching(true)}>
+            watch
+          </button>
+          {watching && <VideoPage />}
+        </>
+      );
+    }
+    const held = holdEveryRequest(getShuffleTracks);
+    const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+    renderWithQueryClient(
+      <AudioPlayerProvider>
+        <Harness />
+      </AudioPlayerProvider>,
+    );
+
+    click("start shuffle");
+    await waitFor(() => expect(held).toHaveLength(1));
+    await release(held[0], shufflePage(range(1, BATCH_SIZE)));
+    expect(screen.getByRole("dialog", { name: /^Now playing/ })).toBeInTheDocument();
+    pause.mockClear();
+
+    // The open dialog hides the harness from role queries.
+    fireEvent.click(screen.getByText("watch"));
+
+    expect(screen.queryByRole("dialog", { name: /^Now playing/ })).toBeNull();
+    expect(pause).toHaveBeenCalled();
+  });
+
+  // The reader pressed Shuffle all and went straight to a movie.
+  it.each([
+    ["start shuffle", getShuffleTracks, shufflePage(range(1, BATCH_SIZE))],
+    ["start play all", getTracksPaginated, playAllPage(range(1, BATCH_SIZE))],
+  ] as const)("drops %s when a video page opens before the tracks arrive", async (button, request, page) => {
+    function VideoPage() {
+      useSuspendMusicPlayback();
+      return null;
+    }
+    function Harness() {
+      const [watching, setWatching] = useState(false);
+      return (
+        <>
+          <PendingStartHarness />
+          <button type="button" onClick={() => setWatching(true)}>
+            watch
+          </button>
+          {watching && <VideoPage />}
+        </>
+      );
+    }
+    const held = holdEveryRequest(request);
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    renderWithQueryClient(
+      <AudioPlayerProvider>
+        <Harness />
+      </AudioPlayerProvider>,
+    );
+
+    click(button);
+    await waitFor(() => expect(held).toHaveLength(1));
+    click("watch");
+    await release(held[0], page);
+
+    expectNoPlayer();
+    expect(play).not.toHaveBeenCalled();
+    expect(errors).toEqual([]);
   });
 });

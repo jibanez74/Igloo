@@ -56,6 +56,10 @@ export type AudioPlayerActions = {
   // a newer start, Stop or sign-out supersedes it.
   beginStart: () => () => boolean;
 
+  // A page that must not be played over (video) drops a start still awaiting
+  // its tracks, and an ended queue's wait for more.
+  cancelPendingStart: () => void;
+
   startShufflePlayback: () => Promise<void>;
 
   startPlayAllPlayback: () => Promise<void>;

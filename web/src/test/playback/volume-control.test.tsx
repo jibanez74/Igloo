@@ -30,6 +30,21 @@ function renderVolumeControl() {
 }
 
 describe("VolumeControl", () => {
+  // Music keeps its level across Stop, so a new track's element can start
+  // muted at a level this control never saw unmuted.
+  it("unmutes to the level the element was muted at", async () => {
+    const user = userEvent.setup();
+    const media = document.createElement("audio");
+    media.volume = 0.3;
+    media.muted = true;
+    render(<VolumeControl mediaRef={{ current: media }} variant="expanded" />);
+
+    await user.click(screen.getByRole("button", { name: "Unmute (M)" }));
+
+    expect(media.muted).toBe(false);
+    expect(media.volume).toBe(0.3);
+  });
+
   it("keeps the trigger on the shared player chrome recipe (design-system §1.7)", () => {
     renderVolumeControl();
 

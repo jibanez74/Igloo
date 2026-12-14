@@ -1320,3 +1320,155 @@ describe("refreshArtwork", () => {
     ]);
   });
 });
+
+// The last loaded track can end before the rest arrives: a playlist still
+// downloading its pages, or a refill that is slow or failed.
+describe("a queue whose last track ended", () => {
+  it("plays on to the first track the next append adds", () => {
+    const { queue, title } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 2)));
+    queue.step(1);
+
+    queue.waitForNext();
+    queue.extend(queueId, songs(3, 2));
+
+    expect(title()).toBe("Song 3");
+    expect(queue.getView()).toMatchObject({ position: 3, total: 4 });
+  });
+
+  it("plays on into a reshuffled tail, from its first track", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { queue, title } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 2)));
+    queue.step(1);
+
+    queue.waitForNext();
+    queue.extend(queueId, songs(3, 2), { reshuffleTail: true });
+
+    // [3, 4] rotates to [4, 3].
+    expect(title()).toBe("Song 4");
+    expect(queue.getView().position).toBe(3);
+  });
+
+  it("does not wait while tracks are still ahead", () => {
+    const { queue, title } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 2)));
+
+    queue.waitForNext();
+    queue.extend(queueId, songs(3, 1));
+
+    expect(title()).toBe("Song 1");
+  });
+
+  it.each([
+    ["the listener plays the ended track again", (queue: ReturnType<typeof makeQueue>["queue"]) => queue.stopWaiting()],
+    ["the listener steps back", (queue: ReturnType<typeof makeQueue>["queue"]) => queue.step(-1)],
+    ["a video page takes the player", (queue: ReturnType<typeof makeQueue>["queue"]) => queue.cancelPendingStart()],
+  ])("stays put when %s", (_label, moveOn) => {
+    const { queue } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 2)));
+    queue.step(1);
+    queue.waitForNext();
+
+    moveOn(queue);
+    const before = queue.getView().current;
+    queue.extend(queueId, songs(3, 2));
+
+    expect(queue.getView().current).toBe(before);
+    expect(queue.getView().total).toBe(4);
+  });
+
+  it("ends the wait with the queue: a new one does not jump ahead", () => {
+    const { queue, title } = makeQueue();
+    const first = opened(queue.start(songs(1, 1)));
+    queue.waitForNext();
+
+    const second = opened(queue.start(songs(5, 1)));
+    queue.extend(first, songs(2, 1));
+    queue.extend(second, songs(6, 1));
+
+    expect(title()).toBe("Song 5");
+  });
+
+  it("asks again for a refill that failed, and plays on when it lands", async () => {
+    const { queue, title, getShuffleTracks, advanceTo, settle } = makeQueue();
+    getShuffleTracks
+      .mockResolvedValueOnce(shufflePage(range(1, BATCH_SIZE)))
+      .mockResolvedValue(failure("Shuffle failed"));
+
+    await queue.startEndless("shuffle");
+    await advanceTo(BATCH_SIZE);
+    const failedCalls = getShuffleTracks.mock.calls.length;
+    expect(failedCalls).toBeGreaterThan(1);
+
+    getShuffleTracks.mockResolvedValue(shufflePage(range(101, BATCH_SIZE)));
+    queue.waitForNext();
+    await settle();
+
+    expect(getShuffleTracks).toHaveBeenCalledTimes(failedCalls + 1);
+    expect(title()).toBe("Song 101");
+    expect(queue.getView().position).toBe(BATCH_SIZE + 1);
+  });
+
+  it("waits on a refill already in flight instead of asking twice", async () => {
+    const { queue, title, getShuffleTracks, settle } = makeQueue();
+    getShuffleTracks.mockResolvedValueOnce(shufflePage(range(1, 2)));
+    const held = holdEveryCall(getShuffleTracks);
+
+    await queue.startEndless("shuffle");
+    queue.step(1);
+    expect(held).toHaveLength(1);
+
+    queue.waitForNext();
+    expect(held).toHaveLength(1);
+
+    held[0].resolve(shufflePage(range(101, BATCH_SIZE)));
+    await settle();
+
+    expect(title()).toBe("Song 101");
+  });
+
+  it("does not ask an exhausted library again", async () => {
+    const { queue, getShuffleTracks, onLibraryExhausted, advanceTo, settle } = makeQueue();
+    getShuffleTracks.mockImplementation(shuffleLibrary(12));
+
+    await queue.startEndless("shuffle");
+    await advanceTo(12);
+    const calls = getShuffleTracks.mock.calls.length;
+
+    queue.waitForNext();
+    await settle();
+
+    expect(getShuffleTracks).toHaveBeenCalledTimes(calls);
+    expect(onLibraryExhausted).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A video page pauses the music when it opens; a start still waiting for its
+// tracks must not bring it back over the video.
+describe("cancelPendingStart", () => {
+  it("drops a Shuffle all still waiting for its first page", async () => {
+    const { queue, getShuffleTracks, onStart } = makeQueue();
+    const held = holdEveryCall(getShuffleTracks);
+
+    const start = queue.startEndless("shuffle");
+    queue.cancelPendingStart();
+    held[0].resolve(shufflePage(range(1, BATCH_SIZE)));
+
+    await expect(start).resolves.toBeUndefined();
+    expect(queue.getView().current).toBeNull();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("turns a caller's own pending start stale and leaves the playing queue alone", () => {
+    const { queue, title } = makeQueue();
+    const queueId = opened(queue.start(songs(1, 2)));
+    const isCurrent = queue.beginStart();
+
+    queue.cancelPendingStart();
+
+    expect(isCurrent()).toBe(false);
+    expect(queue.isLive(queueId)).toBe(true);
+    expect(title()).toBe("Song 1");
+  });
+});

@@ -513,6 +513,100 @@ describe("extendQueue", () => {
       "Song 2",
     );
   });
+
+  // A playlist appends its later pages in one go once they have all arrived;
+  // the last loaded track can end before that.
+  describe("after the last loaded track ended", () => {
+    const endLastTrack = () => {
+      fireEvent.click(harnessButton("start"));
+      fireEvent.click(screen.getByRole("button", { name: "Next track" }));
+      const audio = document.querySelector("audio")!;
+      fireEvent.play(audio);
+      fireEvent.ended(audio);
+      return audio;
+    };
+
+    it("plays on when the rest arrives", () => {
+      renderHarness({ initial: [song(1), song(2)], extra: [song(3)] });
+      endLastTrack();
+      const play = vi.mocked(HTMLMediaElement.prototype.play);
+      play.mockClear();
+
+      fireEvent.click(harnessButton("extend"));
+
+      expect(screen.getByText("Track 3 of 3")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+        "Song 3",
+      );
+      expect(play).toHaveBeenCalled();
+    });
+
+    it("stays on the track the listener played again", () => {
+      renderHarness({ initial: [song(1), song(2)], extra: [song(3)] });
+      const audio = endLastTrack();
+      fireEvent.play(audio);
+
+      fireEvent.click(harnessButton("extend"));
+
+      expect(screen.getByText("Track 2 of 3")).toBeInTheDocument();
+    });
+  });
+});
+
+// The <audio> element unmounts on Stop, and the next track gets a new one.
+describe("volume", () => {
+  function VolumeHarness() {
+    const actions = useAudioPlayerActions();
+    return (
+      <>
+        <button type="button" onClick={() => actions.playTracks([alabaster, basalt])}>
+          start
+        </button>
+        <button type="button" onClick={actions.stop}>
+          stop
+        </button>
+      </>
+    );
+  }
+
+  const audioElement = () => {
+    const audio = document.querySelector("audio");
+    if (!audio) throw new Error("no <audio>");
+    return audio;
+  };
+
+  it("keeps the level and mute across Stop and a reload", () => {
+    const view = renderWithQueryClient(
+      <AudioPlayerProvider>
+        <VolumeHarness />
+      </AudioPlayerProvider>,
+    );
+    fireEvent.click(screen.getByText("start"));
+    const first = audioElement();
+    expect(first.volume).toBe(1);
+    expect(first.muted).toBe(false);
+
+    first.volume = 0.3;
+    first.muted = true;
+    fireEvent(first, new Event("volumechange"));
+    fireEvent.click(screen.getByText("stop"));
+    expect(document.querySelector("audio")).toBeNull();
+
+    fireEvent.click(screen.getByText("start"));
+    expect(audioElement()).not.toBe(first);
+    expect(audioElement().volume).toBe(0.3);
+    expect(audioElement().muted).toBe(true);
+
+    view.unmount();
+    renderWithQueryClient(
+      <AudioPlayerProvider>
+        <VolumeHarness />
+      </AudioPlayerProvider>,
+    );
+    fireEvent.click(screen.getByText("start"));
+    expect(audioElement().volume).toBe(0.3);
+    expect(audioElement().muted).toBe(true);
+  });
 });
 
 // A caller still downloading tracks for a queue (a playlist's later pages)

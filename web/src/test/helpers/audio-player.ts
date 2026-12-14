@@ -19,6 +19,7 @@ export const audioPlayerActionsMock = {
   // plays; a test that wants a superseded start overrides these once.
   isQueueLive: vi.fn<AudioPlayerActions["isQueueLive"]>(() => true),
   beginStart: vi.fn<AudioPlayerActions["beginStart"]>(() => () => true),
+  cancelPendingStart: vi.fn<AudioPlayerActions["cancelPendingStart"]>(),
   startShufflePlayback: vi.fn(),
   startPlayAllPlayback: vi.fn(),
   stop: vi.fn(),

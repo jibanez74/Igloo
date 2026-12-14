@@ -7,6 +7,7 @@ import { TMDB_BACKDROP_SIZE, TMDB_POSTER_SIZE } from "@/lib/constants";
 import { movieMediaRef } from "@/lib/media-ref";
 import { unwrapFloatOrUndefined, unwrapString } from "@/lib/nullable";
 import { loadPlayRoute } from "@/lib/play-route-loader";
+import PlaybackRoutePending from "@/components/playback/PlaybackRoutePending";
 import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
@@ -61,6 +62,7 @@ export const Route = createFileRoute("/_auth/movies/$id/play")({
     loaderData?.title
       ? routeHead(`Playing ${loaderData.title}`)
       : PLAY_MOVIE_FALLBACK_HEAD,
+  pendingComponent: PlaybackRoutePending,
   component: PlayMoviePage,
 });
 

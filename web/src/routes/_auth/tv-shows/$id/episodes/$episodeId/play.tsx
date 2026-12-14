@@ -9,6 +9,7 @@ import { episodeTitle } from "@/lib/format";
 import { episodeMediaRef } from "@/lib/media-ref";
 import { unwrapString } from "@/lib/nullable";
 import { loadPlayRoute } from "@/lib/play-route-loader";
+import PlaybackRoutePending from "@/components/playback/PlaybackRoutePending";
 import { showEpisodeQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
@@ -73,6 +74,7 @@ export const Route = createFileRoute(
     loaderData?.title
       ? routeHead(`Playing ${loaderData.title}`)
       : PLAY_EPISODE_FALLBACK_HEAD,
+  pendingComponent: PlaybackRoutePending,
   component: PlayEpisodePage,
 });
 

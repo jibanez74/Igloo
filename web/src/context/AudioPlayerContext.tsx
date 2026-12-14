@@ -227,6 +227,8 @@ export function AudioPlayerProvider({
   };
 
   const handlePlayStateChange = (playing: boolean) => {
+    // Playing the ended track again keeps it; tracks arriving later queue up.
+    if (playing) queue.stopWaiting();
     setIsPlaying(playing);
   };
 
@@ -243,6 +245,7 @@ export function AudioPlayerProvider({
     extendQueue,
     isQueueLive: queue.isLive,
     beginStart: queue.beginStart,
+    cancelPendingStart: queue.cancelPendingStart,
     startShufflePlayback,
     startPlayAllPlayback,
     stop,
@@ -275,6 +278,7 @@ export function AudioPlayerProvider({
           hasNext={view.hasNext}
           onPrevious={playPrevious}
           onNext={playNext}
+          onQueueEnd={queue.waitForNext}
           onClose={stop}
           audioRef={audioRef}
           isPlaying={isPlaying}
