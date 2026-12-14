@@ -1609,7 +1609,8 @@ describe("movie play route HEVC copy", () => {
     it.each([
       ["plays the transcode for a viewer who was playing", [], true],
       ["leaves the transcode paused after a Pause during recovery", ["Pause"], false],
-      // The reload drops the Play's queued `play` event; the press itself counts.
+      // Stands in for a Play pressed just before the first error, whose queued
+      // `play` event the reattach drops: the press itself counts.
       ["plays the transcode after a Pause and a Play during recovery", ["Pause", "Play"], true],
     ])("%s", async (_name, presses: string[], wantPlay) => {
       mockMovieApi({ technical: hevcTechnicalDetails });
