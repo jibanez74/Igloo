@@ -1019,9 +1019,14 @@ describe("movie play route Try again after a playback failure", () => {
 
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
-    expect(await movieVideo()).toBeInTheDocument();
     await waitFor(() => expect(searchOf(router).start).toBe(4800));
     expect(searchOf(router).mode).toBe("direct");
+    // The new element is put there, and the controls say so meanwhile.
+    const retried = await movieVideo();
+    act(() => {
+      retried.dispatchEvent(new Event("loadedmetadata"));
+    });
+    expect(retried.currentTime).toBe(4800);
   });
 
   // Before metadata the element reports 0, which is not where the viewer was.
@@ -1036,8 +1041,75 @@ describe("movie play route Try again after a playback failure", () => {
     const alert = await screen.findByRole("alert");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
-    expect(await movieVideo()).toBeInTheDocument();
+    const retried = await movieVideo();
+    act(() => {
+      retried.dispatchEvent(new Event("loadedmetadata"));
+    });
+    expect(retried.currentTime).toBe(900);
     expect(searchOf(router).start).toBe(900);
+  });
+
+  // Resume moves the URL start while the playhead still says where the old
+  // start left it. A failure before the new start applied sent Try again back
+  // there, undoing the resume.
+  it("keeps a resume target the stream failed before reaching", async () => {
+    mockMovieApi({ progress: { progress_sec: 1500, duration_sec: 6000 } });
+    const { router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Resume playback?",
+    });
+    watchTo(await movieVideo(), 900.4);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(searchOf(router).start).toBe(1500));
+
+    failMedia(await movieVideo(), MEDIA_ERR_NETWORK);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await movieVideo();
+    expect(searchOf(router).start).toBe(1500);
+  });
+
+  // An HLS window opens a rewind before the URL start, and an element that
+  // has not played reports that. Written to the URL, every failed attempt
+  // walked the start another rewind back.
+  it("keeps the URL start when an HLS window failed where it opens", async () => {
+    capabilities.nativeHls = true;
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=remux&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
+    watchTo(video, 0);
+
+    // Not a network error: native HLS reloads the session for that by itself.
+    failMedia(video, MEDIA_ERR_DECODE);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await movieVideo();
+    expect(searchOf(router).start).toBe(900);
+  });
+
+  it("restarts where an HLS window had played to", async () => {
+    capabilities.nativeHls = true;
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=remux&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
+    // Element time: the window opened at 890.
+    watchTo(video, 610.2);
+
+    failMedia(video, MEDIA_ERR_DECODE);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(searchOf(router).start).toBe(1500));
   });
 });
 

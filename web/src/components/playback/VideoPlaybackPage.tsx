@@ -614,6 +614,9 @@ export default function VideoPlaybackPage({
 
     setPrerollBypassed(true);
     dismissResumeDecision();
+    // The playhead goes with the URL, as a seek's does: left behind, a failure
+    // before the new start applied sent Try again back to the old one.
+    setPlayhead(clampTime(resumeTargetSec));
     navigateToPlaybackPosition(resumeTargetSec);
   };
 
@@ -764,16 +767,19 @@ export default function VideoPlaybackPage({
           setPlaybackError(null);
           setPlaying(false);
           // The URL start is only rewritten by a rebase, so it can be far
-          // behind the failure. A failure before metadata leaves the playhead
-          // at 0, which is not a position: the URL start stands.
+          // behind the failure. A source that has not played reports where its
+          // own clock starts (0, or an HLS window's start, which is the URL
+          // start less the rewind). That is not a position: the URL start
+          // stands.
           const failedAtSec = clampTime(currentTimeRef.current);
-          if (failedAtSec > 0) {
+          const played = failedAtSec > requestedHlsStartSec;
+          if (played) {
             onNavigateSearch((prev) => ({
               ...prev,
               start: Math.floor(failedAtSec),
             }));
           }
-          setPlayhead(failedAtSec);
+          setPlayhead(played ? failedAtSec : 0);
           setDuration(0);
         }}
         backButtonRef={backButtonRef}
