@@ -183,7 +183,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeSegments(t, dir, segmentCount-1)
 		session := &HLSSession{TempDir: dir, Exited: true}
 
-		checked, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		checked, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		must.NoErr(t, err, "waitForRemuxPreflight returned error")
 		must.Eq(t, "checked", checked, segmentCount)
 	})
@@ -196,7 +196,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeSegments(t, dir, 1)
 		session := &HLSSession{TempDir: dir, Exited: true}
 
-		checked, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		checked, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		must.NoErr(t, err, "waitForRemuxPreflight returned error")
 		if checked != 2 {
 			t.Fatalf("checked = %d, want 2", checked)
@@ -208,7 +208,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeInit(t, dir)
 		session := &HLSSession{TempDir: dir, Exited: true}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		wantName := fmt.Sprintf("%s0%s", helpers.HLS_SEGMENT_FILENAME_PREFIX, helpers.HLS_SEGMENT_FILENAME_SUFFIX)
 		if err == nil || !strings.Contains(err.Error(), wantName) {
 			t.Fatalf("error = %v, want it to name %q", err, wantName)
@@ -221,14 +221,14 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeSegments(t, dir, segmentCount-1)
 		session := &HLSSession{TempDir: dir}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		must.NoErr(t, err, "waitForRemuxPreflight returned error")
 	})
 
 	t.Run("reports a missing init segment", func(t *testing.T) {
 		session := &HLSSession{TempDir: t.TempDir(), Exited: true}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		if err == nil || !strings.Contains(err.Error(), "init segment was not generated") {
 			t.Fatalf("error = %v, want the missing-init message", err)
 		}
@@ -237,7 +237,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 	t.Run("wraps the ffmpeg error when init is missing", func(t *testing.T) {
 		session := &HLSSession{TempDir: t.TempDir(), Exited: true, ExitErr: exitErr}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		if !errors.Is(err, exitErr) {
 			t.Fatalf("error = %v, want it to wrap the ffmpeg exit error", err)
 		}
@@ -249,7 +249,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeSegments(t, dir, segmentCount-2)
 		session := &HLSSession{TempDir: dir, Exited: true, ExitErr: exitErr}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		wantName := fmt.Sprintf("%s%d%s", helpers.HLS_SEGMENT_FILENAME_PREFIX, segmentCount-1, helpers.HLS_SEGMENT_FILENAME_SUFFIX)
 		if err == nil || !strings.Contains(err.Error(), wantName) {
 			t.Fatalf("error = %v, want it to name %q", err, wantName)
@@ -262,9 +262,29 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeSegments(t, dir, segmentCount-2)
 		session := &HLSSession{TempDir: dir, Exited: true, ExitErr: exitErr}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Second)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Second)
 		if !errors.Is(err, exitErr) {
 			t.Fatalf("error = %v, want it to wrap the ffmpeg exit error", err)
+		}
+	})
+
+	// The client left, a newer request replaced this one, or shutdown began:
+	// stop at once instead of waiting out the timeout.
+	t.Run("stops when its context ends", func(t *testing.T) {
+		dir := t.TempDir()
+		writeInit(t, dir)
+		session := &HLSSession{TempDir: dir}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cause := errors.New("replaced")
+		time.AfterFunc(20*time.Millisecond, func() { cancel(cause) })
+
+		began := time.Now()
+		_, err := waitForRemuxPreflight(ctx, session, segmentCount, time.Minute)
+		if !errors.Is(err, cause) {
+			t.Fatalf("error = %v, want the context's cause", err)
+		}
+		if waited := time.Since(began); waited > 5*time.Second {
+			t.Fatalf("waited %s after the context ended", waited)
 		}
 	})
 
@@ -275,7 +295,7 @@ func TestWaitForRemuxPreflight(t *testing.T) {
 		writeInit(t, dir)
 		session := &HLSSession{TempDir: dir}
 
-		_, err := waitForRemuxPreflight(session, segmentCount, time.Millisecond)
+		_, err := waitForRemuxPreflight(t.Context(), session, segmentCount, time.Millisecond)
 		if err == nil || !strings.Contains(err.Error(), "timed out waiting for") {
 			t.Fatalf("error = %v, want a timeout", err)
 		}

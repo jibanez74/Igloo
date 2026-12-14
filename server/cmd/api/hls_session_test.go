@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
@@ -853,6 +854,78 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	})
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("GetRemuxSafetyVerdict error = %v, want sql.ErrNoRows after a transient preflight failure", err)
+	}
+}
+
+// Nobody is left to play a remux once its client leaves or shutdown begins:
+// the preflight stops at once, its FFmpeg with it, and neither a fallback
+// start nor a verdict follows. It used to wait out the 30 s preflight and then
+// start the fallback transcode anyway.
+func TestGetOrCreateHLSSession_PreflightStopsWithItsRequest(t *testing.T) {
+	cases := []struct {
+		name string
+		stop func(app *Application, cancel context.CancelFunc)
+		want error
+	}{
+		{
+			name: "the client leaves",
+			stop: func(_ *Application, cancel context.CancelFunc) { cancel() },
+			want: context.Canceled,
+		},
+		{
+			name: "shutdown begins",
+			stop: func(app *Application, _ context.CancelFunc) { app.HLS.beginShutdown() },
+			want: errHLSShuttingDown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			started := make(chan struct{}, 1)
+			// Runs and never writes preflight output.
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
+				Started:   started,
+				RunBinary: fakebin.Write(t, "ffmpeg", "exec sleep 30"),
+			}}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				_, _, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
+				result <- err
+			}()
+			<-started
+			time.Sleep(2 * hlsRemuxPreflightPoll)
+			tc.stop(app, cancel)
+
+			var err error
+			select {
+			case err = <-result:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the preflight kept waiting after its request ended")
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+			fake.mu.Lock()
+			outDir := fake.calls[0].OutDir
+			fake.mu.Unlock()
+			_, statErr := os.Stat(outDir)
+			if !os.IsNotExist(statErr) {
+				t.Fatalf("the stopped preflight's output still exists: %v", statErr)
+			}
+			_, verdictErr := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
+				MovieID:     movieID,
+				StreamIndex: 0,
+			})
+			if !errors.Is(verdictErr, sql.ErrNoRows) {
+				t.Fatalf("GetRemuxSafetyVerdict error = %v, want sql.ErrNoRows", verdictErr)
+			}
+		})
 	}
 }
 

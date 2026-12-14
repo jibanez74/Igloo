@@ -152,11 +152,13 @@ func (app *Application) setRemuxSafetyVerdict(
 }
 
 // Returns how many leading segments may be validated: fewer than segmentCount
-// when FFmpeg exited cleanly with at least one. An error exit, or a clean exit
-// with nothing complete, is a failure.
-func waitForRemuxPreflight(session *HLSSession, segmentCount int, timeout time.Duration) (int, error) {
+// when FFmpeg exited cleanly with at least one. An error exit, a clean exit
+// with nothing complete, or ctx ending is a failure.
+func waitForRemuxPreflight(ctx context.Context, session *HLSSession, segmentCount int, timeout time.Duration) (int, error) {
 	initPath := filepath.Join(session.TempDir, helpers.HLS_INIT_FILENAME)
 	deadline := time.Now().Add(timeout)
+	poll := time.NewTicker(hlsRemuxPreflightPoll)
+	defer poll.Stop()
 
 	for time.Now().Before(deadline) {
 		if fileReady(initPath) {
@@ -192,7 +194,11 @@ func waitForRemuxPreflight(session *HLSSession, segmentCount int, timeout time.D
 			return 0, fmt.Errorf("segment %q was not completed before ffmpeg exit", name)
 		}
 
-		time.Sleep(hlsRemuxPreflightPoll)
+		select {
+		case <-ctx.Done():
+			return 0, fmt.Errorf("remux preflight stopped: %w", context.Cause(ctx))
+		case <-poll.C:
+		}
 	}
 
 	return 0, fmt.Errorf(

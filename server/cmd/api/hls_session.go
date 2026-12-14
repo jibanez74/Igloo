@@ -684,8 +684,8 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 		}
 		// Rerunning the plan after a capacity refusal avoids repaying the
 		// remux preflight.
-		return func(acquireWait time.Duration) (*HLSSession, error) {
-			return app.runHLSSessionPlan(ctx, plan, acquireWait)
+		return func(startCtx context.Context, acquireWait time.Duration) (*HLSSession, error) {
+			return app.runHLSSessionPlan(startCtx, plan, acquireWait)
 		}, nil
 	})
 	return session, target.key, err
@@ -941,11 +941,27 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		return app.startHLSSession(ctx, &plan.params)
 	}
 
+	// Nobody is left to play the result once the client leaves, a newer
+	// request replaces this one, or shutdown begins: stop rather than wait out
+	// the preflight and then start a fallback.
+	waitCtx, cancelWait := context.WithCancel(ctx)
+	defer cancelWait()
+	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelWait)
+	defer stopOnShutdown()
+
 	checked, waitErr := waitForRemuxPreflight(
+		waitCtx,
 		session,
 		helpers.HLS_REMUX_PREVALIDATE_SEGMENTS,
 		hlsRemuxPrevalidateTimeout,
 	)
+	if waitErr != nil && waitCtx.Err() != nil {
+		cleanupHLSSession(session)
+		if app.HLS.shuttingDown() {
+			return nil, errHLSShuttingDown
+		}
+		return nil, context.Cause(ctx)
+	}
 	if waitErr != nil {
 		// Preflight wait failures can be transient (timeout, early exit,
 		// partial output), so fall back without persisting an unsafe remux

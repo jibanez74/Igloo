@@ -128,8 +128,11 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		// A capacity refusal is the server working as designed, not an FFmpeg failure.
 		evictedKeepalive := refreshOnly && errors.Is(err, errHLSSessionNotFound)
 		atCapacity := isHLSCapacityError(err)
+		superseded := errors.Is(err, errHLSWindowSuperseded)
 		if atCapacity {
 			app.Logger.Warn("hls session refused for capacity", "error", err, "media", params.Media.String())
+		} else if superseded {
+			app.Logger.Info("hls session start superseded by a newer request", "media", params.Media.String())
 		} else if !evictedKeepalive {
 			app.Logger.Error("hls session failed", "error", err, "media", params.Media.String())
 		}
