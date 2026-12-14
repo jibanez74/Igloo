@@ -366,7 +366,7 @@ The web player prefers hls.js when classic MediaSource supports its fMP4 baselin
 - Segment-not-ready `503` and no-answer/status-zero failures have separate bounded load retries. Buffered fragments reset those consecutive-failure budgets and one-shot media-error recovery.
 - Lost-session retries belong to the media item and survive window replacement; they reset after the incident interval, and when a fallback switches the playback mode (which also cancels a waiting retry). Opening a different media item remounts the player.
 - Native HLS gets manifest preflight handling but lacks the hls.js segment-status handlers. A native `MEDIA_ERR_NETWORK` invokes bounded lost-session recovery; a real network outage can exhaust it.
-- A failure no recovery took ends on the error screen. Its **Try again** restarts at the playhead, written to the URL `start`, in the same mode. A source that failed before it played has no playhead of its own (it reports where its clock starts: 0, or an HLS window's start), so the URL `start` stands.
+- A failure no recovery took ends on the error screen. Its **Try again** restarts in the same mode at the last known position: where the viewer last sought to (a target still held included), or where a source last played to. That position is written to the URL `start` before the player remounts, so one new window opens. A source that has not moved reads where its own clock starts (0, or an HLS window's start), also after a reset or an hls.js media recovery; that reading is not a position, and with none known the URL `start` stands.
 
 The exact web budgets and timeouts are in the [settings table](#operational-settings-and-budgets). Room reload/re-synchronization is described under [session lifecycle](#session-lifecycle).
 

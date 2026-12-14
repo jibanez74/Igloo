@@ -83,7 +83,7 @@ type VideoPlaybackPageProps = {
   /** The URL is the player's state. */
   onNavigateSearch: (
     update: (prev: PlaySearchParams) => PlaySearchParams,
-  ) => void;
+  ) => Promise<void>;
   onBackFallback: () => void;
   title: string;
   artworkUrl: string | null;
@@ -124,6 +124,10 @@ export default function VideoPlaybackPage({
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const prerollSkipButtonRef = useRef<HTMLButtonElement>(null);
   const currentTimeRef = useRef(0);
+  // Where Try again restarts: the last place the viewer chose or a source
+  // played to. Null until one is known. Not the playhead, which a source
+  // that has not moved sets to where its own clock starts.
+  const retryPositionRef = useRef<number | null>(null);
   const durationRef = useRef(0);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
   const pendingAutoPlayOnLoadRef = useRef(search.autoplay === true);
@@ -211,6 +215,7 @@ export default function VideoPlaybackPage({
     isHlsPlayback,
     playbackStartSec,
     requestedHlsStartSec,
+    actualHlsStartSec,
     streamUrl,
     subtitleInfo,
     playbackTiming,
@@ -226,7 +231,7 @@ export default function VideoPlaybackPage({
     playbackSessionId,
     fallbackDurationSec,
     onSyncSearch: (settings) => {
-      onNavigateSearch((prev) => ({
+      void onNavigateSearch((prev) => ({
         ...prev,
         ...playbackSettingsToPlaySearch(settings),
       }));
@@ -267,6 +272,15 @@ export default function VideoPlaybackPage({
   const setPlayhead = (timeSec: number) => {
     currentTimeRef.current = timeSec;
     setCurrentTime(timeSec);
+  };
+
+  const reportPlayhead = (timeSec: number) => {
+    setPlayhead(timeSec);
+    // At its start (0, or an HLS window's) the source has not moved: after a
+    // reset, a recovery or a failed load it reads the same.
+    if (timeSec > actualHlsStartSec) {
+      retryPositionRef.current = timeSec;
+    }
   };
 
   const retractUpNext = () => {
@@ -315,6 +329,7 @@ export default function VideoPlaybackPage({
     options?: { forceReload?: boolean },
   ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
+    retryPositionRef.current = clampedTargetTime;
     const video = videoRef.current;
     const shouldResumePlayback = !!video && !video.paused && !video.ended;
 
@@ -326,7 +341,7 @@ export default function VideoPlaybackPage({
       setStreamReloadKey((prev) => prev + 1);
     }
 
-    onNavigateSearch((prev) => ({
+    void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
         mode: resolvedMode,
@@ -365,7 +380,7 @@ export default function VideoPlaybackPage({
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
     }
-    onNavigateSearch((prev) => ({
+    void onNavigateSearch((prev) => ({
       ...prev,
       mode,
       // A failure before metadata leaves currentTime at 0.
@@ -488,6 +503,7 @@ export default function VideoPlaybackPage({
     // on it.
     player.seek(t);
     setPlayhead(t);
+    retryPositionRef.current = t;
   };
 
   const seekForward = () => seek(currentTime + MOVIE_SEEK_STEP_SEC);
@@ -540,7 +556,7 @@ export default function VideoPlaybackPage({
   // reloaded.
   const clearConsumedAutoplay = useEffectEvent(() => {
     if (search.autoplay === undefined) return;
-    onNavigateSearch((prev) => ({ ...prev, autoplay: undefined }));
+    void onNavigateSearch((prev) => ({ ...prev, autoplay: undefined }));
   });
 
   useEffect(() => {
@@ -614,9 +630,6 @@ export default function VideoPlaybackPage({
 
     setPrerollBypassed(true);
     dismissResumeDecision();
-    // The playhead goes with the URL, as a seek's does: left behind, a failure
-    // before the new start applied sent Try again back to the old one.
-    setPlayhead(clampTime(resumeTargetSec));
     navigateToPlaybackPosition(resumeTargetSec);
   };
 
@@ -694,7 +707,7 @@ export default function VideoPlaybackPage({
         setEnded(true);
         void handleEndedSave();
       }}
-      onTimeUpdate={setPlayhead}
+      onTimeUpdate={reportPlayhead}
       onDurationChange={(streamEndSec) => {
         const nextDuration = displayedMediaDuration(
           streamEndSec,
@@ -708,7 +721,7 @@ export default function VideoPlaybackPage({
       subtitleTrack={subtitleInfo}
       startSec={playbackStartSec}
       sessionStartSec={requestedHlsStartSec}
-      onStartApplied={setPlayhead}
+      onStartApplied={reportPlayhead}
       onSessionLost={streamWindow.sessionLost}
       onCapacityBusy={streamWindow.capacityBusy}
       onManifestLoaded={streamWindow.manifestLoaded}
@@ -754,34 +767,37 @@ export default function VideoPlaybackPage({
       />
     ) : null;
 
+  const retryPlayback = async () => {
+    if (techError) void refetchTech();
+    streamWindow.resetRecovery();
+    carriedPlayRef.current = false;
+    // The URL start is only rewritten by a rebase, so it can be far behind
+    // the failure. With no position known, it stands.
+    const retryAtSec =
+      retryPositionRef.current === null
+        ? null
+        : clampTime(retryPositionRef.current);
+    if (retryAtSec !== null) {
+      // Before the error clears: that remounts the player, which would open
+      // the old start's stream first.
+      await onNavigateSearch((prev) => ({
+        ...prev,
+        start: Math.floor(retryAtSec),
+      }));
+    }
+    setPlaybackError(null);
+    setPlaying(false);
+    setPlayhead(retryAtSec ?? 0);
+    setDuration(0);
+  };
+
   if (status.kind !== "ready") {
     return (
       <PlaybackStatusView
         status={status}
         mediaNoun={kind}
         onBack={handleBack}
-        onRetry={() => {
-          if (techError) void refetchTech();
-          streamWindow.resetRecovery();
-          carriedPlayRef.current = false;
-          setPlaybackError(null);
-          setPlaying(false);
-          // The URL start is only rewritten by a rebase, so it can be far
-          // behind the failure. A source that has not played reports where its
-          // own clock starts (0, or an HLS window's start, which is the URL
-          // start less the rewind). That is not a position: the URL start
-          // stands.
-          const failedAtSec = clampTime(currentTimeRef.current);
-          const played = failedAtSec > requestedHlsStartSec;
-          if (played) {
-            onNavigateSearch((prev) => ({
-              ...prev,
-              start: Math.floor(failedAtSec),
-            }));
-          }
-          setPlayhead(played ? failedAtSec : 0);
-          setDuration(0);
-        }}
+        onRetry={() => void retryPlayback()}
         backButtonRef={backButtonRef}
         containerRef={containerRef}
       />

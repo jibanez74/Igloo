@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import {
+  HLS_ACTUAL_START_HEADER,
   HLS_EFFECTIVE_PROFILE_HEADER,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
   MEDIA_ERR_DECODE,
@@ -166,6 +167,8 @@ type MovieApiOptions = {
   technical?: MovieTechnicalDetailsResponse;
   /** The X-Igloo-Effective-Profile the remux manifest answers with. */
   remuxProfile?: string;
+  /** The X-Igloo-Actual-Start the remux manifest answers with. */
+  remuxActualStart?: number;
 };
 
 function mockMovieApi(options: MovieApiOptions = {}) {
@@ -216,6 +219,9 @@ function mockMovieApi(options: MovieApiOptions = {}) {
           ...(options.remuxProfile
             ? { [HLS_EFFECTIVE_PROFILE_HEADER]: options.remuxProfile }
             : {}),
+          ...(options.remuxActualStart === undefined
+            ? {}
+            : { [HLS_ACTUAL_START_HEADER]: String(options.remuxActualStart) }),
         },
       }),
     [`GET /api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`]: () =>
@@ -1001,6 +1007,53 @@ describe("movie play route Try again after a playback failure", () => {
     });
   }
 
+  /** Seeks to the beginning by keyboard, which needs a loaded element. */
+  function seekToStart(video: HTMLVideoElement) {
+    Object.defineProperty(video, "readyState", {
+      configurable: true,
+      get: () => 4,
+    });
+    fireEvent.keyDown(document.body, { key: "Home" });
+  }
+
+  function reportMetadata(video: HTMLVideoElement) {
+    act(() => {
+      video.dispatchEvent(new Event("loadedmetadata"));
+    });
+  }
+
+  /** Gives up, presses Try again, and answers with the remounted element. */
+  async function failAndRetry(code: number) {
+    const failed = await movieVideo();
+    failMedia(failed, code);
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(document.querySelector("video")).not.toBe(failed));
+    return movieVideo();
+  }
+
+  /** The `start` of each remux manifest asked for, in order. */
+  function manifestStarts(fetchMock: ReturnType<typeof mockMovieApi>) {
+    return fetchMock.mock.calls
+      .map(([input]) => new URL(requestURL(input), "http://igloo.test"))
+      .filter((url) => url.pathname.endsWith("/hls/remux/playlist.m3u8"))
+      .map((url) => url.searchParams.get("start"));
+  }
+
+  async function openRemux(options?: MovieApiOptions) {
+    capabilities.nativeHls = true;
+    const fetchMock = mockMovieApi(options);
+    const { router } = await renderMovieRoute(
+      "mode=remux&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    // The window opens a rewind before the URL start.
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890"]));
+    await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
+    return { fetchMock, router, video };
+  }
+
   // The URL start is only rewritten by a rebase, so a direct play watched for
   // an hour still carried the start it opened with, and Try again reloaded
   // there with the resume offer already spent.
@@ -1010,22 +1063,11 @@ describe("movie play route Try again after a playback failure", () => {
       "mode=direct&audio_track=0&subtitle_track=off&start=900",
     );
     watchTo(await movieVideo(), 4800.6);
+    const retried = await failAndRetry(MEDIA_ERR_NETWORK);
 
-    failMedia(await movieVideo(), MEDIA_ERR_NETWORK);
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "A network error interrupted video playback.",
-    );
-
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-
-    await waitFor(() => expect(searchOf(router).start).toBe(4800));
+    expect(searchOf(router).start).toBe(4800);
     expect(searchOf(router).mode).toBe("direct");
-    // The new element is put there, and the controls say so meanwhile.
-    const retried = await movieVideo();
-    act(() => {
-      retried.dispatchEvent(new Event("loadedmetadata"));
-    });
+    reportMetadata(retried);
     expect(retried.currentTime).toBe(4800);
   });
 
@@ -1035,23 +1077,33 @@ describe("movie play route Try again after a playback failure", () => {
     const { router } = await renderMovieRoute(
       "mode=direct&audio_track=0&subtitle_track=off&start=900",
     );
-    const video = await movieVideo();
+    watchTo(await movieVideo(), 0);
 
-    failMedia(video, MEDIA_ERR_NETWORK);
-    const alert = await screen.findByRole("alert");
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    const retried = await failAndRetry(MEDIA_ERR_NETWORK);
 
-    const retried = await movieVideo();
-    act(() => {
-      retried.dispatchEvent(new Event("loadedmetadata"));
-    });
+    reportMetadata(retried);
     expect(retried.currentTime).toBe(900);
     expect(searchOf(router).start).toBe(900);
   });
 
+  // A 0 the viewer chose is a position, unlike the 0 an unloaded element reads.
+  it("restarts at the beginning the viewer had sought to", async () => {
+    mockMovieApi();
+    const { router } = await renderMovieRoute(
+      "mode=direct&audio_track=0&subtitle_track=off&start=900",
+    );
+    const video = await movieVideo();
+    watchTo(video, 4800.6);
+    seekToStart(video);
+    watchTo(video, 0);
+
+    await failAndRetry(MEDIA_ERR_NETWORK);
+
+    expect(searchOf(router).start).toBe(0);
+  });
+
   // Resume moves the URL start while the playhead still says where the old
-  // start left it. A failure before the new start applied sent Try again back
-  // there, undoing the resume.
+  // start left it. Taken from the playhead, Try again went back there.
   it("keeps a resume target the stream failed before reaching", async () => {
     mockMovieApi({ progress: { progress_sec: 1500, duration_sec: 6000 } });
     const { router } = await renderMovieRoute(
@@ -1064,52 +1116,76 @@ describe("movie play route Try again after a playback failure", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(searchOf(router).start).toBe(1500));
 
-    failMedia(await movieVideo(), MEDIA_ERR_NETWORK);
-    const alert = await screen.findByRole("alert");
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    const retried = await failAndRetry(MEDIA_ERR_NETWORK);
 
-    await movieVideo();
+    reportMetadata(retried);
+    expect(retried.currentTime).toBe(1500);
     expect(searchOf(router).start).toBe(1500);
   });
 
-  // An HLS window opens a rewind before the URL start, and an element that
-  // has not played reports that. Written to the URL, every failed attempt
-  // walked the start another rewind back.
+  // An element that has not played reads the window's start, a rewind before
+  // the URL start. Written to the URL, every failed attempt walked the start
+  // another rewind back. A decode error, since native HLS reloads the session
+  // by itself for a network error.
   it("keeps the URL start when an HLS window failed where it opens", async () => {
-    capabilities.nativeHls = true;
-    mockMovieApi();
-    const { router } = await renderMovieRoute(
-      "mode=remux&audio_track=0&subtitle_track=off&start=900",
-    );
-    const video = await movieVideo();
-    await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
+    const { fetchMock, router, video } = await openRemux();
     watchTo(video, 0);
 
-    // Not a network error: native HLS reloads the session for that by itself.
-    failMedia(video, MEDIA_ERR_DECODE);
-    const alert = await screen.findByRole("alert");
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await failAndRetry(MEDIA_ERR_DECODE);
 
-    await movieVideo();
+    await waitFor(() =>
+      expect(manifestStarts(fetchMock)).toEqual(["890", "890"]),
+    );
     expect(searchOf(router).start).toBe(900);
   });
 
-  it("restarts where an HLS window had played to", async () => {
-    capabilities.nativeHls = true;
-    mockMovieApi();
-    const { router } = await renderMovieRoute(
-      "mode=remux&audio_track=0&subtitle_track=off&start=900",
-    );
-    const video = await movieVideo();
-    await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
+  // The error cleared before the URL had the new start, so the remounted
+  // player opened the old window first and a session was spent on it.
+  it("restarts where an HLS window had played to, in one new window", async () => {
+    const { fetchMock, router, video } = await openRemux();
     // Element time: the window opened at 890.
     watchTo(video, 610.2);
 
-    failMedia(video, MEDIA_ERR_DECODE);
-    const alert = await screen.findByRole("alert");
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await failAndRetry(MEDIA_ERR_DECODE);
 
-    await waitFor(() => expect(searchOf(router).start).toBe(1500));
+    await waitFor(() =>
+      expect(manifestStarts(fetchMock)).toEqual(["890", "1490"]),
+    );
+    expect(searchOf(router).start).toBe(1500);
+  });
+
+  // hls.js recovering from a media error, or any source reset, puts the
+  // element back at the window's start for a moment.
+  it("keeps the position through a reading of the window's start", async () => {
+    const { router, video } = await openRemux();
+    watchTo(video, 610.2);
+    watchTo(video, 0);
+
+    await failAndRetry(MEDIA_ERR_DECODE);
+
+    expect(searchOf(router).start).toBe(1500);
+  });
+
+  // The window can open before the start it was asked for, and a position
+  // between the two is a real one.
+  it("keeps a position before the start the window was asked for", async () => {
+    const { router, video } = await openRemux({ remuxActualStart: 880 });
+    watchTo(video, 5.5);
+
+    await failAndRetry(MEDIA_ERR_DECODE);
+
+    expect(searchOf(router).start).toBe(885);
+  });
+
+  // The target is held while its rebase settles, with the old window still up.
+  it("restarts at a far seek the window failed under", async () => {
+    const { router, video } = await openRemux();
+    watchTo(video, 610.2);
+    seekToStart(video);
+
+    await failAndRetry(MEDIA_ERR_DECODE);
+
+    expect(searchOf(router).start).toBe(0);
   });
 });
 
