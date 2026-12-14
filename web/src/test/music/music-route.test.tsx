@@ -418,6 +418,27 @@ describe("music route tracks tab", () => {
     expect(options).toEqual({ startTrackId: 3, libraryTotal: 5 });
   });
 
+  // The library shrank while the list loaded: the rows already listed stay,
+  // and the newest count alone would put a row past the end of its own set.
+  it("never counts fewer tracks than the rows it lists", async () => {
+    const user = userEvent.setup();
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+      nextTracksPageTotal: 2,
+    });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Play Cascade" });
+
+    const rows = screen
+      .getAllByRole("listitem")
+      .filter(row => row.hasAttribute("aria-setsize"));
+    expect(rows.map(row => row.getAttribute("aria-setsize"))).toEqual([
+      "3",
+      "3",
+      "3",
+    ]);
+  });
+
   it("labels the virtualized track list and track action menus", async () => {
     await renderMusicRoute("/music/?tab=tracks");
 

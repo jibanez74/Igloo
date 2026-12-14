@@ -390,11 +390,12 @@ function TracksTabContent() {
 
   const pages = data?.pages ?? [];
 
-  // The newest page's count: a row's queue walks the library up to it, and
-  // the first page's is stale once a scan has added tracks.
-  const totalTracks = pages.at(-1)?.total ?? 0;
-
   const allTracks = pages.flatMap(page => page.tracks);
+
+  // The newest page's count: a row's queue walks the library up to it, and
+  // the first page's is stale once a scan has added tracks. Never below the
+  // rows on screen, which a library that shrank meanwhile still lists.
+  const totalTracks = Math.max(pages.at(-1)?.total ?? 0, allTracks.length);
 
   const virtualItems = flattenToVirtualItems(allTracks);
 

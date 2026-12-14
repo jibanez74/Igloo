@@ -600,8 +600,10 @@ function PlaylistTracksList({
   // them. Deferred, the swap is a transition: the virtual list they have stays
   // up until the draggable chunk has loaded, where the spinner collapsed the
   // page and threw the scroll back to the top. A playlist that opens draggable
-  // still shows the spinner.
-  const showDraggableList = useDeferredValue(useDraggableList);
+  // still shows the spinner. Only the switch to dragging waits: a list that
+  // stops being whole must stop taking drops at once.
+  const showDraggableList =
+    useDeferredValue(useDraggableList) && useDraggableList;
 
   return (
     <Suspense
