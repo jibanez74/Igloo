@@ -327,4 +327,16 @@ test("a track row plays on past the pages the list has loaded", async ({ page })
     `Track ${nearTheEnd} of ${TRACKS_INFINITE_PAGE_SIZE * 2}`,
   );
   expect(trackOffsets).toEqual([0, TRACKS_INFINITE_PAGE_SIZE]);
+
+  // And on past the last row the list had loaded, which is where it stopped.
+  const pastTheLoaded = TRACKS_INFINITE_PAGE_SIZE + 3;
+  for (let position = nearTheEnd; position < pastTheLoaded; position += 1) {
+    await page.keyboard.press("n");
+  }
+  await expect(counter).toHaveText(
+    `Track ${pastTheLoaded} of ${TRACKS_INFINITE_PAGE_SIZE * 2}`,
+  );
+  await expect(
+    page.getByRole("heading", { name: "Track 0053", exact: true }),
+  ).toBeVisible();
 });
