@@ -38,6 +38,28 @@ func TestResolveExternal(t *testing.T) {
 		}
 	})
 
+	t.Run("anchors a relative override to the working directory", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		workDir, err := os.Getwd()
+		must.NoErr(t, err, "failed to read the working directory")
+		t.Setenv(envVar, "bin/../tools/fakebin")
+
+		path, err := ResolveExternal("fakebin", envVar)
+		want := workDir + "/bin/../tools/fakebin"
+		if err != nil || path != want {
+			t.Fatalf("ResolveExternal = %q, %v; want %q", path, err, want)
+		}
+	})
+
+	t.Run("leaves a bare override name to PATH", func(t *testing.T) {
+		t.Setenv(envVar, "fakebin")
+
+		path, err := ResolveExternal("fakebin", envVar)
+		if err != nil || path != "fakebin" {
+			t.Fatalf("ResolveExternal = %q, %v; want the bare name", path, err)
+		}
+	})
+
 	t.Run("falls back to PATH when the override is blank", func(t *testing.T) {
 		binary := fakebin.Write(t, "fakebin", "")
 		t.Setenv(envVar, "   ")

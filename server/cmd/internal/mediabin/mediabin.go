@@ -23,6 +23,17 @@ const extractedBinaryMode = 0o755
 
 func ResolveExternal(binaryName, envVar string) (string, error) {
 	if path := strings.TrimSpace(os.Getenv(envVar)); path != "" {
+		// HLS runs FFmpeg in its output directory, where a path relative to the
+		// server's working directory would not resolve. A bare name still goes
+		// through PATH, and the join keeps ".." as written, as the HLS source
+		// path does.
+		if strings.ContainsRune(path, filepath.Separator) && !filepath.IsAbs(path) {
+			workDir, err := os.Getwd()
+			if err != nil {
+				return "", fmt.Errorf("resolve %s: %w", envVar, err)
+			}
+			path = workDir + string(filepath.Separator) + path
+		}
 		return path, nil
 	}
 
