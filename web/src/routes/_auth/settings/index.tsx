@@ -126,19 +126,8 @@ function formsMatchSettings(
   settings: GeneralSettingsType,
 ) {
   const settingsForm = formFromSettings(settings);
-  return (
-    form.tmdb_key === settingsForm.tmdb_key &&
-    form.spotify_client_id === settingsForm.spotify_client_id &&
-    form.spotify_client_secret === settingsForm.spotify_client_secret &&
-    form.enable_apple_lookups === settingsForm.enable_apple_lookups &&
-    form.enable_musicbrainz === settingsForm.enable_musicbrainz &&
-    form.musicbrainz_url === settingsForm.musicbrainz_url &&
-    form.theaudiodb_key === settingsForm.theaudiodb_key &&
-    form.fanarttv_key === settingsForm.fanarttv_key &&
-    form.enable_watcher === settingsForm.enable_watcher &&
-    form.download_images === settingsForm.download_images &&
-    form.static_dir === settingsForm.static_dir &&
-    form.transcode_dir === settingsForm.transcode_dir
+  return (Object.keys(settingsForm) as (keyof UpdateGeneralSettingsRequest)[]).every(
+    key => form[key] === settingsForm[key],
   );
 }
 
@@ -175,16 +164,8 @@ type GeneralSettingsFormProps = {
 function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const queryClient = useQueryClient();
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
-  const tmdbKeyId = useId();
-  const spotifyClientIdId = useId();
-  const spotifyClientSecretId = useId();
   const appleLookupsId = useId();
   const musicBrainzId = useId();
-  const musicBrainzUrlId = useId();
-  const audioDBKeyId = useId();
-  const fanartKeyId = useId();
-  const staticDirId = useId();
-  const transcodeDirId = useId();
   const enableWatcherId = useId();
   const downloadImagesId = useId();
   const statusId = useId();
@@ -264,22 +245,13 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
                 ...previous.data,
                 settings: {
                   ...previous.data.settings,
+                  ...nextSettings,
+                  // The server stores a blank key as none.
                   tmdb_key: trimmedOrNull(nextSettings.tmdb_key),
-                  spotify_client_id: trimmedOrNull(
-                    nextSettings.spotify_client_id,
-                  ),
-                  spotify_client_secret: trimmedOrNull(
-                    nextSettings.spotify_client_secret,
-                  ),
-                  enable_apple_lookups: nextSettings.enable_apple_lookups,
-                  enable_musicbrainz: nextSettings.enable_musicbrainz,
-                  musicbrainz_url: nextSettings.musicbrainz_url,
+                  spotify_client_id: trimmedOrNull(nextSettings.spotify_client_id),
+                  spotify_client_secret: trimmedOrNull(nextSettings.spotify_client_secret),
                   theaudiodb_key: trimmedOrNull(nextSettings.theaudiodb_key),
                   fanarttv_key: trimmedOrNull(nextSettings.fanarttv_key),
-                  enable_watcher: nextSettings.enable_watcher,
-                  download_images: nextSettings.download_images,
-                  static_dir: nextSettings.static_dir,
-                  transcode_dir: nextSettings.transcode_dir,
                 },
               },
             }
@@ -501,7 +473,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         />
         <CardContent className="grid gap-5 @2xl:grid-cols-2">
           <PathInput
-            id={staticDirId}
             name="static_dir"
             label="Static directory"
             value={form.static_dir}
@@ -513,7 +484,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
             statusId={statusId}
           />
           <PathInput
-            id={transcodeDirId}
             name="transcode_dir"
             label="Transcode directory"
             value={form.transcode_dir}
@@ -538,7 +508,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         <CardContent className="divide-y divide-border/50">
           <ServiceSection title="TMDB">
             <SecretInput
-              id={tmdbKeyId}
               name="tmdb_key"
               label="TMDB API key"
               value={form.tmdb_key}
@@ -572,7 +541,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               disabled={savePending}
             />
             <TextInput
-              id={musicBrainzUrlId}
               name="musicbrainz_url"
               label="MusicBrainz server"
               hint="Advanced: the address of a MusicBrainz mirror to read instead of https://musicbrainz.org. A mirror is read without the one-second spacing."
@@ -588,7 +556,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           </ServiceSection>
           <ServiceSection title="TheAudioDB">
             <SecretInput
-              id={audioDBKeyId}
               name="theaudiodb_key"
               label="TheAudioDB API key"
               hint="Optional: a personal key allows more lookups a minute. Leave blank to use the free public key."
@@ -599,7 +566,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           </ServiceSection>
           <ServiceSection title="fanart.tv">
             <SecretInput
-              id={fanartKeyId}
               name="fanarttv_key"
               label="fanart.tv API key"
               hint="Optional: adds the album covers, artist photos and backgrounds the free services lack. Leave blank to skip fanart.tv."
@@ -613,7 +579,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
             description="Fills in the albums and artist photos the free services miss, finds the albums Request Album cannot find on MusicBrainz, and powers Request Track. Leave both blank to skip Spotify."
           >
             <SecretInput
-              id={spotifyClientIdId}
               name="spotify_client_id"
               label="Spotify client ID"
               value={form.spotify_client_id}
@@ -621,7 +586,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               disabled={savePending}
             />
             <SecretInput
-              id={spotifyClientSecretId}
               name="spotify_client_secret"
               label="Spotify client secret"
               value={form.spotify_client_secret}
@@ -684,7 +648,6 @@ function ServiceSection({ title, description, children }: ServiceSectionProps) {
 }
 
 type SecretInputProps = {
-  id: string;
   name: string;
   label: string;
   hint?: string;
@@ -694,7 +657,6 @@ type SecretInputProps = {
 };
 
 function SecretInput({
-  id,
   name,
   label,
   hint = "Leave blank to clear this value.",
@@ -703,6 +665,7 @@ function SecretInput({
   disabled,
 }: SecretInputProps) {
   const [visible, setVisible] = useState(false);
+  const id = useId();
   const descriptionId = `${id}-description`;
 
   return (
@@ -748,7 +711,6 @@ function SecretInput({
 }
 
 type TextInputProps = {
-  id: string;
   name: string;
   label: string;
   hint: string;
@@ -774,7 +736,6 @@ function PathInput(props: PathInputProps) {
 }
 
 function TextInput({
-  id,
   name,
   label,
   hint,
@@ -787,6 +748,7 @@ function TextInput({
   invalid = false,
   statusId,
 }: TextInputProps) {
+  const id = useId();
   const descriptionId = `${id}-description`;
 
   // content-start: a stretched row beside a taller cell drops the icon below.
