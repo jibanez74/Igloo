@@ -55,7 +55,6 @@ export const Route = createFileRoute(
     const details = context.queryClient.getQueryData(
       showEpisodeQueryOpts(episodeId).queryKey,
     );
-
     return {
       title:
         details && !details.error
@@ -117,7 +116,6 @@ function PlayEpisodePage() {
             }),
         }
       : null;
-
   return (
     // Unkeyed: the page keys its own session, under a fullscreen target that
     // stays across the hand-off.

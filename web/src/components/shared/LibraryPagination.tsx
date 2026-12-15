@@ -55,12 +55,10 @@ export default function LibraryPagination({
 
       pages.push(totalPages);
     }
-
     return pages;
   };
 
   const pageNumbers = getPageNumbers();
-
   return (
     <Pagination>
       <PaginationContent className="max-w-full flex-wrap justify-center gap-y-2">
@@ -71,7 +69,6 @@ export default function LibraryPagination({
             className={currentPage === 1 ? undefined : "hover:bg-accent"}
           />
         </PaginationItem>
-
         {pageNumbers.map((page) =>
           page === "start-ellipsis" || page === "end-ellipsis" ? (
             <PaginationItem key={page}>
@@ -98,7 +95,6 @@ export default function LibraryPagination({
             </PaginationItem>
           )
         )}
-
         <PaginationItem>
           <PaginationNext
             onClick={() => handlePageChange(currentPage + 1)}

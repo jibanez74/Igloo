@@ -190,7 +190,6 @@ export default function ProfilePinCard() {
       revealedPinDisplay = revealedPin;
     }
   }
-
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
@@ -226,7 +225,6 @@ export default function ProfilePinCard() {
             {apiErrorMessage(pinData, "Failed to load your PIN.")}
           </FieldError>
         )}
-
         <form
           ref={formRef}
           onSubmit={handleSubmit}
@@ -251,7 +249,6 @@ export default function ProfilePinCard() {
               required
             />
           )}
-
           <TextField
             ref={newPinInputRef}
             id={newPinId}
@@ -270,7 +267,6 @@ export default function ProfilePinCard() {
             maxLength={USER_PIN_LENGTH}
             required
           />
-
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button
               type="submit"

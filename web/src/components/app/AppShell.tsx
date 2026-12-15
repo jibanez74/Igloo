@@ -37,7 +37,6 @@ export default function AppShell({ children }: PropsWithChildren) {
       </main>
     );
   }
-
   return (
     <SidebarProvider>
       <a
@@ -47,15 +46,12 @@ export default function AppShell({ children }: PropsWithChildren) {
       >
         Skip to page content
       </a>
-
       <AppSidebar />
-
       <SidebarInset className="bg-background">
         <header className="sticky top-0 z-chrome flex h-14 shrink-0 items-center gap-4 border-b border-border bg-background/95 px-4 backdrop-blur-sm md:px-6">
           <SidebarTrigger className="-ml-2" />
           <Header />
         </header>
-
         {/* Only page content is main, so "Skip to page content" lands past the
            search bar. */}
         <main

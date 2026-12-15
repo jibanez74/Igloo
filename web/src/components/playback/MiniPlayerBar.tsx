@@ -94,7 +94,6 @@ export default function MiniPlayerBar({
                 </div>
               )}
             </div>
-
             <div className="min-w-0 flex-1" aria-hidden="true">
               <p className="truncate text-sm font-medium text-foreground">
                 {track.title}
@@ -109,7 +108,6 @@ export default function MiniPlayerBar({
               )}
             </div>
           </button>
-
           <div className="hidden sm:block">
             <PlayerLikeButton
               trackId={track.id}
@@ -117,9 +115,7 @@ export default function MiniPlayerBar({
               variant="minimized"
             />
           </div>
-
           <PlayerTransportControls variant="minimized" {...transport} />
-
           <ProgressBar
             currentTime={currentTime}
             duration={duration}
@@ -127,11 +123,9 @@ export default function MiniPlayerBar({
             variant="minimized"
             resetKey={track.id}
           />
-
           <div className="hidden sm:block">
             <VolumeControl mediaRef={audioRef} variant="minimized" />
           </div>
-
           <button
             type="button"
             onClick={onExpand}
@@ -143,7 +137,6 @@ export default function MiniPlayerBar({
           >
             <ChevronUp className="size-4" aria-hidden="true" />
           </button>
-
           {onClose && (
             <button
               type="button"
@@ -158,7 +151,6 @@ export default function MiniPlayerBar({
             </button>
           )}
         </div>
-
         <ProgressBar
           currentTime={currentTime}
           duration={duration}

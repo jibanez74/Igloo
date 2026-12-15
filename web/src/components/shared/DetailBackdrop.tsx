@@ -17,7 +17,6 @@ export default function DetailBackdrop({
   posterUrl = null,
 }: DetailBackdropProps) {
   const { showPoster, onError } = usePosterFallback(posterUrl ?? "");
-
   return (
     <div className="relative size-full overflow-hidden" aria-hidden="true">
       {backdropUrl ? (

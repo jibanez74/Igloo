@@ -74,7 +74,6 @@ export default function NowPlayingDialog({
   useLayoutEffect(() => {
     if (isExpanded && playbackError) revealFocus();
   }, [isExpanded, playbackError]);
-
   return (
     <Dialog
       open={isExpanded}
@@ -111,7 +110,6 @@ export default function NowPlayingDialog({
               Press Escape to minimize.
             </DialogDescription>
           )}
-
           <header className="flex items-center justify-between px-6 py-4">
             <button
               type="button"
@@ -146,7 +144,6 @@ export default function NowPlayingDialog({
               <div className="size-10" aria-hidden="true" />
             )}
           </header>
-
           {/* Scrolls on short screens so the transport stays reachable. Auto
               margins centre what fits and, unlike justify-center, never push
               the top out of reach (`safe center` needs Safari 17.6). */}
@@ -177,7 +174,6 @@ export default function NowPlayingDialog({
                 </div>
               )}
             </div>
-
             {/* A mirrored spacer keeps the title centred beside its heart. */}
             <div className="mb-8 w-full max-w-md text-center">
               <div className="flex items-center justify-center gap-3">
@@ -205,7 +201,6 @@ export default function NowPlayingDialog({
                 </p>
               )}
             </div>
-
             <ProgressBar
               currentTime={currentTime}
               duration={duration}
@@ -213,13 +208,10 @@ export default function NowPlayingDialog({
               variant="expanded"
               resetKey={track.id}
             />
-
             <PlayerTransportControls variant="expanded" {...transport} />
-
             <div className="mt-6">
               <VolumeControl mediaRef={audioRef} variant="expanded" />
             </div>
-
             <p className="mt-4 mb-auto text-sm text-muted-foreground">
               Track {trackPosition} of {trackTotal}
             </p>

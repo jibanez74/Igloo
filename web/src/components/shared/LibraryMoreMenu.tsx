@@ -72,7 +72,6 @@ export function RefreshLibraryMenuItem({
     setRefreshingLibrary(false);
     onSettled();
   };
-
   return (
     <DropdownMenuItem
       disabled={refreshingLibrary}

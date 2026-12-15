@@ -65,7 +65,6 @@ export default function DeleteMovieDialog({
     }
     invalidateLibraryQueries(queryClient, "movies");
   }
-
   return (
     <ConfirmDialog
       open={open}

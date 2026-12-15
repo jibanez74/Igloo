@@ -14,7 +14,6 @@ export default function ShowCrewSection({
   crew,
 }: ShowCrewSectionProps) {
   if (creators.length === 0 && crew.length === 0) return null;
-
   return (
     <section className="mt-6 text-left" aria-labelledby="crew-heading">
       <h2
@@ -24,7 +23,6 @@ export default function ShowCrewSection({
       >
         {crewSectionLabels(creators.length > 0).heading}
       </h2>
-
       {creators.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 md:grid-cols-3">
           {creators.map(creator => (
@@ -39,7 +37,6 @@ export default function ShowCrewSection({
           ))}
         </div>
       )}
-
       <CrewDisclosure
         credits={crew.map(c => ({
           key: c.credit_id,

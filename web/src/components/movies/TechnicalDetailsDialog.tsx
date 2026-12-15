@@ -77,7 +77,6 @@ function StreamCard({ name, slug, stream, children }: StreamCardProps) {
   const language = unwrapString(stream.language);
   const title = unwrapString(stream.title);
   const headingId = `td-${slug}-title-${stream.id}`;
-
   return (
     <div
       className="rounded-lg border border-border bg-muted/60 p-3"
@@ -168,7 +167,6 @@ function SubtitleCard({ subtitle }: { subtitle: SubtitleType }) {
     subtitle.is_default && "Default",
     subtitle.is_forced && "Forced",
   ].filter(Boolean);
-
   return (
     <StreamCard name="Subtitle" slug="sub" stream={subtitle}>
         <DetailRow label="Codec" value={subtitle.codec} />
@@ -210,7 +208,6 @@ export default function TechnicalDetailsDialog({
       titleRef.current?.focus();
     });
   };
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -235,27 +232,23 @@ export default function TechnicalDetailsDialog({
             the container format. Use headings to move between sections.
           </DialogDescription>
         </DialogHeader>
-
         {/* The tab stop that lets a keyboard user scroll the body (§1.6). */}
         <div
           className={cn(DIALOG_SCROLL_BODY_CLASS, FOCUS_VISIBLE_RING_CLASS)}
           tabIndex={0}
         >
-
         {isPending && (
           <div className="flex justify-center py-8" role="status" aria-live="polite">
             <Spinner size="lg" tone="primary" aria-hidden="true" />
             <span className="sr-only">Loading technical details</span>
           </div>
         )}
-
         {loadFailed && (
           <LoadErrorAlert
             message={apiErrorMessage(data, "Failed to load technical details.")}
             onRetry={() => void refetch()}
           />
         )}
-
         {details && (
           <div className="space-y-8">
             <section
@@ -296,7 +289,6 @@ export default function TechnicalDetailsDialog({
                 </div>
               </div>
             </section>
-
             {details.video_streams.length > 0 && (
               <section
                 aria-label={
@@ -320,7 +312,6 @@ export default function TechnicalDetailsDialog({
                 </ul>
               </section>
             )}
-
             {details.audio_streams.length > 0 && (
               <section
                 aria-label={
@@ -344,7 +335,6 @@ export default function TechnicalDetailsDialog({
                 </ul>
               </section>
             )}
-
             {details.subtitles.length > 0 && (
               <section
                 aria-label={
@@ -368,7 +358,6 @@ export default function TechnicalDetailsDialog({
                 </ul>
               </section>
             )}
-
             {details.video_streams.length === 0 &&
               details.audio_streams.length === 0 &&
               details.subtitles.length === 0 && (

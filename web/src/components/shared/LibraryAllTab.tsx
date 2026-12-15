@@ -172,7 +172,6 @@ export default function LibraryAllTab<
         />
       );
     }
-
     return (
       <>
         <div className={cn("mb-8", gridClassName)}>
@@ -180,7 +179,6 @@ export default function LibraryAllTab<
             <Fragment key={item.id}>{renderCard(item)}</Fragment>
           ))}
         </div>
-
         {hasMultiplePages && (
           <LibraryPagination
             currentPage={currentPage}
@@ -191,7 +189,6 @@ export default function LibraryAllTab<
       </>
     );
   };
-
   return (
     <div>
       <LiveAnnouncer message={getAnnouncement()} />

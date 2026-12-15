@@ -18,7 +18,6 @@ export default function MusicDetailBackdrop({
   imageUrl,
 }: MusicDetailBackdropProps) {
   const { showPoster: showImage, onError } = usePosterFallback(imageUrl);
-
   return (
     <div
       data-slot="music-detail-band"

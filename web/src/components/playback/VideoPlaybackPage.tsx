@@ -111,7 +111,6 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fullscreen = useVideoFullscreen({ containerRef: frameRef, videoRef });
-
   return (
     <div
       ref={frameRef}
@@ -597,7 +596,6 @@ function VideoPlaybackSession({
             "Unable to save your latest playback position.",
           ),
       });
-
       return false;
     },
   });
@@ -884,7 +882,6 @@ function VideoPlaybackSession({
       />
     );
   }
-
   return (
     <div
       ref={containerRef}
@@ -929,7 +926,6 @@ function VideoPlaybackSession({
         onPlayFrom={dismissResumeDecision}
         restoreFocusRef={prerollPhase ? prerollSkipButtonRef : containerRef}
       />
-
       {showShortcutHints && !prerollActive && (
         <p className="sr-only">
           Keyboard shortcuts: Space or K to play/pause, J or Left arrow to
@@ -941,7 +937,6 @@ function VideoPlaybackSession({
             : ""}
         </p>
       )}
-
       <header
         className={
           chromeFullscreenMode
@@ -974,7 +969,6 @@ function VideoPlaybackSession({
           <ArrowLeft className="size-5" aria-hidden="true" />
         </button>
       </header>
-
       {/* Pointer convenience in fullscreen only; the footer button and Space/K
          are the keyboard route, so no button role. */}
       {/* react-doctor-disable-next-line react-doctor/click-events-have-key-events, react-doctor/no-static-element-interactions */}
@@ -1026,7 +1020,6 @@ function VideoPlaybackSession({
           />
         )}
       </div>
-
       {!prerollActive && (
         <PlayerControls
           chromeFullscreenMode={chromeFullscreenMode}

@@ -114,7 +114,6 @@ export default function AppSidebar({
     if (exact) {
       return currentPath === url;
     }
-
     return currentPath.startsWith(url);
   };
 
@@ -139,7 +138,6 @@ export default function AppSidebar({
   const renderNavItem = (item: NavItem) => {
     const active = isActive(item.url, item.exact);
     const Icon = item.icon;
-
     return (
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton
@@ -169,7 +167,6 @@ export default function AppSidebar({
 
   const accountName = user?.name ?? "Account";
   const accountRole = user ? (user.is_admin ? "Administrator" : "Member") : "";
-
   return (
     <Sidebar
       className={cn(
@@ -198,7 +195,6 @@ export default function AppSidebar({
           </span>
         </Link>
       </SidebarHeader>
-
       <SidebarContent
         role="navigation"
         aria-label="Main navigation"
@@ -209,7 +205,6 @@ export default function AppSidebar({
             <SidebarMenu>{renderNavItem(HOME_ITEM)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
         <SidebarGroup>
           <SidebarGroupLabel id={LIBRARY_LABEL_ID}>Library</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -223,14 +218,12 @@ export default function AppSidebar({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
             <SidebarMenu>{renderNavItem(SETTINGS_ITEM)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
       <SidebarFooter className="border-t border-sidebar-border p-2">
         <SidebarMenu>
           <SidebarMenuItem>
@@ -318,7 +311,6 @@ export default function AppSidebar({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-
       <SidebarRail />
     </Sidebar>
   );

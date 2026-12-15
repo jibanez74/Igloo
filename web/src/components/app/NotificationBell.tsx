@@ -157,7 +157,6 @@ export default function NotificationBell() {
 
   const bellLabel =
     unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications";
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -178,7 +177,6 @@ export default function NotificationBell() {
           )}
         </Button>
       </PopoverTrigger>
-
       <PopoverContent
         align="end"
         className="w-80 p-0"
@@ -197,7 +195,6 @@ export default function NotificationBell() {
             </Button>
           )}
         </div>
-
         <div className="max-h-96 overflow-y-auto">
           {showRefreshError && (
             <p
@@ -250,7 +247,6 @@ export default function NotificationBell() {
                 if (relativeTimeLabel) {
                   itemLabelParts.push(relativeTimeLabel);
                 }
-
                 return (
                   <li
                     key={notification.id}
@@ -295,7 +291,6 @@ export default function NotificationBell() {
                         </p>
                       )}
                     </button>
-
                     <Button
                       variant="ghost-muted"
                       size="icon-sm"

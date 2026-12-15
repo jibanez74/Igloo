@@ -22,7 +22,6 @@ function TooltipProvider({
 function Undescribed(props: ComponentProps<typeof Slot.Root>) {
   const rest = { ...props }
   delete rest["aria-describedby"]
-
   return <Slot.Root {...rest} />
 }
 
@@ -78,7 +77,6 @@ function Tooltip({
       )}
     </TooltipPrimitive.Root>
   )
-
   return insideProvider ? tooltip : <TooltipProvider>{tooltip}</TooltipProvider>
 }
 

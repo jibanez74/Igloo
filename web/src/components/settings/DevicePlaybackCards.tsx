@@ -82,7 +82,6 @@ function PreferenceSelect({
 }: PreferenceSelectProps) {
   const selectId = useId();
   const hintId = `${selectId}-description`;
-
   return (
     <PlaybackField htmlFor={selectId} label={label} hintId={hintId} hint={hint}>
       {/* Radix's hidden <select name> is flagged "no label" by Chrome's Issues
@@ -233,7 +232,6 @@ export default function DevicePlaybackCards({
       {DEVICE_PERSISTENCE_FAILED_MESSAGE}
     </p>
   ) : null;
-
   return (
     <>
       <LiveAnnouncer message={announcement} announcementKey={announcementKey} />
@@ -315,7 +313,6 @@ export default function DevicePlaybackCards({
           </PlaybackSection>
         </CardContent>
       </Card>
-
       <Card
         className={MOTION_SETTINGS_SURFACE_CLASS}
       >

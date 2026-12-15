@@ -5,6 +5,5 @@ export function useShortcutHints() {
   const showShortcutHints = !usePrefersCoarsePointer();
   const withShortcut = (label: string, keys: string) =>
     showShortcutHints ? `${label} (${keys})` : label;
-
   return { showShortcutHints, withShortcut };
 }

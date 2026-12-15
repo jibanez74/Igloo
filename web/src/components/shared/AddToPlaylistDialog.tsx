@@ -158,21 +158,18 @@ export default function AddToPlaylistDialog({
     if (selectedPlaylists.size === 0) return;
     mutation.mutate(Array.from(selectedPlaylists));
   };
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <LiveAnnouncer message={announcement} />
-
         <DialogHeader>
           <DialogTitle>Add to Playlist</DialogTitle>
           <DialogDescription>
             Add "{itemTitle}" to one or more playlists.
           </DialogDescription>
         </DialogHeader>
-
         {editablePlaylists.length > 5 && (
           <Input
             type="text"
@@ -182,7 +179,6 @@ export default function AddToPlaylistDialog({
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         )}
-
         {/* A failed load is not "no playlists". */}
         {loadFailed && (
           <LoadErrorAlert
@@ -248,7 +244,6 @@ export default function AddToPlaylistDialog({
             )}
           </div>
         )}
-
         <DialogFooter>
           <Button
             variant="outline"

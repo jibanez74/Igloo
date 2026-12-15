@@ -70,7 +70,6 @@ type EpisodeAdminMenuProps = {
 function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
   const [isMatchOpen, setIsMatchOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
-
   return (
     <>
       <DropdownMenu>
@@ -133,7 +132,6 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
       ),
     });
   }
-
   return (
     <article className={ROW_CLASS} aria-labelledby={headingId}>
       <div className={STILL_CLASS}>
@@ -159,7 +157,6 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
           />
         )}
       </div>
-
       <div className="min-w-0 flex-1">
         {/* h4: the season heading above this list is the h3. */}
         <h4
@@ -169,7 +166,6 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
           <span className="text-muted-foreground">{episode.episode_number}.</span>{" "}
           {episode.name}
         </h4>
-
         {(metaParts.length > 0 || episode.watched) && (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             {metaParts.map((part, index) => (
@@ -186,14 +182,12 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
             )}
           </p>
         )}
-
         {overview && (
           <p className="mt-1.5 line-clamp-2 text-sm/relaxed text-muted-foreground">
             {overview}
           </p>
         )}
       </div>
-
       <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
         <Link
           to="/tv-shows/$id/episodes/$episodeId/play"
@@ -311,7 +305,6 @@ export default function ShowSeasonEpisodeList({
         </ul>
       );
   }
-
   return (
     <section className="mt-4" aria-labelledby="episodes-heading">
       <h3 id="episodes-heading" className="sr-only">

@@ -365,7 +365,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // react-doctor-disable-next-line react-doctor/js-set-map-lookups
     connectedUserIds.includes(member.id),
   );
-
   return (
     <div ref={containerRef} className="bg-background text-foreground">
       <LiveAnnouncer
@@ -389,7 +388,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           to exit fullscreen.
         </p>
       )}
-
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         {/* Covered by fullscreen without leaving the page, so the header must
            not take focus behind the player. */}
@@ -406,7 +404,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           onLeave={() => setLeaveDialogOpen(true)}
           onBackHome={() => navigate({ to: "/" })}
         />
-
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <WatchRoomPlayerPanel
             playerRef={playerRef}
@@ -446,7 +443,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onTogglePlay={() => void togglePlay()}
             onToggleFullscreen={togglePlayerFullscreen}
           />
-
           {!playerFullscreenMode ? (
             <WatchRoomMembersPanel
               members={room.members}
@@ -457,7 +453,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           ) : null}
         </div>
       </div>
-
       {room.is_owner ? (
         <>
           <DeleteWatchRoomDialog
@@ -550,7 +545,6 @@ function WatchRoomHeader({
             playback.
           </p>
         </div>
-
         <div className="flex flex-wrap items-center gap-3">
           {room.is_owner ? (
             <>
@@ -590,14 +584,12 @@ function WatchRoomHeader({
               Leave room
             </Button>
           )}
-
           <Button variant="outline" size="sm" shape="pill" onClick={onBackHome}>
             <ArrowLeft className="size-4" aria-hidden="true" />
             Back home
           </Button>
         </div>
       </div>
-
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span
           role="status"
@@ -718,7 +710,6 @@ function WatchRoomPlayerPanel({
           onCapacityBusy={onCapacityBusy}
           onManifestLoaded={onManifestLoaded}
         />
-
         {waitingForCapacity && (
           <p
             className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5"
@@ -727,7 +718,6 @@ function WatchRoomPlayerPanel({
             Waiting for server capacity…
           </p>
         )}
-
         {/* The header's chip is behind the player in fullscreen. */}
         {playerFullscreenMode && reconnecting && (
           <p
@@ -737,7 +727,6 @@ function WatchRoomPlayerPanel({
             {CONNECTION_STATE_LABELS.reconnecting}
           </p>
         )}
-
         <div
           className="border-t border-border p-4 sm:p-5"
           role="group"
@@ -749,7 +738,6 @@ function WatchRoomPlayerPanel({
             onSeek={onSeek}
             variant="video"
           />
-
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <PlayerIconButton
@@ -758,7 +746,6 @@ function WatchRoomPlayerPanel({
               >
                 <Rewind className="size-5" aria-hidden="true" />
               </PlayerIconButton>
-
               <PlayerPlayButton
                 onClick={onTogglePlay}
                 aria-label={playing ? "Pause playback" : "Play playback"}
@@ -769,7 +756,6 @@ function WatchRoomPlayerPanel({
                   <Play className="size-6 fill-current" aria-hidden="true" />
                 )}
               </PlayerPlayButton>
-
               <PlayerIconButton
                 onClick={onSeekForward}
                 aria-label={`Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`}
@@ -777,7 +763,6 @@ function WatchRoomPlayerPanel({
                 <FastForward className="size-5" aria-hidden="true" />
               </PlayerIconButton>
             </div>
-
             <div className="flex items-center gap-4">
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
                 {formatTimecode(currentTime, {
@@ -805,7 +790,6 @@ function WatchRoomPlayerPanel({
               </PlayerIconButton>
             </div>
           </div>
-
           {playbackError && (
             <div
               role="alert"
@@ -839,7 +823,6 @@ function WatchRoomMembersPanel({
         <Users className="size-5 text-primary" aria-hidden="true" />
         People in this room
       </h2>
-
       <ul className="mt-4 space-y-3">
         {members.map((member) => {
           // Same room-sized presence list as above.

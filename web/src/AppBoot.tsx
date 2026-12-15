@@ -17,7 +17,6 @@ export default function AppBoot({ queryClient }: AppBootProps) {
     applyTheme(getStoredTheme());
     dismissBootSplash();
   }, []);
-
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>

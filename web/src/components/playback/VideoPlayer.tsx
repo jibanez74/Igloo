@@ -185,7 +185,6 @@ function manifestHeadersFromNetworkDetails(
   try {
     const xhr = networkDetails as XMLHttpRequest | null | undefined;
     if (typeof xhr?.getResponseHeader !== "function") return null;
-
     return {
       get: (name) => xhr.getResponseHeader(name),
     };
@@ -218,7 +217,6 @@ function parseManifestMetadata(
     Number.isFinite(parsedActualStart) &&
     parsedActualStart >= 0 &&
     parsedActualStart <= requestedStartSec;
-
   return {
     effectiveProfile,
     actualStartSec: validActualStart ? Math.max(0, parsedActualStart) : null,
@@ -804,7 +802,6 @@ export default function VideoPlayer({
         }
       }
     })();
-
     return () => {
       cancelled = true;
       // Before the dispose: detaching is what pauses the element.
@@ -883,7 +880,6 @@ export default function VideoPlayer({
         }
       }
     })();
-
     return () => {
       cancelled = true;
       controller.abort();
@@ -943,14 +939,12 @@ export default function VideoPlayer({
     track.setAttribute("data-subtitle", "");
     video.appendChild(track);
     track.track.mode = "showing";
-
     return () => {
       if (video.contains(track)) {
         video.removeChild(track);
       }
     };
   }, [subtitleUrl, videoRef]);
-
   return (
     <div
       className={

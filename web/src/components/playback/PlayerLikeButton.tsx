@@ -15,7 +15,6 @@ export default function PlayerLikeButton({
   variant,
 }: PlayerLikeButtonProps) {
   const likeButton = useLikeButtonState(trackId, trackTitle);
-
   return (
     <button
       type="button"

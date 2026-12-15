@@ -43,7 +43,6 @@ export default function ConfirmDialog({
     if (pending && !next) return;
     onOpenChange(next);
   };
-
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
@@ -59,9 +58,7 @@ export default function ConfirmDialog({
             </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
-
         {children}
-
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>
             Cancel

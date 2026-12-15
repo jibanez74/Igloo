@@ -132,7 +132,6 @@ function Billboard({ featured }: { featured: Featured }) {
     ? formatTimeLeft(progress.progressSec, progress.durationSec)
     : null;
   const playVerb = progress ? "Resume" : "Play";
-
   return (
     <section
       aria-labelledby="home-billboard-title"
@@ -159,7 +158,6 @@ function Billboard({ featured }: { featured: Featured }) {
         <div className="absolute inset-0 bg-linear-to-t from-black from-25% via-black/80 via-55% to-transparent sm:from-black/90 sm:from-0% sm:via-black/50 sm:via-50% sm:to-black/10" />
         <div className="absolute inset-0 hidden bg-linear-to-r from-black/75 via-black/35 to-transparent sm:block" />
       </div>
-
       <div className="flex min-h-120 max-w-2xl flex-col justify-end p-5 sm:min-h-96 sm:p-8 lg:min-h-104 lg:p-10">
         <p className="text-xs font-semibold tracking-eyebrow text-white/80 uppercase drop-shadow-md">
           {eyebrow}
@@ -170,7 +168,6 @@ function Billboard({ featured }: { featured: Featured }) {
         >
           {title}
         </h2>
-
         {(facts.length > 0 || timeLeft) && (
           <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-white/85 drop-shadow-md">
             {facts.map(fact => (
@@ -186,7 +183,6 @@ function Billboard({ featured }: { featured: Featured }) {
             )}
           </p>
         )}
-
         {progress && (
           <WatchProgressBar
             progressSec={progress.progressSec}
@@ -195,13 +191,11 @@ function Billboard({ featured }: { featured: Featured }) {
             className="mt-3 max-w-xs"
           />
         )}
-
         {overview && (
           <p className="mt-4 line-clamp-2 max-w-xl text-sm text-white/85 drop-shadow-md sm:line-clamp-3 sm:text-base">
             {overview}
           </p>
         )}
-
         <div className="mt-5 flex flex-wrap gap-3">
           <Link
             {...playLink}

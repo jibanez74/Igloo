@@ -34,7 +34,6 @@ function ExtraVideoCard({
 }) {
   const thumbnailUrl = buildYouTubeThumbnailUrl(video.key);
   const { showPoster, onError } = usePosterFallback(thumbnailUrl);
-
   return (
     <Link
       to="/trailer"
@@ -96,7 +95,6 @@ export default function ExtraVideosSection({
   returnTo,
 }: ExtraVideosSectionProps) {
   if (videos.length === 0) return null;
-
   return (
     <section
       className="mt-8 sm:mt-10"

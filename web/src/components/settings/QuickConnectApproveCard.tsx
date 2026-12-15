@@ -54,7 +54,6 @@ function getDeviceIds(
   response: ApiResponseType<DevicesListResponseType>,
 ): number[] | null {
   if (response.error || !response.data?.devices) return null;
-
   return response.data.devices.map(device => device.id);
 }
 
@@ -63,7 +62,6 @@ function matchesPendingDevice(
   pendingDevice: QuickConnectLookupType | null,
 ) {
   if (!pendingDevice) return false;
-
   return (
     device.name === pendingDevice.device_name &&
     device.platform === pendingDevice.platform &&
@@ -149,7 +147,6 @@ export default function QuickConnectApproveCard() {
       if (sessionEndedSince(session)) {
         throw new Error("The session ended before the device was approved.");
       }
-
       return {
         baselineDeviceIds,
         response: await approveQuickConnect(deviceCode),
@@ -225,7 +222,6 @@ export default function QuickConnectApproveCard() {
         queryKey: devicesQueryOpts().queryKey,
       });
     }, WAIT_FOR_DEVICE_MS);
-
     return () => window.clearTimeout(timeout);
   }, [waiting, queryClient]);
 
@@ -263,7 +259,6 @@ export default function QuickConnectApproveCard() {
     setError(null);
     setStep("enter");
   };
-
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
@@ -322,7 +317,6 @@ export default function QuickConnectApproveCard() {
             {error && <FieldError id={codeErrorId}>{error}</FieldError>}
           </form>
         )}
-
         {step === "confirm" && pendingDevice && (
           <div ref={confirmRef} className="space-y-3">
             <h3
@@ -381,7 +375,6 @@ export default function QuickConnectApproveCard() {
             </div>
           </div>
         )}
-
         {step === "waiting" && (
           <div role="status" className="space-y-2">
             <h3
@@ -399,7 +392,6 @@ export default function QuickConnectApproveCard() {
             </FieldHint>
           </div>
         )}
-
         {step === "done" && (
           <div role="status" className="space-y-3">
             <h3

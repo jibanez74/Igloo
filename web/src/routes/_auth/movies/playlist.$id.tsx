@@ -53,7 +53,6 @@ export const Route = createFileRoute("/_auth/movies/playlist/$id")({
       loadStatic(context.queryClient, moviePlaylistMoviesQueryOpts(id, page, MOVIES_PER_PAGE, sort)),
     ]);
     const details = await detailsLoad;
-
     return {
       playlistName: details.error
         ? null
@@ -62,7 +61,6 @@ export const Route = createFileRoute("/_auth/movies/playlist/$id")({
   },
   head: ({ loaderData }) => {
     const name = loaderData?.playlistName;
-
     return name
       ? routeHead(name, `Movie playlist: ${name}`)
       : MOVIE_PLAYLIST_FALLBACK_HEAD;
@@ -79,7 +77,6 @@ function MoviePlaylistPage() {
   const { data, isPending, isError, refetch } = useQuery(
     moviePlaylistDetailsQueryOpts(playlistId ?? 0),
   );
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -132,11 +129,9 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
       showActionFailed("remove movie");
     },
   });
-
   return (
     <div className="min-w-0">
       <MoviePlaylistsBackLink />
-
       <header className="mb-8">
         <div className="flex items-start gap-3">
           <ListVideo className="mt-1 size-8 shrink-0 text-primary" aria-hidden="true" />
@@ -173,7 +168,6 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
           </div>
         </div>
       </header>
-
       <LibraryAllTab
         queryOpts={moviePlaylistMoviesQueryOpts(playlistId, page, MOVIES_PER_PAGE, sort)}
         getItems={data => data.movies}

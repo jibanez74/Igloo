@@ -16,7 +16,6 @@ export default function LatestShows() {
   const errorMessage = data?.error
     ? apiErrorMessage(data, "Couldn’t load shows.")
     : undefined;
-
   return (
     <HomeMediaSection
       title="Recently Added Shows"

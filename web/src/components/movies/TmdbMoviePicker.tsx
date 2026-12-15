@@ -129,7 +129,6 @@ export default function TmdbMoviePicker({
       throw caughtError;
     }
   }
-
   return (
     <div className="space-y-4">
       <div className={`grid gap-3 ${showTmdbIdInput ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -177,7 +176,6 @@ export default function TmdbMoviePicker({
           </div>
         )}
       </div>
-
       <Button onClick={handleSearch} disabled={searching || !canSearch} className="w-full">
         {searching ? (
           <Spinner />
@@ -186,7 +184,6 @@ export default function TmdbMoviePicker({
         )}
         {searching ? "Searching…" : "Search TMDB"}
       </Button>
-
       {results.length > 0 && (
         <fieldset className="space-y-2">
           <legend id={resultsLabelId} className="sr-only">
@@ -195,11 +192,9 @@ export default function TmdbMoviePicker({
           <p className="text-sm text-muted-foreground">
             {pluralize(results.length, "result")} found
           </p>
-
           <ul className="max-h-64 space-y-2 overflow-y-auto">
             {results.map((result, index) => {
               const meta = renderResultMeta?.(result);
-
               return (
                 <TmdbResultCard
                   key={result.tmdb_id}
@@ -217,7 +212,6 @@ export default function TmdbMoviePicker({
           </ul>
         </fieldset>
       )}
-
       <Button
         onClick={handleConfirm}
         disabled={selectedResult == null || confirming || isSelectedBlocked}
@@ -254,7 +248,6 @@ function TmdbResultCard({
     ? buildTmdbImageUrl(result.poster_path, TMDB_POSTER_SIZE)
     : null;
   const releaseYear = catalogYear(result.release_date);
-
   return (
     <RadioCard
       as="li"

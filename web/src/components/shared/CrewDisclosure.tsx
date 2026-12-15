@@ -18,7 +18,6 @@ export default function CrewDisclosure({ credits }: CrewDisclosureProps) {
   const [expanded, setExpanded] = useState(false);
 
   if (credits.length === 0) return null;
-
   return (
     <div className="mt-4">
       <Button

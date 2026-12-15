@@ -63,7 +63,6 @@ export default function LibraryTabs<T extends string>({
           </TabsTrigger>
         ))}
       </TabsList>
-
       <TabsContent value={value} className="mt-5 sm:mt-6">
         <div
           key={value}

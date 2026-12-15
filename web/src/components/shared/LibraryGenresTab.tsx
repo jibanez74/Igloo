@@ -189,7 +189,6 @@ export default function LibraryGenresTab<
       />
     );
   }
-
   return (
     <div>
       <ul className={GENRE_TILE_GRID_CLASS} aria-label={genresListLabel}>
@@ -216,11 +215,9 @@ export default function LibraryGenresTab<
           );
         })}
       </ul>
-
       {hasSelectedGenre && (
         <>
           <LiveAnnouncer message={getAnnouncement()} />
-
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="text-sm font-medium text-foreground">
@@ -249,7 +246,6 @@ export default function LibraryGenresTab<
               <LibrarySortToggle sort={sort} onToggle={onSortToggle} />
             </div>
           </div>
-
           {itemsError || isApiFailure(itemsRes) ? (
             <LoadErrorAlert
               message={apiErrorMessage(itemsRes, `Couldn’t load ${noun.plural} for this genre.`)}
@@ -298,7 +294,6 @@ type GenreTileProps = {
 function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProps) {
   const backdropUrl = buildTmdbImageUrl(genre.backdrop_path, TMDB_TILE_BACKDROP_SIZE);
   const { showPoster: showBackdrop, onError } = usePosterFallback(backdropUrl);
-
   return (
     // The whole tile is the control and takes no Button look (§3.2).
     // eslint-disable-next-line no-restricted-syntax

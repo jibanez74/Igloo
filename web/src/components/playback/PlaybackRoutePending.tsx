@@ -5,6 +5,5 @@ import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 // suspends music itself.
 export default function PlaybackRoutePending() {
   useSuspendMusicPlayback();
-
   return <RoutePending />;
 }

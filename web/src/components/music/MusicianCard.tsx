@@ -29,7 +29,6 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
 
   const handlePrefetch = () =>
     queryClient.query(musicianDetailsQueryOpts(id)).catch(noop);
-
   return (
     <article
       className={cn(CARD_SURFACE_CLASS, CARD_FOCUS_WITHIN_RING_CLASS, "p-4")}
@@ -62,7 +61,6 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
             </div>
           )}
         </div>
-
         <div className="text-center">
           <h3 className="truncate text-sm font-semibold text-foreground">{name}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">

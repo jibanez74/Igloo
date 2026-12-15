@@ -47,7 +47,6 @@ export default function WatchRoomCard({ room }: Props) {
     memberNames.length <= WATCH_ROOM_MEMBER_NAME_LIMIT
       ? displayedMemberNames
       : `${displayedMemberNames}, +${remainingMemberCount} more`;
-
   return (
     <article
       className={cn(
@@ -75,14 +74,12 @@ export default function WatchRoomCard({ room }: Props) {
           </div>
         )}
       </div>
-
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="truncate text-sm font-semibold text-foreground">
               {room.movie_title}
             </h3>
-
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
               Hosted by {room.owner.name}
               {room.is_owner && (
@@ -90,7 +87,6 @@ export default function WatchRoomCard({ room }: Props) {
               )}
             </p>
           </div>
-
           {room.is_owner ? (
             <div className="flex shrink-0 items-center gap-1">
               <Button
@@ -124,7 +120,6 @@ export default function WatchRoomCard({ room }: Props) {
             </Button>
           )}
         </div>
-
         {room.members.length > 0 && (
           <div className="mt-3 rounded-xl border border-border bg-background/40 p-3">
             <div className="flex items-center gap-2">
@@ -133,7 +128,6 @@ export default function WatchRoomCard({ room }: Props) {
                 {pluralize(room.members.length, "member")}
               </p>
             </div>
-
             <div className="mt-2 flex -space-x-2">
               {shownMembers.map(member => (
                 <Avatar
@@ -157,13 +151,11 @@ export default function WatchRoomCard({ room }: Props) {
                 </span>
               )}
             </div>
-
             <p className="mt-2 text-xs/5 text-muted-foreground">
               {membersSummary}
             </p>
           </div>
         )}
-
         <div className="mt-4 flex items-center gap-2">
           <Link
             to="/watch-rooms/$id"
@@ -175,7 +167,6 @@ export default function WatchRoomCard({ room }: Props) {
           </Link>
         </div>
       </div>
-
       {room.is_owner ? (
         <>
           <DeleteWatchRoomDialog

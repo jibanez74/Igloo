@@ -18,7 +18,6 @@ export default function PersonLink({
   label,
 }: PersonLinkProps) {
   const returnTo = useLocation({ select: (location) => location.href });
-
   return (
     <Link
       to="/people/$id"

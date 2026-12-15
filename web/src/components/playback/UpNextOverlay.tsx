@@ -51,7 +51,6 @@ export default function UpNextOverlay({
     countdownFiredRef.current = true;
     onPlay();
   }
-
   return (
     // The card sits on the player's click-to-toggle surface (fullscreen only),
     // where a click on the still or the title would otherwise restart the

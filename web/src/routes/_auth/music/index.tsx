@@ -214,7 +214,6 @@ function MusicPage() {
       />
     );
   }
-
   return (
     <div className="min-w-0">
       <PageHeader
@@ -249,7 +248,6 @@ function MusicPage() {
           <MoreMenu />
         }
       />
-
       <LibraryTabs
         tabs={MUSIC_TABS}
         value={tab}
@@ -282,7 +280,6 @@ function MoreMenu() {
     albumSearchStatusData?.error === false
       ? albumSearchStatusData.data.available
       : false;
-
   return (
     <>
       <LibraryMoreMenu
@@ -309,7 +306,6 @@ function MoreMenu() {
           onSelect={() => setRequestTrackOpen(true)}
         />
       </LibraryMoreMenu>
-
       {requestAlbumOpen && (
         <RequestAlbumDialog
           open={requestAlbumOpen}
@@ -317,7 +313,6 @@ function MoreMenu() {
           restoreFocusRef={moreOptionsButtonRef}
         />
       )}
-
       {requestTrackOpen && (
         <RequestTrackDialog
           open={requestTrackOpen}
@@ -413,18 +408,15 @@ function TracksTabContent() {
       </div>
     );
   }
-
   return (
     <div>
       <LiveAnnouncer message={getAnnouncement()} />
-
       <div className="mb-4 flex justify-end">
         <div className="flex flex-wrap justify-end gap-2">
           <LibraryStartButton kind="play" />
           <LibraryStartButton kind="shuffle" />
         </div>
       </div>
-
       <VirtualizedTracksList
         virtualItems={virtualItems}
         allTracks={allTracks}
@@ -480,7 +472,6 @@ function VirtualizedTracksList({
     fetchNextPage,
     scopeKey: "music-tracks",
   });
-
   return (
     <VirtualTrackList
       className={TRACK_LIST_CONTAINER_CLASS}
@@ -502,7 +493,6 @@ function VirtualizedTracksList({
         const item = virtualItems[index];
         if (!item) return null;
         if (item.type === "letter") return <LetterHeader letter={item.letter} />;
-
         return (
           <>
             {item.sectionLetter !== undefined && (
@@ -564,7 +554,6 @@ function LibraryStartButton({ kind }: { kind: keyof typeof LIBRARY_STARTS }) {
 
     setIsLoading(false);
   };
-
   return (
     <Button
       variant={variant}
@@ -620,7 +609,6 @@ const TrackListItem = memo(function TrackListItem({
       libraryTotal: total,
     });
   };
-
   return (
     <TrackItem
       {...trackRowProps(track)}
@@ -657,7 +645,6 @@ function flattenToVirtualItems(tracks: TrackListItemType[]): VirtualItem[] {
       sectionLetter: startsSection ? letter : undefined,
     });
   });
-
   return items;
 }
 
@@ -679,7 +666,6 @@ function LikedTracks({ back }: { back: LikedViewBack }) {
   const handlePlayTrack = (track: TrackListItemType) => {
     audioPlayer.playTracks(tracks, { startTrackId: track.id });
   };
-
   return (
     <LibraryAllTab
       queryOpts={likedTracksQueryOpts(page)}

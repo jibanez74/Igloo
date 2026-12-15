@@ -59,7 +59,6 @@ export default function VirtualTrackList({
   useEffect(() => {
     virtualizer.measure();
   }, [count, scrollMargin, virtualizer]);
-
   return (
     <div ref={listRef} className={className}>
       {/* react-doctor-disable-next-line react-doctor/prefer-tag-over-role */}
@@ -75,7 +74,6 @@ export default function VirtualTrackList({
       >
         {virtualizer.getVirtualItems().map((virtualRow) => {
           const position = positionOf(virtualRow.index);
-
           return (
             <div
               key={virtualRow.key}
@@ -98,7 +96,6 @@ export default function VirtualTrackList({
           );
         })}
       </div>
-
       {footer}
     </div>
   );

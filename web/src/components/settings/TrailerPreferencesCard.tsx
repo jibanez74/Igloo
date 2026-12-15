@@ -119,7 +119,6 @@ export default function TrailerPreferencesCard() {
   const save = (next: TrailerPreferencesData, announcement: string) => {
     saveMutation.mutate({ prefs: next, announcement });
   };
-
   return (
     <Card
       className={MOTION_SETTINGS_SURFACE_CLASS}
@@ -148,7 +147,6 @@ export default function TrailerPreferencesCard() {
             <Clapperboard className="size-5 text-primary" aria-hidden="true" />
           }
         />
-
         <div className="grid gap-5 @2xl:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor={countId}>Number of trailers</Label>
@@ -182,7 +180,6 @@ export default function TrailerPreferencesCard() {
               </SelectContent>
             </Select>
           </div>
-
           <div className="grid gap-2">
             <Label htmlFor={sourceId}>Trailer source</Label>
             <Select

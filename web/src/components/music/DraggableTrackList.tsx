@@ -142,7 +142,6 @@ export default function DraggableTrackList({
       return `Dragging cancelled. ${track?.title || "Track"} was returned to its original position.`;
     },
   };
-
   return (
     <div className="overflow-hidden rounded-xl border border-primary/10 bg-muted/30">
       <DndContext
@@ -177,7 +176,6 @@ export default function DraggableTrackList({
             ))}
           </div>
         </SortableContext>
-
         {/* Under body: the page's enter transform would make an ancestor
            the fixed overlay's containing block and shift it (and the drop
            target). */}

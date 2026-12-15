@@ -99,7 +99,6 @@ export default function FixMatchDialog({
     );
     if (pendingFix.current === request) onOpenChange(false);
   }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -111,7 +110,6 @@ export default function FixMatchDialog({
           <DialogTitle>{copy.heading}</DialogTitle>
           <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
-
         {target.kind === "album" ? (
           <MusicRequestPicker<AlbumSearchResultType>
             kind="album"
@@ -170,7 +168,6 @@ async function searchMusicians(
 ): Promise<ApiResponseType<{ results: MusicianPick[] }>> {
   const response = await searchMusicianMatches(id, { name });
   if (response.error) return response;
-
   return {
     ...response,
     data: {

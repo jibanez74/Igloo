@@ -68,7 +68,6 @@ export function useResumeDecision({
   }
 
   const dismissResumeDecision = () => setDecision(DISMISSED);
-
   return {
     resumeDecisionPending: effectiveDecision.status === "pending",
     resumeDialogOpen: effectiveDecision.status === "show",

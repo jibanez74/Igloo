@@ -60,7 +60,6 @@ function safePositionState(
   playbackRate: number,
 ) {
   if (!(duration > 0) || !Number.isFinite(duration)) return null;
-
   return {
     duration,
     playbackRate: playbackRate > 0 ? playbackRate : 1,
@@ -139,7 +138,6 @@ export function useVideoMediaSession({
     if (!enabled || !mediaSessionSupported()) return;
 
     claimSession();
-
     return () => releaseMediaSession(sessionToken);
   }, [enabled, sessionToken]);
 

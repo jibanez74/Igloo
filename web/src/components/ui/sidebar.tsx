@@ -92,7 +92,6 @@ function SidebarProvider({
     setOpenMobile,
     toggleSidebar,
   }
-
   return (
     // The React Compiler memoizes contextValue; a manual useMemo here would go
     // against web/AGENTS.md.
@@ -146,7 +145,6 @@ function Sidebar({
       </Sheet>
     )
   }
-
   return (
     <div
       className="group hidden text-sidebar-foreground md:block"
@@ -213,13 +211,11 @@ function SidebarTrigger({
       )}
     </Button>
   )
-
   return isMobile ? button : <Tooltip label={label} side="bottom">{button}</Tooltip>
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar } = useSidebar()
-
   return (
     <button
       type="button"
@@ -389,7 +385,6 @@ function SidebarMenuButton({
   )
 
   if (!tooltip || isMobile || state !== "collapsed") return button
-
   return (
     <Tooltip label={tooltip} side="right">
       {button}

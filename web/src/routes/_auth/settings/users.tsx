@@ -108,7 +108,6 @@ function validateNameEmail(
   } else if (hasDuplicateEmail(users, email, ignoredUserId)) {
     errors.email = "A user with that email already exists.";
   }
-
   return errors;
 }
 
@@ -233,7 +232,6 @@ function UsersSettings() {
     onClearServerError: () => setDialogError(""),
     onCloseAutoFocus: handleDialogCloseAutoFocus,
   };
-
   return (
     <SettingsPage>
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
@@ -255,7 +253,6 @@ function UsersSettings() {
             </Button>
           }
         />
-
         <CardContent>
           {isLoading && (
             <p
@@ -266,17 +263,14 @@ function UsersSettings() {
               Loading users...
             </p>
           )}
-
           {!isLoading && usersData?.error && (
             <Alert>
               {apiErrorMessage(usersData, "Couldn’t load users.")}
             </Alert>
           )}
-
           {!isLoading && !usersData?.error && users.length === 0 && (
             <p className="text-sm text-muted-foreground">No users found.</p>
           )}
-
           {!isLoading && users.length > 0 && (
             <ul className="divide-y divide-border/50" role="list" aria-label="User list">
               {users.map(user => (
@@ -290,7 +284,6 @@ function UsersSettings() {
                         {getInitials(user.name)}
                       </AvatarFallback>
                     </Avatar>
-
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-foreground">
                         {user.name}
@@ -301,7 +294,6 @@ function UsersSettings() {
                       <p className="truncate text-xs text-muted-foreground">{user.email}</p>
                     </div>
                   </div>
-
                   <div className="flex flex-wrap items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
                     <div className="shrink-0">
                       {user.is_admin ? (
@@ -316,7 +308,6 @@ function UsersSettings() {
                         </Badge>
                       )}
                     </div>
-
                     <div className="flex shrink-0 items-center gap-2">
                       {authResolved && user.id === currentUserId ? (
                         <Link
@@ -373,7 +364,6 @@ function UsersSettings() {
           )}
         </CardContent>
       </Card>
-
       {dialog.type === "create" && (
         <UserFormDialog
           users={users}
@@ -382,7 +372,6 @@ function UsersSettings() {
           {...dialogProps}
         />
       )}
-
       {dialog.type === "edit" && (
         <UserFormDialog
           key={dialog.user.id}
@@ -393,7 +382,6 @@ function UsersSettings() {
           {...dialogProps}
         />
       )}
-
       {dialog.type === "delete" && (
         <DeleteUserDialog
           user={dialog.user}
@@ -402,7 +390,6 @@ function UsersSettings() {
           {...dialogProps}
         />
       )}
-
       {dialog.type === "reset-password" && (
         <ResetPasswordDialog
           user={dialog.user}
@@ -493,7 +480,6 @@ function UserFormDialog({
     onClearServerError();
     onSubmit({ name: trimmedName, email: trimmedEmail, is_admin: isAdmin }, password);
   };
-
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent
@@ -505,7 +491,6 @@ function UserFormDialog({
             {user ? <>Update account information for {user.name}.</> : "Create a new user account."}
           </DialogDescription>
         </DialogHeader>
-
         <form onSubmit={handleSubmit} noValidate className="space-y-4 py-2">
           <TextField
             id={nameId}
@@ -520,7 +505,6 @@ function UserFormDialog({
             }}
             required
           />
-
           <TextField
             id={emailId}
             label="Email"
@@ -537,7 +521,6 @@ function UserFormDialog({
             maxLength={USER_EMAIL_MAX_LENGTH}
             required
           />
-
           {!user && (
             <TextField
               id={passwordId}
@@ -555,7 +538,6 @@ function UserFormDialog({
               required
             />
           )}
-
           <div className="flex items-center gap-3">
             <Checkbox
               id={isAdminId}
@@ -570,11 +552,9 @@ function UserFormDialog({
               {copy.adminLabel}
             </Label>
           </div>
-
           {serverError && (
             <FieldError>{serverError}</FieldError>
           )}
-
           <DialogFooter className="pt-2">
             <Button variant="outline" onClick={onClose} disabled={isPending}>
               Cancel
@@ -607,7 +587,6 @@ function DeleteUserDialog({
   const [confirmText, setConfirmText] = useState("");
   const confirmId = useId();
   const invalid = confirmText.length > 0 && confirmText !== "DELETE";
-
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent
@@ -620,7 +599,6 @@ function DeleteUserDialog({
             This action cannot be undone.
           </DialogDescription>
         </DialogHeader>
-
         {/* A form, so Enter confirms once DELETE is typed. */}
         <form
           noValidate
@@ -647,9 +625,7 @@ function DeleteUserDialog({
             }}
             className="font-mono"
           />
-
         {serverError && <FieldError>{serverError}</FieldError>}
-
         <DialogFooter className="pt-2">
           <Button
             variant="outline"
@@ -731,7 +707,6 @@ function ResetPasswordDialog({
     isPending ||
     passwordRule !== null ||
     mismatch;
-
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent
@@ -743,7 +718,6 @@ function ResetPasswordDialog({
             Set a new password for <strong className="text-foreground">{user.name}</strong>.
           </DialogDescription>
         </DialogHeader>
-
         <form onSubmit={handleSubmit} noValidate className="space-y-4 py-2">
           <TextField
             id={passwordId}
@@ -760,7 +734,6 @@ function ResetPasswordDialog({
             }}
             required
           />
-
           <TextField
             id={confirmPasswordId}
             label="Confirm new password"
@@ -778,11 +751,9 @@ function ResetPasswordDialog({
             }}
             required
           />
-
           {serverError && (
             <FieldError>{serverError}</FieldError>
           )}
-
           <DialogFooter className="pt-2">
             <Button variant="outline" onClick={onClose} disabled={isPending}>
               Cancel

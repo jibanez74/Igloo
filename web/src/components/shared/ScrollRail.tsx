@@ -74,7 +74,6 @@ function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
     childListObserver.observe(el, { childList: true });
     el.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
-
     return () => {
       resizeObserver.disconnect();
       childListObserver.disconnect();
@@ -82,7 +81,6 @@ function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
       window.removeEventListener("resize", measure);
     };
   }, [ref]);
-
   return edges;
 }
 
@@ -120,7 +118,6 @@ export default function ScrollRail({
     if (!canScroll && !showArrows) return null;
     const Icon = side === "start" ? ChevronLeft : ChevronRight;
     const direction = side === "start" ? "left" : "right";
-
     return (
       <div
         data-rail-edge={side}
@@ -152,7 +149,6 @@ export default function ScrollRail({
       </div>
     );
   };
-
   return (
     <div className={SCROLL_RAIL_BLEED_CLASS}>
       <Scroller

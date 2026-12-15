@@ -166,7 +166,6 @@ export default function MovieDetailsHeroActions({
       });
     },
   });
-
   return (
     // Below `sm` a 2x2 grid, so no action wraps alone or clips (§3.2).
     <div className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-3 lg:justify-start">
@@ -265,7 +264,6 @@ export default function MovieDetailsHeroActions({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-
       {playbackSettingsOpen && (
         <Suspense fallback={null}>
           <PlaybackSettingsDialog
@@ -279,7 +277,6 @@ export default function MovieDetailsHeroActions({
           />
         </Suspense>
       )}
-
       {createWatchRoomOpen && (
         <Suspense fallback={null}>
           <CreateWatchRoomDialog
@@ -292,7 +289,6 @@ export default function MovieDetailsHeroActions({
           />
         </Suspense>
       )}
-
       {addToPlaylistOpen && (
         <Suspense fallback={null}>
           <AddToPlaylistDialog
@@ -305,7 +301,6 @@ export default function MovieDetailsHeroActions({
           />
         </Suspense>
       )}
-
       {user?.is_admin && editOpen && (
         <Suspense fallback={null}>
           <EditMovieDialog
@@ -318,7 +313,6 @@ export default function MovieDetailsHeroActions({
           />
         </Suspense>
       )}
-
       {technicalDetailsOpen && (
         <Suspense fallback={null}>
           <TechnicalDetailsDialog
@@ -329,7 +323,6 @@ export default function MovieDetailsHeroActions({
           />
         </Suspense>
       )}
-
       {user?.is_admin && deleteOpen && (
         <Suspense fallback={null}>
           <DeleteMovieDialog

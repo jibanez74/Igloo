@@ -194,7 +194,6 @@ function MoviesPage() {
       onTransition: () =>
         patchSearch({ tab: "playlists", playlistsView: view, playlistsPage: 1 }),
     });
-
   return (
     <div className="min-w-0">
       <PageHeader
@@ -220,7 +219,6 @@ function MoviesPage() {
           />
         }
       />
-
       <LibraryTabs
         tabs={[
           { value: "all", label: "All Movies", icon: Grid3X3 },
@@ -265,7 +263,6 @@ function MoreMenu({
   );
   const tmdbAvailable =
     tmdbStatusData?.error === false ? tmdbStatusData.data.available : false;
-
   return (
     <>
       <LibraryMoreMenu
@@ -297,7 +294,6 @@ function MoreMenu({
           onSelect={() => setRequestMovieOpen(true)}
         />
       </LibraryMoreMenu>
-
       {requestMovieOpen && (
         <RequestMovieDialog
           open={requestMovieOpen}
@@ -318,7 +314,6 @@ function LikedMovies({ back }: { back: LikedViewBack }) {
   // The same key LibraryAllTab runs, so both share one request.
   const { data, isLoading } = useQuery(queryOpts);
   const total = data?.error === false ? data.data.total : 0;
-
   return (
     <LibraryAllTab
       queryOpts={queryOpts}

@@ -219,6 +219,5 @@ export function useWatchProgressSaver({
     if (!enabled) return Promise.resolve();
     return saveIfNewProgress();
   };
-
   return { handlePauseSave, handleEndedSave, flushProgress };
 }

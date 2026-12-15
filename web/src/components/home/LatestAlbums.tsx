@@ -13,7 +13,6 @@ export default function LatestAlbums() {
   const errorMessage = data?.error
     ? apiErrorMessage(data, "Couldn’t load albums.")
     : undefined;
-
   return (
     <HomeMediaSection
       title="Recently Added Albums"

@@ -187,7 +187,6 @@ export function buildStreamUrl(
   if (reloadKey > 0) {
     params.set("reload", String(reloadKey));
   }
-
   return `${base}/hls/${mode}/playlist.m3u8?${params}`;
 }
 
@@ -227,7 +226,6 @@ export function buildSubtitleTrackInfo({
   // timestamps, so the server shifts them by the session start.
   const query =
     actualHlsStartSec > 0 ? `?start=${actualHlsStartSec}` : "";
-
   return {
     url: `${mediaApiBasePath(media)}/subtitles/${resolvedSubtitleTrack}/web.vtt${query}`,
     label: formatSubtitleLabel(sub, resolvedSubtitleTrack),
@@ -310,7 +308,6 @@ export function shouldPersistWatchProgress(
   if (!(durationSec > 0)) return false;
   const clampedProgress = Math.max(0, Math.min(progressSec, durationSec));
   const completionRatio = clampedProgress / durationSec;
-
   return (
     completionRatio >= WATCH_PROGRESS_COMPLETION_THRESHOLD ||
     clampedProgress >= WATCH_PROGRESS_MIN_SECONDS

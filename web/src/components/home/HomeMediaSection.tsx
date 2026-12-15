@@ -66,7 +66,6 @@ export default function HomeMediaSection<T>({
   const announcementMessage = isPending
     ? undefined
     : (errorMessage ?? (items.length === 0 ? emptyDescription : undefined));
-
   return (
     <section
       aria-labelledby={headingId}
@@ -74,7 +73,6 @@ export default function HomeMediaSection<T>({
       className={cn("mt-6 md:mt-8", MOTION_SECTION_ENTER_DELAYED_CLASS)}
     >
       <LiveAnnouncer message={announcementMessage} />
-
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2
@@ -89,7 +87,6 @@ export default function HomeMediaSection<T>({
             {sectionSummary}
           </p>
         </div>
-
         {seeAllLink && !isPending && !errorMessage && items.length > 0 && (
           <Link
             {...seeAllLink}
@@ -105,7 +102,6 @@ export default function HomeMediaSection<T>({
           </Link>
         )}
       </div>
-
       {isPending ? (
         <div
           className="flex min-h-50 items-center justify-center py-12 sm:min-h-70"

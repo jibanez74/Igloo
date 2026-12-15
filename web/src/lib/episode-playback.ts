@@ -25,7 +25,6 @@ export function episodeResumeProgress(
   ) {
     return null;
   }
-
   return { progressSec, durationSec };
 }
 
@@ -40,7 +39,6 @@ export function episodeUpNextPresentation(
   episode: ShowEpisodeUpNextType,
 ): EpisodeUpNextPresentation {
   const resume = episodeResumeProgress(episode);
-
   return {
     title: `${episodeCode(episode.season_number, episode.episode_number)} · ${episode.name}`,
     stillUrl: buildTmdbImageUrl(

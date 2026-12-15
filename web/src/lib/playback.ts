@@ -163,7 +163,6 @@ function isBrowserSafeH264(video: DirectPlayVideoInfo): boolean {
   if (fieldOrder && INTERLACED_FIELD_ORDERS.includes(fieldOrder)) {
     return false;
   }
-
   return true;
 }
 
@@ -352,7 +351,6 @@ export function getDefaultPlaybackSettings(
       if (matchIndex >= 0) subtitleTrack = matchIndex;
     }
   }
-
   return {
     mode: resolveModeForAudioTrack(mode, audioTrack),
     audioTrack,
@@ -403,7 +401,6 @@ export function resolvePlaybackSettings(
   ) {
     resolvedSubtitleTrack = settings.subtitleTrack;
   }
-
   return {
     mode: resolveModeForAudioTrack(resolvedMode, resolvedAudioTrack),
     audioTrack: resolvedAudioTrack,
@@ -489,7 +486,6 @@ export function effectiveModeLabel(
   if (requestedMode === "remux") {
     return `${effectiveLabel} — remux unavailable`;
   }
-
   return effectiveLabel;
 }
 
@@ -516,7 +512,6 @@ export function describePlaybackExperience(
   const audioPart = audioStream
     ? ` You'll hear: ${formatPlaybackAudioLabel(audioStream, audioTrackIndex)}.`
     : " Default audio is used.";
-
   return videoPart + audioPart;
 }
 

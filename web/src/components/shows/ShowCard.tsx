@@ -26,7 +26,6 @@ export default function ShowCard({ show }: ShowCardProps) {
 
   const premiereYear = unwrapInt(premiere_year);
   const cardAriaLabel = premiereYear == null ? name : `${name} ${premiereYear}`;
-
   return (
     <PosterCard
       detailsLink={{ to: "/tv-shows/$id", params: { id: String(id) } }}

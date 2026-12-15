@@ -134,7 +134,6 @@ export default function DevicesCard() {
 
   const devices =
     data?.error === false && data.data?.devices ? data.data.devices : [];
-
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
@@ -172,7 +171,6 @@ export default function DevicesCard() {
               const isTv = device.platform.toLowerCase().includes("tv");
               const PlatformIcon = isTv ? Tv : Smartphone;
               const isRenaming = deviceToRename?.id === device.id;
-
               return (
                 <li
                   key={device.id}
@@ -277,7 +275,6 @@ export default function DevicesCard() {
           </ul>
         )}
       </CardContent>
-
       <ConfirmDialog
         open={deviceToRevoke !== null}
         onOpenChange={open => {

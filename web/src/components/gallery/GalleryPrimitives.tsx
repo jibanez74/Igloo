@@ -102,7 +102,6 @@ function ButtonsSection() {
           </Button>
         </GalleryRow>
       ))}
-
       <GalleryRow label="xl: hero and status calls to action">
         <Button size="xl" shape="pill" className="font-semibold shadow-glow">
           <Play aria-hidden="true" />
@@ -119,7 +118,6 @@ function ButtonsSection() {
           More
         </Button>
       </GalleryRow>
-
       <GalleryRow label="invalid, and buttonVariants on a link">
         <Button variant="outline" aria-invalid="true">
           Invalid
@@ -131,7 +129,6 @@ function ButtonsSection() {
           Link as button
         </a>
       </GalleryRow>
-
       <GalleryRow label="call-site recipes">
         <Button
           variant="ghost-muted"
@@ -203,7 +200,6 @@ function BadgesSection() {
           </Badge>
         </span>
       </GalleryRow>
-
       <GalleryRow label="spinner sizes and tone">
         <Spinner />
         <Spinner size="md" />
@@ -331,7 +327,6 @@ function FieldsSection() {
           </Select>
         </div>
       </div>
-
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="gallery-textarea-filled">Textarea, filled</Label>
@@ -373,7 +368,6 @@ function FieldsSection() {
           </NativeSelect>
         </div>
       </div>
-
       <GalleryRow label="input sizes">
         <Input
           aria-label="Small"
@@ -389,7 +383,6 @@ function FieldsSection() {
           className="w-40"
         />
       </GalleryRow>
-
       <GalleryRow label="field help above the control, error below">
         <div className="w-72">
           <TextField
@@ -403,7 +396,6 @@ function FieldsSection() {
           />
         </div>
       </GalleryRow>
-
       <GalleryRow label="checkbox">
         <Checkbox aria-label="Unchecked" />
         <Checkbox aria-label="Checked" checked onCheckedChange={noop} />
@@ -415,7 +407,6 @@ function FieldsSection() {
           onCheckedChange={noop}
         />
       </GalleryRow>
-
       <div className="grid gap-4 sm:grid-cols-2">
         <SwitchField
           id="gallery-switch-off"
@@ -452,7 +443,6 @@ function ControlsSection() {
         />
         <Switch checked onCheckedChange={noop} disabled aria-label="Disabled on" />
       </GalleryRow>
-
       <GalleryRow label="Radio card: picked, not picked, with a footer">
         <ul className="grid w-full max-w-md gap-2">
           <RadioCard
@@ -505,7 +495,6 @@ function ControlsSection() {
           </RadioCard>
         </ul>
       </GalleryRow>
-
       <GalleryRow label="Skeleton: text line, pill, block, square with no radius">
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-8 w-24 rounded-full" />
@@ -534,7 +523,6 @@ function SurfacesSection() {
             </Button>
           </CardFooter>
         </Card>
-
         <Card>
           <CardHeader>
             <CardTitle asChild>
@@ -552,7 +540,6 @@ function SurfacesSection() {
           </CardContent>
         </Card>
       </div>
-
       {/* Not a live alert: the gallery must not announce itself. */}
       <Alert role="presentation">
         <AlertCircle aria-hidden="true" />
@@ -566,7 +553,6 @@ function SurfacesSection() {
         <AlertCircle className="size-4" aria-hidden="true" />
         <AlertDescription>Recipe: section error alert.</AlertDescription>
       </Alert>
-
       <GalleryRow label="avatar">
         <Avatar>
           <AvatarFallback>AD</AvatarFallback>
@@ -582,7 +568,6 @@ function SurfacesSection() {
           </AvatarFallback>
         </Avatar>
       </GalleryRow>
-
       <Separator />
     </GallerySection>
   );
@@ -603,7 +588,6 @@ function NavigationSection() {
           <p className="text-sm text-muted-foreground">Default tabs panel.</p>
         </TabsContent>
       </Tabs>
-
       <Tabs value="genres" onValueChange={noop}>
         <TabsList
           className={cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-3 sm:grid-cols-3")}
@@ -624,7 +608,6 @@ function NavigationSection() {
           </p>
         </TabsContent>
       </Tabs>
-
       <LibraryPagination currentPage={2} totalPages={9} onPageChange={noop} />
     </GallerySection>
   );
@@ -648,7 +631,6 @@ function TokensSection() {
           shadow-glow
         </div>
       </GalleryRow>
-
       <GalleryRow label="layers">
         <span
           data-token="z-chrome"
@@ -669,7 +651,6 @@ function TokensSection() {
           z-popover
         </span>
       </GalleryRow>
-
       <GalleryRow label="durations">
         <span
           data-token="duration-micro"

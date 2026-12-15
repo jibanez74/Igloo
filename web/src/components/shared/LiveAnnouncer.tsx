@@ -31,10 +31,8 @@ export default function LiveAnnouncer({
         slot: prev.slot === 0 ? 1 : 0,
       }));
     }, LIVE_ANNOUNCE_DELAY_MS);
-
     return () => clearTimeoutRef(timeoutRef);
   }, [message, announcementKey]);
-
   return (
     <div className="sr-only" aria-atomic="true">
       <div

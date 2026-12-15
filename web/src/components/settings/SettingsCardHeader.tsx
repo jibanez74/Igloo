@@ -56,7 +56,6 @@ export default function SettingsCardHeader({
   if (!action) {
     return <CardHeader>{heading}</CardHeader>;
   }
-
   return (
     <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="grid gap-2">{heading}</div>

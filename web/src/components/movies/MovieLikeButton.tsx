@@ -57,7 +57,6 @@ export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
   });
 
   const label = isLiked ? "Unlike this movie" : "Like this movie";
-
   return (
     <Button
       variant="outline"

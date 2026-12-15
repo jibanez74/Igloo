@@ -18,7 +18,6 @@ export function usePrerollQueue({ trailers, loadFailed }: PrerollQueueOptions) {
 
   const advance = () => setIndex(previous => previous + 1);
   const skipAll = () => setSkippedAll(true);
-
   return {
     loading,
     done,

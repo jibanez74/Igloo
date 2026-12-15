@@ -56,6 +56,5 @@ export function computeSettingsLayoutState<T extends SettingsTabDef>(
 
   const redirectTo =
     !urlTabAllowed && pathname !== defaultTabPath ? defaultTabPath : null;
-
   return { visibleTabs, currentTab, defaultTabPath, redirectTo };
 }

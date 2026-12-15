@@ -85,7 +85,6 @@ export const Route = createFileRoute("/_auth/trailer")({
     }
 
     const res = await loadStatic(context.queryClient, movieDetailsQueryOpts(deps.tmdbId));
-
     return {
       movieTitle: !res.error ? (res.data.movie?.title ?? null) : null,
     };
@@ -337,7 +336,6 @@ function TrailerPage() {
             <DialogDescription className="sr-only">
               Please wait while the trailer loads.
             </DialogDescription>
-
             <div className="text-center">
               <div className="mx-auto mb-6 flex size-20 items-center justify-center rounded-full bg-primary/10">
                 <Spinner size="2xl" tone="primary" />
@@ -390,7 +388,6 @@ function TrailerPage() {
   }
 
   const isEffectivelyMuted = isMuted || volume === 0;
-
   return (
     <TrailerDialog
       {...dialogProps}
@@ -429,7 +426,6 @@ function TrailerPage() {
             onClick={togglePlay}
           />
         </div>
-
         {!isReady && (
           <div
             role="status"
@@ -447,7 +443,6 @@ function TrailerPage() {
           </div>
         )}
       </div>
-
       <footer
         className={cn(
           MOTION_PLAYER_CHROME_PANEL_CLASS,
@@ -462,7 +457,6 @@ function TrailerPage() {
             onSeek={seekTo}
             ariaLabel="Seek through trailer"
           />
-
           <div className="flex items-center justify-between">
             <div className="flex min-w-[100px] items-center gap-2">
               <span className="text-sm text-muted-foreground tabular-nums">
@@ -475,7 +469,6 @@ function TrailerPage() {
                 {formatTimecode(duration)}
               </span>
             </div>
-
             <div
               className="flex items-center gap-2"
               role="group"
@@ -495,7 +488,6 @@ function TrailerPage() {
               >
                 <Rewind className="size-5" aria-hidden="true" />
               </button>
-
               <button
                 type="button"
                 onClick={togglePlay}
@@ -514,7 +506,6 @@ function TrailerPage() {
                   <Play className="size-6 fill-current" aria-hidden="true" />
                 )}
               </button>
-
               <button
                 type="button"
                 onClick={seekAhead}
@@ -530,7 +521,6 @@ function TrailerPage() {
                 <FastForward className="size-5" aria-hidden="true" />
               </button>
             </div>
-
             <div className="flex min-w-[100px] items-center justify-end gap-2">
               <button
                 type="button"
@@ -551,7 +541,6 @@ function TrailerPage() {
                   className="size-5"
                 />
               </button>
-
               <button
                 type="button"
                 onClick={toggleFullscreen}
@@ -671,7 +660,6 @@ function TrailerMessage({
 }: TrailerMessageProps) {
   const toneClasses = MESSAGE_TONE_CLASSES[tone];
   const PrimaryIcon = primary.icon;
-
   return (
     <div className="flex flex-1 items-center justify-center p-4">
       <div className="max-w-md px-4 text-center">

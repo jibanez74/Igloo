@@ -153,7 +153,6 @@ function GeneralSettings() {
   if (!settings) {
     return null;
   }
-
   return <GeneralSettingsForm settings={settings} />;
 }
 
@@ -367,7 +366,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         message: "MusicBrainz URL must be an http or https address.",
       };
     }
-
     return { field: null, message: "" };
   };
 
@@ -416,7 +414,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
     }
     saveForm();
   };
-
   return (
     // One form on purpose: Chrome's "multiple forms" advisory on the masked
     // keys is benign, and splitting would break the single save.
@@ -462,7 +459,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           />
         </CardContent>
       </Card>
-
       <Card
         className={MOTION_SETTINGS_SURFACE_CLASS}
       >
@@ -496,7 +492,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           />
         </CardContent>
       </Card>
-
       <Card
         className={MOTION_SETTINGS_SURFACE_CLASS}
       >
@@ -597,7 +592,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           </ServiceSection>
         </CardContent>
       </Card>
-
       <SettingsSaveBar
         title="General settings"
         isDirty={isDirty}
@@ -614,7 +608,6 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         }
         className={MOTION_SETTINGS_SURFACE_CLASS}
       />
-
       <ConfirmDialog
         open={confirmingImageRemoval}
         onOpenChange={setConfirmingImageRemoval}
@@ -667,7 +660,6 @@ function SecretInput({
   const [visible, setVisible] = useState(false);
   const id = useId();
   const descriptionId = `${id}-description`;
-
   return (
     <div className="grid gap-2">
       <div>

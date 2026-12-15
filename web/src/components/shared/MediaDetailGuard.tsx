@@ -91,6 +91,5 @@ export default function MediaDetailGuard<TPayload>({
       />
     );
   }
-
   return <>{children(payload, id)}</>;
 }

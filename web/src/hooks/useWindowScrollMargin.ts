@@ -29,12 +29,10 @@ export function useWindowScrollMargin<T extends HTMLElement = HTMLDivElement>() 
       resizeObserver?.observe(document.body);
     }
     window.addEventListener("resize", updateScrollMargin);
-
     return () => {
       resizeObserver?.disconnect();
       window.removeEventListener("resize", updateScrollMargin);
     };
   }, []);
-
   return { listRef, scrollMargin };
 }

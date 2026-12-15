@@ -23,7 +23,6 @@ export default function MovieChaptersSection({
   playbackSettings,
 }: MovieChaptersSectionProps) {
   if (chapters.length === 0) return null;
-
   return (
     <section className="mt-8 sm:mt-10" aria-labelledby="chapters-heading">
       <h2

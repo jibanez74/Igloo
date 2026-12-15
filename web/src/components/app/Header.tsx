@@ -31,7 +31,6 @@ export default function Header() {
       search: { q, tab: "all", page: 1 },
     });
   };
-
   return (
     <>
       <form
@@ -60,7 +59,6 @@ export default function Header() {
           />
         </div>
       </form>
-
       <nav className="ml-auto flex shrink-0 items-center gap-1">
         <NotificationBell />
         <ThemeToggle />

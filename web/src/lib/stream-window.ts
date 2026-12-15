@@ -312,7 +312,6 @@ export function createStreamWindowController() {
     cancelCapacityRetry();
     cancelRecoveryRetry();
   };
-
   return {
     sync,
     enterWindow,

@@ -529,7 +529,6 @@ export function useYouTubePlayer(
     };
 
     void initPlayer();
-
     return () => {
       mounted = false;
       clearReadyTimeout();
@@ -654,7 +653,6 @@ export function useYouTubePlayer(
   const retry = () => {
     setReloadKey(previous => previous + 1);
   };
-
   return {
     containerRef: setContainerRef,
     isReady,

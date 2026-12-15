@@ -52,7 +52,6 @@ export function useVirtualizedInfiniteLoader({
 
     isFetchingNextRef.current = false;
   };
-
   return (virtualizer) => {
     if (!hasNextPage || isFetchingNextPage || isFetchingNextRef.current) {
       return;

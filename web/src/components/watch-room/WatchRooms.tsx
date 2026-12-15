@@ -38,7 +38,6 @@ export default function WatchRooms() {
   if (!isPending && !hasError && rooms.length === 0) {
     return null;
   }
-
   return (
     <section
       aria-labelledby="watch-rooms-heading"
@@ -46,7 +45,6 @@ export default function WatchRooms() {
       className={cn("mt-6 md:mt-8", MOTION_SECTION_ENTER_DELAYED_CLASS)}
     >
       <LiveAnnouncer message={announcementMessage} />
-
       {/* eslint-disable-next-line shadcn/no-arbitrary-values -- a long primary
           haze under the hero card, used nowhere else. */}
       <div className="mb-4 rounded-2xl border border-primary/20 bg-linear-to-br from-primary/10 via-card to-background p-5 shadow-[0_20px_60px_-40px] shadow-primary/55">
@@ -69,7 +67,6 @@ export default function WatchRooms() {
               Jump back into rooms you own or rooms other people invited you to.
             </p>
           </div>
-
           {!isPending && !hasError && rooms.length > 0 && (
             <Badge
               id={WATCH_ROOMS_SUMMARY_ID}
@@ -81,7 +78,6 @@ export default function WatchRooms() {
           )}
         </div>
       </div>
-
       {isPending ? (
         <div
           className="flex min-h-24 items-center justify-center"

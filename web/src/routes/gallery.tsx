@@ -31,7 +31,6 @@ function GalleryRoute() {
   const { open, section } = Route.useSearch();
 
   if (!Gallery) return null;
-
   return (
     <Suspense fallback={null}>
       <Gallery open={open} section={section} />

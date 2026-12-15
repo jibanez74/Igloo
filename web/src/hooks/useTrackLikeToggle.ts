@@ -124,7 +124,6 @@ function useTrackLikeToggle(trackId: number) {
     }
     mutation.mutate();
   };
-
   return {
     isLiked,
     isReady,
@@ -146,7 +145,6 @@ export function useLikeButtonState(trackId: number, trackTitle: string) {
     : isStatusPending
       ? `Loading liked status for ${trackTitle}`
       : `Liked status unavailable for ${trackTitle}`;
-
   return {
     isLiked,
     isDisabled,

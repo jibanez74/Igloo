@@ -18,7 +18,6 @@ export default function InTheatersCard({ movie }: InTheatersCardProps) {
 
   const rating = vote_average ? vote_average.toFixed(1) : null;
   const year = catalogYear(release_date);
-
   return (
     <PosterCard
       detailsLink={{

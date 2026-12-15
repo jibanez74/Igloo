@@ -4,7 +4,6 @@ export function getPrefersReducedMotion(): boolean {
   if (typeof window === "undefined") {
     return false;
   }
-
   return window.matchMedia?.(REDUCED_MOTION_QUERY).matches ?? false;
 }
 

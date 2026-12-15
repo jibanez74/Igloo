@@ -70,7 +70,6 @@ export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
 
   // Remounts the form when the edited playlist changes.
   const formKey = mode === "edit" ? props.playlist.id : "create";
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && (
@@ -193,7 +192,6 @@ function PlaylistForm({
   const inputIdPrefix = mode === "edit" ? "edit-" : "";
   const descriptionId = `${inputIdPrefix}playlist-description`;
   const descriptionLabelId = `${descriptionId}-label`;
-
   return (
     <DialogContent
       onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
@@ -206,7 +204,6 @@ function PlaylistForm({
             : "Update the playlist details."}
         </DialogDescription>
       </DialogHeader>
-
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
           <Label
@@ -225,7 +222,6 @@ function PlaylistForm({
             autoFocus
           />
         </div>
-
         <div className="space-y-2">
           <Label
             id={descriptionLabelId}
@@ -245,7 +241,6 @@ function PlaylistForm({
             disabled={mutation.isPending}
           />
         </div>
-
         <DialogFooter>
           <Button
             variant="outline"

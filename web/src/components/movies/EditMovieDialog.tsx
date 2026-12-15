@@ -132,7 +132,6 @@ function movieMetadataFormReducer(
   for (const field of movieMetadataFields) {
     if (state.draft[field] !== state.baseline[field]) draft[field] = state.draft[field];
   }
-
   return { baseline: action.baseline, draft };
 }
 
@@ -164,7 +163,6 @@ function buildUpdateMovieMetadataRequest(
     body.backdrop_path = draft.backdropPath;
   }
   if (draft.language !== baseline.language) body.language = draft.language;
-
   return body;
 }
 
@@ -189,7 +187,6 @@ export default function EditMovieDialog({
             individual fields.
           </DialogDescription>
         </DialogHeader>
-
         <div className={DIALOG_SCROLL_BODY_CLASS}>
         <Tabs defaultValue="tmdb">
           <TabsList className="w-full">
@@ -200,11 +197,9 @@ export default function EditMovieDialog({
               Manual
             </TabsTrigger>
           </TabsList>
-
           <TabsContent key={`tmdb-${movieId}`} value="tmdb">
             <TmdbTab movieId={movieId} movie={movie} onOpenChange={onOpenChange} />
           </TabsContent>
-
           <TabsContent key={`manual-${movieId}`} value="manual">
             <ManualTab movieId={movieId} movie={movie} onOpenChange={onOpenChange} />
           </TabsContent>
@@ -259,7 +254,6 @@ function TmdbTab({
     onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
-
   return (
     <TmdbMoviePicker
       confirmLabel="Apply Selected"
@@ -327,7 +321,6 @@ function ManualTab({
     onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
-
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -335,7 +328,6 @@ function ManualTab({
           <ManualField key={spec.id} spec={spec} value={draft[spec.field]} dispatch={dispatchForm} />
         ))}
       </div>
-
       <FieldGroup
         label="Overview"
         htmlFor="manual-overview"
@@ -355,7 +347,6 @@ function ManualTab({
           rows={4}
         />
       </FieldGroup>
-
       <Button
         onClick={handleSave}
         disabled={saving}
@@ -380,7 +371,6 @@ type ManualFieldProps = {
 // about a timestamp every time.
 function ManualField({ spec, value, dispatch }: ManualFieldProps) {
   const { field, label, id, type, placeholder } = spec;
-
   return (
     <FieldGroup label={label} htmlFor={id}>
       <Input

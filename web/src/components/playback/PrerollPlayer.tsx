@@ -187,7 +187,6 @@ export default function PrerollPlayer({
     isFullscreen,
     isImmersiveViewport,
   });
-
   return (
     // The layer sits on the player's fullscreen click-to-toggle surface; a
     // click on the trailer must not reach the movie warming up beneath it.
@@ -218,7 +217,6 @@ export default function PrerollPlayer({
           exit fullscreen.{isMuted ? " M to unmute the trailer." : ""}
         </p>
       )}
-
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {loading ? (
           <div
@@ -255,7 +253,6 @@ export default function PrerollPlayer({
           </div>
         ) : null}
       </div>
-
       {current ? (
         <footer
           className={
@@ -281,7 +278,6 @@ export default function PrerollPlayer({
                 resetKey={current.youtube_key}
               />
             </div>
-
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2 text-sm">
                 <span className="shrink-0 text-muted-foreground tabular-nums">
@@ -297,7 +293,6 @@ export default function PrerollPlayer({
                   {formatTimecode(currentTime)} / {formatTimecode(duration)}
                 </span>
               </div>
-
               <div
                 className="flex items-center gap-2"
                 role="group"

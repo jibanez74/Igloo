@@ -65,7 +65,6 @@ export default function SettingsSaveBar({
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
   useFocusHandoff(actionsRef, statusRef, { returns: true });
-
   return (
     <div
       data-dirty={isDirty || undefined}

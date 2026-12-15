@@ -131,7 +131,6 @@ function userIdFromStorageKey(key: string): number | null {
 
   const suffix = key.slice(PLAYBACK_PREFERENCES_STORAGE_PREFIX.length);
   if (!/^\d+$/.test(suffix)) return null;
-
   return Number(suffix);
 }
 

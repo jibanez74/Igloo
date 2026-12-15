@@ -22,7 +22,6 @@ export default function MovieDetailsMetadataChips({
   capabilityBadges,
 }: MovieDetailsMetadataChipsProps) {
   const spokenRuntime = formatSpokenRuntimeMinutes(runTimeMins);
-
   return (
     <ul
       className="mt-4 flex list-none flex-wrap items-center justify-center gap-2 sm:gap-3 lg:justify-start"

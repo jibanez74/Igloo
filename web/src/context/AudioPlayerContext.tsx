@@ -154,7 +154,6 @@ export function AudioPlayerProvider({
         void sendPlayEvent();
       }
     }, PLAY_CHECK_INTERVAL_MS);
-
     return () => clearInterval(interval);
   }, [isPlaying, currentTrackId]);
 
@@ -178,7 +177,6 @@ export function AudioPlayerProvider({
       togglePlay();
       return null;
     }
-
     return queue.start(tracks, options);
   };
 
@@ -256,7 +254,6 @@ export function AudioPlayerProvider({
     suspendKeyboard,
     resumeKeyboard,
   };
-
   return (
     // The React Compiler memoizes both provider values - this component is kept
     // compilable on purpose. Splitting actions from now-playing is already the

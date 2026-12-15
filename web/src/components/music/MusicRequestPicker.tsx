@@ -210,7 +210,6 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           </div>
         )}
       </div>
-
       <Button
         onClick={handleSearch}
         disabled={searching || !canSearch}
@@ -223,7 +222,6 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
         )}
         {searching ? "Searching..." : copy.search}
       </Button>
-
       {results.length > 0 && (
         <fieldset className="min-w-0 space-y-2">
           <legend id={resultsLabelId} className="sr-only">
@@ -232,12 +230,10 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           <p className="text-sm text-muted-foreground">
             {pluralize(results.length, "result")} found
           </p>
-
           <ul className="max-h-72 space-y-2 overflow-y-auto">
             {results.map((result, index) => {
               const id = getResultId(result);
               const meta = renderResultMeta?.(result);
-
               return (
                 <ResultCard
                   key={id}
@@ -260,7 +256,6 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           </ul>
         </fieldset>
       )}
-
       <Button
         onClick={handleConfirm}
         disabled={selectedResult == null || confirming}
@@ -305,7 +300,6 @@ function ResultCard({
 }) {
   // A MusicBrainz group without archived cover answers 404.
   const [coverFailed, setCoverFailed] = useState(false);
-
   return (
     <RadioCard
       as="li"

@@ -45,7 +45,6 @@ export const Route = createFileRoute("/_auth/movies/in-theaters/$id")({
 
     const res = await loadStatic(context.queryClient, movieDetailsQueryOpts(movieId));
     const movie = res.error ? null : res.data.movie;
-
     return {
       movie: movie
         ? {
@@ -96,7 +95,6 @@ function tmdbYouTubeResultsToExtras(
     });
     id += 1;
   }
-
   return prepareYouTubeExtrasForDisplay(mapped);
 }
 
@@ -120,7 +118,6 @@ function MovieDetailsPage() {
     enabled: movieId != null,
   });
   const movie = data?.data?.movie;
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -176,7 +173,6 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
     movie.genres?.map(g => ({ id: g.id, tag: g.name })) ?? [];
 
   const trailerReturnPath = `/movies/in-theaters/${movie.id}`;
-
   return (
     <article
       aria-labelledby="movie-title"
@@ -199,7 +195,6 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
           { href: "#details-heading", label: "Skip to about" },
         ]}
       />
-
       <DetailHero
         backdropUrl={backdropUrl}
         posterUrl={posterUrl}
@@ -248,7 +243,6 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
           ) : undefined
         }
       />
-
       <div
         className={cn(
           DETAIL_PAGE_CONTENT_ENTER_CLASS,
@@ -257,14 +251,11 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
       >
         <OverviewSection overview={movie.overview || null} />
         <MovieKeyCrewSection crew={crewForSection} />
-
         {castList.length > 0 && <CastSection cast={castList} />}
-
         <ExtraVideosSection
           videos={youtubeExtraVideos}
           returnTo={trailerReturnPath}
         />
-
         <MovieAboutSection
           movieTitle={movie.title}
           status={movie.status || null}

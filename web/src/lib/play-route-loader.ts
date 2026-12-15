@@ -90,7 +90,6 @@ export async function loadPlayRoute({
     subtitleStreams,
   );
   if (resolved.mode !== "direct") preloadHlsLight();
-
   return {
     ...playbackSettingsToPlaySearch(resolved),
     start: deps.start ?? 0,

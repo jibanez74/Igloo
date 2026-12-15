@@ -15,7 +15,6 @@ export function watchRoomStreamUrl(
   }
 
   const query = reloadKey > 0 ? `?reload=${reloadKey}` : "";
-
   return `/api/watch-rooms/${roomId}/hls/playlist.m3u8${query}`;
 }
 
@@ -23,7 +22,6 @@ export function watchRoomStreamUrl(
 export function watchRoomWebSocketUrl(roomId: number) {
   const baseUrl = new URL(window.location.origin);
   baseUrl.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-
   return new URL(`/api/watch-rooms/${roomId}/ws`, baseUrl).toString();
 }
 

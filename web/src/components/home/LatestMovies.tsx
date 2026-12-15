@@ -16,7 +16,6 @@ export default function LatestMovies() {
   const errorMessage = data?.error
     ? apiErrorMessage(data, "Couldn’t load movies.")
     : undefined;
-
   return (
     <HomeMediaSection
       title="Recently Added Movies"

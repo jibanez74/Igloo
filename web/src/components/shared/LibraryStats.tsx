@@ -53,7 +53,6 @@ export default function LibraryStats<
     : `Library statistics: ${figures
         .map((figure, i) => `${counts[i]} ${nounForCount(counts[i], figure.noun)}`)
         .join(", ")}`;
-
   return (
     <section
       className={cn("flex flex-wrap gap-x-6 gap-y-3", className)}

@@ -48,7 +48,6 @@ export default function ShowAboutSection({
     firstAired ||
     lastAired;
   if (!hasRows) return null;
-
   return (
     <AboutSection title={name}>
       {showOriginalName && (
@@ -62,7 +61,6 @@ export default function ShowAboutSection({
                 unwrapString(network.logo),
                 TMDB_LOGO_SIZE,
               );
-
               return (
                 <li key={network.id} className="flex items-center gap-1.5">
                   {logoUrl !== "" && (

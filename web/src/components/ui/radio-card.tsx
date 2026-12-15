@@ -31,7 +31,6 @@ function RadioCard({
   ...props
 }: RadioCardProps) {
   const labelId = `${id}-label`
-
   return (
     <Wrapper
       data-slot="radio-card"

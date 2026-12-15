@@ -30,7 +30,6 @@ export default function SwitchField({
 }: SwitchFieldProps) {
   const labelId = `${id}-label`;
   const descriptionId = `${id}-description`;
-
   return (
     <div
       className={cn(

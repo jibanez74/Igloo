@@ -107,7 +107,6 @@ export default function EpisodeWatchedToggle({
       });
     },
   });
-
   return (
     <Button
       variant="ghost-muted"

@@ -31,14 +31,12 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
     const res = await loadStatic(context.queryClient, watchRoomQueryOpts(id));
     const playbackMode = res.error ? undefined : res.data.room?.playback_mode;
     if (playbackMode && playbackMode !== "direct") preloadHlsLight();
-
     return {
       movieTitle: res.error ? null : res.data.room?.movie_title || null,
     };
   },
   head: ({ loaderData }) => {
     const movieTitle = loaderData?.movieTitle;
-
     return movieTitle
       ? routeHead(
           `${movieTitle} Watch Room`,
@@ -53,7 +51,6 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
 // A Shuffle all can land while the room loads, before the page suspends music.
 function WatchRoomPending() {
   useSuspendMusicPlayback();
-
   return (
     <RoomFrame>
       <WatchRoomLoading />
@@ -83,7 +80,6 @@ function WatchRoomRoute() {
       </RoomFrame>
     );
   }
-
   return (
     <RoomFrame>
       {/* Keyed: its connection, recovery budget and player state belong to

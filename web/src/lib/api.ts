@@ -130,7 +130,6 @@ export function withQuery(path: string, params: Record<string, string | number |
   for (const [key, value] of Object.entries(params)) {
     query.set(key, String(value));
   }
-
   return `${path}?${query}`;
 }
 
@@ -376,7 +375,6 @@ export const updateUserAvatar = (avatar: string) =>
 export const uploadUserAvatar = (file: File) => {
   const formData = new FormData();
   formData.append("avatar", file);
-
   return apiRequest<{ user: AuthUser }>("/api/user/avatar/upload", {
     method: "POST",
     body: formData,

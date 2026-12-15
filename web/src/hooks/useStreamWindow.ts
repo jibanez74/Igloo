@@ -165,7 +165,6 @@ export function useStreamWindow({
       ? () => controller.sessionLost(positionSec())
       : undefined,
   });
-
   return {
     waitingForCapacity: view.waitingForCapacity,
     recoveryAttempt: view.recoveryAttempt,

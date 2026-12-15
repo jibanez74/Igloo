@@ -50,7 +50,6 @@ export const Route = createFileRoute("/_auth/movies/$id/play")({
     const details = context.queryClient.getQueryData(
       libraryMovieDetailsQueryOpts(movieId).queryKey,
     );
-
     return {
       title:
         details && !details.error ? (details.data.movie?.title ?? null) : null,
@@ -80,7 +79,6 @@ function PlayMoviePage() {
   const notFound =
     parsedId === null ||
     Boolean(isError || data?.error || (data && !movie));
-
   return (
     <VideoPlaybackPage
       media={movieMediaRef(movieId)}

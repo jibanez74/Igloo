@@ -40,7 +40,6 @@ export function MusicStatChip({
 /** `aria-label` does not reliably name a `<time>` (§1.7). */
 export function MusicDurationChip({ ms }: { ms: number }) {
   const duration = formatDuration(ms);
-
   return (
     <MusicStatChip icon={Clock}>
       <span className="sr-only">Total duration {duration}</span>

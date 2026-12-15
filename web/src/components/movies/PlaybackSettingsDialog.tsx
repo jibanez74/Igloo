@@ -152,7 +152,6 @@ function PlaybackSettingsDialogForm({
       : mode === null
         ? NO_PLAYBACK_MODES_LABEL
         : describePlaybackExperience(mode, audioStreams[audioTrack], audioTrack);
-
   return (
     <>
       <DialogHeader>
@@ -162,7 +161,6 @@ function PlaybackSettingsDialogForm({
           to use.
         </DialogDescription>
       </DialogHeader>
-
       <div className="space-y-5">
         <div className="space-y-2">
           <Label htmlFor="playback-mode">
@@ -179,7 +177,6 @@ function PlaybackSettingsDialogForm({
             options={availableModes.map(m => ({ value: m.id, label: m.label }))}
           />
         </div>
-
         <div className="space-y-2">
           <Label htmlFor="audio-track">
             Audio Track
@@ -210,7 +207,6 @@ function PlaybackSettingsDialogForm({
             </p>
           ) : null}
         </div>
-
         <div className="space-y-2">
           <Label htmlFor="subtitles">
             Subtitles
@@ -237,7 +233,6 @@ function PlaybackSettingsDialogForm({
           />
         </div>
       </div>
-
       {loadError ? (
         <LoadErrorAlert message={loadError} onRetry={onRetry} />
       ) : (
@@ -245,7 +240,6 @@ function PlaybackSettingsDialogForm({
           {summaryText}
         </p>
       )}
-
       <DialogFooter>
         <Button
           variant="outline"
@@ -307,7 +301,6 @@ function PlaybackSelect({
       </NativeSelect>
     );
   }
-
   return (
     <Select value={value ?? undefined} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger id={id} {...described}>
@@ -363,7 +356,6 @@ export default function PlaybackSettingsDialog({
     : [];
 
   const dialogFormKey = `${movieId}-${formResetKey}-${techLoaded ? "ready" : "loading"}`;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

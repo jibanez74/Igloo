@@ -28,6 +28,5 @@ export default function InfiniteListFooter({
       </div>
     );
   }
-
   return null;
 }

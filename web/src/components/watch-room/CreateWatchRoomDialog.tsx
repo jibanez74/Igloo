@@ -191,7 +191,6 @@ export default function CreateWatchRoomDialog({
     inviteUsersPending ||
     !techLoaded ||
     inviteUsers.length === 0;
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -208,7 +207,6 @@ export default function CreateWatchRoomDialog({
               playback together.
             </DialogDescription>
           </DialogHeader>
-
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto py-4 pr-1">
             <section
               aria-labelledby="watch-room-playback-settings"
@@ -262,7 +260,6 @@ export default function CreateWatchRoomDialog({
                 </dl>
               )}
             </section>
-
             <WatchRoomInviteePicker
               enabled={open}
               selectedUserIds={selectedUserIds}
@@ -270,7 +267,6 @@ export default function CreateWatchRoomDialog({
               description="Choose who can discover and join this room."
             />
           </div>
-
           <DialogFooter className="border-t border-border pt-4">
             <Button
               variant="ghost-muted"

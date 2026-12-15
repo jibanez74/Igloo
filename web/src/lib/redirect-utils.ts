@@ -13,7 +13,6 @@ function isValidRedirect(url: string): boolean {
   if (url.includes("://") || url.includes("\\")) {
     return false;
   }
-
   return true;
 }
 

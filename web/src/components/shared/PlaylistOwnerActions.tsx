@@ -73,7 +73,6 @@ export default function PlaylistOwnerActions({
       showActionFailed("delete playlist");
     },
   });
-
   return (
     <>
       <div className={cn("flex flex-wrap gap-2", className)}>
@@ -107,7 +106,6 @@ export default function PlaylistOwnerActions({
           </span>
         </Button>
       </div>
-
       <PlaylistFormDialog
         kind={kind}
         mode="edit"
@@ -116,7 +114,6 @@ export default function PlaylistOwnerActions({
         playlist={playlist}
         restoreFocusRef={editButtonRef}
       />
-
       <ConfirmDialog
         open={showDeleteDialog}
         onOpenChange={setShowDeleteDialog}

@@ -18,11 +18,9 @@ export function useMediaQuery(query: string): boolean {
 
     sync();
     mediaQuery.addEventListener("change", sync);
-
     return () => {
       mediaQuery.removeEventListener("change", sync);
     };
   }, [query]);
-
   return matches;
 }

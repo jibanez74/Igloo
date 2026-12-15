@@ -61,7 +61,6 @@ export function useDialogFocusRestore(options: Options = {}) {
     event.preventDefault();
     restoreFocus();
   };
-
   return {
     restoreFocusRef,
     setRestoreFocusTarget,

@@ -131,7 +131,6 @@ export default function PosterCard({
       </div>
     </>
   );
-
   return (
     <article
       className={cn(
@@ -169,7 +168,6 @@ export default function PosterCard({
           </Link>
         )}
       </div>
-
       {playLink && (
         <Link
           {...playLink}
@@ -183,7 +181,6 @@ export default function PosterCard({
           <Play className="size-7 fill-current" aria-hidden="true" />
         </Link>
       )}
-
       {actions && (
         <div className={cn(CARD_ACTION_REVEAL_CLASS, POSTER_ACTIONS_CLASS)}>
           {actions}

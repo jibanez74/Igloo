@@ -46,7 +46,6 @@ export default function ChapterMenu({
   if (chapters.length === 0) return null;
 
   const activeIndex = getActiveChapterIndex(chapters, currentTimeSec);
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -58,7 +57,6 @@ export default function ChapterMenu({
       >
         <ListOrdered className="size-5" aria-hidden="true" />
       </DropdownMenuTrigger>
-
       <DropdownMenuContent
         side="top"
         align="center"
@@ -78,7 +76,6 @@ export default function ChapterMenu({
           ]
             .filter(Boolean)
             .join(", ");
-
           return (
             <DropdownMenuItem
               key={chapter.id}

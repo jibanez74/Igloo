@@ -70,7 +70,6 @@ export function useHlsSessionKeepalive({
     const interval = window.setInterval(() => {
       void ping();
     }, HLS_SESSION_KEEPALIVE_INTERVAL_MS);
-
     return () => {
       window.clearInterval(interval);
       controller.abort();

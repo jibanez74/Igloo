@@ -66,7 +66,6 @@ export default function PlayerTransportControls({
   playPauseButtonRef,
 }: PlayerTransportProps) {
   const styles = variantStyles[variant];
-
   return (
     <div className={styles.group} role="group" aria-label="Playback controls">
       <button
@@ -77,7 +76,6 @@ export default function PlayerTransportControls({
       >
         <SkipBack className={styles.skipIcon} aria-hidden="true" />
       </button>
-
       <button
         type="button"
         ref={playPauseButtonRef}
@@ -95,7 +93,6 @@ export default function PlayerTransportControls({
           <Play className={cn(styles.playIcon, "fill-current")} aria-hidden="true" />
         )}
       </button>
-
       <button
         type="button"
         onClick={onNext}

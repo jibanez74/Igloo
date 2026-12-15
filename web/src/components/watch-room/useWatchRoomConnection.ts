@@ -505,7 +505,6 @@ export function useWatchRoomConnection({
     };
 
     void initRoomConnection();
-
     return () => {
       cancelled = true;
       intentionalCloseRef.current = true;
@@ -523,7 +522,6 @@ export function useWatchRoomConnection({
           : currentAnnouncement
       ));
     }, WATCH_ROOM_SYNC_ANNOUNCE_DEBOUNCE_MS);
-
     return () => {
       window.clearTimeout(timeoutId);
     };
@@ -647,7 +645,6 @@ export function useWatchRoomConnection({
       setReconnectKey(k => k + 1);
     }
   };
-
   return {
     playbackError,
     setPlaybackError,

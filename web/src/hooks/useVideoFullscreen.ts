@@ -189,7 +189,6 @@ export function useVideoFullscreen({
     }
     return false;
   };
-
   return {
     isFullscreen,
     isImmersiveViewport,

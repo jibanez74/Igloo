@@ -39,7 +39,6 @@ export function parseCatalogDate(date: string) {
     Number(dateOnly[3] ?? 1),
   );
   local.setHours(0, 0, 0, 0);
-
   return local;
 }
 
@@ -60,13 +59,11 @@ export function catalogYear(date: string | null | undefined): number | null {
   if (!date) return null;
 
   const year = parseCatalogDate(date).getFullYear();
-
   return Number.isNaN(year) || year < 1 ? null : year;
 }
 
 export function formatDate(date: string) {
   const d = parseCatalogDate(date);
-
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
@@ -79,7 +76,6 @@ export function formatDuration(ms: number) {
   if (hours > 0) {
     return `${hours}h ${minutes}m`;
   }
-
   return `${minutes}m ${seconds}s`;
 }
 
@@ -91,7 +87,6 @@ export function formatTrackDuration(ms: number) {
   const totalSeconds = Math.floor(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
-
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
@@ -117,7 +112,6 @@ export function formatTimecode(
       .toString()
       .padStart(2, "0")}`;
   }
-
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
@@ -133,7 +127,6 @@ export function formatSpokenTime(seconds: number) {
   if (hours > 0) parts.push(pluralize(hours, "hour"));
   if (mins > 0) parts.push(pluralize(mins, "minute"));
   if (secs > 0 || parts.length === 0) parts.push(pluralize(secs, "second"));
-
   return parts.join(" ");
 }
 
@@ -144,7 +137,6 @@ function hourMinute(totalMinutes: number, spoken: boolean): string {
   const parts: string[] = [];
   if (hours > 0) parts.push(spoken ? pluralize(hours, "hour") : `${hours} hr`);
   if (minutes > 0) parts.push(spoken ? pluralize(minutes, "minute") : `${minutes} min`);
-
   return parts.join(" ");
 }
 
@@ -153,7 +145,6 @@ export function formatRuntimeMinutes(
   spoken = false,
 ): string | null {
   if (minutes == null || !Number.isFinite(minutes) || minutes < 1) return null;
-
   return hourMinute(Math.floor(minutes), spoken);
 }
 
@@ -180,7 +171,6 @@ export function formatTimeLeft(
   // Rounding first keeps 59.5 s reading "1 min left", not "60 sec left".
   if (totalSeconds < 60) {
     const seconds = Math.max(1, totalSeconds);
-
     return {
       text: `${seconds} sec left`,
       spoken: `${pluralize(seconds, "second")} left`,
@@ -188,7 +178,6 @@ export function formatTimeLeft(
   }
 
   const totalMinutes = Math.ceil(totalSeconds / 60);
-
   return {
     text: `${hourMinute(totalMinutes, false)} left`,
     spoken: `${hourMinute(totalMinutes, true)} left`,
@@ -325,6 +314,5 @@ export function watchProgressPercent(
   durationSec: number,
 ): number {
   if (!(durationSec > 0)) return 0;
-
   return Math.min(100, Math.max(0, Math.round((progressSec / durationSec) * 100)));
 }

@@ -90,7 +90,6 @@ export const Route = createFileRoute("/_auth/movies/$id/")({
           overview: unwrapString(movie.overview),
         }
       : null;
-
     return { movie: headData };
   },
   head: ({ loaderData }) => movieHead(loaderData?.movie),
@@ -126,7 +125,6 @@ function MovieDetailsPage() {
 
   const payload = data?.data;
   const movie = payload?.movie;
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -235,7 +233,6 @@ function LibraryMovieDetailsContent({
   const certificationLabel = trimmedOrNull(certification);
 
   const capabilityBadges = deriveMediaCapabilityBadges(techData?.data);
-
   return (
     <article
       aria-labelledby="movie-title"
@@ -265,7 +262,6 @@ function LibraryMovieDetailsContent({
           { href: "#details-heading", label: "Skip to about" },
         ]}
       />
-
       <DetailHero
         backdropUrl={backdropUrl}
         posterUrl={posterUrl}
@@ -307,7 +303,6 @@ function LibraryMovieDetailsContent({
           />
         }
       />
-
       <div
         className={cn(
           DETAIL_PAGE_CONTENT_ENTER_CLASS,
@@ -316,20 +311,16 @@ function LibraryMovieDetailsContent({
       >
         <OverviewSection overview={overview} />
         <MovieKeyCrewSection crew={crew} />
-
         {castForSection.length > 0 && <CastSection cast={castForSection} />}
-
         <MovieChaptersSection
           chapters={chapters}
           movieId={movieId}
           playbackSettings={playbackSettings}
         />
-
         <ExtraVideosSection
           videos={youtubeExtraVideos}
           returnTo={`/movies/${movieId}`}
         />
-
         <MovieAboutSection
           movieTitle={movie.title}
           language={language}

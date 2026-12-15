@@ -61,6 +61,5 @@ export function deriveMediaCapabilityBadges(
   if ((tech.subtitles ?? []).length > 0) {
     badges.push({ label: "CC", description: "Subtitles available" });
   }
-
   return badges;
 }

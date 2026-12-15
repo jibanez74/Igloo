@@ -9,7 +9,6 @@ type GallerySectionProps = {
 
 export function GallerySection({ id, title, children }: GallerySectionProps) {
   const headingId = `gallery-${id}`;
-
   return (
     <section
       data-gallery={id}

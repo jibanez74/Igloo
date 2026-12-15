@@ -53,7 +53,6 @@ export default function ResumeDialog({
   } else if (pending) {
     secondaryLabel = "Clearing progress...";
   }
-
   return (
     <Dialog open={open}>
       <DialogContent

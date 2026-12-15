@@ -284,7 +284,6 @@ export default function AudioPlayer({
     audio.addEventListener("canplay", onCanPlay);
     audio.addEventListener("error", onError);
     audio.addEventListener("ended", onEnded);
-
     return () => {
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
@@ -347,7 +346,6 @@ export default function AudioPlayer({
   };
 
   if (!track) return null;
-
   return (
     <>
       {/* Audio-only music playback; captions do not apply. */}
@@ -361,12 +359,10 @@ export default function AudioPlayer({
           />
         )}
       </audio>
-
       {/* Outside the dialog, so changes are announced while minimized. */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
-
       <NowPlayingDialog
         track={track}
         artist={artist}
@@ -384,7 +380,6 @@ export default function AudioPlayer({
         playbackError={playbackError}
         transport={{ ...transport, playPauseButtonRef }}
       />
-
       {!isExpanded && (
         <MiniPlayerBar
           track={track}

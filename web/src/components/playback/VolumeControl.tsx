@@ -56,7 +56,6 @@ function volumeReducer(state: VolumeState, action: VolumeAction): VolumeState {
   if (state.volume === action.volume && state.isMuted === action.isMuted) {
     return state;
   }
-
   return {
     volume: action.volume,
     isMuted: action.isMuted,
@@ -100,7 +99,6 @@ export default function VolumeControl({
 
     media.addEventListener("volumechange", handleVolumeChange);
     handleVolumeChange();
-
     return () => media.removeEventListener("volumechange", handleVolumeChange);
   }, [mediaRef]);
 
@@ -173,7 +171,6 @@ export default function VolumeControl({
     // Capture phase: the panel's Escape is spent before the page's shortcuts
     // also leave fullscreen.
     document.addEventListener("keydown", handleDocumentKeyDown, true);
-
     return () => {
       document.removeEventListener("pointerdown", handleDocumentPointerDown);
       document.removeEventListener("focusin", handleDocumentFocusIn);
@@ -213,12 +210,10 @@ export default function VolumeControl({
         >
           {getVolumeIcon()}
         </button>
-
         <div className="flex-1">{slider}</div>
       </div>
     );
   }
-
   return (
     <div
       ref={containerRef}
@@ -241,7 +236,6 @@ export default function VolumeControl({
       >
         {getVolumeIcon()}
       </button>
-
       {isMinimizedPanelOpen && (
         <div
           id={panelId}

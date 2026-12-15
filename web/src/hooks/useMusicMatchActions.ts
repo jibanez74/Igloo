@@ -44,6 +44,5 @@ export function useMusicMatchActions({ kind, id, label }: MusicMatchEntity) {
     },
     onError: () => showActionFailed(`reset ${noun} match`),
   });
-
   return { refresh, reset };
 }

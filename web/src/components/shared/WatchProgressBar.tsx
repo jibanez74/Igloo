@@ -19,7 +19,6 @@ export default function WatchProgressBar({
   fillClassName = "rounded-full",
 }: WatchProgressBarProps) {
   const progressPct = watchProgressPercent(progressSec, durationSec);
-
   return (
     <div
       className={cn(

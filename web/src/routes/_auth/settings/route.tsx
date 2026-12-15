@@ -109,7 +109,6 @@ function SettingsLayout() {
         // padding.
         "last:col-span-2 @md:px-1.5 @md:last:col-span-1 @2xl:px-4",
       );
-
   return (
     <div className="@container min-w-0">
       <PageHeader
@@ -121,7 +120,6 @@ function SettingsLayout() {
             : "Manage your account and playback."
         }
       />
-
       <Tabs value={currentTab} onValueChange={handleTabChange}>
         <TabsList className={tabsListClassName}>
           {visibleTabs.map(tab => {
@@ -142,7 +140,6 @@ function SettingsLayout() {
             );
           })}
         </TabsList>
-
         <TabsContent value={currentTab} className="mt-6">
           <div
             key={location.pathname}

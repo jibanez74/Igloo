@@ -34,7 +34,6 @@ export default function TrackActionsMenu({
   const hasAlbum = albumId != null && albumId > 0;
   const hasMusician = musicianId != null && musicianId > 0;
   const hasPlaylistActions = canRemoveFromPlaylist && onRemoveFromPlaylist;
-
   return (
     <>
       <DropdownMenu>
@@ -58,11 +57,9 @@ export default function TrackActionsMenu({
             <Plus className="mr-2 size-4 text-primary" aria-hidden="true" />
             Add to Playlist
           </DropdownMenuItem>
-
           {(hasAlbum || hasMusician) && (
             <DropdownMenuSeparator className="bg-border" />
           )}
-
           {hasAlbum && (
             <DropdownMenuItem
               asChild
@@ -100,7 +97,6 @@ export default function TrackActionsMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-
       <AddToPlaylistDialog
         kind="music"
         open={showAddToPlaylist}

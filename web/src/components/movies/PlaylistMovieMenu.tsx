@@ -27,7 +27,6 @@ export default function PlaylistMovieMenu({
   fallbackFocusRef,
 }: PlaylistMovieMenuProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

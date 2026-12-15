@@ -88,7 +88,6 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
     await loadOnEntry(cause, [
       loadStatic(context.queryClient, showSeasonEpisodesQueryOpts(showId, selected)),
     ]);
-
     return { show };
   },
   head: ({ loaderData }) => showHead(loaderData?.show),
@@ -130,7 +129,6 @@ function ShowDetailsPage() {
 
   const payload = data?.data;
   const show = payload?.show;
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -199,7 +197,6 @@ function ShowDetailsContent({
     (total, s) => total + s.available_episode_count,
     0,
   );
-
   return (
     <article aria-labelledby="show-title" className="w-full min-w-0 pb-6 sm:pb-10">
       <DetailSkipLinks
@@ -226,7 +223,6 @@ function ShowDetailsContent({
           { href: "#details-heading", label: "Skip to about" },
         ]}
       />
-
       <DetailHero
         backdropUrl={backdropUrl}
         posterUrl={posterUrl}
@@ -260,7 +256,6 @@ function ShowDetailsContent({
           )
         }
       />
-
       <div
         className={cn(
           DETAIL_PAGE_CONTENT_ENTER_CLASS,
@@ -268,7 +263,6 @@ function ShowDetailsContent({
         )}
       >
         <OverviewSection overview={overview} />
-
         <ShowSeasonsSection
           showId={showId}
           seasons={seasons}
@@ -281,11 +275,8 @@ function ShowDetailsContent({
           }}
           isAdmin={isAdmin}
         />
-
         <ShowCrewSection creators={creators} crew={crew} />
-
         {castForSection.length > 0 && <CastSection cast={castForSection} />}
-
         <ExtraVideosSection
           videos={youtubeExtraVideos}
           returnTo={
@@ -294,7 +285,6 @@ function ShowDetailsContent({
               : `/tv-shows/${showId}`
           }
         />
-
         <ShowAboutSection
           name={show.name}
           originalName={unwrapString(show.original_name)}

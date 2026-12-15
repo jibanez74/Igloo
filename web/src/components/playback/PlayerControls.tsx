@@ -70,7 +70,6 @@ export default function PlayerControls({
     isFullscreen,
     isImmersiveViewport,
   });
-
   return (
     <footer
       className={
@@ -95,7 +94,6 @@ export default function PlayerControls({
             onSeek={onSeek}
           />
         </div>
-
         <div className="flex items-center justify-between">
           {/* Below `sm` the bar shows the times; here they would overflow. */}
           <div className="hidden min-w-25 items-center gap-2 sm:flex">
@@ -109,7 +107,6 @@ export default function PlayerControls({
               {formatTimecode(displayedDuration)}
             </span>
           </div>
-
           <div
             className="flex items-center gap-2"
             role="group"
@@ -144,7 +141,6 @@ export default function PlayerControls({
               <FastForward className="size-5" aria-hidden="true" />
             </PlayerIconButton>
           </div>
-
           <div className="flex min-w-25 items-center justify-end gap-2">
             {/* Hidden on phones, where it wrapped; Playback Settings shows the
                mode. */}

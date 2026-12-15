@@ -206,7 +206,6 @@ export function useVideoPlaybackData({
         previous?.sessionWindowKey === sessionWindowKey &&
         previous.startSec === startSec;
       if (unchanged) return previous;
-
       return { sessionWindowKey, startSec };
     });
   };
@@ -247,7 +246,6 @@ export function useVideoPlaybackData({
     search.subtitle_track,
     techLoaded,
   ]);
-
   return {
     techPending,
     techLoaded,

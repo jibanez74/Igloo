@@ -133,7 +133,6 @@ function TvShowsPage() {
         }
       />
     );
-
   return (
     <div className="min-w-0">
       <PageHeader
@@ -156,7 +155,6 @@ function TvShowsPage() {
           <MoreMenu />
         }
       />
-
       <LibraryTabs
         tabs={[
           { value: "all", label: "All Shows", icon: Grid3X3 },
@@ -175,7 +173,6 @@ function TvShowsPage() {
 
 function MoreMenu() {
   const [menuOpen, setMenuOpen] = useState(false);
-
   return (
     <LibraryMoreMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <RefreshLibraryMenuItem

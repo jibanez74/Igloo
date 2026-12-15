@@ -82,7 +82,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
   const cardLabel = subtitle
     ? `${title}, ${subtitle}`
     : `${title}${musicianName ? ` by ${musicianName}` : ""}`;
-
   return (
     <article
       className={cn(CARD_SURFACE_CLASS, CARD_FOCUS_WITHIN_RING_CLASS)}
@@ -114,7 +113,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
               <Music className="size-10 text-muted-foreground" aria-hidden="true" />
             </div>
           )}
-
           <div
             className={cn(
               CARD_OVERLAY_REVEAL_CLASS,
@@ -123,7 +121,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
             aria-hidden="true"
           />
         </div>
-
         <div className="min-h-17 p-3">
           <h3 className="line-clamp-2 text-sm/tight font-semibold text-foreground">
             {title}
@@ -135,7 +132,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
           )}
         </div>
       </Link>
-
       {/* eslint-disable-next-line no-restricted-syntax -- an over-media reveal
           on the cover, like the poster card's play link (§1.2, §3.2). */}
       <button

@@ -9,6 +9,5 @@ export function useAudioPlayerNowPlaying() {
       "useAudioPlayerNowPlaying must be used within an AudioPlayerProvider",
     );
   }
-
   return nowPlaying;
 }

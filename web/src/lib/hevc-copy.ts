@@ -60,7 +60,6 @@ export function isRemuxSafeHevc(video: HevcCopyVideoInfo): boolean {
   if (baseLayer !== null && !REMUX_DOLBY_VISION_BASE_LAYERS.includes(baseLayer)) {
     return false;
   }
-
   return true;
 }
 

@@ -141,7 +141,6 @@ function PlaybackSettings() {
   if (!settings) {
     return null;
   }
-
   return (
     <SettingsPage>
       <DevicePlaybackCards
@@ -198,7 +197,6 @@ function EffectiveDeviceNotice({
       </p>
     );
   }
-
   return (
     <p id={id} className="text-sm text-muted-foreground">
       In use for new transcodes: {hardwareOptionLabel(effective)}.
@@ -308,7 +306,6 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
   const serverUploadMbpsInvalid =
     validationMessage === SERVER_UPLOAD_VALIDATION_MESSAGE &&
     isServerUploadOutOfRange(form);
-
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-6">
       <Card

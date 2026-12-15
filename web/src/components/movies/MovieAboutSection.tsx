@@ -30,7 +30,6 @@ export default function MovieAboutSection({
   if (!companyNames && !statusLabel && !languageLabel && !hasBudget && !hasRevenue) {
     return null;
   }
-
   return (
     <AboutSection title={movieTitle}>
       {companyNames !== "" && (

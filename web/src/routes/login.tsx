@@ -154,7 +154,6 @@ function LoginPage() {
       setIsSubmitting(false);
     }
   };
-
   return (
     <main className="relative flex min-h-svh items-center justify-center px-4">
       <img
@@ -174,7 +173,6 @@ function LoginPage() {
           "dark:from-background/40 dark:via-background/65 dark:to-background/85",
         )}
       />
-
       <Card
         className={cn(
           MOTION_PAGE_ENTER_CLASS,
@@ -193,7 +191,6 @@ function LoginPage() {
             Sign in to access your private media library.
           </CardDescription>
         </CardHeader>
-
         <CardContent>
           <form onSubmit={loginHandler} noValidate className="space-y-4">
             <div className="space-y-1">
@@ -226,7 +223,6 @@ function LoginPage() {
                 </p>
               )}
             </div>
-
             <div className="space-y-1">
               <Label htmlFor="password">Password</Label>
               <div className="relative">
@@ -273,7 +269,6 @@ function LoginPage() {
                 </p>
               )}
             </div>
-
             <div className="pt-2">
               <Button
                 type="submit"

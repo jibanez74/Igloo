@@ -80,7 +80,6 @@ export default function RequestMovieDialog({
       );
     }, 0);
   }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -94,7 +93,6 @@ export default function RequestMovieDialog({
             Search TMDB, pick the exact movie you want, and send the request to an admin.
           </DialogDescription>
         </DialogHeader>
-
         <TmdbMoviePicker
           confirmLabel="Send Request"
           initialTitle=""
@@ -105,7 +103,6 @@ export default function RequestMovieDialog({
             if (!result.already_in_library || result.library_movie_id == null) {
               return null;
             }
-
             return (
               <p className="text-primary">
                 This movie is already in your library.

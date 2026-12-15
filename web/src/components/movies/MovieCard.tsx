@@ -39,7 +39,6 @@ export default function MovieCard({
     unwrapString(poster_path),
     TMDB_POSTER_SIZE,
   );
-
   return (
     <PosterCard
       detailsLink={{ to: "/movies/$id", params: { id: String(id) } }}

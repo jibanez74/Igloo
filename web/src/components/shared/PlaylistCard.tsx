@@ -62,7 +62,6 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
       : [pluralize(playlist.movie_count, "movie")];
   // Its own line, so a long name never pushes the counts out of view.
   const ownerLine = is_owner ? null : `By ${playlist.owner.name}`;
-
   return (
     <article className={cn(CARD_SURFACE_CLASS, "min-w-0 p-4")}>
       <Link

@@ -23,7 +23,6 @@ export default function MoviesInTheaters() {
   const errorMessage = data?.error
     ? apiErrorMessage(data, "Couldn’t load movies in theaters.")
     : undefined;
-
   return (
     <HomeMediaSection
       title="Now Playing in Theaters"

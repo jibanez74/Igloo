@@ -72,7 +72,6 @@ export default function EpisodeMatchDialog({
   episodeName,
 }: EpisodeMatchDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -101,7 +100,6 @@ export default function EpisodeMatchDialog({
             number, file and watch history stay as they are.
           </DialogDescription>
         </DialogHeader>
-
         <div className={DIALOG_SCROLL_BODY_CLASS}>
           <EpisodeMatchPicker
             episodeId={episodeId}
@@ -183,7 +181,6 @@ function EpisodeMatchPicker({
       />
     );
   }
-
   return (
     <EpisodeMatchList
       candidates={data.data}
@@ -303,7 +300,6 @@ function EpisodeMatchList({
     <div ref={listRef} className="min-w-0 space-y-4">
       <LiveAnnouncer message={`${count} listed`} />
       <p className="text-sm text-muted-foreground">{currentNote}</p>
-
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor={`${pickerId}-title`} tone="muted">
@@ -336,16 +332,13 @@ function EpisodeMatchList({
           </NativeSelect>
         </div>
       </div>
-
       <fieldset className="min-w-0 space-y-2">
         <legend className="sr-only">TMDB episodes</legend>
         <p className="text-sm text-muted-foreground">{count}</p>
-
         {shown.length > 0 && (
           <ul className="max-h-72 space-y-2 overflow-y-auto">
             {shown.map((candidate, index) => {
               const isCurrent = candidate === current;
-
               return (
                 <RadioCard
                   key={candidate.key}
@@ -388,7 +381,6 @@ function EpisodeMatchList({
           </ul>
         )}
       </fieldset>
-
       <Button
         onClick={() => {
           if (selected) onConfirm(selected);

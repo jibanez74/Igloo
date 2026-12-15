@@ -9,6 +9,5 @@ export function useAudioPlayerActions() {
       "useAudioPlayerActions must be used within an AudioPlayerProvider",
     );
   }
-
   return actions;
 }

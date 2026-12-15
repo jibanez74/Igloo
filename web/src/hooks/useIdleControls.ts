@@ -20,7 +20,6 @@ function hideIdleControls(
   if (!active || !state.active || state.idleMs !== idleMs || !state.visible) {
     return state;
   }
-
   return {
     ...state,
     visible: false,
@@ -59,7 +58,6 @@ export function useIdleControls({ active, idleMs }: IdleControlsOptions) {
       if (state.active === active && state.idleMs === idleMs && state.visible) {
         return state;
       }
-
       return {
         active,
         idleMs,
@@ -79,11 +77,9 @@ export function useIdleControls({ active, idleMs }: IdleControlsOptions) {
       timerRef.current = null;
       setIdleState(state => hideIdleControls(state, active, idleMs));
     }, idleMs);
-
     return () => clearTimeoutRef(timerRef);
   }, [active, idleMs]);
 
   const visible = active ? currentState.visible : true;
-
   return { visible, showAndReset };
 }

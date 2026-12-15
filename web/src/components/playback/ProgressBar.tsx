@@ -53,7 +53,6 @@ const variantStyles: Record<
     showTimes: true,
     timesLayout: "below" as const,
   };
-
   return {
     expanded,
     minimized: {
@@ -88,7 +87,6 @@ function clampToRange(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) {
     return min;
   }
-
   return Math.min(max, Math.max(min, value));
 }
 
@@ -268,7 +266,6 @@ export default function ProgressBar({
       </div>
     );
   }
-
   return (
     <div
       className={styles.container}

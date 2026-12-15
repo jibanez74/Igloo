@@ -207,7 +207,6 @@ export default function GalleryOverlayStage({
   name,
 }: GalleryOverlayStageProps) {
   const stage = renderStage(name);
-
   return (
     <div
       data-gallery-overlay={stage ? name : "unknown"}

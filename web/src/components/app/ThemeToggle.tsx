@@ -10,7 +10,6 @@ export default function ThemeToggle() {
   const label =
     nextTheme === "light" ? "Switch to light theme" : "Switch to dark theme";
   const Icon = nextTheme === "light" ? Sun : Moon;
-
   return (
     <Tooltip label={label} side="bottom">
       <Button

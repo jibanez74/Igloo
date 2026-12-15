@@ -32,7 +32,6 @@ export default function ContinueWatchingEpisodeCard({
     unwrapString(episode.poster_path),
     TMDB_POSTER_SIZE,
   );
-
   return (
     <PosterCard
       detailsLink={{

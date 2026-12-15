@@ -193,7 +193,6 @@ function LibrariesSettings() {
   if (data?.error === false && data.data) {
     return <LibrariesSettingsForm settings={data.data} />;
   }
-
   return null;
 }
 
@@ -337,7 +336,6 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
       setActiveScan(current => (current === scan ? null : current));
     }
   };
-
   return (
     <SettingsPage as="form" onSubmit={handleSubmit} noValidate>
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
@@ -387,7 +385,6 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
           })}
         </CardContent>
       </Card>
-
       <SettingsSaveBar
         title="Library path settings"
         isDirty={hasChanges}
@@ -449,7 +446,6 @@ function LibraryPathSection({
   const hasSavedPath = savedValue !== "";
   const hasPathValue = trimmedPath !== "";
   const pathChanged = pathValue !== savedValue;
-
   return (
     <section ref={sectionRef} aria-labelledby={headingId} className="space-y-4">
       <div className="flex items-center gap-3">
@@ -475,7 +471,6 @@ function LibraryPathSection({
           <p className="text-sm text-muted-foreground">{config.description}</p>
         </div>
       </div>
-
       <div className="space-y-3 rounded-lg border border-border/50 bg-card/50 p-4">
         <div
           id={pathStatusId}
@@ -533,9 +528,7 @@ function LibraryPathSection({
           </Button>
         )}
       </div>
-
       {children}
-
       {hasSavedPath && (
         <Button
           variant="outline"
@@ -584,7 +577,6 @@ function MoviesLibraryStats({ hasLibrary }: StatsProps) {
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
-
   return (
     <LibraryStats name="Movies" loading={isLoading} items={[["Movies", stats?.total_movies, Film]]} />
   );
@@ -595,7 +587,6 @@ function MusicLibraryStats({ hasLibrary }: StatsProps) {
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
-
   return (
     <LibraryStats
       name="Music"
@@ -614,7 +605,6 @@ function ShowsLibraryStats({ hasLibrary }: StatsProps) {
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
-
   return (
     <LibraryStats
       name="TV shows"

@@ -41,7 +41,6 @@ export default function MediaNotFound({
   onRetry?: () => void;
 }) {
   const { label, ...linkProps } = BACK_DESTINATIONS[back];
-
   return (
     <div>
       <h1 className="mb-6 text-3xl font-semibold tracking-tight text-foreground md:text-4xl">

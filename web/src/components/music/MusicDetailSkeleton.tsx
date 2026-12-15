@@ -21,7 +21,6 @@ export default function MusicDetailSkeleton({
   withMenu = false,
 }: MusicDetailSkeletonProps) {
   const label = `Loading ${variant} details`;
-
   return (
     <SkeletonStatus label={label} className={MOTION_LOADING_STATE_CLASS}>
       {variant === "playlist" ? (
@@ -43,11 +42,9 @@ function HeroSkeleton({
   return (
     <>
       <MusicDetailBackdropSkeleton />
-
       <div className={MUSIC_DETAIL_SHELL_CLASS}>
         <div className={MUSIC_DETAIL_HERO_ROW_CLASS}>
           <MusicDetailArtSkeleton variant={isMusician ? "musician" : "album"} />
-
           <div className="min-w-0 flex-1 text-center lg:text-left">
             <Skeleton className="mx-auto h-10 max-w-lg lg:mx-0" />
             <Skeleton className="mx-auto mt-3 h-6 max-w-xs lg:mx-0" />
@@ -65,7 +62,6 @@ function HeroSkeleton({
             <ActionsSkeleton withMenu={withMenu} />
           </div>
         </div>
-
         <div className="space-y-8 sm:space-y-10">
           {isMusician && (
             <div>
@@ -86,7 +82,6 @@ function HeroSkeleton({
               </div>
             </div>
           )}
-
           <div>
             {isMusician && <Skeleton className="mb-4 h-7 w-32" />}
             <TrackRowsSkeleton />
@@ -133,7 +128,6 @@ function PlaylistSkeleton() {
     <>
       <div className={MUSIC_DETAIL_HERO_ROW_CLASS}>
         <MusicDetailArtSkeleton variant="playlist" />
-
         <div className="min-w-0 flex-1 text-center lg:text-left">
           <Skeleton className="mx-auto h-8 max-w-lg sm:h-9 md:h-10 lg:mx-0 lg:h-12" />
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:gap-x-4 lg:justify-start">
@@ -143,7 +137,6 @@ function PlaylistSkeleton() {
           <ActionsSkeleton withMenu={false} />
         </div>
       </div>
-
       <Skeleton className="mb-4 h-7 w-24 sm:h-8" />
       <TrackRowsSkeleton />
     </>

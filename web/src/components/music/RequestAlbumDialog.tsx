@@ -38,7 +38,6 @@ export default function RequestAlbumDialog({
     });
     return true;
   }
-
   return (
     <MusicRequestDialog
       open={open}

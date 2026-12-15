@@ -52,7 +52,6 @@ export default function ShowDetailsMetadataChips({
   const spokenAirRange = spansYears
     ? `Aired ${firstYear} to ${lastYear}`
     : `Aired ${firstYear}`;
-
   return (
     <ul
       className="mt-4 flex list-none flex-wrap items-center justify-center gap-2 sm:gap-3 lg:justify-start"

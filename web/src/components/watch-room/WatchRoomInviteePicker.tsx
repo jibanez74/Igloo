@@ -63,7 +63,6 @@ export default function WatchRoomInviteePicker({
     }
     onSelectedUserIdsChange(selectedUserIds.filter(id => id !== userId));
   };
-
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -81,7 +80,6 @@ export default function WatchRoomInviteePicker({
           {selectedUserIds.length} selected
         </div>
       </div>
-
       <div className="space-y-2">
         <Label htmlFor={searchId} tone="muted">
           Search users
@@ -94,7 +92,6 @@ export default function WatchRoomInviteePicker({
           autoComplete="off"
         />
       </div>
-
       {selectedUsers.length > 0 && (
         <div className="flex flex-wrap gap-2" aria-label="Selected users">
           {selectedUsers.map(user => (
@@ -113,7 +110,6 @@ export default function WatchRoomInviteePicker({
           ))}
         </div>
       )}
-
       <div className="rounded-lg border border-border bg-background/30">
         {inviteUsersPending ? (
           <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-muted-foreground">

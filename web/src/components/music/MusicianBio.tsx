@@ -24,7 +24,6 @@ export default function MusicianBio({ text }: MusicianBioProps) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [expanded, text]);
-
   return (
     <div className="mt-3 lg:max-w-2xl">
       <p

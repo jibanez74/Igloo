@@ -128,7 +128,6 @@ export default function LibraryPlaylistsTab<
   } else if (playlists.length === 0) {
     body = <LibraryEmptyState icon={emptyIcon} message={emptyMessage} />;
   }
-
   return (
     <div>
       {announceCount && !isLoading && !loadFailed && (
@@ -180,9 +179,7 @@ export default function LibraryPlaylistsTab<
           </Button>
         </div>
       </div>
-
       {body}
-
       <PlaylistFormDialog
         kind={kind}
         mode="create"
@@ -217,7 +214,6 @@ export function LikedViewBreadcrumb({
     focusIntentRef.current = null;
     focusDialogRestoreTarget(backButtonRef.current);
   }, [focusIntentRef, ready]);
-
   return (
     <>
       <Button

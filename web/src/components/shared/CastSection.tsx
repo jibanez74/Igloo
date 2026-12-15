@@ -33,7 +33,6 @@ export default function CastSection({ cast }: CastSectionProps) {
   }
 
   const displayedCast = cast.slice(0, CAST_DISPLAY_LIMIT);
-
   return (
     <section className="mt-8 sm:mt-10" aria-labelledby="cast-heading">
       <h2
@@ -43,13 +42,11 @@ export default function CastSection({ cast }: CastSectionProps) {
       >
         Cast
       </h2>
-
       {displayedCast.length < cast.length && (
         <p className="sr-only">
           Showing {displayedCast.length} of {cast.length} cast members.
         </p>
       )}
-
       {/* list-none strips list semantics in Safari, hence the role. */}
       <ScrollRail label="cast" asChild>
         <ul
@@ -63,7 +60,6 @@ export default function CastSection({ cast }: CastSectionProps) {
             actor.episodeCount != null && actor.episodeCount > 0
               ? pluralize(actor.episodeCount, "episode")
               : null;
-
           return (
             <li
               key={actor.key}

@@ -33,7 +33,6 @@ export function useContentFadeTransition(
       ));
       void pendingTransition.onTransition();
     }, transitionMs);
-
     return () => {
       isCurrentTransition = false;
       window.clearTimeout(timeoutId);
@@ -59,6 +58,5 @@ export function useContentFadeTransition(
     setIsExiting(true);
     setPendingTransition({ onTransition });
   };
-
   return { isExiting, runTransition };
 }

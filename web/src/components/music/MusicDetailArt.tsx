@@ -60,7 +60,6 @@ export default function MusicDetailArt({
     isCollage ? collage.join(" ") : src,
   );
   const FallbackIcon = art.icon;
-
   return (
     <figure className={cn(FIGURE_CLASS, art.figureClassName)}>
       <div
@@ -125,7 +124,6 @@ export function MusicDetailArtSkeleton({
   variant: MusicDetailArtVariant;
 }) {
   const art = ART_BY_VARIANT[variant];
-
   return (
     <div className={cn(FIGURE_CLASS, art.figureClassName)}>
       <div className={cn("aspect-square bg-muted", art.boxClassName)} />

@@ -97,7 +97,6 @@ function albumHead(album: AlbumHeadData | null | undefined) {
   if (!album) return ALBUM_FALLBACK_HEAD;
 
   const byline = album.musician ? ` by ${album.musician}` : "";
-
   return listenHead(
     `${album.title}${byline}`,
     pluralize(album.trackCount, "track"),
@@ -112,7 +111,6 @@ export const Route = createFileRoute("/_auth/music/album/$id")({
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, albumDetailsQueryOpts(albumId));
     if (res.error || !res.data.album) return { album: null };
-
     return {
       album: {
         title: res.data.album.title,
@@ -131,7 +129,6 @@ function AlbumDetailsSkeleton() {
   // Holds a place for the admin button; _auth's beforeLoad cached the user.
   const { data } = useQuery(authUserQueryOpts());
   const isAdmin = authUserFrom(data)?.is_admin === true;
-
   return <MusicDetailSkeleton variant="album" withMenu={isAdmin} />;
 }
 
@@ -143,7 +140,6 @@ function AlbumDetailsPage() {
   const { data, isPending, isError, refetch } = useQuery(
     albumDetailsQueryOpts(albumId ?? 0),
   );
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -302,7 +298,6 @@ function AlbumDetailsContent({
   const startAlbumQueue = (shuffle: boolean) => {
     audioPlayer.playTracks(queueTracks(), { shuffle });
   };
-
   return (
     <article
       aria-labelledby="album-title"
@@ -312,7 +307,6 @@ function AlbumDetailsContent({
       <span id={pageAnnouncementId} className="sr-only">
         {pageAnnouncement}
       </span>
-
       <DetailSkipLinks
         titleHref="#album-title"
         titleLabel="Skip to album info"
@@ -321,11 +315,9 @@ function AlbumDetailsContent({
           { href: "#details-heading", label: "Skip to album details" },
         ]}
       />
-
       <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS)}>
         <MusicDetailBackdrop imageUrl={coverUrl ?? ""} />
       </div>
-
       <div className={MUSIC_DETAIL_SHELL_CLASS}>
         <div
           className={cn(
@@ -339,7 +331,6 @@ function AlbumDetailsContent({
               src={coverUrl ?? ""}
               name={album.title}
             />
-
             <div className="min-w-0 flex-1 text-center lg:text-left">
               <h1
                 id="album-title"
@@ -351,7 +342,6 @@ function AlbumDetailsContent({
               >
                 <span className="min-w-0 text-balance">{album.title}</span>
               </h1>
-
               {musicianName && (
                 <p className="mt-2 text-lg font-medium text-primary sm:text-xl lg:text-2xl">
                   {linkedArtist ? (
@@ -371,7 +361,6 @@ function AlbumDetailsContent({
                   )}
                 </p>
               )}
-
               <MusicStatList label="Album details">
                 {albumTypeLabel && (
                   <MusicStatChip icon={Disc3}>{albumTypeLabel}</MusicStatChip>
@@ -388,9 +377,7 @@ function AlbumDetailsContent({
                 </MusicStatChip>
                 <MusicDurationChip ms={total_duration} />
               </MusicStatList>
-
               <MusicGenreList genres={album_genres} />
-
               <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
                 {tracks.length > 0 && (
                   <PlayShuffleButtons
@@ -400,7 +387,6 @@ function AlbumDetailsContent({
                     onShuffle={() => startAlbumQueue(true)}
                   />
                 )}
-
                 {isAdmin && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -435,7 +421,6 @@ function AlbumDetailsContent({
                   </DropdownMenu>
                 )}
               </div>
-
               {isAdmin && (
                 <FixMatchDialog
                   open={isFixMatchOpen}
@@ -449,7 +434,6 @@ function AlbumDetailsContent({
                   }}
                 />
               )}
-
               <ConfirmDialog
                 open={isDeleteDialogOpen}
                 onOpenChange={setIsDeleteDialogOpen}
@@ -474,7 +458,6 @@ function AlbumDetailsContent({
                   <li>All genre and artist associations</li>
                 </ul>
               </ConfirmDialog>
-
               {artists.length > 0 && (
                 <section className="mt-6" aria-labelledby="artists-heading">
                   <h2
@@ -496,7 +479,6 @@ function AlbumDetailsContent({
             </div>
           </div>
         </div>
-
         <div
           className={cn(
             DETAIL_PAGE_CONTENT_ENTER_CLASS,
@@ -518,7 +500,6 @@ function AlbumDetailsContent({
               />
               Track List
             </h2>
-
             <div className={DETAIL_TRACK_LIST_CONTAINER_CLASS}>
               {tracks.length === 0 && (
                 <div className="flex flex-col items-center gap-3 p-10 text-center">
@@ -565,7 +546,6 @@ function AlbumDetailsContent({
               ))}
             </div>
           </section>
-
           <section
             className="rounded-xl border border-primary/10 bg-muted/30 p-4 sm:p-6"
             aria-labelledby="details-heading"
@@ -620,7 +600,6 @@ function AlbumDetailsContent({
               )}
             </dl>
           </section>
-
           <MusicDetailBackNav tab="albums" label="Back to Albums" />
         </div>
       </div>
@@ -631,7 +610,6 @@ function AlbumDetailsContent({
 function ArtistBadge({ artist }: { artist: ArtistType }) {
   const thumbUrl = getMediaImageUrl(unwrapString(artist.thumb)) ?? "";
   const { showPoster: showThumb, onError } = usePosterFallback(thumbUrl);
-
   return (
     <Link
       to="/music/musician/$id"

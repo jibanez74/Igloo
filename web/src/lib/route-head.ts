@@ -37,7 +37,6 @@ function mediaHead(
   verb: string,
 ) {
   if (!media) return fallback;
-
   return routeHead(
     media.year ? `${media.title} (${media.year})` : media.title,
     media.overview || `${verb} ${media.title} in your ${APP_NAME} media library.`,

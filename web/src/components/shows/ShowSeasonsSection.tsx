@@ -28,7 +28,6 @@ export default function ShowSeasonsSection({
   isAdmin,
 }: ShowSeasonsSectionProps) {
   if (seasons.length === 0) return null;
-
   return (
     <section className="mt-8 sm:mt-10" aria-labelledby="seasons-heading">
       <h2
@@ -38,7 +37,6 @@ export default function ShowSeasonsSection({
       >
         Seasons
       </h2>
-
       {/* The episode list is the tabpanel every tab points at. */}
       <Tabs
         value={String(selectedSeason)}
@@ -60,7 +58,6 @@ export default function ShowSeasonsSection({
             ))}
           </TabsList>
         </ScrollRail>
-
         <TabsContent value={String(selectedSeason)}>
           <ShowSeasonEpisodeList
             showId={showId}

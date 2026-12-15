@@ -112,7 +112,6 @@ const PLAYLIST_FALLBACK_HEAD = routeHead("Playlist");
 
 function playlistHead(playlist: PlaylistHeadData | null | undefined) {
   if (!playlist) return PLAYLIST_FALLBACK_HEAD;
-
   return listenHead(
     playlist.name,
     `${pluralize(playlist.trackCount, "track")}, ${formatDuration(playlist.duration)}`,
@@ -132,7 +131,6 @@ export const Route = createFileRoute("/_auth/music/playlist/$id")({
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, playlistDetailsQueryOpts(id));
     if (res.error || !res.data.playlist) return { playlist: null };
-
     return {
       playlist: {
         name: res.data.playlist.name,
@@ -159,7 +157,6 @@ function PlaylistPage() {
   const { data, isPending, isError, refetch } = useQuery(
     playlistDetailsQueryOpts(playlistId ?? 0),
   );
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -383,7 +380,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const handleShuffle = () => {
     void startPlaylistQueue(true);
   };
-
   return (
     <article
       className={cn(
@@ -402,7 +398,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           },
         ]}
       />
-
       <header className={MUSIC_DETAIL_HERO_ROW_CLASS}>
         <MusicDetailArt
           variant="playlist"
@@ -410,7 +405,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           collage={artUrls}
           name={playlist.name}
         />
-
         <div className="flex max-w-full min-w-0 flex-1 flex-col overflow-hidden text-center lg:text-left">
           <h1
             id="playlist-name"
@@ -423,13 +417,11 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           >
             {playlist.name}
           </h1>
-
           {description && (
             <p className="mt-2 line-clamp-2 text-sm text-muted-foreground sm:mt-3 sm:line-clamp-none sm:text-base md:max-w-2xl">
               {description}
             </p>
           )}
-
           <ul
             className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-muted-foreground sm:gap-x-4 sm:text-sm lg:justify-start lg:text-base"
             aria-label="Playlist statistics"
@@ -454,7 +446,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
               </li>
             )}
           </ul>
-
           {track_count > 0 && (
             <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
               <PlayShuffleButtons
@@ -467,7 +458,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
               />
             </div>
           )}
-
           {is_owner && (
             <PlaylistOwnerActions
               kind="music"
@@ -477,7 +467,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           )}
         </div>
       </header>
-
       <section aria-labelledby="tracks-heading">
         <h2
           id="tracks-heading"
@@ -487,7 +476,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           <List className="size-5 text-primary" aria-hidden="true" />
           Tracks
         </h2>
-
         {isLoadingTracks && (
           <div className="flex justify-center py-12">
             <Spinner size="xl" tone="primary" />
@@ -534,13 +522,11 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           />
         )}
       </section>
-
       <MusicDetailBackNav
         tab="playlists"
         label="Back to Playlists"
         className="mt-8"
       />
-
     </article>
   );
 }
@@ -602,7 +588,6 @@ function PlaylistTracksList({
   // stops being whole must stop taking drops at once.
   const showDraggableList =
     useDeferredValue(useDraggableList) && useDraggableList;
-
   return (
     <Suspense
       fallback={
@@ -678,7 +663,6 @@ function VirtualizedPlaylistTracksList({
     fetchNextPage,
     scopeKey: playlistId,
   });
-
   return (
     <VirtualTrackList
       className={DETAIL_TRACK_LIST_CONTAINER_CLASS}

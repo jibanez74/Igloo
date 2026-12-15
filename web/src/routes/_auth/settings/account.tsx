@@ -277,7 +277,6 @@ function AccountSettings() {
           previous: previousData.data.user.avatar,
         };
       }
-
       return { rollback };
     },
     onError: (err, _newAvatar, context) => {
@@ -512,7 +511,6 @@ function AccountSettings() {
       />
     );
   }
-
   return (
     <SettingsPage>
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
@@ -541,7 +539,6 @@ function AccountSettings() {
               required
               maxLength={USER_EMAIL_MAX_LENGTH}
             />
-
             <TextField
               ref={nameInputRef}
               id={nameId}
@@ -556,7 +553,6 @@ function AccountSettings() {
                 clearError("name");
               }}
             />
-
             <Button
               type="submit"
               disabled={
@@ -578,7 +574,6 @@ function AccountSettings() {
           </form>
         </CardContent>
       </Card>
-
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={ImageIcon}
@@ -607,9 +602,7 @@ function AccountSettings() {
               <p className="text-xs break-all text-muted-foreground">{user.email}</p>
             </div>
           </div>
-
           <Separator className="bg-accent/50" />
-
           <div className="space-y-2">
             {/* Two labels name the input: "Upload image Choose file". */}
             <Label htmlFor={avatarUploadId} tone="muted">
@@ -668,7 +661,6 @@ function AccountSettings() {
               </FieldError>
             )}
           </div>
-
           <div className="space-y-2">
             <Label htmlFor={avatarUrlId} tone="muted">
               Image URL
@@ -713,7 +705,6 @@ function AccountSettings() {
           </div>
         </CardContent>
       </Card>
-
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={Lock}
@@ -752,7 +743,6 @@ function AccountSettings() {
               autoComplete="current-password"
               required
             />
-
             <TextField
               id={newPasswordId}
               label="New password"
@@ -767,7 +757,6 @@ function AccountSettings() {
               autoComplete="new-password"
               minLength={USER_PASSWORD_MIN_LENGTH}
             />
-
             <TextField
               id={confirmPasswordId}
               label="Confirm new password"
@@ -780,7 +769,6 @@ function AccountSettings() {
               }}
               autoComplete="new-password"
             />
-
           <Button
             type="submit"
             disabled={updatePasswordMutation.isPending}
@@ -797,13 +785,9 @@ function AccountSettings() {
           </form>
         </CardContent>
       </Card>
-
       <ProfilePinCard />
-
       <QuickConnectApproveCard />
-
       <DevicesCard />
-
       {/* The server rejects admin self-deletion. */}
       {!user.is_admin && (
       <>
@@ -833,7 +817,6 @@ function AccountSettings() {
           </Button>
         </CardContent>
       </Card>
-
       <Dialog open={deleteDialogOpen} onOpenChange={handleDeleteDialogOpenChange}>
         <DialogContent
           onCloseAutoFocus={event => {

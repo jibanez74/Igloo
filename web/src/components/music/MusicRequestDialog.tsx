@@ -116,7 +116,6 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
     );
     onOpenChange(false);
   }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -130,7 +129,6 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
             {copy.description}
           </DialogDescription>
         </DialogHeader>
-
         <MusicRequestPicker
           kind={kind}
           confirmLabel="Send Request"

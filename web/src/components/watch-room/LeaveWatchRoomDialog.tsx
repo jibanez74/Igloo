@@ -64,7 +64,6 @@ export default function LeaveWatchRoomDialog({
       onOpenChange(false);
     }
   }
-
   return (
     <ConfirmDialog
       open={open}

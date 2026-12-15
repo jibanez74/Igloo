@@ -48,7 +48,6 @@ export type TrackItemProps = {
 // VIRTUAL_LIST_TRACK_HEIGHT.
 function TrackCover({ coverUrl }: { coverUrl: string | null }) {
   const { showPoster, onError } = usePosterFallback(coverUrl ?? "");
-
   return (
     <span
       data-slot="track-cover"
@@ -128,7 +127,6 @@ export default function TrackItem({
       ? "bg-primary text-primary-foreground"
       : "text-muted-foreground group-hover:bg-primary group-hover:text-primary-foreground focus-visible:bg-primary focus-visible:text-primary-foreground pointer-coarse:bg-primary pointer-coarse:text-primary-foreground",
   );
-
   return (
     <div
       className={cn(
@@ -150,7 +148,6 @@ export default function TrackItem({
           <GripVertical className="size-4" aria-hidden="true" />
         </Button>
       )}
-
       {variant === "album" && trackIndex != null && (
         <span className="w-8 shrink-0 text-center font-mono text-sm">
           {isPlaying ? (
@@ -167,9 +164,7 @@ export default function TrackItem({
           )}
         </span>
       )}
-
       {coverUrl !== undefined && <TrackCover coverUrl={coverUrl} />}
-
       <div className="min-w-0 flex-1">
         <p
           className={cn(
@@ -188,7 +183,6 @@ export default function TrackItem({
             </Badge>
           )}
         </p>
-
         {/* Exactly one duration is in the accessibility tree at any width: this
            one is `sm:hidden`, the right-hand one `hidden sm:inline`. */}
         {(secondLine !== null || durationLabel) && (
@@ -209,11 +203,9 @@ export default function TrackItem({
           </p>
         )}
       </div>
-
       <span className="hidden shrink-0 text-sm text-muted-foreground tabular-nums sm:inline">
         {durationLabel}
       </span>
-
       <Button
         variant="ghost-destructive"
         size="icon-sm"
@@ -236,7 +228,6 @@ export default function TrackItem({
           aria-hidden="true"
         />
       </Button>
-
       {shouldShowActions && (
         <TrackActionsMenu
           trackId={id}
@@ -247,7 +238,6 @@ export default function TrackItem({
           onRemoveFromPlaylist={onRemoveFromPlaylist}
         />
       )}
-
       {/* eslint-disable-next-line no-restricted-syntax -- quiet at rest,
           filled on row hover, focus, touch or the current track: the
           row-play behaviour of docs/design-system.md §3.5, no Button variant. */}

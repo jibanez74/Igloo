@@ -35,7 +35,6 @@ export function useEndSession() {
   const router = useRouter();
   // Where no player is mounted there is nothing to stop.
   const audioPlayer = useContext(AudioPlayerActionsContext);
-
   return async ({ returnTo }: EndSessionOptions = {}) => {
     beginEndingSession();
     audioPlayer?.stop();

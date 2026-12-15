@@ -152,7 +152,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
     // The server honours only the first SHUFFLE_EXCLUDE_LIMIT ids.
     const excluded = new Set(knownIds);
-
     return toQueueEntries(
       response.data.tracks.filter(track => !excluded.has(track.id)),
     );
@@ -194,7 +193,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         return toQueueEntries(fresh);
       }
     }
-
     return [];
   };
 
@@ -269,7 +267,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     if (queueId === openedId) {
       emit({ type: "start", keptTrack });
     }
-
     return openedId;
   };
 
@@ -278,7 +275,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     const intent = ++startIntent;
     return () => startIntent === intent;
   };
-
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -326,7 +322,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
           total: options.libraryTotal,
         });
       }
-
       return open(toQueueEntries(ordered), startIndex, "fixed");
     },
 

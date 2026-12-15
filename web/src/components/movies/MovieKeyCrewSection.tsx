@@ -23,7 +23,6 @@ export default function MovieKeyCrewSection({ crew }: MovieKeyCrewSectionProps) 
   const showKeyCrewSummary = Boolean(director || writers.length > 0);
 
   if (crew.length === 0) return null;
-
   return (
     <section className="mt-6 text-left" aria-labelledby="crew-heading">
       <h2

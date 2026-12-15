@@ -113,7 +113,6 @@ export const Route = createFileRoute("/_auth/search/")({
   },
   head: ({ match }) => {
     const trimmed = match.search.q.trim();
-
     return trimmed
       ? routeHead(
           `Search: ${trimmed}`,
@@ -185,7 +184,6 @@ function SearchPage() {
       </div>
     );
   }
-
   return (
     <div className="min-w-0">
       <PageHeader
@@ -197,7 +195,6 @@ function SearchPage() {
           </>
         }
       />
-
       <LibraryTabs
         tabs={SEARCH_TABS}
         value={tab}
@@ -254,11 +251,9 @@ function AllResultsTab({ q }: { q: string }) {
       </>
     );
   }
-
   return (
     <div className="space-y-10">
       <LiveAnnouncer message={announcement} announcementKey={q} />
-
       {RESULT_TABS.map(({ value: kind, label, icon: Icon }) => {
         const { total, results } = data.data[kind];
         if (total === 0) return null;
@@ -300,7 +295,6 @@ function AllSection({
   children,
 }: AllSectionProps) {
   const showSeeAll = total > resultCount;
-
   return (
     <section aria-label={`${title} results`}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -376,14 +370,12 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
 
   const noun = SEARCH_TAB_NOUNS[kind];
   const announcement = `Showing ${results.length} ${nounForCount(results.length, noun)}, page ${currentPage} of ${totalPages}, ${total.toLocaleString()} total`;
-
   return (
     <div>
       <LiveAnnouncer
         message={announcement}
         announcementKey={`${q}-${kind}-${currentPage}`}
       />
-
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm text-muted-foreground">
           {total.toLocaleString()} {nounForCount(total, noun)}
@@ -394,9 +386,7 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
           </span>
         )}
       </div>
-
       <div className="mb-8">{renderResults(kind, results)}</div>
-
       {totalPages > 1 && (
         <LibraryPagination
           currentPage={currentPage}
@@ -436,7 +426,6 @@ function SearchTrackItem({
   const handlePlay = () => {
     audioPlayer.playTracks(queue, { startTrackId: track.id });
   };
-
   return (
     <TrackItem
       {...trackRowProps(track)}

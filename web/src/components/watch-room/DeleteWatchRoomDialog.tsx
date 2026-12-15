@@ -74,7 +74,6 @@ export default function DeleteWatchRoomDialog({
       onOpenChange(false);
     }
   }
-
   return (
     <ConfirmDialog
       open={open}

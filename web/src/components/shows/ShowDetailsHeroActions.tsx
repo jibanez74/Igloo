@@ -45,7 +45,6 @@ export default function ShowDetailsHeroActions({
 
   const code = episodeCode(selectedSeason, target.episode.episode_number);
   const verb = target.resume ? "Resume" : "Play";
-
   return (
     <div className={ACTIONS_ROW_CLASS}>
       <Link
