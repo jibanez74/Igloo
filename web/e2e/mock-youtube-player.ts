@@ -76,7 +76,7 @@ export async function mockYouTubePlayer(
         this.state = window.YT.PlayerState.PLAYING;
         this.events.onStateChange?.({
           data: this.state,
-          target: this as unknown as YT.Player,
+          target: this,
         });
       }
 
@@ -84,7 +84,7 @@ export async function mockYouTubePlayer(
         this.state = window.YT.PlayerState.PAUSED;
         this.events.onStateChange?.({
           data: this.state,
-          target: this as unknown as YT.Player,
+          target: this,
         });
       }
 
@@ -108,7 +108,7 @@ export async function mockYouTubePlayer(
     }
 
     window.YT = {
-      Player: FakePlayer as unknown as typeof YT.Player,
+      Player: FakePlayer,
       PlayerState: {
         UNSTARTED: -1,
         ENDED: 0,
