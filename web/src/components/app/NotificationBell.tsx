@@ -33,6 +33,7 @@ import {
 import { showActionFailed } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
 import type { NotificationListItemType, NotificationTitle } from "@/types/notifications";
+import type { ApiFailureType } from "@/types/api";
 
 const NOTIFICATION_TITLE_LABELS: Partial<Record<string, string>> = {
   [NOTIFICATION_TITLES.MOVIE_REQUEST]: "Movie request",
@@ -122,40 +123,30 @@ export default function NotificationBell() {
     });
   }, [freshListData, queryClient]);
 
-  const markReadMutation = useSessionMutation({
-    mutationFn: (id: number) => markNotificationRead(id),
-    onSuccess: (res) => {
+  const outcome = (action: string) => ({
+    onSuccess: (res: ApiFailureType | { error: false }) => {
       if (res.error) {
-        showActionFailed("update notification", res);
+        showActionFailed(action, res);
         return;
       }
       invalidateNotifications(queryClient);
     },
-    onError: () => showActionFailed("update notification"),
+    onError: () => showActionFailed(action),
+  });
+
+  const markReadMutation = useSessionMutation({
+    mutationFn: (id: number) => markNotificationRead(id),
+    ...outcome("update notification"),
   });
 
   const markAllMutation = useSessionMutation({
     mutationFn: () => markAllNotificationsRead(),
-    onSuccess: (res) => {
-      if (res.error) {
-        showActionFailed("mark all as read", res);
-        return;
-      }
-      invalidateNotifications(queryClient);
-    },
-    onError: () => showActionFailed("mark all as read"),
+    ...outcome("mark all as read"),
   });
 
   const deleteMutation = useSessionMutation({
     mutationFn: (id: number) => deleteNotification(id),
-    onSuccess: (res) => {
-      if (res.error) {
-        showActionFailed("dismiss notification", res);
-        return;
-      }
-      invalidateNotifications(queryClient);
-    },
-    onError: () => showActionFailed("dismiss notification"),
+    ...outcome("dismiss notification"),
   });
 
   function handleItemClick(notification: NotificationListItemType) {
