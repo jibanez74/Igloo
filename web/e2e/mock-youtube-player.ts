@@ -35,19 +35,17 @@ export async function mockYouTubePlayer(
         playerCreations += 1;
 
         window.setTimeout(() => {
-          const target = this as unknown as YT.Player;
-
           if (failFirstLoad && playerCreations === 1) {
             this.events.onError?.({
               data: window.YT.PlayerError.HTML5_ERROR,
-              target,
+              target: this,
             });
             return;
           }
 
-          this.events.onReady?.({ target });
+          this.events.onReady?.({ target: this });
           if (autoplayBlocked && options.playerVars?.autoplay === 1) {
-            this.events.onAutoplayBlocked?.({ target });
+            this.events.onAutoplayBlocked?.({ target: this });
           }
         }, 0);
       }
