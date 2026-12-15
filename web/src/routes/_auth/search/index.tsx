@@ -124,14 +124,49 @@ export const Route = createFileRoute("/_auth/search/")({
   component: SearchPage,
 });
 
-const SEARCH_TABS: readonly LibraryTab<SearchTab>[] = [
-  { value: "all", label: "All", icon: Search },
+const RESULT_TABS: readonly LibraryTab<PagedSearchTab>[] = [
   { value: "movies", label: "Movies", icon: Film },
   { value: "shows", label: "Shows", icon: Tv },
   { value: "albums", label: "Albums", icon: Disc3 },
   { value: "musicians", label: "Musicians", icon: User },
   { value: "tracks", label: "Tracks", icon: Music },
 ];
+
+const SEARCH_TABS: readonly LibraryTab<SearchTab>[] = [
+  { value: "all", label: "All", icon: Search },
+  ...RESULT_TABS,
+];
+
+/** How each kind draws its results, in its own tab and in its All section. */
+const RESULT_GRIDS: {
+  [K in PagedSearchTab]: (items: SearchCategoryData[K]["results"]) => React.ReactNode;
+} = {
+  movies: items => (
+    <div className={LIBRARY_POSTER_GRID_CLASS}>
+      {items.map(movie => <MovieCard key={movie.id} movie={movie} />)}
+    </div>
+  ),
+  shows: items => (
+    <div className={LIBRARY_POSTER_GRID_CLASS}>
+      {items.map(show => <ShowCard key={show.id} show={show} />)}
+    </div>
+  ),
+  albums: items => (
+    <div className={LIBRARY_POSTER_GRID_CLASS}>
+      {items.map(album => <AlbumCard key={album.id} album={album} />)}
+    </div>
+  ),
+  musicians: items => (
+    <div className={LIBRARY_POSTER_GRID_CLASS}>
+      {items.map(musician => <MusicianCard key={musician.id} musician={musician} />)}
+    </div>
+  ),
+  tracks: items => <TracksResultsList tracks={items} />,
+};
+
+function renderResults<K extends PagedSearchTab>(kind: K, items: SearchCategoryData[K]["results"]) {
+  return RESULT_GRIDS[kind](items);
+}
 
 function SearchPage() {
   const { q, tab, page } = Route.useSearch();
@@ -148,89 +183,6 @@ function SearchPage() {
           description="Type a query in the search bar above to find movies, shows, albums, musicians, and tracks in your library."
         />
       </div>
-    );
-  }
-
-  let topLevelTabContent = <AllResultsTab q={trimmed} />;
-
-  if (tab === "movies") {
-    topLevelTabContent = (
-      <CategoryResultsTab
-        kind="movies"
-        q={trimmed}
-        page={page}
-        renderGrid={(items) => (
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {items.map((movie) => (
-              <MovieCard key={movie.id} movie={movie} />
-            ))}
-          </div>
-        )}
-      />
-    );
-  }
-
-  if (tab === "shows") {
-    topLevelTabContent = (
-      <CategoryResultsTab
-        kind="shows"
-        q={trimmed}
-        page={page}
-        renderGrid={(items) => (
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {items.map((show) => (
-              <ShowCard key={show.id} show={show} />
-            ))}
-          </div>
-        )}
-      />
-    );
-  }
-
-  if (tab === "albums") {
-    topLevelTabContent = (
-      <CategoryResultsTab
-        kind="albums"
-        q={trimmed}
-        page={page}
-        renderGrid={(items) => (
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {items.map((album) => (
-              <AlbumCard key={album.id} album={album} />
-            ))}
-          </div>
-        )}
-      />
-    );
-  }
-
-  if (tab === "musicians") {
-    topLevelTabContent = (
-      <CategoryResultsTab
-        kind="musicians"
-        q={trimmed}
-        page={page}
-        renderGrid={(items) => (
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {items.map((musician) => (
-              <MusicianCard key={musician.id} musician={musician} />
-            ))}
-          </div>
-        )}
-      />
-    );
-  }
-
-  if (tab === "tracks") {
-    topLevelTabContent = (
-      <CategoryResultsTab
-        kind="tracks"
-        q={trimmed}
-        page={page}
-        renderGrid={(items) => (
-          <TracksResultsList tracks={items} />
-        )}
-      />
     );
   }
 
@@ -253,7 +205,11 @@ function SearchPage() {
         fade={fade}
         listClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
       >
-        {topLevelTabContent}
+        {tab === "all" ? (
+          <AllResultsTab q={trimmed} />
+        ) : (
+          <CategoryResultsTab kind={tab} q={trimmed} page={page} />
+        )}
       </LibraryTabs>
     </div>
   );
@@ -303,86 +259,23 @@ function AllResultsTab({ q }: { q: string }) {
     <div className="space-y-10">
       <LiveAnnouncer message={announcement} announcementKey={q} />
 
-      {movies.total > 0 && (
-        <AllSection
-          icon={<Film className="size-5 text-primary" aria-hidden="true" />}
-          title="Movies"
-          total={movies.total}
-          resultCount={movies.results.length}
-          tab="movies"
-          q={q}
-        >
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {movies.results.map((movie) => (
-              <MovieCard key={movie.id} movie={movie} />
-            ))}
-          </div>
-        </AllSection>
-      )}
-
-      {shows.total > 0 && (
-        <AllSection
-          icon={<Tv className="size-5 text-primary" aria-hidden="true" />}
-          title="Shows"
-          total={shows.total}
-          resultCount={shows.results.length}
-          tab="shows"
-          q={q}
-        >
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {shows.results.map((show) => (
-              <ShowCard key={show.id} show={show} />
-            ))}
-          </div>
-        </AllSection>
-      )}
-
-      {albums.total > 0 && (
-        <AllSection
-          icon={<Disc3 className="size-5 text-primary" aria-hidden="true" />}
-          title="Albums"
-          total={albums.total}
-          resultCount={albums.results.length}
-          tab="albums"
-          q={q}
-        >
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {albums.results.map((album) => (
-              <AlbumCard key={album.id} album={album} />
-            ))}
-          </div>
-        </AllSection>
-      )}
-
-      {musicians.total > 0 && (
-        <AllSection
-          icon={<User className="size-5 text-primary" aria-hidden="true" />}
-          title="Musicians"
-          total={musicians.total}
-          resultCount={musicians.results.length}
-          tab="musicians"
-          q={q}
-        >
-          <div className={LIBRARY_POSTER_GRID_CLASS}>
-            {musicians.results.map((musician) => (
-              <MusicianCard key={musician.id} musician={musician} />
-            ))}
-          </div>
-        </AllSection>
-      )}
-
-      {tracks.total > 0 && (
-        <AllSection
-          icon={<Music className="size-5 text-primary" aria-hidden="true" />}
-          title="Tracks"
-          total={tracks.total}
-          resultCount={tracks.results.length}
-          tab="tracks"
-          q={q}
-        >
-          <TracksResultsList tracks={tracks.results} />
-        </AllSection>
-      )}
+      {RESULT_TABS.map(({ value: kind, label, icon: Icon }) => {
+        const { total, results } = data.data[kind];
+        if (total === 0) return null;
+        return (
+          <AllSection
+            key={kind}
+            icon={<Icon className="size-5 text-primary" aria-hidden="true" />}
+            title={label}
+            total={total}
+            resultCount={results.length}
+            tab={kind}
+            q={q}
+          >
+            {renderResults(kind, results)}
+          </AllSection>
+        );
+      })}
     </div>
   );
 }
@@ -436,19 +329,9 @@ function AllSection({
   );
 }
 
-type CategoryResultsTabProps<K extends PagedSearchTab> = {
-  kind: K;
-  q: string;
-  page: number;
-  renderGrid: (items: SearchCategoryData[K]["results"]) => React.ReactNode;
-};
+type CategoryResultsTabProps = { kind: PagedSearchTab; q: string; page: number };
 
-function CategoryResultsTab<K extends PagedSearchTab>({
-  kind,
-  q,
-  page,
-  renderGrid,
-}: CategoryResultsTabProps<K>) {
+function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
   const patchSearch = searchPatcher(Route.useNavigate(), "/search");
   const { data, isLoading, isError, refetch } = useQuery(
     searchCategoryQueryOpts(kind, q, page, SEARCH_PER_PAGE),
@@ -512,7 +395,7 @@ function CategoryResultsTab<K extends PagedSearchTab>({
         )}
       </div>
 
-      <div className="mb-8">{renderGrid(results)}</div>
+      <div className="mb-8">{renderResults(kind, results)}</div>
 
       {totalPages > 1 && (
         <LibraryPagination
