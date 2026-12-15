@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, type RefObject } from "react";
+import { useEffect, useReducer, useState, type Dispatch, type RefObject } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -331,16 +331,8 @@ function ManualTab({
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        {MANUAL_FIELDS.map(({ field, label, id, type, placeholder }) => (
-          <FieldGroup key={id} label={label} htmlFor={id}>
-            <Input
-              id={id}
-              type={type}
-              value={draft[field]}
-              onChange={e => dispatchForm({ type: "field", field, value: e.target.value })}
-              placeholder={placeholder}
-            />
-          </FieldGroup>
+        {MANUAL_FIELDS.map(spec => (
+          <ManualField key={spec.id} spec={spec} value={draft[spec.field]} dispatch={dispatchForm} />
         ))}
       </div>
 
@@ -374,6 +366,31 @@ function ManualTab({
         {saving ? "Saving…" : "Save Changes"}
       </Button>
     </div>
+  );
+}
+
+type ManualFieldProps = {
+  spec: (typeof MANUAL_FIELDS)[number];
+  value: string;
+  dispatch: Dispatch<MovieMetadataFormAction>;
+};
+
+// Its own component, so typing in one field leaves the others' inputs alone:
+// React writes a re-rendered input's value again, and the date input warns
+// about a timestamp every time.
+function ManualField({ spec, value, dispatch }: ManualFieldProps) {
+  const { field, label, id, type, placeholder } = spec;
+
+  return (
+    <FieldGroup label={label} htmlFor={id}>
+      <Input
+        id={id}
+        type={type}
+        value={value}
+        onChange={e => dispatch({ type: "field", field, value: e.target.value })}
+        placeholder={placeholder}
+      />
+    </FieldGroup>
   );
 }
 
