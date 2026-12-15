@@ -15,7 +15,7 @@ import {
   SUBTITLES_NONE_LABEL,
 } from "@/lib/constants";
 import { preventDialogDismissIfRadixSelectContent } from "@/lib/dialog-select";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import {
   describePlaybackExperience,
   formatPlaybackAudioLabel,
@@ -367,11 +367,7 @@ export default function PlaybackSettingsDialog({
         elevation="floating"
         onPointerDownOutside={preventDialogDismissIfRadixSelectContent}
         onInteractOutside={preventDialogDismissIfRadixSelectContent}
-        onCloseAutoFocus={event => {
-          if (!restoreFocusRef) return;
-          event.preventDefault();
-          focusDialogRestoreTarget(restoreFocusRef.current);
-        }}
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <PlaybackSettingsDialogForm
           key={dialogFormKey}

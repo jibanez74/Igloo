@@ -39,7 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { browserCapabilities } from "@/lib/browser-capabilities";
@@ -197,11 +197,7 @@ export default function CreateWatchRoomDialog({
       <DialogContent
         size="xl"
         className="flex max-h-[90vh] flex-col overflow-hidden"
-        onCloseAutoFocus={event => {
-          if (!restoreFocusRef) return;
-          event.preventDefault();
-          focusDialogRestoreTarget(restoreFocusRef.current);
-        }}
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <DialogHeader>

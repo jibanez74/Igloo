@@ -27,7 +27,7 @@ import {
 } from "@/lib/constants";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import type { ApiFailureType } from "@/types/api";
 
 const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = {
@@ -162,14 +162,7 @@ export default function AddToPlaylistDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        onCloseAutoFocus={
-          restoreFocusRef
-            ? event => {
-                event.preventDefault();
-                focusDialogRestoreTarget(restoreFocusRef.current);
-              }
-            : undefined
-        }
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <LiveAnnouncer message={announcement} />
 

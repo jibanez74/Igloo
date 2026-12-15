@@ -21,7 +21,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { apiErrorMessage } from "@/lib/is-api-failure";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -250,14 +250,7 @@ export default function TechnicalDetailsDialog({
         size="2xl"
         className={DIALOG_SCROLL_CONTENT_CLASS}
         onOpenAutoFocus={handleOpenAutoFocus}
-        onCloseAutoFocus={
-          restoreFocusRef
-            ? event => {
-                event.preventDefault();
-                focusDialogRestoreTarget(restoreFocusRef.current);
-              }
-            : undefined
-        }
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <DialogHeader className={DIALOG_SCROLL_HEADER_CLASS}>
           {/* Focused from script on open, so no ring (§1.7). */}
