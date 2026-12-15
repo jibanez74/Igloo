@@ -47,6 +47,7 @@ import {
 import { cn, codePointLength, getInitials } from "@/lib/utils";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
 import type { AdminUserType } from "@/types/user";
+import type { ApiFailureType } from "@/types/api";
 import { useDialogFocusRestore } from "@/hooks/useDialogFocusRestore";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -67,6 +68,7 @@ type DialogState =
 type UserFormErrorField = "name" | "email" | "password" | "confirmPassword" | "form";
 type UserFormErrors = Partial<Record<UserFormErrorField, string>>;
 type DialogCloseAutoFocusHandler = (event: Event) => void;
+type UserFormData = { name: string; email: string; is_admin: boolean };
 
 function hasDuplicateEmail(
   users: AdminUserType[],
@@ -153,75 +155,65 @@ function UsersSettings() {
     });
   };
 
-  const createMutation = useSessionMutation({
-    mutationFn: adminCreateUser,
-    onSuccess: res => {
+  // What every dialog's mutation does with its answer. `applied` runs
+  // between the toast and the close.
+  const dialogOutcome = <TVariables,>(
+    action: string,
+    refused: string,
+    success: string,
+    applied?: (variables: TVariables) => void,
+  ) => ({
+    onSuccess: (res: ApiFailureType | { error: false }, variables: TVariables) => {
       if (res.error) {
-        setDialogError(apiErrorMessage(res, "Couldn’t create the user."));
-        showActionFailed("create user", res);
+        setDialogError(apiErrorMessage(res, refused));
+        showActionFailed(action, res);
         return;
       }
-      showSuccess("User created successfully");
-      refreshUserLists();
+      showSuccess(success);
+      applied?.(variables);
       closeDialog();
     },
     onError: () => {
       const message = "An unexpected error occurred";
       setDialogError(message);
-      showActionFailed("create user", message);
+      showActionFailed(action, message);
     },
   });
 
+  const createMutation = useSessionMutation({
+    mutationFn: adminCreateUser,
+    ...dialogOutcome(
+      "create user", "Couldn’t create the user.", "User created successfully", refreshUserLists,
+    ),
+  });
+
   const updateMutation = useSessionMutation({
-    mutationFn: ({ id, data }: { id: number; data: { name: string; email: string; is_admin: boolean } }) =>
-      adminUpdateUser(id, data),
-    onSuccess: res => {
-      if (res.error) {
-        setDialogError(apiErrorMessage(res, "Couldn’t save the user."));
-        showActionFailed("update user", res);
-        return;
-      }
-      showSuccess("User updated successfully");
-      refreshUserLists();
-      closeDialog();
-    },
-    onError: () => {
-      const message = "An unexpected error occurred";
-      setDialogError(message);
-      showActionFailed("update user", message);
-    },
+    mutationFn: ({ id, data }: { id: number; data: UserFormData }) => adminUpdateUser(id, data),
+    ...dialogOutcome(
+      "update user", "Couldn’t save the user.", "User updated successfully", refreshUserLists,
+    ),
   });
 
   const deleteMutation = useSessionMutation({
     mutationFn: adminDeleteUser,
-    onSuccess: (res, id) => {
-      if (res.error) {
-        setDialogError(apiErrorMessage(res, "Couldn’t delete the user."));
-        showActionFailed("delete user", res);
-        return;
-      }
-      showSuccess("User deleted successfully");
-      // Now, not at the refetch: focus must not return to a row that is going
-      // away.
-      queryClient.setQueryData(adminUsersQueryOpts().queryKey, current =>
-        current?.error === false
-          ? {
-              ...current,
-              data: {
-                ...current.data,
-                users: current.data.users.filter(user => user.id !== id),
-              },
-            }
-          : current,
-      );
-      refreshUserLists();
-      closeDialog();
-    },
-    onError: () => {
-      const message = "An unexpected error occurred";
-      setDialogError(message);
-      showActionFailed("delete user", message);
-    },
+    ...dialogOutcome(
+      "delete user", "Couldn’t delete the user.", "User deleted successfully", (id: number) => {
+        // Now, not at the refetch: focus must not return to a row that is
+        // going away.
+        queryClient.setQueryData(adminUsersQueryOpts().queryKey, current =>
+          current?.error === false
+            ? {
+                ...current,
+                data: {
+                  ...current.data,
+                  users: current.data.users.filter(user => user.id !== id),
+                },
+              }
+            : current,
+        );
+        refreshUserLists();
+      },
+    ),
   });
 
   // An admin password reset changes nothing either user list renders,
@@ -230,21 +222,17 @@ function UsersSettings() {
   const resetPasswordMutation = useSessionMutation({
     mutationFn: ({ id, password }: { id: number; password: string }) =>
       adminResetUserPassword(id, password),
-    onSuccess: res => {
-      if (res.error) {
-        setDialogError(apiErrorMessage(res, "Couldn’t reset the password."));
-        showActionFailed("reset password", res);
-        return;
-      }
-      showSuccess("Password reset successfully");
-      closeDialog();
-    },
-    onError: () => {
-      const message = "An unexpected error occurred";
-      setDialogError(message);
-      showActionFailed("reset password", message);
-    },
+    ...dialogOutcome(
+      "reset password", "Couldn’t reset the password.", "Password reset successfully",
+    ),
   });
+
+  const dialogProps = {
+    onClose: closeDialog,
+    serverError: dialogError,
+    onClearServerError: () => setDialogError(""),
+    onCloseAutoFocus: handleDialogCloseAutoFocus,
+  };
 
   return (
     <SettingsPage>
@@ -387,71 +375,78 @@ function UsersSettings() {
       </Card>
 
       {dialog.type === "create" && (
-        <CreateUserDialog
+        <UserFormDialog
           users={users}
-          onClose={closeDialog}
-          onSubmit={data => createMutation.mutate(data)}
+          onSubmit={(data, password) => createMutation.mutate({ ...data, password })}
           isPending={createMutation.isPending}
-          serverError={dialogError}
-          onClearServerError={() => setDialogError("")}
-          onCloseAutoFocus={handleDialogCloseAutoFocus}
+          {...dialogProps}
         />
       )}
 
       {dialog.type === "edit" && (
-        <EditUserDialog
+        <UserFormDialog
           key={dialog.user.id}
           user={dialog.user}
           users={users}
-          onClose={closeDialog}
           onSubmit={data => updateMutation.mutate({ id: dialog.user.id, data })}
           isPending={updateMutation.isPending}
-          serverError={dialogError}
-          onClearServerError={() => setDialogError("")}
-          onCloseAutoFocus={handleDialogCloseAutoFocus}
+          {...dialogProps}
         />
       )}
 
       {dialog.type === "delete" && (
         <DeleteUserDialog
           user={dialog.user}
-          onClose={closeDialog}
           onConfirm={() => deleteMutation.mutate(dialog.user.id)}
           isPending={deleteMutation.isPending}
-          serverError={dialogError}
-          onClearServerError={() => setDialogError("")}
-          onCloseAutoFocus={handleDialogCloseAutoFocus}
+          {...dialogProps}
         />
       )}
 
       {dialog.type === "reset-password" && (
         <ResetPasswordDialog
           user={dialog.user}
-          onClose={closeDialog}
-          onSubmit={password =>
-            resetPasswordMutation.mutate({ id: dialog.user.id, password })
-          }
+          onSubmit={password => resetPasswordMutation.mutate({ id: dialog.user.id, password })}
           isPending={resetPasswordMutation.isPending}
-          serverError={dialogError}
-          onClearServerError={() => setDialogError("")}
-          onCloseAutoFocus={handleDialogCloseAutoFocus}
+          {...dialogProps}
         />
       )}
     </SettingsPage>
   );
 }
 
-type CreateUserDialogProps = {
-  users: AdminUserType[];
+type UserDialogProps = {
   onClose: () => void;
-  onSubmit: (data: { name: string; email: string; password: string; is_admin: boolean }) => void;
   isPending: boolean;
   serverError: string;
   onClearServerError: () => void;
   onCloseAutoFocus: DialogCloseAutoFocusHandler;
 };
 
-function CreateUserDialog({
+const USER_DIALOG_COPY = {
+  create: {
+    title: "Add user",
+    adminLabel: "Grant admin privileges",
+    pending: "Creating...",
+    submit: "Create user",
+  },
+  edit: {
+    title: "Edit user",
+    adminLabel: "Admin privileges",
+    pending: "Saving...",
+    submit: "Save changes",
+  },
+};
+
+type UserFormDialogProps = UserDialogProps & {
+  /** The user being edited; absent to create one, which also asks a password. */
+  user?: AdminUserType;
+  users: AdminUserType[];
+  onSubmit: (data: UserFormData, password: string) => void;
+};
+
+function UserFormDialog({
+  user,
   users,
   onClose,
   onSubmit,
@@ -459,24 +454,25 @@ function CreateUserDialog({
   serverError,
   onClearServerError,
   onCloseAutoFocus,
-}: CreateUserDialogProps) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+}: UserFormDialogProps) {
+  const [name, setName] = useState(user?.name ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(user?.is_admin ?? false);
   const [errors, setErrors] = useState<UserFormErrors>({});
   const nameId = useId();
   const emailId = useId();
-  const passwordId = useId();
   const isAdminId = useId();
+  const passwordId = useId();
+  const copy = USER_DIALOG_COPY[user ? "edit" : "create"];
 
   const handleSubmit = (e: SubmitEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
-    const nextErrors = validateNameEmail(users, trimmedName, trimmedEmail);
+    const nextErrors = validateNameEmail(users, trimmedName, trimmedEmail, user?.id);
 
-    const passwordRule = passwordRuleError(password);
+    const passwordRule = user ? null : passwordRuleError(password);
     if (passwordRule) {
       nextErrors.password = passwordRule;
     }
@@ -495,12 +491,7 @@ function CreateUserDialog({
 
     setErrors({});
     onClearServerError();
-    onSubmit({
-      name: trimmedName,
-      email: trimmedEmail,
-      password,
-      is_admin: isAdmin,
-    });
+    onSubmit({ name: trimmedName, email: trimmedEmail, is_admin: isAdmin }, password);
   };
 
   return (
@@ -509,9 +500,9 @@ function CreateUserDialog({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
-          <DialogTitle>Add user</DialogTitle>
+          <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>
-            Create a new user account.
+            {user ? <>Update account information for {user.name}.</> : "Create a new user account."}
           </DialogDescription>
         </DialogHeader>
 
@@ -551,23 +542,25 @@ function CreateUserDialog({
             variant="glass"
           />
 
-          <TextField
-            id={passwordId}
-            label="Password"
-            hint={PASSWORD_HINT}
-            error={errors.password}
-            name="password"
-            type="password"
-            value={password}
-            onChange={e => {
-              setPassword(e.target.value);
-              setErrors(current => ({ ...current, password: undefined }));
-              onClearServerError();
-            }}
-            required
-            aria-required="true"
-            variant="glass"
-          />
+          {!user && (
+            <TextField
+              id={passwordId}
+              label="Password"
+              hint={PASSWORD_HINT}
+              error={errors.password}
+              name="password"
+              type="password"
+              value={password}
+              onChange={e => {
+                setPassword(e.target.value);
+                setErrors(current => ({ ...current, password: undefined }));
+                onClearServerError();
+              }}
+              required
+              aria-required="true"
+              variant="glass"
+            />
+          )}
 
           <div className="flex items-center gap-3">
             <Checkbox
@@ -580,7 +573,7 @@ function CreateUserDialog({
               tone="muted"
               className="mb-0 cursor-pointer"
             >
-              Grant admin privileges
+              {copy.adminLabel}
             </Label>
           </div>
 
@@ -594,7 +587,7 @@ function CreateUserDialog({
             </Button>
             <Button type="submit" variant="accent" disabled={isPending}>
               {isPending ? <Spinner aria-hidden="true" /> : null}
-              {isPending ? "Creating..." : "Create user"}
+              {isPending ? copy.pending : copy.submit}
             </Button>
           </DialogFooter>
         </form>
@@ -603,146 +596,9 @@ function CreateUserDialog({
   );
 }
 
-type EditUserDialogProps = {
+type DeleteUserDialogProps = UserDialogProps & {
   user: AdminUserType;
-  users: AdminUserType[];
-  onClose: () => void;
-  onSubmit: (data: { name: string; email: string; is_admin: boolean }) => void;
-  isPending: boolean;
-  serverError: string;
-  onClearServerError: () => void;
-  onCloseAutoFocus: DialogCloseAutoFocusHandler;
-};
-
-function EditUserDialog({
-  user,
-  users,
-  onClose,
-  onSubmit,
-  isPending,
-  serverError,
-  onClearServerError,
-  onCloseAutoFocus,
-}: EditUserDialogProps) {
-  const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
-  const [isAdmin, setIsAdmin] = useState(user.is_admin);
-  const [errors, setErrors] = useState<UserFormErrors>({});
-  const nameId = useId();
-  const emailId = useId();
-  const isAdminId = useId();
-
-  const handleSubmit = (e: SubmitEvent) => {
-    e.preventDefault();
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
-    const nextErrors = validateNameEmail(users, trimmedName, trimmedEmail, user.id);
-
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors);
-      if (nextErrors.name) {
-        document.getElementById(nameId)?.focus();
-      } else {
-        document.getElementById(emailId)?.focus();
-      }
-      return;
-    }
-
-    setErrors({});
-    onClearServerError();
-    onSubmit({ name: trimmedName, email: trimmedEmail, is_admin: isAdmin });
-  };
-
-  return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-      >
-        <DialogHeader>
-          <DialogTitle>Edit user</DialogTitle>
-          <DialogDescription>
-            Update account information for {user.name}.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} noValidate className="space-y-4 py-2">
-          <TextField
-            id={nameId}
-            label="Name"
-            error={errors.name}
-            name="name"
-            value={name}
-            onChange={e => {
-              setName(e.target.value);
-              setErrors(current => ({ ...current, name: undefined }));
-              onClearServerError();
-            }}
-            required
-            aria-required="true"
-            variant="glass"
-          />
-
-          <TextField
-            id={emailId}
-            label="Email"
-            error={errors.email}
-            name="email"
-            type="email"
-            value={email}
-            onChange={e => {
-              setEmail(e.target.value);
-              setErrors(current => ({ ...current, email: undefined }));
-              onClearServerError();
-            }}
-            placeholder="user@example.com"
-            maxLength={USER_EMAIL_MAX_LENGTH}
-            required
-            aria-required="true"
-            variant="glass"
-          />
-
-          <div className="flex items-center gap-3">
-            <Checkbox
-              id={isAdminId}
-              checked={isAdmin}
-              onCheckedChange={checked => setIsAdmin(checked === true)}
-            />
-            <Label
-              htmlFor={isAdminId}
-              tone="muted"
-              className="mb-0 cursor-pointer"
-            >
-              Admin privileges
-            </Label>
-          </div>
-
-          {serverError && (
-            <FieldError>{serverError}</FieldError>
-          )}
-
-          <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="accent" disabled={isPending}>
-              {isPending ? <Spinner aria-hidden="true" /> : null}
-              {isPending ? "Saving..." : "Save changes"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-type DeleteUserDialogProps = {
-  user: AdminUserType;
-  onClose: () => void;
   onConfirm: () => void;
-  isPending: boolean;
-  serverError: string;
-  onClearServerError: () => void;
-  onCloseAutoFocus: DialogCloseAutoFocusHandler;
 };
 
 function DeleteUserDialog({
@@ -825,14 +681,9 @@ function DeleteUserDialog({
   );
 }
 
-type ResetPasswordDialogProps = {
+type ResetPasswordDialogProps = UserDialogProps & {
   user: AdminUserType;
-  onClose: () => void;
   onSubmit: (password: string) => void;
-  isPending: boolean;
-  serverError: string;
-  onClearServerError: () => void;
-  onCloseAutoFocus: DialogCloseAutoFocusHandler;
 };
 
 function ResetPasswordDialog({
