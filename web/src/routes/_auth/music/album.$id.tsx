@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
@@ -578,107 +578,45 @@ function AlbumDetailsContent({
               Album Details
             </h2>
             <dl className="grid grid-cols-1 gap-6 text-sm min-[480px]:grid-cols-2 lg:grid-cols-4">
-              {releaseDate && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Release Date
-                  </dt>
-                  <dd className="mt-1 text-foreground">{formatDate(releaseDate)}</dd>
-                </div>
-              )}
-              <div>
-                <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                  Total Tracks
-                </dt>
-                <dd className="mt-1 text-foreground">{tracks.length}</dd>
-              </div>
-              <div>
-                <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                  Total Duration
-                </dt>
-                <dd className="mt-1 text-foreground">
-                  {formatDuration(total_duration)}
-                </dd>
-              </div>
+              {releaseDate && <AlbumFact label="Release Date">{formatDate(releaseDate)}</AlbumFact>}
+              <AlbumFact label="Total Tracks">{tracks.length}</AlbumFact>
+              <AlbumFact label="Total Duration">{formatDuration(total_duration)}</AlbumFact>
               {musicianName && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Artist
-                  </dt>
-                  <dd className="mt-1 text-foreground">
-                    {linkedArtist ? (
-                      <Link
-                        to="/music/musician/$id"
-                        params={{ id: String(linkedArtist.id) }}
-                        className={cn(
-                          MOTION_MICRO_COLORS_CLASS,
-                          FOCUS_VISIBLE_RING_CLASS,
-                          "rounded-sm text-primary hover:underline",
-                        )}
-                      >
-                        {musicianName}
-                      </Link>
-                    ) : (
-                      musicianName
-                    )}
-                  </dd>
-                </div>
+                <AlbumFact label="Artist">
+                  {linkedArtist ? (
+                    <Link
+                      to="/music/musician/$id"
+                      params={{ id: String(linkedArtist.id) }}
+                      className={cn(
+                        MOTION_MICRO_COLORS_CLASS,
+                        FOCUS_VISIBLE_RING_CLASS,
+                        "rounded-sm text-primary hover:underline",
+                      )}
+                    >
+                      {musicianName}
+                    </Link>
+                  ) : (
+                    musicianName
+                  )}
+                </AlbumFact>
               )}
-              {album_genres.length > 0 && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Genres
-                  </dt>
-                  <dd className="mt-1 text-foreground">
-                    {album_genres.join(", ")}
-                  </dd>
-                </div>
-              )}
-              {hasMultipleDiscs && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Discs
-                  </dt>
-                  <dd className="mt-1 text-foreground">{discNumbers.length}</dd>
-                </div>
-              )}
-              {audioQuality && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Audio Quality
-                  </dt>
-                  <dd className="mt-1 text-foreground">{audioQuality}</dd>
-                </div>
-              )}
+              {album_genres.length > 0 && <AlbumFact label="Genres">{album_genres.join(", ")}</AlbumFact>}
+              {hasMultipleDiscs && <AlbumFact label="Discs">{discNumbers.length}</AlbumFact>}
+              {audioQuality && <AlbumFact label="Audio Quality">{audioQuality}</AlbumFact>}
               {appleUrl && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Apple Music
-                  </dt>
-                  <dd className="mt-1 text-foreground">
-                    <CatalogLink provider="appleMusic" href={appleUrl} name={album.title} />
-                  </dd>
-                </div>
+                <AlbumFact label="Apple Music">
+                  <CatalogLink provider="appleMusic" href={appleUrl} name={album.title} />
+                </AlbumFact>
               )}
               {spotifyUrl && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    Spotify
-                  </dt>
-                  <dd className="mt-1 text-foreground">
-                    <CatalogLink provider="spotify" href={spotifyUrl} name={album.title} />
-                  </dd>
-                </div>
+                <AlbumFact label="Spotify">
+                  <CatalogLink provider="spotify" href={spotifyUrl} name={album.title} />
+                </AlbumFact>
               )}
               {musicBrainzUrl && (
-                <div>
-                  <dt className="font-semibold tracking-wide text-muted-foreground uppercase">
-                    MusicBrainz
-                  </dt>
-                  <dd className="mt-1 text-foreground">
-                    <CatalogLink provider="musicBrainz" href={musicBrainzUrl} name={album.title} />
-                  </dd>
-                </div>
+                <AlbumFact label="MusicBrainz">
+                  <CatalogLink provider="musicBrainz" href={musicBrainzUrl} name={album.title} />
+                </AlbumFact>
               )}
             </dl>
           </section>
@@ -720,5 +658,14 @@ function ArtistBadge({ artist }: { artist: ArtistType }) {
       )}
       <span className="text-sm font-medium text-foreground">{artist.name}</span>
     </Link>
+  );
+}
+
+function AlbumFact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="font-semibold tracking-wide text-muted-foreground uppercase">{label}</dt>
+      <dd className="mt-1 text-foreground">{children}</dd>
+    </div>
   );
 }
