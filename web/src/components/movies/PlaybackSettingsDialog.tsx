@@ -168,112 +168,38 @@ function PlaybackSettingsDialogForm({
           <Label htmlFor="playback-mode">
             Playback
           </Label>
-          {prefersCoarsePointer ? (
-            <NativeSelect
-              id="playback-mode"
-              value={mode ?? ""}
-              onChange={e => handleModeChange(e.target.value as StreamModeId)}
-              disabled={modeSelectDisabled}
-              aria-describedby={audioTrackNoteId}
-            >
-              {availableModes.length > 0 ? (
-                availableModes.map(m => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))
-              ) : (
-                <option value="">{modePlaceholder}</option>
-              )}
-            </NativeSelect>
-          ) : (
-            <Select
-              value={mode ?? undefined}
-              onValueChange={v => handleModeChange(v as StreamModeId)}
-              disabled={modeSelectDisabled}
-            >
-              <SelectTrigger
-                id="playback-mode"
-                aria-describedby={audioTrackNoteId}
-              >
-                <SelectValue placeholder={modePlaceholder} />
-              </SelectTrigger>
-              <SelectContent>
-                {availableModes.map(m => (
-                  <SelectItem
-                    key={m.id}
-                    value={m.id}
-                  >
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+          <PlaybackSelect
+            id="playback-mode"
+            native={prefersCoarsePointer}
+            value={mode}
+            onChange={v => handleModeChange(v as StreamModeId)}
+            disabled={modeSelectDisabled}
+            aria-describedby={audioTrackNoteId}
+            placeholder={modePlaceholder}
+            options={availableModes.map(m => ({ value: m.id, label: m.label }))}
+          />
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="audio-track">
             Audio Track
           </Label>
-          {prefersCoarsePointer ? (
-            <NativeSelect
-              id="audio-track"
-              value={String(audioTrack)}
-              onChange={e => handleAudioTrackChange(Number(e.target.value))}
-              disabled={audioSelectDisabled}
-              aria-describedby={audioTrackNoteId}
-            >
-              {audioStreams.length > 0 ? (
-                audioStreams.map((stream, index) => {
-                  const label = formatPlaybackAudioLabel(stream, index);
-                  return (
-                    <option key={stream.id} value={String(index)}>
-                      {label}
-                    </option>
-                  );
-                })
-              ) : (
-                <option value={AUDIO_TRACK_SELECT_DEFAULT_VALUE}>
-                  {AUDIO_TRACK_DEFAULT_LABEL}
-                </option>
-              )}
-            </NativeSelect>
-          ) : (
-            <Select
-              value={String(audioTrack)}
-              onValueChange={v => handleAudioTrackChange(Number(v))}
-              disabled={audioSelectDisabled}
-            >
-              <SelectTrigger
-                id="audio-track"
-                aria-describedby={audioTrackNoteId}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {audioStreams.length > 0 ? (
-                  audioStreams.map((stream, index) => {
-                    const label = formatPlaybackAudioLabel(stream, index);
-                    return (
-                      <SelectItem
-                        key={stream.id}
-                        value={String(index)}
-                      >
-                        {label}
-                      </SelectItem>
-                    );
-                  })
-                ) : (
-                  <SelectItem
-                    value={AUDIO_TRACK_SELECT_DEFAULT_VALUE}
-                  >
-                    {AUDIO_TRACK_DEFAULT_LABEL}
-                  </SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-          )}
+          <PlaybackSelect
+            id="audio-track"
+            native={prefersCoarsePointer}
+            value={String(audioTrack)}
+            onChange={v => handleAudioTrackChange(Number(v))}
+            disabled={audioSelectDisabled}
+            aria-describedby={audioTrackNoteId}
+            options={
+              audioStreams.length > 0
+                ? audioStreams.map((stream, index) => ({
+                    value: String(index),
+                    label: formatPlaybackAudioLabel(stream, index),
+                  }))
+                : [{ value: AUDIO_TRACK_SELECT_DEFAULT_VALUE, label: AUDIO_TRACK_DEFAULT_LABEL }]
+            }
+          />
           {showAudioTrackNote ? (
             <p
               id={AUDIO_TRACK_MODE_NOTE_ID}
@@ -288,80 +214,25 @@ function PlaybackSettingsDialogForm({
           <Label htmlFor="subtitles">
             Subtitles
           </Label>
-          {prefersCoarsePointer ? (
-            <NativeSelect
-              id="subtitles"
-              value={
-                subtitleTrack === null
-                  ? SUBTITLE_OFF_VALUE
-                  : String(subtitleTrack)
-              }
-              onChange={e => {
-                const v = e.target.value;
-                setSubtitleTrack(
-                  v === SUBTITLE_OFF_VALUE ? null : Number(v),
-                );
-              }}
-              disabled={loadingSelectsDisabled}
-            >
-              <option value={SUBTITLE_OFF_VALUE}>
-                {SUBTITLES_NONE_LABEL}
-              </option>
-              {subtitleStreams.map((stream, index) => {
+          <PlaybackSelect
+            id="subtitles"
+            native={prefersCoarsePointer}
+            value={subtitleTrack === null ? SUBTITLE_OFF_VALUE : String(subtitleTrack)}
+            onChange={v => setSubtitleTrack(v === SUBTITLE_OFF_VALUE ? null : Number(v))}
+            disabled={loadingSelectsDisabled}
+            options={[
+              { value: SUBTITLE_OFF_VALUE, label: SUBTITLES_NONE_LABEL },
+              ...subtitleStreams.map((stream, index) => {
                 const bitmap = isBitmapSubtitleCodec(stream.codec);
                 const label = formatSubtitleLabel(stream, index);
-                return (
-                  <option
-                    key={stream.id}
-                    value={String(index)}
-                    disabled={bitmap}
-                  >
-                    {bitmap ? `${label} (image-based)` : label}
-                  </option>
-                );
-              })}
-            </NativeSelect>
-          ) : (
-            <Select
-              value={
-                subtitleTrack === null
-                  ? SUBTITLE_OFF_VALUE
-                  : String(subtitleTrack)
-              }
-              onValueChange={v =>
-                setSubtitleTrack(
-                  v === SUBTITLE_OFF_VALUE ? null : Number(v),
-                )
-              }
-              disabled={loadingSelectsDisabled}
-            >
-              <SelectTrigger
-                id="subtitles"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  value={SUBTITLE_OFF_VALUE}
-                >
-                  {SUBTITLES_NONE_LABEL}
-                </SelectItem>
-                {subtitleStreams.map((stream, index) => {
-                  const bitmap = isBitmapSubtitleCodec(stream.codec);
-                  const label = formatSubtitleLabel(stream, index);
-                  return (
-                    <SelectItem
-                      key={stream.id}
-                      value={String(index)}
-                      disabled={bitmap}
-                    >
-                      {bitmap ? `${label} (image-based)` : label}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          )}
+                return {
+                  value: String(index),
+                  label: bitmap ? `${label} (image-based)` : label,
+                  disabled: bitmap,
+                };
+              }),
+            ]}
+          />
         </div>
       </div>
 
@@ -389,6 +260,64 @@ function PlaybackSettingsDialogForm({
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+type PlaybackSelectProps = {
+  id: string;
+  /** A touch device gets the platform's own picker. */
+  native: boolean;
+  /** Null while nothing is chosen: the placeholder shows. */
+  value: string | null;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  options: { value: string; label: string; disabled?: boolean }[];
+  placeholder?: string;
+  "aria-describedby"?: string;
+};
+
+function PlaybackSelect({
+  id,
+  native,
+  value,
+  onChange,
+  disabled,
+  options,
+  placeholder,
+  ...described
+}: PlaybackSelectProps) {
+  if (native) {
+    return (
+      <NativeSelect
+        id={id}
+        value={value ?? ""}
+        onChange={e => onChange(e.target.value)}
+        disabled={disabled}
+        {...described}
+      >
+        {options.length === 0 && <option value="">{placeholder}</option>}
+        {options.map(option => (
+          <option key={option.value} value={option.value} disabled={option.disabled}>
+            {option.label}
+          </option>
+        ))}
+      </NativeSelect>
+    );
+  }
+
+  return (
+    <Select value={value ?? undefined} onValueChange={onChange} disabled={disabled}>
+      <SelectTrigger id={id} {...described}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map(option => (
+          <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
