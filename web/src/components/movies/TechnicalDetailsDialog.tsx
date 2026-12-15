@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
 import { unwrapString, unwrapInt, unwrapFloat } from "@/lib/nullable";
@@ -66,14 +66,17 @@ function DetailRow({
   );
 }
 
-function VideoStreamCard({ stream }: { stream: VideoStreamType }) {
-  const profile = unwrapString(stream.codec_profile);
-  const aspect = unwrapString(stream.aspect_ratio);
-  const bitDepth = unwrapInt(stream.bit_depth);
-  const colorSpace = unwrapString(stream.color_space);
+type StreamCardProps = {
+  name: string;
+  slug: string;
+  stream: Pick<VideoStreamType, "id" | "stream_index" | "language" | "title">;
+  children: ReactNode;
+};
+
+function StreamCard({ name, slug, stream, children }: StreamCardProps) {
   const language = unwrapString(stream.language);
   const title = unwrapString(stream.title);
-  const headingId = `td-video-title-${stream.id}`;
+  const headingId = `td-${slug}-title-${stream.id}`;
 
   return (
     <div
@@ -84,7 +87,7 @@ function VideoStreamCard({ stream }: { stream: VideoStreamType }) {
         id={headingId}
         className="mb-2 flex flex-wrap items-center gap-2 text-base font-medium text-foreground"
       >
-        <span>Video stream {stream.stream_index}</span>
+        <span>{`${name} stream ${stream.stream_index}`}</span>
         {language && (
           <span className="rounded-sm bg-accent px-1.5 py-0.5 text-xs font-normal text-muted-foreground uppercase">
             {language}
@@ -94,7 +97,18 @@ function VideoStreamCard({ stream }: { stream: VideoStreamType }) {
           <span className="text-sm font-normal text-muted-foreground">({title})</span>
         )}
       </h4>
-      <div className="space-y-0">
+      <div className="space-y-0">{children}</div>
+    </div>
+  );
+}
+
+function VideoStreamCard({ stream }: { stream: VideoStreamType }) {
+  const profile = unwrapString(stream.codec_profile);
+  const aspect = unwrapString(stream.aspect_ratio);
+  const bitDepth = unwrapInt(stream.bit_depth);
+  const colorSpace = unwrapString(stream.color_space);
+  return (
+    <StreamCard name="Video" slug="video" stream={stream}>
         <DetailRow
           label="Codec"
           value={profile ? `${stream.codec} (${profile})` : stream.codec}
@@ -116,39 +130,16 @@ function VideoStreamCard({ stream }: { stream: VideoStreamType }) {
         />
         {bitDepth != null && <DetailRow label="Bit depth" value={`${bitDepth}-bit`} />}
         {colorSpace && <DetailRow label="Color space" value={colorSpace} />}
-      </div>
-    </div>
+    </StreamCard>
   );
 }
 
 function AudioStreamCard({ stream }: { stream: AudioStreamType }) {
-  const language = unwrapString(stream.language);
   const layout = unwrapString(stream.channel_layout);
   const sampleRate = unwrapInt(stream.sample_rate);
   const profile = unwrapString(stream.codec_profile);
-  const title = unwrapString(stream.title);
-  const headingId = `td-audio-title-${stream.id}`;
-
   return (
-    <div
-      className="rounded-lg border border-border bg-muted/60 p-3"
-      aria-labelledby={headingId}
-    >
-      <h4
-        id={headingId}
-        className="mb-2 flex flex-wrap items-center gap-2 text-base font-medium text-foreground"
-      >
-        <span>Audio stream {stream.stream_index}</span>
-        {language && (
-          <span className="rounded-sm bg-accent px-1.5 py-0.5 text-xs font-normal text-muted-foreground uppercase">
-            {language}
-          </span>
-        )}
-        {title && (
-          <span className="text-sm font-normal text-muted-foreground">({title})</span>
-        )}
-      </h4>
-      <div className="space-y-0">
+    <StreamCard name="Audio" slug="audio" stream={stream}>
         <DetailRow
           label="Codec"
           value={profile ? `${stream.codec} (${profile})` : stream.codec}
@@ -168,47 +159,23 @@ function AudioStreamCard({ stream }: { stream: AudioStreamType }) {
             stream.bit_rate > 0 ? formatBitRate(stream.bit_rate) : undefined
           }
         />
-      </div>
-    </div>
+    </StreamCard>
   );
 }
 
 function SubtitleCard({ subtitle }: { subtitle: SubtitleType }) {
-  const language = unwrapString(subtitle.language);
-  const title = unwrapString(subtitle.title);
   const flags = [
     subtitle.is_default && "Default",
     subtitle.is_forced && "Forced",
   ].filter(Boolean);
 
-  const headingId = `td-sub-title-${subtitle.id}`;
-
   return (
-    <div
-      className="rounded-lg border border-border bg-muted/60 p-3"
-      aria-labelledby={headingId}
-    >
-      <h4
-        id={headingId}
-        className="mb-2 flex flex-wrap items-center gap-2 text-base font-medium text-foreground"
-      >
-        <span>Subtitle stream {subtitle.stream_index}</span>
-        {language && (
-          <span className="rounded-sm bg-accent px-1.5 py-0.5 text-xs font-normal text-muted-foreground uppercase">
-            {language}
-          </span>
-        )}
-        {title && (
-          <span className="text-sm font-normal text-muted-foreground">({title})</span>
-        )}
-      </h4>
-      <div className="space-y-0">
+    <StreamCard name="Subtitle" slug="sub" stream={subtitle}>
         <DetailRow label="Codec" value={subtitle.codec} />
         {flags.length > 0 && (
           <DetailRow label="Flags" value={flags.join(", ")} />
         )}
-      </div>
-        </div>
+    </StreamCard>
   );
 }
 
