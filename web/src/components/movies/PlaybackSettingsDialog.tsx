@@ -194,6 +194,7 @@ function PlaybackSettingsDialogForm({
             options={
               audioStreams.length > 0
                 ? audioStreams.map((stream, index) => ({
+                    key: stream.id,
                     value: String(index),
                     label: formatPlaybackAudioLabel(stream, index),
                   }))
@@ -226,6 +227,7 @@ function PlaybackSettingsDialogForm({
                 const bitmap = isBitmapSubtitleCodec(stream.codec);
                 const label = formatSubtitleLabel(stream, index);
                 return {
+                  key: stream.id,
                   value: String(index),
                   label: bitmap ? `${label} (image-based)` : label,
                   disabled: bitmap,
@@ -271,7 +273,8 @@ type PlaybackSelectProps = {
   value: string | null;
   onChange: (value: string) => void;
   disabled: boolean;
-  options: { value: string; label: string; disabled?: boolean }[];
+  /** `key` when the value is a position: a replaced stream is a new option. */
+  options: { key?: number; value: string; label: string; disabled?: boolean }[];
   placeholder?: string;
   "aria-describedby"?: string;
 };
@@ -297,7 +300,7 @@ function PlaybackSelect({
       >
         {options.length === 0 && <option value="">{placeholder}</option>}
         {options.map(option => (
-          <option key={option.value} value={option.value} disabled={option.disabled}>
+          <option key={option.key ?? option.value} value={option.value} disabled={option.disabled}>
             {option.label}
           </option>
         ))}
@@ -312,7 +315,7 @@ function PlaybackSelect({
       </SelectTrigger>
       <SelectContent>
         {options.map(option => (
-          <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+          <SelectItem key={option.key ?? option.value} value={option.value} disabled={option.disabled}>
             {option.label}
           </SelectItem>
         ))}
