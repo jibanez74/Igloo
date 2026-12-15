@@ -110,7 +110,6 @@ export default function EpisodeWatchedToggle({
 
   return (
     <Button
-      type="button"
       variant="ghost-muted"
       size="icon"
       onClick={() => mutation.mutate(!watched)}

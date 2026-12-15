@@ -6,13 +6,7 @@ import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { cn } from "@/lib/utils";
 
-type AppLoadingScreenProps = {
-  message?: string;
-};
-
-export default function AppLoadingScreen({
-  message = "Starting Igloo...",
-}: AppLoadingScreenProps) {
+export default function AppLoadingScreen() {
   const [hasInitialSplash, setHasInitialSplash] = useState(
     () => document.getElementById("initial-splash") !== null,
   );
@@ -52,7 +46,7 @@ export default function AppLoadingScreen({
       <p className="text-2xl font-semibold tracking-tight text-foreground">
         Igloo
       </p>
-      <p className="mt-2 text-sm text-muted-foreground">{message}</p>
+      <p className="mt-2 text-sm text-muted-foreground">Starting Igloo...</p>
     </AppScreenCard>
   );
 }

@@ -9,7 +9,6 @@ type PageHeaderProps = {
   description?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
-  className?: string;
 };
 
 export default function PageHeader({
@@ -18,10 +17,9 @@ export default function PageHeader({
   description,
   meta,
   actions,
-  className,
 }: PageHeaderProps) {
   return (
-    <header className={cn("mb-6 sm:mb-7", MOTION_SECTION_ENTER_CLASS, className)}>
+    <header className={cn("mb-6 sm:mb-7", MOTION_SECTION_ENTER_CLASS)}>
       {/* Reading order; on a phone the counts wrap under the title. */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <h1 className="order-1 flex min-w-0 flex-1 items-center gap-3 text-3xl font-semibold tracking-tight text-foreground sm:flex-none md:text-4xl">

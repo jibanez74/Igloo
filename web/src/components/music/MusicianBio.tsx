@@ -40,7 +40,6 @@ export default function MusicianBio({ text }: MusicianBioProps) {
       </p>
       {(overflows || expanded) && (
         <Button
-          type="button"
           variant="link"
           size="inline"
           className="mt-1"

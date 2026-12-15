@@ -184,7 +184,6 @@ export default function MovieDetailsHeroActions({
         Play
       </Link>
       <Button
-        type="button"
         variant="outline"
         size="xl"
         onClick={(e) => {

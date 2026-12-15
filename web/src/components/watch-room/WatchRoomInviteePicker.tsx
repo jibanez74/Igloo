@@ -100,7 +100,6 @@ export default function WatchRoomInviteePicker({
           {selectedUsers.map(user => (
             <Button
               key={user.id}
-              type="button"
               variant="outline"
               size="sm"
               shape="pill"

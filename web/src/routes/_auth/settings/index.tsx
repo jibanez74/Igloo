@@ -691,7 +691,6 @@ function SecretInput({
           className="pr-11"
         />
         <Button
-          type="button"
           variant="ghost-muted"
           size="icon-sm"
           onClick={() => setVisible(current => !current)}

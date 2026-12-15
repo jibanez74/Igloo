@@ -361,7 +361,6 @@ export default function QuickConnectApproveCard() {
             {error && <FieldError>{error}</FieldError>}
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button
-                type="button"
                 variant="accent"
                 disabled={approveMutation.isPending}
                 onClick={() => approveMutation.mutate(code)}
@@ -373,7 +372,6 @@ export default function QuickConnectApproveCard() {
                 {approveMutation.isPending ? "Approving..." : "Approve device"}
               </Button>
               <Button
-                type="button"
                 variant="ghost"
                 onClick={handleBack}
                 className="w-full sm:w-auto"
@@ -419,7 +417,6 @@ export default function QuickConnectApproveCard() {
                 : "The device should appear under Devices shortly."}
             </FieldHint>
             <Button
-              type="button"
               variant="outline"
               onClick={handleReset}
               className="w-full sm:w-auto"

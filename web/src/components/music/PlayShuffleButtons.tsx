@@ -27,7 +27,6 @@ export default function PlayShuffleButtons({
   return (
     <>
       <Button
-        type="button"
         variant="accent"
         shape="pill"
         size="lg"
@@ -43,7 +42,6 @@ export default function PlayShuffleButtons({
         {playLabel}
       </Button>
       <Button
-        type="button"
         variant="outline"
         shape="pill"
         size="lg"

@@ -34,13 +34,17 @@ type TextFieldProps = React.ComponentProps<typeof Input> & {
   error?: string;
 };
 
-/** The §3.7 order: label, hint, input, error. Other props go to the input. */
+/**
+ * The §3.7 order: label, hint, input, error. Other props go to the input,
+ * which is the glass field unless told otherwise.
+ */
 function TextField({
   id,
   label,
   labelTone = "muted",
   hint,
   error,
+  variant = "glass",
   ...props
 }: TextFieldProps) {
   const hintId = `${id}-description`;
@@ -53,6 +57,8 @@ function TextField({
       </Label>
       {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       <Input
+        variant={variant}
+        aria-required={props.required || undefined}
         {...props}
         id={id}
         aria-invalid={!!error || undefined}

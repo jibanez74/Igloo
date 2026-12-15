@@ -519,8 +519,6 @@ function UserFormDialog({
               onClearServerError();
             }}
             required
-            aria-required="true"
-            variant="glass"
           />
 
           <TextField
@@ -538,8 +536,6 @@ function UserFormDialog({
             placeholder="user@example.com"
             maxLength={USER_EMAIL_MAX_LENGTH}
             required
-            aria-required="true"
-            variant="glass"
           />
 
           {!user && (
@@ -557,8 +553,6 @@ function UserFormDialog({
                 onClearServerError();
               }}
               required
-              aria-required="true"
-              variant="glass"
             />
           )}
 
@@ -582,7 +576,7 @@ function UserFormDialog({
           )}
 
           <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
+            <Button variant="outline" onClick={onClose} disabled={isPending}>
               Cancel
             </Button>
             <Button type="submit" variant="accent" disabled={isPending}>
@@ -651,7 +645,6 @@ function DeleteUserDialog({
               setConfirmText(e.target.value);
               onClearServerError();
             }}
-            variant="glass"
             className="font-mono"
           />
 
@@ -659,7 +652,6 @@ function DeleteUserDialog({
 
         <DialogFooter className="pt-2">
           <Button
-            type="button"
             variant="outline"
             onClick={onClose}
             disabled={isPending}
@@ -767,8 +759,6 @@ function ResetPasswordDialog({
               onClearServerError();
             }}
             required
-            aria-required="true"
-            variant="glass"
           />
 
           <TextField
@@ -787,8 +777,6 @@ function ResetPasswordDialog({
               onClearServerError();
             }}
             required
-            aria-required="true"
-            variant="glass"
           />
 
           {serverError && (
@@ -796,7 +784,7 @@ function ResetPasswordDialog({
           )}
 
           <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
+            <Button variant="outline" onClick={onClose} disabled={isPending}>
               Cancel
             </Button>
             <Button

@@ -77,7 +77,6 @@ function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
         <DropdownMenuTrigger asChild>
           <Button
             ref={buttonRef}
-            type="button"
             variant="ghost-muted"
             size="icon"
             className="min-h-10 min-w-10 touch-manipulation"

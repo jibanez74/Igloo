@@ -13,7 +13,6 @@ import { catalogYear, pluralize } from "@/lib/format";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { handleRadioListKey } from "@/lib/radio-list";
-import type { ApiResponseType } from "@/types/api";
 import type { TmdbSearchMoviesRequest, TmdbSearchResultType } from "@/types/movies";
 
 type TmdbMoviePickerProps = {
@@ -24,9 +23,6 @@ type TmdbMoviePickerProps = {
   isResultBlocked?: (result: TmdbSearchResultType) => boolean;
   onConfirm: (result: TmdbSearchResultType) => Promise<void>;
   renderResultMeta?: (result: TmdbSearchResultType) => ReactNode;
-  searchFn?: (
-    body: TmdbSearchMoviesRequest,
-  ) => Promise<ApiResponseType<{ results: TmdbSearchResultType[] }>>;
   showTmdbIdInput?: boolean;
 };
 
@@ -48,7 +44,6 @@ export default function TmdbMoviePicker({
   isResultBlocked,
   onConfirm,
   renderResultMeta,
-  searchFn = searchTmdbMovies,
   showTmdbIdInput = false,
 }: TmdbMoviePickerProps) {
   const pickerId = useId().replace(/:/g, "");
@@ -101,7 +96,7 @@ export default function TmdbMoviePicker({
       body.tmdb_id = parsedTmdbId;
     }
 
-    const response = await searchFn(body);
+    const response = await searchTmdbMovies(body);
     setSearching(false);
 
     if (response.error || !response.data?.results) {

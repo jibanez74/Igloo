@@ -375,14 +375,12 @@ function PlaybackSettingsDialogForm({
 
       <DialogFooter>
         <Button
-          type="button"
           variant="outline"
           onClick={onCancel}
         >
           Cancel
         </Button>
         <Button
-          type="button"
           variant="accent"
           onClick={handleSave}
           disabled={!canSave}

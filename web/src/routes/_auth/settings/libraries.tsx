@@ -518,7 +518,6 @@ function LibraryPathSection({
         </div>
         {hasPathValue && (
           <Button
-            type="button"
             variant="ghost-destructive"
             size="sm"
             onClick={() => {
@@ -539,7 +538,6 @@ function LibraryPathSection({
 
       {hasSavedPath && (
         <Button
-          type="button"
           variant="outline"
           onClick={onScan}
           disabled={scanDisabled}

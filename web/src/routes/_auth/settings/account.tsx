@@ -538,10 +538,8 @@ function AccountSettings() {
                 setEmail(e.target.value);
                 clearError("email");
               }}
-              variant="glass"
               required
               maxLength={USER_EMAIL_MAX_LENGTH}
-              aria-required="true"
             />
 
             <TextField
@@ -552,13 +550,11 @@ function AccountSettings() {
               error={errors.name}
               type="text"
               required
-              aria-required="true"
               value={nameValue}
               onChange={e => {
                 setName(e.target.value);
                 clearError("name");
               }}
-              variant="glass"
             />
 
             <Button
@@ -700,7 +696,6 @@ function AccountSettings() {
                 )}
               />
               <Button
-                type="button"
                 onClick={handleUpdateAvatarUrl}
                 disabled={updateAvatarUrlMutation.isPending}
                 variant="accent"
@@ -754,10 +749,8 @@ function AccountSettings() {
                 setCurrentPassword(e.target.value);
                 clearError("currentPassword");
               }}
-              variant="glass"
               autoComplete="current-password"
               required
-              aria-required="true"
             />
 
             <TextField
@@ -771,7 +764,6 @@ function AccountSettings() {
                 setNewPassword(e.target.value);
                 clearError("newPassword");
               }}
-              variant="glass"
               autoComplete="new-password"
               minLength={USER_PASSWORD_MIN_LENGTH}
             />
@@ -786,7 +778,6 @@ function AccountSettings() {
                 setConfirmPassword(e.target.value);
                 clearError("confirmPassword");
               }}
-              variant="glass"
               autoComplete="new-password"
             />
 
@@ -881,12 +872,10 @@ function AccountSettings() {
                 setDeleteConfirmText(e.target.value);
                 clearError("deleteConfirm");
               }}
-              variant="glass"
               className="font-mono"
             />
           <DialogFooter className="pt-2">
             <Button
-              type="button"
               variant="outline"
               onClick={() => handleDeleteDialogOpenChange(false)}
               disabled={isDeleting}

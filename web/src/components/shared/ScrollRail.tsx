@@ -136,7 +136,6 @@ export default function ScrollRail({
       >
         {showArrows && (
           <Button
-            type="button"
             variant="outline"
             size="icon-sm"
             // The arrow's reveal over the artwork (opacity on hover and
