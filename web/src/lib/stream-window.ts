@@ -59,10 +59,6 @@ export type StreamWindowView = {
   recoveryAttempt: number;
 };
 
-export type StreamWindowController = ReturnType<
-  typeof createStreamWindowController
->;
-
 /**
  * Decides what happens to one stream when its player reports trouble or a
  * seek it cannot serve. Fallback, session recovery, capacity retry and rebase

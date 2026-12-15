@@ -137,46 +137,28 @@ export function formatSpokenTime(seconds: number) {
   return parts.join(" ");
 }
 
-function hourMinuteText(totalMinutes: number): string {
+function hourMinute(totalMinutes: number, spoken: boolean): string {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
 
   const parts: string[] = [];
-  if (hours > 0) parts.push(`${hours} hr`);
-  if (minutes > 0) parts.push(`${minutes} min`);
-
-  return parts.join(" ");
-}
-
-function hourMinuteSpoken(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-
-  const parts: string[] = [];
-  if (hours > 0) parts.push(pluralize(hours, "hour"));
-  if (minutes > 0) parts.push(pluralize(minutes, "minute"));
+  if (hours > 0) parts.push(spoken ? pluralize(hours, "hour") : `${hours} hr`);
+  if (minutes > 0) parts.push(spoken ? pluralize(minutes, "minute") : `${minutes} min`);
 
   return parts.join(" ");
 }
 
 export function formatRuntimeMinutes(
   minutes: number | null | undefined,
+  spoken = false,
 ): string | null {
-  if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return null;
-  const totalMinutes = Math.floor(minutes);
-  if (totalMinutes <= 0) return null;
+  if (minutes == null || !Number.isFinite(minutes) || minutes < 1) return null;
 
-  return hourMinuteText(totalMinutes);
+  return hourMinute(Math.floor(minutes), spoken);
 }
 
-export function formatSpokenRuntimeMinutes(
-  minutes: number | null | undefined,
-): string | null {
-  if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return null;
-  const totalMinutes = Math.floor(minutes);
-  if (totalMinutes <= 0) return null;
-
-  return hourMinuteSpoken(totalMinutes);
+export function formatSpokenRuntimeMinutes(minutes: number | null | undefined) {
+  return formatRuntimeMinutes(minutes, true);
 }
 
 type TimeLeftLabel = { text: string; spoken: string };
@@ -208,8 +190,8 @@ export function formatTimeLeft(
   const totalMinutes = Math.ceil(totalSeconds / 60);
 
   return {
-    text: `${hourMinuteText(totalMinutes)} left`,
-    spoken: `${hourMinuteSpoken(totalMinutes)} left`,
+    text: `${hourMinute(totalMinutes, false)} left`,
+    spoken: `${hourMinute(totalMinutes, true)} left`,
   };
 }
 

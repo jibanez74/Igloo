@@ -13,7 +13,7 @@ import type {
   UpdateMovieMetadataRequest,
   UpdateMoviePlaylistRequest,
 } from "@/types/movies";
-import type { AdminUserType, AuthUser } from "@/types/user";
+import type { AdminCreateUserRequest, AdminUpdateUserRequest, AdminUserType, AuthUser } from "@/types/user";
 import type {
   ApiFailureType,
   ApiResponseType,
@@ -423,21 +423,16 @@ export const searchAlbumMatches = (id: number, body: AlbumSearchRequest) =>
     body,
   });
 
-export const fixAlbumMatch = (id: number, body: MusicMatchRequest) =>
-  apiRequest<Record<string, never>>(`/api/music/albums/${id}/match`, {
-    method: "POST",
-    body,
-  });
+type MusicMatchKind = "album" | "musician";
 
-export const resetAlbumMatch = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/music/albums/${id}/match`, {
-    method: "DELETE",
-  });
+export const fixMusicMatch = (kind: MusicMatchKind, id: number, body: MusicMatchRequest) =>
+  apiRequest<Record<string, never>>(`/api/music/${kind}s/${id}/match`, { method: "POST", body });
 
-export const refreshAlbum = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/music/albums/${id}/refresh`, {
-    method: "POST",
-  });
+export const resetMusicMatch = (kind: MusicMatchKind, id: number) =>
+  apiRequest<Record<string, never>>(`/api/music/${kind}s/${id}/match`, { method: "DELETE" });
+
+export const refreshMusicItem = (kind: MusicMatchKind, id: number) =>
+  apiRequest<Record<string, never>>(`/api/music/${kind}s/${id}/refresh`, { method: "POST" });
 
 export const searchMusicianMatches = (
   id: number,
@@ -450,22 +445,6 @@ export const searchMusicianMatches = (
       body,
     },
   );
-
-export const fixMusicianMatch = (id: number, body: MusicMatchRequest) =>
-  apiRequest<Record<string, never>>(`/api/music/musicians/${id}/match`, {
-    method: "POST",
-    body,
-  });
-
-export const resetMusicianMatch = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/music/musicians/${id}/match`, {
-    method: "DELETE",
-  });
-
-export const refreshMusician = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/music/musicians/${id}/refresh`, {
-    method: "POST",
-  });
 
 export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>
   apiRequest<SpotifyTrackSearchResponseType>(
@@ -722,21 +701,13 @@ export const triggerShowScan = () =>
     method: "POST",
   });
 
-export const adminCreateUser = (data: {
-  name: string;
-  email: string;
-  password: string;
-  is_admin: boolean;
-}) =>
+export const adminCreateUser = (data: AdminCreateUserRequest) =>
   apiRequest<{ user: AdminUserType }>("/api/admin/users", {
     method: "POST",
     body: data,
   });
 
-export const adminUpdateUser = (
-  id: number,
-  data: { name: string; email: string; is_admin: boolean },
-) =>
+export const adminUpdateUser = (id: number, data: AdminUpdateUserRequest) =>
   apiRequest<{ user: AdminUserType }>(`/api/admin/users/${id}`, {
     method: "PATCH",
     body: data,

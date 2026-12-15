@@ -4,6 +4,11 @@ import { STREAM_MODE_IDS, SUBTITLE_OFF_VALUE } from "@/lib/constants";
 import { getSafeRedirect } from "@/lib/redirect-utils";
 import type { PlaybackSettings } from "@/types/playback";
 
+const positiveInt = z.number().check(z.int(), z.positive());
+const pageParam = z._default(z.catch(positiveInt, 1), 1);
+const optionalId = z.catch(z.optional(positiveInt), undefined);
+const sortParam = z._default(z.catch(z.enum(["asc", "desc"]), "asc"), "asc");
+
 export const loginSearchSchema = z.object({
   redirect: z.pipe(
     z._default(z.catch(z.string(), "/"), "/"),
@@ -39,10 +44,7 @@ export const searchSearchSchema = z.object({
     ),
     "all",
   ),
-  page: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
+  page: pageParam,
 });
 
 export type SearchParams = z.infer<typeof searchSearchSchema>;
@@ -52,51 +54,27 @@ export const moviesSearchSchema = z.object({
     z.catch(z.enum(["all", "genres", "playlists"]), "all"),
     "all",
   ),
-  allPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
-  sort: z._default(z.catch(z.enum(["asc", "desc"]), "asc"), "asc"),
-  genresPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
-  genreId: z.catch(
-    z.optional(z.number().check(z.int(), z.positive())),
-    undefined,
-  ),
-  playlistsPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
+  allPage: pageParam,
+  sort: sortParam,
+  genresPage: pageParam,
+  genreId: optionalId,
+  playlistsPage: pageParam,
   playlistsView: z.catch(z.optional(z.enum(["liked"])), undefined),
 });
 
 export type MoviesSearchParams = z.infer<typeof moviesSearchSchema>;
 
 export const moviePlaylistSearchSchema = z.object({
-  page: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
-  sort: z._default(z.catch(z.enum(["asc", "desc"]), "asc"), "asc"),
+  page: pageParam,
+  sort: sortParam,
 });
 
 export const showsSearchSchema = z.object({
   tab: z._default(z.catch(z.enum(["all", "genres"]), "all"), "all"),
-  allPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
-  sort: z._default(z.catch(z.enum(["asc", "desc"]), "asc"), "asc"),
-  genresPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
-  genreId: z.catch(
-    z.optional(z.number().check(z.int(), z.positive())),
-    undefined,
-  ),
+  allPage: pageParam,
+  sort: sortParam,
+  genresPage: pageParam,
+  genreId: optionalId,
 });
 
 export type ShowsSearchParams = z.infer<typeof showsSearchSchema>;
@@ -114,22 +92,13 @@ export const musicSearchSchema = z.object({
     z.catch(z.enum(["musicians", "albums", "tracks", "playlists"]), "albums"),
     "albums",
   ),
-  albumsPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
-  musiciansPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
+  albumsPage: pageParam,
+  musiciansPage: pageParam,
   playlistsView: z._default(
     z.catch(z.enum(["playlists", "liked"]), "playlists"),
     "playlists",
   ),
-  likedTracksPage: z._default(
-    z.catch(z.number().check(z.int(), z.positive()), 1),
-    1,
-  ),
+  likedTracksPage: pageParam,
 });
 
 export type MusicSearchParams = z.infer<typeof musicSearchSchema>;

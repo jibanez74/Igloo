@@ -1,11 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import {
-  refreshAlbum,
-  refreshMusician,
-  resetAlbumMatch,
-  resetMusicianMatch,
-} from "@/lib/api";
+import { refreshMusicItem, resetMusicMatch } from "@/lib/api";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 
@@ -20,7 +15,7 @@ export function useMusicMatchActions({ kind, id, label }: MusicMatchEntity) {
   const noun = kind === "album" ? "album" : "artist";
 
   const refresh = useSessionMutation({
-    mutationFn: () => (kind === "album" ? refreshAlbum(id) : refreshMusician(id)),
+    mutationFn: () => refreshMusicItem(kind, id),
     onSuccess: result => {
       if (result.error) {
         showActionFailed(`refresh ${noun} metadata`, result);
@@ -35,8 +30,7 @@ export function useMusicMatchActions({ kind, id, label }: MusicMatchEntity) {
   });
 
   const reset = useSessionMutation({
-    mutationFn: () =>
-      kind === "album" ? resetAlbumMatch(id) : resetMusicianMatch(id),
+    mutationFn: () => resetMusicMatch(kind, id),
     onSuccess: result => {
       if (result.error) {
         showActionFailed(`reset ${noun} match`, result);
