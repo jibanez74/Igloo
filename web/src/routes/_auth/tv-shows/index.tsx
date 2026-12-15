@@ -25,7 +25,7 @@ import {
 import { unwrapString } from "@/lib/nullable";
 import { searchPatcher, showsSearchSchema } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
-import { loadOnEntry } from "@/lib/route-loads";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 
 const TV_SHOWS_HEAD = routeHead(
   "TV Shows",
@@ -50,27 +50,18 @@ export const Route = createFileRoute("/_auth/tv-shows/")({
   }) => {
     const { queryClient } = context;
     const promises: Promise<unknown>[] = [
-      queryClient.query({ ...showsStatsQueryOpts(), staleTime: "static" }),
+      loadStatic(queryClient, showsStatsQueryOpts()),
     ];
     if (tab === "all") {
       promises.push(
-        queryClient.query({
-          ...showsLibraryQueryOpts(allPage, SHOWS_PER_PAGE, sort),
-          staleTime: "static",
-        }),
+        loadStatic(queryClient, showsLibraryQueryOpts(allPage, SHOWS_PER_PAGE, sort)),
       );
     }
     if (tab === "genres") {
-      promises.push(queryClient.query({
-        ...showsGenresQueryOpts(),
-        staleTime: "static",
-      }));
+      promises.push(loadStatic(queryClient, showsGenresQueryOpts()));
       if (genreId != null && genreId > 0) {
         promises.push(
-          queryClient.query({
-            ...showsByGenreQueryOpts(genreId, genresPage, SHOWS_PER_PAGE, sort),
-            staleTime: "static",
-          }),
+          loadStatic(queryClient, showsByGenreQueryOpts(genreId, genresPage, SHOWS_PER_PAGE, sort)),
         );
       }
     }

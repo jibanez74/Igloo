@@ -19,6 +19,7 @@ import {
   type PlaySearchParams,
 } from "@/lib/route-search";
 import type { PlaybackMediaRef } from "@/types/playback";
+import { loadStatic } from "@/lib/route-loads";
 
 type PlayRouteLoaderArgs = {
   queryClient: QueryClient;
@@ -42,39 +43,24 @@ export async function loadPlayRoute({
     // Warm without blocking navigation, or the player skeleton would wait for
     // every query; the component's own queries join these fetches.
     void (async () => {
-      const authRes = await queryClient.query({
-        ...authUserQueryOpts(),
-        staleTime: "static",
-      });
+      const authRes = await loadStatic(queryClient, authUserQueryOpts());
       if (authRes.error) return;
       await Promise.all([
         ensureDetails(),
-        queryClient.query({
-          ...mediaTechnicalDetailsQueryOpts(media),
-          staleTime: "static",
-        }),
-        queryClient.query({
-          ...playbackSettingsQueryOpts(),
-          staleTime: "static",
-        }),
+        loadStatic(queryClient, mediaTechnicalDetailsQueryOpts(media)),
+        loadStatic(queryClient, playbackSettingsQueryOpts()),
       ]);
     })().catch(() => {});
     return null;
   }
 
-  const authRes = await queryClient.query({
-    ...authUserQueryOpts(),
-    staleTime: "static",
-  });
+  const authRes = await loadStatic(queryClient, authUserQueryOpts());
   if (authRes.error) return null;
 
   const [, techRes, playbackRes] = await Promise.all([
     ensureDetails(),
-    queryClient.query({
-      ...mediaTechnicalDetailsQueryOpts(media),
-      staleTime: "static",
-    }),
-    queryClient.query({ ...playbackSettingsQueryOpts(), staleTime: "static" }),
+    loadStatic(queryClient, mediaTechnicalDetailsQueryOpts(media)),
+    loadStatic(queryClient, playbackSettingsQueryOpts()),
   ]);
 
   const techData = !techRes.error ? techRes.data : null;

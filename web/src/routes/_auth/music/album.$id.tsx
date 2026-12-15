@@ -78,6 +78,7 @@ import {
   MUSIC_DETAIL_SHELL_CLASS,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { loadStatic } from "@/lib/route-loads";
 
 const ALBUM_TYPE_LABELS = new Map([
   ["single", "Single"],
@@ -109,10 +110,7 @@ export const Route = createFileRoute("/_auth/music/album/$id")({
     if (albumId == null) return { album: null };
 
     warmLikedTrackIds(context.queryClient);
-    const res = await context.queryClient.query({
-      ...albumDetailsQueryOpts(albumId),
-      staleTime: "static",
-    });
+    const res = await loadStatic(context.queryClient, albumDetailsQueryOpts(albumId));
     if (res.error || !res.data.album) return { album: null };
 
     return {

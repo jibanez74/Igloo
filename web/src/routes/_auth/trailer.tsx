@@ -61,6 +61,7 @@ import {
 import { cn } from "@/lib/utils";
 import { showInfo } from "@/lib/toast-helpers";
 import { buildYouTubeThumbnailUrl } from "@/lib/youtube-thumb-url";
+import { loadStatic } from "@/lib/route-loads";
 
 const TRAILER_FALLBACK_HEAD = routeHead("Trailer");
 
@@ -83,10 +84,7 @@ export const Route = createFileRoute("/_auth/trailer")({
       return { movieTitle: null };
     }
 
-    const res = await context.queryClient.query({
-      ...movieDetailsQueryOpts(deps.tmdbId),
-      staleTime: "static",
-    });
+    const res = await loadStatic(context.queryClient, movieDetailsQueryOpts(deps.tmdbId));
 
     return {
       movieTitle: !res.error ? (res.data.movie?.title ?? null) : null,

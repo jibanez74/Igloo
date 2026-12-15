@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { unwrapString } from "@/lib/nullable";
 import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
-import { loadOnEntry } from "@/lib/route-loads";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import { moviePlaylistSearchSchema } from "@/lib/route-search";
 import type { MoviePlaylistDetailResponseType } from "@/types/movies";
 
@@ -47,16 +47,10 @@ export const Route = createFileRoute("/_auth/movies/playlist/$id")({
     const id = parseRouteId(params.id);
     if (id == null) return { playlistName: null };
 
-    const detailsLoad = context.queryClient.query({
-      ...moviePlaylistDetailsQueryOpts(id),
-      staleTime: "static",
-    });
+    const detailsLoad = loadStatic(context.queryClient, moviePlaylistDetailsQueryOpts(id));
     await loadOnEntry(cause, [
       detailsLoad,
-      context.queryClient.query({
-        ...moviePlaylistMoviesQueryOpts(id, page, MOVIES_PER_PAGE, sort),
-        staleTime: "static",
-      }),
+      loadStatic(context.queryClient, moviePlaylistMoviesQueryOpts(id, page, MOVIES_PER_PAGE, sort)),
     ]);
     const details = await detailsLoad;
 

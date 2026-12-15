@@ -62,6 +62,7 @@ import { parseRouteId } from "@/lib/route-id";
 import { listenHead, routeHead } from "@/lib/route-head";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { PlaylistDetailResponseType, PlaylistTrackType } from "@/types/music";
+import { loadStatic } from "@/lib/route-loads";
 
 // Kept per track, or a mixed playlist shows the playlist's own name and cover
 // for every track.
@@ -129,10 +130,7 @@ export const Route = createFileRoute("/_auth/music/playlist/$id")({
       .infiniteQuery(playlistTracksInfiniteQueryOpts(id))
       .catch(noop);
     warmLikedTrackIds(context.queryClient);
-    const res = await context.queryClient.query({
-      ...playlistDetailsQueryOpts(id),
-      staleTime: "static",
-    });
+    const res = await loadStatic(context.queryClient, playlistDetailsQueryOpts(id));
     if (res.error || !res.data.playlist) return { playlist: null };
 
     return {

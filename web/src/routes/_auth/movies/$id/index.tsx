@@ -60,6 +60,7 @@ import type {
   LibraryMovieDetailsResponse,
 } from "@/types/movies";
 import type { CastSectionItem } from "@/components/shared/CastSection";
+import { loadStatic } from "@/lib/route-loads";
 
 function movieReleaseYear(movie: LibraryMovieDetailsMovieType) {
   return (
@@ -73,27 +74,12 @@ export const Route = createFileRoute("/_auth/movies/$id/")({
     if (movieId == null) return { movie: null };
 
     const [details] = await Promise.all([
-      context.queryClient.query({
-        ...libraryMovieDetailsQueryOpts(movieId),
-        staleTime: "static",
-      }),
-      context.queryClient.query({
-        ...movieTechnicalDetailsQueryOpts(movieId),
-        staleTime: "static",
-      }),
-      context.queryClient.query({
-        ...movieLikeStatusQueryOpts(movieId),
-        staleTime: "static",
-      }),
-      context.queryClient.query({
-        ...movieWatchProgressQueryOpts(movieId),
-        staleTime: "static",
-      }),
+      loadStatic(context.queryClient, libraryMovieDetailsQueryOpts(movieId)),
+      loadStatic(context.queryClient, movieTechnicalDetailsQueryOpts(movieId)),
+      loadStatic(context.queryClient, movieLikeStatusQueryOpts(movieId)),
+      loadStatic(context.queryClient, movieWatchProgressQueryOpts(movieId)),
       // The Play link's default mode reads the server's playback settings.
-      context.queryClient.query({
-        ...playbackSettingsQueryOpts(),
-        staleTime: "static",
-      }),
+      loadStatic(context.queryClient, playbackSettingsQueryOpts()),
     ]);
 
     const movie = details.error ? null : details.data.movie;

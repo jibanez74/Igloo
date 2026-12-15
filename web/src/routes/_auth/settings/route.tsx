@@ -24,6 +24,7 @@ import { authUserQueryOpts } from "@/lib/query-opts";
 import { computeSettingsLayoutState } from "@/lib/settings-layout";
 import { cn } from "@/lib/utils";
 import { routeHead } from "@/lib/route-head";
+import { loadStatic } from "@/lib/route-loads";
 
 const SETTINGS_TABS = [
   { id: "general", label: "General", icon: Sliders, path: "/settings" },
@@ -48,10 +49,7 @@ export const Route = createFileRoute("/_auth/settings")({
   head: () => SETTINGS_HEAD,
   beforeLoad: async ({ context, location }) => {
     // The shell's guard just read this entry and stops on any failure.
-    const authData = await context.queryClient.query({
-      ...authUserQueryOpts(),
-      staleTime: "static",
-    });
+    const authData = await loadStatic(context.queryClient, authUserQueryOpts());
     if (authData.error) return;
 
     const { redirectTo } = computeSettingsLayoutState({

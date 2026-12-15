@@ -15,6 +15,7 @@ import LatestShows from "@/components/home/LatestShows";
 import MoviesInTheaters from "@/components/home/MoviesInTheaters";
 import WatchRooms from "@/components/watch-room/WatchRooms";
 import { routeHead } from "@/lib/route-head";
+import { loadStatic } from "@/lib/route-loads";
 
 const HOME_HEAD = routeHead(
   "Home",
@@ -27,15 +28,12 @@ export const Route = createFileRoute("/_auth/")({
     const { queryClient } = context;
 
     await Promise.all([
-      queryClient.query({ ...watchRoomsQueryOpts(), staleTime: "static" }),
-      queryClient.query({
-        ...continueWatchingQueryOpts(),
-        staleTime: "static",
-      }),
-      queryClient.query({ ...latestMoviesQueryOpts(), staleTime: "static" }),
-      queryClient.query({ ...latestShowsQueryOpts(), staleTime: "static" }),
-      queryClient.query({ ...latestAlbumsQueryOpts(), staleTime: "static" }),
-      queryClient.query({ ...inTheatersQueryOpts(), staleTime: "static" }),
+      loadStatic(queryClient, watchRoomsQueryOpts()),
+      loadStatic(queryClient, continueWatchingQueryOpts()),
+      loadStatic(queryClient, latestMoviesQueryOpts()),
+      loadStatic(queryClient, latestShowsQueryOpts()),
+      loadStatic(queryClient, latestAlbumsQueryOpts()),
+      loadStatic(queryClient, inTheatersQueryOpts()),
     ]);
   },
   component: HomePage,

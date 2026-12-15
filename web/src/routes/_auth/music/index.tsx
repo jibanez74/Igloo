@@ -85,7 +85,7 @@ import {
   type MusicSearchParams,
 } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
-import { loadOnEntry } from "@/lib/route-loads";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
 
@@ -110,27 +110,18 @@ export const Route = createFileRoute("/_auth/music/")({
   loader: async ({ context, cause, deps }) => {
     const { queryClient } = context;
     const loads: Promise<unknown>[] = [
-      queryClient.query({ ...musicStatsQueryOpts(), staleTime: "static" }),
+      loadStatic(queryClient, musicStatsQueryOpts()),
     ];
 
     switch (deps.tab) {
       case "albums":
         loads.push(
-          queryClient.query({
-            ...albumsPaginatedQueryOpts(deps.albumsPage, ALBUMS_PER_PAGE),
-            staleTime: "static",
-          }),
+          loadStatic(queryClient, albumsPaginatedQueryOpts(deps.albumsPage, ALBUMS_PER_PAGE)),
         );
         break;
       case "musicians":
         loads.push(
-          queryClient.query({
-            ...musiciansPaginatedQueryOpts(
-              deps.musiciansPage,
-              MUSICIANS_PER_PAGE,
-            ),
-            staleTime: "static",
-          }),
+          loadStatic(queryClient, musiciansPaginatedQueryOpts(deps.musiciansPage, MUSICIANS_PER_PAGE)),
         );
         break;
       case "tracks":
@@ -143,14 +134,8 @@ export const Route = createFileRoute("/_auth/music/")({
         if (deps.playlistsView === "liked") warmLikedTrackIds(queryClient);
         loads.push(
           deps.playlistsView === "liked"
-            ? queryClient.query({
-                ...likedTracksQueryOpts(deps.likedTracksPage),
-                staleTime: "static",
-              })
-            : queryClient.query({
-                ...playlistsQueryOpts(),
-                staleTime: "static",
-              }),
+            ? loadStatic(queryClient, likedTracksQueryOpts(deps.likedTracksPage))
+            : loadStatic(queryClient, playlistsQueryOpts()),
         );
         break;
     }
