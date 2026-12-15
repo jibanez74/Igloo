@@ -58,6 +58,8 @@ import {
   showActionFailed,
 } from "@/lib/toast-helpers";
 import { cn, codePointLength, describedBy, getInitials } from "@/lib/utils";
+import type { ApiResponseType } from "@/types/api";
+import type { AuthUser } from "@/types/user";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import { useFocusHandoff } from "@/hooks/useFocusHandoff";
 import QuickConnectApproveCard from "@/components/settings/QuickConnectApproveCard";
@@ -163,50 +165,34 @@ function AccountSettings() {
     setErrors(current => ({ ...current, [field]: undefined }));
   };
 
-  const updateNameMutation = useSessionMutation({
-    mutationFn: (newName: string) => updateUserName(newName),
-    onError: (err) => {
-      showActionFailed(
-        "update name",
-        err instanceof Error ? err.message : "An error occurred",
-      );
+  // The name, email and upload mutations differ only in these three.
+  const profileOutcome = (field: AccountErrorField, action: string, success: string) => ({
+    onError: (err: unknown) => {
+      showActionFailed(action, err instanceof Error ? err.message : "An error occurred");
     },
-    onSuccess: (res) => {
+    onSuccess: (res: ApiResponseType<{ user: AuthUser }>) => {
       if (res.error) {
         setErrors(current => ({
           ...current,
-          name: apiErrorMessage(res, "Failed to update name."),
+          [field]: apiErrorMessage(res, `Failed to ${action}.`),
         }));
-        showActionFailed("update name", res);
+        showActionFailed(action, res);
       } else {
-        clearError("name");
-        showSuccess("Name updated successfully");
+        clearError(field);
+        showSuccess(success);
         setSignedInUser(queryClient, res.data.user);
       }
     },
   });
 
+  const updateNameMutation = useSessionMutation({
+    mutationFn: (newName: string) => updateUserName(newName),
+    ...profileOutcome("name", "update name", "Name updated successfully"),
+  });
+
   const updateEmailMutation = useSessionMutation({
     mutationFn: (newEmail: string) => updateUserEmail(newEmail),
-    onError: (err) => {
-      showActionFailed(
-        "update email",
-        err instanceof Error ? err.message : "An error occurred",
-      );
-    },
-    onSuccess: (res) => {
-      if (res.error) {
-        setErrors(current => ({
-          ...current,
-          email: apiErrorMessage(res, "Failed to update email."),
-        }));
-        showActionFailed("update email", res);
-      } else {
-        clearError("email");
-        showSuccess("Email updated successfully");
-        setSignedInUser(queryClient, res.data.user);
-      }
-    },
+    ...profileOutcome("email", "update email", "Email updated successfully"),
   });
 
   // Password update mutation
@@ -322,25 +308,7 @@ function AccountSettings() {
 
   const uploadAvatarMutation = useSessionMutation({
     mutationFn: (file: File) => uploadUserAvatar(file),
-    onError: (err) => {
-      showActionFailed(
-        "upload avatar",
-        err instanceof Error ? err.message : "An error occurred",
-      );
-    },
-    onSuccess: (res) => {
-      if (res.error) {
-        setErrors(current => ({
-          ...current,
-          avatarUpload: apiErrorMessage(res, "Failed to upload avatar."),
-        }));
-        showActionFailed("upload avatar", res);
-      } else {
-        clearError("avatarUpload");
-        showSuccess("Avatar uploaded successfully");
-        setSignedInUser(queryClient, res.data.user);
-      }
-    },
+    ...profileOutcome("avatarUpload", "upload avatar", "Avatar uploaded successfully"),
   });
 
   const handleSaveProfile = async (event: SubmitEvent<HTMLFormElement>) => {

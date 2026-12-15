@@ -686,20 +686,8 @@ export const updateTrailerPreferences = (data: UpdateTrailerPreferencesRequest) 
     body: data,
   });
 
-export const triggerMusicScan = () =>
-  apiRequest<{ message: string }>("/api/settings/scan/music", {
-    method: "POST",
-  });
-
-export const triggerMovieScan = () =>
-  apiRequest<{ message: string }>("/api/settings/scan/movies", {
-    method: "POST",
-  });
-
-export const triggerShowScan = () =>
-  apiRequest<{ message: string }>("/api/settings/scan/shows", {
-    method: "POST",
-  });
+export const triggerScan = (library: "movies" | "music" | "shows") =>
+  apiRequest<{ message: string }>(`/api/settings/scan/${library}`, { method: "POST" });
 
 export const adminCreateUser = (data: AdminCreateUserRequest) =>
   apiRequest<{ user: AdminUserType }>("/api/admin/users", {
