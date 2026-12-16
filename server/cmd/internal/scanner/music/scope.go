@@ -59,47 +59,29 @@ func (s *Scanner) refreshScope(ctx context.Context, scan *musicScanContext) erro
 	return nil
 }
 
-func scopedPage[Row, In any](scope *musicScope, after int64, all func() ([]Row, error), in func(*musicScope) ([]In, error), convert func(In) Row) ([]Row, error) {
-	if scope == nil {
-		return all()
+func (s *Scanner) appleAlbumCandidates(ctx context.Context, scan *musicScanContext, after int64) ([]database.MusicAppleAlbumCandidatesRow, error) {
+	if scan.scope == nil {
+		return s.Queries.MusicAppleAlbumCandidates(ctx, after)
 	}
+	// A scoped pass reads its whole set as one page.
 	if after != 0 {
 		return nil, nil
 	}
-	rows, err := in(scope)
+	rows, err := s.Queries.MusicAppleAlbumCandidatesIn(ctx, scan.scope.albums)
 	if err != nil {
 		return nil, err
 	}
-	page := make([]Row, 0, len(rows))
+	page := make([]database.MusicAppleAlbumCandidatesRow, 0, len(rows))
 	for _, row := range rows {
-		page = append(page, convert(row))
+		page = append(page, database.MusicAppleAlbumCandidatesRow(row))
 	}
 	return page, nil
 }
 
-func scopedCount[Row any](scope *musicScope, countAll func() (int64, error), firstPage func() ([]Row, error)) (int64, error) {
-	if scope == nil {
-		return countAll()
-	}
-	rows, err := firstPage()
-	return int64(len(rows)), err
-}
-
-func (s *Scanner) appleAlbumCandidates(ctx context.Context, scan *musicScanContext, after int64) ([]database.MusicAppleAlbumCandidatesRow, error) {
-	return scopedPage(scan.scope, after,
-		func() ([]database.MusicAppleAlbumCandidatesRow, error) {
-			return s.Queries.MusicAppleAlbumCandidates(ctx, after)
-		},
-		func(scope *musicScope) ([]database.MusicAppleAlbumCandidatesInRow, error) {
-			return s.Queries.MusicAppleAlbumCandidatesIn(ctx, scope.albums)
-		},
-		func(row database.MusicAppleAlbumCandidatesInRow) database.MusicAppleAlbumCandidatesRow {
-			return database.MusicAppleAlbumCandidatesRow(row)
-		})
-}
-
 func (s *Scanner) countAppleAlbumCandidates(ctx context.Context, scan *musicScanContext) (int64, error) {
-	return scopedCount(scan.scope,
-		func() (int64, error) { return s.Queries.CountMusicAppleAlbumCandidates(ctx) },
-		func() ([]database.MusicAppleAlbumCandidatesRow, error) { return s.appleAlbumCandidates(ctx, scan, 0) })
+	if scan.scope == nil {
+		return s.Queries.CountMusicAppleAlbumCandidates(ctx)
+	}
+	rows, err := s.appleAlbumCandidates(ctx, scan, 0)
+	return int64(len(rows)), err
 }

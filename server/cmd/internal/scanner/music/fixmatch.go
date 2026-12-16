@@ -37,6 +37,16 @@ func fixLookupContext(ctx context.Context) (context.Context, context.CancelFunc)
 	return context.WithTimeout(providerhttp.WithPriority(ctx), fixLookupBudget)
 }
 
+// matchEntityError reports a missing album or musician row as
+// ErrMatchEntityNotFound.
+func matchEntityError(err error) error {
+	missing := errors.Is(err, sql.ErrNoRows)
+	if missing {
+		return ErrMatchEntityNotFound
+	}
+	return err
+}
+
 func providerFailed(err error) error {
 	return fmt.Errorf("%w: %w", ErrMatchProviderFailed, err)
 }
@@ -65,11 +75,8 @@ func (s *Scanner) FixAlbumMatch(ctx context.Context, albumID int64, provider, id
 
 func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzService, albumID int64, groupID string) error {
 	row, err := s.Queries.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrMatchEntityNotFound
-	}
 	if err != nil {
-		return err
+		return matchEntityError(err)
 	}
 	lookupCtx, cancel := fixLookupContext(ctx)
 	releases, err := service.GroupReleases(lookupCtx, groupID)
@@ -92,11 +99,8 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 	var tracks []int64
 	err = s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMatchEntityNotFound
-		}
 		if err != nil {
-			return err
+			return matchEntityError(err)
 		}
 		tracks, err = dropAlbumLookupMatches(ctx, q, albumID, current.MatchedReleaseGroupID.String != release.GroupID, false)
 		if err != nil {
@@ -129,11 +133,8 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 
 func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, albumID int64, id string) error {
 	_, err := s.Queries.GetMusicAlbumSpotifyLookup(ctx, albumID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrMatchEntityNotFound
-	}
 	if err != nil {
-		return err
+		return matchEntityError(err)
 	}
 	lookupCtx, cancel := fixLookupContext(ctx)
 	album, err := service.GetAlbum(lookupCtx, spotifyapi.ID(id))
@@ -149,11 +150,8 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 	runID := s.Now().UnixMilli()
 	err = s.tx.Run(ctx, func(q *database.Queries) error {
 		_, err := q.GetMusicAlbumSpotifyLookup(ctx, albumID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMatchEntityNotFound
-		}
 		if err != nil {
-			return err
+			return matchEntityError(err)
 		}
 		release, claimed, err := spotifyAlbumClaim(ctx, q, albumID, album.ID.String())
 		if err != nil {
@@ -255,11 +253,8 @@ func (s *Scanner) ResetAlbumMatch(ctx context.Context, albumID int64) error {
 func (s *Scanner) RefreshAlbum(ctx context.Context, albumID int64) error {
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		_, err := q.GetMusicAlbumMusicBrainzLookup(ctx, albumID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMatchEntityNotFound
-		}
 		if err != nil {
-			return err
+			return matchEntityError(err)
 		}
 		return q.DeleteMusicAlbumLookupOutcomes(ctx, albumID)
 	}, nil)
@@ -282,11 +277,8 @@ func (s *Scanner) albumFixed(albumID int64, tracks []int64) {
 func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provider, id string) error {
 	settings := s.LookupSettings()
 	_, err := s.Queries.GetMusicianLookup(ctx, musicianID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrMatchEntityNotFound
-	}
 	if err != nil {
-		return err
+		return matchEntityError(err)
 	}
 	switch provider {
 	case musicProviderMusicBrainz:
@@ -359,11 +351,8 @@ func (s *Scanner) saveMusicianFix(ctx context.Context, musicianID int64, provide
 	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, musicianID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMatchEntityNotFound
-		}
 		if err != nil {
-			return err
+			return matchEntityError(err)
 		}
 		err = dropMusicianLookupMatches(ctx, q, current, keepArtFor)
 		if err != nil {
@@ -426,11 +415,8 @@ func (s *Scanner) ResetMusicianMatch(ctx context.Context, musicianID int64) erro
 	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, musicianID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMatchEntityNotFound
-		}
 		if err != nil {
-			return err
+			return matchEntityError(err)
 		}
 		_, err = q.SetMusicianMatchLock(ctx, database.SetMusicianMatchLockParams{ID: musicianID})
 		if err != nil {
@@ -454,11 +440,8 @@ func (s *Scanner) RefreshMusician(ctx context.Context, musicianID int64) error {
 	var albums []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		musician, err := q.GetMusicianLookup(ctx, musicianID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMatchEntityNotFound
-		}
 		if err != nil {
-			return err
+			return matchEntityError(err)
 		}
 		err = q.DeleteMusicianLookupOutcomes(ctx, musicianID)
 		if err != nil {
