@@ -5,6 +5,7 @@ package tmdbmatch
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -50,15 +51,10 @@ func (c *Candidates) Add(ranked []*Match) {
 
 // Best returns the top candidate; ties break by score, title, then TMDB id.
 func (c *Candidates) Best() *Match {
-	ranked := make([]*Match, 0, len(c.best))
-	for _, candidate := range c.best {
-		ranked = append(ranked, candidate)
-	}
-	slices.SortFunc(ranked, Compare)
-	if len(ranked) == 0 {
+	if len(c.best) == 0 {
 		return nil
 	}
-	return ranked[0]
+	return slices.MinFunc(slices.Collect(maps.Values(c.best)), Compare)
 }
 
 func Compare(a, b *Match) int {
@@ -125,7 +121,7 @@ func scoreCandidate(normalizedTarget, targetSequel string, targetYear int, movie
 		switch {
 		case movieYear == targetYear:
 			score += yearMatchScore
-		case movieYear > 0 && absInt(movieYear-targetYear) == 1:
+		case movieYear > 0 && (movieYear == targetYear-1 || movieYear == targetYear+1):
 			score += 12
 		case movieYear > 0:
 			score -= 15
@@ -154,16 +150,8 @@ func NormalizeTitleForSearch(title string) string {
 		token = strings.Trim(token, ".,!?:;'+\"")
 		token = strings.ReplaceAll(token, "'", "")
 		token = strings.ReplaceAll(token, "-", "")
-		if token == "" {
-			continue
-		}
-		if helpers.IsMovieReleaseNoiseToken(token) {
-			continue
-		}
-		if isBracketedReleaseGroupToken(token) {
-			continue
-		}
-		if isTechnicalToken(token) {
+		noise := token == "" || helpers.IsMovieReleaseNoiseToken(token) || isBracketedReleaseGroupToken(token) || isTechnicalToken(token)
+		if noise {
 			continue
 		}
 		cleaned = append(cleaned, token)
@@ -236,11 +224,4 @@ func sequelIndicator(title string) string {
 		}
 	}
 	return ""
-}
-
-func absInt(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
 }
