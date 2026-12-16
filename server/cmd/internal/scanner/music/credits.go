@@ -23,8 +23,6 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	credits := compoundArtistCredits{
 		hasComma: strings.Contains(artistTag, ","),
 	}
-	seen := make(map[string]struct{}, len(commaParts))
-
 	for i, commaPart := range commaParts {
 		// An Oxford comma leaves the last name its " & " ("A, B, & C"). A first
 		// name that opens with one ("& Juliet Cast") keeps it.
@@ -39,19 +37,25 @@ func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 			}
 
 			credits.occurrences = append(credits.occurrences, part)
-			cacheKey := scanner.NormalizedScanCacheKey(part)
-			_, exists := seen[cacheKey]
-			if exists {
-				credits.hasDuplicate = true
-				continue
-			}
-
-			seen[cacheKey] = struct{}{}
-			credits.parts = append(credits.parts, part)
 		}
 	}
-
+	credits.dedupe()
 	return credits
+}
+
+// dedupe sets parts to the occurrences without repeated names, first one kept.
+func (credits *compoundArtistCredits) dedupe() {
+	credits.parts, credits.hasDuplicate = nil, false
+	seen := make(map[string]bool, len(credits.occurrences))
+	for _, occurrence := range credits.occurrences {
+		key := scanner.NormalizedScanCacheKey(occurrence)
+		if seen[key] {
+			credits.hasDuplicate = true
+			continue
+		}
+		seen[key] = true
+		credits.parts = append(credits.parts, occurrence)
+	}
 }
 
 // Finds where a credit names its featured artists ("A feat. B", "A (ft. B)",
@@ -238,17 +242,7 @@ func protectedCredits(credit string, anchors creditAnchors, companions bool) com
 	}
 	// Each occurrence of a known name got a placeholder of its own, so the
 	// parts and their duplicates are found again from the restored names.
-	credits.parts, credits.hasDuplicate = nil, false
-	seen := make(map[string]bool, len(credits.occurrences))
-	for _, occurrence := range credits.occurrences {
-		key := scanner.NormalizedScanCacheKey(occurrence)
-		if seen[key] {
-			credits.hasDuplicate = true
-			continue
-		}
-		seen[key] = true
-		credits.parts = append(credits.parts, occurrence)
-	}
+	credits.dedupe()
 	return credits
 }
 
@@ -333,7 +327,7 @@ func newCreditAnchors(albumArtist, lead string) creditAnchors {
 	var anchors creditAnchors
 	add := func(name string) {
 		key := scanner.NormalizedScanCacheKey(name)
-		added := anchors.hasKey(key)
+		added := slices.Contains(anchors, key)
 		if key != "" && !added {
 			anchors = append(anchors, key)
 		}
@@ -360,11 +354,7 @@ func newCreditAnchors(albumArtist, lead string) creditAnchors {
 }
 
 func (anchors creditAnchors) has(name string) bool {
-	return len(anchors) > 0 && anchors.hasKey(scanner.NormalizedScanCacheKey(name))
-}
-
-func (anchors creditAnchors) hasKey(key string) bool {
-	return slices.Contains(anchors, key)
+	return len(anchors) > 0 && slices.Contains(anchors, scanner.NormalizedScanCacheKey(name))
 }
 
 // A guest on the artist's own album ("Anitta & Shakira") splits whatever the
