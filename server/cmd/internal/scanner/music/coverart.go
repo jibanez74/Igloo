@@ -157,16 +157,14 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 	status, changed := musicStatusUnmatched, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumCoverArtLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			status = lookupSkipped
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// A match fixed meanwhile gave the album another release group: what
 		// was found for this one is not its.
-		if current.MusicbrainzReleaseGroupID != row.MusicbrainzReleaseGroupID {
+		stale := gone || current.MusicbrainzReleaseGroupID != row.MusicbrainzReleaseGroupID
+		if stale {
 			status = lookupSkipped
 			return nil
 		}

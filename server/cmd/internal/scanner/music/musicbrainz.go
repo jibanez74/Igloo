@@ -408,13 +408,12 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 	keepsFixed := row.MatchLocked.Valid && match.release == nil
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumMusicBrainzLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
-		if current.MatchLocked != row.MatchLocked || musicBrainzBasis(current) != musicBrainzBasis(row) {
+		stale := gone || current.MatchLocked != row.MatchLocked || musicBrainzBasis(current) != musicBrainzBasis(row)
+		if stale {
 			return nil
 		}
 		saved = true

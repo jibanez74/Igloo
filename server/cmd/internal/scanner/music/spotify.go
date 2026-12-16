@@ -336,16 +336,15 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 	var invalidated []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		album, err := q.GetMusicAlbumSpotifyLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// Besides this stage only Fix match sets the id. A fix can run beside
 		// the stage or a scan, so the album as the stage read it must still
 		// be the album as it is.
-		if album.SpotifyID != row.SpotifyID || album.MatchLocked != row.MatchLocked {
+		stale := gone || album.SpotifyID != row.SpotifyID || album.MatchLocked != row.MatchLocked
+		if stale {
 			return nil
 		}
 		status = musicStatusFailed
@@ -806,16 +805,14 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 	changed, skipped := false, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			skipped = true
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// An artist that lost its last credit during the search, as a
 		// deleted album takes them, is not looked up.
-		if !current.Credited || current.SpotifyID != row.SpotifyID || current.MatchLocked != row.MatchLocked {
+		stale := gone || !current.Credited || current.SpotifyID != row.SpotifyID || current.MatchLocked != row.MatchLocked
+		if stale {
 			skipped = true
 			return nil
 		}
