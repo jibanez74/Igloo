@@ -1,7 +1,9 @@
 # Known issues
 
-Problems found and deliberately left unfixed, each with enough detail to act on it without
-rediscovering it. The Playback entry was still open on 2026-11-03.
+The Igloo backlog: open bugs, performance work and suspected problems in the server and the web
+client, each with enough detail to act on it without rediscovering it. Entries were last checked
+against the code on 2026-12-16 (dev 891f8665). The Android TV client keeps its own backlog in the
+IglooTV repository.
 
 When a fix lands, delete its entry in the same change. When adding one, put it under the section
 it belongs to and cover:
@@ -10,6 +12,9 @@ it belongs to and cover:
 - how to reproduce it;
 - what is known about the cause, and what is not;
 - where to look, or the options for a fix.
+
+Entries under "Unconfirmed" come from reading the code. Confirm one with a real run before you fix
+it, then move it to its section or delete it.
 
 ## Playback
 
@@ -31,6 +36,113 @@ before FFmpeg starts.
 Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay every copy-video
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
+
+### Subtitle extraction gives up after 60 s on very large files
+
+`GET …/subtitles/{index}/web.vtt` extracts the track with FFmpeg under
+`subtitleExtractTimeout` (60 s, `server/cmd/api/subtitle_handler.go`). On 2026-12-14 the first
+request for an SRT track of a 7 GB 4K MKV (Cast Away, on swifty) took 40 s, so a larger or slower
+file can run out of time. FFmpeg is then killed and the request gets a 500 "failed to extract
+subtitle track". Nothing is cached after a failure (`generation_cache.go`), so each retry reads the
+file again from the start. The background track-copy cache (`subtitle_track_cache.go`, 30 s gate,
+3 h budget) makes later requests fast once its copy exists. Options: a larger budget, or answer
+the first request from the track copy once it is ready.
+
+### Two seeks inside one settle window can lose the newer target
+
+Read from the code on 2026-12-16 and not reproduced. In HLS mode, `VideoPlayer.tsx` holds a far
+seek-bar seek for `HLS_SEEK_SETTLE_MS` (250 ms) before it reports the rebase. `elementSeeking` (the
+element's `seeking` event) always replaces the current seek run. If an in-page drag sets
+`currentTime` and its `seeking` event arrives after a far click has started a held run, the held run
+is replaced. `reportSeekRun` then sees a target inside the session and reports nothing, so the far
+seek is lost. A PiP or native-scrubber seek in the same window behaves the same way, and the order
+the events arrive in decides which target wins. The intended rule is that the viewer's latest input
+wins. Ignore the page's own `currentTime` writes, `applyStartTime` and hls.js gap nudges. Do not
+cancel the run on every `seeking` event, because that drops far seeks. Where to look:
+`elementSeeking`, `startSeekRun`, `reportSeekRun` and the imperative `seek`.
+
+### Watch room: a seek during media recovery, and a pause the browser starts
+
+Both were declined in #361. After an in-place hls.js media recovery, `handleEmptied` in
+`useWatchRoomConnection.ts` queues the room's playback state until metadata loads. A viewer seek in
+that window (`seek` in `WatchRoomPage.tsx`) clears the queue. If the element drops the early
+`currentTime`, only the server's seek echo restores the target. Whether the element drops it needs
+a browser run.
+
+On the personal player, `viewerPausedRef` (`VideoPlaybackPage.tsx`) is set only by the viewer's
+Pause (`pauseVideo`). A pause the browser starts (`onPause`) does not set it, so the page cannot
+tell that pause apart from one that happened while the viewer still meant to play. Whether that
+changes what happens after a mode switch (`switchModeAfterFailure`) has not been checked in a
+browser.
+
+### HEVC copy: two limits left for the real Mac check
+
+Both were declined when #307 added `video_codecs=hevc`. hls.js 1.7 handles
+`MEDIA_SOURCE_REQUIRES_RESET` internally and resets the element before any app listener runs, so the
+position and play state cannot be saved first. The app has no listener for it. HDR support is read
+once, when `web/src/lib/browser-capabilities.ts` loads (`matchMedia("(dynamic-range: high)")`), so
+moving the window to another display does not change it. No Safari or Chrome run on a real Mac has
+checked the HEVC path yet.
+
+## Server
+
+### A panic in a scanner goroutine stops the server
+
+No non-test code under `server/cmd` calls `recover()`. chi's `middleware.Recoverer` covers HTTP
+handlers only. The scan and watcher goroutines have no guard: `Launcher.launch` in `scanner/scanner.go`,
+`RunWorkers` in `scanner/workers.go`, `lookups.startLocked` in `scanner/music/background.go`, and the
+goroutines in `scanner/watch/` and `scanner/status.go`. A panic in any of them ends the process. One
+case was found and fixed in #225 (an Apple album deleted between two queries indexed
+`collections[0]`). Others remain possible wherever code assumes that rows read by separate
+statements still agree. Fix: recover in each launcher, log the panic, and let the run finish as
+failed. `Launcher.launch` must also reset `running` and call `finish`.
+
+### The watch-room WebSocket joins the shutdown wait group without a check
+
+`WatchRoomWebSocket` (`server/cmd/api/watch_room_ws.go`) calls `app.Wait.Add(1)` after the upgrade
+without checking for shutdown. `Server.Shutdown` does not wait for hijacked connections, so a socket
+upgraded just as shutdown begins can call `Add` while `shutdown.go` is already in
+`app.Wait.Wait()`. That is the misuse `addWorkUnlessShuttingDown` (`hls_registry.go`) prevents for
+the HLS and WebVTT paths (#363). The window is small: once `WatchRoomHub.Shutdown` sets `closed`,
+`connect` refuses the client and the handler returns. Fix: take the same guard before the upgrade or
+before `Add`.
+
+### The movie scanner imports trailers and extras as movies
+
+The movie walk (`scanner/movie/pipeline.go`, through `scanner.WalkRun` and `visitMediaFile`) filters
+by video extension only. A local `Movie-trailer.mkv`, a `sample` file or an `extras/` folder next to
+a film is scanned, matched and listed as a movie of its own. Nothing in the scanner looks for
+"trailer", "sample" or "extras". The filter has to cover watcher walks (`walkChanges`) as well as
+full scans. Document the rule in `docs/library-scanning.md`.
+
+### The watch-room Origin check ignores forwarded headers
+
+`isAllowedWatchRoomOrigin` (`watch_room_ws.go`) compares the `Origin` host with `r.Host` and
+accepts http or https. A reverse proxy that keeps the Host header works. One that rewrites Host
+(for example a path-based proxy or a different upstream port) has every WebSocket refused.
+`TRUSTED_PROXIES` is used only for the client IP. `docs/openapi.json` documents the Host
+requirement. Fix: when the request comes from a trusted proxy, read `X-Forwarded-Host` (and
+`X-Forwarded-Proto`).
+
+### FFmpeg can outlive a crashed server on macOS
+
+On Linux, FFmpeg children get `Setpgid` and `Pdeathsig: SIGKILL`
+(`internal/ffmpeg/process_attr_linux.go`), so they die with the server. macOS has no `Pdeathsig`
+(`process_attr_darwin.go` sets `Setpgid` only). After a crash or SIGKILL, an HLS or subtitle FFmpeg
+keeps running until its input ends. A clean shutdown is fine there, because it stops every session.
+Options: on start, kill FFmpeg processes left over from a previous run, or have the child watch its
+parent's pipe.
+
+## Performance
+
+### Two handlers make lookups that could be one query
+
+`movie.Scanner.persistEnrichment` (`scanner/movie/persistence.go`) runs `GetMovieByPath`,
+`GetMovieFileFingerprint` and `HasMovieTmdbRetry` one after another in its transaction.
+`JoinWatchRoom` (`server/cmd/api/watch_room_handler.go`) runs `GetWatchRoomByID` and then
+`IsWatchRoomMember`. Both were deferred in the query audits (#169, #226) because these paths are
+rare. Each can be one sqlc query in `server/sqlc/queries`. Measure before and after, as those audits
+did.
 
 ## Music
 
@@ -83,3 +195,59 @@ alone, and Alpha One sorts as `Two, Beta`. Found by the council review of the mu
 branch on 2026-12-05, reproduced with the pinned ffprobe and a hand-built FLAC. Fixing it needs
 the Vorbis comments read directly (a FLAC/Ogg comment reader beside `isobmff`), not through
 ffprobe; `resolution.go`'s `sortGap` only sees a blank written inside one value (`A;;B`).
+
+### A credit starting with His, Her or Their is never split
+
+`companionCredit` (`scanner/music/credits.go`) treats any name of two or more words starting with
+"his", "her" or "their" as a backing band (`Bill Haley & His Comets`). On Low's album,
+`Low & His Name Is Alive` therefore stays a single credit. The reverse order splits only because the
+possessive part is the album artist (`resolution_test.go`). Do not fix this by requiring a group
+noun after the pronoun: real bands such as `His Comets`, `His Royal Canadians` and
+`His Texas Playboys` have none. A fix needs a list of real cases first. The music scanner was closed
+on 2026-12-05, and this was accepted then.
+
+### Play events are sent once and never report a finished track
+
+`AudioPlayerContext.tsx` checks every 5 s and records one play per track (`recordPlayEvent`)
+once 30 s have played or the track reaches 80%. `completed` is `progress >= 0.8` at that moment, so
+it is `false` for any track longer than about 37 s, and nothing is sent when a track ends. No server
+query reads `completed` (`server/sqlc/queries/user_stats.sql` only inserts it), so nothing breaks
+today. A stat built on it would be wrong. Fix: send a second report on `ended`, or drop the field.
+
+### Reordering part of a playlist can tie positions
+
+`ReorderPlaylistTracks` (`server/cmd/api/track_playlist_handler.go`) sets each listed track's
+position to its index in `track_ids`. Tracks left out keep their old positions and can tie with
+the new ones. Reads order by `position, id`, so a tie shows in insertion order, which may not be
+what the user dragged. Duplicate ids are accepted, and the last index wins. `docs/openapi.json`
+documents this. Fix: require the full track set, or renumber the omitted tracks after the listed
+ones.
+
+## Unconfirmed
+
+### The music queue may be lost when a session re-check fails
+
+`routes/_auth/route.tsx` re-checks the signed-in user on navigation once the cached user is more
+than a minute old (`signedInUser`). On a non-401 failure (server down or unreachable) it throws, and
+`errorComponent: AppLoadError` replaces `AuthLayout`. That unmounts `AudioPlayerProvider`, which
+holds the queue in state, so the queue and the playing track would be lost. Check in a browser by
+stopping the server while music plays and navigating after a minute. A fix would keep the player
+above that route's error boundary, or handle the failure inside the shell.
+
+### Other suspects from reading the code
+
+Each needs a real run before it counts as a bug:
+
+- **Direct-play stall guard in a hidden tab.** `useStreamWindow` starts a 10 s timer that only
+  `loadedmetadata` cancels, without checking page visibility. A background tab where the browser
+  defers media loading could fall back to remux for no reason.
+- **Play after `ended` in HLS.** There is no replay handler. Play seeks to element 0, which is the
+  session origin, so after a rebase it may restart from the origin instead of the title start.
+- **Remux resume short of the saved position.** The HLS start is the saved position minus 10 s, and
+  `X-Igloo-Actual-Start` corrects the offset, so the resume lands correctly if the header matches
+  the keyframe FFmpeg used.
+- **Safari rejecting music `play()`.** `playMediaElement` (`web/src/lib/audio-utils.ts`) swallows
+  every rejection, including `NotAllowedError`, so the player stays paused without a message.
+- **Safari fullscreen on teardown.** `useVideoFullscreen` exits WebKit fullscreen only on toggle and
+  Escape. When the player unmounts it resets its own mode but never calls
+  `tryWebKitVideoExitFullscreen`.
