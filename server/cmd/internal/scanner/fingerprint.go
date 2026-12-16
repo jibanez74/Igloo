@@ -81,10 +81,6 @@ func (r *FileInspection) ReadAt(p []byte, off int64) (int, error) {
 	return r.file.ReadAt(p, off)
 }
 
-func FingerprintOf(info os.FileInfo) FileFingerprint {
-	return fingerprintFromInfo(info)
-}
-
 func (f FileFingerprint) ChangedAt() time.Time {
 	return time.Unix(0, max(f.MtimeNS, f.CtimeNS))
 }
@@ -119,7 +115,7 @@ func inspectFile(ctx context.Context, path string, previous *FileFingerprint, no
 	if !regular {
 		return nil, fmt.Errorf("not a regular file: %s", path)
 	}
-	observed := fingerprintFromInfo(info)
+	observed := FingerprintOf(info)
 	eligible := observed.ChangedAt().Add(quietPeriod)
 	r := &FileInspection{path: path, Fingerprint: observed}
 	observedAt := now()
@@ -165,7 +161,7 @@ func (r *FileInspection) open(ctx context.Context) error {
 	if err != nil {
 		return inspectionPathError(err)
 	}
-	r.entry = fingerprintFromInfo(entry)
+	r.entry = FingerprintOf(entry)
 	r.resolvedPath, err = filepath.EvalSymlinks(r.path)
 	if err != nil {
 		return inspectionPathError(err)
@@ -238,7 +234,7 @@ func (r *FileInspection) Validate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	observed := fingerprintFromInfo(info)
+	observed := FingerprintOf(info)
 	stable := info.Mode().IsRegular() && sameFileMetadata(r.Fingerprint, observed)
 	if !stable {
 		return &FileDeferral{Reason: FileChanged, Fingerprint: observed}
@@ -247,7 +243,7 @@ func (r *FileInspection) Validate(ctx context.Context) error {
 	if err != nil {
 		return inspectionPathError(err)
 	}
-	observed = fingerprintFromInfo(info)
+	observed = FingerprintOf(info)
 	stable = info.Mode().IsRegular() && sameFileMetadata(r.Fingerprint, observed)
 	if !stable {
 		return &FileDeferral{Reason: FileChanged, Fingerprint: observed}
@@ -260,7 +256,7 @@ func (r *FileInspection) Validate(ctx context.Context) error {
 	if err != nil {
 		return inspectionPathError(err)
 	}
-	stable = resolved == r.resolvedPath && sameFileMetadata(r.entry, fingerprintFromInfo(entry))
+	stable = resolved == r.resolvedPath && sameFileMetadata(r.entry, FingerprintOf(entry))
 	if !stable {
 		return &FileDeferral{Reason: FileChanged, Fingerprint: observed}
 	}

@@ -17,7 +17,7 @@ func (s *Scanner) cleanupMissingMusic(ctx context.Context, scan *musicScanContex
 
 func (s *Scanner) deleteMissingTrack(ctx context.Context, scan *musicScanContext, reconciliation *scanner.Reconciliation, file scanner.CatalogFile) (bool, error) {
 	var left sql.NullInt64
-	deleted, err := reconciliation.DeleteConfirmed(ctx, s.tx, file, func(qtx *database.Queries) (bool, error) {
+	deleted, err := reconciliation.WhileMissing(ctx, s.tx, file, func(qtx *database.Queries) (bool, error) {
 		album, artists, found, err := trackContributions(ctx, qtx, file.Path)
 		if err != nil || !found {
 			return false, err

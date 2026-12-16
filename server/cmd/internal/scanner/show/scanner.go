@@ -555,7 +555,7 @@ func (s *Scanner) deleteMissing(ctx context.Context, r *scanner.Reconciliation, 
 	// The delete cascades the episode links, so read the ids the caches key on
 	// first and evict only once the deletion is durable.
 	var episodeIDs []int64
-	return r.DeleteConfirmed(ctx, s.tx, file, func(q *database.Queries) (bool, error) {
+	return r.WhileMissing(ctx, s.tx, file, func(q *database.Queries) (bool, error) {
 		linked, err := q.GetShowFileEpisodeIDs(ctx, file.ID)
 		if err != nil {
 			return false, err

@@ -49,19 +49,10 @@ func (c ScanCache[K, V]) Overlay() ScanCache[K, V] {
 
 func (c ScanCache[K, V]) Get(k K) (V, bool) {
 	v, ok := c.local[k]
-	if ok {
-		return v, true
-	}
-
-	if c.base != nil {
+	if !ok {
 		v, ok = c.base[k]
-		if ok {
-			return v, true
-		}
 	}
-
-	var zero V
-	return zero, false
+	return v, ok
 }
 
 func (c ScanCache[K, V]) Set(k K, v V) {
@@ -227,28 +218,33 @@ func WalkMediaLibraryContext(
 			return nil
 		}
 
-		ext := helpers.FileExtension(path)
-		if !validExts[ext] {
-			return nil
-		}
-
-		var info fs.FileInfo
-		isSymlink := entry.Type()&fs.ModeSymlink != 0
-		if isSymlink {
-			info, err = os.Stat(path)
-		} else {
-			info, err = entry.Info()
-		}
-		if err != nil {
-			onError(path, fmt.Errorf("failed to get file info for %s: %w", path, err))
-			return nil
-		}
-
-		regular := info.Mode().IsRegular()
-		if !regular {
-			return nil
-		}
-
-		return onFile(ScanFile{Path: path, Ext: ext, Size: info.Size()})
+		return visitMediaFile(path, entry, validExts, onError, onFile)
 	})
+}
+
+// A symlink is followed; anything but a regular file is skipped.
+func visitMediaFile(path string, entry fs.DirEntry, validExts map[string]bool, onError func(path string, err error), onFile func(ScanFile) error) error {
+	ext := helpers.FileExtension(path)
+	if !validExts[ext] {
+		return nil
+	}
+
+	var info fs.FileInfo
+	var err error
+	isSymlink := entry.Type()&fs.ModeSymlink != 0
+	if isSymlink {
+		info, err = os.Stat(path)
+	} else {
+		info, err = entry.Info()
+	}
+	if err != nil {
+		onError(path, fmt.Errorf("failed to get file info for %s: %w", path, err))
+		return nil
+	}
+
+	regular := info.Mode().IsRegular()
+	if !regular {
+		return nil
+	}
+	return onFile(ScanFile{Path: path, Ext: ext, Size: info.Size()})
 }

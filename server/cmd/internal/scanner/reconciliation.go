@@ -171,7 +171,7 @@ func (r *Reconciliation) keep(recorded, mounted []string) Kept {
 	remaining := make([]CatalogFile, 0, len(r.candidates))
 	for _, file := range r.candidates {
 		point := r.mountPointOf(file, unmounted)
-		seen := r.saw(file)
+		seen := r.Seen(file.Path)
 		if point == "" || seen || r.moved[file.ID] {
 			remaining = append(remaining, file)
 			continue
@@ -216,15 +216,10 @@ func (r *Reconciliation) Seen(path string) bool {
 	return err == nil && r.seen[absolute]
 }
 
-func (r *Reconciliation) saw(file CatalogFile) bool {
-	absolute, err := filepath.Abs(file.Path)
-	return err == nil && r.seen[absolute]
-}
-
 func (r *Reconciliation) Unseen() []CatalogFile {
 	files := make([]CatalogFile, 0)
 	for _, file := range r.candidates {
-		seen := r.saw(file)
+		seen := r.Seen(file.Path)
 		if !seen && !r.moved[file.ID] {
 			files = append(files, file)
 		}
@@ -315,22 +310,10 @@ func (r *Reconciliation) DeleteUnseen(ctx context.Context, del func(CatalogFile)
 	return deleted, ctx.Err()
 }
 
-// committed runs under the scanner mutex once the deletion is durable; del
-// returns false when the catalog row no longer matches.
-func (r *Reconciliation) DeleteConfirmed(
-	ctx context.Context,
-	tx TxRunner,
-	file CatalogFile,
-	del func(*database.Queries) (bool, error),
-	committed func(),
-) (bool, error) {
-	return r.whileMissing(ctx, tx, file, del, committed)
-}
-
-// whileMissing runs change in a transaction while file is confirmed missing,
-// before and again right before commit. committed runs under the scanner
-// mutex once durable.
-func (r *Reconciliation) whileMissing(
+// WhileMissing runs change in a transaction while file is confirmed missing,
+// before and again right before commit; change returns false when the catalog
+// row no longer matches. committed runs under the scanner mutex once durable.
+func (r *Reconciliation) WhileMissing(
 	ctx context.Context,
 	tx TxRunner,
 	file CatalogFile,
