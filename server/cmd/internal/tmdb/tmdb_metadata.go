@@ -38,14 +38,12 @@ func (v TmdbVideoResult) ExtraVideoType() string {
 }
 
 func (v TmdbVideoResult) ExtraVideoSite() string {
-	switch strings.ToLower(strings.TrimSpace(v.Site)) {
-	case "youtube":
-		return "youtube"
-	case "vimeo":
-		return "vimeo"
-	default:
+	site := strings.ToLower(strings.TrimSpace(v.Site))
+	known := site == "youtube" || site == "vimeo"
+	if !known {
 		return "other"
 	}
+	return site
 }
 
 type ProductionCompany struct {
