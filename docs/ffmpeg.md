@@ -390,9 +390,9 @@ Full, unshifted output is cached by media kind, physical file ID, and absolute s
 
 A cache miss converts the track's [cached copy](#subtitle-track-cache) rather than the media file. The command above then takes the copy as input: the server probes the source container's start time, preserves the copy's timestamps with `-copyts`, and subtracts container start using `-output_ts_offset`. Do not assume all containers start at zero.
 
-When the track has no copy, the request makes one and converts it, so a single read of the media file answers it and serves every later WebVTT request and Matroska stream of that track. The copy follows the Matroska codec plan and has the track copy's own budget; the extraction budget in the [settings table](#operational-settings-and-budgets) starts after it and covers the conversion and the direct read below. This copy skips the cache gate and takes no extraction slot, because a viewer is waiting for the cues. A copy already being made of the same track, from the same path and with the same codec plan, is joined, not repeated; one begun before the file's own invalidation is not joined.
+When the track has no copy and the Matroska codec plan copies its codec unchanged (`subrip`, `ass`, `ssa`), the request makes one and converts it, so a single read of the media file answers it and serves every later WebVTT request and Matroska stream of that track. A track the plan converts to SubRip is not copied for a WebVTT request, because the SubRip in between drops markup that WebVTT keeps (ruby text, for one); a copy a stream already left is still converted. The copy has the track copy's own budget; the extraction budget in the [settings table](#operational-settings-and-budgets) starts after it and covers the conversion and the direct read below. This copy skips the cache gate and takes no extraction slot, because a viewer is waiting for the cues. A copy already being made of the same track, from the same path and with the same codec plan, is joined, not repeated; one begun before the file's own invalidation, or for a transcode directory since replaced, is not joined.
 
-The command above reads the media file directly when there is no copy to convert: the codec has no Matroska plan, no transcode directory is set or it is nearly full, the copy failed, reached its byte cap or was refused publication, or the start-time probe or the copy's conversion failed. No read of the media file starts once shutdown has begun.
+The command above reads the media file directly when there is no copy to convert: the plan does not copy the codec unchanged, no transcode directory is set or it is nearly full, the copy failed, reached its byte cap or was refused publication, or the start-time probe or the copy's conversion failed. No read of the media file starts once shutdown has begun.
 
 At serve time, positive `start` subtracts the session offset, drops cues ending before it, and clamps a cue spanning it to zero.
 
@@ -428,8 +428,10 @@ After a source-backed Matroska stream stays open through the cache gate, the ser
 Copies preserve source timestamps and use the Matroska codec plan above. They live at:
 
 ```text
-<transcode dir>/igloo-subtitle-cache/<movie|episode>/<file id>/<stream index>-<source size>-<source mtime ns>.mkv
+<transcode dir>/igloo-subtitle-cache/<movie|episode>/<file id>/<stream index>-<source size>-<source mtime ns>[-srt].mkv
 ```
+
+`-srt` marks a copy converted to SubRip. A request finds only the copy made with the plan it resolved, so a copy made with the plan of the file's rows before a rescan is not served.
 
 Publication renames a temporary file only after clean exit, an unchanged source size/mtime, unchanged transcode root, and no invalidation of that file's copies or of the whole cache since the copy began. Another file's invalidation does not refuse it, so copies made while a scan commits files are kept. Copies reaching the byte cap are discarded even if FFmpeg exits successfully. Low free space skips copying. The settings table owns the gate, concurrency, size, timeout, and retention values.
 

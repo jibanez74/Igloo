@@ -154,10 +154,6 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			name: "WebVTT through the copy of a source with a nonzero start", movieID: shiftedID, trackIndex: "0",
 			ref: subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: fixtures.ShiftedMatroska},
 		},
-		{
-			name: "WebVTT through the SubRip copy of mov_text", movieID: mp4ID, trackIndex: "0",
-			ref: subtitleTrackRef{Kind: mediaKindMovie, FileID: mp4ID, StreamIndex: subtitletestutil.MP4MovTextStream, SourcePath: fixtures.MP4, ConvertToSubRip: true},
-		},
 	}
 	for _, track := range webVTTTracks {
 		t.Run(track.name, func(t *testing.T) {
@@ -168,13 +164,6 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			if !bytes.Contains(fromMediaFile, []byte("-->")) {
 				t.Fatalf("no cues to compare:\n%s", fromMediaFile)
 			}
-			// The stream cases above cached some of these tracks.
-			earlier := app.cachedSubtitleTrack(track.ref)
-			if earlier != "" {
-				removeErr := os.Remove(earlier)
-				must.NoErr(t, removeErr, "remove the earlier copy")
-			}
-
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
 			fromNewCopy := get(t, vttPath)
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {

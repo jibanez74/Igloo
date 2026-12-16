@@ -16,13 +16,15 @@ import (
 
 // Keeps a single-track Matroska copy of each streamed subtitle track (a seek
 // reloads the stream from its start). Named by stream index, source size and
-// mtime, so a changed source simply misses.
+// mtime, so a changed source simply misses, and by the codec plan, so a copy a
+// request made with the plan of the file's rows before a rescan is not served.
 const (
 	subtitleTrackCacheDirName       = "igloo-subtitle-cache"
 	subtitleTrackCacheRetention     = 30 * 24 * time.Hour
 	subtitleTrackCacheSweepInterval = 24 * time.Hour
 	subtitleTrackExtractTimeout     = 3 * time.Hour
 	subtitleTrackCacheExt           = ".mkv"
+	subtitleTrackSubRipSuffix       = "-srt"
 	subtitleTrackTempExt            = ".tmp"
 )
 
@@ -61,7 +63,11 @@ func subtitleTrackCacheDir(transcodeRoot string, kind mediaKind, fileID int64) s
 }
 
 func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.FileInfo) string {
-	name := fmt.Sprintf("%d-%d-%d%s", ref.StreamIndex, info.Size(), info.ModTime().UnixNano(), subtitleTrackCacheExt)
+	plan := ""
+	if ref.ConvertToSubRip {
+		plan = subtitleTrackSubRipSuffix
+	}
+	name := fmt.Sprintf("%d-%d-%d%s%s", ref.StreamIndex, info.Size(), info.ModTime().UnixNano(), plan, subtitleTrackCacheExt)
 	return filepath.Join(subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID), name)
 }
 
@@ -144,14 +150,18 @@ func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
 // A WebVTT request copies here without the gate or a slot, since a viewer is
 // waiting for its cues; a scheduled copy of the same track joins that read. The
 // key holds the path and plan a request resolved, so one that read the file's
-// rows before a rescan shares nothing, and the file's generation, so no caller
-// waits on a copy its invalidation already refused.
+// rows before a rescan shares nothing, and the directory's generation, so no
+// caller waits on a copy an invalidation or a moved cache already refused.
 func (app *Application) copySubtitleTrack(ref subtitleTrackRef) {
-	dir := subtitleTrackCacheDir(app.hlsTranscodeRoot(), ref.Kind, ref.FileID)
+	transcodeRoot := app.hlsTranscodeRoot()
+	if strings.TrimSpace(transcodeRoot) == "" {
+		return
+	}
+	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
 	generation := app.subtitleTrackCacheGeneration(dir)
-	key := fmt.Sprintf("%s:%t:g%d:%s", ref.String(), ref.ConvertToSubRip, generation, ref.SourcePath)
+	key := fmt.Sprintf("%s:%d:%t:g%d:%s", dir, ref.StreamIndex, ref.ConvertToSubRip, generation, ref.SourcePath)
 	_, _, _ = app.SubtitleTrackCopyGroup.Do(key, func() (any, error) {
-		app.extractSubtitleTrackToCache(ref)
+		app.extractSubtitleTrackToCache(ref, transcodeRoot, generation)
 		return nil, nil
 	})
 }
@@ -188,17 +198,13 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 	}
 }
 
-func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef) {
-	transcodeRoot := app.hlsTranscodeRoot()
-	if strings.TrimSpace(transcodeRoot) == "" {
-		return
-	}
+// generation is the one the caller keyed the copy on, read before anything here.
+func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transcodeRoot string, generation uint64) {
 	cached := app.cachedSubtitleTrack(ref)
 	if cached != "" {
 		return
 	}
 	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
-	generation := app.subtitleTrackCacheGeneration(dir)
 	before, err := os.Stat(ref.SourcePath)
 	if err != nil {
 		return
