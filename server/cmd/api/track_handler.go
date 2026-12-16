@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -111,12 +110,7 @@ func (app *Application) GetTrackByID(w http.ResponseWriter, r *http.Request) {
 
 	track, err := app.Queries.GetTrack(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(trackNotFoundMessage), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get track", "failed to fetch track from server", "id", id)
+		app.lookupFailed(w, err, trackNotFoundMessage, "failed to get track", "failed to fetch track from server", "id", id)
 		return
 	}
 
@@ -131,12 +125,7 @@ func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
 
 	track, err := app.trackStreamFile(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(trackNotFoundMessage), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get track for streaming", "failed to fetch track from server", "id", id)
+		app.lookupFailed(w, err, trackNotFoundMessage, "failed to get track for streaming", "failed to fetch track from server", "id", id)
 		return
 	}
 

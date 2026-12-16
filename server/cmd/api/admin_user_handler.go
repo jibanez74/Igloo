@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -156,11 +155,7 @@ func (app *Application) AdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 
 	existing, err := qtx.GetUser(r.Context(), targetID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(userNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "admin: failed to fetch user for update", internalServerErrorMessage, "target_id", targetID)
+		app.lookupFailed(w, err, userNotFoundMessage, "admin: failed to fetch user for update", internalServerErrorMessage, "target_id", targetID)
 		return
 	}
 
@@ -237,11 +232,7 @@ func (app *Application) AdminDeleteUser(w http.ResponseWriter, r *http.Request) 
 
 	user, err := qtx.GetUser(r.Context(), targetID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(userNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "admin: failed to fetch user for deletion", internalServerErrorMessage, "target_id", targetID)
+		app.lookupFailed(w, err, userNotFoundMessage, "admin: failed to fetch user for deletion", internalServerErrorMessage, "target_id", targetID)
 		return
 	}
 

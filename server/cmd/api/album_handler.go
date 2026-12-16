@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"errors"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
@@ -97,12 +96,7 @@ func (app *Application) GetAlbumDetails(w http.ResponseWriter, r *http.Request) 
 
 	album, err := qtx.GetAlbumByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("album not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get album", "failed to fetch album from server", "id", id)
+		app.lookupFailed(w, err, "album not found", "failed to get album", "failed to fetch album from server", "id", id)
 		return
 	}
 
@@ -167,12 +161,7 @@ func (app *Application) DeleteAlbum(w http.ResponseWriter, r *http.Request) {
 
 	title, err := app.Queries.DeleteAlbum(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("album not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to delete album", "failed to delete album", "id", id)
+		app.lookupFailed(w, err, "album not found", "failed to delete album", "failed to delete album", "id", id)
 		return
 	}
 

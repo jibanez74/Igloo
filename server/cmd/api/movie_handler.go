@@ -363,12 +363,7 @@ func (app *Application) GetMovieDetails(w http.ResponseWriter, r *http.Request) 
 
 	movie, err := qtx.GetMovieDetails(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, getMovieLogMessage, fetchMovieMessage, "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, getMovieLogMessage, fetchMovieMessage, "id", id)
 		return
 	}
 
@@ -437,11 +432,7 @@ func (app *Application) GetMovieTechnicalDetails(w http.ResponseWriter, r *http.
 
 	movie, err := qtx.GetMovieByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, getMovieLogMessage, fetchTechnicalDetailsMessage, "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, getMovieLogMessage, fetchTechnicalDetailsMessage, "id", id)
 		return
 	}
 

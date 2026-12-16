@@ -44,12 +44,7 @@ func (app *Application) GetShowDetails(w http.ResponseWriter, r *http.Request) {
 
 	show, err := qtx.GetShowDetails(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("show not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get show", "failed to fetch show from server", "id", id)
+		app.lookupFailed(w, err, "show not found", "failed to get show", "failed to fetch show from server", "id", id)
 		return
 	}
 
@@ -152,13 +147,7 @@ func (app *Application) GetShowSeasonEpisodes(w http.ResponseWriter, r *http.Req
 		SeasonNumber: seasonNumber,
 	})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("season not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get season", "failed to fetch season from server",
-			"show_id", id, "season_number", seasonNumber)
+		app.lookupFailed(w, err, "season not found", "failed to get season", "failed to fetch season from server", "show_id", id, "season_number", seasonNumber)
 		return
 	}
 

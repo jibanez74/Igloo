@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -43,4 +44,14 @@ func (app *Application) serverError(w http.ResponseWriter, err error, logMessage
 		app.Logger.Error(logMessage, args...)
 	}
 	helpers.ErrorJSON(w, errors.New(clientMessage))
+}
+
+// lookupFailed answers a failed row read: 404 with notFoundMessage when the row
+// is missing, otherwise a logged 500.
+func (app *Application) lookupFailed(w http.ResponseWriter, err error, notFoundMessage, logMessage, clientMessage string, attrs ...any) {
+	if errors.Is(err, sql.ErrNoRows) {
+		helpers.ErrorJSON(w, errors.New(notFoundMessage), http.StatusNotFound)
+		return
+	}
+	app.serverError(w, err, logMessage, clientMessage, attrs...)
 }

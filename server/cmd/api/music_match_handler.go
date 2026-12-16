@@ -105,12 +105,8 @@ func (app *Application) SearchAlbumMatches(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	album, err := app.Queries.GetAlbumByID(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) {
-		helpers.ErrorJSON(w, errors.New("album not found"), http.StatusNotFound)
-		return
-	}
 	if err != nil {
-		app.serverError(w, err, "failed to get album", "failed to search for matches", "id", id)
+		app.lookupFailed(w, err, "album not found", "failed to get album", "failed to search for matches", "id", id)
 		return
 	}
 
@@ -234,12 +230,8 @@ func (app *Application) SearchMusicianMatches(w http.ResponseWriter, r *http.Req
 		return
 	}
 	musician, err := app.Queries.GetMusicianByID(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) {
-		helpers.ErrorJSON(w, errors.New("musician not found"), http.StatusNotFound)
-		return
-	}
 	if err != nil {
-		app.serverError(w, err, "failed to get musician", "failed to search for matches", "id", id)
+		app.lookupFailed(w, err, "musician not found", "failed to get musician", "failed to search for matches", "id", id)
 		return
 	}
 

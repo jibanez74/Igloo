@@ -188,11 +188,7 @@ func (app *Application) UpdateMoviePlaylist(w http.ResponseWriter, r *http.Reque
 		UserID:      userID,
 	})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(playlistNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to update movie playlist", updatePlaylistMessage)
+		app.lookupFailed(w, err, playlistNotFoundMessage, "failed to update movie playlist", updatePlaylistMessage)
 		return
 	}
 
