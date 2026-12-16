@@ -70,21 +70,18 @@ const (
 
 const (
 	userNotFoundMessage    = "user not found"
-	nameRequiredMessage    = "name is required"
-	emailRequiredMessage   = "email is required"
 	isAdminRequiredMessage = "is_admin is required"
 
 	// How SQLite words a unique-index collision; detects a taken email.
 	uniqueConstraintErrorFragment = "UNIQUE constraint"
 )
 
-// nameRequiredMessage and emailRequiredMessage are the empty-value errors for
-// the "name" and "email" labels.
 func validateUserField(label, value string, maxLength int) error {
 	if value == "" {
 		return errors.New(label + " is required")
 	}
-	if utf8.RuneCountInString(value) > maxLength {
+	length := utf8.RuneCountInString(value)
+	if length > maxLength {
 		return fmt.Errorf("%s must be %d characters or less", label, maxLength)
 	}
 	return nil
@@ -122,7 +119,8 @@ func (app *Application) UpdateUserName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateUserField("name", req.Name, userNameMaxLength); err != nil {
+	err := validateUserField("name", req.Name, userNameMaxLength)
+	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
 	}
@@ -163,7 +161,8 @@ func (app *Application) UpdateUserEmail(w http.ResponseWriter, r *http.Request) 
 
 	req.Email = strings.TrimSpace(req.Email)
 
-	if err := validateUserField("email", req.Email, userEmailMaxLength); err != nil {
+	err := validateUserField("email", req.Email, userEmailMaxLength)
+	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
 	}

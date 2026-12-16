@@ -534,8 +534,7 @@ func listDeletedUserRooms(ctx context.Context, qtx *database.Queries, userID int
 // Owned rooms are gone by cascade: members get room_deleted and each room's HLS
 // session is torn down here, since nothing else would stop it before its
 // 30-minute idle expiry. Rooms the user was only invited to announce the new
-// member list.
-// Runs after the delete committed, on the user row read before it.
+// member list. Runs after the delete committed, on the user row read before it.
 func (app *Application) cleanupDeletedUser(ctx context.Context, user database.User, rooms deletedUserRooms) {
 	// Committed: a client hanging up must not cancel the member-list read the
 	// announcements need.

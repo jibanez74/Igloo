@@ -65,7 +65,8 @@ func (app *Application) inTx(ctx context.Context, fn func(*database.Queries) err
 // lookupFailed answers a failed row read: 404 with notFoundMessage when the row
 // is missing, otherwise a logged 500.
 func (app *Application) lookupFailed(w http.ResponseWriter, err error, notFoundMessage, logMessage, clientMessage string, attrs ...any) {
-	if errors.Is(err, sql.ErrNoRows) {
+	missing := errors.Is(err, sql.ErrNoRows)
+	if missing {
 		helpers.ErrorJSON(w, errors.New(notFoundMessage), http.StatusNotFound)
 		return
 	}

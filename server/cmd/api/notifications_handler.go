@@ -108,9 +108,10 @@ func (app *Application) ListNotifications(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// The badge query already counts 0 unread for a non-admin.
 	rows := []database.ListNotificationsForUserRow{}
+	unreadCount := int64(0)
 	if badge.IsAdmin {
+		unreadCount = badge.UnreadCount
 		rows, err = app.Queries.ListNotificationsForUser(r.Context(), database.ListNotificationsForUserParams{
 			UserID:   userID,
 			RowLimit: notificationListLimit,
@@ -124,7 +125,7 @@ func (app *Application) ListNotifications(w http.ResponseWriter, r *http.Request
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
 			"notifications": rows,
-			"unread_count":  badge.UnreadCount,
+			"unread_count":  unreadCount,
 		},
 	})
 }

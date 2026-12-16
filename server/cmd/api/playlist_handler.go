@@ -142,7 +142,8 @@ func (app *Application) addToPlaylist(
 			rowsAffected, insertErr := insert(qtx, id)
 			if insertErr != nil {
 				found, existsErr := exists(qtx, ctx, id)
-				if existsErr == nil && !found {
+				unknown := existsErr == nil && !found
+				if unknown {
 					skipped++
 					app.Logger.Warn("skip unknown id for playlist", "playlist_id", playlistID, "id", id)
 					continue

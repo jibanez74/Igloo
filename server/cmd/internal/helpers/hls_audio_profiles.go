@@ -82,13 +82,14 @@ func HLSAudioBitrate(codec HLSAudioCodec, channels int) string {
 	}
 }
 
+var hlsDefaultChannelLayoutNames = []string{"mono", "stereo", "3.0", "4.0", "5.0"}
+
 func HLSDefaultChannelLayoutName(channels int) string {
-	names := []string{"mono", "stereo", "3.0", "4.0", "5.0"}
-	named := channels >= 1 && channels <= len(names)
+	named := channels >= 1 && channels <= len(hlsDefaultChannelLayoutNames)
 	if !named {
 		return "5.1"
 	}
-	return names[channels-1]
+	return hlsDefaultChannelLayoutNames[channels-1]
 }
 
 // The AC-3 and E-AC-3 encoders reject any other layout, and -ac picks one
