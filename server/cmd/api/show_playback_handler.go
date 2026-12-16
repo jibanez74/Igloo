@@ -183,10 +183,7 @@ func (s showEpisodeWatchProgressStore) exists(ctx context.Context, id int64) (bo
 
 func (s showEpisodeWatchProgressStore) get(ctx context.Context, userID int64, id int64) (watchProgressRow, error) {
 	row, err := s.q.GetShowEpisodeWatchProgress(ctx, database.GetShowEpisodeWatchProgressParams{UserID: userID, EpisodeID: id})
-	if err != nil {
-		return watchProgressRow{}, err
-	}
-	return watchProgressRow{ProgressSec: row.ProgressSec, DurationSec: row.DurationSec, Watched: row.Watched, UpdatedAt: row.UpdatedAt}, nil
+	return watchProgressRow(row), err
 }
 
 func (s showEpisodeWatchProgressStore) upsert(ctx context.Context, write watchProgressWrite) error {

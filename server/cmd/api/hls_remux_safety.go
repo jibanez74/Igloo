@@ -52,11 +52,9 @@ func remuxSafetyFingerprint(
 	)
 }
 
-type persistedRemuxVerdict struct {
-	Fingerprint string
-	Safe        bool
-	Reason      string
-}
+// The movie and episode verdict rows have the same fields; the movie row type
+// stands for both.
+type persistedRemuxVerdict = database.GetRemuxSafetyVerdictRow
 
 func (app *Application) readRemuxVerdictRow(ctx context.Context, source playbackSource, streamIndex int64) (persistedRemuxVerdict, error) {
 	if source.Ref.Kind == mediaKindEpisode {
@@ -64,20 +62,12 @@ func (app *Application) readRemuxVerdictRow(ctx context.Context, source playback
 			FileID:      source.FileID,
 			StreamIndex: streamIndex,
 		})
-		if err != nil {
-			return persistedRemuxVerdict{}, err
-		}
-		return persistedRemuxVerdict{Fingerprint: row.Fingerprint, Safe: row.Safe, Reason: row.Reason}, nil
+		return persistedRemuxVerdict(row), err
 	}
-
-	row, err := app.Queries.GetRemuxSafetyVerdict(ctx, database.GetRemuxSafetyVerdictParams{
+	return app.Queries.GetRemuxSafetyVerdict(ctx, database.GetRemuxSafetyVerdictParams{
 		MovieID:     source.FileID,
 		StreamIndex: streamIndex,
 	})
-	if err != nil {
-		return persistedRemuxVerdict{}, err
-	}
-	return persistedRemuxVerdict{Fingerprint: row.Fingerprint, Safe: row.Safe, Reason: row.Reason}, nil
 }
 
 func (app *Application) writeRemuxVerdictRow(ctx context.Context, source playbackSource, streamIndex int64, row persistedRemuxVerdict) error {

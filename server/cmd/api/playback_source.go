@@ -192,54 +192,41 @@ func showSubtitleAsPlayback(row database.GetShowSubtitlesByFileIDRow) database.S
 }
 
 func loadPlaybackVideoStreams(ctx context.Context, q *database.Queries, source playbackSource) ([]database.VideoStream, error) {
-	if source.Ref.Kind == mediaKindMovie {
-		return q.GetVideoStreamsByMovieID(ctx, source.FileID)
-	}
-
-	rows, err := q.GetShowVideoStreamsByFileID(ctx, source.FileID)
-	if err != nil {
-		return nil, err
-	}
-	streams := make([]database.VideoStream, len(rows))
-	for i, row := range rows {
-		streams[i] = showVideoStreamAsPlayback(row)
-	}
-	return streams, nil
+	return loadPlaybackRows(ctx, source, q.GetVideoStreamsByMovieID, q.GetShowVideoStreamsByFileID, showVideoStreamAsPlayback)
 }
 
 // The audio_track ordinal the client selects is the position in this slice.
 func loadPlaybackAudioStreams(ctx context.Context, q *database.Queries, source playbackSource) ([]database.AudioStream, error) {
-	if source.Ref.Kind == mediaKindMovie {
-		return q.GetAudioStreamsByMovieID(ctx, source.FileID)
-	}
-
-	rows, err := q.GetShowAudioStreamsByFileID(ctx, source.FileID)
-	if err != nil {
-		return nil, err
-	}
-	streams := make([]database.AudioStream, len(rows))
-	for i, row := range rows {
-		streams[i] = showAudioStreamAsPlayback(row)
-	}
-	return streams, nil
+	return loadPlaybackRows(ctx, source, q.GetAudioStreamsByMovieID, q.GetShowAudioStreamsByFileID, showAudioStreamAsPlayback)
 }
 
 // The web.vtt route's trackIndex is the position in this slice, not the ffprobe
 // stream index.
 func loadPlaybackSubtitles(ctx context.Context, q *database.Queries, source playbackSource) ([]database.Subtitle, error) {
-	if source.Ref.Kind == mediaKindMovie {
-		return q.GetSubtitlesByMovieID(ctx, source.FileID)
-	}
+	return loadPlaybackRows(ctx, source, q.GetSubtitlesByMovieID, q.GetShowSubtitlesByFileID, showSubtitleAsPlayback)
+}
 
-	rows, err := q.GetShowSubtitlesByFileID(ctx, source.FileID)
+// Reads a movie's rows as they are and an episode file's rows converted to the
+// movie row type.
+func loadPlaybackRows[Row, ShowRow any](
+	ctx context.Context,
+	source playbackSource,
+	movieRows func(context.Context, int64) ([]Row, error),
+	showRows func(context.Context, int64) ([]ShowRow, error),
+	convert func(ShowRow) Row,
+) ([]Row, error) {
+	if source.Ref.Kind == mediaKindMovie {
+		return movieRows(ctx, source.FileID)
+	}
+	rows, err := showRows(ctx, source.FileID)
 	if err != nil {
 		return nil, err
 	}
-	subtitles := make([]database.Subtitle, len(rows))
+	converted := make([]Row, len(rows))
 	for i, row := range rows {
-		subtitles[i] = showSubtitleAsPlayback(row)
+		converted[i] = convert(row)
 	}
-	return subtitles, nil
+	return converted, nil
 }
 
 func parseMediaID(raw string, kind mediaKind) (mediaRef, error) {
