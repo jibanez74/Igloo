@@ -54,34 +54,22 @@ func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) 
 }
 
 func (app *Application) recordTrackPlay(ctx context.Context, userID int64, req RecordPlayEventRequest) error {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-
-	err = qtx.RecordPlayEvent(ctx, database.RecordPlayEventParams{
-		UserID:         userID,
-		TrackID:        req.TrackID,
-		DurationPlayed: req.DurationPlayed,
-		Completed:      req.Completed,
+	return app.inTx(ctx, func(qtx *database.Queries) error {
+		err := qtx.RecordPlayEvent(ctx, database.RecordPlayEventParams{
+			UserID:         userID,
+			TrackID:        req.TrackID,
+			DurationPlayed: req.DurationPlayed,
+			Completed:      req.Completed,
+		})
+		if err != nil {
+			return err
+		}
+		return qtx.UpsertUserTrackStats(ctx, database.UpsertUserTrackStatsParams{
+			UserID:          userID,
+			TrackID:         req.TrackID,
+			TotalTimePlayed: req.DurationPlayed,
+		})
 	})
-	if err != nil {
-		return err
-	}
-
-	err = qtx.UpsertUserTrackStats(ctx, database.UpsertUserTrackStatsParams{
-		UserID:          userID,
-		TrackID:         req.TrackID,
-		TotalTimePlayed: req.DurationPlayed,
-	})
-	if err != nil {
-		return err
-	}
-
-	return tx.Commit()
 }
 
 func (app *Application) GetUserListeningStats(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 )
 
@@ -44,6 +45,21 @@ func (app *Application) serverError(w http.ResponseWriter, err error, logMessage
 		app.Logger.Error(logMessage, args...)
 	}
 	helpers.ErrorJSON(w, errors.New(clientMessage))
+}
+
+// inTx runs fn on a transaction and commits it when fn returns nil.
+func (app *Application) inTx(ctx context.Context, fn func(*database.Queries) error) error {
+	tx, err := app.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	err = fn(app.Queries.WithTx(tx))
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // lookupFailed answers a failed row read: 404 with notFoundMessage when the row

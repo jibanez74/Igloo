@@ -383,29 +383,24 @@ func (app *Application) UploadUserAvatar(w http.ResponseWriter, r *http.Request)
 // The single connection serializes transactions, so each concurrent change deletes
 // only the value it replaced; reading first would orphan the first upload.
 func (app *Application) replaceUserAvatar(ctx context.Context, userID int64, avatar sql.NullString) (database.UpdateUserAvatarRow, sql.NullString, error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	current, err := qtx.GetUser(ctx, userID)
-	if err != nil {
-		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
-	}
-	user, err := qtx.UpdateUserAvatar(ctx, database.UpdateUserAvatarParams{
-		Avatar: avatar,
-		ID:     userID,
+	var user database.UpdateUserAvatarRow
+	var previous sql.NullString
+	err := app.inTx(ctx, func(qtx *database.Queries) error {
+		current, err := qtx.GetUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		previous = current.Avatar
+		user, err = qtx.UpdateUserAvatar(ctx, database.UpdateUserAvatarParams{
+			Avatar: avatar,
+			ID:     userID,
+		})
+		return err
 	})
 	if err != nil {
 		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
 	}
-	err = tx.Commit()
-	if err != nil {
-		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
-	}
-	return user, current.Avatar, nil
+	return user, previous, nil
 }
 
 func uploadedAvatarFileName(avatarURL string) string {
@@ -494,20 +489,14 @@ func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request
 }
 
 func (app *Application) deleteUserWithRooms(ctx context.Context, userID int64) (deletedUserRooms, error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	rooms, err := listDeletedUserRooms(ctx, qtx, userID)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	err = qtx.DeleteUser(ctx, userID)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	return rooms, tx.Commit()
+	var rooms deletedUserRooms
+	err := app.inTx(ctx, func(qtx *database.Queries) error {
+		var err error
+		rooms, err = listDeletedUserRooms(ctx, qtx, userID)
+		if err != nil {
+			return err
+		}
+		return qtx.DeleteUser(ctx, userID)
+	})
+	return rooms, err
 }

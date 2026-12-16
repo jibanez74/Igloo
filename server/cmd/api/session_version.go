@@ -101,25 +101,18 @@ func (app *Application) requireCurrentCookieSession(w http.ResponseWriter, r *ht
 // never leaves old device tokens valid. Every cookie session on the old
 // version stops matching; the caller decides whether its own carries on.
 func (app *Application) changePassword(ctx context.Context, userID int64, passwordHash string) (int64, error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	version, err := qtx.UpdateUserPassword(ctx, database.UpdateUserPasswordParams{
-		Password: passwordHash,
-		ID:       userID,
+	var version int64
+	err := app.inTx(ctx, func(qtx *database.Queries) error {
+		var err error
+		version, err = qtx.UpdateUserPassword(ctx, database.UpdateUserPasswordParams{
+			Password: passwordHash,
+			ID:       userID,
+		})
+		if err != nil {
+			return err
+		}
+		return qtx.DeleteDevicesForUser(ctx, userID)
 	})
-	if err != nil {
-		return 0, err
-	}
-	err = qtx.DeleteDevicesForUser(ctx, userID)
-	if err != nil {
-		return 0, err
-	}
-	err = tx.Commit()
 	if err != nil {
 		return 0, err
 	}

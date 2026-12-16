@@ -137,38 +137,30 @@ func (app *Application) addToPlaylist(
 	insert func(q *database.Queries, id int64) (int64, error),
 	exists func(q *database.Queries, ctx context.Context, id int64) (bool, error),
 ) (added, skipped int, err error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	for _, id := range ids {
-		rowsAffected, insertErr := insert(qtx, id)
-		if insertErr != nil {
-			found, existsErr := exists(qtx, ctx, id)
-			if existsErr == nil && !found {
+	err = app.inTx(ctx, func(qtx *database.Queries) error {
+		for _, id := range ids {
+			rowsAffected, insertErr := insert(qtx, id)
+			if insertErr != nil {
+				found, existsErr := exists(qtx, ctx, id)
+				if existsErr == nil && !found {
+					skipped++
+					app.Logger.Warn("skip unknown id for playlist", "playlist_id", playlistID, "id", id)
+					continue
+				}
+				return fmt.Errorf("add %d: %w", id, insertErr)
+			}
+			if rowsAffected == 0 {
 				skipped++
-				app.Logger.Warn("skip unknown id for playlist", "playlist_id", playlistID, "id", id)
 				continue
 			}
-			return 0, 0, fmt.Errorf("add %d: %w", id, insertErr)
+			added++
 		}
-		if rowsAffected == 0 {
-			skipped++
-			continue
+		if added == 0 {
+			return nil
 		}
-		added++
-	}
-
-	if added > 0 {
-		err = qtx.UpdatePlaylistTimestamp(ctx, playlistID)
-		if err != nil {
-			return 0, 0, err
-		}
-	}
-	return added, skipped, tx.Commit()
+		return qtx.UpdatePlaylistTimestamp(ctx, playlistID)
+	})
+	return added, skipped, err
 }
 
 // A lean query rather than a users JOIN in GetPlaylistWithAccess, which every
@@ -185,20 +177,11 @@ func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (us
 // One transaction so a failed timestamp never answers 500 for an item that is
 // already gone.
 func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64, remove func(*database.Queries) error) error {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	err = remove(qtx)
-	if err != nil {
-		return err
-	}
-	err = qtx.UpdatePlaylistTimestamp(ctx, playlistID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return app.inTx(ctx, func(qtx *database.Queries) error {
+		err := remove(qtx)
+		if err != nil {
+			return err
+		}
+		return qtx.UpdatePlaylistTimestamp(ctx, playlistID)
+	})
 }

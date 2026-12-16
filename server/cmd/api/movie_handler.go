@@ -254,29 +254,21 @@ func (app *Application) toggleLike(
 	unlike func(*database.Queries) (int64, error),
 	like func(*database.Queries) error,
 ) (isLiked bool, err error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	removed, err := unlike(qtx)
-	if err != nil {
-		return false, err
-	}
-	if removed == 0 {
-		err = like(qtx)
+	err = app.inTx(ctx, func(qtx *database.Queries) error {
+		removed, err := unlike(qtx)
 		if err != nil {
-			return false, err
+			return err
 		}
-	}
-
-	err = tx.Commit()
+		isLiked = removed == 0
+		if !isLiked {
+			return nil
+		}
+		return like(qtx)
+	})
 	if err != nil {
 		return false, err
 	}
-	return removed == 0, nil
+	return isLiked, nil
 }
 
 func (app *Application) ToggleLikeMovie(w http.ResponseWriter, r *http.Request) {
