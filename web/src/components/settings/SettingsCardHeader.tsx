@@ -1,10 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import type { LucideIcon } from "lucide-react";
-import {
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 type SettingsCardHeaderProps = {
@@ -38,10 +34,7 @@ export default function SettingsCardHeader({
           tabIndex={titleRef ? -1 : undefined}
           className={titleRef ? "outline-hidden" : undefined}
         >
-          <Icon
-            className={cn("size-5", !destructive && "text-primary")}
-            aria-hidden="true"
-          />
+          <Icon className={cn("size-5", !destructive && "text-primary")} aria-hidden="true" />
           {title}
         </h2>
       </CardTitle>

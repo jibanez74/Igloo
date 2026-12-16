@@ -1,10 +1,4 @@
-import {
-  useRef,
-  useState,
-  useEffect,
-  useId,
-  useEffectEvent,
-} from "react";
+import { useRef, useState, useEffect, useId, useEffectEvent } from "react";
 import type { RefCallback } from "react";
 import { clampPlaybackTime } from "@/lib/video-playback";
 
@@ -168,11 +162,7 @@ function loadYouTubeAPI(): Promise<void> {
 }
 
 // The getters throw once the iframe is gone (a destroy racing a tick).
-function readPlayer<T>(
-  player: YT.Player | null,
-  read: (player: YT.Player) => T,
-  fallback: T,
-): T {
+function readPlayer<T>(player: YT.Player | null, read: (player: YT.Player) => T, fallback: T): T {
   if (!player) return fallback;
   try {
     return read(player) ?? fallback;
@@ -187,8 +177,7 @@ const getCurrentPlayerDuration = (player: YT.Player | null) =>
   readPlayer(player, (p) => p.getDuration() || 0, 0);
 const getPlayerVolume = (player: YT.Player | null, fallback: number) =>
   readPlayer(player, (p) => p.getVolume(), fallback);
-const getPlayerMuted = (player: YT.Player | null) =>
-  readPlayer(player, (p) => p.isMuted(), false);
+const getPlayerMuted = (player: YT.Player | null) => readPlayer(player, (p) => p.isMuted(), false);
 
 /**
  * BUFFERING keeps the previous intent: every seek passes through it, and
@@ -235,9 +224,7 @@ function createInitialPlayerState(playerIdentity: string): YouTubePlayerState {
   };
 }
 
-export function useYouTubePlayer(
-  options: UseYouTubePlayerOptions,
-): UseYouTubePlayerReturn {
+export function useYouTubePlayer(options: UseYouTubePlayerOptions): UseYouTubePlayerReturn {
   const { videoId, autoplay = true, controls = true } = options;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -251,15 +238,8 @@ export function useYouTubePlayer(
   const progressIntervalRef = useRef<number | null>(null);
   const lastAudioWriteAtRef = useRef(0);
   const [reloadKey, setReloadKey] = useState(0);
-  const playerIdentity = getYouTubePlayerIdentity(
-    videoId,
-    autoplay,
-    controls,
-    reloadKey,
-  );
-  const [playerState, setPlayerState] = useState(() =>
-    createInitialPlayerState(playerIdentity),
-  );
+  const playerIdentity = getYouTubePlayerIdentity(videoId, autoplay, controls, reloadKey);
+  const [playerState, setPlayerState] = useState(() => createInitialPlayerState(playerIdentity));
 
   let currentPlayerState = playerState;
   if (playerState.playerIdentity !== playerIdentity) {
@@ -292,21 +272,16 @@ export function useYouTubePlayer(
 
     const nextTime = getCurrentPlayerTime(player);
     const reportedDuration = getCurrentPlayerDuration(player);
-    const adoptAudio =
-      Date.now() - lastAudioWriteAtRef.current >= LOCAL_AUDIO_WRITE_SETTLE_MS;
+    const adoptAudio = Date.now() - lastAudioWriteAtRef.current >= LOCAL_AUDIO_WRITE_SETTLE_MS;
 
     // Bails out when nothing moved. Volume and mute are read too: the embed can
     // change them without telling us.
     setPlayerState(previous => {
-      const nextDuration =
-        reportedDuration > 0 ? reportedDuration : previous.duration;
-      const nextVolume = adoptAudio
-        ? getPlayerVolume(player, previous.volume)
-        : previous.volume;
+      const nextDuration = reportedDuration > 0 ? reportedDuration : previous.duration;
+      const nextVolume = adoptAudio ? getPlayerVolume(player, previous.volume) : previous.volume;
       const nextMuted = adoptAudio ? getPlayerMuted(player) : previous.isMuted;
       if (
-        previous.currentTime === nextTime &&
-        previous.duration === nextDuration &&
+        previous.currentTime === nextTime && previous.duration === nextDuration &&
         previous.volume === nextVolume &&
         previous.isMuted === nextMuted
       ) {
@@ -352,16 +327,11 @@ export function useYouTubePlayer(
 
       setPlayerState(previous => {
         const playing = isPlayingIntent(state, previous.isPlaying);
-        return previous.isPlaying === playing
-          ? previous
-          : { ...previous, isPlaying: playing };
+        return previous.isPlaying === playing ? previous : { ...previous, isPlaying: playing };
       });
 
       // Through buffering too: the position still moves when a seek lands.
-      if (
-        state === window.YT.PlayerState.PLAYING ||
-        state === window.YT.PlayerState.BUFFERING
-      ) {
+      if (state === window.YT.PlayerState.PLAYING || state === window.YT.PlayerState.BUFFERING) {
         startProgressTracking();
         syncProgressState();
       } else {
@@ -402,11 +372,7 @@ export function useYouTubePlayer(
     }
 
     stopProgressTracking();
-    setPlayerState(previous => ({
-      ...previous,
-      isPlaying: false,
-      error: errorMessage,
-    }));
+    setPlayerState(previous => ({ ...previous, isPlaying: false, error: errorMessage }));
     options.onError?.(errorCode);
   });
 
@@ -416,10 +382,7 @@ export function useYouTubePlayer(
     lastAudioWriteAtRef.current = Date.now();
     event.target.mute();
     event.target.playVideo();
-    setPlayerState(previous => ({
-      ...previous,
-      isMuted: true,
-    }));
+    setPlayerState(previous => ({ ...previous, isMuted: true }));
   });
 
   useEffect(() => {
@@ -450,10 +413,7 @@ export function useYouTubePlayer(
         }
 
         console.error("Failed to load YouTube API:", apiError);
-        setPlayerState(previous => ({
-          ...previous,
-          error: "Failed to load the YouTube player.",
-        }));
+        setPlayerState(previous => ({ ...previous, error: "Failed to load the YouTube player." }));
         return;
       }
 
@@ -521,10 +481,7 @@ export function useYouTubePlayer(
         }, YOUTUBE_PLAYER_READY_TIMEOUT_MS);
       } catch (creationError) {
         console.error("Failed to create YouTube player:", creationError);
-        setPlayerState(previous => ({
-          ...previous,
-          error: "Failed to load video player.",
-        }));
+        setPlayerState(previous => ({ ...previous, error: "Failed to load video player." }));
       }
     };
 
@@ -578,10 +535,7 @@ export function useYouTubePlayer(
       duration,
     );
     player.seekTo(nextTime, true);
-    setPlayerState(previous => ({
-      ...previous,
-      currentTime: nextTime,
-    }));
+    setPlayerState(previous => ({ ...previous, currentTime: nextTime }));
   };
 
   const seekForward = (seconds: number) =>
@@ -607,11 +561,7 @@ export function useYouTubePlayer(
       nextIsMuted = false;
     }
 
-    setPlayerState(previous => ({
-      ...previous,
-      volume: clampedVol,
-      isMuted: nextIsMuted,
-    }));
+    setPlayerState(previous => ({ ...previous, volume: clampedVol, isMuted: nextIsMuted }));
   };
 
   const mute = () => {
@@ -622,10 +572,7 @@ export function useYouTubePlayer(
 
     lastAudioWriteAtRef.current = Date.now();
     player.mute();
-    setPlayerState(previous => ({
-      ...previous,
-      isMuted: true,
-    }));
+    setPlayerState(previous => ({ ...previous, isMuted: true }));
   };
 
   const unmute = () => {
@@ -636,10 +583,7 @@ export function useYouTubePlayer(
 
     lastAudioWriteAtRef.current = Date.now();
     player.unMute();
-    setPlayerState(previous => ({
-      ...previous,
-      isMuted: false,
-    }));
+    setPlayerState(previous => ({ ...previous, isMuted: false }));
   };
 
   const toggleMute = () => {

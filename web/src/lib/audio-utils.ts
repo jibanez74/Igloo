@@ -17,10 +17,7 @@ export async function playMediaElement(media: HTMLMediaElement | null) {
 // A failed load leaves `paused` false with nothing to play; a rejected
 // <source> sets no `error`, only NETWORK_NO_SOURCE.
 function loadFailed(media: HTMLMediaElement) {
-  return (
-    media.error !== null ||
-    media.networkState === HTMLMediaElement.NETWORK_NO_SOURCE
-  );
+  return (media.error !== null || media.networkState === HTMLMediaElement.NETWORK_NO_SOURCE);
 }
 
 /** Plays on, or loads the source again first when its load failed. */
@@ -68,10 +65,7 @@ export function albumTracksForQueue(
     album_id: track.album_id,
     musician_id: track.musician_id,
     album_cover: { String: album.cover ?? "", Valid: album.cover !== null },
-    musician_name: {
-      String: album.musician ?? "",
-      Valid: album.musician !== null,
-    },
+    musician_name: { String: album.musician ?? "", Valid: album.musician !== null },
     album_title: { String: album.title, Valid: true },
     mime_type: track.mime_type,
   }));

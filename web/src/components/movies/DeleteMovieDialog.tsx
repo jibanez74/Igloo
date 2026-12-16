@@ -52,9 +52,7 @@ export default function DeleteMovieDialog({
     setDeleting(false);
     if (!deleted) return;
 
-    queryClient.removeQueries({
-      queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey,
-    });
+    queryClient.removeQueries({ queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey });
     showDeleted(`"${movieTitle}"`);
     onOpenChange(false);
     // Leave first, so the deleted movie's queries never refetch into a 404.

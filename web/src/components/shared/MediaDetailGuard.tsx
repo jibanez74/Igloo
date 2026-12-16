@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
-import MediaNotFound, {
-  type BackDestination,
-} from "@/components/shared/MediaNotFound";
+import MediaNotFound, { type BackDestination } from "@/components/shared/MediaNotFound";
 import { capitalize } from "@/lib/format";
 
 type MediaDetailGuardProps<TPayload> = {

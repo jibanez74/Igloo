@@ -26,10 +26,7 @@ export default function Header() {
     if (active instanceof HTMLElement) active.blur();
 
     const q = value.trim();
-    void navigate({
-      to: "/search",
-      search: { q, tab: "all", page: 1 },
-    });
+    void navigate({ to: "/search", search: { q, tab: "all", page: 1 } });
   };
   return (
     <>
@@ -39,14 +36,9 @@ export default function Header() {
         aria-label="Search library"
         onSubmit={handleSubmit}
       >
-        <Label htmlFor="q" className="sr-only">
-          Search
-        </Label>
+        <Label htmlFor="q" className="sr-only">Search</Label>
         <div className="relative">
-          <Search
-            className={inputIconClassName}
-            aria-hidden="true"
-          />
+          <Search className={inputIconClassName} aria-hidden="true" />
           <Input
             id="q"
             name="q"

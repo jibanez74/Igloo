@@ -7,8 +7,7 @@ import { getActiveTheme, setTheme, subscribeTheme } from "@/lib/theme";
 export default function ThemeToggle() {
   const theme = useSyncExternalStore(subscribeTheme, getActiveTheme);
   const nextTheme = theme === "dark" ? "light" : "dark";
-  const label =
-    nextTheme === "light" ? "Switch to light theme" : "Switch to dark theme";
+  const label = nextTheme === "light" ? "Switch to light theme" : "Switch to dark theme";
   const Icon = nextTheme === "light" ? Sun : Moon;
   return (
     <Tooltip label={label} side="bottom">

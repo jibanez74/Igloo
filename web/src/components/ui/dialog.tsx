@@ -32,10 +32,7 @@ const DIALOG_SIZES = {
   "2xl": "sm:max-w-2xl",
 } as const
 
-const DIALOG_ELEVATIONS = {
-  raised: "shadow-lg",
-  floating: "shadow-floating",
-} as const
+const DIALOG_ELEVATIONS = { raised: "shadow-lg", floating: "shadow-floating" } as const
 
 function DialogContent({
   className,
@@ -112,10 +109,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className
-      )}
+      className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
       {...props}
     />
   )
@@ -125,9 +119,7 @@ function DialogTitle({
   className,
   tone = "default",
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Title> & {
-  tone?: "default" | "destructive"
-}) {
+}: React.ComponentProps<typeof DialogPrimitive.Title> & { tone?: "default" | "destructive" }) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"

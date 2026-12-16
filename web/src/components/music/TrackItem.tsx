@@ -174,10 +174,7 @@ export default function TrackItem({
         >
           <span className="truncate">{title}</span>
           {explicit && (
-            <Badge
-              variant="outline"
-              className="shrink-0 px-1.5 py-0 text-2xs/4 font-semibold"
-            >
+            <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-2xs/4 font-semibold">
               <span aria-hidden="true">E</span>
               <span className="sr-only">Explicit</span>
             </Badge>
@@ -193,9 +190,7 @@ export default function TrackItem({
               secondLine === null && "sm:hidden",
             )}
           >
-            {secondLine !== null && (
-              <span className="truncate">{secondLine}</span>
-            )}
+            {secondLine !== null && <span className="truncate">{secondLine}</span>}
             <span className="flex shrink-0 items-center gap-1 sm:hidden">
               {secondLine !== null && <span aria-hidden="true">·</span>}
               <span className="tabular-nums">{durationLabel}</span>

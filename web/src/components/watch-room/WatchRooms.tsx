@@ -19,10 +19,7 @@ export default function WatchRooms() {
 
   const rooms = data && !data.error ? (data.data?.rooms ?? []) : [];
   const hasError = data?.error;
-  const loadErrorMessage = apiErrorMessage(
-    data,
-    "Couldn’t load watch rooms.",
-  );
+  const loadErrorMessage = apiErrorMessage(data, "Couldn’t load watch rooms.");
   const sectionDescribedBy = describedBy(
     WATCH_ROOMS_DESCRIPTION_ID,
     !isPending && !hasError && rooms.length > 0 && WATCH_ROOMS_SUMMARY_ID,
@@ -68,11 +65,7 @@ export default function WatchRooms() {
             </p>
           </div>
           {!isPending && !hasError && rooms.length > 0 && (
-            <Badge
-              id={WATCH_ROOMS_SUMMARY_ID}
-              variant="outline"
-              className="px-3 py-1"
-            >
+            <Badge id={WATCH_ROOMS_SUMMARY_ID} variant="outline" className="px-3 py-1">
               {pluralize(rooms.length, "room")}
             </Badge>
           )}
@@ -87,10 +80,7 @@ export default function WatchRooms() {
           <Spinner size="lg" tone="primary" />
         </div>
       ) : hasError ? (
-        <SectionErrorAlert
-          message={loadErrorMessage}
-          onRetry={() => void refetch()}
-        />
+        <SectionErrorAlert message={loadErrorMessage} onRetry={() => void refetch()} />
       ) : (
         <ul
           role="list"

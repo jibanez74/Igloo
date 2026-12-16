@@ -9,9 +9,7 @@ export function episodeMediaRef(id: number): PlaybackMediaRef {
 }
 
 export function mediaApiBasePath(ref: PlaybackMediaRef): string {
-  return ref.kind === "movie"
-    ? `/api/movies/${ref.id}`
-    : `/api/shows/episodes/${ref.id}`;
+  return ref.kind === "movie" ? `/api/movies/${ref.id}` : `/api/shows/episodes/${ref.id}`;
 }
 
 export function mediaKey(ref: PlaybackMediaRef): string {

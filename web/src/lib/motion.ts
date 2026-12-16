@@ -8,8 +8,5 @@ export function getPrefersReducedMotion(): boolean {
 }
 
 export function scrollWindowToTop(): void {
-  window.scrollTo({
-    top: 0,
-    behavior: getPrefersReducedMotion() ? "auto" : "smooth",
-  });
+  window.scrollTo({ top: 0, behavior: getPrefersReducedMotion() ? "auto" : "smooth" });
 }

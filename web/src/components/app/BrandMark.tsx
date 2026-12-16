@@ -1,9 +1,7 @@
 import { BRAND_MARK_GLYPH_VIEWBOX, BRAND_MARK_PATH } from "@/lib/brand-mark";
 import { cn } from "@/lib/utils";
 
-type BrandMarkProps = {
-  className?: string;
-};
+type BrandMarkProps = { className?: string };
 
 /** Drawn in `currentColor` with transparent cut-outs; decorative. */
 export default function BrandMark({ className }: BrandMarkProps) {

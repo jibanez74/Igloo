@@ -35,8 +35,7 @@ function trackMetadata(
 
 function positionStateSupported() {
   return (
-    mediaSessionSupported() &&
-    typeof navigator.mediaSession?.setPositionState === "function"
+    mediaSessionSupported() && typeof navigator.mediaSession?.setPositionState === "function"
   );
 }
 
@@ -136,8 +135,7 @@ export function useAudioMediaSession({
     getMediaSessionOwner,
     getMediaSessionOwner,
   );
-  const heldByMusicOrFree =
-    sessionOwner === null || sessionOwner === MUSIC_SESSION;
+  const heldByMusicOrFree = sessionOwner === null || sessionOwner === MUSIC_SESSION;
 
   useEffect(() => {
     if (!mediaSessionSupported()) return;
@@ -148,14 +146,7 @@ export function useAudioMediaSession({
       return;
     }
     if (heldByMusicOrFree) claimSession();
-  }, [
-    currentTrackId,
-    trackTitle,
-    albumCover,
-    albumTitle,
-    musicianName,
-    heldByMusicOrFree,
-  ]);
+  }, [currentTrackId, trackTitle, albumCover, albumTitle, musicianName, heldByMusicOrFree]);
 
   // Keyed on the play transition: a video claims the controls while music's own
   // pause is still on its way, and must not lose them back then.
@@ -183,13 +174,9 @@ export function syncMediaSessionPosition(audio: HTMLAudioElement) {
     return;
   }
 
-  const currentPosition = Number.isFinite(audio.currentTime)
-    ? audio.currentTime
-    : 0;
+  const currentPosition = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
   const playbackRate =
-    Number.isFinite(audio.playbackRate) && audio.playbackRate > 0
-      ? audio.playbackRate
-      : 1;
+    Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : 1;
 
   // Optional chaining inside a try stops the React Compiler compiling this.
   if (typeof navigator.mediaSession.setPositionState !== "function") {
@@ -198,11 +185,7 @@ export function syncMediaSessionPosition(audio: HTMLAudioElement) {
   const position = Math.max(0, Math.min(currentPosition, audioDuration));
 
   try {
-    navigator.mediaSession.setPositionState({
-      duration: audioDuration,
-      playbackRate,
-      position,
-    });
+    navigator.mediaSession.setPositionState({ duration: audioDuration, playbackRate, position });
   } catch {
     // Some browsers expose Media Session but reject position updates.
   }

@@ -49,12 +49,7 @@ export default function LibraryTabs<T extends string>({
     >
       <TabsList className={cn(LIBRARY_TABS_LIST_CLASS, listClassName)}>
         {tabs.map(({ value: tab, label, icon: Icon, ref }) => (
-          <TabsTrigger
-            key={tab}
-            value={tab}
-            ref={ref}
-            className={LIBRARY_TAB_TRIGGER_CLASS}
-          >
+          <TabsTrigger key={tab} value={tab} ref={ref} className={LIBRARY_TAB_TRIGGER_CLASS}>
             <Icon
               className="mr-1.5 size-4 shrink-0 max-[360px]:hidden sm:mr-2"
               aria-hidden="true"
@@ -66,9 +61,7 @@ export default function LibraryTabs<T extends string>({
       <TabsContent value={value} className="mt-5 sm:mt-6">
         <div
           key={value}
-          className={
-            fade.isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS
-          }
+          className={fade.isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS}
         >
           {children}
         </div>

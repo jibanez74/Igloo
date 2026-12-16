@@ -39,15 +39,9 @@ export type PlaylistPickerRow = {
 };
 
 // The movie functions accept supersets (an optional movie_id).
-type PlaylistCreateBody = {
-  name: string;
-  description?: string;
-  is_public?: boolean;
-};
+type PlaylistCreateBody = { name: string; description?: string; is_public?: boolean };
 
-type PlaylistUpdateBody = PlaylistCreateBody & {
-  cover_image?: string;
-};
+type PlaylistUpdateBody = PlaylistCreateBody & { cover_image?: string };
 
 type PlaylistMutationResult = Promise<ApiResponseType<Record<string, unknown>>>;
 
@@ -83,8 +77,7 @@ export const PLAYLIST_KINDS: Record<PlaylistKind, PlaylistKindConfig> = {
     itemNoun: LIBRARY_NOUNS.track,
     routeId: "/_auth/music/playlist/$id",
     index: { to: "/music", search: MUSIC_PLAYLISTS_TAB_SEARCH },
-    createDescription:
-      "Create a new playlist to organize your favorite tracks.",
+    createDescription: "Create a new playlist to organize your favorite tracks.",
   },
   movie: {
     create: createMoviePlaylist,
@@ -97,8 +90,7 @@ export const PLAYLIST_KINDS: Record<PlaylistKind, PlaylistKindConfig> = {
     itemNoun: LIBRARY_NOUNS.movie,
     routeId: "/_auth/movies/playlist/$id",
     index: { to: "/movies", search: MOVIES_PLAYLISTS_TAB_SEARCH },
-    createDescription:
-      "Create a playlist for movies. Track playlists stay on the Music page.",
+    createDescription: "Create a playlist for movies. Track playlists stay on the Music page.",
   },
 };
 

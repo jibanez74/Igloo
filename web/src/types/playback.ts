@@ -1,10 +1,5 @@
 import type { STREAM_MODE_IDS } from "@/lib/constants";
-import type {
-  AudioStreamType,
-  ChapterType,
-  SubtitleType,
-  VideoStreamType,
-} from "@/types/movies";
+import type { AudioStreamType, ChapterType, SubtitleType, VideoStreamType } from "@/types/movies";
 import type { components } from "@/types/openapi.gen";
 
 export type StreamModeId = (typeof STREAM_MODE_IDS)[number];
@@ -12,10 +7,7 @@ export type StreamModeId = (typeof STREAM_MODE_IDS)[number];
 export type PlaybackMediaKind = "movie" | "episode";
 
 /** Scopes every URL, key and progress row: a movie and episode share ids. */
-export type PlaybackMediaRef = {
-  kind: PlaybackMediaKind;
-  id: number;
-};
+export type PlaybackMediaRef = { kind: PlaybackMediaKind; id: number };
 
 export type PlaybackVideoStreamType = Omit<VideoStreamType, "movie_id">;
 export type PlaybackAudioStreamType = Omit<AudioStreamType, "movie_id">;
@@ -56,10 +48,7 @@ export type PlaybackStatus =
  * element: that pauses it and resets its time. `timeSec` is in the title, null
  * when nothing had buffered.
  */
-export type PlaybackBeforeRecovery = {
-  timeSec: number | null;
-  playing: boolean;
-};
+export type PlaybackBeforeRecovery = { timeSec: number | null; playing: boolean };
 
 export type UpNextItem = {
   title: string;

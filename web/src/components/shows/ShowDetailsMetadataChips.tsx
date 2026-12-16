@@ -32,8 +32,7 @@ export default function ShowDetailsMetadataChips({
     ? `${seasonCount} of ${pluralize(tmdbSeasonCount, "season")}`
     : pluralize(seasonCount, "season");
 
-  const episodesPartial =
-    tmdbEpisodeCount != null && tmdbEpisodeCount > availableEpisodeCount;
+  const episodesPartial = tmdbEpisodeCount != null && tmdbEpisodeCount > availableEpisodeCount;
   const episodesText = episodesPartial
     ? `${availableEpisodeCount} of ${pluralize(tmdbEpisodeCount, "episode")}`
     : pluralize(availableEpisodeCount, "episode");
@@ -49,9 +48,7 @@ export default function ShowDetailsMetadataChips({
         ? `${firstYear}–${lastYear}`
         : String(firstYear)
       : null;
-  const spokenAirRange = spansYears
-    ? `Aired ${firstYear} to ${lastYear}`
-    : `Aired ${firstYear}`;
+  const spokenAirRange = spansYears ? `Aired ${firstYear} to ${lastYear}` : `Aired ${firstYear}`;
   return (
     <ul
       className="mt-4 flex list-none flex-wrap items-center justify-center gap-2 sm:gap-3 lg:justify-start"
@@ -64,11 +61,7 @@ export default function ShowDetailsMetadataChips({
       )}
       {certificationLabel && (
         <li>
-          <Badge
-            variant="over-media"
-            size="lg"
-            className="font-semibold"
-          >
+          <Badge variant="over-media" size="lg" className="font-semibold">
             <span className="sr-only">{`Rated ${certificationLabel}`}</span>
             <span aria-hidden="true">{certificationLabel}</span>
           </Badge>

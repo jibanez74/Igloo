@@ -6,10 +6,7 @@ import { watchRoomQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
 import { WatchRoomPage } from "@/components/watch-room/WatchRoomPage";
-import {
-  WatchRoomLoading,
-  WatchRoomUnavailable,
-} from "@/components/watch-room/WatchRoomStatus";
+import { WatchRoomLoading, WatchRoomUnavailable } from "@/components/watch-room/WatchRoomStatus";
 import { loadStatic } from "@/lib/route-loads";
 
 const WATCH_ROOM_FALLBACK_HEAD = routeHead("Watch Room");
@@ -18,12 +15,8 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
   // A page of cards, not one player surface: RoomFrame restores the padding.
   staticData: { immersive: true },
   params: {
-    parse: params => ({
-      id: parseRouteId(params.id),
-    }),
-    stringify: params => ({
-      id: String(params.id),
-    }),
+    parse: params => ({ id: parseRouteId(params.id) }),
+    stringify: params => ({ id: String(params.id) }),
   },
   loader: async ({ context, params: { id } }) => {
     if (id === null) return { movieTitle: null };
@@ -31,9 +24,7 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
     const res = await loadStatic(context.queryClient, watchRoomQueryOpts(id));
     const playbackMode = res.error ? undefined : res.data.room?.playback_mode;
     if (playbackMode && playbackMode !== "direct") preloadHlsLight();
-    return {
-      movieTitle: res.error ? null : res.data.room?.movie_title || null,
-    };
+    return { movieTitle: res.error ? null : res.data.room?.movie_title || null };
   },
   head: ({ loaderData }) => {
     const movieTitle = loaderData?.movieTitle;
@@ -51,19 +42,11 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
 // A Shuffle all can land while the room loads, before the page suspends music.
 function WatchRoomPending() {
   useSuspendMusicPlayback();
-  return (
-    <RoomFrame>
-      <WatchRoomLoading />
-    </RoomFrame>
-  );
+  return <RoomFrame><WatchRoomLoading /></RoomFrame>;
 }
 
 function RoomFrame({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
-      {children}
-    </div>
-  );
+  return <div className="flex min-w-0 flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">{children}</div>;
 }
 
 function WatchRoomRoute() {

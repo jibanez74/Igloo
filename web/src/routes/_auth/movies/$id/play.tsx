@@ -23,9 +23,7 @@ export const Route = createFileRoute("/_auth/movies/$id/play")({
   // The start only builds the no-mode redirect: keyed on it always, every HLS
   // rebase reran the loader and the head.
   loaderDeps: ({ search }) =>
-    search.mode === undefined
-      ? { mode: search.mode, start: search.start }
-      : { mode: search.mode },
+    search.mode === undefined ? { mode: search.mode, start: search.start } : { mode: search.mode },
   loader: async ({ context, params, deps }) => {
     const movieId = parseRouteId(params.id);
     if (movieId == null) return { title: null };
@@ -33,32 +31,21 @@ export const Route = createFileRoute("/_auth/movies/$id/play")({
     const search = await loadPlayRoute({
       queryClient: context.queryClient,
       media: movieMediaRef(movieId),
-      ensureDetails: () =>
-        loadStatic(context.queryClient, libraryMovieDetailsQueryOpts(movieId)),
+      ensureDetails: () => loadStatic(context.queryClient, libraryMovieDetailsQueryOpts(movieId)),
       deps,
     });
     if (search) {
-      throw redirect({
-        to: "/movies/$id/play",
-        params: { id: params.id },
-        search,
-        replace: true,
-      });
+      throw redirect({ to: "/movies/$id/play", params: { id: params.id }, search, replace: true });
     }
 
     // Cache only: a URL with a mode starts without waiting on the details.
     const details = context.queryClient.getQueryData(
       libraryMovieDetailsQueryOpts(movieId).queryKey,
     );
-    return {
-      title:
-        details && !details.error ? (details.data.movie?.title ?? null) : null,
-    };
+    return { title: details && !details.error ? (details.data.movie?.title ?? null) : null };
   },
   head: ({ loaderData }) =>
-    loaderData?.title
-      ? routeHead(`Playing ${loaderData.title}`)
-      : PLAY_MOVIE_FALLBACK_HEAD,
+    loaderData?.title ? routeHead(`Playing ${loaderData.title}`) : PLAY_MOVIE_FALLBACK_HEAD,
   pendingComponent: PlaybackRoutePending,
   component: PlayMoviePage,
 });
@@ -76,25 +63,18 @@ function PlayMoviePage() {
   // A failed background refetch must not turn a playing movie "not found".
   const data = useLastSuccess(detailsQuery.data, movieId);
   const movie = data && !data.error ? data.data?.movie : null;
-  const notFound =
-    parsedId === null ||
-    Boolean(isError || data?.error || (data && !movie));
+  const notFound = parsedId === null || Boolean(isError || data?.error || (data && !movie));
   return (
     <VideoPlaybackPage
       media={movieMediaRef(movieId)}
       search={search}
       onNavigateSearch={(update) =>
-        navigate({
-          search: (prev: PlaySearchParams) => update(prev),
-          replace: true,
-        })
+        navigate({ search: (prev: PlaySearchParams) => update(prev), replace: true })
       }
       onBackFallback={() => navigate({ to: "/movies" })}
       title={movie?.title ?? "Movie"}
       artworkUrl={
-        movie
-          ? buildTmdbImageUrl(unwrapString(movie.poster_path), TMDB_POSTER_SIZE)
-          : null
+        movie ? buildTmdbImageUrl(unwrapString(movie.poster_path), TMDB_POSTER_SIZE) : null
       }
       posterUrl={
         movie

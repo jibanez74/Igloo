@@ -32,18 +32,11 @@ import {
 } from "@/lib/constants";
 import { loadHlsLight } from "@/lib/hls-loader";
 import { browserCapabilities } from "@/lib/browser-capabilities";
-import {
-  releaseResponseBody,
-  shouldRebaseHlsSession,
-} from "@/lib/video-playback";
+import { releaseResponseBody, shouldRebaseHlsSession } from "@/lib/video-playback";
 import { clearTimeoutRef, cn } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
 
-export type SubtitleTrackInfo = {
-  url: string;
-  label: string;
-  srclang: string;
-};
+export type SubtitleTrackInfo = { url: string; label: string; srclang: string };
 
 export type VideoPlayerHandle = {
   /**
@@ -127,15 +120,10 @@ const HLS_PLAYLIST_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([503])
  * A segment 500 means FFmpeg died: only a rebase helps. A manifest or level
  * 500 keeps hls.js's retries, since the server replaces a failed session.
  */
-const HLS_FRAGMENT_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([
-  500, 503,
-]);
+const HLS_FRAGMENT_SERVER_DECIDED_STATUSES: ReadonlySet<number> = new Set([500, 503]);
 
 /** The segment long-poll sends nothing until answered, so TTFB = whole load. */
-function loadPolicyForTimeout(
-  timeoutMs: number,
-  serverDecidedStatuses: ReadonlySet<number>,
-) {
+function loadPolicyForTimeout(timeoutMs: number, serverDecidedStatuses: ReadonlySet<number>) {
   return {
     default: {
       maxTimeToFirstByteMs: timeoutMs,
@@ -157,19 +145,11 @@ function loadPolicyForTimeout(
   };
 }
 
-type ManifestHeaders = {
-  get: (name: string) => string | null;
-};
+type ManifestHeaders = { get: (name: string) => string | null };
 
-type ManifestMetadata = {
-  effectiveProfile: string | null;
-  actualStartSec: number | null;
-};
+type ManifestMetadata = { effectiveProfile: string | null; actualStartSec: number | null };
 
-function readManifestHeader(
-  headers: ManifestHeaders | null,
-  name: string,
-): string | null {
+function readManifestHeader(headers: ManifestHeaders | null, name: string): string | null {
   if (!headers) return null;
 
   try {
@@ -179,15 +159,11 @@ function readManifestHeader(
   }
 }
 
-function manifestHeadersFromNetworkDetails(
-  networkDetails: unknown,
-): ManifestHeaders | null {
+function manifestHeadersFromNetworkDetails(networkDetails: unknown): ManifestHeaders | null {
   try {
     const xhr = networkDetails as XMLHttpRequest | null | undefined;
     if (typeof xhr?.getResponseHeader !== "function") return null;
-    return {
-      get: (name) => xhr.getResponseHeader(name),
-    };
+    return { get: (name) => xhr.getResponseHeader(name) };
   } catch {
     return null;
   }
@@ -199,23 +175,15 @@ function parseManifestMetadata(
 ): ManifestMetadata {
   const effectiveProfile =
     readManifestHeader(headers, HLS_EFFECTIVE_PROFILE_HEADER)?.trim() || null;
-  const rawActualStart = readManifestHeader(
-    headers,
-    HLS_ACTUAL_START_HEADER,
-  )?.trim();
+  const rawActualStart = readManifestHeader(headers, HLS_ACTUAL_START_HEADER)?.trim();
 
-  if (
-    !rawActualStart ||
-    !Number.isFinite(requestedStartSec) ||
-    requestedStartSec < 0
-  ) {
+  if (!rawActualStart || !Number.isFinite(requestedStartSec) || requestedStartSec < 0) {
     return { effectiveProfile, actualStartSec: null };
   }
 
   const parsedActualStart = Number(rawActualStart);
   const validActualStart =
-    Number.isFinite(parsedActualStart) &&
-    parsedActualStart >= 0 &&
+    Number.isFinite(parsedActualStart) && parsedActualStart >= 0 &&
     parsedActualStart <= requestedStartSec;
   return {
     effectiveProfile,
@@ -238,8 +206,7 @@ function retryAfterSecFromHeaders(headers: ManifestHeaders | null): number {
  */
 function isPastEndSegment(headers: ManifestHeaders | null): boolean {
   return (
-    readManifestHeader(headers, HLS_SEGMENT_STATUS_HEADER)?.trim() ===
-    HLS_SEGMENT_STATUS_PAST_END
+    readManifestHeader(headers, HLS_SEGMENT_STATUS_HEADER)?.trim() === HLS_SEGMENT_STATUS_PAST_END
   );
 }
 
@@ -280,18 +247,13 @@ export default function VideoPlayer({
   const hlsRef = useRef<Hls | null>(null);
   // Nothing buffered since the spent recovery started, so the playhead is still
   // here. A ref so the element's own error can carry it too.
-  const mediaRecoverySnapshotRef = useRef<PlaybackBeforeRecovery | undefined>(
-    undefined,
-  );
+  const mediaRecoverySnapshotRef = useRef<PlaybackBeforeRecovery | undefined>(undefined);
   // Where the loaded source's clock starts in the title: the requested
   // session start until the manifest names the measured one. Kept per source,
   // so the old source's reports during a swap use its own start.
   const sourceOriginRef = useRef(0);
-  const titleTime = (elementSec: number) =>
-    sourceOriginRef.current + elementSec;
-  const elementStartSec = useEffectEvent(() =>
-    Math.max(0, startSec - sourceOriginRef.current),
-  );
+  const titleTime = (elementSec: number) => sourceOriginRef.current + elementSec;
+  const elementStartSec = useEffectEvent(() => Math.max(0, startSec - sourceOriginRef.current));
   // Element time. Never set while a seek is pending: during a drag
   // currentTime is the last pending target, and measuring from it let chained
   // seeks walk far past the encoder without tripping the rebase rule.
@@ -361,18 +323,14 @@ export default function VideoPlayer({
   const startSeekRun = (run: SeekRun) => {
     seekRunRef.current = run;
     clearTimeoutRef(seekRunTimerRef);
-    seekRunTimerRef.current = window.setTimeout(
-      reportSeekRun,
-      HLS_SEEK_SETTLE_MS,
-    );
+    seekRunTimerRef.current = window.setTimeout(reportSeekRun, HLS_SEEK_SETTLE_MS);
   };
 
   const elementSeeking = (elementSec: number) => {
     const targetSec = titleTime(elementSec);
     // hls.js nudging a stall moves a fraction of a second: not the viewer, so
     // it must not replace a target the viewer is waiting on.
-    const nudge =
-      Math.abs(targetSec - restingSec()) < HLS_SEEK_NUDGE_TOLERANCE_SEC;
+    const nudge = Math.abs(targetSec - restingSec()) < HLS_SEEK_NUDGE_TOLERANCE_SEC;
     if (nudge && seekRunRef.current?.held) return;
     startSeekRun({ targetSec, held: false });
   };
@@ -382,8 +340,7 @@ export default function VideoPlayer({
       const video = videoRef.current;
       if (!video) return;
       const held =
-        isHlsSource &&
-        onSeekOutsideSession !== undefined &&
+        isHlsSource && onSeekOutsideSession !== undefined &&
         outsideSession(sec, titleTime(video.currentTime));
       if (held) {
         startSeekRun({ targetSec: sec, held: true });
@@ -491,8 +448,7 @@ export default function VideoPlayer({
 
   const needsNativeManifestPreflight =
     isHlsSource &&
-    (onCapacityBusy !== undefined ||
-      onManifestLoaded !== undefined ||
+    (onCapacityBusy !== undefined || onManifestLoaded !== undefined ||
       onEffectiveProfile !== undefined ||
       onActualStart !== undefined ||
       onSessionLost !== undefined);
@@ -507,9 +463,7 @@ export default function VideoPlayer({
 
   // Nothing buffered: currentTime reads 0, ten seconds before the target (the
   // resume rewind), so a repeating 404 walked the film backwards.
-  const reportSessionLostAtStart = useEffectEvent((): boolean =>
-    reportSessionLost(startSec),
-  );
+  const reportSessionLostAtStart = useEffectEvent((): boolean => reportSessionLost(startSec));
 
   const handleHlsError = useEffectEvent(
     (data: ErrorData, beforeRecovery?: PlaybackBeforeRecovery) => {
@@ -619,9 +573,7 @@ export default function VideoPlayer({
           if (loadStart > 0) handleStartApplied(loadStart);
         };
         hls.on(Hls.Events.MANIFEST_LOADED, (_event, data) => {
-          reportManifestMetadata(
-            manifestHeadersFromNetworkDetails(data.networkDetails),
-          );
+          reportManifestMetadata(manifestHeadersFromNetworkDetails(data.networkDetails));
           manifestRead = true;
           startLoadWhenReady();
         });
@@ -685,11 +637,8 @@ export default function VideoPlayer({
           // segment that cannot exist. hls.js only ends the stream after the
           // last segment.
           if (
-            responseCode === 404 &&
-            data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
-            isPastEndSegment(
-              manifestHeadersFromNetworkDetails(data.networkDetails),
-            )
+            responseCode === 404 && data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
+            isPastEndSegment(manifestHeadersFromNetworkDetails(data.networkDetails))
           ) {
             hlsLoadStoppedAtEndRef.current = true;
             hls.stopLoad();
@@ -697,21 +646,13 @@ export default function VideoPlayer({
             return;
           }
 
-          if (
-            responseCode === 404 &&
-            sessionLostDetails.includes(data.details) &&
-            reportLost()
-          ) {
+          if (responseCode === 404 && sessionLostDetails.includes(data.details) && reportLost()) {
             return;
           }
 
           if (
-            data.fatal &&
-            responseCode === 503 &&
-            playlistDetails.includes(data.details) &&
-            handleCapacityBusy(
-              manifestHeadersFromNetworkDetails(data.networkDetails),
-            )
+            data.fatal && responseCode === 503 && playlistDetails.includes(data.details) &&
+            handleCapacityBusy(manifestHeadersFromNetworkDetails(data.networkDetails))
           ) {
             return;
           }
@@ -720,10 +661,7 @@ export default function VideoPlayer({
 
           // A fragment 503 is the long-poll timing out before the encoder got
           // there.
-          if (
-            responseCode === 503 &&
-            data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR
-          ) {
+          if (responseCode === 503 && data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR) {
             if (segmentNotReadyRetries < HLS_SEGMENT_NOT_READY_MAX_RETRIES) {
               segmentNotReadyRetries += 1;
               restartLoad();
@@ -737,8 +675,7 @@ export default function VideoPlayer({
 
           // FFmpeg died: the next manifest request gets a fresh session.
           if (
-            responseCode === 500 &&
-            data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
+            responseCode === 500 && data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
             reportLost()
           ) {
             return;
@@ -775,12 +712,10 @@ export default function VideoPlayer({
           // a server restart hit the error screen; the backoff lets it come
           // back.
           if (
-            data.type === HLS_NETWORK_ERROR &&
-            (responseCode === undefined || responseCode === 0) &&
+            data.type === HLS_NETWORK_ERROR && (responseCode === undefined || responseCode === 0) &&
             networkRecoveryAttempts < HLS_NETWORK_RECOVERY_DELAYS_MS.length
           ) {
-            const delayMs =
-              HLS_NETWORK_RECOVERY_DELAYS_MS[networkRecoveryAttempts];
+            const delayMs = HLS_NETWORK_RECOVERY_DELAYS_MS[networkRecoveryAttempts];
             networkRecoveryAttempts += 1;
             window.clearTimeout(networkRecoveryTimer);
             networkRecoveryTimer = window.setTimeout(() => {
@@ -845,14 +780,8 @@ export default function VideoPlayer({
         if (cancelled) return;
 
         // A stalled manifest connection would leave native playback sourceless.
-        timeoutId = window.setTimeout(
-          () => controller.abort(),
-          HLS_JS_LOAD_TIMEOUT_MS,
-        );
-        const response = await fetch(src, {
-          credentials: "include",
-          signal: controller.signal,
-        });
+        timeoutId = window.setTimeout(() => controller.abort(), HLS_JS_LOAD_TIMEOUT_MS);
+        const response = await fetch(src, { credentials: "include", signal: controller.signal });
         window.clearTimeout(timeoutId);
         await releaseResponseBody(response);
         if (cancelled) return;
@@ -862,8 +791,7 @@ export default function VideoPlayer({
         if (handledCapacityFailure) return;
 
         // The native player would surface only a generic media error.
-        const handledLostSession =
-          response.status === 404 && reportSessionLostAtStart();
+        const handledLostSession = response.status === 404 && reportSessionLostAtStart();
         if (handledLostSession) return;
 
         if (response.ok) {
@@ -904,9 +832,7 @@ export default function VideoPlayer({
       applyStartTime(video);
     };
 
-    video.addEventListener("loadedmetadata", handleLoadedMetadata, {
-      once: true,
-    });
+    video.addEventListener("loadedmetadata", handleLoadedMetadata, { once: true });
     return () => {
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
     };
@@ -953,13 +879,7 @@ export default function VideoPlayer({
           : PLAYER_FRAME_SHELL_CLASS
       }
     >
-      <div
-        className={
-          isFullscreen
-            ? "size-full min-h-0 min-w-0"
-            : PLAYER_FRAME_CLASS
-        }
-      >
+      <div className={isFullscreen ? "size-full min-h-0 min-w-0" : PLAYER_FRAME_CLASS}>
         {/* Subtitle tracks are attached imperatively below, keyed on subtitleUrl. */}
         {/* react-doctor-disable-next-line react-doctor/media-has-caption */}
         <video
@@ -1023,9 +943,7 @@ export default function VideoPlayer({
 
             switch (errorCode) {
               case MediaError.MEDIA_ERR_ABORTED:
-                onError(
-                  "Playback was interrupted before the stream finished loading.",
-                );
+                onError("Playback was interrupted before the stream finished loading.");
                 return;
               case MediaError.MEDIA_ERR_NETWORK: {
                 // Native HLS (iPhone Safari) reports a segment 404 only as a
@@ -1047,9 +965,7 @@ export default function VideoPlayer({
                 onError("The browser could not decode this video stream.");
                 return;
               case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-                onError(
-                  "This video format or stream is not supported by the browser.",
-                );
+                onError("This video format or stream is not supported by the browser.");
                 return;
               default:
                 onError(PLAYBACK_FAILED_MESSAGE);

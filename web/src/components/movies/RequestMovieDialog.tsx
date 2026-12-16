@@ -14,14 +14,8 @@ import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
 import { catalogYear } from "@/lib/format";
-import {
-  authUserQueryOpts,
-  invalidateNotifications,
-} from "@/lib/query-opts";
-import {
-  showActionFailed,
-  showCreated,
-} from "@/lib/toast-helpers";
+import { authUserQueryOpts, invalidateNotifications } from "@/lib/query-opts";
+import { showActionFailed, showCreated } from "@/lib/toast-helpers";
 import type { TmdbSearchResultType } from "@/types/movies";
 
 type RequestMovieDialogProps = {
@@ -40,10 +34,7 @@ export default function RequestMovieDialog({
 
   async function handleConfirm(selectedResult: TmdbSearchResultType) {
     if (authData?.error !== false) {
-      showActionFailed(
-        "send movie request",
-        "Your account details are unavailable right now.",
-      );
+      showActionFailed("send movie request", "Your account details are unavailable right now.");
       return;
     }
 

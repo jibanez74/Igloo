@@ -19,12 +19,7 @@ import { showHead, type MediaHeadData } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { prepareYouTubeExtrasForDisplay } from "@/lib/format";
-import {
-  trimmedOrNull,
-  unwrapFloat,
-  unwrapInt,
-  unwrapString,
-} from "@/lib/nullable";
+import { trimmedOrNull, unwrapFloat, unwrapInt, unwrapString } from "@/lib/nullable";
 import { cn } from "@/lib/utils";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import CastSection from "@/components/shared/CastSection";
@@ -77,12 +72,7 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
         : seasons[0].season_number;
 
     if (season != null && season !== selected) {
-      throw redirect({
-        to: "/tv-shows/$id",
-        params,
-        search: { season: selected },
-        replace: true,
-      });
+      throw redirect({ to: "/tv-shows/$id", params, search: { season: selected }, replace: true });
     }
 
     await loadOnEntry(cause, [
@@ -95,9 +85,7 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
   component: ShowDetailsPage,
 });
 
-function showCastToCastSection(
-  cast: ShowDetailsDataType["cast"],
-): CastSectionItem[] {
+function showCastToCastSection(cast: ShowDetailsDataType["cast"]): CastSectionItem[] {
   // credit_id: TMDB can give one artist several roles on a show.
   return cast.map(c => ({
     key: c.credit_id,
@@ -123,9 +111,7 @@ function ShowDetailsPage() {
   const showId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel): straight to not-found.
-  const { data, isPending, isError, refetch } = useQuery(
-    showDetailsQueryOpts(showId ?? 0),
-  );
+  const { data, isPending, isError, refetch } = useQuery(showDetailsQueryOpts(showId ?? 0));
 
   const payload = data?.data;
   const show = payload?.show;
@@ -146,13 +132,7 @@ function ShowDetailsPage() {
   );
 }
 
-function ShowDetailsContent({
-  showId,
-  payload,
-}: {
-  showId: number;
-  payload: ShowDetailsDataType;
-}) {
+function ShowDetailsContent({ showId, payload }: { showId: number; payload: ShowDetailsDataType }) {
   const { season } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: userData } = useQuery(authUserQueryOpts());
@@ -204,18 +184,12 @@ function ShowDetailsContent({
         titleLabel="Skip to show info"
         sections={[
           { href: "#overview-heading", label: "Skip to overview" },
-          seasons.length > 0 && {
-            href: "#seasons-heading",
-            label: "Skip to seasons",
-          },
+          seasons.length > 0 && { href: "#seasons-heading", label: "Skip to seasons" },
           (creators.length > 0 || crew.length > 0) && {
             href: "#crew-heading",
             label: crewSectionLabels(creators.length > 0).skipLabel,
           },
-          castForSection.length > 0 && {
-            href: "#cast-heading",
-            label: "Skip to cast",
-          },
+          castForSection.length > 0 && { href: "#cast-heading", label: "Skip to cast" },
           youtubeExtraVideos.length > 0 && {
             href: "#extra-videos-heading",
             label: "Skip to extra videos",
@@ -249,29 +223,18 @@ function ShowDetailsContent({
         }
         actionsSlot={
           seasons.length > 0 && (
-            <ShowDetailsHeroActions
-              showId={showId}
-              selectedSeason={selectedSeason}
-            />
+            <ShowDetailsHeroActions showId={showId} selectedSeason={selectedSeason} />
           )
         }
       />
-      <div
-        className={cn(
-          DETAIL_PAGE_CONTENT_ENTER_CLASS,
-          "delay-150 motion-reduce:delay-0",
-        )}
-      >
+      <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "delay-150 motion-reduce:delay-0")}>
         <OverviewSection overview={overview} />
         <ShowSeasonsSection
           showId={showId}
           seasons={seasons}
           selectedSeason={selectedSeason}
           onSelectSeason={seasonNumber => {
-            void navigate({
-              search: { season: seasonNumber },
-              replace: true,
-            });
+            void navigate({ search: { season: seasonNumber }, replace: true });
           }}
           isAdmin={isAdmin}
         />

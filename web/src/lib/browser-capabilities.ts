@@ -28,10 +28,7 @@ const HDR_DISPLAY_QUERY = "(dynamic-range: high)";
  * hls.js recovery rule. Only classic `MediaSource` counts, so iPhone Safari
  * (ManagedMediaSource only) keeps its native engine.
  */
-function prefersNativeHls({
-  canPlayType,
-  mediaSource,
-}: BrowserEnvironment): boolean {
+function prefersNativeHls({ canPlayType, mediaSource }: BrowserEnvironment): boolean {
   const reportsNativeHls =
     canPlayType("application/vnd.apple.mpegurl") !== "" ||
     canPlayType("application/x-mpegURL") !== "";
@@ -51,32 +48,19 @@ function detectHevcCopy(
     ? canPlayType(HEVC_COPY_PROBE_TYPE) === "probably"
     : mediaSource?.isTypeSupported(HEVC_COPY_PROBE_TYPE) === true;
   if (!decodesHevc) return NO_HEVC_COPY;
-  return {
-    decodesHevc,
-    hdrDisplay: matchesMedia?.(HDR_DISPLAY_QUERY) === true,
-  };
+  return { decodesHevc, hdrDisplay: matchesMedia?.(HDR_DISPLAY_QUERY) === true };
 }
 
 /**
  * `null` is no DOM: the probe then reports "maybe", because it must not
  * refuse and the static rules still apply.
  */
-export function detectBrowserCapabilities(
-  env: BrowserEnvironment | null,
-): BrowserCapabilities {
+export function detectBrowserCapabilities(env: BrowserEnvironment | null): BrowserCapabilities {
   if (!env) {
-    return {
-      nativeHls: false,
-      hevcCopy: NO_HEVC_COPY,
-      canPlay: () => "maybe",
-    };
+    return { nativeHls: false, hevcCopy: NO_HEVC_COPY, canPlay: () => "maybe" };
   }
   const nativeHls = prefersNativeHls(env);
-  return {
-    nativeHls,
-    hevcCopy: detectHevcCopy(env, nativeHls),
-    canPlay: env.canPlayType,
-  };
+  return { nativeHls, hevcCopy: detectHevcCopy(env, nativeHls), canPlay: env.canPlayType };
 }
 
 function readBrowserEnvironment(): BrowserEnvironment | null {

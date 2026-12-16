@@ -62,11 +62,7 @@ import type {
   NotificationsListResponseType,
   UnreadNotificationCountResponseType,
 } from "@/types/notifications";
-import type {
-  PagedSearchTab,
-  SearchAllResponseType,
-  SearchCategoryData,
-} from "@/types/search";
+import type { PagedSearchTab, SearchAllResponseType, SearchCategoryData } from "@/types/search";
 import type {
   WatchRoomInviteUsersResponseType,
   WatchRoomMemberType,
@@ -201,18 +197,12 @@ export function authUserQueryOpts(options?: { revalidate?: boolean }) {
  */
 export async function signedInUser(queryClient: QueryClient) {
   const options = authUserQueryOpts();
-  const query = queryClient
-    .getQueryCache()
-    .find<ApiResponseType<{ user: AuthUser }>>({
+  const query = queryClient.getQueryCache().find<ApiResponseType<{ user: AuthUser }>>({
       queryKey: options.queryKey,
       exact: true,
     });
   const cached = query?.state.data;
-  if (
-    cached?.error === false &&
-    !query?.isStaleByTime(STALE_1M) &&
-    !isSessionEnding()
-  ) {
+  if (cached?.error === false && !query?.isStaleByTime(STALE_1M) && !isSessionEnding()) {
     return cached;
   }
   return queryClient.query(authUserQueryOpts({ revalidate: true }));
@@ -226,21 +216,15 @@ export function authUserFrom(
 
 /** The admin user list shows the same row, so it goes stale too. */
 export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
-  queryClient.setQueryData(authUserQueryOpts().queryKey, {
-    error: false,
-    data: { user },
-  });
-  void queryClient.invalidateQueries({
-    queryKey: adminUsersQueryOpts().queryKey,
-  });
+  queryClient.setQueryData(authUserQueryOpts().queryKey, { error: false, data: { user } });
+  void queryClient.invalidateQueries({ queryKey: adminUsersQueryOpts().queryKey });
 }
 
 /** Always refetched and never kept, so a stale PIN is never shown. */
 export function userPinQueryOpts() {
   return queryOptions({
     queryKey: [USER_PIN_KEY],
-    queryFn: ({ signal }) =>
-      apiRequest<{ pin: string | null }>("/api/user/pin", { signal }),
+    queryFn: ({ signal }) => apiRequest<{ pin: string | null }>("/api/user/pin", { signal }),
     staleTime: 0,
     gcTime: 0,
   });
@@ -266,12 +250,8 @@ export function notificationsQueryOpts() {
 }
 
 export function invalidateNotifications(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({
-    queryKey: notificationsQueryOpts().queryKey,
-  });
-  void queryClient.invalidateQueries({
-    queryKey: unreadNotificationCountQueryOpts().queryKey,
-  });
+  void queryClient.invalidateQueries({ queryKey: notificationsQueryOpts().queryKey });
+  void queryClient.invalidateQueries({ queryKey: unreadNotificationCountQueryOpts().queryKey });
 }
 
 export function unreadNotificationCountQueryOpts() {
@@ -439,10 +419,7 @@ export function showDetailsQueryOpts(id: number) {
 
 // Not embedded in the details: episodes carry the reader's progress, so the
 // details would turn per-user. Specials are season zero, hence >= 0.
-export function showSeasonEpisodesQueryOpts(
-  showId: number,
-  seasonNumber: number,
-) {
+export function showSeasonEpisodesQueryOpts(showId: number, seasonNumber: number) {
   return apiQuery<ShowSeasonEpisodesDataType>(
     [SHOW_SEASON_EPISODES_KEY, showId, seasonNumber],
     `/api/shows/${showId}/seasons/${seasonNumber}/episodes`,
@@ -551,10 +528,7 @@ export function albumDetailsQueryOpts(id: number) {
   );
 }
 
-export function albumsPaginatedQueryOpts(
-  page: number,
-  perPage: number = ALBUMS_PER_PAGE,
-) {
+export function albumsPaginatedQueryOpts(page: number, perPage: number = ALBUMS_PER_PAGE) {
   return queryOptions({
     queryKey: [ALBUMS_PAGINATED_KEY, page, perPage],
     queryFn: ({ signal }) =>
@@ -565,10 +539,7 @@ export function albumsPaginatedQueryOpts(
 
 // A refetch replays every page held, so no focus refetch (scans and edits
 // invalidate). Pages cannot hold a failure envelope, so they throw instead.
-const INFINITE_LIST_CACHE = {
-  staleTime: STALE_LIST,
-  refetchOnWindowFocus: false,
-} as const;
+const INFINITE_LIST_CACHE = { staleTime: STALE_LIST, refetchOnWindowFocus: false } as const;
 
 export function tracksInfiniteQueryOpts(pageSize = TRACKS_INFINITE_PAGE_SIZE) {
   return infiniteQueryOptions({
@@ -576,8 +547,7 @@ export function tracksInfiniteQueryOpts(pageSize = TRACKS_INFINITE_PAGE_SIZE) {
     queryFn: async ({ pageParam, signal }) =>
       unwrapApiData(await getTracksPaginated(pageSize, pageParam, signal)),
     initialPageParam: 0,
-    getNextPageParam: lastPage =>
-      lastPage.has_more ? lastPage.offset + lastPage.limit : undefined,
+    getNextPageParam: lastPage => lastPage.has_more ? lastPage.offset + lastPage.limit : undefined,
     ...INFINITE_LIST_CACHE,
   });
 }
@@ -592,10 +562,7 @@ export function warmLikedTrackIds(queryClient: QueryClient) {
   void queryClient.query(likedTrackIdsQueryOpts()).catch(noop);
 }
 
-export function likedTracksQueryOpts(
-  page: number,
-  perPage: number = LIKED_TRACKS_PER_PAGE,
-) {
+export function likedTracksQueryOpts(page: number, perPage: number = LIKED_TRACKS_PER_PAGE) {
   return queryOptions({
     queryKey: [LIKED_TRACKS_KEY, page, perPage],
     queryFn: ({ signal }) =>
@@ -604,10 +571,7 @@ export function likedTracksQueryOpts(
   });
 }
 
-export function musiciansPaginatedQueryOpts(
-  page: number,
-  perPage: number = MUSICIANS_PER_PAGE,
-) {
+export function musiciansPaginatedQueryOpts(page: number, perPage: number = MUSICIANS_PER_PAGE) {
   return queryOptions({
     queryKey: [MUSICIANS_PAGINATED_KEY, page, perPage],
     queryFn: ({ signal }) =>
@@ -649,8 +613,7 @@ export function playlistTracksInfiniteQueryOpts(
         ),
       ),
     initialPageParam: 0,
-    getNextPageParam: lastPage =>
-      lastPage.has_more ? lastPage.next_offset : undefined,
+    getNextPageParam: lastPage => lastPage.has_more ? lastPage.next_offset : undefined,
     enabled: playlistId > 0,
     ...INFINITE_LIST_CACHE,
   });
@@ -667,9 +630,7 @@ export function moviePlaylistsQueryOpts() {
 export function playlistPickerQueryOpts(kind: PlaylistKind) {
   return queryOptions({
     queryKey: [kind === "music" ? PLAYLISTS_KEY : MOVIE_PLAYLISTS_KEY],
-    queryFn: ({
-      signal,
-    }): Promise<
+    queryFn: ({ signal }): Promise<
       | ApiResponseType<PlaylistsListResponseType>
       | ApiResponseType<MoviePlaylistsListResponseType>
     > =>
@@ -689,8 +650,7 @@ function toPlaylistPickerRow(
     id: playlist.id,
     name: playlist.name,
     can_edit: playlist.can_edit,
-    item_count:
-      "movie_count" in playlist ? playlist.movie_count : playlist.track_count,
+    item_count: "movie_count" in playlist ? playlist.movie_count : playlist.track_count,
   };
 }
 
@@ -798,8 +758,7 @@ export function watchRoomQueryOpts(id: number) {
     queryFn: async ({ signal, client, queryKey }) => {
       const res = await getWatchRoom(id, signal);
       if (!res.error || res.status === 403 || res.status === 404) return res;
-      const cached =
-        client.getQueryData<Awaited<ReturnType<typeof getWatchRoom>>>(queryKey);
+      const cached = client.getQueryData<Awaited<ReturnType<typeof getWatchRoom>>>(queryKey);
       return cached && !cached.error ? cached : res;
     },
     enabled: id > 0,
@@ -821,10 +780,7 @@ export async function forgetWatchRoom(
   if (rooms?.error === false) {
     queryClient.setQueryData(roomsKey, {
       ...rooms,
-      data: {
-        ...rooms.data,
-        rooms: rooms.data.rooms.filter(room => room.id !== roomId),
-      },
+      data: { ...rooms.data, rooms: rooms.data.rooms.filter(room => room.id !== roomId) },
     });
   }
   void queryClient.invalidateQueries({ queryKey: roomsKey });
@@ -832,10 +788,7 @@ export async function forgetWatchRoom(
   try {
     await leaveRoomPage?.();
   } finally {
-    queryClient.removeQueries({
-      queryKey: watchRoomQueryOpts(roomId).queryKey,
-      exact: true,
-    });
+    queryClient.removeQueries({ queryKey: watchRoomQueryOpts(roomId).queryKey, exact: true });
   }
 }
 
@@ -860,9 +813,7 @@ export function setWatchRoomMembers(
       ...rooms,
       data: {
         ...rooms.data,
-        rooms: rooms.data.rooms.map(item =>
-          item.id === roomId ? { ...item, members } : item,
-        ),
+        rooms: rooms.data.rooms.map(item => item.id === roomId ? { ...item, members } : item),
       },
     });
   }

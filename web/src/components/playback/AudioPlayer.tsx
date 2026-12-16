@@ -1,23 +1,10 @@
-import {
-  useRef,
-  useState,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-} from "react";
+import { useRef, useState, useEffect, useEffectEvent, useLayoutEffect } from "react";
 import type { QueueTrack } from "@/types/audio-player";
 import MiniPlayerBar from "@/components/playback/MiniPlayerBar";
 import NowPlayingDialog from "@/components/playback/NowPlayingDialog";
-import {
-  syncMediaSessionPosition,
-  useAudioMediaSession,
-} from "@/hooks/useAudioMediaSession";
+import { syncMediaSessionPosition, useAudioMediaSession } from "@/hooks/useAudioMediaSession";
 import { useAudioPlaybackKeyboard } from "@/hooks/useAudioPlaybackKeyboard";
-import {
-  playMediaElement,
-  toggleMediaPlayback,
-  unplayableTrackMessage,
-} from "@/lib/audio-utils";
+import { playMediaElement, toggleMediaPlayback, unplayableTrackMessage } from "@/lib/audio-utils";
 import { readMusicVolume, storeMusicVolume } from "@/lib/music-volume";
 
 type AudioPlayerProps = {
@@ -92,10 +79,7 @@ export default function AudioPlayer({
   }>({ trackId: track?.id ?? null, isPlaying });
 
   const currentTrackId = track?.id ?? null;
-  if (
-    currentTrackId !== lastState.trackId ||
-    isPlaying !== lastState.isPlaying
-  ) {
+  if (currentTrackId !== lastState.trackId || isPlaying !== lastState.isPlaying) {
     const trackChanged = currentTrackId !== lastState.trackId;
     if (trackChanged) {
       // The <audio> persists, so the old position would show until new events.
@@ -131,10 +115,7 @@ export default function AudioPlayer({
     if (!audio) return;
 
     const totalDuration = audio.duration || duration;
-    audio.currentTime = Math.min(
-      totalDuration,
-      Math.max(0, audio.currentTime + offsetSeconds),
-    );
+    audio.currentTime = Math.min(totalDuration, Math.max(0, audio.currentTime + offsetSeconds));
   };
 
   // Restarts past the threshold, so the button never needs to be disabled.
@@ -257,8 +238,7 @@ export default function AudioPlayer({
     audio.volume = stored.volume;
     audio.muted = stored.muted;
 
-    const onVolumeChange = () =>
-      storeMusicVolume({ volume: audio.volume, muted: audio.muted });
+    const onVolumeChange = () => storeMusicVolume({ volume: audio.volume, muted: audio.muted });
     audio.addEventListener("volumechange", onVolumeChange);
     return () => audio.removeEventListener("volumechange", onVolumeChange);
   }, [audioRef, hasTrack]);
@@ -360,9 +340,7 @@ export default function AudioPlayer({
         )}
       </audio>
       {/* Outside the dialog, so changes are announced while minimized. */}
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </div>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <NowPlayingDialog
         track={track}
         artist={artist}

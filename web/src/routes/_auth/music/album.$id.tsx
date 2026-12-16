@@ -3,15 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { showDeleted, showActionFailed } from "@/lib/toast-helpers";
-import {
-  Disc3,
-  Calendar,
-  Music,
-  MoreHorizontal,
-  Trash2,
-  ListOrdered,
-  User,
-} from "lucide-react";
+import { Disc3, Calendar, Music, MoreHorizontal, Trash2, ListOrdered, User } from "lucide-react";
 import {
   albumDetailsQueryOpts,
   authUserFrom,
@@ -41,13 +33,7 @@ import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import FixMatchDialog from "@/components/music/FixMatchDialog";
 import MusicMatchMenuItems from "@/components/music/MusicMatchMenuItems";
 import { useMusicMatchActions } from "@/hooks/useMusicMatchActions";
-import {
-  formatBitRate,
-  formatDate,
-  formatDuration,
-  nounForCount,
-  pluralize,
-} from "@/lib/format";
+import { formatBitRate, formatDate, formatDuration, nounForCount, pluralize } from "@/lib/format";
 import type {
   AlbumDetailsResponseType,
   ArtistType,
@@ -61,10 +47,7 @@ import MusicDetailSkeleton from "@/components/music/MusicDetailSkeleton";
 import MusicDetailArt from "@/components/music/MusicDetailArt";
 import MusicGenreList from "@/components/music/MusicGenreList";
 import PlayShuffleButtons from "@/components/music/PlayShuffleButtons";
-import MusicStatList, {
-  MusicDurationChip,
-  MusicStatChip,
-} from "@/components/music/MusicStatList";
+import MusicStatList, { MusicDurationChip, MusicStatChip } from "@/components/music/MusicStatList";
 import DetailSkipLinks from "@/components/shared/DetailSkipLinks";
 import CatalogLink from "@/components/music/CatalogLink";
 import {
@@ -80,16 +63,9 @@ import {
 import { cn } from "@/lib/utils";
 import { loadStatic } from "@/lib/route-loads";
 
-const ALBUM_TYPE_LABELS = new Map([
-  ["single", "Single"],
-  ["compilation", "Compilation"],
-]);
+const ALBUM_TYPE_LABELS = new Map([["single", "Single"], ["compilation", "Compilation"]]);
 
-type AlbumHeadData = {
-  title: string;
-  musician: string | null;
-  trackCount: number;
-};
+type AlbumHeadData = { title: string; musician: string | null; trackCount: number };
 
 const ALBUM_FALLBACK_HEAD = routeHead("Album");
 
@@ -97,10 +73,7 @@ function albumHead(album: AlbumHeadData | null | undefined) {
   if (!album) return ALBUM_FALLBACK_HEAD;
 
   const byline = album.musician ? ` by ${album.musician}` : "";
-  return listenHead(
-    `${album.title}${byline}`,
-    pluralize(album.trackCount, "track"),
-  );
+  return listenHead(`${album.title}${byline}`, pluralize(album.trackCount, "track"));
 }
 
 export const Route = createFileRoute("/_auth/music/album/$id")({
@@ -137,9 +110,7 @@ function AlbumDetailsPage() {
   const albumId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel): straight to not-found.
-  const { data, isPending, isError, refetch } = useQuery(
-    albumDetailsQueryOpts(albumId ?? 0),
-  );
+  const { data, isPending, isError, refetch } = useQuery(albumDetailsQueryOpts(albumId ?? 0));
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -177,11 +148,7 @@ function AlbumDetailsContent({
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isFixMatchOpen, setIsFixMatchOpen] = useState(false);
   const moreOptionsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const matchActions = useMusicMatchActions({
-    kind: "album",
-    id: album.id,
-    label: album.title,
-  });
+  const matchActions = useMusicMatchActions({ kind: "album", id: album.id, label: album.title });
 
   const coverUrl = getMediaImageUrl(unwrapString(album.cover));
   const releaseDate = unwrapString(album.release_date);
@@ -206,16 +173,11 @@ function AlbumDetailsContent({
         return;
       }
 
-      showDeleted(
-        "Album",
-        `"${album.title}" has been removed from your library.`,
-      );
+      showDeleted("Album", `"${album.title}" has been removed from your library.`);
       setIsDeleteDialogOpen(false);
       // Leave first, or the observed details query refetches into a 404.
       await navigate({ to: "/music", search: { tab: "albums" } });
-      queryClient.removeQueries({
-        queryKey: albumDetailsQueryOpts(album.id).queryKey,
-      });
+      queryClient.removeQueries({ queryKey: albumDetailsQueryOpts(album.id).queryKey });
       invalidateLibraryQueries(queryClient, "music");
     },
     onError: (error) => {
@@ -241,9 +203,7 @@ function AlbumDetailsContent({
     {},
   );
 
-  const discNumbers = Object.keys(tracksByDisc)
-    .map(Number)
-    .sort((a, b) => a - b);
+  const discNumbers = Object.keys(tracksByDisc).map(Number).sort((a, b) => a - b);
   const hasMultipleDiscs = discNumbers.length > 1;
 
   const codecCounts = new Map<string, number>();
@@ -260,13 +220,9 @@ function AlbumDetailsContent({
       dominantCodecCount = count;
     }
   });
-  const maxBitRate = tracks.reduce(
-    (max, track) => Math.max(max, track.bit_rate),
-    0,
-  );
+  const maxBitRate = tracks.reduce((max, track) => Math.max(max, track.bit_rate), 0);
   const uniformChannelLayout =
-    tracks.length > 0 &&
-    tracks[0].channel_layout &&
+    tracks.length > 0 && tracks[0].channel_layout &&
     tracks.every(track => track.channel_layout === tracks[0].channel_layout)
       ? tracks[0].channel_layout
       : null;
@@ -285,11 +241,7 @@ function AlbumDetailsContent({
 
   // Built on click, not on every render of the page.
   const queueTracks = () =>
-    albumTracksForQueue(tracks, {
-      cover: coverUrl,
-      title: album.title,
-      musician: musicianName,
-    });
+    albumTracksForQueue(tracks, { cover: coverUrl, title: album.title, musician: musicianName });
 
   const handleToggleTrack = (track: TrackType) => {
     audioPlayer.playTracks(queueTracks(), { startTrackId: track.id });
@@ -304,9 +256,7 @@ function AlbumDetailsContent({
       aria-describedby={pageAnnouncementId}
       className="w-full min-w-0 pb-6 sm:pb-10"
     >
-      <span id={pageAnnouncementId} className="sr-only">
-        {pageAnnouncement}
-      </span>
+      <span id={pageAnnouncementId} className="sr-only">{pageAnnouncement}</span>
       <DetailSkipLinks
         titleHref="#album-title"
         titleLabel="Skip to album info"
@@ -319,18 +269,9 @@ function AlbumDetailsContent({
         <MusicDetailBackdrop imageUrl={coverUrl ?? ""} />
       </div>
       <div className={MUSIC_DETAIL_SHELL_CLASS}>
-        <div
-          className={cn(
-            DETAIL_PAGE_CONTENT_ENTER_CLASS,
-            "delay-75 motion-reduce:delay-0",
-          )}
-        >
+        <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "delay-75 motion-reduce:delay-0")}>
           <div className={MUSIC_DETAIL_HERO_ROW_CLASS}>
-            <MusicDetailArt
-              variant="album"
-              src={coverUrl ?? ""}
-              name={album.title}
-            />
+            <MusicDetailArt variant="album" src={coverUrl ?? ""} name={album.title} />
             <div className="min-w-0 flex-1 text-center lg:text-left">
               <h1
                 id="album-title"
@@ -356,15 +297,11 @@ function AlbumDetailsContent({
                     >
                       {musicianName}
                     </Link>
-                  ) : (
-                    musicianName
-                  )}
+                  ) : (musicianName)}
                 </p>
               )}
               <MusicStatList label="Album details">
-                {albumTypeLabel && (
-                  <MusicStatChip icon={Disc3}>{albumTypeLabel}</MusicStatChip>
-                )}
+                {albumTypeLabel && <MusicStatChip icon={Disc3}>{albumTypeLabel}</MusicStatChip>}
                 {(releaseDate || releaseYear) && (
                   <MusicStatChip icon={Calendar}>
                     <time dateTime={releaseDate ?? String(releaseYear ?? "")}>
@@ -372,9 +309,7 @@ function AlbumDetailsContent({
                     </time>
                   </MusicStatChip>
                 )}
-                <MusicStatChip icon={Music}>
-                  {pluralize(tracks.length, "track")}
-                </MusicStatChip>
+                <MusicStatChip icon={Music}>{pluralize(tracks.length, "track")}</MusicStatChip>
                 <MusicDurationChip ms={total_duration} />
               </MusicStatList>
               <MusicGenreList genres={album_genres} />
@@ -401,9 +336,7 @@ function AlbumDetailsContent({
                         <MoreHorizontal className="size-4" aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                    >
+                    <DropdownMenuContent align="end">
                       <MusicMatchMenuItems
                         actions={matchActions}
                         locked={album.match_locked}
@@ -464,10 +397,7 @@ function AlbumDetailsContent({
                     id="artists-heading"
                     className="mb-3 text-center text-sm font-semibold tracking-wide text-muted-foreground uppercase lg:text-left"
                   >
-                    {nounForCount(artists.length, {
-                      singular: "Artist",
-                      plural: "Artists",
-                    })}
+                    {nounForCount(artists.length, { singular: "Artist", plural: "Artists" })}
                   </h2>
                   <div className="flex flex-wrap justify-center gap-3 lg:justify-start">
                     {artists.map((artist: ArtistType) => (
@@ -494,22 +424,14 @@ function AlbumDetailsContent({
                 "mb-4 flex items-center justify-center gap-2 lg:justify-start",
               )}
             >
-              <ListOrdered
-                className="size-5 shrink-0 text-primary"
-                aria-hidden="true"
-              />
+              <ListOrdered className="size-5 shrink-0 text-primary" aria-hidden="true" />
               Track List
             </h2>
             <div className={DETAIL_TRACK_LIST_CONTAINER_CLASS}>
               {tracks.length === 0 && (
                 <div className="flex flex-col items-center gap-3 p-10 text-center">
-                  <Music
-                    className="size-8 text-muted-foreground opacity-60"
-                    aria-hidden="true"
-                  />
-                  <p className="text-muted-foreground">
-                    No tracks in this album
-                  </p>
+                  <Music className="size-8 text-muted-foreground opacity-60" aria-hidden="true" />
+                  <p className="text-muted-foreground">No tracks in this album</p>
                 </div>
               )}
               {discNumbers.map(discNum => (
@@ -517,10 +439,7 @@ function AlbumDetailsContent({
                   {hasMultipleDiscs && (
                     <div className="border-b border-border/50 bg-muted/50 px-4 py-2">
                       <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                        <Disc3
-                          className="size-4 text-primary/70"
-                          aria-hidden="true"
-                        />
+                        <Disc3 className="size-4 text-primary/70" aria-hidden="true" />
                         Disc {discNum}
                       </span>
                     </div>
@@ -575,9 +494,7 @@ function AlbumDetailsContent({
                     >
                       {musicianName}
                     </Link>
-                  ) : (
-                    musicianName
-                  )}
+                  ) : (musicianName)}
                 </AlbumFact>
               )}
               {album_genres.length > 0 && <AlbumFact label="Genres">{album_genres.join(", ")}</AlbumFact>}

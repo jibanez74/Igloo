@@ -83,9 +83,7 @@ export default function HomeMediaSection<T>({
           </h2>
           {/* Out of sight: the pill, the alert and the empty state already
              say it, and the page read it four times over. */}
-          <p id={sectionSummaryId} className="sr-only">
-            {sectionSummary}
-          </p>
+          <p id={sectionSummaryId} className="sr-only">{sectionSummary}</p>
         </div>
         {seeAllLink && !isPending && !errorMessage && items.length > 0 && (
           <Link
@@ -120,16 +118,10 @@ export default function HomeMediaSection<T>({
             role="list"
             aria-labelledby={headingId}
             tabIndex={0}
-            className={cn(
-              "list-none gap-3 pb-3 sm:gap-4",
-              FOCUS_VISIBLE_RING_CLASS,
-            )}
+            className={cn("list-none gap-3 pb-3 sm:gap-4", FOCUS_VISIBLE_RING_CLASS)}
           >
             {items.map((item, index) => (
-              <li
-                key={getKey(item, index)}
-                className={cn("min-w-0 shrink-0", itemClassName)}
-              >
+              <li key={getKey(item, index)} className={cn("min-w-0 shrink-0", itemClassName)}>
                 {renderItem(item, index)}
               </li>
             ))}

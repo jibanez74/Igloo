@@ -16,26 +16,21 @@ import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
-import {
-  authUserQueryOpts,
-  invalidateNotifications,
-} from "@/lib/query-opts";
+import { authUserQueryOpts, invalidateNotifications } from "@/lib/query-opts";
 import { showActionFailed, showCreated } from "@/lib/toast-helpers";
 import type { ApiResponseType } from "@/types/api";
 
 const KIND_COPY = {
   album: {
     heading: "Request Album",
-    description:
-      "Search for the album, pick the one you want, and send the request to an admin.",
+    description: "Search for the album, pick the one you want, and send the request to an admin.",
     notificationTitle: NOTIFICATION_TITLES.ALBUM_REQUEST,
     toastTitle: "Album request",
     failureAction: "send album request",
   },
   track: {
     heading: "Request Track",
-    description:
-      "Search Spotify, pick the exact track you want, and send the request to an admin.",
+    description: "Search Spotify, pick the exact track you want, and send the request to an admin.",
     notificationTitle: NOTIFICATION_TITLES.TRACK_REQUEST,
     toastTitle: "Track request",
     failureAction: "send track request",
@@ -47,9 +42,7 @@ type MusicRequestDialogProps<T extends MusicRequestResult> = {
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
   kind: Exclude<MusicRequestKind, "musician">;
-  searchFn: (
-    body: MusicRequestSearch,
-  ) => Promise<ApiResponseType<{ results: T[] }>>;
+  searchFn: (body: MusicRequestSearch) => Promise<ApiResponseType<{ results: T[] }>>;
   getResultId: (result: T) => string;
   getProviderLine: (result: T) => string;
   getTitleSuffix: (result: T) => string;
@@ -82,10 +75,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
     if (interceptConfirm?.(selectedResult)) return;
 
     if (authData?.error !== false) {
-      showActionFailed(
-        copy.failureAction,
-        "Your account details are unavailable right now.",
-      );
+      showActionFailed(copy.failureAction, "Your account details are unavailable right now.");
       return;
     }
 
@@ -125,9 +115,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
       >
         <DialogHeader>
           <DialogTitle>{copy.heading}</DialogTitle>
-          <DialogDescription>
-            {copy.description}
-          </DialogDescription>
+          <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
         <MusicRequestPicker
           kind={kind}

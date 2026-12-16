@@ -47,8 +47,7 @@ export default function EditWatchRoomMembersDialog({
   }
 
   const mutation = useSessionMutation({
-    mutationFn: (ids: number[]) =>
-      updateWatchRoomMembers(roomId, { invited_user_ids: ids }),
+    mutationFn: (ids: number[]) => updateWatchRoomMembers(roomId, { invited_user_ids: ids }),
     onSuccess: data => {
       if (data.error) {
         showActionFailed("update the invitees", data);
@@ -102,19 +101,8 @@ export default function EditWatchRoomMembersDialog({
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={mutation.isPending || unchanged}
-            >
-              {mutation.isPending ? (
-                <>
-                  <Spinner />
-                  Saving…
-                </>
-              ) : (
-                "Save invitees"
-              )}
+            <Button type="submit" variant="accent" disabled={mutation.isPending || unchanged}>
+              {mutation.isPending ? <><Spinner />Saving…</> : ("Save invitees")}
             </Button>
           </DialogFooter>
         </form>

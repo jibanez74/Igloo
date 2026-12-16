@@ -66,11 +66,7 @@ export default function VirtualTrackList({
         role="list"
         aria-label={label}
         className="relative h-(--list-height) w-full"
-        style={
-          {
-            "--list-height": `${virtualizer.getTotalSize()}px`,
-          } as CSSProperties
-        }
+        style={{ "--list-height": `${virtualizer.getTotalSize()}px` } as CSSProperties}
       >
         {virtualizer.getVirtualItems().map((virtualRow) => {
           const position = positionOf(virtualRow.index);

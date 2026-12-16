@@ -19,23 +19,12 @@ import {
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import {
-  User,
-  Lock,
-  Image as ImageIcon,
-  Upload,
-  Trash2,
-  AlertTriangle,
-} from "lucide-react";
+import { User, Lock, Image as ImageIcon, Upload, Trash2, AlertTriangle } from "lucide-react";
 import SettingsCardHeader from "@/components/settings/SettingsCardHeader";
 import SettingsErrorCard from "@/components/settings/SettingsErrorCard";
 import SettingsLoadingCard from "@/components/settings/SettingsLoadingCard";
 import SettingsPage from "@/components/settings/SettingsPage";
-import {
-  authUserFrom,
-  authUserQueryOpts,
-  setSignedInUser,
-} from "@/lib/query-opts";
+import { authUserFrom, authUserQueryOpts, setSignedInUser } from "@/lib/query-opts";
 import {
   USER_EMAIL_MAX_LENGTH,
   USER_NAME_MAX_LENGTH,
@@ -52,11 +41,7 @@ import {
   deleteUserAccount,
 } from "@/lib/api";
 import { PASSWORD_HINT, passwordRuleError } from "@/lib/form-validation";
-import {
-  showSuccess,
-  showError,
-  showActionFailed,
-} from "@/lib/toast-helpers";
+import { showSuccess, showError, showActionFailed } from "@/lib/toast-helpers";
 import { cn, codePointLength, describedBy, getInitials } from "@/lib/utils";
 import type { ApiResponseType } from "@/types/api";
 import type { AuthUser } from "@/types/user";
@@ -94,12 +79,7 @@ type AvatarRollback = { optimistic: string; previous: string | null };
 const DELETE_CONFIRM_ERROR = "Type DELETE exactly, in capital letters.";
 
 const MAX_AVATAR_SIZE = 20 * 1024 * 1024;
-const ALLOWED_AVATAR_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-];
+const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
 function AccountSettings() {
   const { queryClient } = Route.useRouteContext();
@@ -199,10 +179,7 @@ function AccountSettings() {
   // A password change touches no field held by any cached query.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const updatePasswordMutation = useSessionMutation({
-    mutationFn: ({
-      currentPassword,
-      newPassword,
-    }: {
+    mutationFn: ({ currentPassword, newPassword }: {
       currentPassword: string;
       newPassword: string;
     }) => updateUserPassword(currentPassword, newPassword),
@@ -212,14 +189,11 @@ function AccountSettings() {
         // of the new one as "new password must be…". Others are the toast's.
         const message = apiErrorMessage(res, "Failed to update password.");
         // A reader who moved on while the change ran keeps their place.
-        const focus =
-          passwordFormRef.current?.contains(document.activeElement) ?? false;
+        const focus = passwordFormRef.current?.contains(document.activeElement) ?? false;
         if (/^new password/i.test(message)) {
           showFieldError("newPassword", message, newPasswordId, { focus });
         } else if (res.status === 401) {
-          showFieldError("currentPassword", message, currentPasswordId, {
-            focus,
-          });
+          showFieldError("currentPassword", message, currentPasswordId, { focus });
         }
         showActionFailed("update password", res);
       } else {
@@ -244,11 +218,7 @@ function AccountSettings() {
   // stays.
   const restoreAvatar = (rollback: AvatarRollback | undefined) => {
     const current = queryClient.getQueryData(authKey);
-    if (
-      !rollback ||
-      current?.error !== false ||
-      current.data.user.avatar !== rollback.optimistic
-    ) {
+    if (!rollback || current?.error !== false || current.data.user.avatar !== rollback.optimistic) {
       return;
     }
     queryClient.setQueryData(authKey, {
@@ -268,23 +238,15 @@ function AccountSettings() {
       if (previousData?.error === false) {
         queryClient.setQueryData(authKey, {
           ...previousData,
-          data: {
-            user: { ...previousData.data.user, avatar: newAvatar },
-          },
+          data: { user: { ...previousData.data.user, avatar: newAvatar } },
         });
-        rollback = {
-          optimistic: newAvatar,
-          previous: previousData.data.user.avatar,
-        };
+        rollback = { optimistic: newAvatar, previous: previousData.data.user.avatar };
       }
       return { rollback };
     },
     onError: (err, _newAvatar, context) => {
       restoreAvatar(context?.rollback);
-      showActionFailed(
-        "update avatar",
-        err instanceof Error ? err.message : "An error occurred",
-      );
+      showActionFailed("update avatar", err instanceof Error ? err.message : "An error occurred");
     },
     onSuccess: (res, _newAvatar, context) => {
       if (res.error) {
@@ -334,11 +296,7 @@ function AccountSettings() {
       return;
     }
     if (codePointLength(trimmedName) > USER_NAME_MAX_LENGTH) {
-      showFieldError(
-        "name",
-        `Name must be ${USER_NAME_MAX_LENGTH} characters or less.`,
-        nameId,
-      );
+      showFieldError("name", `Name must be ${USER_NAME_MAX_LENGTH} characters or less.`, nameId);
       return;
     }
 
@@ -382,11 +340,7 @@ function AccountSettings() {
     }
 
     if (nextErrors.currentPassword) {
-      showFieldError(
-        "currentPassword",
-        nextErrors.currentPassword,
-        currentPasswordId,
-      );
+      showFieldError("currentPassword", nextErrors.currentPassword, currentPasswordId);
       return;
     }
 
@@ -396,11 +350,7 @@ function AccountSettings() {
     }
 
     if (nextErrors.confirmPassword) {
-      showFieldError(
-        "confirmPassword",
-        nextErrors.confirmPassword,
-        confirmPasswordId,
-      );
+      showFieldError("confirmPassword", nextErrors.confirmPassword, confirmPasswordId);
       return;
     }
 
@@ -433,8 +383,7 @@ function AccountSettings() {
     }
 
     if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
-      const message =
-        "That file type is not supported. Use JPEG, PNG, GIF or WebP.";
+      const message = "That file type is not supported. Use JPEG, PNG, GIF or WebP.";
       setErrors(current => ({ ...current, avatarUpload: message }));
       document.getElementById(avatarUploadId)?.focus();
       e.target.value = "";
@@ -456,11 +405,7 @@ function AccountSettings() {
 
   const handleDeleteAccount = () => {
     if (deleteConfirmText !== "DELETE") {
-      showFieldError(
-        "deleteConfirm",
-        DELETE_CONFIRM_ERROR,
-        deleteConfirmId,
-      );
+      showFieldError("deleteConfirm", DELETE_CONFIRM_ERROR, deleteConfirmId);
       return;
     }
 
@@ -520,12 +465,7 @@ function AccountSettings() {
           description="Your name and the email you sign in with."
         />
         <CardContent className="max-w-2xl">
-          <form
-            ref={profileFormRef}
-            onSubmit={handleSaveProfile}
-            noValidate
-            className="space-y-6"
-          >
+          <form ref={profileFormRef} onSubmit={handleSaveProfile} noValidate className="space-y-6">
             <TextField
               id={emailId}
               label="Email"
@@ -556,10 +496,8 @@ function AccountSettings() {
             <Button
               type="submit"
               disabled={
-                updateEmailMutation.isPending ||
-                updateNameMutation.isPending ||
-                (emailValue.trim() === user.email &&
-                  nameValue.trim() === user.name)
+                updateEmailMutation.isPending || updateNameMutation.isPending ||
+                (emailValue.trim() === user.email && nameValue.trim() === user.name)
               }
               variant="accent"
               className="w-full sm:w-auto"
@@ -584,10 +522,7 @@ function AccountSettings() {
           <div className="flex items-center gap-4">
             {getAvatarUrl() ? (
               <Avatar className="size-20">
-                <AvatarImage
-                  src={getAvatarUrl() ?? undefined}
-                  alt={user.name}
-                />
+                <AvatarImage src={getAvatarUrl() ?? undefined} alt={user.name} />
                 <AvatarFallback className="bg-primary/20 text-lg text-primary">
                   {getInitials(user.name)}
                 </AvatarFallback>
@@ -605,9 +540,7 @@ function AccountSettings() {
           <Separator className="bg-accent/50" />
           <div className="space-y-2">
             {/* Two labels name the input: "Upload image Choose file". */}
-            <Label htmlFor={avatarUploadId} tone="muted">
-              Upload image
-            </Label>
+            <Label htmlFor={avatarUploadId} tone="muted">Upload image</Label>
             <FieldHint id={avatarUploadDescriptionId}>
               JPEG, PNG, GIF or WebP, up to 20 MB.
             </FieldHint>
@@ -626,9 +559,7 @@ function AccountSettings() {
                   }}
                   className={cn(
                     "peer absolute inset-0 z-10 h-9 w-full opacity-0",
-                    uploadAvatarMutation.isPending
-                      ? "cursor-progress"
-                      : "cursor-pointer",
+                    uploadAvatarMutation.isPending ? "cursor-progress" : "cursor-pointer",
                   )}
                   aria-invalid={!!errors.avatarUpload || undefined}
                   aria-describedby={describedBy(
@@ -641,30 +572,22 @@ function AccountSettings() {
                   className={cn(
                     buttonVariants({ variant: "outline" }),
                     "h-9 flex-1 peer-focus-visible:border-ring peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50",
-                    uploadAvatarMutation.isPending
-                      ? BUSY_CONTROL_CLASS
-                      : "cursor-pointer",
+                    uploadAvatarMutation.isPending ? BUSY_CONTROL_CLASS : "cursor-pointer",
                   )}
                   aria-disabled={uploadAvatarMutation.isPending}
                   aria-busy={uploadAvatarMutation.isPending}
                 >
                   <Upload className="size-4" aria-hidden="true" />
-                  {uploadAvatarMutation.isPending
-                    ? "Uploading..."
-                    : "Choose file"}
+                  {uploadAvatarMutation.isPending ? "Uploading..." : "Choose file"}
                 </label>
               </div>
             </div>
             {errors.avatarUpload && (
-              <FieldError id={avatarUploadErrorId}>
-                {errors.avatarUpload}
-              </FieldError>
+              <FieldError id={avatarUploadErrorId}>{errors.avatarUpload}</FieldError>
             )}
           </div>
           <div className="space-y-2">
-            <Label htmlFor={avatarUrlId} tone="muted">
-              Image URL
-            </Label>
+            <Label htmlFor={avatarUrlId} tone="muted">Image URL</Label>
             <FieldHint id={avatarUrlDescriptionId}>
               Use an image from the web instead of uploading one.
             </FieldHint>
@@ -693,15 +616,11 @@ function AccountSettings() {
                 variant="accent"
                 className="w-full sm:w-auto"
               >
-                {updateAvatarUrlMutation.isPending ? (
-                  <Spinner aria-hidden="true" />
-                ) : null}
+                {updateAvatarUrlMutation.isPending ? <Spinner aria-hidden="true" /> : null}
                 {updateAvatarUrlMutation.isPending ? "Saving..." : "Set URL"}
               </Button>
             </div>
-            {errors.avatarUrl && (
-              <FieldError id={avatarUrlErrorId}>{errors.avatarUrl}</FieldError>
-            )}
+            {errors.avatarUrl && <FieldError id={avatarUrlErrorId}>{errors.avatarUrl}</FieldError>}
           </div>
         </CardContent>
       </Card>
@@ -775,12 +694,8 @@ function AccountSettings() {
             variant="accent"
             className="w-full sm:w-auto"
           >
-            {updatePasswordMutation.isPending ? (
-              <Spinner aria-hidden="true" />
-            ) : null}
-            {updatePasswordMutation.isPending
-              ? "Updating..."
-              : "Update password"}
+            {updatePasswordMutation.isPending ? <Spinner aria-hidden="true" /> : null}
+            {updatePasswordMutation.isPending ? "Updating..." : "Update password"}
           </Button>
           </form>
         </CardContent>

@@ -4,18 +4,12 @@ import { Grid3X3, Tv } from "lucide-react";
 import ShowCard from "@/components/shows/ShowCard";
 import LibraryAllTab from "@/components/shared/LibraryAllTab";
 import LibraryGenresTab from "@/components/shared/LibraryGenresTab";
-import LibraryMoreMenu, {
-  RefreshLibraryMenuItem,
-} from "@/components/shared/LibraryMoreMenu";
+import LibraryMoreMenu, { RefreshLibraryMenuItem } from "@/components/shared/LibraryMoreMenu";
 import LibraryStats from "@/components/shared/LibraryStats";
 import LibraryTabs from "@/components/shared/LibraryTabs";
 import PageHeader from "@/components/shared/PageHeader";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
-import {
-  SHOWS_PER_PAGE,
-  LIBRARY_NOUNS,
-  SHOWS_INDEX_DEFAULT_SEARCH,
-} from "@/lib/constants";
+import { SHOWS_PER_PAGE, LIBRARY_NOUNS, SHOWS_INDEX_DEFAULT_SEARCH } from "@/lib/constants";
 import {
   showsByGenreQueryOpts,
   showsGenresQueryOpts,
@@ -43,19 +37,11 @@ export const Route = createFileRoute("/_auth/tv-shows/")({
     genreId,
     genresPage,
   }),
-  loader: async ({
-    context,
-    cause,
-    deps: { allPage, sort, tab, genreId, genresPage },
-  }) => {
+  loader: async ({ context, cause, deps: { allPage, sort, tab, genreId, genresPage } }) => {
     const { queryClient } = context;
-    const promises: Promise<unknown>[] = [
-      loadStatic(queryClient, showsStatsQueryOpts()),
-    ];
+    const promises: Promise<unknown>[] = [loadStatic(queryClient, showsStatsQueryOpts())];
     if (tab === "all") {
-      promises.push(
-        loadStatic(queryClient, showsLibraryQueryOpts(allPage, SHOWS_PER_PAGE, sort)),
-      );
+      promises.push(loadStatic(queryClient, showsLibraryQueryOpts(allPage, SHOWS_PER_PAGE, sort)));
     }
     if (tab === "genres") {
       promises.push(loadStatic(queryClient, showsGenresQueryOpts()));
@@ -89,12 +75,7 @@ function TvShowsPage() {
           }))
         }
         genresListLabel="TV show genres"
-        itemsQueryOpts={showsByGenreQueryOpts(
-          genreId ?? 0,
-          genresPage,
-          SHOWS_PER_PAGE,
-          sort,
-        )}
+        itemsQueryOpts={showsByGenreQueryOpts(genreId ?? 0, genresPage, SHOWS_PER_PAGE, sort)}
         getItems={data => data.shows}
         renderCard={show => <ShowCard show={show} />}
         genreId={genreId}
@@ -108,10 +89,7 @@ function TvShowsPage() {
         onClearGenre={() => patchSearch({ genreId: undefined, genresPage: 1 })}
         onPageChange={page => patchSearch({ genresPage: page })}
         onSortToggle={() =>
-          patchSearch(prev => ({
-            sort: prev.sort === "asc" ? "desc" : "asc",
-            genresPage: 1,
-          }))
+          patchSearch(prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", genresPage: 1 }))
         }
       />
     ) : (
@@ -126,10 +104,7 @@ function TvShowsPage() {
         emptyIcon={Tv}
         onPageChange={page => patchSearch({ allPage: page })}
         onSortToggle={() =>
-          patchSearch(prev => ({
-            sort: prev.sort === "asc" ? "desc" : "asc",
-            allPage: 1,
-          }))
+          patchSearch(prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", allPage: 1 }))
         }
       />
     );
@@ -151,9 +126,7 @@ function TvShowsPage() {
             ]}
           />
         }
-        actions={
-          <MoreMenu />
-        }
+        actions={<MoreMenu />}
       />
       <LibraryTabs
         tabs={[
@@ -175,10 +148,7 @@ function MoreMenu() {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <LibraryMoreMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <RefreshLibraryMenuItem
-        library="shows"
-        onSettled={() => setMenuOpen(false)}
-      />
+      <RefreshLibraryMenuItem library="shows" onSettled={() => setMenuOpen(false)} />
     </LibraryMoreMenu>
   );
 }

@@ -53,17 +53,12 @@ export default function DevicesCard() {
     const id = refocusRenameRef.current;
     if (id === null || deviceToRename) return;
     refocusRenameRef.current = null;
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-rename-device="${id}"]`)
-      ?.focus();
+    listRef.current?.querySelector<HTMLElement>(`[data-rename-device="${id}"]`)?.focus();
   });
 
   const closeRename = () => {
     // A reader who moved on while the save ran keeps their place.
-    if (
-      deviceToRename &&
-      renameFormRef.current?.contains(document.activeElement)
-    ) {
+    if (deviceToRename && renameFormRef.current?.contains(document.activeElement)) {
       refocusRenameRef.current = deviceToRename.id;
     }
     setDeviceToRename(null);
@@ -85,9 +80,7 @@ export default function DevicesCard() {
               ...current,
               data: {
                 ...current.data,
-                devices: current.data.devices.filter(
-                  device => device.id !== id,
-                ),
+                devices: current.data.devices.filter(device => device.id !== id),
               },
             }
           : current,
@@ -103,8 +96,7 @@ export default function DevicesCard() {
   });
 
   const renameMutation = useSessionMutation({
-    mutationFn: ({ id, name }: { id: number; name: string }) =>
-      renameDevice(id, name),
+    mutationFn: ({ id, name }: { id: number; name: string }) => renameDevice(id, name),
     onSuccess: res => {
       if (res.error) {
         showActionFailed("rename device", res);
@@ -132,8 +124,7 @@ export default function DevicesCard() {
     renameMutation.mutate({ id: deviceToRename.id, name });
   };
 
-  const devices =
-    data?.error === false && data.data?.devices ? data.data.devices : [];
+  const devices = data?.error === false && data.data?.devices ? data.data.devices : [];
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
@@ -144,10 +135,7 @@ export default function DevicesCard() {
       />
       <CardContent className="max-w-2xl">
         {isLoading ? (
-          <p
-            role="status"
-            className="flex items-center gap-3 text-sm text-muted-foreground"
-          >
+          <p role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
             <Spinner tone="primary" aria-hidden="true" />
             Loading devices...
           </p>
@@ -213,18 +201,10 @@ export default function DevicesCard() {
                               variant="accent"
                               disabled={renameMutation.isPending}
                             >
-                              {renameMutation.isPending ? (
-                                <Spinner aria-hidden="true" />
-                              ) : null}
+                              {renameMutation.isPending ? <Spinner aria-hidden="true" /> : null}
                               {renameMutation.isPending ? "Saving..." : "Save"}
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={closeRename}
-                            >
-                              Cancel
-                            </Button>
+                            <Button size="sm" variant="ghost" onClick={closeRename}>Cancel</Button>
                           </div>
                         </form>
                       ) : (

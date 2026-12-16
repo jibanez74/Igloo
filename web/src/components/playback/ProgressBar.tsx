@@ -7,12 +7,7 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-type ProgressBarVariant =
-  | "expanded"
-  | "minimized"
-  | "mobile"
-  | "video"
-  | "trailer";
+type ProgressBarVariant = | "expanded" | "minimized" | "mobile" | "video" | "trailer";
 
 type ProgressBarProps = {
   currentTime: number;
@@ -117,12 +112,9 @@ export default function ProgressBar({
     setPrevResetKey(resetKey);
     setScrubTime(null);
   }
-  const safeDuration =
-    Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const isSeekable = safeDuration > 0;
-  const safeCurrentTime = isSeekable
-    ? clampToRange(scrubTime ?? currentTime, 0, safeDuration)
-    : 0;
+  const safeCurrentTime = isSeekable ? clampToRange(scrubTime ?? currentTime, 0, safeDuration) : 0;
   const progress = isSeekable ? (safeCurrentTime / safeDuration) * 100 : 0;
   const pageSeekStep = Math.min(30, Math.max(10, safeDuration * 0.1));
   const showThumb = Boolean(styles.thumb) && isSeekable;
@@ -195,11 +187,7 @@ export default function ProgressBar({
       <div className={cn(fillClassName, "w-(--progress)")} />
       {showThumb && (
         <div
-          className={cn(
-            styles.thumb,
-            "left-(--progress)",
-            MOTION_PROGRESS_THUMB_REVEAL_CLASS,
-          )}
+          className={cn(styles.thumb, "left-(--progress)", MOTION_PROGRESS_THUMB_REVEAL_CLASS)}
         />
       )}
       {/* A native range input, unlike a role="slider" div, stays operable with
@@ -233,9 +221,7 @@ export default function ProgressBar({
   );
 
   const labelDuration =
-    displayedDuration != null &&
-    Number.isFinite(displayedDuration) &&
-    displayedDuration > 0
+    displayedDuration != null && Number.isFinite(displayedDuration) && displayedDuration > 0
       ? displayedDuration
       : safeDuration;
   // Follows the playhead before the element can seek, and is not capped: a
@@ -244,34 +230,22 @@ export default function ProgressBar({
     ? safeCurrentTime
     : clampToRange(currentTime, 0, Number.POSITIVE_INFINITY);
   const showHours = labelDuration >= 3600;
-  const currentTimeLabel = formatTimecode(readoutTime, {
-    forceHours: showHours,
-  });
+  const currentTimeLabel = formatTimecode(readoutTime, { forceHours: showHours });
   const durationLabel = formatTimecode(labelDuration);
 
   if (styles.timesLayout === "inline") {
     return (
-      <div
-        className={styles.container}
-        role="group"
-        aria-label={GROUP_LABEL}
-      >
+      <div className={styles.container} role="group" aria-label={GROUP_LABEL}>
         <span className={`${styles.timeText} text-right`} aria-hidden="true">
           {currentTimeLabel}
         </span>
         {slider}
-        <span className={styles.timeText} aria-hidden="true">
-          {durationLabel}
-        </span>
+        <span className={styles.timeText} aria-hidden="true">{durationLabel}</span>
       </div>
     );
   }
   return (
-    <div
-      className={styles.container}
-      role="group"
-      aria-label={GROUP_LABEL}
-    >
+    <div className={styles.container} role="group" aria-label={GROUP_LABEL}>
       {slider}
       {styles.showTimes && (
         <div
@@ -285,9 +259,7 @@ export default function ProgressBar({
           <span className={styles.timeText} aria-hidden={variant !== "video"}>
             {currentTimeLabel}
           </span>
-          <span className={styles.timeText} aria-hidden={variant !== "video"}>
-            {durationLabel}
-          </span>
+          <span className={styles.timeText} aria-hidden={variant !== "video"}>{durationLabel}</span>
         </div>
       )}
     </div>

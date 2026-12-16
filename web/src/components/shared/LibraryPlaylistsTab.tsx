@@ -21,10 +21,7 @@ import type { PlaylistSummaryType } from "@/types/music";
 // Switching views removes the pressed button; this names the next focus.
 type FocusIntent = "enter-liked-from-toolbar" | "return-to-playlists";
 
-export type LikedViewBack = {
-  focusIntentRef: RefObject<FocusIntent | null>;
-  onExit: () => void;
-};
+export type LikedViewBack = { focusIntentRef: RefObject<FocusIntent | null>; onExit: () => void };
 
 type LibraryPlaylistsTabProps<
   TData extends { playlists: (PlaylistSummaryType | MoviePlaylistSummaryType)[] },
@@ -66,10 +63,7 @@ export default function LibraryPlaylistsTab<
   const createButtonRef = useRef<HTMLButtonElement | null>(null);
   const likedButtonRef = useRef<HTMLButtonElement | null>(null);
   const focusIntentRef = useRef<FocusIntent | null>(null);
-  const { data, isLoading, isError, refetch } = useQuery({
-    ...queryOpts,
-    enabled: !liked,
-  });
+  const { data, isLoading, isError, refetch } = useQuery({ ...queryOpts, enabled: !liked });
 
   const playlists = data?.error === false ? data.data.playlists : [];
   const loadFailed = isError || isApiFailure(data);
@@ -102,9 +96,7 @@ export default function LibraryPlaylistsTab<
 
   let body = (
     <div className={MUSIC_CARD_GRID_CLASS}>
-      {playlists.map(playlist => (
-        <PlaylistCard key={playlist.id} playlist={playlist} />
-      ))}
+      {playlists.map(playlist => <PlaylistCard key={playlist.id} playlist={playlist} />)}
     </div>
   );
 
@@ -112,9 +104,7 @@ export default function LibraryPlaylistsTab<
     body = (
       <SkeletonStatus label="Loading playlists">
         <div className={MUSIC_CARD_GRID_CLASS}>
-          {Array.from({ length: 10 }).map((_, i) => (
-            <PlaylistCardSkeleton key={i} />
-          ))}
+          {Array.from({ length: 10 }).map((_, i) => <PlaylistCardSkeleton key={i} />)}
         </div>
       </SkeletonStatus>
     );
@@ -231,9 +221,7 @@ export function LikedViewBreadcrumb({
         <Heart className="size-4 fill-current text-destructive" aria-hidden="true" />
         {title}
       </h2>
-      {count !== undefined && (
-        <span className="text-sm text-muted-foreground">{count}</span>
-      )}
+      {count !== undefined && <span className="text-sm text-muted-foreground">{count}</span>}
     </>
   );
 }

@@ -1,21 +1,12 @@
 import * as React from "react"
 
-import {
-  FIELD_VARIANTS,
-  type FieldVariant,
-} from "@/components/ui/field-variants"
+import { FIELD_VARIANTS, type FieldVariant } from "@/components/ui/field-variants"
 import { cn } from "@/lib/utils"
 
-type NativeSelectProps = React.ComponentProps<"select"> & {
-  variant?: FieldVariant
-}
+type NativeSelectProps = React.ComponentProps<"select"> & { variant?: FieldVariant }
 
 // For touch devices (the system picker) and short filter lists.
-function NativeSelect({
-  className,
-  variant = "filled",
-  ...props
-}: NativeSelectProps) {
+function NativeSelect({ className, variant = "filled", ...props }: NativeSelectProps) {
   return (
     <select
       data-slot="native-select"

@@ -1,14 +1,6 @@
-type SettingsTabId =
-  | "general"
-  | "account"
-  | "libraries"
-  | "playback"
-  | "users";
+type SettingsTabId = | "general" | "account" | "libraries" | "playback" | "users";
 
-type SettingsTabDef = {
-  id: SettingsTabId;
-  path: string;
-};
+type SettingsTabDef = { id: SettingsTabId; path: string };
 
 type SettingsLayoutInput<T extends SettingsTabDef> = {
   isAdmin: boolean;
@@ -34,13 +26,10 @@ export function computeSettingsLayoutState<T extends SettingsTabDef>(
 ): SettingsLayoutState<T> {
   const { isAdmin, pathname, tabs } = input;
 
-  const visibleTabs = tabs.filter(
-    tab => isAdmin || !ADMIN_ONLY_SETTINGS_TABS.has(tab.id),
-  );
+  const visibleTabs = tabs.filter(tab => isAdmin || !ADMIN_ONLY_SETTINGS_TABS.has(tab.id));
 
   const defaultTab: SettingsTabId = isAdmin ? "general" : "account";
-  const defaultTabPath =
-    tabs.find(t => t.id === defaultTab)?.path ?? "/settings";
+  const defaultTabPath = tabs.find(t => t.id === defaultTab)?.path ?? "/settings";
 
   const pathParts = pathname.split("/").filter(Boolean);
   const urlTabId =
@@ -48,13 +37,9 @@ export function computeSettingsLayoutState<T extends SettingsTabDef>(
       ? "general"
       : (pathParts[1] as SettingsTabId | undefined);
 
-  const urlTabAllowed =
-    urlTabId !== undefined && visibleTabs.some(tab => tab.id === urlTabId);
-  const currentTab: SettingsTabId = urlTabAllowed
-    ? (urlTabId)
-    : defaultTab;
+  const urlTabAllowed = urlTabId !== undefined && visibleTabs.some(tab => tab.id === urlTabId);
+  const currentTab: SettingsTabId = urlTabAllowed ? (urlTabId) : defaultTab;
 
-  const redirectTo =
-    !urlTabAllowed && pathname !== defaultTabPath ? defaultTabPath : null;
+  const redirectTo = !urlTabAllowed && pathname !== defaultTabPath ? defaultTabPath : null;
   return { visibleTabs, currentTab, defaultTabPath, redirectTo };
 }

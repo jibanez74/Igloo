@@ -58,17 +58,13 @@ export type SpotifyTrackSearchRequest = Schema["SpotifySearchTracksRequest"];
 
 export type SpotifyTrackSearchResultType = Schema["SpotifyTrackSearchResult"];
 
-export type SpotifyTrackSearchResponseType =
-  Schema["SpotifyTrackSearchResultsData"];
+export type SpotifyTrackSearchResponseType = Schema["SpotifyTrackSearchResultsData"];
 
 export type SimpleMusicianType = Schema["SimpleMusician"];
 
 export type MusiciansListResponseType = Schema["MusiciansData"];
 
-type VirtualItemLetter = {
-  type: "letter";
-  letter: string;
-};
+type VirtualItemLetter = { type: "letter"; letter: string };
 
 type VirtualItemTrack = {
   type: "track";

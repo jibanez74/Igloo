@@ -40,10 +40,7 @@ const BUTTON_SIZES = {
   inline: "p-0",
 } as const
 
-const BUTTON_SHAPES = {
-  default: "",
-  pill: "rounded-full",
-} as const
+const BUTTON_SHAPES = { default: "", pill: "rounded-full" } as const
 
 type ButtonVariant = keyof typeof BUTTON_VARIANTS
 type ButtonSize = keyof typeof BUTTON_SIZES
@@ -80,9 +77,7 @@ function Button({
   asChild = false,
   ...props
 }: React.ComponentProps<"button"> &
-  Omit<ButtonVariantOptions, "className"> & {
-    asChild?: boolean
-  }) {
+  Omit<ButtonVariantOptions, "className"> & { asChild?: boolean }) {
   const Comp = asChild ? Slot.Root : "button"
   return (
     <Comp

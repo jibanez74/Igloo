@@ -50,12 +50,7 @@ export default function DetailHero({
       <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "absolute inset-0")}>
         <DetailBackdrop backdropUrl={backdropUrl} posterUrl={posterUrl} />
       </div>
-      <div
-        className={cn(
-          DETAIL_PAGE_CONTENT_ENTER_CLASS,
-          "delay-75 motion-reduce:delay-0",
-        )}
-      >
+      <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "delay-75 motion-reduce:delay-0")}>
         <div
           className={cn(
             DETAIL_HERO_CONTENT_CLASS,
@@ -85,12 +80,7 @@ export default function DetailHero({
               </div>
             )}
           </figure>
-          <DetailTitleHeading
-            id={titleId}
-            title={title}
-            year={year}
-            dateTime={dateTime}
-          />
+          <DetailTitleHeading id={titleId} title={title} year={year} dateTime={dateTime} />
           {tagline && (
             <p className="mt-2 max-w-full text-base wrap-break-word text-white/85 italic drop-shadow-md sm:text-lg">
               <q>{tagline}</q>

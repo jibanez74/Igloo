@@ -2,10 +2,7 @@ import { useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { deleteWatchRoom } from "@/lib/api";
 import { forgetWatchRoom } from "@/lib/query-opts";
-import {
-  showActionFailed,
-  showSuccess,
-} from "@/lib/toast-helpers";
+import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
@@ -47,10 +44,7 @@ export default function DeleteWatchRoomDialog({
         onDeleteError?.();
         showActionFailed("close watch room", res);
       } else {
-        showSuccess(
-          "Watch room closed",
-          `"${movieTitle}" is no longer available.`,
-        );
+        showSuccess("Watch room closed", `"${movieTitle}" is no longer available.`);
         deleteSucceeded = true;
 
         // The page must leave before the room's cache entry goes.

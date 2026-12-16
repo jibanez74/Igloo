@@ -10,9 +10,7 @@ export type CrewDisclosureCredit = {
   name: string;
 };
 
-type CrewDisclosureProps = {
-  credits: CrewDisclosureCredit[];
-};
+type CrewDisclosureProps = { credits: CrewDisclosureCredit[] };
 
 export default function CrewDisclosure({ credits }: CrewDisclosureProps) {
   const [expanded, setExpanded] = useState(false);
@@ -44,10 +42,7 @@ export default function CrewDisclosure({ credits }: CrewDisclosureProps) {
                 <span className="block text-muted-foreground">
                   {credit.job}
                   {credit.department ? (
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · {credit.department}
-                    </span>
+                    <span className="text-muted-foreground">{" "}· {credit.department}</span>
                   ) : null}
                 </span>
                 <PersonLink personId={credit.personId} className="font-semibold text-foreground">

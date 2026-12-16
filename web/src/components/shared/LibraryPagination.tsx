@@ -80,9 +80,7 @@ export default function LibraryPagination({
                 onClick={() => handlePageChange(page)}
                 isActive={page === currentPage}
                 aria-label={
-                  page === currentPage
-                    ? `Page ${page}, current page`
-                    : `Go to page ${page}`
+                  page === currentPage ? `Page ${page}, current page` : `Go to page ${page}`
                 }
                 className={
                   page === currentPage
@@ -99,9 +97,7 @@ export default function LibraryPagination({
           <PaginationNext
             onClick={() => handlePageChange(currentPage + 1)}
             disabled={currentPage === totalPages}
-            className={
-              currentPage === totalPages ? undefined : "hover:bg-accent"
-            }
+            className={currentPage === totalPages ? undefined : "hover:bg-accent"}
           />
         </PaginationItem>
       </PaginationContent>

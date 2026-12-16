@@ -9,11 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
-import {
-  fixMusicMatch,
-  searchAlbumMatches,
-  searchMusicianMatches,
-} from "@/lib/api";
+import { fixMusicMatch, searchAlbumMatches, searchMusicianMatches } from "@/lib/api";
 import { catalogYear, pluralize } from "@/lib/format";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { MUSIC_MATCH_PROVIDER_NAMES } from "@/lib/music-match";
@@ -123,20 +119,14 @@ export default function FixMatchDialog({
             getProviderLine={result =>
               `${MUSIC_MATCH_PROVIDER_NAMES[result.provider]} ID: ${result.provider_id}`
             }
-            getTitleSuffix={result =>
-              String(catalogYear(result.release_date) ?? "")
-            }
+            getTitleSuffix={result => String(catalogYear(result.release_date) ?? "")}
             renderDetails={result => (
               <p className="mt-1 text-xs text-muted-foreground">
                 {result.album_type || "album"}
-                {result.total_tracks
-                  ? ` - ${pluralize(result.total_tracks, "track")}`
-                  : ""}
+                {result.total_tracks ? ` - ${pluralize(result.total_tracks, "track")}` : ""}
               </p>
             )}
-            renderResultMeta={result =>
-              matchNote(result.library_album_id, target.id, "album")
-            }
+            renderResultMeta={result => matchNote(result.library_album_id, target.id, "album")}
           />
         ) : (
           <MusicRequestPicker<MusicianPick>
@@ -152,9 +142,7 @@ export default function FixMatchDialog({
             }
             getTitleSuffix={() => ""}
             getSubtitle={result => result.details}
-            renderResultMeta={result =>
-              matchNote(result.library_musician_id, target.id, "artist")
-            }
+            renderResultMeta={result => matchNote(result.library_musician_id, target.id, "artist")}
           />
         )}
       </DialogContent>
@@ -182,18 +170,10 @@ async function searchMusicians(
 }
 
 // The server refuses a Spotify match another library entity holds.
-function matchNote(
-  libraryId: number | null | undefined,
-  ownId: number,
-  noun: "album" | "artist",
-) {
+function matchNote(libraryId: number | null | undefined, ownId: number, noun: "album" | "artist") {
   if (libraryId == null) return null;
   if (libraryId === ownId) {
     return <p className="text-primary">The current match.</p>;
   }
-  return (
-    <p className="text-muted-foreground">
-      Another {noun} in your library has this match.
-    </p>
-  );
+  return <p className="text-muted-foreground">Another {noun} in your library has this match.</p>;
 }

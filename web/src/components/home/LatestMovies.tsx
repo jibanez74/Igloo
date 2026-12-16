@@ -3,19 +3,14 @@ import { latestMoviesQueryOpts } from "@/lib/query-opts";
 import { Film } from "lucide-react";
 import HomeMediaSection from "@/components/home/HomeMediaSection";
 import MovieCard from "@/components/movies/MovieCard";
-import {
-  HOME_RAIL_POSTER_ITEM_CLASS,
-  MOVIES_INDEX_DEFAULT_SEARCH,
-} from "@/lib/constants";
+import { HOME_RAIL_POSTER_ITEM_CLASS, MOVIES_INDEX_DEFAULT_SEARCH } from "@/lib/constants";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 export default function LatestMovies() {
   const { data, isPending, refetch } = useQuery(latestMoviesQueryOpts());
 
   const movies = data && !data.error ? (data.data?.movies ?? []) : [];
-  const errorMessage = data?.error
-    ? apiErrorMessage(data, "Couldn’t load movies.")
-    : undefined;
+  const errorMessage = data?.error ? apiErrorMessage(data, "Couldn’t load movies.") : undefined;
   return (
     <HomeMediaSection
       title="Recently Added Movies"

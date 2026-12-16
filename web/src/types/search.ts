@@ -11,13 +11,7 @@ export type SearchAlbumsResponseType = Schema["AlbumSearchData"];
 export type SearchMusiciansResponseType = Schema["MusicianSearchData"];
 export type SearchTracksResponseType = Schema["TrackSearchData"];
 
-export type SearchTab =
-  | "all"
-  | "movies"
-  | "shows"
-  | "albums"
-  | "musicians"
-  | "tracks";
+export type SearchTab = | "all" | "movies" | "shows" | "albums" | "musicians" | "tracks";
 
 export type PagedSearchTab = Exclude<SearchTab, "all">;
 

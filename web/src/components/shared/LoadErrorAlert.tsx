@@ -1,9 +1,6 @@
 import RetryButton from "@/components/shared/RetryButton";
 
-export default function LoadErrorAlert({
-  message,
-  onRetry,
-}: {
+export default function LoadErrorAlert({ message, onRetry }: {
   message: string;
   onRetry: () => void;
 }) {

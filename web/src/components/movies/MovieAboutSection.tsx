@@ -32,17 +32,11 @@ export default function MovieAboutSection({
   }
   return (
     <AboutSection title={movieTitle}>
-      {companyNames !== "" && (
-        <AboutRow label="Production">{companyNames}</AboutRow>
-      )}
+      {companyNames !== "" && <AboutRow label="Production">{companyNames}</AboutRow>}
       {statusLabel && <AboutRow label="Status">{statusLabel}</AboutRow>}
-      {languageLabel && (
-        <AboutRow label="Original language">{languageLabel}</AboutRow>
-      )}
+      {languageLabel && <AboutRow label="Original language">{languageLabel}</AboutRow>}
       {hasBudget && <AboutRow label="Budget">{formatCurrency(budget)}</AboutRow>}
-      {hasRevenue && (
-        <AboutRow label="Revenue">{formatCurrency(revenue)}</AboutRow>
-      )}
+      {hasRevenue && <AboutRow label="Revenue">{formatCurrency(revenue)}</AboutRow>}
     </AboutSection>
   );
 }

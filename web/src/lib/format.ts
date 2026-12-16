@@ -33,11 +33,7 @@ export function parseCatalogDate(date: string) {
 
   // setFullYear, not the Date constructor, which reads years 0-99 as 1900-1999.
   const local = new Date(0);
-  local.setFullYear(
-    Number(dateOnly[1]),
-    Number(dateOnly[2] ?? 1) - 1,
-    Number(dateOnly[3] ?? 1),
-  );
+  local.setFullYear(Number(dateOnly[1]), Number(dateOnly[2] ?? 1) - 1, Number(dateOnly[3] ?? 1));
   local.setHours(0, 0, 0, 0);
   return local;
 }
@@ -48,9 +44,7 @@ const SQLITE_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 // local time.
 export function parseServerTimestamp(timestamp: string) {
   return new Date(
-    SQLITE_TIMESTAMP_PATTERN.test(timestamp)
-      ? `${timestamp.replace(" ", "T")}Z`
-      : timestamp,
+    SQLITE_TIMESTAMP_PATTERN.test(timestamp) ? `${timestamp.replace(" ", "T")}Z` : timestamp,
   );
 }
 
@@ -96,10 +90,7 @@ export function formatBitRate(bitRate: number) {
 
 // For a current-time/duration pair, pass `forceHours` on the current time so
 // the readout keeps its width when playback crosses the hour.
-export function formatTimecode(
-  seconds: number,
-  options?: { forceHours?: boolean },
-) {
+export function formatTimecode(seconds: number, options?: { forceHours?: boolean }) {
   if (!isFinite(seconds) || seconds < 0) return "0:00";
 
   const total = Math.floor(seconds);
@@ -108,9 +99,7 @@ export function formatTimecode(
   const secs = total % 60;
 
   if (hours > 0 || options?.forceHours) {
-    return `${hours}:${mins.toString().padStart(2, "0")}:${secs
-      .toString()
-      .padStart(2, "0")}`;
+    return `${hours}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   }
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
@@ -159,22 +148,14 @@ type TimeLeftLabel = { text: string; spoken: string };
  * Seconds appear only inside the last minute: both surfaces read the position
  * once, so a seconds field would only ever be stale.
  */
-export function formatTimeLeft(
-  progressSec: number,
-  durationSec: number,
-): TimeLeftLabel {
+export function formatTimeLeft(progressSec: number, durationSec: number): TimeLeftLabel {
   const remaining = durationSec - progressSec;
-  const totalSeconds = Number.isFinite(remaining)
-    ? Math.max(0, Math.ceil(remaining))
-    : 0;
+  const totalSeconds = Number.isFinite(remaining) ? Math.max(0, Math.ceil(remaining)) : 0;
 
   // Rounding first keeps 59.5 s reading "1 min left", not "60 sec left".
   if (totalSeconds < 60) {
     const seconds = Math.max(1, totalSeconds);
-    return {
-      text: `${seconds} sec left`,
-      spoken: `${pluralize(seconds, "second")} left`,
-    };
+    return { text: `${seconds} sec left`, spoken: `${pluralize(seconds, "second")} left` };
   }
 
   const totalMinutes = Math.ceil(totalSeconds / 60);
@@ -204,11 +185,7 @@ const EXTRA_VIDEO_TYPE_LABELS: Record<string, string> = {
 export function formatExtraVideoType(type: string): string {
   const key = type.trim().toLowerCase().replace(/-/g, "_");
   if (EXTRA_VIDEO_TYPE_LABELS[key]) return EXTRA_VIDEO_TYPE_LABELS[key];
-  return key
-    .split("_")
-    .filter(Boolean)
-    .map(capitalize)
-    .join(" ");
+  return key.split("_").filter(Boolean).map(capitalize).join(" ");
 }
 
 function isYouTubeExtraVideoSite(site: string): boolean {
@@ -234,8 +211,7 @@ export function prepareYouTubeExtrasForDisplay<
 >(videos: T[]): T[] {
   return videos.filter(v => isYouTubeExtraVideoSite(v.site)).sort(
     (a, b) => {
-      const byType =
-        extraVideoTypeSortRank(a.type) - extraVideoTypeSortRank(b.type);
+      const byType = extraVideoTypeSortRank(a.type) - extraVideoTypeSortRank(b.type);
       if (byType !== 0) return byType;
       return a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
     },
@@ -246,15 +222,11 @@ export function sortLibraryCrewForDisplay(
   a: LibraryMovieCrewType,
   b: LibraryMovieCrewType,
 ): number {
-  const byDept = a.department.localeCompare(b.department, undefined, {
-    sensitivity: "base",
-  });
+  const byDept = a.department.localeCompare(b.department, undefined, { sensitivity: "base" });
   if (byDept !== 0) return byDept;
   const byJob = a.job.localeCompare(b.job, undefined, { sensitivity: "base" });
   if (byJob !== 0) return byJob;
-  return a.artist_name.localeCompare(b.artist_name, undefined, {
-    sensitivity: "base",
-  });
+  return a.artist_name.localeCompare(b.artist_name, undefined, { sensitivity: "base" });
 }
 
 export function seasonLabel(seasonNumber: number): string {
@@ -274,10 +246,7 @@ export function episodeTitle(
   return `${showName} · ${episodeCode(seasonNumber, episodeNumber)} · ${episodeName}`;
 }
 
-export function chapterLabel(
-  title: string | null | undefined,
-  index: number,
-): string {
+export function chapterLabel(title: string | null | undefined, index: number): string {
   return title?.trim() || `Chapter ${index + 1}`;
 }
 
@@ -286,9 +255,7 @@ export function capitalize(value: string): string {
 }
 
 /** Never matched by prefix, so "fil" (Filipino) cannot read as Finnish. */
-export function formatLanguageName(
-  raw: string | undefined,
-): string | undefined {
+export function formatLanguageName(raw: string | undefined): string | undefined {
   const code = raw?.trim().toLowerCase();
   if (!code) return undefined;
   const primary = code.split(/[-_]/)[0];
@@ -302,17 +269,11 @@ export function pluralize(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export function nounForCount(
-  count: number,
-  noun: { singular: string; plural: string },
-): string {
+export function nounForCount(count: number, noun: { singular: string; plural: string }): string {
   return count === 1 ? noun.singular : noun.plural;
 }
 
-export function watchProgressPercent(
-  progressSec: number,
-  durationSec: number,
-): number {
+export function watchProgressPercent(progressSec: number, durationSec: number): number {
   if (!(durationSec > 0)) return 0;
   return Math.min(100, Math.max(0, Math.round((progressSec / durationSec) * 100)));
 }

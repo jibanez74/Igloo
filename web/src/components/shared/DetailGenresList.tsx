@@ -1,6 +1,4 @@
-type DetailGenresListProps = {
-  genres: { id: number; tag: string }[];
-};
+type DetailGenresListProps = { genres: { id: number; tag: string }[] };
 
 export default function DetailGenresList({ genres }: DetailGenresListProps) {
   if (genres.length === 0) return null;

@@ -8,12 +8,7 @@ type DetailTitleHeadingProps = {
   dateTime: string | null;
 };
 
-export default function DetailTitleHeading({
-  id,
-  title,
-  year,
-  dateTime,
-}: DetailTitleHeadingProps) {
+export default function DetailTitleHeading({ id, title, year, dateTime }: DetailTitleHeadingProps) {
   return (
     <h1
       id={id}

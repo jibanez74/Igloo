@@ -148,10 +148,7 @@ export const MOVIES_INDEX_DEFAULT_SEARCH = {
   playlistsPage: 1,
 };
 
-export const MOVIE_PLAYLIST_DEFAULT_SEARCH = {
-  page: 1,
-  sort: "asc" as const,
-};
+export const MOVIE_PLAYLIST_DEFAULT_SEARCH = { page: 1, sort: "asc" as const };
 
 export const MOVIES_PLAYLISTS_TAB_SEARCH = { tab: "playlists" as const };
 
@@ -172,11 +169,7 @@ export const MUSIC_INDEX_DEFAULT_SEARCH = {
   likedTracksPage: 1,
 };
 
-export const SEARCH_INDEX_DEFAULT_SEARCH = {
-  q: "",
-  tab: "all" as const,
-  page: 1,
-};
+export const SEARCH_INDEX_DEFAULT_SEARCH = { q: "", tab: "all" as const, page: 1 };
 
 // Responses carry paths only; the client builds same-origin proxy URLs.
 export const TMDB_IMAGE_BASE = "/api/tmdb/images";
@@ -201,55 +194,18 @@ export const DETAIL_TRACK_LIST_CONTAINER_CLASS =
   "overflow-hidden rounded-xl border border-primary/10 bg-muted/30";
 
 export const STREAM_MODES = [
-  {
-    id: "direct",
-    label: "Original file — plays as-is",
-    type: "direct",
-    maxHeight: 0,
-  },
-  {
-    id: "remux",
-    label: "Original video, adjusted audio",
-    type: "remux",
-    maxHeight: 0,
-  },
-  {
-    id: "2160p_16mbps",
-    label: "4K — highest quality",
-    type: "transcode",
-    maxHeight: 2160,
-  },
-  {
-    id: "1080p_8mbps",
-    label: "1080p — best quality",
-    type: "transcode",
-    maxHeight: 1080,
-  },
-  {
-    id: "1080p_6mbps",
-    label: "1080p — high quality",
-    type: "transcode",
-    maxHeight: 1080,
-  },
-  {
-    id: "1080p_4mbps",
-    label: "1080p — balanced",
-    type: "transcode",
-    maxHeight: 1080,
-  },
-  {
-    id: "720p_3mbps",
-    label: "720p — lower bandwidth",
-    type: "transcode",
-    maxHeight: 720,
-  },
+  { id: "direct", label: "Original file — plays as-is", type: "direct", maxHeight: 0 },
+  { id: "remux", label: "Original video, adjusted audio", type: "remux", maxHeight: 0 },
+  { id: "2160p_16mbps", label: "4K — highest quality", type: "transcode", maxHeight: 2160 },
+  { id: "1080p_8mbps", label: "1080p — best quality", type: "transcode", maxHeight: 1080 },
+  { id: "1080p_6mbps", label: "1080p — high quality", type: "transcode", maxHeight: 1080 },
+  { id: "1080p_4mbps", label: "1080p — balanced", type: "transcode", maxHeight: 1080 },
+  { id: "720p_3mbps", label: "720p — lower bandwidth", type: "transcode", maxHeight: 720 },
 ] as const;
 
 function streamModeIds<T extends readonly { id: string }[]>(modes: T) {
   return modes.map((mode) => mode.id) as {
-    readonly [K in keyof T]: T[K] extends { readonly id: infer Id }
-      ? Id
-      : never;
+    readonly [K in keyof T]: T[K] extends { readonly id: infer Id } ? Id : never;
   };
 }
 
@@ -501,10 +457,8 @@ export const MOTION_SECTION_ENTER_CLASS =
   "animate-in duration-standard ease-out fade-in-0 fill-mode-both motion-reduce:animate-none motion-reduce:opacity-100";
 export const MOTION_SECTION_ENTER_DELAYED_CLASS =
   "animate-in delay-75 duration-standard ease-out fade-in-0 fill-mode-both motion-reduce:animate-none motion-reduce:opacity-100 motion-reduce:delay-0";
-export const MOTION_LOADING_STATE_CLASS =
-  "animate-pulse motion-reduce:animate-none";
-export const MOTION_SPINNER_STATE_CLASS =
-  "animate-spin motion-reduce:animate-none";
+export const MOTION_LOADING_STATE_CLASS = "animate-pulse motion-reduce:animate-none";
+export const MOTION_SPINNER_STATE_CLASS = "animate-spin motion-reduce:animate-none";
 export const DETAIL_PAGE_CONTENT_ENTER_CLASS = MOTION_PAGE_ENTER_CLASS;
 /** Over-media exception (§1.2): literal black scrims over the backdrop. */
 export const DETAIL_HERO_SCRIM_SIDE_CLASS =
@@ -520,21 +474,18 @@ export const DETAIL_HERO_SHELL_CLASS =
 export const DETAIL_HERO_CONTENT_CLASS =
   "relative z-10 w-full px-4 pt-40 pb-6 text-center sm:px-6 sm:pb-8 lg:max-w-4xl lg:px-8 lg:pb-12 lg:text-left";
 /** Shared with MusicDetailSkeleton, so the skeleton matches exactly. */
-export const MUSIC_DETAIL_SHELL_CLASS =
-  "relative z-10 -mt-20 sm:-mt-24 md:-mt-28 lg:-mt-32";
+export const MUSIC_DETAIL_SHELL_CLASS = "relative z-10 -mt-20 sm:-mt-24 md:-mt-28 lg:-mt-32";
 export const MUSIC_DETAIL_HERO_ROW_CLASS =
   "mb-10 flex min-w-0 flex-col gap-6 sm:gap-8 lg:flex-row lg:items-start lg:gap-10";
 export const MUSIC_DETAIL_ACTIONS_CLASS =
   "mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center lg:justify-start";
 /** Keeps the last text line clear of the h-24 fade, near-white in light. */
-export const DETAIL_HERO_CONTENT_NO_ACTIONS_CLASS =
-  "pb-24 sm:pb-24 lg:pb-24";
+export const DETAIL_HERO_CONTENT_NO_ACTIONS_CLASS = "pb-24 sm:pb-24 lg:pb-24";
 /**
  * Navy in both themes (§1.2): `bg-muted` is near-white in light and smears
  * the white titles and black scrims on it.
  */
-export const MEDIA_FALLBACK_SURFACE_CLASS =
-  "bg-media-fallback text-media-fallback-foreground";
+export const MEDIA_FALLBACK_SURFACE_CLASS = "bg-media-fallback text-media-fallback-foreground";
 export const CARD_INTERACTIVE_SURFACE_CLASS =
   "transition-[border-color,box-shadow,transform] duration-standard ease-out motion-reduce:transition-colors motion-reduce:hover:translate-y-0";
 export const CARD_SURFACE_CLASS = `${CARD_INTERACTIVE_SURFACE_CLASS} group relative overflow-hidden rounded-xl border border-border bg-card hover:-translate-y-1 hover:border-primary/50 hover:shadow-xl hover:shadow-primary/20`;
@@ -559,12 +510,9 @@ export const DETAIL_RAIL_HEADING_CLASS = `mb-4 rounded-sm text-xl font-semibold 
 export const SKIP_LINK_CLASS = `rounded-sm px-2 py-1 text-primary underline ${FOCUS_VISIBLE_RING_CLASS}`;
 
 /** Pair with the body class: only the body scrolls, the close button stays. */
-export const DIALOG_SCROLL_CONTENT_CLASS =
-  "flex max-h-[calc(100svh-2rem)] flex-col gap-0 p-0";
-export const DIALOG_SCROLL_HEADER_CLASS =
-  "shrink-0 border-b border-border px-6 py-4 pr-12";
-export const DIALOG_SCROLL_BODY_CLASS =
-  "min-h-0 flex-1 overflow-y-auto px-6 py-4";
+export const DIALOG_SCROLL_CONTENT_CLASS = "flex max-h-[calc(100svh-2rem)] flex-col gap-0 p-0";
+export const DIALOG_SCROLL_HEADER_CLASS = "shrink-0 border-b border-border px-6 py-4 pr-12";
+export const DIALOG_SCROLL_BODY_CLASS = "min-h-0 flex-1 overflow-y-auto px-6 py-4";
 
 export const PLAYER_ICON_BUTTON_CLASS = `${MOTION_PLAYER_CHROME_BUTTON_CLASS} flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground ${FOCUS_VISIBLE_RING_CLASS}`;
 /**
@@ -588,8 +536,7 @@ export const SCROLL_RAIL_EDGE_CLASS =
 export const SCROLL_RAIL_ARROW_CLASS = `pointer-events-auto rounded-full opacity-0 shadow-md group-focus-within/rail:opacity-100 group-hover/rail:opacity-100 aria-disabled:cursor-not-allowed aria-disabled:group-focus-within/rail:opacity-30 aria-disabled:group-hover/rail:opacity-30`;
 
 /** Layout only: the look lives in `ui/tabs.tsx`. Pair with `grid-cols-*`. */
-export const LIBRARY_TABS_LIST_CLASS =
-  "grid! h-auto w-full max-w-full sm:w-fit sm:max-w-none";
+export const LIBRARY_TABS_LIST_CLASS = "grid! h-auto w-full max-w-full sm:w-fit sm:max-w-none";
 export const LIBRARY_TAB_TRIGGER_CLASS = "min-h-10 min-w-0 p-2 sm:px-4";
 
 /** Both values encode the mini player's height and must change together. */
@@ -604,8 +551,7 @@ export const CONTENT_FADE_EXIT_CLASS =
 // A playing member is moved only past the drift threshold, since every hard
 // seek stutters; a paused one is put on the room's position.
 export const WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC = 1.5;
-export const PLAYBACK_FAILED_MESSAGE =
-  "Playback failed — the browser could not play this stream.";
+export const PLAYBACK_FAILED_MESSAGE = "Playback failed — the browser could not play this stream.";
 export const WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC = 0.05;
 // Well inside the server's idle timeout.
 export const WATCH_ROOM_HEARTBEAT_INTERVAL_MS = 25_000;

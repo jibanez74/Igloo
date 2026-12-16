@@ -3,11 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { AudioPlayerActionsContext } from "@/context/audio-player-contexts";
 import { onSessionExpired } from "@/lib/api";
-import {
-  beginEndingSession,
-  forgetEndedSession,
-  isSessionEnding,
-} from "@/lib/session";
+import { beginEndingSession, forgetEndedSession, isSessionEnding } from "@/lib/session";
 import { showInfo } from "@/lib/toast-helpers";
 
 /**
@@ -16,16 +12,11 @@ import { showInfo } from "@/lib/toast-helpers";
  */
 export function arrivedLoggedOut(state: unknown): boolean {
   return (
-    typeof state === "object" &&
-    state !== null &&
-    "loggedOut" in state &&
-    state.loggedOut === true
+    typeof state === "object" && state !== null && "loggedOut" in state && state.loggedOut === true
   );
 }
 
-type EndSessionOptions = {
-  returnTo?: string;
-};
+type EndSessionOptions = { returnTo?: string };
 
 /**
  * The login guard skips its auth check for this navigation, so no 401 lands
@@ -71,9 +62,7 @@ export function useSignOutOnSessionExpiry() {
 export function useForgetEndedSession() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const loggedOut = useLocation({
-    select: (location) => arrivedLoggedOut(location.state),
-  });
+  const loggedOut = useLocation({ select: (location) => arrivedLoggedOut(location.state) });
 
   useEffect(() => {
     if (!loggedOut) return;

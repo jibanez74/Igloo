@@ -21,8 +21,7 @@ type VideoPlaybackKeyboardOptions = {
 };
 
 const DEFAULT_VOLUME_STEP = 0.05;
-const HAVE_METADATA =
-  typeof HTMLMediaElement === "undefined" ? 1 : HTMLMediaElement.HAVE_METADATA;
+const HAVE_METADATA = typeof HTMLMediaElement === "undefined" ? 1 : HTMLMediaElement.HAVE_METADATA;
 const SEEK_KEYS: ReadonlySet<string> = new Set([
   "ArrowLeft",
   "ArrowRight",
@@ -75,8 +74,7 @@ export function useVideoPlaybackKeyboard({
     const target = e.target as HTMLElement;
     const container = containerRef.current;
     const targetInsidePlayer = container?.contains(target) ?? false;
-    const targetIsPageBody =
-      target === document.body || target === document.documentElement;
+    const targetIsPageBody = target === document.body || target === document.documentElement;
 
     if (shouldIgnorePlayerShortcut(e)) return;
     if (!targetInsidePlayer && !targetIsPageBody) return;

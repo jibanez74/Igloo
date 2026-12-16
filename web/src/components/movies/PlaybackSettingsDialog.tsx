@@ -110,8 +110,7 @@ function PlaybackSettingsDialogForm({
   );
   const loadingSelectsDisabled = !techLoaded;
   const modeSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
-  const audioSelectDisabled =
-    loadingSelectsDisabled || availableModes.length === 0;
+  const audioSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
   const canSave = mode !== null;
   let modePlaceholder = NO_PLAYBACK_MODES_LABEL;
   if (loadError) {
@@ -139,12 +138,8 @@ function PlaybackSettingsDialogForm({
   };
 
   const showAudioTrackNote =
-    availableModes.some(m => m.id === "direct") &&
-    mode === "remux" &&
-    audioTrack !== 0;
-  const audioTrackNoteId = showAudioTrackNote
-    ? AUDIO_TRACK_MODE_NOTE_ID
-    : undefined;
+    availableModes.some(m => m.id === "direct") && mode === "remux" && audioTrack !== 0;
+  const audioTrackNoteId = showAudioTrackNote ? AUDIO_TRACK_MODE_NOTE_ID : undefined;
 
   const summaryText =
     isPending && !techLoaded
@@ -163,9 +158,7 @@ function PlaybackSettingsDialogForm({
       </DialogHeader>
       <div className="space-y-5">
         <div className="space-y-2">
-          <Label htmlFor="playback-mode">
-            Playback
-          </Label>
+          <Label htmlFor="playback-mode">Playback</Label>
           <PlaybackSelect
             id="playback-mode"
             native={prefersCoarsePointer}
@@ -178,9 +171,7 @@ function PlaybackSettingsDialogForm({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="audio-track">
-            Audio Track
-          </Label>
+          <Label htmlFor="audio-track">Audio Track</Label>
           <PlaybackSelect
             id="audio-track"
             native={prefersCoarsePointer}
@@ -199,18 +190,13 @@ function PlaybackSettingsDialogForm({
             }
           />
           {showAudioTrackNote ? (
-            <p
-              id={AUDIO_TRACK_MODE_NOTE_ID}
-              className="text-xs text-muted-foreground"
-            >
+            <p id={AUDIO_TRACK_MODE_NOTE_ID} className="text-xs text-muted-foreground">
               {AUDIO_TRACK_MODE_NOTE}
             </p>
           ) : null}
         </div>
         <div className="space-y-2">
-          <Label htmlFor="subtitles">
-            Subtitles
-          </Label>
+          <Label htmlFor="subtitles">Subtitles</Label>
           <PlaybackSelect
             id="subtitles"
             native={prefersCoarsePointer}
@@ -241,19 +227,8 @@ function PlaybackSettingsDialogForm({
         </p>
       )}
       <DialogFooter>
-        <Button
-          variant="outline"
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-        <Button
-          variant="accent"
-          onClick={handleSave}
-          disabled={!canSave}
-        >
-          Done
-        </Button>
+        <Button variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button variant="accent" onClick={handleSave} disabled={!canSave}>Done</Button>
       </DialogFooter>
     </>
   );
@@ -328,9 +303,7 @@ export default function PlaybackSettingsDialog({
 }: PlaybackSettingsDialogProps) {
   const prefersCoarsePointer = usePrefersCoarsePointer();
 
-  const { data, isPending, refetch } = useQuery(
-    movieTechnicalDetailsQueryOpts(movieId),
-  );
+  const { data, isPending, refetch } = useQuery(movieTechnicalDetailsQueryOpts(movieId));
   const loadError = data?.error
     ? apiErrorMessage(data, "The movie's technical details could not be loaded.")
     : null;

@@ -4,10 +4,7 @@ import ScrollRail from "@/components/shared/ScrollRail";
 import ShowSeasonEpisodeList, {
   EpisodeRowsPlaceholder,
 } from "@/components/shows/ShowSeasonEpisodeList";
-import {
-  DETAIL_RAIL_HEADING_CLASS,
-  LIBRARY_TAB_TRIGGER_CLASS,
-} from "@/lib/constants";
+import { DETAIL_RAIL_HEADING_CLASS, LIBRARY_TAB_TRIGGER_CLASS } from "@/lib/constants";
 import { seasonLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ShowSeasonSummaryType } from "@/types/shows";
@@ -30,18 +27,9 @@ export default function ShowSeasonsSection({
   if (seasons.length === 0) return null;
   return (
     <section className="mt-8 sm:mt-10" aria-labelledby="seasons-heading">
-      <h2
-        id="seasons-heading"
-        tabIndex={-1}
-        className={DETAIL_RAIL_HEADING_CLASS}
-      >
-        Seasons
-      </h2>
+      <h2 id="seasons-heading" tabIndex={-1} className={DETAIL_RAIL_HEADING_CLASS}>Seasons</h2>
       {/* The episode list is the tabpanel every tab points at. */}
-      <Tabs
-        value={String(selectedSeason)}
-        onValueChange={value => onSelectSeason(Number(value))}
-      >
+      <Tabs value={String(selectedSeason)} onValueChange={value => onSelectSeason(Number(value))}>
         {/* Scrolls rather than wraps (twenty seasons would push the list off
            screen). TabsList stays the rail's direct child for the Radix
            wiring. */}
@@ -59,11 +47,7 @@ export default function ShowSeasonsSection({
           </TabsList>
         </ScrollRail>
         <TabsContent value={String(selectedSeason)}>
-          <ShowSeasonEpisodeList
-            showId={showId}
-            seasonNumber={selectedSeason}
-            isAdmin={isAdmin}
-          />
+          <ShowSeasonEpisodeList showId={showId} seasonNumber={selectedSeason} isAdmin={isAdmin} />
         </TabsContent>
       </Tabs>
     </section>

@@ -39,11 +39,7 @@ import {
   adminDeleteUser,
   adminResetUserPassword,
 } from "@/lib/api";
-import {
-  isValidEmail,
-  PASSWORD_HINT,
-  passwordRuleError,
-} from "@/lib/form-validation";
+import { isValidEmail, PASSWORD_HINT, passwordRuleError } from "@/lib/form-validation";
 import { cn, codePointLength, getInitials } from "@/lib/utils";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
 import type { AdminUserType } from "@/types/user";
@@ -70,11 +66,7 @@ type UserFormErrors = Partial<Record<UserFormErrorField, string>>;
 type DialogCloseAutoFocusHandler = (event: Event) => void;
 type UserFormData = { name: string; email: string; is_admin: boolean };
 
-function hasDuplicateEmail(
-  users: AdminUserType[],
-  email: string,
-  ignoredUserId?: number,
-) {
+function hasDuplicateEmail(users: AdminUserType[], email: string, ignoredUserId?: number) {
   const normalizedEmail = email.trim().toLowerCase();
   return users.some(user => {
     if (ignoredUserId !== undefined && user.id === ignoredUserId) {
@@ -126,11 +118,9 @@ function UsersSettings() {
   } = useDialogFocusRestore({ fallbackRef: addUserButtonRef });
 
   const authResolved = authData?.error === false && !!authData.data?.user?.id;
-  const currentUserId =
-    authData?.error === false ? authData.data?.user?.id : undefined;
+  const currentUserId = authData?.error === false ? authData.data?.user?.id : undefined;
 
-  const users: AdminUserType[] =
-    usersData?.error === false ? (usersData.data?.users ?? []) : [];
+  const users: AdminUserType[] = usersData?.error === false ? (usersData.data?.users ?? []) : [];
 
   const openDialog = (nextDialog: DialogState, restoreTarget: HTMLElement) => {
     setDialogError("");
@@ -146,12 +136,8 @@ function UsersSettings() {
 
   // Both the admin list and the watch-room invite list show every user.
   const refreshUserLists = () => {
-    void queryClient.invalidateQueries({
-      queryKey: adminUsersQueryOpts().queryKey,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: watchRoomInviteUsersQueryOpts().queryKey,
-    });
+    void queryClient.invalidateQueries({ queryKey: adminUsersQueryOpts().queryKey });
+    void queryClient.invalidateQueries({ queryKey: watchRoomInviteUsersQueryOpts().queryKey });
   };
 
   // What every dialog's mutation does with its answer. `applied` runs
@@ -203,10 +189,7 @@ function UsersSettings() {
           current?.error === false
             ? {
                 ...current,
-                data: {
-                  ...current.data,
-                  users: current.data.users.filter(user => user.id !== id),
-                },
+                data: { ...current.data, users: current.data.users.filter(user => user.id !== id) },
               }
             : current,
         );
@@ -243,9 +226,7 @@ function UsersSettings() {
             <Button
               ref={addUserButtonRef}
               variant="accent"
-              onClick={event =>
-                openDialog({ type: "create" }, event.currentTarget)
-              }
+              onClick={event => openDialog({ type: "create" }, event.currentTarget)}
               className="w-full shrink-0 sm:w-auto"
             >
               <UserPlus className="size-4" aria-hidden="true" />
@@ -255,18 +236,13 @@ function UsersSettings() {
         />
         <CardContent>
           {isLoading && (
-            <p
-              role="status"
-              className="flex items-center gap-3 text-sm text-muted-foreground"
-            >
+            <p role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
               <Spinner tone="primary" aria-hidden="true" />
               Loading users...
             </p>
           )}
           {!isLoading && usersData?.error && (
-            <Alert>
-              {apiErrorMessage(usersData, "Couldn’t load users.")}
-            </Alert>
+            <Alert>{apiErrorMessage(usersData, "Couldn’t load users.")}</Alert>
           )}
           {!isLoading && !usersData?.error && users.length === 0 && (
             <p className="text-sm text-muted-foreground">No users found.</p>
@@ -277,9 +253,7 @@ function UsersSettings() {
                 <li key={user.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-4">
                   <div className="flex min-w-0 items-center gap-3 sm:flex-1">
                     <Avatar className="size-10 shrink-0">
-                      {user.avatar && (
-                        <AvatarImage src={user.avatar} alt={user.name} />
-                      )}
+                      {user.avatar && <AvatarImage src={user.avatar} alt={user.name} />}
                       <AvatarFallback className="bg-primary/10 text-primary">
                         {getInitials(user.name)}
                       </AvatarFallback>
@@ -325,10 +299,7 @@ function UsersSettings() {
                             variant="ghost-muted"
                             size="icon"
                             onClick={event =>
-                              openDialog(
-                                { type: "reset-password", user },
-                                event.currentTarget,
-                              )
+                              openDialog({ type: "reset-password", user }, event.currentTarget)
                             }
                             aria-label={`Reset password for ${user.name}`}
                           >
@@ -482,9 +453,7 @@ function UserFormDialog({
   };
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-      >
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>
@@ -544,21 +513,13 @@ function UserFormDialog({
               checked={isAdmin}
               onCheckedChange={checked => setIsAdmin(checked === true)}
             />
-            <Label
-              htmlFor={isAdminId}
-              tone="muted"
-              className="mb-0 cursor-pointer"
-            >
+            <Label htmlFor={isAdminId} tone="muted" className="mb-0 cursor-pointer">
               {copy.adminLabel}
             </Label>
           </div>
-          {serverError && (
-            <FieldError>{serverError}</FieldError>
-          )}
+          {serverError && <FieldError>{serverError}</FieldError>}
           <DialogFooter className="pt-2">
-            <Button variant="outline" onClick={onClose} disabled={isPending}>
-              Cancel
-            </Button>
+            <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
             <Button type="submit" variant="accent" disabled={isPending}>
               {isPending ? <Spinner aria-hidden="true" /> : null}
               {isPending ? copy.pending : copy.submit}
@@ -570,10 +531,7 @@ function UserFormDialog({
   );
 }
 
-type DeleteUserDialogProps = UserDialogProps & {
-  user: AdminUserType;
-  onConfirm: () => void;
-};
+type DeleteUserDialogProps = UserDialogProps & { user: AdminUserType; onConfirm: () => void };
 
 function DeleteUserDialog({
   user,
@@ -589,9 +547,7 @@ function DeleteUserDialog({
   const invalid = confirmText.length > 0 && confirmText !== "DELETE";
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-      >
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle tone="destructive">Delete user</DialogTitle>
           <DialogDescription>
@@ -612,11 +568,7 @@ function DeleteUserDialog({
         >
           <TextField
             id={confirmId}
-            label={
-              <>
-                Type <span className="font-mono font-bold">DELETE</span> to confirm
-              </>
-            }
+            label={<>Type <span className="font-mono font-bold">DELETE</span> to confirm</>}
             error={invalid ? "Type DELETE exactly, in capital letters." : undefined}
             value={confirmText}
             onChange={e => {
@@ -627,13 +579,7 @@ function DeleteUserDialog({
           />
         {serverError && <FieldError>{serverError}</FieldError>}
         <DialogFooter className="pt-2">
-          <Button
-            variant="outline"
-            onClick={onClose}
-            disabled={isPending}
-          >
-            Cancel
-          </Button>
+          <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
           <Button
             type="submit"
             variant="destructive"
@@ -699,19 +645,13 @@ function ResetPasswordDialog({
 
   const mismatch = confirmPassword.length > 0 && password !== confirmPassword;
   const passwordRule = passwordRuleError(password);
-  const passwordError =
-    errors.password ?? (password.length > 0 ? passwordRule : null) ?? undefined;
+  const passwordError = errors.password ?? (password.length > 0 ? passwordRule : null) ?? undefined;
   const confirmPasswordError =
     errors.confirmPassword ?? (mismatch ? "Passwords do not match." : undefined);
-  const resetDisabled =
-    isPending ||
-    passwordRule !== null ||
-    mismatch;
+  const resetDisabled = isPending || passwordRule !== null || mismatch;
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent
-        onCloseAutoFocus={onCloseAutoFocus}
-      >
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Reset password</DialogTitle>
           <DialogDescription>
@@ -743,26 +683,15 @@ function ResetPasswordDialog({
             value={confirmPassword}
             onChange={e => {
               setConfirmPassword(e.target.value);
-              setErrors(current => ({
-                ...current,
-                confirmPassword: undefined,
-              }));
+              setErrors(current => ({ ...current, confirmPassword: undefined }));
               onClearServerError();
             }}
             required
           />
-          {serverError && (
-            <FieldError>{serverError}</FieldError>
-          )}
+          {serverError && <FieldError>{serverError}</FieldError>}
           <DialogFooter className="pt-2">
-            <Button variant="outline" onClick={onClose} disabled={isPending}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={resetDisabled}
-            >
+            <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
+            <Button type="submit" variant="accent" disabled={resetDisabled}>
               {isPending ? <Spinner aria-hidden="true" /> : null}
               {isPending ? "Resetting..." : "Reset password"}
             </Button>

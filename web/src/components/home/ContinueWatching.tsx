@@ -15,10 +15,7 @@ const renderCard = (item: ContinueWatchingItemType) => {
   return (
     <MovieCard
       movie={item}
-      watchProgress={{
-        progressSec: item.progress_sec,
-        durationSec: item.duration_sec,
-      }}
+      watchProgress={{ progressSec: item.progress_sec, durationSec: item.duration_sec }}
     />
   );
 };

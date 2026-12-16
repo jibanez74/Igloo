@@ -40,11 +40,7 @@ export const Route = createFileRoute("/_auth")({
 // Under the shell: login never loads the player, and ending a session from
 // the shell can stop it first.
 function AuthLayout() {
-  return (
-    <AudioPlayerProvider>
-      <AuthShell />
-    </AudioPlayerProvider>
-  );
+  return <AudioPlayerProvider><AuthShell /></AudioPlayerProvider>;
 }
 
 function AuthShell() {
@@ -55,9 +51,5 @@ function AuthShell() {
     enabled: data?.error === false && data.data.user.is_admin,
     background: !librariesVisible,
   });
-  return (
-    <AppShell>
-      <Outlet />
-    </AppShell>
-  );
+  return <AppShell><Outlet /></AppShell>;
 }

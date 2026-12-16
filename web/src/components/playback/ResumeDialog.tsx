@@ -70,9 +70,7 @@ export default function ResumeDialog({
       >
         <DialogHeader>
           <DialogTitle>Resume playback?</DialogTitle>
-          <DialogDescription>
-            {description}
-          </DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button
@@ -86,9 +84,7 @@ export default function ResumeDialog({
             }}
             disabled={pending}
           >
-            {pending && !playFrom ? (
-              <Spinner aria-hidden="true" />
-            ) : null}
+            {pending && !playFrom ? <Spinner aria-hidden="true" /> : null}
             {secondaryLabel}
           </Button>
           <Button

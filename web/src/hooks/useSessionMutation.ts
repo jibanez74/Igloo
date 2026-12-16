@@ -10,9 +10,7 @@ import type {
 } from "@tanstack/react-query";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
-export type MutationSession = {
-  ended: () => boolean;
-};
+export type MutationSession = { ended: () => boolean };
 
 type SessionContext<TOnMutateResult> = {
   session: { session: number };
@@ -24,10 +22,7 @@ export type SessionMutationOptions<
   TError,
   TVariables,
   TOnMutateResult,
-> = Omit<
-  UseMutationOptions<TData, TError, TVariables, TOnMutateResult>,
-  "onMutate"
-> & {
+> = Omit<UseMutationOptions<TData, TError, TVariables, TOnMutateResult>, "onMutate"> & {
   onMutate?: (
     variables: TVariables,
     context: MutationFunctionContext,
@@ -57,23 +52,12 @@ export function useSessionMutation<
   TError = DefaultError,
   TVariables = void,
   TOnMutateResult = unknown,
->({
-  onMutate,
-  onSuccess,
-  onError,
-  onSettled,
-  ...options
-}: SessionMutationOptions<
+>({ onMutate, onSuccess, onError, onSettled, ...options }: SessionMutationOptions<
   TData,
   TError,
   TVariables,
   TOnMutateResult
->): UseMutationResult<
-  TData,
-  TError,
-  TVariables,
-  SessionContext<TOnMutateResult>
-> {
+>): UseMutationResult<TData, TError, TVariables, SessionContext<TOnMutateResult>> {
   return useMutation<TData, TError, TVariables, SessionContext<TOnMutateResult>>({
     ...options,
     onMutate: async (variables, context) => {

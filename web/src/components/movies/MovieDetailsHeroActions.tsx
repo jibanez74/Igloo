@@ -79,15 +79,10 @@ function withWatched(
   previous: ApiResponseType<WatchProgressType> | undefined,
   watched: boolean,
 ): ApiResponseType<WatchProgressType> {
-  const progress =
-    previous?.error === false ? previous.data : emptyWatchProgress();
+  const progress = previous?.error === false ? previous.data : emptyWatchProgress();
   return {
     error: false,
-    data: {
-      ...progress,
-      progress_sec: watched ? 0 : progress.progress_sec,
-      watched,
-    },
+    data: { ...progress, progress_sec: watched ? 0 : progress.progress_sec, watched },
   };
 }
 
@@ -133,12 +128,8 @@ export default function MovieDetailsHeroActions({
   };
   const watchProgressQuery = movieWatchProgressQueryOpts(movieId);
   const watchProgressKey = watchProgressQuery.queryKey;
-  const { data: watchProgressData, isLoading: watchProgressLoading } =
-    useQuery(watchProgressQuery);
-  const isWatched =
-    watchProgressData?.error === false
-      ? watchProgressData.data.watched
-      : false;
+  const { data: watchProgressData, isLoading: watchProgressLoading } = useQuery(watchProgressQuery);
+  const isWatched = watchProgressData?.error === false ? watchProgressData.data.watched : false;
 
   const watchedMutation = useSessionMutation({
     mutationFn: (nextWatched: boolean) => setMovieWatched(movieId, nextWatched),
@@ -161,9 +152,7 @@ export default function MovieDetailsHeroActions({
         withWatched(previous, res.data.watched),
       );
 
-      void refreshWatchQueries(queryClient, movieMediaRef(movieId), {
-        refetchType: "active",
-      });
+      void refreshWatchQueries(queryClient, movieMediaRef(movieId), { refetchType: "active" });
     },
   });
   return (
@@ -174,10 +163,7 @@ export default function MovieDetailsHeroActions({
         to="/movies/$id/play"
         params={{ id: String(movieId) }}
         search={playbackSettingsToPlaySearch(playbackSettings)}
-        className={cn(
-          buttonVariants({ variant: "accent", size: "xl" }),
-          "touch-manipulation",
-        )}
+        className={cn(buttonVariants({ variant: "accent", size: "xl" }), "touch-manipulation")}
       >
         <Play className="size-4 fill-current" aria-hidden="true" />
         Play
@@ -195,26 +181,15 @@ export default function MovieDetailsHeroActions({
         aria-label={isWatched ? "Mark movie as unwatched" : "Mark movie as watched"}
         aria-pressed={isWatched}
       >
-        <Check
-          className={cn(
-            "size-4",
-            isWatched && "text-success!",
-          )}
-          aria-hidden="true"
-        />
+        <Check className={cn("size-4", isWatched && "text-success!")} aria-hidden="true" />
         {isWatched ? "Watched" : "Watch"}
-        {watchedMutation.isPending && (
-          <Spinner tone="success" aria-hidden="true" />
-        )}
+        {watchedMutation.isPending && <Spinner tone="success" aria-hidden="true" />}
       </Button>
       <MovieLikeButton movieId={movieId} />
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={moreOptionsButtonRef}
-          className={cn(
-            buttonVariants({ variant: "outline", size: "xl" }),
-            "touch-manipulation",
-          )}
+          className={cn(buttonVariants({ variant: "outline", size: "xl" }), "touch-manipulation")}
           aria-label="More options"
           onFocus={preloadMoreOptionsDialogs}
           onPointerDown={preloadMoreOptionsDialogs}
@@ -224,9 +199,7 @@ export default function MovieDetailsHeroActions({
           <span className="sm:hidden">More</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            onSelect={() => handlePlaybackSettingsOpenChange(true)}
-          >
+          <DropdownMenuItem onSelect={() => handlePlaybackSettingsOpenChange(true)}>
             <Settings2 className="size-4" aria-hidden="true" />
             Playback Settings
           </DropdownMenuItem>
@@ -244,19 +217,14 @@ export default function MovieDetailsHeroActions({
               Edit
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => onTechnicalDetailsOpenChange(true)}
-          >
+          <DropdownMenuItem onSelect={() => onTechnicalDetailsOpenChange(true)}>
             <Info className="size-4" aria-hidden="true" />
             Technical Details
           </DropdownMenuItem>
           {user?.is_admin && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => onDeleteOpenChange(true)}
-                variant="destructive"
-              >
+              <DropdownMenuItem onSelect={() => onDeleteOpenChange(true)} variant="destructive">
                 <Trash2 className="size-4" aria-hidden="true" />
                 Delete
               </DropdownMenuItem>

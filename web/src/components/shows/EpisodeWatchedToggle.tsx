@@ -77,17 +77,14 @@ export default function EpisodeWatchedToggle({
   };
 
   const mutation = useSessionMutation({
-    mutationFn: (nextWatched: boolean) =>
-      setMediaWatched(episodeMediaRef(episodeId), nextWatched),
+    mutationFn: (nextWatched: boolean) => setMediaWatched(episodeMediaRef(episodeId), nextWatched),
     onMutate: async (nextWatched: boolean, _context, session) => {
       await queryClient.cancelQueries({ queryKey: seasonKey });
       if (session.ended()) return undefined;
       const row = episodeRow();
       setEpisodeWatched(nextWatched);
       return {
-        previous: row
-          ? { watched: row.watched, progress_sec: row.progress_sec }
-          : undefined,
+        previous: row ? { watched: row.watched, progress_sec: row.progress_sec } : undefined,
       };
     },
     onError: (_error, _nextWatched, context) => {
@@ -102,9 +99,7 @@ export default function EpisodeWatchedToggle({
       }
 
       setEpisodeWatched(res.data.watched);
-      void refreshWatchQueries(queryClient, episodeMediaRef(episodeId), {
-        refetchType: "active",
-      });
+      void refreshWatchQueries(queryClient, episodeMediaRef(episodeId), { refetchType: "active" });
     },
   });
   return (
@@ -120,11 +115,7 @@ export default function EpisodeWatchedToggle({
         // eslint-disable-next-line shadcn/no-restyle
         watched && "text-success",
       )}
-      aria-label={
-        watched
-          ? `Mark ${episodeCode} as unwatched`
-          : `Mark ${episodeCode} as watched`
-      }
+      aria-label={watched ? `Mark ${episodeCode} as unwatched` : `Mark ${episodeCode} as watched`}
       aria-pressed={watched}
     >
       {mutation.isPending ? (

@@ -9,10 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
-import {
-  FOCUS_VISIBLE_RING_CLASS,
-  MOTION_MICRO_CONTROL_CLASS,
-} from "@/lib/constants";
+import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_CONTROL_CLASS } from "@/lib/constants";
 import { refreshLibraryWithToasts, type Library } from "@/lib/library-cache";
 import { cn } from "@/lib/utils";
 
@@ -42,22 +39,14 @@ export default function LibraryMoreMenu({
       >
         <MoreHorizontal className="size-5" aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {children}
-      </DropdownMenuContent>
+      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-type RefreshLibraryMenuItemProps = {
-  library: Library;
-  onSettled: () => void;
-};
+type RefreshLibraryMenuItemProps = { library: Library; onSettled: () => void };
 
-export function RefreshLibraryMenuItem({
-  library,
-  onSettled,
-}: RefreshLibraryMenuItemProps) {
+export function RefreshLibraryMenuItem({ library, onSettled }: RefreshLibraryMenuItemProps) {
   const queryClient = useQueryClient();
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
 

@@ -1,24 +1,11 @@
 import type { RefObject } from "react";
-import {
-  FastForward,
-  Maximize,
-  Minimize,
-  Pause,
-  Play,
-  Rewind,
-} from "lucide-react";
+import { FastForward, Maximize, Minimize, Pause, Play, Rewind } from "lucide-react";
 import ProgressBar from "@/components/playback/ProgressBar";
 import ChapterMenu from "@/components/playback/ChapterMenu";
 import VolumeControl from "@/components/playback/VolumeControl";
-import {
-  PlayerIconButton,
-  PlayerPlayButton,
-} from "@/components/playback/PlayerButtons";
+import { PlayerIconButton, PlayerPlayButton } from "@/components/playback/PlayerButtons";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import {
-  MOVIE_SEEK_STEP_SEC,
-  MOTION_PLAYER_CHROME_PANEL_CLASS,
-} from "@/lib/constants";
+import { MOVIE_SEEK_STEP_SEC, MOTION_PLAYER_CHROME_PANEL_CLASS } from "@/lib/constants";
 import { formatTimecode } from "@/lib/format";
 import { fullscreenToggleLabel } from "@/lib/fullscreen";
 import { cn } from "@/lib/utils";
@@ -98,20 +85,14 @@ export default function PlayerControls({
           {/* Below `sm` the bar shows the times; here they would overflow. */}
           <div className="hidden min-w-25 items-center gap-2 sm:flex">
             <span className="text-sm text-muted-foreground tabular-nums">
-              {formatTimecode(currentTime, {
-                forceHours: displayedDuration >= 3600,
-              })}
+              {formatTimecode(currentTime, { forceHours: displayedDuration >= 3600 })}
             </span>
             <span className="text-muted-foreground">/</span>
             <span className="text-sm text-muted-foreground tabular-nums">
               {formatTimecode(displayedDuration)}
             </span>
           </div>
-          <div
-            className="flex items-center gap-2"
-            role="group"
-            aria-label="Playback controls"
-          >
+          <div className="flex items-center gap-2" role="group" aria-label="Playback controls">
             <PlayerIconButton
               onClick={onSeekBackward}
               aria-label={withShortcut(
@@ -153,10 +134,7 @@ export default function PlayerControls({
               currentTimeSec={currentTime}
               onSelectChapter={onSelectChapter}
             />
-            <VolumeControl
-              mediaRef={videoRef}
-              variant="minimized"
-            />
+            <VolumeControl mediaRef={videoRef} variant="minimized" />
             <PlayerIconButton
               onClick={onToggleFullscreen}
               aria-label={withShortcut(fullscreenLabel, "F")}

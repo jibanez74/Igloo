@@ -58,10 +58,7 @@ const candidateKey = (seasonNumber: number, episodeNumber: number) =>
   `${seasonNumber}-${episodeNumber}`;
 
 const foldTitle = (title: string) =>
-  title
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
+  title.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 export default function EpisodeMatchDialog({
   open,
@@ -157,10 +154,7 @@ function EpisodeMatchPicker({
         return;
       }
       invalidateLibraryQueries(queryClient, "shows");
-      showUpdated(
-        "Episode match",
-        `${localCode} now uses “${candidate.name}”.`,
-      );
+      showUpdated("Episode match", `${localCode} now uses “${candidate.name}”.`);
     },
   });
 
@@ -245,8 +239,7 @@ function EpisodeMatchList({
 
   // Opens on the season that holds the current match, else the local one.
   const homeSeason = String(current?.seasonNumber ?? episode.season_number);
-  const lists = (wanted: string) =>
-    seasons.some(season => String(season.season_number) === wanted);
+  const lists = (wanted: string) => seasons.some(season => String(season.season_number) === wanted);
   // A season picked before the list was read again may be gone from it.
   const keepsPickedSeason =
     pickedSeason !== null && (pickedSeason === ALL_SEASONS || lists(pickedSeason));
@@ -302,9 +295,7 @@ function EpisodeMatchList({
       <p className="text-sm text-muted-foreground">{currentNote}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Label htmlFor={`${pickerId}-title`} tone="muted">
-            Title
-          </Label>
+          <Label htmlFor={`${pickerId}-title`} tone="muted">Title</Label>
           <Input
             id={`${pickerId}-title`}
             value={title}
@@ -314,9 +305,7 @@ function EpisodeMatchList({
           />
         </div>
         <div>
-          <Label htmlFor={`${pickerId}-season`} tone="muted">
-            Season
-          </Label>
+          <Label htmlFor={`${pickerId}-season`} tone="muted">Season</Label>
           <NativeSelect
             id={`${pickerId}-season`}
             value={season}
@@ -360,18 +349,13 @@ function EpisodeMatchList({
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-foreground">
                       <span className="text-muted-foreground">
-                        {episodeCode(
-                          candidate.seasonNumber,
-                          candidate.episodeNumber,
-                        )}
+                        {episodeCode(candidate.seasonNumber, candidate.episodeNumber)}
                       </span>{" "}
                       {candidate.name}
                     </p>
                     {candidate.airDate && (
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        <time dateTime={candidate.airDate}>
-                          {formatDate(candidate.airDate)}
-                        </time>
+                        <time dateTime={candidate.airDate}>{formatDate(candidate.airDate)}</time>
                       </p>
                     )}
                   </div>

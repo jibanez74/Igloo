@@ -3,11 +3,7 @@ import RetryButton from "@/components/shared/RetryButton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 /** `title={null}` when a page heading already names the failure. */
-export default function SectionErrorAlert({
-  title = "Error",
-  message,
-  onRetry,
-}: {
+export default function SectionErrorAlert({ title = "Error", message, onRetry }: {
   title?: string | null;
   message: string;
   onRetry?: () => void;
@@ -17,9 +13,7 @@ export default function SectionErrorAlert({
       <AlertCircle className="size-4" aria-hidden="true" />
       {title != null && <AlertTitle>{title}</AlertTitle>}
       <AlertDescription>{message}</AlertDescription>
-      {onRetry && (
-        <RetryButton onRetry={onRetry} className="col-start-2 justify-self-start" />
-      )}
+      {onRetry && <RetryButton onRetry={onRetry} className="col-start-2 justify-self-start" />}
     </Alert>
   );
 }

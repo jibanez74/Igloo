@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import { DIRECT_PLAY_STALL_TIMEOUT_MS } from "@/lib/constants";
 import {
@@ -62,11 +56,7 @@ export function useStreamWindow({
   // At commit, as an effect event would be: a stall or retry timer that fires
   // before the passive effects must see the mode the viewer just chose.
   useLayoutEffect(() => {
-    controller.sync({
-      windowKey,
-      onDecision,
-      viewer: viewer && { ...viewer, isHls },
-    });
+    controller.sync({ windowKey, onDecision, viewer: viewer && { ...viewer, isHls } });
   });
 
   // Passive, so the window changes in the flush that tears the old player
@@ -84,10 +74,7 @@ export function useStreamWindow({
 
   const videoRef = viewer?.videoRef;
   const stallGuardArmed =
-    active &&
-    !isHls &&
-    viewer?.resolvedMode === "direct" &&
-    viewer.techLoaded &&
+    active && !isHls && viewer?.resolvedMode === "direct" && viewer.techLoaded &&
     viewer.directAvailable;
 
   // Disarmed on loadedmetadata, not progress: a paused player makes none,
@@ -117,10 +104,7 @@ export function useStreamWindow({
 
   useEffect(() => {
     if (
-      !isHls ||
-      stopKind === undefined ||
-      stopId === undefined ||
-      playbackSessionId === undefined
+      !isHls || stopKind === undefined || stopId === undefined || playbackSessionId === undefined
     ) {
       return;
     }
@@ -131,11 +115,7 @@ export function useStreamWindow({
     const stopSession = (keepalive: boolean) => {
       if (stopped) return;
       stopped = true;
-      void stopHlsPlaybackSession(
-        { kind: stopKind, id: stopId },
-        playbackSessionId,
-        { keepalive },
-      );
+      void stopHlsPlaybackSession({ kind: stopKind, id: stopId }, playbackSessionId, { keepalive });
     };
 
     const handlePageHide = (event: PageTransitionEvent) => {
@@ -161,9 +141,7 @@ export function useStreamWindow({
   useHlsSessionKeepalive({
     enabled: isHls && active && !view.waitingForCapacity,
     streamUrl,
-    onSessionLost: positionSec
-      ? () => controller.sessionLost(positionSec())
-      : undefined,
+    onSessionLost: positionSec ? () => controller.sessionLost(positionSec()) : undefined,
   });
   return {
     waitingForCapacity: view.waitingForCapacity,

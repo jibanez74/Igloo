@@ -21,25 +21,15 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  PLAYLIST_KINDS,
-  type EditablePlaylist,
-  type PlaylistKind,
-} from "@/lib/playlist-kinds";
+import { PLAYLIST_KINDS, type EditablePlaylist, type PlaylistKind } from "@/lib/playlist-kinds";
 import { unwrapString, unwrapStringOrUndefined } from "@/lib/nullable";
 import { playlistFieldsError } from "@/lib/form-validation";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
-type CreateModeProps = {
-  mode: "create";
-  playlist?: never;
-};
+type CreateModeProps = { mode: "create"; playlist?: never };
 
-type EditModeProps = {
-  mode: "edit";
-  playlist: EditablePlaylist;
-};
+type EditModeProps = { mode: "edit"; playlist: EditablePlaylist };
 
 type PlaylistFormDialogProps = {
   kind: PlaylistKind;
@@ -94,22 +84,14 @@ type PlaylistFormProps = {
   restoreFocusRef?: RefObject<HTMLElement | null>;
 };
 
-function PlaylistForm({
-  kind,
-  mode,
-  playlist,
-  onOpenChange,
-  restoreFocusRef,
-}: PlaylistFormProps) {
+function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: PlaylistFormProps) {
   const config = DIALOG_CONFIG[mode];
   const api = PLAYLIST_KINDS[kind];
   const queryClient = useQueryClient();
   const router = useRouter();
 
   const [name, setName] = useState(playlist?.name ?? "");
-  const [description, setDescription] = useState(
-    () => unwrapString(playlist?.description) ?? ""
-  );
+  const [description, setDescription] = useState(() => unwrapString(playlist?.description) ?? "");
 
   const createMutation = useSessionMutation({
     mutationFn: () =>
@@ -155,13 +137,9 @@ function PlaylistForm({
         // The page's head reads the name from loader data, so reload that route
         // after the details refetch for the tab title to follow a rename.
         const session = sessionStamp();
-        await queryClient.invalidateQueries({
-          queryKey: [api.detailsKey, playlist.id],
-        });
+        await queryClient.invalidateQueries({ queryKey: [api.detailsKey, playlist.id] });
         if (sessionEndedSince(session)) return;
-        await router.invalidate({
-          filter: match => match.routeId === api.routeId,
-        });
+        await router.invalidate({ filter: match => match.routeId === api.routeId });
       }
     },
     onError: () => {
@@ -193,22 +171,16 @@ function PlaylistForm({
   const descriptionId = `${inputIdPrefix}playlist-description`;
   const descriptionLabelId = `${descriptionId}-label`;
   return (
-    <DialogContent
-      onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
-    >
+    <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
       <DialogHeader>
         <DialogTitle>{config.title}</DialogTitle>
         <DialogDescription>
-          {mode === "create"
-            ? api.createDescription
-            : "Update the playlist details."}
+          {mode === "create" ? api.createDescription : "Update the playlist details."}
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
-          <Label
-            htmlFor={`${inputIdPrefix}playlist-name`}
-          >
+          <Label htmlFor={`${inputIdPrefix}playlist-name`}>
             Name <span className="text-primary">*</span>
           </Label>
           <Input
@@ -223,10 +195,7 @@ function PlaylistForm({
           />
         </div>
         <div className="space-y-2">
-          <Label
-            id={descriptionLabelId}
-            htmlFor={descriptionId}
-          >
+          <Label id={descriptionLabelId} htmlFor={descriptionId}>
             Description{" "}
             <span className="text-sm text-muted-foreground">(optional)</span>
           </Label>
@@ -249,19 +218,13 @@ function PlaylistForm({
           >
             Cancel
           </Button>
-          <Button
-            type="submit"
-            variant="accent"
-            disabled={mutation.isPending || !name.trim()}
-          >
+          <Button type="submit" variant="accent" disabled={mutation.isPending || !name.trim()}>
             {mutation.isPending ? (
               <>
                 <Spinner className="mr-2" />
                 {config.pendingText}
               </>
-            ) : (
-              config.submitText
-            )}
+            ) : (config.submitText)}
           </Button>
         </DialogFooter>
       </form>

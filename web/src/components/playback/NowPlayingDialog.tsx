@@ -12,10 +12,7 @@ import type { PlayerTransportProps } from "@/components/playback/PlayerTransport
 import ProgressBar from "@/components/playback/ProgressBar";
 import VolumeControl from "@/components/playback/VolumeControl";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import {
-  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-  PLAYER_ICON_BUTTON_CLASS,
-} from "@/lib/constants";
+import { MOTION_MEDIA_OVERLAY_ENTER_CLASS, PLAYER_ICON_BUTTON_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { QueueTrack } from "@/types/audio-player";
 
@@ -102,40 +99,28 @@ export default function NowPlayingDialog({
             event.preventDefault();
           }}
         >
-          <DialogTitle className="sr-only">
-            Now playing: {track.title} by {artist}
-          </DialogTitle>
+          <DialogTitle className="sr-only">Now playing: {track.title} by {artist}</DialogTitle>
           {showShortcutHints && (
-            <DialogDescription className="sr-only">
-              Press Escape to minimize.
-            </DialogDescription>
+            <DialogDescription className="sr-only">Press Escape to minimize.</DialogDescription>
           )}
           <header className="flex items-center justify-between px-6 py-4">
             <button
               type="button"
               onClick={onMinimize}
-              className={cn(
-                PLAYER_ICON_BUTTON_CLASS,
-                "size-10 hover:bg-accent/50",
-              )}
+              className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent/50")}
               aria-label={withShortcut("Minimize player", "Escape")}
             >
               <ChevronDown className="size-5" aria-hidden="true" />
             </button>
             <div className="text-center" id="player-header">
-              <p className="text-xs tracking-widest text-muted-foreground uppercase">
-                Now Playing
-              </p>
+              <p className="text-xs tracking-widest text-muted-foreground uppercase">Now Playing</p>
               <p className="mt-0.5 text-sm text-muted-foreground">{albumTitle}</p>
             </div>
             {onClose ? (
               <button
                 type="button"
                 onClick={onClose}
-                className={cn(
-                  PLAYER_ICON_BUTTON_CLASS,
-                  "size-10 hover:bg-accent/50",
-                )}
+                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent/50")}
                 aria-label="Stop playback and close player"
               >
                 <X className="size-5" aria-hidden="true" />
@@ -184,11 +169,7 @@ export default function NowPlayingDialog({
                 >
                   {track.title}
                 </h1>
-                <PlayerLikeButton
-                  trackId={track.id}
-                  trackTitle={track.title}
-                  variant="expanded"
-                />
+                <PlayerLikeButton trackId={track.id} trackTitle={track.title} variant="expanded" />
               </div>
               <p className="mt-1 truncate text-lg text-primary">{artist}</p>
               {/* The player's live region announces it, open or not. */}

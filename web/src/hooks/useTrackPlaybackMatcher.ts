@@ -5,9 +5,6 @@ export function useTrackPlaybackMatcher() {
   const { currentTrackId, isPlaying } = useAudioPlayerNowPlaying();
   return (trackId: number) => {
     const isCurrentTrack = currentTrackId === trackId;
-    return {
-      isCurrentTrack,
-      isPlaying: isCurrentTrack && isPlaying,
-    };
+    return { isCurrentTrack, isPlaying: isCurrentTrack && isPlaying };
   };
 }

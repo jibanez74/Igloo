@@ -2,9 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type MusicianBioProps = {
-  text: string;
-};
+type MusicianBioProps = { text: string };
 
 /** The clamp only hides overflow, so a screen reader reads it all anyway. */
 export default function MusicianBio({ text }: MusicianBioProps) {

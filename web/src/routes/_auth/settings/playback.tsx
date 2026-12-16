@@ -21,9 +21,7 @@ import SettingsErrorCard from "@/components/settings/SettingsErrorCard";
 import SettingsLoadingCard from "@/components/settings/SettingsLoadingCard";
 import SettingsPage from "@/components/settings/SettingsPage";
 import SettingsSaveBar from "@/components/settings/SettingsSaveBar";
-import {
-  MOTION_SETTINGS_SURFACE_CLASS,
-} from "@/lib/constants";
+import { MOTION_SETTINGS_SURFACE_CLASS } from "@/lib/constants";
 import { updatePlaybackSettings } from "@/lib/api";
 import { parseMbpsInput } from "@/lib/playback";
 import {
@@ -32,10 +30,7 @@ import {
   playbackSettingsFromResponse,
   playbackSettingsQueryOpts,
 } from "@/lib/query-opts";
-import {
-  showActionFailed,
-  showSuccess,
-} from "@/lib/toast-helpers";
+import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 import type {
   HardwareAccelerationDevice,
   PlaybackSettingsType,
@@ -89,24 +84,19 @@ const HARDWARE_OPTIONS: HardwareOption[] = [
   },
 ];
 
-function isHardwareAccelerationDevice(
-  value: string,
-): value is HardwareAccelerationDevice {
+function isHardwareAccelerationDevice(value: string): value is HardwareAccelerationDevice {
   return HARDWARE_OPTIONS.some(option => option.value === value);
 }
 
 function isServerUploadOutOfRange(form: UpdatePlaybackSettingsRequest) {
   return (
     form.server_upload_mbps != null &&
-    (form.server_upload_mbps <= 0 ||
-      form.server_upload_mbps >= SERVER_UPLOAD_MAX_MBPS)
+    (form.server_upload_mbps <= 0 || form.server_upload_mbps >= SERVER_UPLOAD_MAX_MBPS)
   );
 }
 
 function PlaybackSettings() {
-  const { data: authData, isLoading: authLoading } = useQuery(
-    authUserQueryOpts(),
-  );
+  const { data: authData, isLoading: authLoading } = useQuery(authUserQueryOpts());
   const user = authUserFrom(authData);
   const { data, isLoading } = useQuery(playbackSettingsQueryOpts());
 
@@ -143,20 +133,14 @@ function PlaybackSettings() {
   }
   return (
     <SettingsPage>
-      <DevicePlaybackCards
-        settings={settings}
-        userId={user.id}
-        isAdmin={user.is_admin}
-      />
+      <DevicePlaybackCards settings={settings} userId={user.id} isAdmin={user.is_admin} />
       <TrailerPreferencesCard />
       {user.is_admin && <ServerPlaybackForm settings={settings} />}
     </SettingsPage>
   );
 }
 
-type ServerPlaybackFormProps = {
-  settings: PlaybackSettingsType;
-};
+type ServerPlaybackFormProps = { settings: PlaybackSettingsType };
 
 function hardwareOption(device: HardwareAccelerationDevice | undefined) {
   return HARDWARE_OPTIONS.find(option => option.value === device);
@@ -171,21 +155,11 @@ function hardwareOptionLabel(device: HardwareAccelerationDevice) {
  * database and the startup probe can refuse the stored device. A refusal is a
  * standing condition (§3.7).
  */
-function EffectiveDeviceNotice({
-  id,
-  settings,
-}: {
-  id: string;
-  settings: PlaybackSettingsType;
-}) {
+function EffectiveDeviceNotice({ id, settings }: { id: string; settings: PlaybackSettingsType }) {
   const effective = settings.effective_hardware_acceleration_device;
   const refused = effective !== settings.hardware_acceleration_device;
-  const capped = settings.profiles.some(
-    profile => profile.height > settings.max_transcode_height,
-  );
-  const cappedNote = capped
-    ? ` Transcodes are capped at ${settings.max_transcode_height}p.`
-    : "";
+  const capped = settings.profiles.some(profile => profile.height > settings.max_transcode_height);
+  const cappedNote = capped ? ` Transcodes are capped at ${settings.max_transcode_height}p.` : "";
 
   if (refused) {
     return (
@@ -205,19 +179,14 @@ function EffectiveDeviceNotice({
   );
 }
 
-function formFromSettings(
-  settings: PlaybackSettingsType,
-): UpdatePlaybackSettingsRequest {
+function formFromSettings(settings: PlaybackSettingsType): UpdatePlaybackSettingsRequest {
   return {
     server_upload_mbps: settings.server_upload_mbps,
     hardware_acceleration_device: settings.hardware_acceleration_device,
   };
 }
 
-function formMatchesSettings(
-  form: UpdatePlaybackSettingsRequest,
-  settings: PlaybackSettingsType,
-) {
+function formMatchesSettings(form: UpdatePlaybackSettingsRequest, settings: PlaybackSettingsType) {
   const saved = formFromSettings(settings);
   return (
     form.server_upload_mbps === saved.server_upload_mbps &&
@@ -231,9 +200,7 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
   const hardwareDeviceId = useId();
   const statusId = useId();
 
-  const [form, setForm] = useState<UpdatePlaybackSettingsRequest>(() =>
-    formFromSettings(settings),
-  );
+  const [form, setForm] = useState<UpdatePlaybackSettingsRequest>(() => formFromSettings(settings));
   const [syncedSettings, setSyncedSettings] = useState(settings);
   const [validationMessage, setValidationMessage] = useState("");
   const [, startTransition] = useTransition();
@@ -260,10 +227,7 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
       showSuccess("Playback settings saved");
     },
     onError: () => {
-      showActionFailed(
-        "save playback settings",
-        "An unexpected error occurred",
-      );
+      showActionFailed("save playback settings", "An unexpected error occurred");
     },
   });
 
@@ -280,10 +244,7 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
   const handleHardwareChange = (value: string) => {
     if (!isHardwareAccelerationDevice(value)) return;
     startTransition(() => {
-      setForm(current => ({
-        ...current,
-        hardware_acceleration_device: value,
-      }));
+      setForm(current => ({ ...current, hardware_acceleration_device: value }));
     });
   };
 
@@ -304,13 +265,10 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
   };
 
   const serverUploadMbpsInvalid =
-    validationMessage === SERVER_UPLOAD_VALIDATION_MESSAGE &&
-    isServerUploadOutOfRange(form);
+    validationMessage === SERVER_UPLOAD_VALIDATION_MESSAGE && isServerUploadOutOfRange(form);
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-6">
-      <Card
-        className={MOTION_SETTINGS_SURFACE_CLASS}
-      >
+      <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={Server}
           title="Server"
@@ -331,9 +289,7 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
               min={0.1}
               step={0.1}
               value={form.server_upload_mbps ?? ""}
-              onChange={event =>
-                handleServerUploadMbpsChange(event.target.value)
-              }
+              onChange={event => handleServerUploadMbpsChange(event.target.value)}
               // Busy, not disabled: Enter here submitted, and disabling drops
               // focus.
               busy={updateMutation.isPending}
@@ -369,28 +325,16 @@ function ServerPlaybackForm({ settings }: ServerPlaybackFormProps) {
               </SelectTrigger>
               <SelectContent>
                 {HARDWARE_OPTIONS.map(option => (
-                  <SelectItem
-                    key={option.value}
-                    value={option.value}
-                  >
-                    <span className="flex items-center gap-2">
-                      {option.icon}
-                      {option.label}
-                    </span>
+                  <SelectItem key={option.value} value={option.value}>
+                    <span className="flex items-center gap-2">{option.icon}{option.label}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <p
-              id={`${hardwareDeviceId}-mode`}
-              className="text-sm text-muted-foreground"
-            >
+            <p id={`${hardwareDeviceId}-mode`} className="text-sm text-muted-foreground">
               {hardwareOption(form.hardware_acceleration_device)?.description}
             </p>
-            <EffectiveDeviceNotice
-              id={`${hardwareDeviceId}-in-force`}
-              settings={syncedSettings}
-            />
+            <EffectiveDeviceNotice id={`${hardwareDeviceId}-in-force`} settings={syncedSettings} />
           </PlaybackField>
         </CardContent>
         {/* Inside the card: the cards above save as they change (§3.7). */}

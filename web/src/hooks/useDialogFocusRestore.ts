@@ -1,8 +1,6 @@
 import { useRef, type RefObject } from "react";
 
-type Options = {
-  fallbackRef?: RefObject<HTMLElement | null>;
-};
+type Options = { fallbackRef?: RefObject<HTMLElement | null> };
 
 // A detached or disabled element cannot take focus, so the fallback does.
 function getFocusableElement(element: HTMLElement | null | undefined) {
@@ -51,20 +49,12 @@ export function useDialogFocusRestore(options: Options = {}) {
   };
 
   const restoreFocus = () => {
-    focusDialogRestoreTarget(
-      restoreFocusRef.current,
-      options.fallbackRef?.current,
-    );
+    focusDialogRestoreTarget(restoreFocusRef.current, options.fallbackRef?.current);
   };
 
   const onCloseAutoFocus = (event: Event) => {
     event.preventDefault();
     restoreFocus();
   };
-  return {
-    restoreFocusRef,
-    setRestoreFocusTarget,
-    restoreFocus,
-    onCloseAutoFocus,
-  };
+  return { restoreFocusRef, setRestoreFocusTarget, restoreFocus, onCloseAutoFocus };
 }

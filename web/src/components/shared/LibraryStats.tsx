@@ -1,9 +1,6 @@
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
-import {
-  type LibraryNoun,
-  type LibraryQueryOptions,
-} from "@/components/shared/LibraryAllTab";
+import { type LibraryNoun, type LibraryQueryOptions } from "@/components/shared/LibraryAllTab";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { nounForCount } from "@/lib/format";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
@@ -45,25 +42,18 @@ export default function LibraryStats<
   }
 
   const payload = data?.error === false ? data.data : null;
-  const counts = figures.map(figure =>
-    payload ? figure.getValue(payload) : 0,
-  );
+  const counts = figures.map(figure => payload ? figure.getValue(payload) : 0);
   const regionLabel = isLoading
     ? "Library statistics: loading"
     : `Library statistics: ${figures
         .map((figure, i) => `${counts[i]} ${nounForCount(counts[i], figure.noun)}`)
         .join(", ")}`;
   return (
-    <section
-      className={cn("flex flex-wrap gap-x-6 gap-y-3", className)}
-      aria-label={regionLabel}
-    >
+    <section className={cn("flex flex-wrap gap-x-6 gap-y-3", className)} aria-label={regionLabel}>
       {figures.map(({ icon: Icon, label }, i) => (
         <div key={label} className="flex items-center gap-2">
           <Icon className="size-4 text-primary" aria-hidden="true" />
-          <span className="font-medium text-foreground">
-            {isLoading ? "—" : counts[i]}
-          </span>
+          <span className="font-medium text-foreground">{isLoading ? "—" : counts[i]}</span>
           <span className="text-muted-foreground">{label}</span>
         </div>
       ))}

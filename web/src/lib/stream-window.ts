@@ -6,10 +6,7 @@ import {
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
 } from "@/lib/constants";
-import {
-  shouldDirectPlayFallback,
-  type DirectPlayFallbackTrigger,
-} from "@/lib/video-playback";
+import { shouldDirectPlayFallback, type DirectPlayFallbackTrigger } from "@/lib/video-playback";
 import type { PlaybackBeforeRecovery, StreamModeId } from "@/types/playback";
 
 /** What the caller does next. Times are absolute seconds in the title. */
@@ -28,11 +25,7 @@ export type StreamWindowDecision =
   | { kind: "reload"; atSec: number | null }
   /** Open a window at `atSec`: the seek left what this session can serve. */
   | { kind: "rebase"; atSec: number }
-  | {
-      kind: "give-up";
-      cause: "player" | "session-lost" | "capacity";
-      message: string;
-    };
+  | { kind: "give-up"; cause: "player" | "session-lost" | "capacity"; message: string };
 
 /** A viewer's own stream; a watch room's stream has none of this. */
 export type ViewerStreamInputs = {
@@ -193,16 +186,9 @@ export function createStreamWindowController() {
   };
 
   /** The element's error code; `playerError` follows with its message. */
-  const nativeError = (
-    code: number | null | undefined,
-    before?: PlaybackBeforeRecovery,
-  ) => {
-    const decodeIncompatible =
-      code === MEDIA_ERR_DECODE || code === MEDIA_ERR_SRC_NOT_SUPPORTED;
-    if (
-      tryDirectPlayFallback(code) ||
-      (decodeIncompatible && decodeFailure(before))
-    ) {
+  const nativeError = (code: number | null | undefined, before?: PlaybackBeforeRecovery) => {
+    const decodeIncompatible = code === MEDIA_ERR_DECODE || code === MEDIA_ERR_SRC_NOT_SUPPORTED;
+    if (tryDirectPlayFallback(code) || (decodeIncompatible && decodeFailure(before))) {
       errorConsumed = true;
     }
   };
@@ -232,10 +218,7 @@ export function createStreamWindowController() {
     if (recoveryTimer !== null) return;
 
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
-    if (
-      recoveryAttempts > 0 &&
-      sinceLastAttemptMs >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS
-    ) {
+    if (recoveryAttempts > 0 && sinceLastAttemptMs >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) {
       recoveryAttempts = 0;
     }
 
@@ -251,10 +234,7 @@ export function createStreamWindowController() {
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
     // and dropping it left the player stalled.
-    const waitMs =
-      recoveryAttempts > 0
-        ? HLS_SESSION_LOST_MIN_INTERVAL_MS - sinceLastAttemptMs
-        : 0;
+    const waitMs = recoveryAttempts > 0 ? HLS_SESSION_LOST_MIN_INTERVAL_MS - sinceLastAttemptMs : 0;
     if (waitMs > 0) {
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = null;
@@ -274,8 +254,7 @@ export function createStreamWindowController() {
       decide({
         kind: "give-up",
         cause: "capacity",
-        message:
-          "The server is running at its transcoding limit. Try again in a few minutes.",
+        message: "The server is running at its transcoding limit. Try again in a few minutes.",
       });
       return;
     }

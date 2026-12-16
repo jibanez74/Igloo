@@ -1,17 +1,7 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useId,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useEffectEvent, useId, useReducer, useRef, useState } from "react";
 import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import {
-  MOTION_PLAYER_CHROME_PANEL_CLASS,
-  PLAYER_ICON_BUTTON_CLASS,
-} from "@/lib/constants";
+import { MOTION_PLAYER_CHROME_PANEL_CLASS, PLAYER_ICON_BUTTON_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type MediaElement = HTMLAudioElement | HTMLVideoElement;
@@ -21,22 +11,11 @@ type VolumeControlProps = {
   variant?: "expanded" | "minimized";
 };
 
-type VolumeState = {
-  volume: number;
-  isMuted: boolean;
-};
+type VolumeState = { volume: number; isMuted: boolean };
 
-type VolumeAction = {
-  type: "sync";
-  volume: number;
-  isMuted: boolean;
-};
+type VolumeAction = { type: "sync"; volume: number; isMuted: boolean };
 
-export function VolumeLevelIcon({
-  level,
-  muted,
-  className,
-}: {
+export function VolumeLevelIcon({ level, muted, className }: {
   level: number;
   muted: boolean;
   className?: string;
@@ -47,29 +26,17 @@ export function VolumeLevelIcon({
   return <Volume2 className={className} aria-hidden="true" />;
 }
 
-const initialVolumeState: VolumeState = {
-  volume: 1,
-  isMuted: false,
-};
+const initialVolumeState: VolumeState = { volume: 1, isMuted: false };
 
 function volumeReducer(state: VolumeState, action: VolumeAction): VolumeState {
   if (state.volume === action.volume && state.isMuted === action.isMuted) {
     return state;
   }
-  return {
-    volume: action.volume,
-    isMuted: action.isMuted,
-  };
+  return { volume: action.volume, isMuted: action.isMuted };
 }
 
-export default function VolumeControl({
-  mediaRef,
-  variant = "minimized",
-}: VolumeControlProps) {
-  const [{ volume, isMuted }, dispatchVolume] = useReducer(
-    volumeReducer,
-    initialVolumeState,
-  );
+export default function VolumeControl({ mediaRef, variant = "minimized" }: VolumeControlProps) {
+  const [{ volume, isMuted }, dispatchVolume] = useReducer(volumeReducer, initialVolumeState);
   const [isMinimizedPanelOpen, setIsMinimizedPanelOpen] = useState(false);
   const { withShortcut } = useShortcutHints();
 
@@ -90,11 +57,7 @@ export default function VolumeControl({
     if (!media) return;
 
     const handleVolumeChange = () => {
-      dispatchVolume({
-        type: "sync",
-        volume: media.volume,
-        isMuted: media.muted,
-      });
+      dispatchVolume({ type: "sync", volume: media.volume, isMuted: media.muted });
     };
 
     media.addEventListener("volumechange", handleVolumeChange);
@@ -108,11 +71,7 @@ export default function VolumeControl({
     if (media) {
       media.volume = newVolume;
       media.muted = false;
-      dispatchVolume({
-        type: "sync",
-        volume: newVolume,
-        isMuted: false,
-      });
+      dispatchVolume({ type: "sync", volume: newVolume, isMuted: false });
     }
   };
 
@@ -130,9 +89,7 @@ export default function VolumeControl({
     }
   };
 
-  const getVolumeIcon = () => (
-    <VolumeLevelIcon level={volume} muted={isMuted} className="size-5" />
-  );
+  const getVolumeIcon = () => <VolumeLevelIcon level={volume} muted={isMuted} className="size-5" />;
 
   const closeMinimizedPanel = useEffectEvent((focusTrigger?: boolean) => {
     setIsMinimizedPanelOpen(false);
@@ -215,12 +172,7 @@ export default function VolumeControl({
     );
   }
   return (
-    <div
-      ref={containerRef}
-      className="relative"
-      role="group"
-      aria-label="Volume control"
-    >
+    <div ref={containerRef} className="relative" role="group" aria-label="Volume control">
       <button
         ref={triggerButtonRef}
         type="button"
@@ -256,9 +208,7 @@ export default function VolumeControl({
             >
               {getVolumeIcon()}
             </button>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {volumePercent}%
-            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">{volumePercent}%</span>
           </div>
           {slider}
         </div>

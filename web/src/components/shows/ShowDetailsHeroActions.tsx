@@ -11,10 +11,7 @@ import { cn } from "@/lib/utils";
 const ACTIONS_ROW_CLASS =
   "mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-3 lg:justify-start";
 
-type ShowDetailsHeroActionsProps = {
-  showId: number;
-  selectedSeason: number;
-};
+type ShowDetailsHeroActionsProps = { showId: number; selectedSeason: number };
 
 /**
  * Reads the season query the list renders from, so it agrees with the rows.
@@ -25,16 +22,11 @@ export default function ShowDetailsHeroActions({
   showId,
   selectedSeason,
 }: ShowDetailsHeroActionsProps) {
-  const { data, isPending } = useQuery(
-    showSeasonEpisodesQueryOpts(showId, selectedSeason),
-  );
+  const { data, isPending } = useQuery(showSeasonEpisodesQueryOpts(showId, selectedSeason));
   if (isPending) {
     return (
       <div className={ACTIONS_ROW_CLASS} aria-hidden="true">
-        <Skeleton
-          pulse
-          className="h-11 flex-1 rounded-md sm:w-36 sm:flex-none"
-        />
+        <Skeleton pulse className="h-11 flex-1 rounded-md sm:w-36 sm:flex-none" />
       </div>
     );
   }

@@ -18,9 +18,7 @@ import LeaveWatchRoomDialog from "@/components/watch-room/LeaveWatchRoomDialog";
 import { cn, getInitials } from "@/lib/utils";
 import type { WatchRoomType } from "@/types/watch-rooms";
 
-type Props = {
-  room: WatchRoomType;
-};
+type Props = { room: WatchRoomType };
 
 const WATCH_ROOM_MEMBER_AVATAR_LIMIT = 4;
 const WATCH_ROOM_MEMBER_NAME_LIMIT = 3;
@@ -38,11 +36,8 @@ export default function WatchRoomCard({ room }: Props) {
   const shownMembers = room.members.slice(0, WATCH_ROOM_MEMBER_AVATAR_LIMIT);
   const overflow = room.members.length - WATCH_ROOM_MEMBER_AVATAR_LIMIT;
   const memberNames = room.members.map(member => member.name);
-  const displayedMemberNames = memberNames
-    .slice(0, WATCH_ROOM_MEMBER_NAME_LIMIT)
-    .join(", ");
-  const remainingMemberCount =
-    memberNames.length - WATCH_ROOM_MEMBER_NAME_LIMIT;
+  const displayedMemberNames = memberNames.slice(0, WATCH_ROOM_MEMBER_NAME_LIMIT).join(", ");
+  const remainingMemberCount = memberNames.length - WATCH_ROOM_MEMBER_NAME_LIMIT;
   const membersSummary =
     memberNames.length <= WATCH_ROOM_MEMBER_NAME_LIMIT
       ? displayedMemberNames
@@ -77,14 +72,10 @@ export default function WatchRoomCard({ room }: Props) {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold text-foreground">
-              {room.movie_title}
-            </h3>
+            <h3 className="truncate text-sm font-semibold text-foreground">{room.movie_title}</h3>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
               Hosted by {room.owner.name}
-              {room.is_owner && (
-                <span className="ml-1 text-primary">(you)</span>
-              )}
+              {room.is_owner && <span className="ml-1 text-primary">(you)</span>}
             </p>
           </div>
           {room.is_owner ? (
@@ -130,10 +121,7 @@ export default function WatchRoomCard({ room }: Props) {
             </div>
             <div className="mt-2 flex -space-x-2">
               {shownMembers.map(member => (
-                <Avatar
-                  key={member.id}
-                  className="size-7 border-2 border-border"
-                >
+                <Avatar key={member.id} className="size-7 border-2 border-border">
                   {member.avatar ? (
                     <AvatarImage
                       src={getMediaImageUrl(member.avatar) ?? undefined}
@@ -151,9 +139,7 @@ export default function WatchRoomCard({ room }: Props) {
                 </span>
               )}
             </div>
-            <p className="mt-2 text-xs/5 text-muted-foreground">
-              {membersSummary}
-            </p>
+            <p className="mt-2 text-xs/5 text-muted-foreground">{membersSummary}</p>
           </div>
         )}
         <div className="mt-4 flex items-center gap-2">
@@ -179,8 +165,7 @@ export default function WatchRoomCard({ room }: Props) {
           <EditWatchRoomMembersDialog
             roomId={room.id}
             movieTitle={room.movie_title}
-            inviteeIds={room.members
-              .filter(member => member.id !== room.owner.id)
+            inviteeIds={room.members.filter(member => member.id !== room.owner.id)
               .map(member => member.id)}
             open={editOpen}
             onOpenChange={setEditOpen}

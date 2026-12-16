@@ -6,9 +6,7 @@ import { dismissBootSplash } from "@/lib/boot-splash";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
 import App from "./App";
 
-type AppBootProps = {
-  queryClient: QueryClient;
-};
+type AppBootProps = { queryClient: QueryClient };
 
 export default function AppBoot({ queryClient }: AppBootProps) {
   // No cleanup on purpose: a StrictMode or HMR remount in the fade window must

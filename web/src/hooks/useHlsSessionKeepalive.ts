@@ -1,8 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
-import {
-  HLS_KEEPALIVE_QUERY_PARAM,
-  HLS_SESSION_KEEPALIVE_INTERVAL_MS,
-} from "@/lib/constants";
+import { HLS_KEEPALIVE_QUERY_PARAM, HLS_SESSION_KEEPALIVE_INTERVAL_MS } from "@/lib/constants";
 import { releaseResponseBody } from "@/lib/video-playback";
 
 type HlsSessionKeepaliveOptions = {

@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import {
   absoluteArtworkUrl,
@@ -47,18 +41,10 @@ function videoMetadata(
   if (typeof MediaMetadata === "undefined") return null;
 
   const artwork = absoluteArtworkUrl(artworkUrl);
-  return new MediaMetadata({
-    title,
-    artist,
-    artwork: artwork ? [{ src: artwork }] : [],
-  });
+  return new MediaMetadata({ title, artist, artwork: artwork ? [{ src: artwork }] : [] });
 }
 
-function safePositionState(
-  duration: number,
-  position: number,
-  playbackRate: number,
-) {
+function safePositionState(duration: number, position: number, playbackRate: number) {
   if (!(duration > 0) || !Number.isFinite(duration)) return null;
   return {
     duration,
@@ -149,10 +135,7 @@ export function useVideoMediaSession({
   useEffect(() => {
     if (!enabled) return;
 
-    updateMediaSessionMetadata(
-      sessionToken,
-      videoMetadata(title, artist, artworkUrl),
-    );
+    updateMediaSessionMetadata(sessionToken, videoMetadata(title, artist, artworkUrl));
   }, [artist, artworkUrl, enabled, sessionToken, title]);
 
   useEffect(() => {
@@ -177,21 +160,15 @@ export function useVideoMediaSession({
     }
 
     const video = videoRef?.current;
-    const state = safePositionState(
-      duration,
-      currentTime,
-      video?.playbackRate ?? 1,
-    );
+    const state = safePositionState(duration, currentTime, video?.playbackRate ?? 1);
     if (!state) return;
 
     const last = lastReportedPositionRef.current;
     const isRedundantUpdate =
-      last !== null &&
-      last.duration === state.duration &&
+      last !== null && last.duration === state.duration &&
       last.playbackRate === state.playbackRate &&
       last.playing === playing &&
-      Math.abs(state.position - last.position) <
-        MEDIA_SESSION_POSITION_MIN_DELTA_SEC;
+      Math.abs(state.position - last.position) < MEDIA_SESSION_POSITION_MIN_DELTA_SEC;
     if (isRedundantUpdate) return;
 
     try {

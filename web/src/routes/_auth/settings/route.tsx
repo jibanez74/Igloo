@@ -1,17 +1,7 @@
-import {
-  createFileRoute,
-  Outlet,
-  redirect,
-  useLocation,
-} from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Settings, User, Sliders, Library, Play, Users } from "lucide-react";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   CONTENT_FADE_ENTER_CLASS,
   CONTENT_FADE_EXIT_CLASS,
@@ -29,12 +19,7 @@ import { loadStatic } from "@/lib/route-loads";
 const SETTINGS_TABS = [
   { id: "general", label: "General", icon: Sliders, path: "/settings" },
   { id: "account", label: "Account", icon: User, path: "/settings/account" },
-  {
-    id: "libraries",
-    label: "Libraries",
-    icon: Library,
-    path: "/settings/libraries",
-  },
+  { id: "libraries", label: "Libraries", icon: Library, path: "/settings/libraries" },
   { id: "playback", label: "Playback", icon: Play, path: "/settings/playback" },
   { id: "users", label: "Users", icon: Users, path: "/settings/users" },
 ] as const;
@@ -85,11 +70,7 @@ function SettingsLayout() {
 
     runTransition({
       shouldAnimate: true,
-      onTransition: () =>
-        navigate({
-          to: tab.path,
-          replace: true,
-        }),
+      onTransition: () => navigate({ to: tab.path, replace: true }),
     });
   };
 
@@ -97,10 +78,7 @@ function SettingsLayout() {
   const isCompactLayout = visibleTabs.length <= 2;
   const tabsListClassName = isCompactLayout
     ? cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-2")
-    : cn(
-        LIBRARY_TABS_LIST_CLASS,
-        "grid-cols-2 sm:w-full @md:grid-cols-5 @2xl:w-fit",
-      );
+    : cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-2 sm:w-full @md:grid-cols-5 @2xl:w-fit");
   const tabsTriggerClassName = isCompactLayout
     ? LIBRARY_TAB_TRIGGER_CLASS
     : cn(
@@ -125,16 +103,9 @@ function SettingsLayout() {
           {visibleTabs.map(tab => {
             const Icon = tab.icon;
             return (
-              <TabsTrigger
-                key={tab.id}
-                value={tab.id}
-                className={tabsTriggerClassName}
-              >
+              <TabsTrigger key={tab.id} value={tab.id} className={tabsTriggerClassName}>
                 {/* The trigger's gap spaces the icon; a margin doubled it. */}
-                <Icon
-                  className="size-4 shrink-0 max-[360px]:hidden"
-                  aria-hidden="true"
-                />
+                <Icon className="size-4 shrink-0 max-[360px]:hidden" aria-hidden="true" />
                 {tab.label}
               </TabsTrigger>
             );
@@ -143,9 +114,7 @@ function SettingsLayout() {
         <TabsContent value={currentTab} className="mt-6">
           <div
             key={location.pathname}
-            className={
-              isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS
-            }
+            className={isExiting ? CONTENT_FADE_EXIT_CLASS : CONTENT_FADE_ENTER_CLASS}
           >
             <Outlet />
           </div>

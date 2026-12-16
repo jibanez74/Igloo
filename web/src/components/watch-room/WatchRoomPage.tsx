@@ -40,10 +40,7 @@ import {
   isInterruptedPlayError,
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
-import {
-  watchRoomStreamConflicted,
-  watchRoomStreamUrl,
-} from "@/lib/watch-room";
+import { watchRoomStreamConflicted, watchRoomStreamUrl } from "@/lib/watch-room";
 import { showInfo } from "@/lib/toast-helpers";
 import { getWatchRoom } from "@/lib/api";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
@@ -53,34 +50,24 @@ import DeleteWatchRoomDialog from "@/components/watch-room/DeleteWatchRoomDialog
 import EditWatchRoomMembersDialog from "@/components/watch-room/EditWatchRoomMembersDialog";
 import LeaveWatchRoomDialog from "@/components/watch-room/LeaveWatchRoomDialog";
 import { Button } from "@/components/ui/button";
-import {
-  PlayerIconButton,
-  PlayerPlayButton,
-} from "@/components/playback/PlayerButtons";
+import { PlayerIconButton, PlayerPlayButton } from "@/components/playback/PlayerButtons";
 import ProgressBar from "@/components/playback/ProgressBar";
 import VolumeControl from "@/components/playback/VolumeControl";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
-import VideoPlayer, {
-  type SubtitleTrackInfo,
-} from "@/components/playback/VideoPlayer";
+import VideoPlayer, { type SubtitleTrackInfo } from "@/components/playback/VideoPlayer";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
 import { useVideoFullscreen } from "@/hooks/useVideoFullscreen";
 import { useVideoPlaybackKeyboard } from "@/hooks/useVideoPlaybackKeyboard";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
-import {
-  useWatchRoomConnection,
-  type WatchRoomConnectionState,
-} from "./useWatchRoomConnection";
+import { useWatchRoomConnection, type WatchRoomConnectionState } from "./useWatchRoomConnection";
 import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
 import type { WatchRoomDetailType, WatchRoomMemberType } from "@/types/watch-rooms";
 
 const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
   "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host needs to close this room and start a new one.";
 
-type WatchRoomPageProps = {
-  roomId: number;
-};
+type WatchRoomPageProps = { roomId: number };
 
 export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const navigate = useNavigate();
@@ -109,8 +96,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   } = useVideoFullscreen({ containerRef: playerRef, videoRef });
   // Never WebKit's video fullscreen: it hides the transport row and the
   // reconnecting warning.
-  const togglePlayerFullscreen = () =>
-    void toggleFullscreen({ videoFallback: false });
+  const togglePlayerFullscreen = () => void toggleFullscreen({ videoFallback: false });
 
   const queryClient = useQueryClient();
   const { data, isPending, isError } = useQuery(watchRoomQueryOpts(roomId));
@@ -120,15 +106,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const currentRoomId = room?.id ?? null;
   const movieTitle = room?.movie_title ?? "";
   const isHlsRoom = room ? room.playback_mode !== "direct" : false;
-  const streamUrl = room
-    ? watchRoomStreamUrl(room.id, room.playback_mode, streamReloadKey)
-    : "";
+  const streamUrl = room ? watchRoomStreamUrl(room.id, room.playback_mode, streamReloadKey) : "";
   // Reload changes only the URL, so a rebuild cannot replenish the budgets.
   const streamWindowKey = room ? `${room.id}:${room.playback_mode}` : "";
   const posterUrl =
-    room?.movie_poster != null
-      ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE)
-      : null;
+    room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
 
   const {
     playbackError,
@@ -152,8 +134,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
-    onMembersChanged: members =>
-      setWatchRoomMembers(queryClient, roomId, members),
+    onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
     onReconnected: () => {
       const session = sessionStamp();
       void getWatchRoom(roomId).then(res => {
@@ -166,14 +147,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (reason === "deleted") {
         showInfo("Watch room closed", `"${movieTitle}" is no longer available.`);
       } else {
-        showInfo(
-          "No longer in this watch room",
-          `You are no longer invited to "${movieTitle}".`,
-        );
+        showInfo("No longer in this watch room", `You are no longer invited to "${movieTitle}".`);
       }
-      void forgetWatchRoom(queryClient, roomId, () =>
-        navigate({ to: "/", replace: true }),
-      );
+      void forgetWatchRoom(queryClient, roomId, () => navigate({ to: "/", replace: true }));
     },
   });
 
@@ -260,9 +236,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // Before metadata the playhead reads 0; the paused state waits for the
     // load.
     const unloaded = video.readyState < HTMLMediaElement.HAVE_METADATA;
-    const position = unloaded
-      ? (roomPosition() ?? video.currentTime)
-      : video.currentTime;
+    const position = unloaded ? (roomPosition() ?? video.currentTime) : video.currentTime;
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, position);
     if (unloaded) {
       holdPausedRoomPlayback();
@@ -343,8 +317,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   }
 
   if (isError || data?.error || !room) {
-    const unreachable =
-      data?.error && (data.status === 403 || data.status === 404);
+    const unreachable = data?.error && (data.status === 403 || data.status === 404);
     return (
       <WatchRoomUnavailable
         message={
@@ -367,16 +340,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   );
   return (
     <div ref={containerRef} className="bg-background text-foreground">
+      <LiveAnnouncer message={syncAnnouncement} announcementKey={syncAnnouncementKey} />
       <LiveAnnouncer
-        message={syncAnnouncement}
-        announcementKey={syncAnnouncementKey}
-      />
-      <LiveAnnouncer
-        message={
-          recoveryAttempt > 0
-            ? "Playback interrupted, reloading the stream…"
-            : ""
-        }
+        message={recoveryAttempt > 0 ? "Playback interrupted, reloading the stream…" : ""}
         announcementKey={recoveryAttempt}
         politeness="assertive"
       />
@@ -468,8 +434,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           <EditWatchRoomMembersDialog
             roomId={room.id}
             movieTitle={room.movie_title}
-            inviteeIds={room.members
-              .filter(member => member.id !== room.owner.id)
+            inviteeIds={room.members.filter(member => member.id !== room.owner.id)
               .map(member => member.id)}
             open={editDialogOpen}
             onOpenChange={setEditDialogOpen}
@@ -687,10 +652,7 @@ function WatchRoomPlayerPanel({
       )}
     >
       <div
-        className={cn(
-          "flex flex-col",
-          playerFullscreenMode ? "min-h-0 flex-1" : "min-h-[50vh]",
-        )}
+        className={cn("flex flex-col", playerFullscreenMode ? "min-h-0 flex-1" : "min-h-[50vh]")}
       >
         <VideoPlayer
           videoRef={videoRef}
@@ -765,9 +727,7 @@ function WatchRoomPlayerPanel({
             </div>
             <div className="flex items-center gap-4">
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
-                {formatTimecode(currentTime, {
-                  forceHours: duration >= 3600,
-                })}{" "}
+                {formatTimecode(currentTime, { forceHours: duration >= 3600 })}{" "}
                 / {formatTimecode(duration)}
               </p>
               <VolumeControl mediaRef={videoRef} />
@@ -845,9 +805,7 @@ function WatchRoomMembersPanel({
                 <span
                   className={cn(
                     "rounded-full px-2 py-1 text-xs font-medium",
-                    isConnected
-                      ? "bg-success/15 text-success"
-                      : "bg-muted text-muted-foreground",
+                    isConnected ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
                   )}
                 >
                   {isConnected ? "Connected" : "Away"}

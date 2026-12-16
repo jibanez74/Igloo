@@ -41,9 +41,7 @@ function Switch({
         FOCUS_VISIBLE_RING_CLASS,
         MOTION_SETTINGS_SURFACE_CLASS,
         // bg-accent is near-white in light and hid the white thumb (§3.7).
-        checked
-          ? "border-primary bg-primary"
-          : "border-border bg-muted-foreground/25",
+        checked ? "border-primary bg-primary" : "border-border bg-muted-foreground/25",
         busy && BUSY_CONTROL_CLASS,
         className
       )}

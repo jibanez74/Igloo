@@ -1,11 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type LibraryEmptyStateProps = {
-  icon: LucideIcon;
-  message: string;
-  className?: string;
-};
+type LibraryEmptyStateProps = { icon: LucideIcon; message: string; className?: string };
 
 export default function LibraryEmptyState({
   icon: Icon,

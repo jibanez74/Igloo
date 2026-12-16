@@ -9,9 +9,7 @@ export default function MusicGenreList({ genres }: { genres: string[] }) {
     >
       {genres.map(genre => (
         <li key={genre}>
-          <Badge variant="tinted" size="lg" className="font-normal">
-            {genre}
-          </Badge>
+          <Badge variant="tinted" size="lg" className="font-normal">{genre}</Badge>
         </li>
       ))}
     </ul>

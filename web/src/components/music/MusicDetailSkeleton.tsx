@@ -10,10 +10,7 @@ import {
   MUSIC_DETAIL_SHELL_CLASS,
 } from "@/lib/constants";
 
-type MusicDetailSkeletonProps = {
-  variant: "album" | "musician" | "playlist";
-  withMenu?: boolean;
-};
+type MusicDetailSkeletonProps = { variant: "album" | "musician" | "playlist"; withMenu?: boolean };
 
 // Built from the same MUSIC_DETAIL_* rows and art sizes as the pages (§3.4).
 export default function MusicDetailSkeleton({
@@ -32,13 +29,7 @@ export default function MusicDetailSkeleton({
   );
 }
 
-function HeroSkeleton({
-  isMusician,
-  withMenu,
-}: {
-  isMusician: boolean;
-  withMenu: boolean;
-}) {
+function HeroSkeleton({ isMusician, withMenu }: { isMusician: boolean; withMenu: boolean }) {
   return (
     <>
       <MusicDetailBackdropSkeleton />
@@ -68,10 +59,7 @@ function HeroSkeleton({
               <Skeleton className="mb-4 h-7 w-40" />
               <div className={LIBRARY_POSTER_GRID_CLASS}>
                 {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="overflow-hidden rounded-xl border border-border bg-card"
-                  >
+                  <div key={i} className="overflow-hidden rounded-xl border border-border bg-card">
                     <Skeleton className="aspect-square rounded-none" />
                     <div className="space-y-2 p-3">
                       <div className="h-4 w-3/4 rounded-sm bg-accent" />
@@ -116,9 +104,7 @@ function ActionsSkeleton({ withMenu }: { withMenu: boolean }) {
     <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
       <Skeleton className="h-10 w-full rounded-full sm:w-32" />
       <Skeleton className="h-10 w-full rounded-full sm:w-28" />
-      {withMenu && (
-        <Skeleton className="h-10 w-12 self-center rounded-full sm:self-auto" />
-      )}
+      {withMenu && <Skeleton className="h-10 w-12 self-center rounded-full sm:self-auto" />}
     </div>
   );
 }
@@ -147,10 +133,7 @@ function TrackRowsSkeleton() {
   return (
     <div className="space-y-2">
       {Array.from({ length: 8 }).map((_, i) => (
-        <div
-          key={i}
-          className="flex h-14 items-center gap-4 rounded-lg bg-muted/50"
-        >
+        <div key={i} className="flex h-14 items-center gap-4 rounded-lg bg-muted/50">
           <div className="ml-4 h-4 w-6 rounded-sm bg-accent" />
           <div className="h-4 max-w-xs flex-1 rounded-sm bg-accent" />
           <div className="mr-4 h-4 w-16 rounded-sm bg-accent" />

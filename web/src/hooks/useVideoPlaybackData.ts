@@ -55,10 +55,7 @@ export function useVideoPlaybackData({
   fallbackDurationSec,
   onSyncSearch,
 }: UseVideoPlaybackDataArgs) {
-  const {
-    audio_track: audioTrack,
-    start,
-  } = search;
+  const { audio_track: audioTrack, start } = search;
   const subtitleTrack = subtitleTrackFromPlaySearch(search.subtitle_track);
   const mode: StreamModeId = search.mode ?? "direct";
   const provisionalMode = resolveModeForAudioTrack(mode, audioTrack);
@@ -77,19 +74,12 @@ export function useVideoPlaybackData({
   const playbackSettingsQuery = useQuery(playbackSettingsQueryOpts());
   const playbackSettingsPending = playbackSettingsQuery.isPending;
   const playbackSettingsData = useLastSuccess(playbackSettingsQuery.data, "settings");
-  const serverPlaybackSettings =
-    playbackSettingsFromResponse(playbackSettingsData);
+  const serverPlaybackSettings = playbackSettingsFromResponse(playbackSettingsData);
   const devicePrefs = useDevicePlaybackPreferences(user?.id ?? 0);
-  const userPlaybackPrefs = playbackDefaultsInput(
-    devicePrefs,
-    serverPlaybackSettings,
-  );
+  const userPlaybackPrefs = playbackDefaultsInput(devicePrefs, serverPlaybackSettings);
   const techPayload = techData?.error === false ? techData.data : null;
   const techError = techData?.error
-    ? apiErrorMessage(
-        techData,
-        `The ${media.kind}'s technical details could not be loaded.`,
-      )
+    ? apiErrorMessage(techData, `The ${media.kind}'s technical details could not be loaded.`)
     : null;
   const techLoaded = !techPending && techPayload != null;
   const techFile = techPayload ? playbackTechnicalFile(techPayload) : null;
@@ -97,9 +87,7 @@ export function useVideoPlaybackData({
   const audioStreams = techPayload?.audio_streams ?? [];
   const subtitleStreams = techPayload?.subtitles ?? [];
   const chapters = techPayload?.chapters ?? [];
-  const primaryVideo = techLoaded
-    ? getPrimaryVideoStream(videoStreams)
-    : undefined;
+  const primaryVideo = techLoaded ? getPrimaryVideoStream(videoStreams) : undefined;
   const availableModes = techLoaded
     ? getAvailableModes({
         video: primaryVideo,
@@ -111,43 +99,25 @@ export function useVideoPlaybackData({
     : null;
   // Server settings decide the offered modes, so a mode resolved before they
   // arrive could start a stream their arrival restarts.
-  const playbackPreferencesReady =
-    !authUserPending && !playbackSettingsPending;
+  const playbackPreferencesReady = !authUserPending && !playbackSettingsPending;
   const resolvedPlaybackSettings =
     availableModes !== null
       ? resolvePlaybackSettings(
-          {
-            mode,
-            audioTrack,
-            subtitleTrack,
-          },
+          { mode, audioTrack, subtitleTrack },
           availableModes,
           audioStreams,
           subtitleStreams,
           userPlaybackPrefs,
         )
-      : {
-          mode: provisionalMode,
-          audioTrack,
-          subtitleTrack: subtitleTrack ?? null,
-        };
+      : { mode: provisionalMode, audioTrack, subtitleTrack: subtitleTrack ?? null };
   const resolvedMode = resolvedPlaybackSettings.mode;
   const resolvedAudioTrack = resolvedPlaybackSettings.audioTrack;
   const resolvedSubtitleTrack = resolvedPlaybackSettings.subtitleTrack;
   const isHlsPlayback = resolvedMode !== "direct";
-  const mediaDurationSec =
-    unwrapFloatOrUndefined(techFile?.duration) ?? fallbackDurationSec;
-  const playbackStartSec = clampPlaybackTime(
-    start,
-    0,
-    mediaDurationSec ?? 0,
-  );
-  const streamAudioTrack =
-    techLoaded && audioStreams.length === 0 ? null : resolvedAudioTrack;
-  const requestedHlsStartSec = hlsStartTimeSec(
-    isHlsPlayback,
-    playbackStartSec,
-  );
+  const mediaDurationSec = unwrapFloatOrUndefined(techFile?.duration) ?? fallbackDurationSec;
+  const playbackStartSec = clampPlaybackTime(start, 0, mediaDurationSec ?? 0);
+  const streamAudioTrack = techLoaded && audioStreams.length === 0 ? null : resolvedAudioTrack;
+  const requestedHlsStartSec = hlsStartTimeSec(isHlsPlayback, playbackStartSec);
   // Part of the server's session key, so a change is a new stream window.
   const hlsVideoCodecs = hlsVideoCodecsFor(resolvedMode, primaryVideo);
   const sessionWindowKey = `${mediaKey(media)}:${resolvedMode}:${streamAudioTrack ?? "none"}:${playbackSessionId}:${Math.floor(requestedHlsStartSec)}${hlsVideoCodecs ? `:${hlsVideoCodecs}` : ""}`;
@@ -159,8 +129,7 @@ export function useVideoPlaybackData({
     reportedActualStart?.sessionWindowKey === sessionWindowKey
       ? reportedActualStart.startSec
       : requestedHlsStartSec;
-  const transcodeModes =
-    availableModes?.filter((m) => m.type === "transcode") ?? [];
+  const transcodeModes = availableModes?.filter((m) => m.type === "transcode") ?? [];
   const hevcFallbackMode =
     transcodeModes.length > 0
       ? getDefaultPlaybackSettings(transcodeModes, userPlaybackPrefs).mode
@@ -174,18 +143,10 @@ export function useVideoPlaybackData({
     playbackSessionId,
     hlsVideoCodecs,
   );
-  const modeLabel = playbackModeLabel(
-    resolvedMode,
-    techLoaded ? audioStreams : undefined,
-  );
-  const modeUnavailable =
-    availableModes !== null && availableModes.length === 0;
-  const directPlayAvailable =
-    availableModes?.some((m) => m.id === "direct") ?? false;
-  const playbackTiming = {
-    isHlsPlayback,
-    mediaDurationSec,
-  };
+  const modeLabel = playbackModeLabel(resolvedMode, techLoaded ? audioStreams : undefined);
+  const modeUnavailable = availableModes !== null && availableModes.length === 0;
+  const directPlayAvailable = availableModes?.some((m) => m.id === "direct") ?? false;
+  const playbackTiming = { isHlsPlayback, mediaDurationSec };
   const subtitleInfo = buildSubtitleTrackInfo({
     media,
     resolvedSubtitleTrack,
@@ -196,15 +157,12 @@ export function useVideoPlaybackData({
 
   const handleActualHlsStart = (startSec: number) => {
     const validStart =
-      Number.isFinite(startSec) &&
-      startSec >= 0 &&
-      startSec <= requestedHlsStartSec;
+      Number.isFinite(startSec) && startSec >= 0 && startSec <= requestedHlsStartSec;
     if (!validStart) return;
 
     setReportedActualStart((previous) => {
       const unchanged =
-        previous?.sessionWindowKey === sessionWindowKey &&
-        previous.startSec === startSec;
+        previous?.sessionWindowKey === sessionWindowKey && previous.startSec === startSec;
       if (unchanged) return previous;
       return { sessionWindowKey, startSec };
     });
@@ -224,8 +182,7 @@ export function useVideoPlaybackData({
     };
     const resolvedSearch = playbackSettingsToPlaySearch(resolvedSettings);
     if (
-      search.mode === resolvedSearch.mode &&
-      audioTrack === resolvedSearch.audio_track &&
+      search.mode === resolvedSearch.mode && audioTrack === resolvedSearch.audio_track &&
       search.subtitle_track === resolvedSearch.subtitle_track
     ) {
       return;

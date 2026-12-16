@@ -18,10 +18,7 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { trackRowProps } from "@/lib/track-row-props";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
-import {
-  searchAllQueryOpts,
-  searchCategoryQueryOpts,
-} from "@/lib/query-opts";
+import { searchAllQueryOpts, searchCategoryQueryOpts } from "@/lib/query-opts";
 import {
   FOCUS_VISIBLE_RING_CLASS,
   LIBRARY_POSTER_GRID_CLASS,
@@ -49,12 +46,7 @@ const SEARCH_TAB_NOUNS: Record<PagedSearchTab, LibraryNoun> = {
   tracks: LIBRARY_NOUNS.track,
 };
 
-function redirectToLastSearchPage({
-  q,
-  tab,
-  requestedPage,
-  totalPages,
-}: {
+function redirectToLastSearchPage({ q, tab, requestedPage, totalPages }: {
   q: string;
   tab: PagedSearchTab;
   requestedPage: number;
@@ -64,15 +56,7 @@ function redirectToLastSearchPage({
     return;
   }
 
-  throw redirect({
-    to: "/search",
-    search: {
-      q,
-      tab,
-      page: totalPages,
-    },
-    replace: true,
-  });
+  throw redirect({ to: "/search", search: { q, tab, page: totalPages }, replace: true });
 }
 
 const SEARCH_HEAD = routeHead("Search");
@@ -87,9 +71,7 @@ export const Route = createFileRoute("/_auth/search/")({
 
     const { queryClient } = context;
     if (tab === "all") {
-      await loadOnEntry(cause, [
-        loadStatic(queryClient, searchAllQueryOpts(trimmed)),
-      ]);
+      await loadOnEntry(cause, [loadStatic(queryClient, searchAllQueryOpts(trimmed))]);
       return;
     }
 
@@ -114,10 +96,7 @@ export const Route = createFileRoute("/_auth/search/")({
   head: ({ match }) => {
     const trimmed = match.search.q.trim();
     return trimmed
-      ? routeHead(
-          `Search: ${trimmed}`,
-          `Search results in your Igloo library for "${trimmed}".`,
-        )
+      ? routeHead(`Search: ${trimmed}`, `Search results in your Igloo library for "${trimmed}".`)
       : SEARCH_HEAD;
   },
   component: SearchPage,
@@ -213,9 +192,7 @@ function SearchPage() {
 }
 
 function AllResultsTab({ q }: { q: string }) {
-  const { data, isLoading, isError, refetch } = useQuery(
-    searchAllQueryOpts(q),
-  );
+  const { data, isLoading, isError, refetch } = useQuery(searchAllQueryOpts(q));
 
   if (isLoading) {
     return <AllResultsSkeleton />;
@@ -235,8 +212,7 @@ function AllResultsTab({ q }: { q: string }) {
   }
 
   const { movies, shows, albums, musicians, tracks } = data.data;
-  const totalAll =
-    movies.total + shows.total + albums.total + musicians.total + tracks.total;
+  const totalAll = movies.total + shows.total + albums.total + musicians.total + tracks.total;
 
   const announcement =
     totalAll === 0
@@ -244,12 +220,7 @@ function AllResultsTab({ q }: { q: string }) {
       : `${totalAll.toLocaleString()} results for ${q}: ${pluralize(movies.total, "movie")}, ${pluralize(shows.total, "show")}, ${pluralize(albums.total, "album")}, ${pluralize(musicians.total, "musician")}, ${pluralize(tracks.total, "track")}`;
 
   if (totalAll === 0) {
-    return (
-      <>
-        <LiveAnnouncer message={announcement} announcementKey={q} />
-        <EmptyResults q={q} />
-      </>
-    );
+    return <><LiveAnnouncer message={announcement} announcementKey={q} /><EmptyResults q={q} /></>;
   }
   return (
     <div className="space-y-10">
@@ -357,10 +328,7 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
   if (results.length === 0) {
     return (
       <>
-        <LiveAnnouncer
-          message={`No ${kind} match ${q}`}
-          announcementKey={`${q}-${kind}-empty`}
-        />
+        <LiveAnnouncer message={`No ${kind} match ${q}`} announcementKey={`${q}-${kind}-empty`} />
         <p className="py-12 text-center text-muted-foreground">
           No {kind} match &lsquo;{q}&rsquo;.
         </p>
@@ -372,18 +340,13 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
   const announcement = `Showing ${results.length} ${nounForCount(results.length, noun)}, page ${currentPage} of ${totalPages}, ${total.toLocaleString()} total`;
   return (
     <div>
-      <LiveAnnouncer
-        message={announcement}
-        announcementKey={`${q}-${kind}-${currentPage}`}
-      />
+      <LiveAnnouncer message={announcement} announcementKey={`${q}-${kind}-${currentPage}`} />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm text-muted-foreground">
           {total.toLocaleString()} {nounForCount(total, noun)}
         </span>
         {totalPages > 1 && (
-          <span className="text-sm text-muted-foreground">
-            Page {currentPage} of {totalPages}
-          </span>
+          <span className="text-sm text-muted-foreground">Page {currentPage} of {totalPages}</span>
         )}
       </div>
       <div className="mb-8">{renderResults(kind, results)}</div>
@@ -400,10 +363,7 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
 
 function TracksResultsList({ tracks }: { tracks: TrackListItemType[] }) {
   return (
-    <ul
-      className={TRACK_LIST_CONTAINER_CLASS}
-      aria-label="Track results"
-    >
+    <ul className={TRACK_LIST_CONTAINER_CLASS} aria-label="Track results">
       {tracks.map((track) => (
         <li key={track.id} className="border-b border-border last:border-b-0">
           <SearchTrackItem track={track} queue={tracks} />
@@ -413,10 +373,7 @@ function TracksResultsList({ tracks }: { tracks: TrackListItemType[] }) {
   );
 }
 
-function SearchTrackItem({
-  track,
-  queue,
-}: {
+function SearchTrackItem({ track, queue }: {
   track: TrackListItemType;
   queue: TrackListItemType[];
 }) {
@@ -441,9 +398,7 @@ function EmptyResults({ q }: { q: string }) {
   return (
     <div className="py-12 text-center text-muted-foreground">
       <Search className="mx-auto mb-4 size-10 opacity-50" aria-hidden="true" />
-      <p>
-        No results found for &lsquo;{q}&rsquo;. Try a different search term.
-      </p>
+      <p>No results found for &lsquo;{q}&rsquo;. Try a different search term.</p>
     </div>
   );
 }
@@ -453,9 +408,7 @@ function CategorySkeleton() {
     <SkeletonStatus label="Loading search results">
       <Skeleton pulse className="mb-5 h-4 w-32" />
       <div className={LIBRARY_POSTER_GRID_CLASS}>
-        {Array.from({ length: SEARCH_PER_PAGE }).map((_, i) => (
-          <PosterCardSkeleton key={i} />
-        ))}
+        {Array.from({ length: SEARCH_PER_PAGE }).map((_, i) => <PosterCardSkeleton key={i} />)}
       </div>
     </SkeletonStatus>
   );
@@ -469,9 +422,7 @@ function AllResultsSkeleton() {
           <div key={s}>
             <Skeleton pulse className="mb-4 h-6 w-40" />
             <div className={LIBRARY_POSTER_GRID_CLASS}>
-              {Array.from({ length: 6 }).map((_, i) => (
-                <PosterCardSkeleton key={i} />
-              ))}
+              {Array.from({ length: 6 }).map((_, i) => <PosterCardSkeleton key={i} />)}
             </div>
           </div>
         ))}

@@ -34,11 +34,7 @@ export default function MovieDetailsMetadataChips({
       )}
       {certificationLabel && (
         <li>
-          <Badge
-            variant="over-media"
-            size="lg"
-            className="font-semibold"
-          >
+          <Badge variant="over-media" size="lg" className="font-semibold">
             <span className="sr-only">{`Rated ${certificationLabel}`}</span>
             <span aria-hidden="true">{certificationLabel}</span>
           </Badge>
@@ -46,11 +42,7 @@ export default function MovieDetailsMetadataChips({
       )}
       {capabilityBadges?.map(badge => (
         <li key={badge.label}>
-          <Badge
-            variant="over-media"
-            size="lg"
-            className="font-semibold"
-          >
+          <Badge variant="over-media" size="lg" className="font-semibold">
             <span className="sr-only">{badge.description}</span>
             <span aria-hidden="true">{badge.label}</span>
           </Badge>
@@ -60,9 +52,7 @@ export default function MovieDetailsMetadataChips({
         <li className="flex items-center gap-1.5 text-white/80">
           <Clock className="size-4" aria-hidden="true" />
           <time dateTime={runTimeMins != null ? `PT${runTimeMins}M` : undefined}>
-            <span className="sr-only">
-              {`Runtime: ${spokenRuntime ?? runtime}`}
-            </span>
+            <span className="sr-only">{`Runtime: ${spokenRuntime ?? runtime}`}</span>
             <span aria-hidden="true">{runtime}</span>
           </time>
         </li>

@@ -32,10 +32,7 @@ export default function RequestAlbumDialog({
     }
 
     onOpenChange(false);
-    void navigate({
-      to: "/music/album/$id",
-      params: { id: String(result.library_album_id) },
-    });
+    void navigate({ to: "/music/album/$id", params: { id: String(result.library_album_id) } });
     return true;
   }
   return (
@@ -46,16 +43,12 @@ export default function RequestAlbumDialog({
       kind="album"
       searchFn={searchMusicAlbums}
       getResultId={result => `${result.provider}-${result.provider_id}`}
-      getProviderLine={result =>
-        `${PROVIDER_NAMES[result.provider]} ID: ${result.provider_id}`
-      }
+      getProviderLine={result => `${PROVIDER_NAMES[result.provider]} ID: ${result.provider_id}`}
       getTitleSuffix={result => String(catalogYear(result.release_date) ?? "")}
       renderDetails={result => (
         <p className="mt-1 text-xs text-muted-foreground">
           {result.album_type || "album"}
-          {result.total_tracks
-            ? ` - ${pluralize(result.total_tracks, "track")}`
-            : ""}
+          {result.total_tracks ? ` - ${pluralize(result.total_tracks, "track")}` : ""}
         </p>
       )}
       renderResultMeta={result =>
@@ -67,9 +60,7 @@ export default function RequestAlbumDialog({
       }
       buildDetailLines={result => [
         `Album: ${result.title}`,
-        result.artist_names.length > 0
-          ? `Artists: ${result.artist_names.join(", ")}`
-          : null,
+        result.artist_names.length > 0 ? `Artists: ${result.artist_names.join(", ")}` : null,
         result.release_date ? `Release date: ${result.release_date}` : null,
         result.total_tracks ? `Total tracks: ${result.total_tracks}` : null,
         `${PROVIDER_NAMES[result.provider]} ID: ${result.provider_id}`,

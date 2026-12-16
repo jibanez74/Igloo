@@ -170,8 +170,7 @@ export default function PrerollPlayer({
   });
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) =>
-      handleKeyboardShortcut(event);
+    const handleKeyDown = (event: KeyboardEvent) => handleKeyboardShortcut(event);
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
@@ -197,16 +196,12 @@ export default function PrerollPlayer({
       className="absolute inset-0 z-20 flex flex-col bg-black"
     >
       <LiveAnnouncer
-        message={
-          current ? `Trailer ${position} of ${total}: ${current.title}` : ""
-        }
+        message={current ? `Trailer ${position} of ${total}: ${current.title}` : ""}
         announcementKey={position}
         politeness="polite"
       />
       <LiveAnnouncer
-        message={
-          isMuted ? "The trailer is playing muted. Press Unmute to hear it." : ""
-        }
+        message={isMuted ? "The trailer is playing muted. Press Unmute to hear it." : ""}
         announcementKey={`${position}:${isMuted}`}
         politeness="polite"
       />
@@ -224,9 +219,7 @@ export default function PrerollPlayer({
             className="flex items-center gap-3 rounded-full bg-background/80 px-5 py-3 backdrop-blur-sm"
           >
             <Spinner size="md" tone="primary" aria-hidden="true" />
-            <p className="text-sm font-medium text-foreground">
-              Loading trailers…
-            </p>
+            <p className="text-sm font-medium text-foreground">Loading trailers…</p>
           </div>
         ) : null}
         {current ? (
@@ -283,28 +276,17 @@ export default function PrerollPlayer({
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   Trailer {position} of {total}
                 </span>
-                <span className="text-muted-foreground" aria-hidden="true">
-                  ·
-                </span>
-                <span className="truncate font-medium text-foreground">
-                  {current.title}
-                </span>
+                <span className="text-muted-foreground" aria-hidden="true">·</span>
+                <span className="truncate font-medium text-foreground">{current.title}</span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   {formatTimecode(currentTime)} / {formatTimecode(duration)}
                 </span>
               </div>
-              <div
-                className="flex items-center gap-2"
-                role="group"
-                aria-label="Trailer controls"
-              >
+              <div className="flex items-center gap-2" role="group" aria-label="Trailer controls">
                 <button
                   type="button"
                   onClick={togglePlay}
-                  className={cn(
-                    PLAYER_PRIMARY_BUTTON_CLASS,
-                    "size-12 shadow-glow",
-                  )}
+                  className={cn(PLAYER_PRIMARY_BUTTON_CLASS, "size-12 shadow-glow")}
                   aria-label={withShortcut(
                     isPlaying ? "Pause trailer" : "Play trailer",
                     "Space or K",
@@ -313,10 +295,7 @@ export default function PrerollPlayer({
                   {isPlaying ? (
                     <Pause className="size-5 fill-current" aria-hidden="true" />
                   ) : (
-                    <Play
-                      className="ml-0.5 size-5 fill-current"
-                      aria-hidden="true"
-                    />
+                    <Play className="ml-0.5 size-5 fill-current" aria-hidden="true" />
                   )}
                 </button>
                 {isMuted && (
@@ -350,10 +329,7 @@ export default function PrerollPlayer({
                 <button
                   type="button"
                   onClick={onToggleFullscreen}
-                  className={cn(
-                    PLAYER_ICON_BUTTON_CLASS,
-                    "size-10 hover:bg-accent",
-                  )}
+                  className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent")}
                   aria-label={withShortcut(fullscreenLabel, "F")}
                   aria-pressed={chromeFullscreenMode}
                 >

@@ -4,22 +4,13 @@ import { showSuccess, showError } from "@/lib/toast-helpers";
 import { Mail, Lock, Eye, EyeOff, LogIn } from "lucide-react";
 import BrandMark from "@/components/app/BrandMark";
 import { login } from "@/lib/api";
-import {
-  arrivedLoggedOut,
-  useForgetEndedSession,
-} from "@/hooks/useEndSession";
+import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
 import { authUserQueryOpts } from "@/lib/query-opts";
 import { loginSearchSchema } from "@/lib/route-search";
 import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
 import loginBgLight from "@/assets/images/login-bg-light.webp";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -29,18 +20,12 @@ import {
   MOTION_PAGE_ENTER_CLASS,
 } from "@/lib/constants";
 import { isValidEmail } from "@/lib/form-validation";
-import {
-  inputIconClassName,
-  lightInputActionClassName,
-} from "@/lib/input-styles";
+import { inputIconClassName, lightInputActionClassName } from "@/lib/input-styles";
 import { cn, describedBy } from "@/lib/utils";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
-const LOGIN_HEAD = routeHead(
-  "Sign In",
-  "Sign in to access your personal Igloo media library.",
-);
+const LOGIN_HEAD = routeHead("Sign In", "Sign in to access your personal Igloo media library.");
 
 const EMAIL_ERROR_ID = "email-error";
 const PASSWORD_ERROR_ID = "password-error";
@@ -55,14 +40,10 @@ export const Route = createFileRoute("/login")({
     // page is still on screen.
     if (arrivedLoggedOut(location.state)) return;
 
-    const res = await context.queryClient.query(
-      authUserQueryOpts({ revalidate: true }),
-    );
+    const res = await context.queryClient.query(authUserQueryOpts({ revalidate: true }));
 
     if (!res.error) {
-      throw redirect({
-        href: search.redirect,
-      });
+      throw redirect({ href: search.redirect });
     }
   },
   component: LoginPage,
@@ -124,9 +105,7 @@ function LoginPage() {
 
       // Nothing the previous session cached may carry over to this user.
       queryClient.clear();
-      const authRes = await queryClient.query(
-        authUserQueryOpts({ revalidate: true }),
-      );
+      const authRes = await queryClient.query(authUserQueryOpts({ revalidate: true }));
       if (authRes.error) {
         showError(
           "Login failed",
@@ -138,16 +117,10 @@ function LoginPage() {
 
       showSuccess("Welcome back!", res.message || "Login successful");
 
-      await navigate({
-        to: redirectTo,
-        replace: true,
-      });
+      await navigate({ to: redirectTo, replace: true });
     } catch (err) {
       console.debug("login post-auth flow failed", err);
-      showError(
-        "Login failed",
-        "Couldn’t finish signing in.",
-      );
+      showError("Login failed", "Couldn’t finish signing in.");
       // This line is the catch-block reset. After a successful login the form stays
       // disabled on purpose while the router navigates away.
       // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally
@@ -270,12 +243,7 @@ function LoginPage() {
               )}
             </div>
             <div className="pt-2">
-              <Button
-                type="submit"
-                variant="accent"
-                className="w-full"
-                disabled={isSubmitting}
-              >
+              <Button type="submit" variant="accent" className="w-full" disabled={isSubmitting}>
                 <LogIn className="size-4" aria-hidden="true" />
                 <span>{isSubmitting ? "Signing in..." : "Sign in"}</span>
               </Button>

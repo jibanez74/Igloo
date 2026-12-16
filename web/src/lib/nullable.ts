@@ -1,12 +1,6 @@
-import type {
-  NullableFloat64,
-  NullableInt64,
-  NullableString,
-} from "@/types/nullable";
+import type { NullableFloat64, NullableInt64, NullableString } from "@/types/nullable";
 
-export function unwrapString(
-  value: NullableString | string | null | undefined,
-): string | null {
+export function unwrapString(value: NullableString | string | null | undefined): string | null {
   if (value == null) return null;
   if (typeof value === "string") return value;
   return value.Valid ? value.String : null;
@@ -26,17 +20,13 @@ export function unwrapNormalizedString(
   return unwrapStringOrUndefined(value)?.trim().toLowerCase();
 }
 
-export function unwrapInt(
-  value: NullableInt64 | number | null | undefined,
-): number | null {
+export function unwrapInt(value: NullableInt64 | number | null | undefined): number | null {
   if (value == null) return null;
   if (typeof value === "number") return value;
   return value.Valid ? value.Int64 : null;
 }
 
-export function unwrapFloat(
-  value: NullableFloat64 | number | null | undefined,
-): number | null {
+export function unwrapFloat(value: NullableFloat64 | number | null | undefined): number | null {
   if (value == null) return null;
   if (typeof value === "number") return value;
   return value.Valid ? value.Float64 : null;

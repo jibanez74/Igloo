@@ -14,10 +14,7 @@ import {
   playbackSettingsQueryOpts,
   playbackTechnicalFile,
 } from "@/lib/query-opts";
-import {
-  playbackSettingsToPlaySearch,
-  type PlaySearchParams,
-} from "@/lib/route-search";
+import { playbackSettingsToPlaySearch, type PlaySearchParams } from "@/lib/route-search";
 import type { PlaybackMediaRef } from "@/types/playback";
 import { loadStatic } from "@/lib/route-loads";
 
@@ -82,10 +79,7 @@ export async function loadPlayRoute({
 
   const resolved = getDefaultPlaybackSettings(
     availableModes,
-    playbackDefaultsInput(
-      getDevicePlaybackPreferences(authRes.data.user.id),
-      serverSettings,
-    ),
+    playbackDefaultsInput(getDevicePlaybackPreferences(authRes.data.user.id), serverSettings),
     audioStreams,
     subtitleStreams,
   );

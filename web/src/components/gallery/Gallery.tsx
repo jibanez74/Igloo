@@ -16,10 +16,7 @@ type GalleryProps = {
  */
 export default function Gallery({ open, section }: GalleryProps) {
   return (
-    <main
-      data-gallery-root="igloo-ui-gallery"
-      className="min-h-svh bg-card text-foreground"
-    >
+    <main data-gallery-root="igloo-ui-gallery" className="min-h-svh bg-card text-foreground">
       {open ? (
         <GalleryOverlayStage name={open} />
       ) : (

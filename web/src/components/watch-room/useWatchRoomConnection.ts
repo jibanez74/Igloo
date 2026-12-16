@@ -14,14 +14,8 @@ import {
   WATCH_ROOM_SYNC_ANNOUNCE_DEBOUNCE_MS,
   WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC,
 } from "@/lib/constants";
-import {
-  watchRoomAnnouncement,
-  watchRoomWebSocketUrl,
-} from "@/lib/watch-room";
-import {
-  isInterruptedPlayError,
-  isSourceFailurePlayError,
-} from "@/lib/video-playback";
+import { watchRoomAnnouncement, watchRoomWebSocketUrl } from "@/lib/watch-room";
+import { isInterruptedPlayError, isSourceFailurePlayError } from "@/lib/video-playback";
 import type {
   WatchRoomMemberType,
   WatchRoomPlaybackStateType,
@@ -44,11 +38,7 @@ type RoomPlaybackSnapshot = {
   overtakenByPlay?: boolean;
 };
 
-type PendingEcho = {
-  type: WatchRoomPlaybackEventType;
-  positionSec: number;
-  sentAt: number;
-};
+type PendingEcho = { type: WatchRoomPlaybackEventType; positionSec: number; sentAt: number };
 
 /**
  * `reconnecting`: presses move only this player; the room's state wins after.
@@ -73,9 +63,7 @@ type UseWatchRoomConnectionOptions = {
 };
 
 function projectedPosition({ state, receivedAt }: RoomPlaybackSnapshot) {
-  return state.paused
-    ? state.position_sec
-    : state.position_sec + (Date.now() - receivedAt) / 1000;
+  return state.paused ? state.position_sec : state.position_sec + (Date.now() - receivedAt) / 1000;
 }
 
 function sameIds(a: number[], b: number[]) {
@@ -91,8 +79,7 @@ function isEchoOf(echo: PendingEcho, playback: WatchRoomPlaybackStateType) {
         : true;
   return (
     pausedMatches &&
-    Math.abs(playback.position_sec - echo.positionSec) <
-      WATCH_ROOM_ECHO_POSITION_TOLERANCE_SEC
+    Math.abs(playback.position_sec - echo.positionSec) < WATCH_ROOM_ECHO_POSITION_TOLERANCE_SEC
   );
 }
 
@@ -130,8 +117,7 @@ export function useWatchRoomConnection({
     { text: string; token: number } | undefined
   >(undefined);
   const [connectedUserIds, setConnectedUserIds] = useState<number[]>([]);
-  const [connectionState, setConnectionState] =
-    useState<WatchRoomConnectionState>("connecting");
+  const [connectionState, setConnectionState] = useState<WatchRoomConnectionState>("connecting");
   const [reconnectKey, setReconnectKey] = useState(0);
 
   const syncAnnouncement = syncAnnouncementState?.text;
@@ -169,9 +155,7 @@ export function useWatchRoomConnection({
     }
 
     if (
-      socket &&
-      socket.readyState !== WebSocket.CLOSING &&
-      socket.readyState !== WebSocket.CLOSED
+      socket && socket.readyState !== WebSocket.CLOSING && socket.readyState !== WebSocket.CLOSED
     ) {
       socket.close();
     }
@@ -234,8 +218,7 @@ export function useWatchRoomConnection({
       } catch (error) {
         // Not a refusal: a swap or pause cut it short (still pending), or the
         // source failed (the error event reports it).
-        const refused =
-          !isInterruptedPlayError(error) && !isSourceFailurePlayError(error);
+        const refused = !isInterruptedPlayError(error) && !isSourceFailurePlayError(error);
         if (refused) {
           setPlaybackError(
             "Playback sync is waiting for browser permission. Press play to continue syncing with the room.",
@@ -255,10 +238,7 @@ export function useWatchRoomConnection({
       position_sec: projectedPosition(pending),
     };
 
-    const applied = await applyPlaybackState(
-      adjustedPlayback,
-      pending.overtakenByPlay === true,
-    );
+    const applied = await applyPlaybackState(adjustedPlayback, pending.overtakenByPlay === true);
     if (applied && pendingPlaybackRef.current === pending) {
       pendingPlaybackRef.current = null;
     }
@@ -274,9 +254,7 @@ export function useWatchRoomConnection({
   );
 
   const liveEchoes = (now: number) =>
-    pendingEchoesRef.current.filter(
-      echo => now - echo.sentAt < WATCH_ROOM_ECHO_TIMEOUT_MS,
-    );
+    pendingEchoesRef.current.filter(echo => now - echo.sentAt < WATCH_ROOM_ECHO_TIMEOUT_MS);
 
   const sendCommand = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     const socket = socketRef.current;
@@ -311,16 +289,12 @@ export function useWatchRoomConnection({
     // memory and puts it back. IglooTV does the same.
     const known = roomPlaybackRef.current;
     const video = videoRef.current;
-    const ownPosition =
-      video && video.readyState >= 1 ? video.currentTime : null;
-    const forgotten =
-      playback.paused && playback.position_sec === 0 && (ownPosition ?? 0) > 0;
+    const ownPosition = video && video.readyState >= 1 ? video.currentTime : null;
+    const forgotten = playback.paused && playback.position_sec === 0 && (ownPosition ?? 0) > 0;
     // Without the member list, overwriting the room could undo others'
     // playback.
     const alone =
-      connected !== undefined &&
-      selfUserId !== null &&
-      connected.every(id => id === selfUserId);
+      connected !== undefined && selfUserId !== null && connected.every(id => id === selfUserId);
     if (known && forgotten && alone && ownPosition !== null) {
       const type = video?.paused
         ? WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE
@@ -369,9 +343,7 @@ export function useWatchRoomConnection({
 
     const connectedIds = event.connected_user_ids;
     if (connectedIds) {
-      setConnectedUserIds(previous =>
-        sameIds(previous, connectedIds) ? previous : connectedIds,
-      );
+      setConnectedUserIds(previous => sameIds(previous, connectedIds) ? previous : connectedIds);
     }
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.ROOM_SNAPSHOT) {
@@ -414,9 +386,7 @@ export function useWatchRoomConnection({
     if (!ws) return;
     heartbeatRef.current = window.setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(
-          JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }),
-        );
+        ws.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
       }
     }, WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
   });
@@ -517,9 +487,7 @@ export function useWatchRoomConnection({
 
     const timeoutId = window.setTimeout(() => {
       setSyncAnnouncementState(currentAnnouncement => (
-        currentAnnouncement === syncAnnouncementState
-          ? undefined
-          : currentAnnouncement
+        currentAnnouncement === syncAnnouncementState ? undefined : currentAnnouncement
       ));
     }, WATCH_ROOM_SYNC_ANNOUNCE_DEBOUNCE_MS);
     return () => {
@@ -559,28 +527,18 @@ export function useWatchRoomConnection({
     };
   }, [streamUrl, videoRef]);
 
-  const rememberPress = (
-    type: WatchRoomPlaybackEventType,
-    positionSec: number,
-  ) => {
+  const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     let paused = roomPlaybackRef.current?.state.paused ?? true;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY) paused = false;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) paused = true;
     roomPlaybackRef.current = {
-      state: {
-        paused,
-        position_sec: positionSec,
-        updated_at: new Date().toISOString(),
-      },
+      state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),
     };
   };
 
   /** A seek waits for the next one, so a scrub reaches the room once. */
-  const sendPlaybackEvent = (
-    type: WatchRoomPlaybackEventType,
-    positionSec: number,
-  ) => {
+  const sendPlaybackEvent = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     rememberPress(type, positionSec);
 
     if (type !== WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK) {

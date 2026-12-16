@@ -37,10 +37,7 @@ function setOwner(next: symbol | null) {
   for (const listener of listeners) listener();
 }
 
-function setHandler(
-  action: MediaSessionActionName,
-  handler: MediaSessionActionHandler | null,
-) {
+function setHandler(action: MediaSessionActionName, handler: MediaSessionActionHandler | null) {
   try {
     navigator.mediaSession.setActionHandler(action, handler);
   } catch {
@@ -88,10 +85,7 @@ export function claimMediaSession(
   setOwner(token);
 }
 
-export function updateMediaSessionMetadata(
-  token: symbol,
-  metadata: MediaMetadata | null,
-) {
+export function updateMediaSessionMetadata(token: symbol, metadata: MediaMetadata | null) {
   if (owner !== token || !mediaSessionSupported()) return;
 
   navigator.mediaSession.metadata = metadata;

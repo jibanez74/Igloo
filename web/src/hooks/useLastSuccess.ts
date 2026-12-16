@@ -9,17 +9,9 @@ export function useLastSuccess<T extends { error: boolean }>(
   data: T | undefined,
   key: string | number,
 ): T | undefined {
-  const [lastSuccess, setLastSuccess] = useState<{
-    key: string | number;
-    data: T;
-  } | null>(null);
-  if (
-    data?.error === false &&
-    (lastSuccess?.data !== data || lastSuccess.key !== key)
-  ) {
+  const [lastSuccess, setLastSuccess] = useState<{ key: string | number; data: T } | null>(null);
+  if (data?.error === false && (lastSuccess?.data !== data || lastSuccess.key !== key)) {
     setLastSuccess({ key, data });
   }
-  return data?.error === true && lastSuccess?.key === key
-    ? lastSuccess.data
-    : data;
+  return data?.error === true && lastSuccess?.key === key ? lastSuccess.data : data;
 }

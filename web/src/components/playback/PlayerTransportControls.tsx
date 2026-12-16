@@ -97,11 +97,7 @@ export default function PlayerTransportControls({
         type="button"
         onClick={onNext}
         aria-disabled={!hasNext}
-        className={cn(
-          PLAYER_ICON_BUTTON_CLASS,
-          PLAYER_TRANSPORT_INERT_CLASS,
-          styles.skipButton,
-        )}
+        className={cn(PLAYER_ICON_BUTTON_CLASS, PLAYER_TRANSPORT_INERT_CLASS, styles.skipButton)}
         aria-label={nextAriaLabel}
       >
         <SkipForward className={styles.skipIcon} aria-hidden="true" />

@@ -7,10 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
-import {
-  FOCUS_VISIBLE_RING_CLASS,
-  MOTION_MICRO_COLORS_CLASS,
-} from "@/lib/constants";
+import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type PlaylistMovieMenuProps = {
@@ -52,10 +49,7 @@ export default function PlaylistMovieMenu({
         onCloseAutoFocus={event => {
           event.preventDefault();
           const trigger = triggerRef.current;
-          focusDialogRestoreTarget(
-            trigger?.disabled ? null : trigger,
-            fallbackFocusRef?.current,
-          );
+          focusDialogRestoreTarget(trigger?.disabled ? null : trigger, fallbackFocusRef?.current);
         }}
       >
         <DropdownMenuItem onSelect={onRemove} variant="destructive">

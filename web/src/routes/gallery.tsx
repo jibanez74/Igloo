@@ -4,16 +4,11 @@ import { routeHead } from "@/lib/route-head";
 
 // Vite drops the import in production; the route stays so the generated
 // route tree is the same in every mode.
-const Gallery = import.meta.env.DEV
-  ? lazy(() => import("@/components/gallery/Gallery"))
-  : null;
+const Gallery = import.meta.env.DEV ? lazy(() => import("@/components/gallery/Gallery")) : null;
 
 const GALLERY_HEAD = routeHead("Component gallery");
 
-type GallerySearch = {
-  open?: string;
-  section?: string;
-};
+type GallerySearch = { open?: string; section?: string };
 
 export const Route = createFileRoute("/gallery")({
   head: () => GALLERY_HEAD,
@@ -31,9 +26,5 @@ function GalleryRoute() {
   const { open, section } = Route.useSearch();
 
   if (!Gallery) return null;
-  return (
-    <Suspense fallback={null}>
-      <Gallery open={open} section={section} />
-    </Suspense>
-  );
+  return <Suspense fallback={null}><Gallery open={open} section={section} /></Suspense>;
 }

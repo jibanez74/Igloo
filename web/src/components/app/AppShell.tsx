@@ -2,11 +2,7 @@ import type { PropsWithChildren } from "react";
 import { useMatches } from "@tanstack/react-router";
 import Header from "@/components/app/Header";
 import AppSidebar from "@/components/app/app-sidebar";
-import {
-  SidebarInset,
-  SidebarProvider,
-  SidebarTrigger,
-} from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useIsMiniPlayerVisible } from "@/hooks/useIsMiniPlayerVisible";
 import { MINI_PLAYER_CLEARANCE_PADDING_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";

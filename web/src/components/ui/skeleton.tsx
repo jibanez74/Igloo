@@ -12,11 +12,7 @@ function Skeleton({
   return (
     <div
       data-slot="skeleton"
-      className={cn(
-        "rounded-sm bg-muted",
-        pulse && MOTION_LOADING_STATE_CLASS,
-        className
-      )}
+      className={cn("rounded-sm bg-muted", pulse && MOTION_LOADING_STATE_CLASS, className)}
       {...props}
     />
   )

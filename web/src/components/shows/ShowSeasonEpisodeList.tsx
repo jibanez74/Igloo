@@ -46,10 +46,7 @@ type ShowSeasonEpisodeListProps = {
   isAdmin?: boolean;
 };
 
-const LIST_CLASS = cn(
-  DETAIL_TRACK_LIST_CONTAINER_CLASS,
-  "list-none divide-y divide-border/60",
-);
+const LIST_CLASS = cn(DETAIL_TRACK_LIST_CONTAINER_CLASS, "list-none divide-y divide-border/60");
 const ROW_CLASS = "flex gap-3 p-3 sm:gap-4 sm:p-4";
 const STILL_CLASS =
   "relative aspect-video w-32 shrink-0 overflow-hidden rounded-md bg-muted sm:w-40";
@@ -61,11 +58,7 @@ type EpisodeRowProps = {
   isAdmin: boolean;
 };
 
-type EpisodeAdminMenuProps = {
-  episodeId: number;
-  code: string;
-  name: string;
-};
+type EpisodeAdminMenuProps = { episodeId: number; code: string; name: string };
 
 function EpisodeAdminMenu({ episodeId, code, name }: EpisodeAdminMenuProps) {
   const [isMatchOpen, setIsMatchOpen] = useState(false);
@@ -183,9 +176,7 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
           </p>
         )}
         {overview && (
-          <p className="mt-1.5 line-clamp-2 text-sm/relaxed text-muted-foreground">
-            {overview}
-          </p>
+          <p className="mt-1.5 line-clamp-2 text-sm/relaxed text-muted-foreground">{overview}</p>
         )}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
@@ -208,13 +199,7 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
           watched={episode.watched}
           episodeCode={code}
         />
-        {isAdmin && (
-          <EpisodeAdminMenu
-            episodeId={episode.id}
-            code={code}
-            name={episode.name}
-          />
-        )}
+        {isAdmin && <EpisodeAdminMenu episodeId={episode.id} code={code} name={episode.name} />}
       </div>
     </article>
   );
@@ -259,10 +244,7 @@ export default function ShowSeasonEpisodeList({
       </SkeletonStatus>
     );
   } else if (isError || data.error) {
-    const message = apiErrorMessage(
-      data,
-      "Couldn’t load episodes.",
-    );
+    const message = apiErrorMessage(data, "Couldn’t load episodes.");
     // A role="alert": adding it to LiveAnnouncer would announce it twice.
     body = (
       <LoadErrorAlert
@@ -307,9 +289,7 @@ export default function ShowSeasonEpisodeList({
   }
   return (
     <section className="mt-4" aria-labelledby="episodes-heading">
-      <h3 id="episodes-heading" className="sr-only">
-        {label} episodes
-      </h3>
+      <h3 id="episodes-heading" className="sr-only">{label} episodes</h3>
       <LiveAnnouncer message={announcement} />
       {body}
     </section>

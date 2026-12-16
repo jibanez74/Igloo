@@ -149,15 +149,9 @@ async function refreshLibraryQueries(queryClient: QueryClient, library: Library)
   await Promise.all(
     LIBRARY_QUERY_KEYS[library].map(async key => {
       queryClient.removeQueries({ queryKey: [key], type: "inactive" });
-      await queryClient.refetchQueries(
-        { queryKey: [key], type: "active" },
-        { throwOnError: true },
-      );
+      await queryClient.refetchQueries({ queryKey: [key], type: "active" }, { throwOnError: true });
 
-      const refreshedQueries = queryClient.getQueriesData({
-        queryKey: [key],
-        type: "active",
-      });
+      const refreshedQueries = queryClient.getQueriesData({ queryKey: [key], type: "active" });
 
       for (const [, data] of refreshedQueries) {
         if (isApiFailure(data)) {

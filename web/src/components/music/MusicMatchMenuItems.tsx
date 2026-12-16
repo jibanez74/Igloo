@@ -27,10 +27,7 @@ export default function MusicMatchMenuItems({
         Refresh Metadata
       </DropdownMenuItem>
       {locked && (
-        <DropdownMenuItem
-          onClick={() => actions.reset.mutate()}
-          disabled={actions.reset.isPending}
-        >
+        <DropdownMenuItem onClick={() => actions.reset.mutate()} disabled={actions.reset.isPending}>
           <RotateCcw className="mr-2 size-4" aria-hidden="true" />
           Reset to Automatic
         </DropdownMenuItem>

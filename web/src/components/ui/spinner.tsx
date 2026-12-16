@@ -12,23 +12,14 @@ const SPINNER_SIZES = {
 } as const
 
 // Important on purpose: an outline button forces its icons to its colour.
-const SPINNER_TONES = {
-  current: "",
-  primary: "text-primary!",
-  success: "text-success!",
-} as const
+const SPINNER_TONES = { current: "", primary: "text-primary!", success: "text-success!" } as const
 
 type SpinnerProps = React.ComponentProps<"svg"> & {
   size?: keyof typeof SPINNER_SIZES
   tone?: keyof typeof SPINNER_TONES
 }
 
-function Spinner({
-  className,
-  size = "sm",
-  tone = "current",
-  ...props
-}: SpinnerProps) {
+function Spinner({ className, size = "sm", tone = "current", ...props }: SpinnerProps) {
   return (
     <Loader2Icon
       role="status"

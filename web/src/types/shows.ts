@@ -18,10 +18,8 @@ export type ShowEpisodeType = Schema["ShowEpisode"];
 export type ShowEpisodePlaybackDataType = Schema["ShowEpisodePlaybackData"];
 export type ShowEpisodeUpNextType = Schema["ShowEpisodeUpNext"];
 
-export type ShowEpisodeTechnicalDetailsDataType =
-  Schema["ShowEpisodeTechnicalDetailsData"];
-export type ShowEpisodeTmdbCandidatesDataType =
-  Schema["ShowEpisodeTmdbCandidatesData"];
+export type ShowEpisodeTechnicalDetailsDataType = Schema["ShowEpisodeTechnicalDetailsData"];
+export type ShowEpisodeTmdbCandidatesDataType = Schema["ShowEpisodeTmdbCandidatesData"];
 export type MatchShowEpisodeRequest = Schema["MatchShowEpisodeRequest"];
 export type ShowCrewCreditType = Schema["ShowCrewCredit"];
 export type ShowPersonType = Schema["ShowPerson"];

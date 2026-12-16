@@ -21,9 +21,7 @@ export type CastSectionItem = {
   episodeCount?: number | null;
 };
 
-type CastSectionProps = {
-  cast: CastSectionItem[];
-};
+type CastSectionProps = { cast: CastSectionItem[] };
 
 const CAST_DISPLAY_LIMIT = 10;
 
@@ -35,17 +33,9 @@ export default function CastSection({ cast }: CastSectionProps) {
   const displayedCast = cast.slice(0, CAST_DISPLAY_LIMIT);
   return (
     <section className="mt-8 sm:mt-10" aria-labelledby="cast-heading">
-      <h2
-        id="cast-heading"
-        className={DETAIL_RAIL_HEADING_CLASS}
-        tabIndex={-1}
-      >
-        Cast
-      </h2>
+      <h2 id="cast-heading" className={DETAIL_RAIL_HEADING_CLASS} tabIndex={-1}>Cast</h2>
       {displayedCast.length < cast.length && (
-        <p className="sr-only">
-          Showing {displayedCast.length} of {cast.length} cast members.
-        </p>
+        <p className="sr-only">Showing {displayedCast.length} of {cast.length} cast members.</p>
       )}
       {/* list-none strips list semantics in Safari, hence the role. */}
       <ScrollRail label="cast" asChild>
@@ -91,28 +81,17 @@ export default function CastSection({ cast }: CastSectionProps) {
                     role="img"
                     aria-label={`No photo available for ${actor.name}`}
                   >
-                    <User
-                      className="size-6 text-muted-foreground"
-                      aria-hidden="true"
-                    />
+                    <User className="size-6 text-muted-foreground" aria-hidden="true" />
                   </div>
                 )}
                 <div className="p-2">
-                  <p className="truncate text-sm font-semibold text-foreground">
-                    {actor.name}
-                  </p>
+                  <p className="truncate text-sm font-semibold text-foreground">{actor.name}</p>
                   {/* The link above already speaks these. */}
-                  <p
-                    className="truncate text-xs text-muted-foreground"
-                    aria-hidden="true"
-                  >
+                  <p className="truncate text-xs text-muted-foreground" aria-hidden="true">
                     {actor.character}
                   </p>
                   {episodeLabel && (
-                    <p
-                      className="truncate text-xs text-muted-foreground"
-                      aria-hidden="true"
-                    >
+                    <p className="truncate text-xs text-muted-foreground" aria-hidden="true">
                       {episodeLabel}
                     </p>
                   )}

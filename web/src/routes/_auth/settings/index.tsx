@@ -36,10 +36,7 @@ import SettingsLoadingCard from "@/components/settings/SettingsLoadingCard";
 import SettingsPage from "@/components/settings/SettingsPage";
 import SettingsSaveBar from "@/components/settings/SettingsSaveBar";
 import { useIsMiniPlayerVisible } from "@/hooks/useIsMiniPlayerVisible";
-import {
-  MINI_PLAYER_CLEARANCE_BOTTOM_CLASS,
-  MOTION_SETTINGS_SURFACE_CLASS,
-} from "@/lib/constants";
+import { MINI_PLAYER_CLEARANCE_BOTTOM_CLASS, MOTION_SETTINGS_SURFACE_CLASS } from "@/lib/constants";
 import { updateGeneralSettings } from "@/lib/api";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import { trimmedOrNull } from "@/lib/nullable";
@@ -49,10 +46,7 @@ import {
   spotifyStatusQueryOpts,
 } from "@/lib/query-opts";
 import { describedBy } from "@/lib/utils";
-import {
-  showActionFailed,
-  showSuccess,
-} from "@/lib/toast-helpers";
+import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 import type { GeneralSettingsType, UpdateGeneralSettingsRequest } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -71,9 +65,7 @@ type SecretField =
   | "theaudiodb_key"
   | "fanarttv_key";
 
-function formFromSettings(
-  settings: GeneralSettingsType,
-): UpdateGeneralSettingsRequest {
+function formFromSettings(settings: GeneralSettingsType): UpdateGeneralSettingsRequest {
   return {
     tmdb_key: settings.tmdb_key ?? "",
     spotify_client_id: settings.spotify_client_id ?? "",
@@ -121,10 +113,7 @@ function fieldFromSettingsError(message: string): ValidatedField | null {
   return null;
 }
 
-function formsMatchSettings(
-  form: UpdateGeneralSettingsRequest,
-  settings: GeneralSettingsType,
-) {
+function formsMatchSettings(form: UpdateGeneralSettingsRequest, settings: GeneralSettingsType) {
   const settingsForm = formFromSettings(settings);
   return (Object.keys(settingsForm) as (keyof UpdateGeneralSettingsRequest)[]).every(
     key => form[key] === settingsForm[key],
@@ -134,8 +123,7 @@ function formsMatchSettings(
 function GeneralSettings() {
   const { data, isLoading } = useQuery(generalSettingsQueryOpts());
 
-  const settings =
-    data?.error === false && data.data?.settings ? data.data.settings : null;
+  const settings = data?.error === false && data.data?.settings ? data.data.settings : null;
 
   if (isLoading) {
     return <SettingsLoadingCard label="Loading general settings..." />;
@@ -156,9 +144,7 @@ function GeneralSettings() {
   return <GeneralSettingsForm settings={settings} />;
 }
 
-type GeneralSettingsFormProps = {
-  settings: GeneralSettingsType;
-};
+type GeneralSettingsFormProps = { settings: GeneralSettingsType };
 
 function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const queryClient = useQueryClient();
@@ -169,9 +155,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const downloadImagesId = useId();
   const statusId = useId();
 
-  const [form, setForm] = useState<UpdateGeneralSettingsRequest>(() =>
-    formFromSettings(settings),
-  );
+  const [form, setForm] = useState<UpdateGeneralSettingsRequest>(() => formFromSettings(settings));
   const [syncedSettings, setSyncedSettings] = useState(settings);
   const [validationMessage, setValidationMessage] = useState("");
   const [validationField, setValidationField] = useState<string | null>(null);
@@ -179,11 +163,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   // The form is synced to the optimistic copy, so it would follow the rollback
   // and lose the refused edits. Earlier refusals are not this form's.
   const { data: refusedSave } = useQuery(refusedSaveQueryOpts());
-  const [handledRefusal, setHandledRefusal] = useState(
-    () => refusedSave?.id ?? 0,
-  );
-  const [keepEditsThroughRollback, setKeepEditsThroughRollback] =
-    useState(false);
+  const [handledRefusal, setHandledRefusal] = useState(() => refusedSave?.id ?? 0);
+  const [keepEditsThroughRollback, setKeepEditsThroughRollback] = useState(false);
   // Once a save disabled Save, focus returns to the switch it was about.
   const imageRemovalReturnRef = useRef<HTMLElement | null>(null);
   const downloadImagesSwitchRef = useRef<HTMLButtonElement>(null);
@@ -214,10 +195,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
 
   const settingsKey = generalSettingsQueryOpts().queryKey;
   // One notification, so the mounted form sees both in the same render.
-  const refuse = (
-    message: string,
-    snapshot: Parameters<typeof restoreOptimistic>[2],
-  ) => {
+  const refuse = (message: string, snapshot: Parameters<typeof restoreOptimistic>[2]) => {
     notifyManager.batch(() => {
       const before = queryClient.getQueryData(settingsKey);
       restoreOptimistic(queryClient, settingsKey, snapshot);
@@ -230,8 +208,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
       });
     });
   };
-  const savePending =
-    useIsMutating({ mutationKey: SAVE_GENERAL_SETTINGS_KEY, exact: true }) > 0;
+  const savePending = useIsMutating({ mutationKey: SAVE_GENERAL_SETTINGS_KEY, exact: true }) > 0;
   const updateMutation = useSessionMutation({
     mutationKey: SAVE_GENERAL_SETTINGS_KEY,
     mutationFn: updateGeneralSettings,
@@ -266,16 +243,11 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
       queryClient.setQueryData(settingsKey, {
         error: false,
         message: res.message,
-        data: {
-          settings: res.data.settings,
-        },
+        data: { settings: res.data.settings },
       });
 
       // The server points images back at their providers before answering.
-      const previous =
-        snapshot?.previous?.error === false
-          ? snapshot.previous.data.settings
-          : null;
+      const previous = snapshot?.previous?.error === false ? snapshot.previous.data.settings : null;
       const saved = res.data.settings;
       const dropsCopies =
         previous?.download_images === true &&
@@ -321,20 +293,13 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
     setValidationMessage("");
   };
 
-  const handleTextChange = (
-    field: ValidatedField,
-    value: string,
-  ) => {
+  const handleTextChange = (field: ValidatedField, value: string) => {
     setForm(current => ({ ...current, [field]: value }));
     clearFieldError(field);
   };
 
   const handleToggleChange = (
-    field:
-      | "enable_watcher"
-      | "download_images"
-      | "enable_apple_lookups"
-      | "enable_musicbrainz",
+    field: | "enable_watcher" | "download_images" | "enable_apple_lookups" | "enable_musicbrainz",
     value: boolean,
   ) => {
     startTransition(() => {
@@ -354,10 +319,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
     }
 
     if (form.transcode_dir.trim() === "") {
-      return {
-        field: "transcode_dir",
-        message: "Transcode directory is required.",
-      };
+      return { field: "transcode_dir", message: "Transcode directory is required." };
     }
 
     if (!isHttpAddress(form.musicbrainz_url.trim())) {
@@ -403,12 +365,10 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
     setValidationMessage("");
     setValidationField(null);
     // The server deletes downloaded artwork when downloads are turned off.
-    const turnsDownloadsOff =
-      syncedSettings.download_images && !form.download_images;
+    const turnsDownloadsOff = syncedSettings.download_images && !form.download_images;
     if (turnsDownloadsOff) {
       const submitter = event.nativeEvent.submitter;
-      imageRemovalReturnRef.current =
-        submitter ?? (document.activeElement as HTMLElement | null);
+      imageRemovalReturnRef.current = submitter ?? (document.activeElement as HTMLElement | null);
       setConfirmingImageRemoval(true);
       return;
     }
@@ -418,9 +378,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
     // One form on purpose: Chrome's "multiple forms" advisory on the masked
     // keys is benign, and splitting would break the single save.
     <SettingsPage as="form" onSubmit={handleSubmit} noValidate>
-      <Card
-        className={MOTION_SETTINGS_SURFACE_CLASS}
-      >
+      <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={Gauge}
           title="Application behavior"
@@ -432,15 +390,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
             label="Library watcher"
             description="Apply added, changed, and removed library files as they happen."
             checked={form.enable_watcher}
-            onCheckedChange={checked =>
-              handleToggleChange("enable_watcher", checked)
-            }
-            icon={
-              <Activity
-                className="size-5 text-success"
-                aria-hidden="true"
-              />
-            }
+            onCheckedChange={checked => handleToggleChange("enable_watcher", checked)}
+            icon={<Activity className="size-5 text-success" aria-hidden="true" />}
             disabled={savePending}
           />
           <SwitchField
@@ -449,19 +400,13 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
             label="Download images"
             description="Save library artwork in the static directory and serve it from there. Turning this off deletes the saved images."
             checked={form.download_images}
-            onCheckedChange={checked =>
-              handleToggleChange("download_images", checked)
-            }
-            icon={
-              <Download className="size-5 text-primary" aria-hidden="true" />
-            }
+            onCheckedChange={checked => handleToggleChange("download_images", checked)}
+            icon={<Download className="size-5 text-primary" aria-hidden="true" />}
             disabled={savePending}
           />
         </CardContent>
       </Card>
-      <Card
-        className={MOTION_SETTINGS_SURFACE_CLASS}
-      >
+      <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={HardDrive}
           title="Local storage"
@@ -492,9 +437,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
           />
         </CardContent>
       </Card>
-      <Card
-        className={MOTION_SETTINGS_SURFACE_CLASS}
-      >
+      <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={KeyRound}
           title="External services"
@@ -516,9 +459,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               label="Apple Music lookups"
               description="Match albums from iTunes purchases against the Apple Music catalog during music scans. No account needed; applies from the next scan."
               checked={form.enable_apple_lookups}
-              onCheckedChange={checked =>
-                handleToggleChange("enable_apple_lookups", checked)
-              }
+              onCheckedChange={checked => handleToggleChange("enable_apple_lookups", checked)}
               icon={<Disc3 className="size-5 text-primary" aria-hidden="true" />}
               disabled={savePending}
             />
@@ -529,9 +470,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               label="MusicBrainz lookups"
               description="Find each album's release and each artist on MusicBrainz after music scans, at most one request a second, with covers from the Cover Art Archive and artist photos and biographies from TheAudioDB. Request Album searches it too. No account needed."
               checked={form.enable_musicbrainz}
-              onCheckedChange={checked =>
-                handleToggleChange("enable_musicbrainz", checked)
-              }
+              onCheckedChange={checked => handleToggleChange("enable_musicbrainz", checked)}
               icon={<Disc3 className="size-5 text-primary" aria-hidden="true" />}
               disabled={savePending}
             />
@@ -584,9 +523,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
               name="spotify_client_secret"
               label="Spotify client secret"
               value={form.spotify_client_secret}
-              onChange={value =>
-                handleSecretChange("spotify_client_secret", value)
-              }
+              onChange={value => handleSecretChange("spotify_client_secret", value)}
               disabled={savePending}
             />
           </ServiceSection>
@@ -597,15 +534,12 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
         isDirty={isDirty}
         statusId={statusId}
         statusMessage={
-          validationMessage ||
-          "Saved settings are used by the backend on future requests."
+          validationMessage || "Saved settings are used by the backend on future requests."
         }
         statusTone={validationMessage ? "error" : "neutral"}
         onReset={resetForm}
         isPending={savePending}
-        stickyClassName={
-          isMiniPlayerVisible ? MINI_PLAYER_CLEARANCE_BOTTOM_CLASS : "bottom-4"
-        }
+        stickyClassName={isMiniPlayerVisible ? MINI_PLAYER_CLEARANCE_BOTTOM_CLASS : "bottom-4"}
         className={MOTION_SETTINGS_SURFACE_CLASS}
       />
       <ConfirmDialog
@@ -624,11 +558,7 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   );
 }
 
-type ServiceSectionProps = {
-  title: string;
-  description?: string;
-  children: ReactNode;
-};
+type ServiceSectionProps = { title: string; description?: string; children: ReactNode };
 
 function ServiceSection({ title, description, children }: ServiceSectionProps) {
   return (
@@ -718,12 +648,7 @@ type TextInputProps = {
 type PathInputProps = Omit<TextInputProps, "hint" | "inputMode">;
 
 function PathInput(props: PathInputProps) {
-  return (
-    <TextInput
-      {...props}
-      hint="The server must be able to write to this directory."
-    />
-  );
+  return <TextInput {...props} hint="The server must be able to write to this directory." />;
 }
 
 function TextInput({

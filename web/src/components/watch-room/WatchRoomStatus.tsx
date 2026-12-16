@@ -10,43 +10,25 @@ export function WatchRoomLoading() {
     <div className="flex min-h-[60vh] items-center justify-center px-4">
       <div className="text-center">
         <Spinner size="2xl" tone="primary" className="mx-auto mb-4" />
-        <p className="text-lg font-medium text-foreground">
-          Loading watch room...
-        </p>
+        <p className="text-lg font-medium text-foreground">Loading watch room...</p>
       </div>
     </div>
   );
 }
 
-type WatchRoomUnavailableProps = {
-  message: string;
-  onBackHome: () => void;
-};
+type WatchRoomUnavailableProps = { message: string; onBackHome: () => void };
 
-export function WatchRoomUnavailable({
-  message,
-  onBackHome,
-}: WatchRoomUnavailableProps) {
+export function WatchRoomUnavailable({ message, onBackHome }: WatchRoomUnavailableProps) {
   return (
     <div className="flex min-h-[60vh] items-center justify-center px-4">
       {/* Replaces the room or its loading screen, so it announces itself. */}
       <div role="alert" className="max-w-md text-center">
         <div className="mx-auto mb-6 flex size-20 items-center justify-center rounded-full bg-destructive/10">
-          <AlertCircle
-            className="size-10 text-destructive"
-            aria-hidden="true"
-          />
+          <AlertCircle className="size-10 text-destructive" aria-hidden="true" />
         </div>
-        <h1 className="mb-2 text-xl font-semibold text-foreground">
-          Watch room unavailable
-        </h1>
+        <h1 className="mb-2 text-xl font-semibold text-foreground">Watch room unavailable</h1>
         <p className="mb-6 text-muted-foreground">{message}</p>
-        <Button
-          size="xl"
-          shape="pill"
-          onClick={onBackHome}
-          className="font-semibold shadow-glow"
-        >
+        <Button size="xl" shape="pill" onClick={onBackHome} className="font-semibold shadow-glow">
           <ArrowLeft className="size-5" aria-hidden="true" />
           Back home
         </Button>

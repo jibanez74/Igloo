@@ -13,10 +13,7 @@ import {
 } from "@/lib/constants";
 import { episodeCode, formatTimeLeft } from "@/lib/format";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
-import {
-  continueWatchingQueryOpts,
-  latestMoviesQueryOpts,
-} from "@/lib/query-opts";
+import { continueWatchingQueryOpts, latestMoviesQueryOpts } from "@/lib/query-opts";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
 import type { ContinueWatchingItemType } from "@/types/home";
@@ -39,27 +36,15 @@ function featuredInProgress(item: ContinueWatchingItemType): Featured {
     eyebrow: "Continue watching",
     title: item.title,
     overview: unwrapString(item.overview) ?? "",
-    backdropUrl: buildTmdbImageUrl(
-      unwrapString(item.backdrop_path),
-      TMDB_BACKDROP_SIZE,
-    ),
-    posterUrl: buildTmdbImageUrl(
-      unwrapString(item.poster_path),
-      TMDB_POSTER_SIZE,
-    ),
-    progress: {
-      progressSec: item.progress_sec,
-      durationSec: item.duration_sec,
-    },
+    backdropUrl: buildTmdbImageUrl(unwrapString(item.backdrop_path), TMDB_BACKDROP_SIZE),
+    posterUrl: buildTmdbImageUrl(unwrapString(item.poster_path), TMDB_POSTER_SIZE),
+    progress: { progressSec: item.progress_sec, durationSec: item.duration_sec },
   };
 
   if (item.kind === "episode") {
     return {
       ...shared,
-      facts: [
-        episodeCode(item.season_number, item.episode_number),
-        item.episode_name,
-      ],
+      facts: [episodeCode(item.season_number, item.episode_number), item.episode_name],
       detailsLink: { to: "/tv-shows/$id", params: { id: String(item.show_id) } },
       playLink: {
         to: "/tv-shows/$id/episodes/$episodeId/play",
@@ -84,14 +69,8 @@ function featuredNewMovie(movie: LatestMovieType): Featured {
     title: movie.title,
     facts: year == null ? [] : [String(year)],
     overview: unwrapString(movie.overview) ?? "",
-    backdropUrl: buildTmdbImageUrl(
-      unwrapString(movie.backdrop_path),
-      TMDB_BACKDROP_SIZE,
-    ),
-    posterUrl: buildTmdbImageUrl(
-      unwrapString(movie.poster_path),
-      TMDB_POSTER_SIZE,
-    ),
+    backdropUrl: buildTmdbImageUrl(unwrapString(movie.backdrop_path), TMDB_BACKDROP_SIZE),
+    posterUrl: buildTmdbImageUrl(unwrapString(movie.poster_path), TMDB_POSTER_SIZE),
     detailsLink: { to: "/movies/$id", params: { id: String(movie.id) } },
     playLink: { to: "/movies/$id/play", params: { id: String(movie.id) } },
   };
@@ -104,10 +83,8 @@ export default function HomeBillboard() {
   const { data: watching } = useQuery(continueWatchingQueryOpts());
   const { data: latest } = useQuery(latestMoviesQueryOpts());
 
-  const inProgress =
-    watching && !watching.error ? watching.data?.items?.[0] : undefined;
-  const newest =
-    latest && !latest.error ? latest.data?.movies?.[0] : undefined;
+  const inProgress = watching && !watching.error ? watching.data?.items?.[0] : undefined;
+  const newest = latest && !latest.error ? latest.data?.movies?.[0] : undefined;
 
   if (inProgress) return <Billboard featured={featuredInProgress(inProgress)} />;
   if (newest) return <Billboard featured={featuredNewMovie(newest)} />;
@@ -128,9 +105,7 @@ function Billboard({ featured }: { featured: Featured }) {
   } = featured;
   const imageUrl = backdropUrl || posterUrl;
   const { showPoster: showImage, onError } = usePosterFallback(imageUrl);
-  const timeLeft = progress
-    ? formatTimeLeft(progress.progressSec, progress.durationSec)
-    : null;
+  const timeLeft = progress ? formatTimeLeft(progress.progressSec, progress.durationSec) : null;
   const playVerb = progress ? "Resume" : "Play";
   return (
     <section

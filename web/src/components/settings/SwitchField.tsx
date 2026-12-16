@@ -44,12 +44,7 @@ export default function SwitchField({
         >
           {icon}
         </div>
-        <p
-          id={labelId}
-          className="min-w-0 pt-1 text-sm font-medium text-foreground"
-        >
-          {label}
-        </p>
+        <p id={labelId} className="min-w-0 pt-1 text-sm font-medium text-foreground">{label}</p>
         <Switch
           ref={ref}
           checked={checked}

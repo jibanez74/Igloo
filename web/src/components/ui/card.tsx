@@ -10,11 +10,7 @@ const CARD_SURFACES = {
   danger: "border-destructive/50 bg-destructive/10",
 } as const
 
-function Card({
-  className,
-  surface = "muted",
-  ...props
-}: React.ComponentProps<"div"> & {
+function Card({ className, surface = "muted", ...props }: React.ComponentProps<"div"> & {
   surface?: keyof typeof CARD_SURFACES
 }) {
   return (
@@ -79,13 +75,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="card-content"
-      className={cn("px-6", className)}
-      {...props}
-    />
-  )
+  return <div data-slot="card-content" className={cn("px-6", className)} {...props} />
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
@@ -98,11 +88,4 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-export {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-}
+export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }

@@ -51,10 +51,7 @@ export function useResumeDecision({
       setDecision(DISMISSED);
       effectiveDecision = DISMISSED;
     } else if (!watchProgressPending) {
-      const eligible = hasEligibleResumeProgress(
-        savedProgressSec,
-        savedDurationSec,
-      );
+      const eligible = hasEligibleResumeProgress(savedProgressSec, savedDurationSec);
       const aheadOfStart =
         savedProgressSec !== null &&
         (start === 0 || savedProgressSec - start > RESUME_AHEAD_THRESHOLD_SEC);
@@ -71,10 +68,7 @@ export function useResumeDecision({
   return {
     resumeDecisionPending: effectiveDecision.status === "pending",
     resumeDialogOpen: effectiveDecision.status === "show",
-    resumeTargetSec:
-      effectiveDecision.status === "show"
-        ? effectiveDecision.resumeTargetSec
-        : null,
+    resumeTargetSec: effectiveDecision.status === "show" ? effectiveDecision.resumeTargetSec : null,
     playFromSec:
       effectiveDecision.status === "show" && effectiveDecision.startSec > 0
         ? effectiveDecision.startSec

@@ -12,11 +12,7 @@ import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { pickTmdbCertification } from "@/lib/tmdb-certification";
 import { parseRouteId } from "@/lib/route-id";
 import { crewSectionLabels, movieHasKeyCrew } from "@/lib/crew";
-import {
-  catalogYear,
-  formatRuntimeMinutes,
-  prepareYouTubeExtrasForDisplay,
-} from "@/lib/format";
+import { catalogYear, formatRuntimeMinutes, prepareYouTubeExtrasForDisplay } from "@/lib/format";
 import { movieHead } from "@/lib/route-head";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import DetailSkeleton from "@/components/shared/DetailSkeleton";
@@ -60,9 +56,7 @@ export const Route = createFileRoute("/_auth/movies/in-theaters/$id")({
   component: MovieDetailsPage,
 });
 
-function tmdbCrewToLibraryCrew(
-  crew: CrewMemberType[],
-): LibraryMovieCrewType[] {
+function tmdbCrewToLibraryCrew(crew: CrewMemberType[]): LibraryMovieCrewType[] {
   return crew.map((c, index) => ({
     id: index,
     tmdb_id: c.id,
@@ -136,10 +130,7 @@ function MovieDetailsPage() {
 }
 
 function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
-  const backdropUrl = buildTmdbImageUrl(
-    movie.backdrop_path,
-    TMDB_BACKDROP_SIZE,
-  );
+  const backdropUrl = buildTmdbImageUrl(movie.backdrop_path, TMDB_BACKDROP_SIZE);
   const posterUrl = buildTmdbImageUrl(movie.poster_path, TMDB_POSTER_SIZE);
 
   const releaseDateStr = movie.release_date || null;
@@ -148,13 +139,9 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
   const runtime = formatRuntimeMinutes(movie.runtime);
   const certificationLabel = pickTmdbCertification(movie.release_dates);
 
-  const trailer = movie.videos?.results?.find(
-    v => v.type === "Trailer" && v.site === "YouTube",
-  );
+  const trailer = movie.videos?.results?.find(v => v.type === "Trailer" && v.site === "YouTube");
 
-  const crewForSection = tmdbCrewToLibraryCrew(
-    movie.credits?.crew ?? [],
-  );
+  const crewForSection = tmdbCrewToLibraryCrew(movie.credits?.crew ?? []);
   const castList = (movie.credits?.cast ?? []).map((c, index) => ({
     key: String(index),
     personId: c.id,
@@ -162,22 +149,14 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
     character: c.character,
     profilePath: c.profile_path ?? null,
   }));
-  const youtubeExtraVideos = tmdbYouTubeResultsToExtras(
-    movie.videos?.results ?? [],
-  );
-  const productionCompanies = tmdbProductionCompaniesToLibrary(
-    movie.production_companies ?? [],
-  );
+  const youtubeExtraVideos = tmdbYouTubeResultsToExtras(movie.videos?.results ?? []);
+  const productionCompanies = tmdbProductionCompaniesToLibrary(movie.production_companies ?? []);
 
-  const genresForList =
-    movie.genres?.map(g => ({ id: g.id, tag: g.name })) ?? [];
+  const genresForList = movie.genres?.map(g => ({ id: g.id, tag: g.name })) ?? [];
 
   const trailerReturnPath = `/movies/in-theaters/${movie.id}`;
   return (
-    <article
-      aria-labelledby="movie-title"
-      className="w-full min-w-0 pb-6 sm:pb-10"
-    >
+    <article aria-labelledby="movie-title" className="w-full min-w-0 pb-6 sm:pb-10">
       <DetailSkipLinks
         titleHref="#movie-title"
         titleLabel="Skip to movie info"
@@ -212,9 +191,7 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
             runtime={runtime}
             runTimeMins={movie.runtime ?? null}
             releaseDateStr={releaseDateStr}
-            tmdbVoteAverage={
-              movie.vote_average > 0 ? movie.vote_average : null
-            }
+            tmdbVoteAverage={movie.vote_average > 0 ? movie.vote_average : null}
           />
         }
         actionsSlot={
@@ -222,15 +199,8 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-3 lg:justify-start">
               <Link
                 to="/trailer"
-                search={{
-                  mediaType: "movie",
-                  tmdbId: movie.id,
-                  returnTo: trailerReturnPath,
-                }}
-                mask={{
-                  to: "/movies/in-theaters/$id",
-                  params: { id: String(movie.id) },
-                }}
+                search={{ mediaType: "movie", tmdbId: movie.id, returnTo: trailerReturnPath }}
+                mask={{ to: "/movies/in-theaters/$id", params: { id: String(movie.id) } }}
                 className={cn(
                   buttonVariants({ variant: "accent", size: "xl" }),
                   "min-w-34 touch-manipulation sm:min-w-0",
@@ -243,19 +213,11 @@ function MovieDetailsContent({ movie }: { movie: MovieDetailsType }) {
           ) : undefined
         }
       />
-      <div
-        className={cn(
-          DETAIL_PAGE_CONTENT_ENTER_CLASS,
-          "delay-150 motion-reduce:delay-0",
-        )}
-      >
+      <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "delay-150 motion-reduce:delay-0")}>
         <OverviewSection overview={movie.overview || null} />
         <MovieKeyCrewSection crew={crewForSection} />
         {castList.length > 0 && <CastSection cast={castList} />}
-        <ExtraVideosSection
-          videos={youtubeExtraVideos}
-          returnTo={trailerReturnPath}
-        />
+        <ExtraVideosSection videos={youtubeExtraVideos} returnTo={trailerReturnPath} />
         <MovieAboutSection
           movieTitle={movie.title}
           status={movie.status || null}

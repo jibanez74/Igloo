@@ -17,11 +17,7 @@ import LibraryPlaylistsTab, {
 import LibraryStats from "@/components/shared/LibraryStats";
 import LibraryTabs from "@/components/shared/LibraryTabs";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
-import {
-  MOVIES_PER_PAGE,
-  LIBRARY_NOUNS,
-  MOVIES_INDEX_DEFAULT_SEARCH,
-} from "@/lib/constants";
+import { MOVIES_PER_PAGE, LIBRARY_NOUNS, MOVIES_INDEX_DEFAULT_SEARCH } from "@/lib/constants";
 import {
   likedMoviesQueryOpts,
   moviePlaylistsQueryOpts,
@@ -34,11 +30,7 @@ import {
 import { nounForCount } from "@/lib/format";
 import { unwrapString } from "@/lib/nullable";
 import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
-import {
-  moviesSearchSchema,
-  searchPatcher,
-  type MoviesSearchParams,
-} from "@/lib/route-search";
+import { moviesSearchSchema, searchPatcher, type MoviesSearchParams } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import PageHeader from "@/components/shared/PageHeader";
@@ -69,9 +61,7 @@ export const Route = createFileRoute("/_auth/movies/")({
     deps: { allPage, sort, tab, genreId, genresPage, playlistsView, playlistsPage },
   }) => {
     const { queryClient } = context;
-    const promises: Promise<unknown>[] = [
-      loadStatic(queryClient, moviesStatsQueryOpts()),
-    ];
+    const promises: Promise<unknown>[] = [loadStatic(queryClient, moviesStatsQueryOpts())];
     if (tab === "all") {
       promises.push(
         loadStatic(queryClient, moviesLibraryQueryOpts(allPage, MOVIES_PER_PAGE, sort)),
@@ -98,8 +88,7 @@ export const Route = createFileRoute("/_auth/movies/")({
 });
 
 function MoviesPage() {
-  const { tab, allPage, sort, genreId, genresPage, playlistsView } =
-    Route.useSearch();
+  const { tab, allPage, sort, genreId, genresPage, playlistsView } = Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const genresTabTriggerRef = useRef<HTMLButtonElement | null>(null);
   const playlistsTabTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -117,10 +106,7 @@ function MoviesPage() {
       emptyIcon={Film}
       onPageChange={page => patchSearch({ allPage: page })}
       onSortToggle={() =>
-        patchSearch(prev => ({
-          sort: prev.sort === "asc" ? "desc" : "asc",
-          allPage: 1,
-        }))
+        patchSearch(prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", allPage: 1 }))
       }
     />
   );
@@ -138,12 +124,7 @@ function MoviesPage() {
           }))
         }
         genresListLabel="Movie genres"
-        itemsQueryOpts={moviesByGenreQueryOpts(
-          genreId ?? 0,
-          genresPage,
-          MOVIES_PER_PAGE,
-          sort,
-        )}
+        itemsQueryOpts={moviesByGenreQueryOpts(genreId ?? 0, genresPage, MOVIES_PER_PAGE, sort)}
         getItems={data => data.movies}
         renderCard={movie => <MovieCard movie={movie} />}
         genreId={genreId}
@@ -157,10 +138,7 @@ function MoviesPage() {
         onClearGenre={() => patchSearch({ genreId: undefined, genresPage: 1 })}
         onPageChange={page => patchSearch({ genresPage: page })}
         onSortToggle={() =>
-          patchSearch(prev => ({
-            sort: prev.sort === "asc" ? "desc" : "asc",
-            genresPage: 1,
-          }))
+          patchSearch(prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", genresPage: 1 }))
         }
       />
     );
@@ -173,10 +151,7 @@ function MoviesPage() {
         queryOpts={moviePlaylistsQueryOpts()}
         liked={playlistsView === "liked"}
         onLikedChange={liked =>
-          patchSearch({
-            playlistsView: liked ? "liked" : undefined,
-            playlistsPage: 1,
-          })
+          patchSearch({ playlistsView: liked ? "liked" : undefined, playlistsPage: 1 })
         }
         likedLabel="Liked movies"
         emptyIcon={ListVideo}
@@ -191,8 +166,7 @@ function MoviesPage() {
   const openPlaylists = (view: MoviesSearchParams["playlistsView"]) =>
     fade.runTransition({
       shouldAnimate: tab !== "playlists",
-      onTransition: () =>
-        patchSearch({ tab: "playlists", playlistsView: view, playlistsPage: 1 }),
+      onTransition: () => patchSearch({ tab: "playlists", playlistsView: view, playlistsPage: 1 }),
     });
   return (
     <div className="min-w-0">
@@ -223,19 +197,11 @@ function MoviesPage() {
         tabs={[
           { value: "all", label: "All Movies", icon: Grid3X3 },
           { value: "genres", label: "Genres", icon: Film, ref: genresTabTriggerRef },
-          {
-            value: "playlists",
-            label: "Playlists",
-            icon: ListVideo,
-            ref: playlistsTabTriggerRef,
-          },
+          { value: "playlists", label: "Playlists", icon: ListVideo, ref: playlistsTabTriggerRef },
         ]}
         value={tab}
         onChange={next =>
-          patchSearch({
-            tab: next,
-            ...(next !== "playlists" ? { playlistsView: undefined } : {}),
-          })
+          patchSearch({ tab: next, ...(next !== "playlists" ? { playlistsView: undefined } : {}) })
         }
         fade={fade}
         listClassName="grid-cols-3 sm:grid-cols-3"
@@ -246,46 +212,26 @@ function MoviesPage() {
   );
 }
 
-type MoreMenuProps = {
-  onOpenLikedMovies: () => void;
-  onOpenMoviePlaylists: () => void;
-};
+type MoreMenuProps = { onOpenLikedMovies: () => void; onOpenMoviePlaylists: () => void };
 
-function MoreMenu({
-  onOpenLikedMovies,
-  onOpenMoviePlaylists,
-}: MoreMenuProps) {
+function MoreMenu({ onOpenLikedMovies, onOpenMoviePlaylists }: MoreMenuProps) {
   const moreOptionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [requestMovieOpen, setRequestMovieOpen] = useState(false);
-  const { data: tmdbStatusData, isLoading: tmdbStatusLoading } = useQuery(
-    tmdbStatusQueryOpts(),
-  );
-  const tmdbAvailable =
-    tmdbStatusData?.error === false ? tmdbStatusData.data.available : false;
+  const { data: tmdbStatusData, isLoading: tmdbStatusLoading } = useQuery(tmdbStatusQueryOpts());
+  const tmdbAvailable = tmdbStatusData?.error === false ? tmdbStatusData.data.available : false;
   return (
     <>
-      <LibraryMoreMenu
-        open={menuOpen}
-        onOpenChange={setMenuOpen}
-        triggerRef={moreOptionsButtonRef}
-      >
-        <DropdownMenuItem
-          onClick={onOpenLikedMovies}
-        >
+      <LibraryMoreMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={moreOptionsButtonRef}>
+        <DropdownMenuItem onClick={onOpenLikedMovies}>
           <Heart className="mr-2 size-4" aria-hidden="true" />
           Liked movies
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={onOpenMoviePlaylists}
-        >
+        <DropdownMenuItem onClick={onOpenMoviePlaylists}>
           <ListVideo className="mr-2 size-4" aria-hidden="true" />
           Movie playlists
         </DropdownMenuItem>
-        <RefreshLibraryMenuItem
-          library="movies"
-          onSettled={() => setMenuOpen(false)}
-        />
+        <RefreshLibraryMenuItem library="movies" onSettled={() => setMenuOpen(false)} />
         <RequestMediaMenuItem
           label="Request Movie"
           provider="TMDB"
@@ -326,10 +272,7 @@ function LikedMovies({ back }: { back: LikedViewBack }) {
       emptyIcon={Heart}
       onPageChange={page => patchSearch({ playlistsPage: page })}
       onSortToggle={() =>
-        patchSearch(prev => ({
-          sort: prev.sort === "asc" ? "desc" : "asc",
-          playlistsPage: 1,
-        }))
+        patchSearch(prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", playlistsPage: 1 }))
       }
       toolbarStartSlot={
         <LikedViewBreadcrumb

@@ -34,8 +34,7 @@ export default function WatchRoomInviteePicker({
   const { data: inviteUsersData, isPending: inviteUsersPending } = useQuery(
     watchRoomInviteUsersQueryOpts(enabled),
   );
-  const inviteUsers =
-    inviteUsersData?.error === false ? inviteUsersData.data.users : [];
+  const inviteUsers = inviteUsersData?.error === false ? inviteUsersData.data.users : [];
 
   const normalizedSearch = deferredSearch.trim().toLowerCase();
   const filteredUsers =
@@ -43,9 +42,7 @@ export default function WatchRoomInviteePicker({
       ? inviteUsers
       : inviteUsers.filter(user => {
           const haystacks = [user.name, user.email];
-          return haystacks.some(value =>
-            value.toLowerCase().includes(normalizedSearch),
-          );
+          return haystacks.some(value => value.toLowerCase().includes(normalizedSearch));
         });
   const selectedUsers = inviteUsers.filter(user =>
     // selectedUserIds is what the operator checked in this dialog - single digits,
@@ -67,9 +64,7 @@ export default function WatchRoomInviteePicker({
     <section aria-labelledby={headingId} className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 id={headingId} className="text-sm font-semibold text-foreground">
-            Invite people
-          </h3>
+          <h3 id={headingId} className="text-sm font-semibold text-foreground">Invite people</h3>
           <p className="text-sm text-muted-foreground">{description}</p>
         </div>
         <div
@@ -81,9 +76,7 @@ export default function WatchRoomInviteePicker({
         </div>
       </div>
       <div className="space-y-2">
-        <Label htmlFor={searchId} tone="muted">
-          Search users
-        </Label>
+        <Label htmlFor={searchId} tone="muted">Search users</Label>
         <Input
           id={searchId}
           value={search}
@@ -118,19 +111,14 @@ export default function WatchRoomInviteePicker({
           </div>
         ) : inviteUsersData?.error ? (
           <p className="px-4 py-6 text-sm text-destructive">
-            {apiErrorMessage(
-              inviteUsersData,
-              "Couldn’t load users.",
-            )}
+            {apiErrorMessage(inviteUsersData, "Couldn’t load users.")}
           </p>
         ) : inviteUsers.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
             No other users are available to invite yet.
           </p>
         ) : filteredUsers.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">
-            No users match that search.
-          </p>
+          <p className="px-4 py-6 text-sm text-muted-foreground">No users match that search.</p>
         ) : (
           <ul className="divide-y divide-border">
             {filteredUsers.map(user => {
@@ -147,17 +135,12 @@ export default function WatchRoomInviteePicker({
                   >
                     <Checkbox
                       checked={checked}
-                      onCheckedChange={value =>
-                        handleToggleUser(user.id, value === true)
-                      }
+                      onCheckedChange={value => handleToggleUser(user.id, value === true)}
                       aria-label={`Invite ${user.name}`}
                     />
                     <Avatar className="size-9 border border-border">
                       {user.avatar ? (
-                        <AvatarImage
-                          src={getMediaImageUrl(user.avatar) ?? undefined}
-                          alt=""
-                        />
+                        <AvatarImage src={getMediaImageUrl(user.avatar) ?? undefined} alt="" />
                       ) : null}
                       <AvatarFallback className="bg-accent text-xs font-semibold text-foreground">
                         {getInitials(user.name, "?")}

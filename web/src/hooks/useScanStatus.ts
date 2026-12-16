@@ -16,10 +16,7 @@ type ScanStatusLike = Pick<
   "state" | "phase" | "scope" | "run_id" | "catalog_revision"
 >;
 
-type ScanStatusOptions = {
-  enabled?: boolean;
-  background?: boolean;
-};
+type ScanStatusOptions = { enabled?: boolean; background?: boolean };
 
 // 2 s while any scan runs, 10 s otherwise; in the background off the libraries
 // page, idle reports once a minute, so scans started elsewhere are noticed.

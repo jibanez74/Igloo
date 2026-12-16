@@ -20,11 +20,7 @@ type DetailSkeletonProps = {
   children?: ReactNode;
 };
 
-export default function DetailSkeleton({
-  label,
-  withActions,
-  children,
-}: DetailSkeletonProps) {
+export default function DetailSkeleton({ label, withActions, children }: DetailSkeletonProps) {
   return (
     <SkeletonStatus label={label} className={MOTION_LOADING_STATE_CLASS}>
       <div className={DETAIL_HERO_SHELL_CLASS}>

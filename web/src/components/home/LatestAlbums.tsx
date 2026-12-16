@@ -10,9 +10,7 @@ export default function LatestAlbums() {
   const { data, isPending, refetch } = useQuery(latestAlbumsQueryOpts());
 
   const albums = data && !data.error ? (data.data?.albums ?? []) : [];
-  const errorMessage = data?.error
-    ? apiErrorMessage(data, "Couldn’t load albums.")
-    : undefined;
+  const errorMessage = data?.error ? apiErrorMessage(data, "Couldn’t load albums.") : undefined;
   return (
     <HomeMediaSection
       title="Recently Added Albums"

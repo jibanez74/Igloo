@@ -1,11 +1,4 @@
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  type ReactNode,
-  type Ref,
-  type RefObject,
-} from "react";
+import { Fragment, useEffect, useRef, type ReactNode, type Ref, type RefObject } from "react";
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { X, type LucideIcon } from "lucide-react";
 import {
@@ -40,8 +33,7 @@ import { cn } from "@/lib/utils";
 import type { SortOrder } from "@/types/api";
 
 // One tile geometry, selected or not, so the grid never re-flows.
-const GENRE_TILE_GRID_CLASS =
-  "mb-5 grid grid-cols-3 gap-2 lg:grid-cols-5 xl:grid-cols-7";
+const GENRE_TILE_GRID_CLASS = "mb-5 grid grid-cols-3 gap-2 lg:grid-cols-5 xl:grid-cols-7";
 const GENRE_TILE_HEIGHT_CLASS = "h-20 sm:h-24";
 export type LibraryGenre = {
   genre_id: number;
@@ -127,9 +119,7 @@ export default function LibraryGenresTab<
   const hasSelectedGenre = genreId != null;
 
   const selectedGenreTag =
-    genreId != null
-      ? genres.find(g => g.genre_id === genreId)?.genre_tag
-      : undefined;
+    genreId != null ? genres.find(g => g.genre_id === genreId)?.genre_tag : undefined;
 
   useEffect(() => {
     const restoreGenreId = pendingRestoreGenreIdRef.current;
@@ -263,9 +253,7 @@ export default function LibraryGenresTab<
           ) : (
             <>
               <div className={`mb-8 ${LIBRARY_POSTER_GRID_CLASS}`}>
-                {items.map(item => (
-                  <Fragment key={item.id}>{renderCard(item)}</Fragment>
-                ))}
+                {items.map(item => <Fragment key={item.id}>{renderCard(item)}</Fragment>)}
               </div>
               {totalPages > 1 && (
                 <LibraryPagination
@@ -307,9 +295,7 @@ function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProp
         MEDIA_FALLBACK_SURFACE_CLASS,
         MOTION_MICRO_CONTROL_CLASS,
         FOCUS_VISIBLE_RING_CLASS,
-        selected
-          ? "border-primary shadow-glow"
-          : "border-border hover:border-primary/40",
+        selected ? "border-primary shadow-glow" : "border-border hover:border-primary/40",
       )}
       aria-pressed={selected}
     >
@@ -334,12 +320,7 @@ function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProp
             selected ? "from-primary" : "from-black/70",
           )}
         />
-        <span
-          className={cn(
-            "flex flex-col px-2 pb-2",
-            selected ? "bg-primary" : "bg-black/70",
-          )}
-        >
+        <span className={cn("flex flex-col px-2 pb-2", selected ? "bg-primary" : "bg-black/70")}>
           <span
             className={cn(
               "line-clamp-2 text-sm/tight font-semibold",

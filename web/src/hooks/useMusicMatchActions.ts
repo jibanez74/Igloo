@@ -4,11 +4,7 @@ import { refreshMusicItem, resetMusicMatch } from "@/lib/api";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 
-type MusicMatchEntity = {
-  kind: "album" | "musician";
-  id: number;
-  label: string;
-};
+type MusicMatchEntity = { kind: "album" | "musician"; id: number; label: string };
 
 export function useMusicMatchActions({ kind, id, label }: MusicMatchEntity) {
   const queryClient = useQueryClient();
@@ -37,10 +33,7 @@ export function useMusicMatchActions({ kind, id, label }: MusicMatchEntity) {
         return;
       }
       invalidateLibraryQueries(queryClient, "music");
-      showSuccess(
-        "Match reset",
-        `"${label}" is matched automatically again.`,
-      );
+      showSuccess("Match reset", `"${label}" is matched automatically again.`);
     },
     onError: () => showActionFailed(`reset ${noun} match`),
   });

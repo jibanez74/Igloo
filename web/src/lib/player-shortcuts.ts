@@ -43,7 +43,6 @@ export function shouldIgnorePlayerShortcut(event: KeyboardEvent): boolean {
     return true;
   }
   return (
-    (event.key === " " || event.key === "Enter") &&
-    target.closest(ACTIVATABLE_SELECTOR) !== null
+    (event.key === " " || event.key === "Enter") && target.closest(ACTIVATABLE_SELECTOR) !== null
   );
 }

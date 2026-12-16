@@ -27,18 +27,12 @@ export default function PageHeader({
           <span>{title}</span>
         </h1>
         {meta ? (
-          <div className="order-3 min-w-0 basis-full sm:order-2 sm:basis-auto">
-            {meta}
-          </div>
+          <div className="order-3 min-w-0 basis-full sm:order-2 sm:basis-auto">{meta}</div>
         ) : null}
-        {actions ? (
-          <div className="order-2 ml-auto shrink-0 sm:order-3">{actions}</div>
-        ) : null}
+        {actions ? <div className="order-2 ml-auto shrink-0 sm:order-3">{actions}</div> : null}
       </div>
       {description ? (
-        <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground md:text-base">
-          {description}
-        </p>
+        <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground md:text-base">{description}</p>
       ) : null}
     </header>
   );

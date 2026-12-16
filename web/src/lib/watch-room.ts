@@ -5,11 +5,7 @@ import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
  * `reloadKey` only changes the `src` identity, so the player rebuilds hls.js
  * after a lost session; the server ignores it.
  */
-export function watchRoomStreamUrl(
-  roomId: number,
-  playbackMode: string,
-  reloadKey = 0,
-) {
+export function watchRoomStreamUrl(roomId: number, playbackMode: string, reloadKey = 0) {
   if (playbackMode === "direct") {
     return `/api/watch-rooms/${roomId}/stream`;
   }

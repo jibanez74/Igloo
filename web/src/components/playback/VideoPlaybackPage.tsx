@@ -11,9 +11,7 @@ import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, type LucideProps } from "lucide-react";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { Spinner } from "@/components/ui/spinner";
-import VideoPlayer, {
-  type VideoPlayerHandle,
-} from "@/components/playback/VideoPlayer";
+import VideoPlayer, { type VideoPlayerHandle } from "@/components/playback/VideoPlayer";
 import ResumeDialog from "@/components/playback/ResumeDialog";
 import PlayerControls from "@/components/playback/PlayerControls";
 import PrerollPlayer from "@/components/playback/PrerollPlayer";
@@ -22,11 +20,7 @@ import UpNextOverlay from "@/components/playback/UpNextOverlay";
 import { effectiveModeLabel, streamModeLabel } from "@/lib/playback";
 import { deleteMediaWatchProgress } from "@/lib/api";
 import { mediaKey } from "@/lib/media-ref";
-import {
-  mediaWatchProgressQueryKey,
-  moviePrerollQueryOpts,
-  signedInUser,
-} from "@/lib/query-opts";
+import { mediaWatchProgressQueryKey, moviePrerollQueryOpts, signedInUser } from "@/lib/query-opts";
 import {
   clampPlaybackTime,
   createPlaybackSessionId,
@@ -56,10 +50,7 @@ import {
 } from "@/lib/constants";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
-import {
-  playbackSettingsToPlaySearch,
-  type PlaySearchParams,
-} from "@/lib/route-search";
+import { playbackSettingsToPlaySearch, type PlaySearchParams } from "@/lib/route-search";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
@@ -74,18 +65,13 @@ import { useShortcutHints } from "@/hooks/useShortcutHints";
 import type { StreamWindowDecision } from "@/lib/stream-window";
 import type { PlaybackMediaRef, UpNextItem } from "@/types/playback";
 
-type ChapterAnnouncement = {
-  key: number;
-  text: string;
-};
+type ChapterAnnouncement = { key: number; text: string };
 
 type VideoPlaybackPageProps = {
   media: PlaybackMediaRef;
   search: PlaySearchParams;
   /** The URL is the player's state. */
-  onNavigateSearch: (
-    update: (prev: PlaySearchParams) => PlaySearchParams,
-  ) => Promise<void>;
+  onNavigateSearch: (update: (prev: PlaySearchParams) => PlaySearchParams) => Promise<void>;
   onBackFallback: () => void;
   title: string;
   artworkUrl: string | null;
@@ -208,22 +194,13 @@ function VideoPlaybackSession({
     id: createPlaybackSessionId(),
   }));
   if (playbackSession.mediaKey !== currentMediaKey) {
-    setPlaybackSession({
-      mediaKey: currentMediaKey,
-      id: createPlaybackSessionId(),
-    });
+    setPlaybackSession({ mediaKey: currentMediaKey, id: createPlaybackSessionId() });
   }
   const playbackSessionId = playbackSession.id;
   const [chapterAnnouncement, setChapterAnnouncement] =
-    useState<ChapterAnnouncement>({
-      key: 0,
-      text: "",
-    });
+    useState<ChapterAnnouncement>({ key: 0, text: "" });
   const [fallbackAnnouncement, setFallbackAnnouncement] =
-    useState<ChapterAnnouncement>({
-      key: 0,
-      text: "",
-    });
+    useState<ChapterAnnouncement>({ key: 0, text: "" });
 
   const {
     isFullscreen,
@@ -234,10 +211,7 @@ function VideoPlaybackSession({
   } = fullscreen;
 
   const { visible: controlsVisible, showAndReset: showControlsAndResetIdle } =
-    useIdleControls({
-      active: chromeFullscreenMode,
-      idleMs: MOVIE_CONTROLS_IDLE_MS,
-    });
+    useIdleControls({ active: chromeFullscreenMode, idleMs: MOVIE_CONTROLS_IDLE_MS });
 
   const {
     techPending,
@@ -272,10 +246,7 @@ function VideoPlaybackSession({
     playbackSessionId,
     fallbackDurationSec,
     onSyncSearch: (settings) => {
-      void onNavigateSearch((prev) => ({
-        ...prev,
-        ...playbackSettingsToPlaySearch(settings),
-      }));
+      void onNavigateSearch((prev) => ({ ...prev, ...playbackSettingsToPlaySearch(settings) }));
     },
   });
 
@@ -295,16 +266,10 @@ function VideoPlaybackSession({
   const prerollPhase = prerollEligible && !prerollFinished;
   // From the first render, so the queue is usually known before the resume
   // decision. The override replaces the factory's `id > 0` guard.
-  const prerollQuery = useQuery({
-    ...moviePrerollQueryOpts(id),
-    enabled: prerollPhase && id > 0,
-  });
+  const prerollQuery = useQuery({ ...moviePrerollQueryOpts(id), enabled: prerollPhase && id > 0 });
   const prerollTrailers =
-    prerollQuery.data?.error === false
-      ? prerollQuery.data.data.trailers
-      : undefined;
-  const prerollLoadFailed =
-    prerollQuery.isError || prerollQuery.data?.error === true;
+    prerollQuery.data?.error === false ? prerollQuery.data.data.trailers : undefined;
+  const prerollLoadFailed = prerollQuery.isError || prerollQuery.data?.error === true;
   const movieSurfaceMounted = !prerollPhase || prerollWarmup;
   const playerMounted = status.kind === "ready" && movieSurfaceMounted;
   const upNextOpen = ended && !!upNext && !upNextDismissed;
@@ -329,8 +294,7 @@ function VideoPlaybackSession({
 
   const displayedDuration = displayedMediaDuration(duration, playbackTiming);
 
-  const savedProgress =
-    watchProgressData?.error === false ? watchProgressData.data : null;
+  const savedProgress = watchProgressData?.error === false ? watchProgressData.data : null;
   const savedProgressSec = savedProgress?.progress_sec ?? null;
   const savedDurationSec = savedProgress?.duration_sec ?? null;
   const {
@@ -348,8 +312,7 @@ function VideoPlaybackSession({
     savedProgressSec,
     savedDurationSec,
   });
-  const prerollActive =
-    prerollPhase && !resumeDecisionPending && !resumeDialogOpen;
+  const prerollActive = prerollPhase && !resumeDecisionPending && !resumeDialogOpen;
 
   const handleBack = () => {
     if (router.history.length > 1) {
@@ -408,16 +371,12 @@ function VideoPlaybackSession({
         ? `Your browser couldn't play this file's HEVC video. Switched to ${label}.`
         : `Your browser couldn't play this stream. Switched to ${label}.`;
     }
-    setFallbackAnnouncement((prev) => ({
-      key: prev.key + 1,
-      text: notice,
-    }));
+    setFallbackAnnouncement((prev) => ({ key: prev.key + 1, text: notice }));
     showInfo("Switched playback mode", notice);
     // The auto-resume effect is keyed on the stream window and re-fires.
     const video = videoRef.current;
     const wasPlaying =
-      (!!before?.playing && !viewerPausedRef.current) ||
-      (!!video && !video.paused && !video.ended);
+      (!!before?.playing && !viewerPausedRef.current) || (!!video && !video.paused && !video.ended);
     // Not the playhead: a source that has not moved reads its own clock
     // start there, which for HLS is the rewind buffer before the URL start.
     const knownSec = before?.timeSec ?? retryPositionRef.current;
@@ -523,9 +482,7 @@ function VideoPlaybackSession({
     await playVideo();
   };
 
-  const handlePlaybackSurfaceClick = async (
-    event: React.MouseEvent<HTMLDivElement>,
-  ) => {
+  const handlePlaybackSurfaceClick = async (event: React.MouseEvent<HTMLDivElement>) => {
     if (!chromeFullscreenMode || prerollActive) return;
     const target = event.target as HTMLElement;
     const interactiveAncestor = target.closest(
@@ -559,10 +516,7 @@ function VideoPlaybackSession({
 
   const handleChapterSelect = (startTimeSec: number, title: string) => {
     seek(startTimeSec);
-    setChapterAnnouncement((prev) => ({
-      key: prev.key + 1,
-      text: `Jumped to chapter: ${title}`,
-    }));
+    setChapterAnnouncement((prev) => ({ key: prev.key + 1, text: `Jumped to chapter: ${title}` }));
   };
 
   // durationRef is written only where the duration is learned: copying it back
@@ -591,10 +545,7 @@ function VideoPlaybackSession({
         flushProgress,
         refreshWatchQueries: () => refreshWatchQueries(queryClient, media),
         onSaveError: () =>
-          showActionFailed(
-            "save watch progress",
-            "Unable to save your latest playback position.",
-          ),
+          showActionFailed("save watch progress", "Unable to save your latest playback position."),
       });
       return false;
     },
@@ -647,9 +598,7 @@ function VideoPlaybackSession({
 
   // Belongs to one session; a carried-over answer is ignored.
   const effectiveProfile =
-    reportedProfile?.streamWindowKey === sessionWindowKey
-      ? reportedProfile.profile
-      : null;
+    reportedProfile?.streamWindowKey === sessionWindowKey ? reportedProfile.profile : null;
 
   // As with the resume dialog: Space/K would swallow "Play now"'s activation.
   const keyboardShortcutsEnabled =
@@ -705,9 +654,7 @@ function VideoPlaybackSession({
     for (const queryKey of watchListQueryKeys(media)) {
       queryClient.removeQueries({ queryKey });
     }
-    queryClient.removeQueries({
-      queryKey: mediaWatchProgressQueryKey(media),
-    });
+    queryClient.removeQueries({ queryKey: mediaWatchProgressQueryKey(media) });
     void markNextEpisodesStale(queryClient, media);
     dismissResumeDecision();
   };
@@ -723,12 +670,7 @@ function VideoPlaybackSession({
     onPlay: playVideo,
     onPause: pauseVideo,
     onSeek: seek,
-    enabled:
-      !notFound &&
-      !detailsPending &&
-      !playbackError &&
-      !modeUnavailable &&
-      !prerollActive,
+    enabled: !notFound && !detailsPending && !playbackError && !modeUnavailable && !prerollActive,
   });
 
   const videoPlayer = (
@@ -762,10 +704,7 @@ function VideoPlaybackSession({
       }}
       onTimeUpdate={reportPlayhead}
       onDurationChange={(streamEndSec) => {
-        const nextDuration = displayedMediaDuration(
-          streamEndSec,
-          playbackTiming,
-        );
+        const nextDuration = displayedMediaDuration(streamEndSec, playbackTiming);
         durationRef.current = nextDuration;
         setDuration(nextDuration);
       }}
@@ -782,9 +721,7 @@ function VideoPlaybackSession({
         setReportedProfile({ streamWindowKey: sessionWindowKey, profile })
       }
       onActualStart={handleActualHlsStart}
-      onSeekOutsideSession={(sec) =>
-        streamWindow.seekOutsideSession(clampTime(sec))
-      }
+      onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
     />
   );
 
@@ -797,9 +734,7 @@ function VideoPlaybackSession({
     >
       <div className="flex items-center gap-3 rounded-full bg-background/80 px-5 py-3 backdrop-blur-sm">
         <Spinner size="md" tone="primary" aria-hidden="true" />
-        <p className="text-sm font-medium text-foreground">
-          Waiting for server capacity…
-        </p>
+        <p className="text-sm font-medium text-foreground">Waiting for server capacity…</p>
       </div>
     </div>
   ) : null;
@@ -829,9 +764,7 @@ function VideoPlaybackSession({
     // The URL start is only rewritten by a rebase, so it can be far behind
     // the failure. With no position known, it stands.
     const retryAtSec =
-      retryPositionRef.current === null
-        ? null
-        : clampTime(retryPositionRef.current);
+      retryPositionRef.current === null ? null : clampTime(retryPositionRef.current);
     // At the press, not after the wait below, and not the retry position:
     // leaving meanwhile would save it as watched to there.
     setPlayhead(0);
@@ -840,11 +773,7 @@ function VideoPlaybackSession({
     // the player with the app's error screen. Either way the retry runs from
     // the URL start, and the position is kept for the next press unless that
     // stream starts first.
-    if (
-      retryAtSec !== null &&
-      Math.floor(retryAtSec) !== start &&
-      onlineManager.isOnline()
-    ) {
+    if (retryAtSec !== null && Math.floor(retryAtSec) !== start && onlineManager.isOnline()) {
       // Before the error clears: that remounts the player, which would open
       // the old start's stream first.
       retryPendingRef.current = true;
@@ -858,10 +787,7 @@ function VideoPlaybackSession({
         return;
       }
       if (!session.error || session.status === 401) {
-        await onNavigateSearch((prev) => ({
-          ...prev,
-          start: Math.floor(retryAtSec),
-        }));
+        await onNavigateSearch((prev) => ({ ...prev, start: Math.floor(retryAtSec) }));
       }
       retryPendingRef.current = false;
     }
@@ -908,11 +834,7 @@ function VideoPlaybackSession({
         politeness="assertive"
       />
       <LiveAnnouncer
-        message={
-          recoveryAttempt > 0
-            ? "Playback interrupted, reloading the stream…"
-            : ""
-        }
+        message={recoveryAttempt > 0 ? "Playback interrupted, reloading the stream…" : ""}
         announcementKey={recoveryAttempt}
         politeness="assertive"
       />
@@ -952,18 +874,13 @@ function VideoPlaybackSession({
       >
         <div className="flex items-center gap-3">
           <HeaderIcon className="size-5 text-primary" aria-hidden="true" />
-          <h1 className="truncate text-base font-semibold text-foreground">
-            {title}
-          </h1>
+          <h1 className="truncate text-base font-semibold text-foreground">{title}</h1>
         </div>
         <button
           type="button"
           ref={backButtonRef}
           onClick={handleBack}
-          className={cn(
-            PLAYER_ICON_BUTTON_CLASS,
-            "size-10 hover:bg-accent",
-          )}
+          className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent")}
           aria-label="Back to previous page"
         >
           <ArrowLeft className="size-5" aria-hidden="true" />
@@ -981,19 +898,8 @@ function VideoPlaybackSession({
           // Neither movie nor pre-roll is mounted yet; keep a media frame
           // (§3.5).
           <div className={PLAYER_FRAME_SHELL_CLASS} aria-hidden="true">
-            <div
-              className={cn(
-                PLAYER_FRAME_CLASS,
-                "overflow-hidden rounded-lg bg-black",
-              )}
-            >
-              {posterUrl && (
-                <img
-                  src={posterUrl}
-                  alt=""
-                  className="size-full object-contain"
-                />
-              )}
+            <div className={cn(PLAYER_FRAME_CLASS, "overflow-hidden rounded-lg bg-black")}>
+              {posterUrl && <img src={posterUrl} alt="" className="size-full object-contain" />}
             </div>
           </div>
         )}
@@ -1013,9 +919,7 @@ function VideoPlaybackSession({
             onShowControls={showControlsAndResetIdle}
             // WebKit's video-only fullscreen would show the warmed-up movie
             // instead.
-            onToggleFullscreen={() =>
-              void toggleFullscreen({ videoFallback: false })
-            }
+            onToggleFullscreen={() => void toggleFullscreen({ videoFallback: false })}
             onExitFullscreen={exitFullscreenIfActive}
           />
         )}
@@ -1031,11 +935,7 @@ function VideoPlaybackSession({
           duration={duration}
           displayedDuration={displayedDuration}
           playing={playing}
-          modeLabel={
-            isHlsPlayback
-              ? effectiveModeLabel(resolvedMode, effectiveProfile)
-              : modeLabel
-          }
+          modeLabel={isHlsPlayback ? effectiveModeLabel(resolvedMode, effectiveProfile) : modeLabel}
           chapters={chapters}
           videoRef={videoRef}
           onSeek={seek}

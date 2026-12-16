@@ -1,8 +1,4 @@
-import {
-  useIsMutating,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { toggleLikeTrack } from "@/lib/api";
 import { LIKED_TRACKS_KEY } from "@/lib/constants";
@@ -16,10 +12,7 @@ const LIKED_IDS_QUERY_KEY = likedTrackIdsQueryOpts().queryKey;
 
 const likedIdsResponse = (
   ids: number[],
-): ApiResponseType<LikedTrackIdsPayload> => ({
-  error: false,
-  data: { liked_track_ids: ids },
-});
+): ApiResponseType<LikedTrackIdsPayload> => ({ error: false, data: { liked_track_ids: ids } });
 
 function setTrackLiked(ids: number[], trackId: number, isLiked: boolean) {
   const without = ids.filter(id => id !== trackId);
@@ -33,17 +26,14 @@ function useTrackLikeToggle(trackId: number) {
   const likedIdsQuery = useQuery({
     ...likedTrackIdsQueryOpts(),
     select: response =>
-      response.error
-        ? undefined
-        : response.data.liked_track_ids.includes(trackId),
+      response.error ? undefined : response.data.liked_track_ids.includes(trackId),
   });
   const isLiked = likedIdsQuery.data;
   const isReady = typeof isLiked === "boolean";
   const pendingCount = useIsMutating({ mutationKey, exact: true });
 
   const rollback = (previousIsLiked: boolean | undefined) => {
-    const current =
-      queryClient.getQueryData(LIKED_IDS_QUERY_KEY);
+    const current = queryClient.getQueryData(LIKED_IDS_QUERY_KEY);
     if (previousIsLiked === undefined || current?.error !== false) {
       void queryClient.invalidateQueries({ queryKey: LIKED_IDS_QUERY_KEY });
       return;
@@ -51,13 +41,7 @@ function useTrackLikeToggle(trackId: number) {
 
     queryClient.setQueryData(
       LIKED_IDS_QUERY_KEY,
-      likedIdsResponse(
-        setTrackLiked(
-          current.data.liked_track_ids,
-          trackId,
-          previousIsLiked,
-        ),
-      ),
+      likedIdsResponse(setTrackLiked(current.data.liked_track_ids, trackId, previousIsLiked)),
     );
   };
 
@@ -67,22 +51,17 @@ function useTrackLikeToggle(trackId: number) {
     onMutate: async (_variables, _context, session) => {
       await queryClient.cancelQueries({ queryKey: LIKED_IDS_QUERY_KEY });
       if (session.ended()) return undefined;
-      const previous =
-        queryClient.getQueryData(LIKED_IDS_QUERY_KEY);
+      const previous = queryClient.getQueryData(LIKED_IDS_QUERY_KEY);
       if (previous?.error === false) {
         const ids = previous.data.liked_track_ids;
         queryClient.setQueryData(
           LIKED_IDS_QUERY_KEY,
-          likedIdsResponse(
-            setTrackLiked(ids, trackId, !ids.includes(trackId)),
-          ),
+          likedIdsResponse(setTrackLiked(ids, trackId, !ids.includes(trackId))),
         );
       }
       return {
         previousIsLiked:
-          previous?.error === false
-            ? previous.data.liked_track_ids.includes(trackId)
-            : undefined,
+          previous?.error === false ? previous.data.liked_track_ids.includes(trackId) : undefined,
       };
     },
     onError: (_err, _variables, context) => {
@@ -95,18 +74,11 @@ function useTrackLikeToggle(trackId: number) {
         showActionFailed("update like", res);
         return;
       }
-      const current =
-        queryClient.getQueryData(LIKED_IDS_QUERY_KEY);
+      const current = queryClient.getQueryData(LIKED_IDS_QUERY_KEY);
       if (current?.error === false) {
         queryClient.setQueryData(
           LIKED_IDS_QUERY_KEY,
-          likedIdsResponse(
-            setTrackLiked(
-              current.data.liked_track_ids,
-              trackId,
-              res.data.is_liked,
-            ),
-          ),
+          likedIdsResponse(setTrackLiked(current.data.liked_track_ids, trackId, res.data.is_liked)),
         );
       } else {
         void queryClient.invalidateQueries({ queryKey: LIKED_IDS_QUERY_KEY });
@@ -116,10 +88,7 @@ function useTrackLikeToggle(trackId: number) {
   });
 
   const toggle = () => {
-    if (
-      !isReady ||
-      queryClient.isMutating({ mutationKey, exact: true }) > 0
-    ) {
+    if (!isReady || queryClient.isMutating({ mutationKey, exact: true }) > 0) {
       return;
     }
     mutation.mutate();
@@ -135,8 +104,7 @@ function useTrackLikeToggle(trackId: number) {
 
 /** Every like control derives its state here; aria-disabled, never disabled. */
 export function useLikeButtonState(trackId: number, trackTitle: string) {
-  const { isLiked, isReady, isStatusPending, isPending, toggle } =
-    useTrackLikeToggle(trackId);
+  const { isLiked, isReady, isStatusPending, isPending, toggle } = useTrackLikeToggle(trackId);
   const isDisabled = !isReady || isPending;
   const ariaLabel = isReady
     ? isLiked
