@@ -66,7 +66,6 @@ func (app *Application) InitDB() error {
 	}
 
 	app.DB = db
-
 	return nil
 }
 
@@ -148,7 +147,6 @@ func ensureDatabasePathWritable(dbPath string, databaseExists bool) error {
 	if closeErr != nil {
 		return fmt.Errorf("failed to close database write check for %s: %w", dbPath, closeErr)
 	}
-
 	return nil
 }
 
@@ -159,7 +157,6 @@ func (app *Application) InitTables() error {
 	}
 
 	app.Logger.Info("database tables initialized successfully")
-
 	return nil
 }
 
@@ -243,7 +240,6 @@ func (app *Application) InitSettings(ctx context.Context) error {
 	app.Logger.Info("default settings created successfully")
 
 	app.SetSettings(&settings)
-
 	return nil
 }
 
@@ -276,7 +272,6 @@ func (app *Application) InitDirs() error {
 	app.validateMediaDir("music", &settings.MusicDir)
 
 	app.Logger.Info("directories initialized successfully")
-
 	return nil
 }
 
@@ -319,7 +314,6 @@ func (app *Application) InitLogger() error {
 	app.LoggerCloser = closer
 
 	app.Logger.Info("logger initialized successfully")
-
 	return nil
 }
 
@@ -356,7 +350,6 @@ func (app *Application) InitDefaultUser(ctx context.Context) error {
 	}
 
 	app.Logger.Info("default admin user created successfully")
-
 	return nil
 }
 

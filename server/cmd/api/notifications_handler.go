@@ -46,7 +46,6 @@ func (app *Application) notificationViewerIsAdmin(w http.ResponseWriter, r *http
 		app.writeNotificationViewerError(w, r, userID, err)
 		return false, false
 	}
-
 	return isAdmin, true
 }
 

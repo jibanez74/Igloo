@@ -213,7 +213,6 @@ collect:
 	if err != nil {
 		return "[]"
 	}
-
 	return string(encoded)
 }
 

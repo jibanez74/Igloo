@@ -70,7 +70,6 @@ func ReadMoov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 
 		offset += boxSize
 	}
-
 	return nil, fmt.Errorf("missing moov box")
 }
 
@@ -116,7 +115,6 @@ func (r Reader) ReadBox(data []byte, start, end int) (Box, error) {
 	if boxSize > uint64(end-start) {
 		return Box{}, fmt.Errorf("MP4 box exceeds parent bounds")
 	}
-
 	return Box{
 		Type:         string(data[start+4 : start+8]),
 		Start:        start,

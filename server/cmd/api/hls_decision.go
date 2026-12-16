@@ -325,7 +325,6 @@ func legacyEffectiveHLSAudio(stream *database.AudioStream, copyAudio bool) *help
 			SampleRate:    int(stream.SampleRate.Int64),
 		}
 	}
-
 	return &helpers.HLSResolvedAudioProfile{
 		Codec:         helpers.HLSAudioCodecAAC,
 		Encoder:       helpers.HLS_LEGACY_AUDIO_ENCODER,
@@ -357,7 +356,6 @@ func isBrowserSafeH264RemuxCandidate(stream *database.VideoStream) (bool, string
 	if isInterlacedStream(stream) {
 		return false, fmt.Sprintf("requested remux is not supported for interlaced content (field_order %q)", stream.FieldOrder.String)
 	}
-
 	return true, ""
 }
 
@@ -414,7 +412,6 @@ func isHEVCRemuxCandidate(stream *database.VideoStream) (bool, string) {
 	if unplayableBaseLayer {
 		return false, fmt.Sprintf("requested remux is not supported for Dolby Vision profile %d without a compatible base layer", stream.DvProfile.Int64)
 	}
-
 	return true, ""
 }
 
@@ -449,6 +446,5 @@ func isNonBrowserH264PixelFormat(pixelFormat string) bool {
 	if pixelFormat == "" {
 		return false
 	}
-
 	return !browserSafeH264PixelFormats[pixelFormat]
 }

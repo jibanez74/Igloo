@@ -125,7 +125,6 @@ func mapSpotifyTrackSearchResults(tracks []spotify.FullTrack) []spotifyTrackSear
 			SpotifyURL:  track.ExternalURLs["spotify"],
 		})
 	}
-
 	return mapped
 }
 
@@ -139,6 +138,5 @@ func spotifyAlbumArtistNames(artists []spotify.SimpleArtist) []string {
 		}
 		names = append(names, name)
 	}
-
 	return names
 }

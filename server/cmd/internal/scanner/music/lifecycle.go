@@ -119,7 +119,6 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		if len(batch) >= scanner.BatchSize {
 			flushBatch()
 		}
-
 		return nil
 	}
 	allowed := func(path string) bool { return AllowDirectory(directory, path) }

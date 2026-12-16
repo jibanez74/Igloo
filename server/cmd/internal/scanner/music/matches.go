@@ -68,7 +68,6 @@ func saveProviderOutcome(ctx context.Context, qtx *database.Queries, runID int64
 			retryAfter = scanner.MissRetryAfter(attempts, time.Now())
 		}
 	}
-
 	return qtx.UpsertMusicProviderMatch(ctx, database.UpsertMusicProviderMatchParams{
 		EntityType: entityType,
 		EntityID:   entityID,

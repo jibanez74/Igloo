@@ -15,7 +15,6 @@ func ValidateDir(path string) error {
 		if os.IsPermission(err) {
 			return fmt.Errorf("permission denied: %w", err)
 		}
-
 		return fmt.Errorf("failed to stat path: %w", err)
 	}
 
@@ -28,7 +27,6 @@ func ValidateDir(path string) error {
 		if os.IsPermission(err) {
 			return fmt.Errorf("permission denied reading directory: %w", err)
 		}
-
 		return fmt.Errorf("failed to open directory: %w", err)
 	}
 
@@ -36,7 +34,6 @@ func ValidateDir(path string) error {
 	if err != nil {
 		return fmt.Errorf("failed to close directory: %w", err)
 	}
-
 	return nil
 }
 
@@ -51,9 +48,7 @@ func GetOrCreateDir(path string) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("failed to create directory: %w", err)
 		}
-
 		return true, nil
 	}
-
 	return false, ValidateDir(path)
 }

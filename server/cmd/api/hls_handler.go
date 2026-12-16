@@ -252,7 +252,6 @@ func readLiveHLSPlaylist(tempDir string) (string, error) {
 	if !hasPlayableSegment(playlist) {
 		return "", errHLSPlaylistNotReady
 	}
-
 	return playlist, nil
 }
 
@@ -271,7 +270,6 @@ func hasPlayableSegment(playlist string) bool {
 			return true
 		}
 	}
-
 	return false
 }
 
@@ -707,7 +705,6 @@ func segmentReady(session *HLSSession, filename string) bool {
 		exited, _ := session.exitStatus()
 		return exited
 	}
-
 	return fileReady(filepath.Join(dir, filename))
 }
 

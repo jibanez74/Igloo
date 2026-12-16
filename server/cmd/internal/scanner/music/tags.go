@@ -48,7 +48,6 @@ func readTrackTags(tags ffprobe.FormatTags) trackTags {
 	if listed && gap {
 		read.artistIDs = nil
 	}
-
 	return read
 }
 

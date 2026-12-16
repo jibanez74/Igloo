@@ -153,7 +153,6 @@ func (e *MatchError) Error() string {
 	if e.Err != nil {
 		parts = append(parts, fmt.Sprintf("error=%v", e.Err))
 	}
-
 	return strings.Join(parts, " ")
 }
 
@@ -194,7 +193,6 @@ func normalizeComparisonText(value string) string {
 			}
 		}
 	}
-
 	return strings.Join(strings.Fields(builder.String()), " ")
 }
 
@@ -215,7 +213,6 @@ func tokenizeComparisonText(value string, stopWords map[string]struct{}) []strin
 		}
 		tokens = append(tokens, field)
 	}
-
 	return tokens
 }
 
@@ -235,7 +232,6 @@ func tokensContainedInOrder(queryTokens, candidateTokens []string) bool {
 			return true
 		}
 	}
-
 	return false
 }
 
@@ -254,7 +250,6 @@ func countMatchedTokens(queryTokens, candidateTokens []string) int {
 		counts[token]--
 		matched++
 	}
-
 	return matched
 }
 
@@ -301,7 +296,6 @@ func scoreArtistName(query, candidate string) int {
 		missingTokens := len(queryTokens) - len(candidateTokens)
 		return max(50-missingTokens*10, 0)
 	}
-
 	return matched * 60 / len(queryTokens)
 }
 
@@ -327,7 +321,6 @@ func scoreTitle(query, candidate string) int {
 	if len(baseQueryTokens) > 0 && len(baseCandidateTokens) > 0 && slices.Equal(baseQueryTokens, baseCandidateTokens) {
 		bestScore = max(bestScore, 98)
 	}
-
 	return bestScore
 }
 
@@ -355,7 +348,6 @@ func scoreTokenSequence(queryTokens, candidateTokens []string) int {
 		extraTokens := len(candidateTokens) - len(queryTokens)
 		return 86 - min(extraTokens*4, 16)
 	}
-
 	return matched * 70 / len(queryTokens)
 }
 
@@ -484,7 +476,6 @@ func selectBestArtistMatch(query string, artists []FullArtist) (*FullArtist, Mat
 	}
 
 	info.Reason = MatchReasonAccepted
-
 	return &artists[bestIndex], info
 }
 
@@ -626,7 +617,6 @@ func trackAtPosition(query TrackQuery, tracks []SimpleTrack) *SimpleTrack {
 		}
 		found = track
 	}
-
 	return found
 }
 

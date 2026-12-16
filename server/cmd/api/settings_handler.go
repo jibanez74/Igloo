@@ -67,7 +67,6 @@ func (req *updateGeneralSettingsRequest) missingField() string {
 			return field.name
 		}
 	}
-
 	return ""
 }
 
@@ -107,7 +106,6 @@ func mapLibrarySettingsResponse(settings database.Setting) librarySettings {
 func (app *Application) CurrentSettings() *database.Setting {
 	app.settingsMu.RLock()
 	defer app.settingsMu.RUnlock()
-
 	return app.settings
 }
 
@@ -133,7 +131,6 @@ func (app *Application) withSettingsWrite(fn func(current database.Setting) (dat
 	}
 
 	app.SetSettings(&updated)
-
 	return updated, nil
 }
 
@@ -251,7 +248,6 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		}
 
 		restartRequired = generalSettingsRestartRequired(&current, updated)
-
 		return updated, nil
 	})
 	if err != nil {
@@ -379,7 +375,6 @@ func validatedOptionalMediaDir(value *string) (sql.NullString, error) {
 	if err != nil {
 		return sql.NullString{}, err
 	}
-
 	return helpers.NullString(dir), nil
 }
 

@@ -23,6 +23,5 @@ func (c *Client) SearchTracks(ctx context.Context, title string) ([]FullTrack, e
 	if results.Tracks == nil {
 		return []FullTrack{}, nil
 	}
-
 	return results.Tracks.Items, nil
 }

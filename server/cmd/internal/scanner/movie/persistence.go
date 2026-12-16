@@ -243,7 +243,6 @@ func applyTmdbMetadata(
 	if err != nil {
 		return fmt.Errorf("process extra videos failed: %w", err)
 	}
-
 	return qtx.ClearMovieTmdbRetry(ctx, movieID)
 }
 
@@ -275,7 +274,6 @@ func processProductionCompanies(
 			return fmt.Errorf("create movie production company relationship failed: %w", err)
 		}
 	}
-
 	return nil
 }
 
@@ -303,7 +301,6 @@ func processCast(
 			return fmt.Errorf("upsert cast failed: %w", err)
 		}
 	}
-
 	return nil
 }
 
@@ -331,7 +328,6 @@ func processCrew(
 			return fmt.Errorf("upsert crew failed: %w", err)
 		}
 	}
-
 	return nil
 }
 
@@ -394,7 +390,6 @@ func processMovieGenres(
 			return fmt.Errorf("create movie genre relationship failed: %w", err)
 		}
 	}
-
 	return nil
 }
 
@@ -462,6 +457,5 @@ func processExtraVideos(
 			return fmt.Errorf("create movie extra video link failed: %w", err)
 		}
 	}
-
 	return nil
 }

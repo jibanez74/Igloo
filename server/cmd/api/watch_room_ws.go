@@ -537,7 +537,6 @@ func isAllowedWatchRoomDevOrigin(originURL *url.URL) bool {
 	if viteOrigin.Scheme == "" || viteOrigin.Host == "" {
 		return false
 	}
-
 	return sameWatchRoomOrigin(originURL, viteOrigin.Scheme, viteOrigin.Host)
 }
 
@@ -555,7 +554,6 @@ func isAllowedWatchRoomLocalDevOrigin(originURL *url.URL, requestHost string) bo
 	if err == nil {
 		requestHostName = parsedHost
 	}
-
 	return isLocalWatchRoomDevHost(originURL.Hostname()) &&
 		isLocalWatchRoomDevHost(requestHostName) &&
 		strings.EqualFold(originURL.Hostname(), requestHostName)
@@ -579,7 +577,6 @@ func isAllowedWatchRoomOrigin(r *http.Request) bool {
 		sameWatchRoomOrigin(originURL, "http", r.Host) {
 		return true
 	}
-
 	return isAllowedWatchRoomDevOrigin(originURL) ||
 		isAllowedWatchRoomLocalDevOrigin(originURL, r.Host)
 }

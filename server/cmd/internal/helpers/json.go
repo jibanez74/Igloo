@@ -77,7 +77,6 @@ func WriteJSON(w http.ResponseWriter, status int, data any, headers ...http.Head
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-
 	return WriteBody(w, status, buf.Bytes())
 }
 
@@ -117,7 +116,6 @@ func WriteBody(w http.ResponseWriter, status int, body []byte) error {
 	w.WriteHeader(status)
 
 	_, err := w.Write(body)
-
 	return err
 }
 
@@ -140,7 +138,6 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, data any) error {
 	if !errors.Is(err, io.EOF) {
 		return errors.New("body must only contain a single JSON value")
 	}
-
 	return nil
 }
 
@@ -149,7 +146,6 @@ func ErrorJSON(w http.ResponseWriter, err error, status ...int) error {
 	if len(status) > 0 {
 		statusCode = status[0]
 	}
-
 	return WriteJSON(w, statusCode, JSONResponse{
 		Error:   true,
 		Message: err.Error(),

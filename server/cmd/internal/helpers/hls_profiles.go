@@ -59,7 +59,6 @@ func HLSMaxTranscodeHeight(effectiveDevice string) int {
 	for _, cfg := range HLSProfileConfigs {
 		tallest = max(tallest, cfg.Height)
 	}
-
 	return tallest
 }
 
@@ -93,7 +92,6 @@ func ConstrainHLSProfile(profileID string, maxHeight int, maxVideoMbps float64) 
 		}
 		cheapest = candidateID
 	}
-
 	return cheapest
 }
 
@@ -145,7 +143,6 @@ func hlsFallbackTier(sourceHeight int64) []HLSProfileConfig {
 
 		tier = append(tier, cfg)
 	}
-
 	return tier
 }
 

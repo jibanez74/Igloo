@@ -23,7 +23,6 @@ func OverlappingLibrary(dir string, roots []string) (string, bool) {
 			found, overlaps = library, true
 		}
 	}
-
 	return found, overlaps
 }
 

@@ -107,7 +107,6 @@ func FileExtension(path string) string {
 	if len(ext) == 0 {
 		return ""
 	}
-
 	return strings.ToLower(ext[1:])
 }
 
@@ -122,6 +121,5 @@ func IsPlainPathSegment(s, extra string) bool {
 			return false
 		}
 	}
-
 	return true
 }

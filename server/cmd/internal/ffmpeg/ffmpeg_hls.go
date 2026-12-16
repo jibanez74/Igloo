@@ -315,7 +315,6 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		"-hls_fmp4_init_filename", helpers.HLS_INIT_FILENAME,
 		filepath.Join(p.OutDir, helpers.HLS_PLAYLIST_FILENAME),
 	)
-
 	return args, nil
 }
 
@@ -599,6 +598,5 @@ func (f *ffmpeg) RunHLS(
 			onExit(exitErr, tail)
 		}
 	}()
-
 	return cmd, nil
 }

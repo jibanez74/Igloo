@@ -72,7 +72,6 @@ func (w *sendfileResponseWriter) ReadFrom(r io.Reader) (int64, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}
-
 	return w.readerFrom.ReadFrom(r)
 }
 

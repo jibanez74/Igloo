@@ -91,7 +91,6 @@ func (auth *watchRoomAuthCache) load(
 		}
 	}
 	auth.mu.Unlock()
-
 	return room, nil
 }
 
@@ -117,7 +116,6 @@ func (app *Application) loadAuthorizedWatchRoom(ctx context.Context, roomID, use
 			UserID: userID,
 		})
 	}
-
 	return app.WatchRoomAuthCache.load(ctx, roomID, userID, lookup)
 }
 
@@ -139,7 +137,6 @@ func (app *Application) loadAuthorizedWatchRoomForRequest(w http.ResponseWriter,
 			"room_id", roomID, "user_id", userID)
 		return database.WatchRoom{}, 0, false
 	}
-
 	return room, userID, true
 }
 

@@ -105,7 +105,6 @@ func clientIP(r *http.Request) string {
 	if ip := middleware.GetClientIP(r.Context()); ip != "" {
 		return ip
 	}
-
 	return remoteAddrIP(r.RemoteAddr)
 }
 

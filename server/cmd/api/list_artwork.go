@@ -16,7 +16,6 @@ func decodeImageList(raw string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	return images, nil
 }
 
@@ -53,7 +52,6 @@ func pickGenreBackdrops(candidates [][]string) []sql.NullString {
 		timesTaken[choice]++
 		picked[i] = sql.NullString{String: choice, Valid: true}
 	}
-
 	return picked
 }
 
@@ -77,6 +75,5 @@ func distinctImages(images []string, limit int) []string {
 		seen[image] = struct{}{}
 		distinct = append(distinct, image)
 	}
-
 	return distinct
 }

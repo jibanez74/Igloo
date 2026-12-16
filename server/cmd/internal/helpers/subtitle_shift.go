@@ -70,7 +70,6 @@ func ShiftWebVTT(raw []byte, offsetSec float64) []byte {
 			match[3],
 		))
 	}
-
 	return []byte(strings.Join(shifted, "\n"))
 }
 
@@ -90,7 +89,6 @@ func dropTrailingCueIdentifier(lines []string) []string {
 		strings.HasPrefix(last, "REGION") {
 		return lines
 	}
-
 	return lines[:len(lines)-1]
 }
 
@@ -110,7 +108,6 @@ func parseWebVTTTimestamp(value string) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-
 	return float64(hours)*3600 + float64(minutes)*60 + seconds, nil
 }
 
@@ -128,6 +125,5 @@ func formatWebVTTTimestamp(totalSec float64) string {
 	totalMillis -= minutes * 60000
 	seconds := totalMillis / 1000
 	millis := totalMillis - seconds*1000
-
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
 }

@@ -188,7 +188,6 @@ func (app *Application) requireSessionUserID(w http.ResponseWriter, r *http.Requ
 		helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
 		return 0, false
 	}
-
 	return app.SessionManager.GetInt64(r.Context(), cookieUserID), true
 }
 

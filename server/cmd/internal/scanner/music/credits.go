@@ -459,7 +459,6 @@ func shouldSplitCompoundArtistCredits(credits compoundArtistCredits) bool {
 			return false
 		}
 	}
-
 	return true
 }
 

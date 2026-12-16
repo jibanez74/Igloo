@@ -151,7 +151,6 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 		decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 		decision.Reason = fmt.Sprintf("unknown hardware acceleration device %q", configured)
 	}
-
 	return decision
 }
 
@@ -209,7 +208,6 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 		caps.SupportsFilter("scale_vt") {
 		caps.AppleVTTonemapRuntimeUsable = probeAppleVTTonemap(bin)
 	}
-
 	return caps
 }
 

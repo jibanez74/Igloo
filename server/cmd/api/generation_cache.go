@@ -130,6 +130,5 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, erro
 	if c.gen == gen {
 		c.entries.SetDefault(key, resolved)
 	}
-
 	return resolved, nil
 }

@@ -64,7 +64,6 @@ func ProviderFailure(err error) (fatal, transient bool) {
 	if noMatch {
 		return false, false
 	}
-
 	return false, true
 }
 
@@ -94,7 +93,6 @@ func (c *Client) search(ctx context.Context, query, searchType string, limit int
 	if err != nil {
 		return nil, err
 	}
-
 	return &result, nil
 }
 
@@ -186,6 +184,5 @@ func decodeStatusError(resp *http.Response) error {
 	if reason == "" {
 		reason = body.Reason
 	}
-
 	return &StatusError{StatusCode: resp.StatusCode, Message: message, Reason: reason}
 }

@@ -82,7 +82,6 @@ func (b *QuickConnectBroker) Initiate(deviceName, platform, appVersion string) (
 		secretHash:             sha256.Sum256([]byte(secret)),
 		expiresAt:              b.now().Add(quickConnectCodeTTL),
 	}
-
 	return code, secret, nil
 }
 
@@ -116,7 +115,6 @@ func (b *QuickConnectBroker) Lookup(code string) (quickConnectDeviceInfo, bool) 
 	if entry.approvedUserID != 0 {
 		return quickConnectDeviceInfo{}, false
 	}
-
 	return entry.quickConnectDeviceInfo, true
 }
 
@@ -158,7 +156,6 @@ func (b *QuickConnectBroker) Redeem(code, secret string) redeemResult {
 	}
 
 	entry.issuing = true
-
 	return redeemResult{
 		quickConnectDeviceInfo: entry.quickConnectDeviceInfo,
 		status:                 redeemApproved,
@@ -215,6 +212,5 @@ func generateQuickConnectCode() string {
 			}
 		}
 	}
-
 	return string(code)
 }

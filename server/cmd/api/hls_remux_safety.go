@@ -80,7 +80,6 @@ func (app *Application) writeRemuxVerdictRow(ctx context.Context, source playbac
 			Reason:      row.Reason,
 		})
 	}
-
 	return app.Queries.UpsertRemuxSafetyVerdict(ctx, database.UpsertRemuxSafetyVerdictParams{
 		MovieID:     source.FileID,
 		StreamIndex: streamIndex,
@@ -111,7 +110,6 @@ func (app *Application) getRemuxSafetyVerdict(
 	if row.Fingerprint != fingerprint {
 		return remuxSafetyVerdict{}, false
 	}
-
 	return remuxSafetyVerdict{
 		Safe:   row.Safe,
 		Reason: row.Reason,
@@ -190,7 +188,6 @@ func waitForRemuxPreflight(ctx context.Context, session *HLSSession, segmentCoun
 		case <-poll.C:
 		}
 	}
-
 	return 0, fmt.Errorf(
 		"timed out waiting for %d complete remux segments after %s",
 		segmentCount,

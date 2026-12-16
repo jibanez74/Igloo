@@ -35,7 +35,6 @@ func IsImageExtension(ext string) bool {
 			return true
 		}
 	}
-
 	return false
 }
 
@@ -78,7 +77,6 @@ func SaveImage(dir, name string, src io.Reader, maxBytes int64) (string, error) 
 	if err != nil {
 		return "", err
 	}
-
 	return path, nil
 }
 
@@ -106,7 +104,6 @@ func DownloadImage(ctx context.Context, client *http.Client, imageURL, dir, name
 	if !isOK {
 		return "", &ImageStatusError{StatusCode: resp.StatusCode}
 	}
-
 	return SaveImage(dir, name, resp.Body, maxDownloadedImageSize)
 }
 
@@ -122,7 +119,6 @@ func (c *cappedReader) Read(p []byte) (int, error) {
 		if n > 0 {
 			return 0, ErrImageTooLarge
 		}
-
 		return 0, err
 	}
 
@@ -132,6 +128,5 @@ func (c *cappedReader) Read(p []byte) (int, error) {
 
 	n, err := c.src.Read(p)
 	c.remaining -= int64(n)
-
 	return n, err
 }

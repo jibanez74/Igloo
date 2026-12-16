@@ -120,6 +120,5 @@ func (app *Application) buildPrerollQueue(ctx context.Context, prefs preroll.Pre
 	waitCtx, cancel := context.WithTimeout(ctx, prerollTheatersWait)
 	theaters := app.PrerollTheaters.Trailers(waitCtx)
 	cancel()
-
 	return preroll.Select(prefs, library, theaters, excludeTmdbID, rng), nil
 }

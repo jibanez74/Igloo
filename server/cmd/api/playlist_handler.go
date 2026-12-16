@@ -53,7 +53,6 @@ func validatePlaylistMetadata(name, description string) error {
 	if descriptionLength > playlistDescriptionMaxLength {
 		return fmt.Errorf("description is too long (max %d characters)", playlistDescriptionMaxLength)
 	}
-
 	return nil
 }
 
@@ -120,7 +119,6 @@ func (app *Application) authorizePlaylist(
 		helpers.ErrorJSON(w, fmt.Errorf("not a %s playlist", contentType), http.StatusBadRequest)
 		return playlist, permission, false
 	}
-
 	return playlist, permission, true
 }
 
@@ -171,7 +169,6 @@ func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (us
 	if err != nil {
 		return userSummary{}, err
 	}
-
 	return newUserSummary(row.ID, row.Name, row.Avatar), nil
 }
 

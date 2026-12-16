@@ -72,7 +72,6 @@ func directPlayAudioSelectionUnambiguous(audioStreams []database.AudioStream) bo
 		// No flags at all: browsers follow container order, so the first stream plays.
 		return true
 	}
-
 	return defaultCount == 1 && audioStreams[0].IsDefault
 }
 

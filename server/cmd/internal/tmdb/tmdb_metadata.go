@@ -155,7 +155,6 @@ func (t *tmdbClient) GetTmdbMovieByID(ctx context.Context, movie *TmdbMovie) err
 
 	cached := movie.clone()
 	t.setMovie(movie.TmdbID, &cached)
-
 	return nil
 }
 
@@ -187,7 +186,6 @@ func (t *tmdbClient) SearchMoviesByTitleAndYear(ctx context.Context, title strin
 	if len(results) == 0 {
 		return nil, ErrNoMoviesFound
 	}
-
 	return results, nil
 }
 
@@ -349,6 +347,5 @@ func (t *tmdbClient) retryDelay(headers http.Header, attempt int) time.Duration 
 	if delay <= 0 {
 		delay = tmdbHTTPRetryBaseDelay
 	}
-
 	return min(delay<<attempt, tmdbHTTPRetryMaxDelay)
 }

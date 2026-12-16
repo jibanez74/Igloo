@@ -131,7 +131,6 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) ([]byte, 
 
 	out := stdout.Bytes()
 	out = bytes.ReplaceAll(out, []byte(`\h`), []byte(" "))
-
 	return out, nil
 }
 
@@ -150,7 +149,6 @@ func (f *ffmpeg) StreamSubtitleMatroska(ctx context.Context, params SubtitleStre
 	if err != nil {
 		return nil, fmt.Errorf("start ffmpeg subtitle stream: %w", err)
 	}
-
 	return &subtitleStream{Reader: stdout, ctx: ctx, cmd: cmd, stderr: stderr}, nil
 }
 
@@ -170,7 +168,6 @@ func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExt
 		args = append(args, "-fs", strconv.FormatInt(params.MaxBytes, 10))
 	}
 	args = append(args, "-f", "matroska", params.OutputPath)
-
 	return f.run(ctx, "ffmpeg subtitle track extraction failed", args, nil)
 }
 

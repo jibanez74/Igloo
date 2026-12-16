@@ -92,7 +92,6 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 		helpers.ErrorJSON(w, fmt.Errorf("subtitle track %d out of range (0–%d)", trackIndex, len(subtitles)-1), http.StatusBadRequest)
 		return subtitleTrackRequest{}, false
 	}
-
 	return subtitleTrackRequest{
 		Media:    media,
 		Source:   source,
@@ -243,7 +242,6 @@ func parseSubtitleStartSec(r *http.Request) (float64, error) {
 	if startSec < 0 {
 		return 0, errors.New("start must not be negative")
 	}
-
 	return startSec, nil
 }
 

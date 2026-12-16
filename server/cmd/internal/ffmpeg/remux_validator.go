@@ -85,7 +85,6 @@ func ValidateRemuxSafety(outDir string, segmentCount int) (RemuxValidationSummar
 			return summary, fmt.Errorf("validate segment %d: no sync samples found", i)
 		}
 	}
-
 	return summary, nil
 }
 
@@ -140,7 +139,6 @@ func parseVideoTrackConfig(data []byte) (uint32, videoSampleFormat, error) {
 		}
 		return trackID, format, nil
 	}
-
 	return 0, videoSampleFormat{}, fmt.Errorf("missing video track")
 }
 
@@ -178,7 +176,6 @@ func parseTrackHeader(data []byte, trak isobmff.Box) (uint32, string, error) {
 	if handlerType == "" {
 		return 0, "", fmt.Errorf("missing hdlr box")
 	}
-
 	return trackID, handlerType, nil
 }
 
@@ -198,7 +195,6 @@ func parseTrackID(data []byte, tkhd isobmff.Box) (uint32, error) {
 	if len(payload) < trackIDOffset+4 {
 		return 0, fmt.Errorf("invalid tkhd payload")
 	}
-
 	return binary.BigEndian.Uint32(payload[trackIDOffset : trackIDOffset+4]), nil
 }
 
@@ -215,7 +211,6 @@ func parseHandlerType(data []byte, mdia isobmff.Box) (string, error) {
 	if len(payload) < 12 {
 		return "", fmt.Errorf("invalid hdlr payload")
 	}
-
 	return string(payload[8:12]), nil
 }
 
@@ -251,7 +246,6 @@ func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error
 	if !ok {
 		return isobmff.Box{}, false, fmt.Errorf("missing stsd box")
 	}
-
 	return findVideoConfigInSampleDescriptions(data, stsd)
 }
 
@@ -299,7 +293,6 @@ func findVideoConfigInSampleDescriptions(data []byte, stsd isobmff.Box) (isobmff
 
 		offset = entry.End
 	}
-
 	return isobmff.Box{}, false, nil
 }
 
@@ -394,10 +387,8 @@ func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSam
 				cursor = sampleEnd
 			}
 		}
-
 		return syncSamples, nil
 	}
-
 	return 0, fmt.Errorf("missing video traf for track %d", videoTrackID)
 }
 
@@ -432,7 +423,6 @@ func parseTrackFragments(data []byte, moof isobmff.Box) ([]trackFragment, error)
 	if len(fragments) == 0 {
 		return nil, fmt.Errorf("missing traf boxes")
 	}
-
 	return fragments, nil
 }
 
@@ -474,7 +464,6 @@ func parseTrackFragment(data []byte, moof isobmff.Box, traf isobmff.Box) (trackF
 	if len(fragment.Runs) == 0 {
 		return trackFragment{}, fmt.Errorf("missing trun box")
 	}
-
 	return fragment, nil
 }
 
@@ -535,7 +524,6 @@ func parseTFHD(data []byte, moof isobmff.Box, tfhd isobmff.Box) (trackFragment, 
 		defaultFlags := binary.BigEndian.Uint32(payload[offset : offset+4])
 		fragment.DefaultFlags = &defaultFlags
 	}
-
 	return fragment, nil
 }
 
@@ -681,7 +669,6 @@ func parseTRUN(
 			Flags: *resolvedFlags,
 		})
 	}
-
 	return run, nil
 }
 
@@ -743,7 +730,6 @@ func firstVCLNALType(sample []byte, nalLengthSize int, hevc bool) (byte, error) 
 
 		offset += int(nalSize)
 	}
-
 	return 0, fmt.Errorf("sync sample does not contain a VCL NAL")
 }
 
