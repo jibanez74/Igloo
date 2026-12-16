@@ -3,7 +3,6 @@ package ffmpeg
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -22,15 +21,7 @@ func (f *ffmpeg) ExtractAttachedPicture(ctx context.Context, sourcePath string, 
 
 	extractCtx, cancel := context.WithTimeout(ctx, pictureTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(extractCtx, f.bin, attachedPictureArgs(sourcePath, streamIndex, destPath)...)
-	cmd.SysProcAttr = childProcessAttributes()
-	var stderr subtitleStderr
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		return commandError("ffmpeg picture extraction failed", extractCtx, err, stderr.String())
-	}
-	return nil
+	return f.run(extractCtx, "ffmpeg picture extraction failed", attachedPictureArgs(sourcePath, streamIndex, destPath), nil)
 }
 
 func attachedPictureArgs(sourcePath string, streamIndex int, destPath string) []string {
