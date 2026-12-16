@@ -38,10 +38,6 @@ type moviesLibraryData struct {
 	Sort       string                            `json:"sort"`
 }
 
-type moviesStatsData struct {
-	TotalMovies int64 `json:"total_movies"`
-}
-
 // Each row has exactly GetMoviesLibraryAscRow's fields, so it converts to that
 // type directly.
 type movieLibraryRow interface {
@@ -320,9 +316,7 @@ func (app *Application) GetMoviesStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: moviesStatsData{
-			TotalMovies: total,
-		},
+		Data: map[string]any{"total_movies": total},
 	})
 }
 

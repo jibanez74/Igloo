@@ -42,21 +42,9 @@ func (app *Application) AdminCreateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	req.Name = strings.TrimSpace(req.Name)
-	req.Email = strings.TrimSpace(req.Email)
-
-	if err := validateUserName(req.Name); err != nil {
+	err := validateAdminUserFields(&req.Name, &req.Email, req.IsAdmin)
+	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
-		return
-	}
-
-	if err := validateUserEmail(req.Email); err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
-		return
-	}
-
-	if req.IsAdmin == nil {
-		helpers.ErrorJSON(w, errors.New(isAdminRequiredMessage), http.StatusBadRequest)
 		return
 	}
 
@@ -116,22 +104,9 @@ func (app *Application) AdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	req.Name = strings.TrimSpace(req.Name)
-	req.Email = strings.TrimSpace(req.Email)
-
-	if err := validateUserName(req.Name); err != nil {
+	err := validateAdminUserFields(&req.Name, &req.Email, req.IsAdmin)
+	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
-		return
-	}
-
-	if err := validateUserEmail(req.Email); err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
-		return
-	}
-
-	// Missing must not read as false: that would demote another admin.
-	if req.IsAdmin == nil {
-		helpers.ErrorJSON(w, errors.New(isAdminRequiredMessage), http.StatusBadRequest)
 		return
 	}
 	isAdmin := *req.IsAdmin
@@ -269,14 +244,7 @@ func (app *Application) AdminDeleteUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	app.endDeletedUserRooms(r.Context(), rooms)
-	app.forgetDeletedSessionUser(targetID)
-	app.HLS.stopOwner(targetID)
-	app.forgetUserDevices(targetID)
-
-	if user.Avatar.Valid {
-		app.deleteUploadedAvatar(targetID, user.Avatar.String)
-	}
+	app.cleanupDeletedUser(r.Context(), user, rooms)
 
 	app.Logger.Info("admin: user deleted", "user_id", targetID, "email", user.Email)
 

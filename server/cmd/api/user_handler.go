@@ -78,22 +78,33 @@ const (
 	uniqueConstraintErrorFragment = "UNIQUE constraint"
 )
 
-func validateUserName(name string) error {
-	if name == "" {
-		return errors.New(nameRequiredMessage)
+// nameRequiredMessage and emailRequiredMessage are the empty-value errors for
+// the "name" and "email" labels.
+func validateUserField(label, value string, maxLength int) error {
+	if value == "" {
+		return errors.New(label + " is required")
 	}
-	if utf8.RuneCountInString(name) > userNameMaxLength {
-		return fmt.Errorf("name must be %d characters or less", userNameMaxLength)
+	if utf8.RuneCountInString(value) > maxLength {
+		return fmt.Errorf("%s must be %d characters or less", label, maxLength)
 	}
 	return nil
 }
 
-func validateUserEmail(email string) error {
-	if email == "" {
-		return errors.New(emailRequiredMessage)
+// Trims name and email in place. A missing is_admin must not read as false:
+// that would demote another admin.
+func validateAdminUserFields(name, email *string, isAdmin *bool) error {
+	*name = strings.TrimSpace(*name)
+	*email = strings.TrimSpace(*email)
+	err := validateUserField("name", *name, userNameMaxLength)
+	if err != nil {
+		return err
 	}
-	if utf8.RuneCountInString(email) > userEmailMaxLength {
-		return fmt.Errorf("email must be %d characters or less", userEmailMaxLength)
+	err = validateUserField("email", *email, userEmailMaxLength)
+	if err != nil {
+		return err
+	}
+	if isAdmin == nil {
+		return errors.New(isAdminRequiredMessage)
 	}
 	return nil
 }
@@ -111,7 +122,7 @@ func (app *Application) UpdateUserName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateUserName(req.Name); err != nil {
+	if err := validateUserField("name", req.Name, userNameMaxLength); err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
 	}
@@ -152,7 +163,7 @@ func (app *Application) UpdateUserEmail(w http.ResponseWriter, r *http.Request) 
 
 	req.Email = strings.TrimSpace(req.Email)
 
-	if err := validateUserEmail(req.Email); err != nil {
+	if err := validateUserField("email", req.Email, userEmailMaxLength); err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
 	}
@@ -469,14 +480,7 @@ func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	app.endDeletedUserRooms(r.Context(), rooms)
-	app.forgetDeletedSessionUser(userID)
-	app.HLS.stopOwner(userID)
-	app.forgetUserDevices(userID)
-
-	if user.Avatar.Valid {
-		app.deleteUploadedAvatar(userID, user.Avatar.String)
-	}
+	app.cleanupDeletedUser(r.Context(), user, rooms)
 
 	err = app.SessionManager.Destroy(r.Context())
 	if err != nil {

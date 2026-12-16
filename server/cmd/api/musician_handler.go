@@ -94,7 +94,7 @@ func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Reques
 				Musician:       musician,
 				SpotifyURL:     catalogURLField(musician.SpotifyID.String, musician.SpotifyID.Valid, spotify.ArtistURL),
 				MusicBrainzURL: catalogURLField(musician.MusicbrainzID.String, musician.MusicbrainzID.Valid, musicbrainz.ArtistURL),
-				MatchLocked:    matchLockedField(musician.MatchLocked),
+				MatchLocked:    helpers.StringPtrFromNull(musician.MatchLocked),
 			},
 			"albums":         albums,
 			"tracks":         tracks,

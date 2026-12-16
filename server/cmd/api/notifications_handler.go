@@ -108,23 +108,17 @@ func (app *Application) ListNotifications(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if !badge.IsAdmin {
-		helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-			Data: map[string]any{
-				"notifications": []database.ListNotificationsForUserRow{},
-				"unread_count":  int64(0),
-			},
+	// The badge query already counts 0 unread for a non-admin.
+	rows := []database.ListNotificationsForUserRow{}
+	if badge.IsAdmin {
+		rows, err = app.Queries.ListNotificationsForUser(r.Context(), database.ListNotificationsForUserParams{
+			UserID:   userID,
+			RowLimit: notificationListLimit,
 		})
-		return
-	}
-
-	rows, err := app.Queries.ListNotificationsForUser(r.Context(), database.ListNotificationsForUserParams{
-		UserID:   userID,
-		RowLimit: notificationListLimit,
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to list notifications", internalServerErrorMessage, "user_id", userID)
-		return
+		if err != nil {
+			app.serverError(w, err, "failed to list notifications", internalServerErrorMessage, "user_id", userID)
+			return
+		}
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{

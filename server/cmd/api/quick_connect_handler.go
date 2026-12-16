@@ -106,31 +106,38 @@ func (app *Application) RedeemQuickConnect(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-type LookupQuickConnectRequest struct {
+type quickConnectCodeRequest struct {
 	Code string `json:"code"`
 }
 
-func (app *Application) LookupQuickConnect(w http.ResponseWriter, r *http.Request) {
+// Lookup shares the approve bucket so it cannot guess codes faster than approve
+// allows.
+func (app *Application) readApprovalCode(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
 	userID, ok := app.requireSessionUserID(w, r)
 	if !ok {
-		return
+		return 0, "", false
 	}
 
-	// Shares the approve bucket so lookup cannot guess codes faster than
-	// approve allows.
-	if allowed, wait := app.AuthLimiter.Allow("approve:"+strconv.FormatInt(userID, 10), 10, 5*time.Minute); !allowed {
+	allowed, wait := app.AuthLimiter.Allow("approve:"+strconv.FormatInt(userID, 10), 10, 5*time.Minute)
+	if !allowed {
 		tooManyAttempts(w, wait)
-		return
+		return 0, "", false
 	}
 
-	var request LookupQuickConnectRequest
-
+	var request quickConnectCodeRequest
 	ok = readRequestJSON(w, r, &request)
+	if !ok {
+		return 0, "", false
+	}
+	return userID, normalizeQuickConnectCode(request.Code), true
+}
+
+func (app *Application) LookupQuickConnect(w http.ResponseWriter, r *http.Request) {
+	_, code, ok := app.readApprovalCode(w, r)
 	if !ok {
 		return
 	}
 
-	code := normalizeQuickConnectCode(request.Code)
 	info, found := app.QuickConnect.Lookup(code)
 	if !found {
 		helpers.ErrorJSON(w, errors.New(quickConnectInvalidCodeMessage), http.StatusNotFound)
@@ -151,29 +158,12 @@ func (app *Application) LookupQuickConnect(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-type ApproveQuickConnectRequest struct {
-	Code string `json:"code"`
-}
-
 func (app *Application) ApproveQuickConnect(w http.ResponseWriter, r *http.Request) {
-	userID, ok := app.requireSessionUserID(w, r)
+	userID, code, ok := app.readApprovalCode(w, r)
 	if !ok {
 		return
 	}
 
-	if allowed, wait := app.AuthLimiter.Allow("approve:"+strconv.FormatInt(userID, 10), 10, 5*time.Minute); !allowed {
-		tooManyAttempts(w, wait)
-		return
-	}
-
-	var request ApproveQuickConnectRequest
-
-	ok = readRequestJSON(w, r, &request)
-	if !ok {
-		return
-	}
-
-	code := normalizeQuickConnectCode(request.Code)
 	if !app.QuickConnect.Approve(code, userID) {
 		helpers.ErrorJSON(w, errors.New(quickConnectInvalidCodeMessage), http.StatusNotFound)
 		return

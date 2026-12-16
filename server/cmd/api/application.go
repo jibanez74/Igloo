@@ -535,7 +535,8 @@ func listDeletedUserRooms(ctx context.Context, qtx *database.Queries, userID int
 // session is torn down here, since nothing else would stop it before its
 // 30-minute idle expiry. Rooms the user was only invited to announce the new
 // member list.
-func (app *Application) endDeletedUserRooms(ctx context.Context, rooms deletedUserRooms) {
+// Runs after the delete committed, on the user row read before it.
+func (app *Application) cleanupDeletedUser(ctx context.Context, user database.User, rooms deletedUserRooms) {
 	// Committed: a client hanging up must not cancel the member-list read the
 	// announcements need.
 	ctx = context.WithoutCancel(ctx)
@@ -546,6 +547,12 @@ func (app *Application) endDeletedUserRooms(ctx context.Context, rooms deletedUs
 	for _, roomID := range rooms.joined {
 		app.WatchRoomAuthCache.invalidateRoom(roomID)
 		app.announceWatchRoomMembers(ctx, roomID)
+	}
+	app.forgetDeletedSessionUser(user.ID)
+	app.HLS.stopOwner(user.ID)
+	app.forgetUserDevices(user.ID)
+	if user.Avatar.Valid {
+		app.deleteUploadedAvatar(user.ID, user.Avatar.String)
 	}
 }
 
