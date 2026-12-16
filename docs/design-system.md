@@ -486,7 +486,7 @@ of its own, as tall as its text: the size for the two link variants).
   | `Spinner` | `tone` | `current` (default: the text color around it), `primary`, `success` |
   | `Label` | `tone` | `default`, `muted` (a field label under a section title of its own) |
   | `FieldHint`, `FieldError` | none | a field's help and its error, one size and colour each (§3.7) |
-  | `TextField` | `labelTone` | `muted` (default), `default`: a labelled `Input` with its hint and error (§3.7) |
+  | `TextField` | `labelTone` | `muted` (default), `default`: a labelled `Input` with its hint and error (§3.7); the `glass` field unless given a `variant`, and `required` sets `aria-required` |
   | `Card` | `surface` | `muted` (default: the Settings panel), `raised` (the opaque card), `error`, `danger` |
   | `CardTitle` | `tone` | `default`, `destructive` |
   | `Badge` | `variant` | `default`, `outline`, `over-media` (a chip on a dimmed backdrop or hero, §1.2), `over-poster` (the same chip in a poster card's corner: raw art has no dim under it, so a darker, blurred, lifted fill), `muted` and `tinted` (the fact and genre chips of a music hero) |
@@ -526,8 +526,9 @@ of its own, as tall as its text: the size for the two link variants).
   primitive (e.g. another Button treatment) → add an entry to its variant
   record, next to its siblings, and to the gallery (§2.5). A *cross-component* treatment (card chrome, motion, focus) → an
   exported constant in `lib/constants.ts`.
-- All primitives stamp `data-slot="..."`; tests and cross-component behavior
-  rely on these (e.g. `SELECT_CONTENT_SLOT_SELECTOR` keeps dialogs open while
+- Every primitive that renders an element stamps `data-slot="..."` (a Root
+  or Portal renders none, so it is the Radix part itself); tests and
+  cross-component behavior rely on these (e.g. `SELECT_CONTENT_SLOT_SELECTOR` keeps dialogs open while
   interacting with portaled selects). Keep them when customizing.
 - **A select's list is always portalled to the body.** `SelectContent` takes
   no `container`: the list is positioned `fixed`, and inside an element with

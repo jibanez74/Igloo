@@ -84,7 +84,6 @@ export default function ResumeDialog({
         </DialogHeader>
         <DialogFooter>
           <Button
-            type="button"
             variant="outline"
             onClick={() => {
               if (playFrom) {
@@ -102,7 +101,6 @@ export default function ResumeDialog({
           </Button>
           <Button
             ref={resumeButtonRef}
-            type="button"
             variant="accent"
             onClick={() => {
               onResume();

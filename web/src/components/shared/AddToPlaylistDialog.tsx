@@ -258,7 +258,6 @@ export default function AddToPlaylistDialog({
 
         <DialogFooter>
           <Button
-            type="button"
             variant="outline"
             onClick={handleClose}
             disabled={mutation.isPending}
@@ -266,7 +265,6 @@ export default function AddToPlaylistDialog({
             Cancel
           </Button>
           <Button
-            type="button"
             variant="accent"
             onClick={handleAdd}
             disabled={mutation.isPending || selectedPlaylists.size === 0}

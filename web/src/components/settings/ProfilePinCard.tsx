@@ -208,7 +208,6 @@ export default function ProfilePinCard() {
               </span>
             </p>
             <Button
-              type="button"
               variant="outline"
               size="sm"
               onClick={handleToggleReveal}
@@ -246,12 +245,10 @@ export default function ProfilePinCard() {
                 setCurrentPin(e.target.value);
                 clearError("currentPin");
               }}
-              variant="glass"
               className="font-mono"
               autoComplete="off"
               maxLength={USER_PIN_LENGTH}
               required
-              aria-required="true"
             />
           )}
 
@@ -268,12 +265,10 @@ export default function ProfilePinCard() {
               setNewPin(e.target.value);
               clearError("newPin");
             }}
-            variant="glass"
             className="font-mono"
             autoComplete="off"
             maxLength={USER_PIN_LENGTH}
             required
-            aria-required="true"
           />
 
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -292,7 +287,6 @@ export default function ProfilePinCard() {
             </Button>
             {hasPin && (
               <Button
-                type="button"
                 variant="outline-destructive"
                 onClick={handleRemove}
                 disabled={pinMutation.isPending}

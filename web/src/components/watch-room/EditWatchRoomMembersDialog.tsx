@@ -103,7 +103,6 @@ export default function EditWatchRoomMembersDialog({
 
           <DialogFooter className="border-t border-border pt-4">
             <Button
-              type="button"
               variant="ghost-muted"
               onClick={() => onOpenChange(false)}
               disabled={mutation.isPending}

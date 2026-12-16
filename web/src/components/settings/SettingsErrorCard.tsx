@@ -4,21 +4,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
 
 type SettingsErrorCardProps = {
   title: string;
   message: string;
-  className?: string;
 };
 
-export default function SettingsErrorCard({
-  title,
-  message,
-  className,
-}: SettingsErrorCardProps) {
+export default function SettingsErrorCard({ title, message }: SettingsErrorCardProps) {
   return (
-    <div className={cn("max-w-5xl", className)} role="alert">
+    <div className="max-w-5xl" role="alert">
       <Card surface="error">
         <CardHeader>
           <CardTitle asChild tone="destructive">

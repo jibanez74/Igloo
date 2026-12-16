@@ -16,7 +16,6 @@ export default function ThemeToggle() {
       <Button
         variant="ghost-muted"
         size="icon"
-        type="button"
         aria-label={label}
         onClick={() => setTheme(nextTheme)}
       >

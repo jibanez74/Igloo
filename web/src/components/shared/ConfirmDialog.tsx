@@ -77,7 +77,6 @@ export default function ConfirmDialog({
             Cancel
           </AlertDialogCancel>
           <Button
-            type="button"
             variant="destructive"
             onClick={onConfirm}
             disabled={pending}

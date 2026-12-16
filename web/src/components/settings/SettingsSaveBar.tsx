@@ -99,7 +99,6 @@ export default function SettingsSaveBar({
       </div>
       <div ref={actionsRef} className="flex shrink-0 items-center gap-2">
         <Button
-          type="button"
           variant="outline"
           onClick={onReset}
           disabled={resetDisabled ?? actionsDisabled}

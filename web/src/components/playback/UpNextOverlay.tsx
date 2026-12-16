@@ -95,7 +95,6 @@ export default function UpNextOverlay({
         </div>
         <div className="flex justify-end gap-2">
           <Button
-            type="button"
             variant="outline"
             size="sm"
             onClick={onCancel}
@@ -104,7 +103,6 @@ export default function UpNextOverlay({
           </Button>
           <Button
             ref={playButtonRef}
-            type="button"
             size="sm"
             onClick={handlePlayNow}
           >

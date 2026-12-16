@@ -221,7 +221,6 @@ export default function DevicesCard() {
                               {renameMutation.isPending ? "Saving..." : "Save"}
                             </Button>
                             <Button
-                              type="button"
                               size="sm"
                               variant="ghost"
                               onClick={closeRename}

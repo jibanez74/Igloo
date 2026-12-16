@@ -399,6 +399,7 @@ function FieldsSection() {
             hint="At least 9 characters."
             error="New password must be at least 9 characters."
             defaultValue="short"
+            variant="filled"
           />
         </div>
       </GalleryRow>

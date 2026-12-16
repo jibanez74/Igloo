@@ -11,7 +11,6 @@ type SettingsCardHeaderProps = {
   icon: LucideIcon;
   title: string;
   description?: string;
-  titleId?: string;
   titleRef?: Ref<HTMLHeadingElement>;
   tone?: "default" | "destructive";
   action?: ReactNode;
@@ -24,7 +23,6 @@ export default function SettingsCardHeader({
   icon: Icon,
   title,
   description,
-  titleId,
   titleRef,
   tone = "default",
   action,
@@ -33,12 +31,7 @@ export default function SettingsCardHeader({
 
   const heading = (
     <>
-      <CardTitle
-        asChild
-        id={titleId}
-        tone={tone}
-        className="flex items-center gap-2"
-      >
+      <CardTitle asChild tone={tone} className="flex items-center gap-2">
         {/* Un-ringed, as any heading focused from script is (§1.7). */}
         <h2
           ref={titleRef}

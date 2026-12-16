@@ -22,13 +22,9 @@ const likeStatusResponse = (
 
 type MovieLikeButtonProps = {
   movieId: number;
-  className?: string;
 };
 
-export default function MovieLikeButton({
-  movieId,
-  className = "",
-}: MovieLikeButtonProps) {
+export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
   const queryClient = useQueryClient();
   const likeQuery = movieLikeStatusQueryOpts(movieId);
   const likeKey = likeQuery.queryKey;
@@ -64,7 +60,6 @@ export default function MovieLikeButton({
 
   return (
     <Button
-      type="button"
       variant="outline"
       size="xl"
       onClick={(e) => {
@@ -73,10 +68,7 @@ export default function MovieLikeButton({
         mutation.mutate();
       }}
       disabled={mutation.isPending || isLoading}
-      className={cn(
-        "touch-manipulation px-3 font-semibold sm:px-6",
-        className,
-      )}
+      className="touch-manipulation px-3 font-semibold sm:px-6"
       aria-label={label}
       aria-pressed={isLiked}
     >

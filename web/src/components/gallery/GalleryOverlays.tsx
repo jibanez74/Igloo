@@ -61,7 +61,7 @@ function DialogStage() {
             <Input id="gallery-dialog-name" placeholder="Full name" />
           </div>
           <DialogFooter className="pt-2">
-            <Button type="button" variant="outline">
+            <Button variant="outline">
               Cancel
             </Button>
             <Button type="submit" variant="accent">

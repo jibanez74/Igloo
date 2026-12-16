@@ -405,7 +405,6 @@ function AlbumDetailsContent({
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
-                        type="button"
                         ref={moreOptionsButtonRef}
                         variant="outline"
                         shape="pill"

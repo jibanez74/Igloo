@@ -33,7 +33,7 @@ import SettingsPage from "@/components/settings/SettingsPage";
 import SettingsSaveBar from "@/components/settings/SettingsSaveBar";
 import { musicStatsQueryOpts, moviesStatsQueryOpts, scanStatusQueryOpts, showsStatsQueryOpts, settingsQueryOpts } from "@/lib/query-opts";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
-import { triggerMusicScan, triggerMovieScan, triggerShowScan, updateLibrarySettings } from "@/lib/api";
+import { triggerScan, updateLibrarySettings } from "@/lib/api";
 import { useFocusHandoff } from "@/hooks/useFocusHandoff";
 import { useIsMiniPlayerVisible } from "@/hooks/useIsMiniPlayerVisible";
 import {
@@ -43,7 +43,6 @@ import {
 } from "@/lib/constants";
 import { trimmedOrNull } from "@/lib/nullable";
 import { cn } from "@/lib/utils";
-import type { ApiResponseType } from "@/types/api";
 import type { SettingsType } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -58,34 +57,6 @@ export const Route = createFileRoute("/_auth/settings/libraries")({
 type LibraryPathField = keyof SettingsType;
 type ImplementedScan = "movies" | "music" | "shows";
 
-type ScanLibrary = {
-  field: LibraryPathField;
-  label: string;
-  title: string;
-  trigger: () => Promise<ApiResponseType<{ message: string }>>;
-};
-
-const SCAN_LIBRARIES: Record<ImplementedScan, ScanLibrary> = {
-  movies: {
-    field: "movies_dir",
-    label: "movies",
-    title: "Movies",
-    trigger: triggerMovieScan,
-  },
-  music: {
-    field: "music_dir",
-    label: "music",
-    title: "Music",
-    trigger: triggerMusicScan,
-  },
-  shows: {
-    field: "shows_dir",
-    label: "TV shows",
-    title: "TV Shows",
-    trigger: triggerShowScan,
-  },
-};
-
 type LibrariesForm = {
   movies_dir: string;
   shows_dir: string;
@@ -94,7 +65,10 @@ type LibrariesForm = {
 
 type LibrarySectionConfig = {
   field: LibraryPathField;
-  scan: ImplementedScan | null;
+  scan: ImplementedScan;
+  /** The library as scan messages name it, mid-sentence and leading. */
+  scanLabel: string;
+  scanTitle: string;
   title: string;
   description: string;
   pathLabel: string;
@@ -103,6 +77,7 @@ type LibrarySectionConfig = {
   iconClassName: string;
   iconBackgroundClassName: string;
   clearLabel: string;
+  Stats: (props: StatsProps) => ReactNode;
 };
 
 type FormFeedback = {
@@ -122,6 +97,8 @@ const LIBRARY_SECTIONS: LibrarySectionConfig[] = [
   {
     field: "movies_dir",
     scan: "movies",
+    scanLabel: "movies",
+    scanTitle: "Movies",
     title: "Movies library",
     description: "Manage your movie collection.",
     pathLabel: "Movies library path",
@@ -130,10 +107,13 @@ const LIBRARY_SECTIONS: LibrarySectionConfig[] = [
     iconClassName: "text-primary",
     iconBackgroundClassName: "bg-primary/10",
     clearLabel: "Clear movies library path",
+    Stats: MoviesLibraryStats,
   },
   {
     field: "shows_dir",
     scan: "shows",
+    scanLabel: "TV shows",
+    scanTitle: "TV Shows",
     title: "TV shows library",
     description: "Manage your TV show collection.",
     pathLabel: "TV shows library path",
@@ -142,10 +122,13 @@ const LIBRARY_SECTIONS: LibrarySectionConfig[] = [
     iconClassName: "text-accent-teal",
     iconBackgroundClassName: "bg-accent-teal/10",
     clearLabel: "Clear TV shows library path",
+    Stats: ShowsLibraryStats,
   },
   {
     field: "music_dir",
     scan: "music",
+    scanLabel: "music",
+    scanTitle: "Music",
     title: "Music library",
     description: "Manage your music collection.",
     pathLabel: "Music library path",
@@ -154,6 +137,7 @@ const LIBRARY_SECTIONS: LibrarySectionConfig[] = [
     iconClassName: "text-primary",
     iconBackgroundClassName: "bg-primary/10",
     clearLabel: "Clear music library path",
+    Stats: MusicLibraryStats,
   },
 ];
 
@@ -284,15 +268,6 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
     });
   };
 
-  const handleClearPath = (field: LibraryPathField) => {
-    setForm(current => ({ ...current, [field]: "" }));
-    setValidationField(current => (current === field ? null : current));
-    setFeedback({
-      message: "Library path changes are ready to save.",
-      tone: "neutral",
-    });
-  };
-
   const handleReset = () => {
     setForm(formFromSettings(syncedSettings));
     setValidationField(null);
@@ -306,10 +281,9 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
     updateMutation.mutate(payloadFromForm(form));
   };
 
-  const handleScan = async (scan: ImplementedScan) => {
-    const library = SCAN_LIBRARIES[scan];
+  const handleScan = async (library: LibrarySectionConfig) => {
+    const { scan, scanLabel: label, scanTitle: title } = library;
     const savedPath = syncedSettings[library.field];
-    const label = library.label;
     if (!savedPath) {
       const message = `Save a ${label} library path before scanning.`;
       setFeedback({ message, tone: "error" });
@@ -324,7 +298,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
     });
 
     try {
-      const res = await library.trigger();
+      const res = await triggerScan(scan);
       if (res.error) {
         const message = apiErrorMessage(res, `Failed to start ${label} scan.`);
         setFeedback({ message, tone: "error" });
@@ -336,21 +310,21 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
       // The message is the only sign the scan queued behind a watcher run.
       if (/\bqueued\b/i.test(res.message ?? "")) {
         setFeedback({
-          message: `${library.title} library scan queued. It starts once the library watcher has applied its changes.`,
+          message: `${title} library scan queued. It starts once the library watcher has applied its changes.`,
           tone: "success",
         });
         showSuccess(
           "Scan queued",
-          `${library.title} library scan starts after the library watcher's changes`,
+          `${title} library scan starts after the library watcher's changes`,
         );
       } else {
         setFeedback({
-          message: `${library.title} library scan started.`,
+          message: `${title} library scan started.`,
           tone: "success",
         });
         showSuccess(
           "Scan started",
-          `${library.title} library scan has been initiated`,
+          `${title} library scan has been initiated`,
         );
       }
       // The scan poll refreshes the lists once the status shows the new run.
@@ -374,7 +348,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
         />
         <CardContent className="space-y-6">
           {LIBRARY_SECTIONS.map((section, index) => {
-            const scanRunning = section.scan !== null && scanQuery.data?.[section.scan].state === "running";
+            const scanRunning = scanQuery.data?.[section.scan].state === "running";
             return (
             <Fragment key={section.field}>
               {index > 0 && <Separator className="bg-accent/50" />}
@@ -388,27 +362,16 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
                 scanDisabled={
                   updateMutation.isPending ||
                   scanRunning ||
-                  (section.scan !== null && scanStatusUnavailable) ||
+                  scanStatusUnavailable ||
                   activeScan !== null ||
                   form[section.field] !==
                     formFromSettings(syncedSettings)[section.field]
                 }
                 formStatusId={formStatusId}
                 onPathChange={value => handlePathChange(section.field, value)}
-                onClearPath={() => handleClearPath(section.field)}
-                onScan={
-                  section.scan ? () => handleScan(section.scan as ImplementedScan) : undefined
-                }
+                onScan={() => handleScan(section)}
               >
-                {section.field === "movies_dir" && (
-                  <MoviesLibraryStats hasLibrary={Boolean(syncedSettings.movies_dir)} />
-                )}
-                {section.field === "shows_dir" && (
-                  <ShowsLibraryStats hasLibrary={Boolean(syncedSettings.shows_dir)} />
-                )}
-                {section.field === "music_dir" && (
-                  <MusicLibraryStats hasLibrary={Boolean(syncedSettings.music_dir)} />
-                )}
+                <section.Stats hasLibrary={Boolean(syncedSettings[section.field])} />
                 {section.scan === "movies" && (
                   <ScanProgress library="movies" status={scanQuery.data?.movies} unavailable={scanQuery.isError} />
                 )}
@@ -455,8 +418,7 @@ type LibraryPathSectionProps = {
   formStatusId: string;
   children: ReactNode;
   onPathChange: (value: string) => void;
-  onClearPath: () => void;
-  onScan?: () => void;
+  onScan: () => void;
 };
 
 function LibraryPathSection({
@@ -470,7 +432,6 @@ function LibraryPathSection({
   formStatusId,
   children,
   onPathChange,
-  onClearPath,
   onScan,
 }: LibraryPathSectionProps) {
   const headingId = useId();
@@ -557,13 +518,12 @@ function LibraryPathSection({
         </div>
         {hasPathValue && (
           <Button
-            type="button"
             variant="ghost-destructive"
             size="sm"
             onClick={() => {
               // The button leaves with the path; its field takes focus first.
               pathInputRef.current?.focus();
-              onClearPath();
+              onPathChange("");
             }}
             disabled={disabled}
             className="w-full sm:w-fit"
@@ -576,9 +536,8 @@ function LibraryPathSection({
 
       {children}
 
-      {config.scan && hasSavedPath && (
+      {hasSavedPath && (
         <Button
-          type="button"
           variant="outline"
           onClick={onScan}
           disabled={scanDisabled}
@@ -590,12 +549,12 @@ function LibraryPathSection({
           {scanPending ? (
             <>
               <Spinner aria-hidden="true" />
-              <span>Scanning {SCAN_LIBRARIES[config.scan].label} library...</span>
+              <span>Scanning {config.scanLabel} library...</span>
             </>
           ) : (
             <>
               <Scan className="size-4" aria-hidden="true" />
-              Scan {SCAN_LIBRARIES[config.scan].label} library
+              Scan {config.scanLabel} library
             </>
           )}
         </Button>
@@ -621,169 +580,104 @@ type StatsProps = {
 };
 
 function MoviesLibraryStats({ hasLibrary }: StatsProps) {
-  const { data, isLoading } = useQuery({
-    ...moviesStatsQueryOpts(),
-    enabled: hasLibrary,
-  });
+  const { data, isLoading } = useQuery({ ...moviesStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
 
   return (
-    <div
-      role="group"
-      className="grid gap-4"
-      aria-label="Movies library statistics"
-    >
-      <StatItem
-        label="Movies"
-        value={stats ? stats.total_movies : null}
-        loading={isLoading}
-        loadingLabel="Loading movies count"
-        icon={<Film className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-    </div>
+    <LibraryStats name="Movies" loading={isLoading} items={[["Movies", stats?.total_movies, Film]]} />
   );
 }
 
 function MusicLibraryStats({ hasLibrary }: StatsProps) {
-  const { data, isLoading } = useQuery({
-    ...musicStatsQueryOpts(),
-    enabled: hasLibrary,
-  });
+  const { data, isLoading } = useQuery({ ...musicStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
 
   return (
-    <div
-      role="group"
-      className={LIBRARY_STATS_GRID_CLASS}
-      aria-label="Music library statistics"
-    >
-      <StatItem
-        label="Albums"
-        value={stats ? stats.total_albums : null}
-        loading={isLoading}
-        loadingLabel="Loading albums count"
-        icon={<Disc3 className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-      <StatItem
-        label="Tracks"
-        value={stats ? stats.total_tracks : null}
-        loading={isLoading}
-        loadingLabel="Loading tracks count"
-        icon={<Music className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-      <StatItem
-        label="Musicians"
-        value={stats ? stats.total_musicians : null}
-        loading={isLoading}
-        loadingLabel="Loading musicians count"
-        icon={<User className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-    </div>
+    <LibraryStats
+      name="Music"
+      loading={isLoading}
+      items={[
+        ["Albums", stats?.total_albums, Disc3],
+        ["Tracks", stats?.total_tracks, Music],
+        ["Musicians", stats?.total_musicians, User],
+      ]}
+    />
   );
 }
 
 function ShowsLibraryStats({ hasLibrary }: StatsProps) {
-  const { data, isLoading } = useQuery({
-    ...showsStatsQueryOpts(),
-    enabled: hasLibrary,
-  });
+  const { data, isLoading } = useQuery({ ...showsStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
 
   return (
-    <div
-      role="group"
-      className={LIBRARY_STATS_GRID_CLASS}
-      aria-label="TV shows library statistics"
-    >
-      <StatItem
-        label="Shows"
-        value={stats ? stats.total_shows : null}
-        loading={isLoading}
-        loadingLabel="Loading shows count"
-        icon={<Tv className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-      <StatItem
-        label="Seasons"
-        value={stats ? stats.total_seasons : null}
-        loading={isLoading}
-        loadingLabel="Loading seasons count"
-        icon={<Layers className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-      <StatItem
-        label="Episodes"
-        value={stats ? stats.total_episodes : null}
-        loading={isLoading}
-        loadingLabel="Loading episodes count"
-        icon={<ListVideo className="size-5 text-primary" aria-hidden="true" />}
-        iconBackgroundClassName="bg-primary/10"
-      />
-    </div>
+    <LibraryStats
+      name="TV shows"
+      loading={isLoading}
+      items={[
+        ["Shows", stats?.total_shows, Tv],
+        ["Seasons", stats?.total_seasons, Layers],
+        ["Episodes", stats?.total_episodes, ListVideo],
+      ]}
+    />
   );
 }
 
-type StatItemProps = {
-  label: string;
-  /** Null when the counts request failed: unknown is not zero. */
-  value: number | null;
+type LibraryStatsProps = {
+  name: string;
   loading: boolean;
-  loadingLabel: string;
-  icon: ReactNode;
-  iconBackgroundClassName: string;
+  /** A count is absent when its request failed: unknown is not zero. */
+  items: [label: string, value: number | undefined, Icon: LucideIcon][];
 };
 
-function StatItem({
-  label,
-  value,
-  loading,
-  loadingLabel,
-  icon,
-  iconBackgroundClassName,
-}: StatItemProps) {
+function LibraryStats({ name, loading, items }: LibraryStatsProps) {
   return (
-    <div className="min-w-0 rounded-lg border border-border/50 bg-card/50 p-3 sm:p-4">
-      <div className="flex items-center gap-3">
-        <div
-          className={cn(
-            "hidden size-10 shrink-0 items-center justify-center rounded-lg sm:flex",
-            iconBackgroundClassName,
-          )}
-          aria-hidden="true"
-        >
-          {icon}
-        </div>
-        {loading ? (
-          <div role="status" className="flex items-center gap-2 text-muted-foreground">
-            <Spinner size="md" tone="primary" aria-hidden="true" />
-            <span className="sr-only">{loadingLabel}</span>
-          </div>
-        ) : (
-          <div className="min-w-0">
-            <p className="text-lg font-bold text-foreground tabular-nums sm:text-2xl">
-              {value == null ? (
-                <>
-                  <span aria-hidden="true">—</span>
-                  <span className="sr-only">{`${label} count unavailable`}</span>
-                </>
-              ) : (
-                value.toLocaleString()
+    <div
+      role="group"
+      // A lone tile takes the row.
+      className={items.length === 1 ? "grid gap-4" : LIBRARY_STATS_GRID_CLASS}
+      aria-label={`${name} library statistics`}
+    >
+      {items.map(([label, value, Icon]) => (
+        <div key={label} className="min-w-0 rounded-lg border border-border/50 bg-card/50 p-3 sm:p-4">
+          <div className="flex items-center gap-3">
+            <div
+              className={cn(
+                "hidden size-10 shrink-0 items-center justify-center rounded-lg sm:flex",
+                "bg-primary/10",
               )}
-            </p>
-            <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
+              aria-hidden="true"
+            >
+              <Icon className="size-5 text-primary" aria-hidden="true" />
+            </div>
+            {loading ? (
+              <div role="status" className="flex items-center gap-2 text-muted-foreground">
+                <Spinner size="md" tone="primary" aria-hidden="true" />
+                <span className="sr-only">{`Loading ${label.toLowerCase()} count`}</span>
+              </div>
+            ) : (
+              <div className="min-w-0">
+                <p className="text-lg font-bold text-foreground tabular-nums sm:text-2xl">
+                  {value == null ? (
+                    <>
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">{`${label} count unavailable`}</span>
+                    </>
+                  ) : (
+                    value.toLocaleString()
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      ))}
     </div>
   );
 }

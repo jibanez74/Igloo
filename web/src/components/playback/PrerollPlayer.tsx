@@ -326,7 +326,6 @@ export default function PrerollPlayer({
                 </button>
                 {isMuted && (
                   <Button
-                    type="button"
                     variant="outline"
                     size="sm"
                     onClick={handleUnmute}
@@ -337,7 +336,6 @@ export default function PrerollPlayer({
                   </Button>
                 )}
                 <Button
-                  type="button"
                   ref={skipButtonRef}
                   variant="outline"
                   size="sm"
@@ -347,7 +345,6 @@ export default function PrerollPlayer({
                   Skip trailer
                 </Button>
                 <Button
-                  type="button"
                   variant="accent"
                   size="sm"
                   onClick={queue.skipAll}

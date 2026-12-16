@@ -6,7 +6,6 @@ type EmptyStateProps = {
   icon: ComponentType<LucideProps>;
   title: string;
   description?: ReactNode;
-  action?: ReactNode;
   bordered?: boolean;
   className?: string;
 };
@@ -15,7 +14,6 @@ export default function EmptyState({
   icon: Icon,
   title,
   description,
-  action,
   bordered = false,
   className,
 }: EmptyStateProps) {
@@ -31,17 +29,7 @@ export default function EmptyState({
         <Icon className="size-8 text-primary/40 sm:size-10" aria-hidden="true" />
       </div>
       <h3 className="mb-2 text-xl font-semibold text-foreground">{title}</h3>
-      {description && (
-        <p
-          className={cn(
-            "max-w-sm text-muted-foreground",
-            action && "mb-5 sm:mb-6",
-          )}
-        >
-          {description}
-        </p>
-      )}
-      {action}
+      {description && <p className="max-w-sm text-muted-foreground">{description}</p>}
     </div>
   );
 }

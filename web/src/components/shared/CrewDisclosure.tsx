@@ -22,7 +22,6 @@ export default function CrewDisclosure({ credits }: CrewDisclosureProps) {
   return (
     <div className="mt-4">
       <Button
-        type="button"
         variant="outline"
         size="sm"
         aria-expanded={expanded}
