@@ -37,6 +37,11 @@ func (c *Client) SearchAlbumsByArtist(ctx context.Context, title, artist string)
 		return nil, errors.New("album title is required")
 	}
 
+	// Bounded before the query is built, as before; SearchAlbums keeps a deadline
+	// it is given.
+	ctx, cancel := spotifyRequestContext(ctx)
+	defer cancel()
+
 	query := fmt.Sprintf("album:\"%s\"", sanitizeSpotifySearchQueryValue(title))
 	artist = strings.TrimSpace(artist)
 	if artist != "" {

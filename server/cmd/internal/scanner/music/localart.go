@@ -505,9 +505,10 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	return localCopy{dir: dir, name: name, url: url}, nil
 }
 
-// Writes through a handle openManagedDir created and verified, so a folder swapped for a
-// link after its check cannot lead the write elsewhere; the same bytes copied
-// before keep their file, which the column may point at and is never rewritten.
+// Writes through a handle openManagedDir created and verified, so a folder
+// swapped for a link after its check cannot lead the write elsewhere; the same
+// bytes copied before keep their file, which the column may point at and is
+// never rewritten.
 func saveManagedCopy(staticDir, rel, stem string, content []byte) (string, error) {
 	ext, err := helpers.ImageExtension(content[:min(len(content), 512)])
 	if err != nil {

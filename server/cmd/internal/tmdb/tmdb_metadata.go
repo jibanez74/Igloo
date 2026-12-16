@@ -249,8 +249,8 @@ func (t *tmdbClient) getMovieList(ctx context.Context, path string, params url.V
 	return response.Results, nil
 }
 
-// getDecoded decodes a 200 answer into into; any other status is an error.
-func (t *tmdbClient) getDecoded(ctx context.Context, path string, params url.Values, statusFallback string, into any) error {
+// getDecoded decodes a 200 body into out; any other status is an error.
+func (t *tmdbClient) getDecoded(ctx context.Context, path string, params url.Values, statusFallback string, out any) error {
 	body, statusCode, err := t.getJSON(ctx, t.requestURL(path, params))
 	if err != nil {
 		return err
@@ -258,7 +258,7 @@ func (t *tmdbClient) getDecoded(ctx context.Context, path string, params url.Val
 	if statusCode != http.StatusOK {
 		return tmdbStatusError(statusCode, statusFallback)
 	}
-	return json.Unmarshal(body, into)
+	return json.Unmarshal(body, out)
 }
 
 func (t *tmdbClient) getJSON(ctx context.Context, requestURL string) ([]byte, int, error) {
