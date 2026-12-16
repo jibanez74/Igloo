@@ -182,29 +182,11 @@ func (app *Application) FixAlbumMatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *Application) ResetAlbumMatch(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseIDParam(w, r, "id", "invalid album id")
-	if !ok {
-		return
-	}
-	err := app.MusicMatches.ResetAlbumMatch(r.Context(), id)
-	if err != nil {
-		app.writeMusicMatchError(w, err, "album", "")
-		return
-	}
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Album match reset"})
+	app.runMusicMatchAction(w, r, "album", "Album match reset", app.MusicMatches.ResetAlbumMatch)
 }
 
 func (app *Application) RefreshAlbum(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseIDParam(w, r, "id", "invalid album id")
-	if !ok {
-		return
-	}
-	err := app.MusicMatches.RefreshAlbum(r.Context(), id)
-	if err != nil {
-		app.writeMusicMatchError(w, err, "album", "")
-		return
-	}
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Album refresh queued"})
+	app.runMusicMatchAction(w, r, "album", "Album refresh queued", app.MusicMatches.RefreshAlbum)
 }
 
 // A result is marked when it is the artist's own match, or, for Spotify, when
@@ -364,27 +346,23 @@ func (app *Application) FixMusicianMatch(w http.ResponseWriter, r *http.Request)
 }
 
 func (app *Application) ResetMusicianMatch(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseIDParam(w, r, "id", "invalid musician id")
-	if !ok {
-		return
-	}
-	err := app.MusicMatches.ResetMusicianMatch(r.Context(), id)
-	if err != nil {
-		app.writeMusicMatchError(w, err, "musician", "")
-		return
-	}
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Musician match reset"})
+	app.runMusicMatchAction(w, r, "musician", "Musician match reset", app.MusicMatches.ResetMusicianMatch)
 }
 
 func (app *Application) RefreshMusician(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseIDParam(w, r, "id", "invalid musician id")
+	app.runMusicMatchAction(w, r, "musician", "Musician refresh queued", app.MusicMatches.RefreshMusician)
+}
+
+// runMusicMatchAction answers the reset and refresh routes, which take only the id.
+func (app *Application) runMusicMatchAction(w http.ResponseWriter, r *http.Request, kind, done string, action func(context.Context, int64) error) {
+	id, ok := parseIDParam(w, r, "id", "invalid "+kind+" id")
 	if !ok {
 		return
 	}
-	err := app.MusicMatches.RefreshMusician(r.Context(), id)
+	err := action(r.Context(), id)
 	if err != nil {
-		app.writeMusicMatchError(w, err, "musician", "")
+		app.writeMusicMatchError(w, err, kind, "")
 		return
 	}
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Musician refresh queued"})
+	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: done})
 }
