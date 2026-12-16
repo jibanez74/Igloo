@@ -21,11 +21,7 @@ func (app *Application) GetShowEpisode(w http.ResponseWriter, r *http.Request) {
 
 	row, err := app.Queries.GetShowEpisodePlaybackDetails(r.Context(), media.ID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(media.notFoundMessage()), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to get episode", "failed to fetch episode from server", "media", media.String())
+		app.lookupFailed(w, err, media.notFoundMessage(), "failed to get episode", "failed to fetch episode from server", "media", media.String())
 		return
 	}
 
@@ -101,11 +97,7 @@ func (app *Application) GetShowEpisodeTechnicalDetails(w http.ResponseWriter, r 
 
 	file, err := qtx.GetShowFileForEpisode(ctx, media.ID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(media.notFoundMessage()), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to get episode file", fetchTechnicalDetailsMessage, "media", media.String())
+		app.lookupFailed(w, err, media.notFoundMessage(), "failed to get episode file", fetchTechnicalDetailsMessage, "media", media.String())
 		return
 	}
 
@@ -183,10 +175,7 @@ func (s showEpisodeWatchProgressStore) exists(ctx context.Context, id int64) (bo
 
 func (s showEpisodeWatchProgressStore) get(ctx context.Context, userID int64, id int64) (watchProgressRow, error) {
 	row, err := s.q.GetShowEpisodeWatchProgress(ctx, database.GetShowEpisodeWatchProgressParams{UserID: userID, EpisodeID: id})
-	if err != nil {
-		return watchProgressRow{}, err
-	}
-	return watchProgressRow{ProgressSec: row.ProgressSec, DurationSec: row.DurationSec, Watched: row.Watched, UpdatedAt: row.UpdatedAt}, nil
+	return watchProgressRow(row), err
 }
 
 func (s showEpisodeWatchProgressStore) upsert(ctx context.Context, write watchProgressWrite) error {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os/exec"
 	"strconv"
 	"strings"
 )
@@ -33,15 +32,10 @@ func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (flo
 		return 0, fmt.Errorf("start must be greater than zero")
 	}
 
-	cmd := exec.CommandContext(ctx, f.bin, seekLandingArgs(params)...)
-	cmd.SysProcAttr = childProcessAttributes()
 	var stdout bytes.Buffer
-	var stderr subtitleStderr
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := f.run(ctx, "ffmpeg seek measurement failed", seekLandingArgs(params), &stdout)
 	if err != nil {
-		return 0, commandError("ffmpeg seek measurement failed", ctx, err, stderr.String())
+		return 0, err
 	}
 
 	firstPTS := framecrcFirstPTS(stdout.Bytes())

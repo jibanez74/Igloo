@@ -49,12 +49,9 @@ type watchProgressResponse struct {
 	UpdatedAt   *string  `json:"updated_at"`
 }
 
-type watchProgressRow struct {
-	ProgressSec float64
-	DurationSec float64
-	Watched     bool
-	UpdatedAt   string
-}
+// The movie and episode progress rows have the same fields; the movie row type
+// stands for both.
+type watchProgressRow = database.GetMovieWatchProgressRow
 
 // SaveSessionID and SaveSequence let the store reject a stale write.
 type watchProgressWrite struct {
@@ -86,11 +83,7 @@ func (s movieWatchProgressStore) exists(ctx context.Context, id int64) (bool, er
 }
 
 func (s movieWatchProgressStore) get(ctx context.Context, userID int64, id int64) (watchProgressRow, error) {
-	row, err := s.q.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{UserID: userID, MovieID: id})
-	if err != nil {
-		return watchProgressRow{}, err
-	}
-	return watchProgressRow{ProgressSec: row.ProgressSec, DurationSec: row.DurationSec, Watched: row.Watched, UpdatedAt: row.UpdatedAt}, nil
+	return s.q.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{UserID: userID, MovieID: id})
 }
 
 func (s movieWatchProgressStore) upsert(ctx context.Context, write watchProgressWrite) error {

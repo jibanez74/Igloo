@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"math/rand/v2"
 	"net/http"
 	"time"
@@ -63,11 +61,7 @@ func (app *Application) GetMoviePreroll(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	movie, err := app.Queries.GetMovieByID(ctx, media.ID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to load movie for preroll", prerollQueueFailedMessage, "movie_id", media.ID)
+		app.lookupFailed(w, err, movieNotFoundMessage, "failed to load movie for preroll", prerollQueueFailedMessage, "movie_id", media.ID)
 		return
 	}
 

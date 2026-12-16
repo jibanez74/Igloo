@@ -117,6 +117,8 @@ func (f *ffmpeg) ExtractCachedSubtitleAsWebVTT(ctx context.Context, cachePath st
 }
 
 func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) ([]byte, error) {
+	// Not f.run: the whole stderr is kept, so commandError trims it before taking
+	// its tail.
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	var stdout, stderr bytes.Buffer
@@ -169,13 +171,19 @@ func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExt
 	}
 	args = append(args, "-f", "matroska", params.OutputPath)
 
+	return f.run(ctx, "ffmpeg subtitle track extraction failed", args, nil)
+}
+
+// run runs ffmpeg to the end; a failure carries action and the stderr tail.
+func (f *ffmpeg) run(ctx context.Context, action string, args []string, stdout io.Writer) error {
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
-	stderr := &subtitleStderr{}
-	cmd.Stderr = stderr
+	cmd.Stdout = stdout
+	var stderr subtitleStderr
+	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if err != nil {
-		return commandError("ffmpeg subtitle track extraction failed", ctx, err, stderr.String())
+		return commandError(action, ctx, err, stderr.String())
 	}
 	return nil
 }

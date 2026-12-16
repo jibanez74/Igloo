@@ -184,23 +184,14 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	}
 
 	if !copyVideo {
-		if useNvidiaCUDAFilters {
-			args = append(args,
-				"-init_hw_device", "cuda="+hlsNvidiaCUDADeviceName,
-				"-filter_hw_device", hlsNvidiaCUDADeviceName,
-			)
-		}
-		if useIntelQSVScale {
-			args = append(args,
-				"-init_hw_device", "qsv="+hlsIntelQSVDeviceName,
-				"-filter_hw_device", hlsIntelQSVDeviceName,
-			)
-		}
-		if useAppleVTTonemap {
-			args = append(args,
-				"-init_hw_device", "videotoolbox="+hlsAppleVTDeviceName,
-				"-filter_hw_device", hlsAppleVTDeviceName,
-			)
+		// The three chains need different devices, so at most one is set.
+		switch {
+		case useNvidiaCUDAFilters:
+			args = append(args, "-init_hw_device", "cuda="+hlsNvidiaCUDADeviceName, "-filter_hw_device", hlsNvidiaCUDADeviceName)
+		case useIntelQSVScale:
+			args = append(args, "-init_hw_device", "qsv="+hlsIntelQSVDeviceName, "-filter_hw_device", hlsIntelQSVDeviceName)
+		case useAppleVTTonemap:
+			args = append(args, "-init_hw_device", "videotoolbox="+hlsAppleVTDeviceName, "-filter_hw_device", hlsAppleVTDeviceName)
 		}
 		// -hwaccel without -hwaccel_output_format falls back to software decode
 		// transparently and leaves frames in system memory, so the filter chains

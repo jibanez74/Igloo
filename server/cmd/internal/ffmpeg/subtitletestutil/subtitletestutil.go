@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -165,30 +166,22 @@ func BuildFixtures(ffmpegPath string, dir string) (Fixtures, error) {
 	video := []string{"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=12"}
 	h264 := []string{"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "48"}
 	commands := [][]string{
-		concat(video, []string{"-i", supPath, "-i", srtPath,
+		slices.Concat(video, []string{"-i", supPath, "-i", srtPath,
 			"-map", "0:v", "-map", "1:s", "-map", "2:s", "-map", "1:s"}, h264, []string{
 			"-c:s:0", "copy", "-c:s:1", "copy", "-c:s:2", "dvdsub",
 			"-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=spa", "-metadata:s:s:2", "language=fre",
 			"-copyts", fixtures.Matroska}),
-		concat(video, []string{"-i", srtPath, "-map", "0:v", "-map", "1:s"}, h264, []string{
+		slices.Concat(video, []string{"-i", srtPath, "-map", "0:v", "-map", "1:s"}, h264, []string{
 			"-c:s", "mov_text", "-metadata:s:s:0", "language=ger", "-copyts", fixtures.MP4}),
 		{"-i", fixtures.Matroska, "-map", "0", "-c", "copy", "-output_ts_offset", "2", fixtures.ShiftedMatroska},
 	}
 	for _, args := range commands {
-		output, runErr := exec.Command(ffmpegPath, concat([]string{"-y", "-v", "error", "-nostdin"}, args)...).CombinedOutput()
+		output, runErr := exec.Command(ffmpegPath, slices.Concat([]string{"-y", "-v", "error", "-nostdin"}, args)...).CombinedOutput()
 		if runErr != nil {
 			return Fixtures{}, fmt.Errorf("ffmpeg %q: %w: %s", args, runErr, strings.TrimSpace(string(output)))
 		}
 	}
 	return fixtures, nil
-}
-
-func concat(parts ...[]string) []string {
-	var out []string
-	for _, part := range parts {
-		out = append(out, part...)
-	}
-	return out
 }
 
 func PacketTimes(ffprobePath string, path string, streamIndex int) ([]float64, error) {
