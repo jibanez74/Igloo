@@ -63,11 +63,6 @@ func (credits *compoundArtistCredits) dedupe() {
 // Little Feat.
 var featuredPattern = regexp.MustCompile(`(?i)(?:[ ]+[(\[]?|[(\[])[ ]*(?:featuring|feat\.|ft\.)[ ]+`)
 
-func splitFeatured(value string) (string, string) {
-	main, clauses := featuredClauses(value)
-	return main, strings.Join(clauses, " & ")
-}
-
 // Splits a credit into its main part and one clause per marker, in the tag's
 // order. A bracketed clause ends at the bracket that closes it, counting nested
 // ones; what follows stays with the main part. Known separator-holding names

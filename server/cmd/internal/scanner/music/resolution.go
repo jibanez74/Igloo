@@ -265,7 +265,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 			albumArtist = variousArtists
 		}
 		if albumArtist == "" {
-			albumArtist, _ = splitFeatured(artistTag)
+			albumArtist, _ = featuredClauses(artistTag)
 		}
 		resolved.album = &resolvedAlbum{title: strings.TrimSpace(tags.Album), sortTitle: strings.TrimSpace(sortAlbum), albumArtist: strings.TrimSpace(albumArtist)}
 	}
