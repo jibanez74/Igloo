@@ -475,7 +475,11 @@ func sessionPlaylistDurationSec(session *HLSSession) float64 {
 	if session.StartSec <= 0 {
 		return session.DurationSec
 	}
-	return max(session.DurationSec-session.StartSec, 0)
+	remaining := session.DurationSec - session.StartSec
+	if remaining > 0 {
+		return remaining
+	}
+	return 0
 }
 
 func isHLSCapacityError(err error) bool {

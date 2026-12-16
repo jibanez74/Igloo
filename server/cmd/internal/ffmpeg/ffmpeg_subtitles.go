@@ -117,10 +117,16 @@ func (f *ffmpeg) ExtractCachedSubtitleAsWebVTT(ctx context.Context, cachePath st
 }
 
 func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) ([]byte, error) {
-	var stdout bytes.Buffer
-	err := f.run(ctx, "ffmpeg subtitle extraction failed", args, &stdout)
+	// Not f.run: the whole stderr is kept, so commandError trims it before taking
+	// its tail.
+	cmd := exec.CommandContext(ctx, f.bin, args...)
+	cmd.SysProcAttr = childProcessAttributes()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
 	if err != nil {
-		return nil, err
+		return nil, commandError("ffmpeg subtitle extraction failed", ctx, err, stderr.String())
 	}
 
 	out := stdout.Bytes()

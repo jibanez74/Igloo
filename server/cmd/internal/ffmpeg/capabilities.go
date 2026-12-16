@@ -263,7 +263,8 @@ func runEncodeProbe(bin, hwDevice, source, filter, encoder string, encoderArgs .
 	if filter != "" {
 		args = append(args, "-vf", filter)
 	}
-	args = append(append(append(args, "-c:v", encoder), encoderArgs...), "-f", "null", "-")
+	args = append(args, "-c:v", encoder)
+	args = append(append(args, encoderArgs...), "-f", "null", "-")
 	_, err := runFFmpegProbe(bin, args...)
 	return err
 }
