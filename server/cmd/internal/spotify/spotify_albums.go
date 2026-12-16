@@ -37,22 +37,14 @@ func (c *Client) SearchAlbumsByArtist(ctx context.Context, title, artist string)
 		return nil, errors.New("album title is required")
 	}
 
-	ctx, cancel := spotifyRequestContext(ctx)
-	defer cancel()
-
 	query := fmt.Sprintf("album:\"%s\"", sanitizeSpotifySearchQueryValue(title))
 	artist = strings.TrimSpace(artist)
 	if artist != "" {
 		query += fmt.Sprintf(" artist:\"%s\"", sanitizeSpotifySearchQueryValue(artist))
 	}
-	results, err := c.search(ctx, query, "album", spotifyAlbumSearchLimit)
-	if err != nil {
-		return nil, fmt.Errorf("spotify album search failed: %w", err)
-	}
-	if results.Albums == nil {
-		return []SimpleAlbum{}, nil
-	}
-	return results.Albums.Items, nil
+	// The query is never blank and has no outer spaces, so SearchAlbums sends
+	// it as built.
+	return c.SearchAlbums(ctx, query)
 }
 
 func (c *Client) GetAlbum(ctx context.Context, id ID) (*FullAlbum, error) {
