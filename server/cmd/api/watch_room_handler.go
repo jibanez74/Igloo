@@ -466,11 +466,7 @@ func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {
 
 	_, err := app.Queries.GetWatchRoomByID(r.Context(), roomID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to fetch watch room for join", internalServerErrorMessage, "room_id", roomID)
+		app.lookupFailed(w, err, "room not found", "failed to fetch watch room for join", internalServerErrorMessage, "room_id", roomID)
 		return
 	}
 
@@ -501,11 +497,7 @@ func (app *Application) DeleteWatchRoom(w http.ResponseWriter, r *http.Request) 
 
 	ownerUserID, err := app.Queries.GetWatchRoomByID(r.Context(), roomID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to fetch watch room for delete", internalServerErrorMessage, "room_id", roomID)
+		app.lookupFailed(w, err, "room not found", "failed to fetch watch room for delete", internalServerErrorMessage, "room_id", roomID)
 		return
 	}
 
@@ -552,11 +544,7 @@ func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Re
 
 	ownerUserID, err := app.Queries.GetWatchRoomByID(r.Context(), roomID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to fetch watch room for member update", internalServerErrorMessage, "room_id", roomID)
+		app.lookupFailed(w, err, "room not found", "failed to fetch watch room for member update", internalServerErrorMessage, "room_id", roomID)
 		return
 	}
 	if ownerUserID != userID {
@@ -691,11 +679,7 @@ func (app *Application) LeaveWatchRoom(w http.ResponseWriter, r *http.Request) {
 
 	ownerUserID, err := app.Queries.GetWatchRoomByID(r.Context(), roomID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to fetch watch room for leave", internalServerErrorMessage, "room_id", roomID)
+		app.lookupFailed(w, err, "room not found", "failed to fetch watch room for leave", internalServerErrorMessage, "room_id", roomID)
 		return
 	}
 	if ownerUserID == userID {
