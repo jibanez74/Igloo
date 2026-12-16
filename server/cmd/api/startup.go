@@ -295,11 +295,8 @@ func (app *Application) validateMediaDir(mediaType string, dir *sql.NullString) 
 }
 
 func (app *Application) InitLogger() error {
-	debug := app.Config.Debug
 	logToStdout := app.Config.LogToStdout
-
 	logsDir := app.Config.LogsDir
-
 	if !logToStdout {
 		_, err := helpers.GetOrCreateDir(logsDir)
 		if err != nil {
@@ -308,7 +305,7 @@ func (app *Application) InitLogger() error {
 	}
 
 	logger, closer, err := applogger.New(&applogger.LoggerConfig{
-		Debug:   debug,
+		Debug:   app.Config.Debug,
 		Stdout:  logToStdout,
 		LogDir:  logsDir,
 		LogFile: "igloo.log",
@@ -348,15 +345,12 @@ func (app *Application) InitDefaultUser(ctx context.Context) error {
 		return fmt.Errorf("failed to hash password: %v", err)
 	}
 
-	params := database.CreateUserParams{
+	_, err = app.Queries.CreateUser(ctx, database.CreateUserParams{
 		Name:     app.Config.DefaultAdminName,
 		Email:    app.Config.DefaultAdminEmail,
 		Password: hashedPassword,
 		IsAdmin:  true,
-		Avatar:   sql.NullString{Valid: false},
-	}
-
-	_, err = app.Queries.CreateUser(ctx, params)
+	})
 	if err != nil {
 		return fmt.Errorf("failed to create default admin user: %v", err)
 	}
