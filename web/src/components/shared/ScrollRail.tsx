@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Slot } from "radix-ui";
 import { Button } from "@/components/ui/button";
@@ -44,11 +38,8 @@ function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
 
     const measure = () => {
       const start = el.scrollLeft > EDGE_TOLERANCE_PX;
-      const end =
-        el.scrollLeft + el.clientWidth < el.scrollWidth - EDGE_TOLERANCE_PX;
-      setEdges(prev =>
-        prev.start === start && prev.end === end ? prev : { start, end },
-      );
+      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - EDGE_TOLERANCE_PX;
+      setEdges(prev => prev.start === start && prev.end === end ? prev : { start, end });
     };
 
     measure();
@@ -74,7 +65,6 @@ function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
     childListObserver.observe(el, { childList: true });
     el.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
-
     return () => {
       resizeObserver.disconnect();
       childListObserver.disconnect();
@@ -82,7 +72,6 @@ function useScrollEdges(ref: RefObject<HTMLElement | null>): ScrollEdges {
       window.removeEventListener("resize", measure);
     };
   }, [ref]);
-
   return edges;
 }
 
@@ -120,7 +109,6 @@ export default function ScrollRail({
     if (!canScroll && !showArrows) return null;
     const Icon = side === "start" ? ChevronLeft : ChevronRight;
     const direction = side === "start" ? "left" : "right";
-
     return (
       <div
         data-rail-edge={side}
@@ -128,9 +116,7 @@ export default function ScrollRail({
         className={cn(
           SCROLL_RAIL_EDGE_CLASS,
           edgeInsetClassName,
-          side === "start"
-            ? "left-0 justify-start pl-1"
-            : "right-0 justify-end pr-1",
+          side === "start" ? "left-0 justify-start pl-1" : "right-0 justify-end pr-1",
           canScroll && (side === "start" ? "bg-linear-to-r" : "bg-linear-to-l"),
         )}
       >
@@ -152,13 +138,9 @@ export default function ScrollRail({
       </div>
     );
   };
-
   return (
     <div className={SCROLL_RAIL_BLEED_CLASS}>
-      <Scroller
-        ref={scrollerRef}
-        className={cn(SCROLL_RAIL_SCROLLER_CLASS, className)}
-      >
+      <Scroller ref={scrollerRef} className={cn(SCROLL_RAIL_SCROLLER_CLASS, className)}>
         {children}
       </Scroller>
       {renderEdge("start")}

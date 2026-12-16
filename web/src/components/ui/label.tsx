@@ -2,9 +2,7 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-type LabelProps = React.ComponentProps<"label"> & {
-  tone?: "default" | "muted";
-};
+type LabelProps = React.ComponentProps<"label"> & { tone?: "default" | "muted" };
 
 function Label({ className, tone = "default", ...props }: LabelProps) {
   return (

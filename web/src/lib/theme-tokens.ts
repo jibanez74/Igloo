@@ -13,9 +13,7 @@ export interface ThemeToken {
 // Duplicated by the generated anti-flash script in index.html.
 export const THEME_STORAGE_KEY = "igloo-theme";
 
-export const ROOT_ONLY_TOKENS: Record<string, ThemeToken> = {
-  "--radius": { value: "0.625rem" },
-};
+export const ROOT_ONLY_TOKENS: Record<string, ThemeToken> = { "--radius": { value: "0.625rem" } };
 
 export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
   light: {
@@ -29,48 +27,23 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#0A1322",
       comment: "navy ink #0A1322",
     },
-    "--card": {
-      value: "oklch(1 0 0)",
-      hex: "#FFFFFF",
-      comment: "surfaceRaised #FFFFFF",
-    },
-    "--card-foreground": {
-      value: "oklch(0.187 0.034 260.2)",
-      hex: "#0A1322",
-    },
-    "--popover": {
-      value: "oklch(1 0 0)",
-      hex: "#FFFFFF",
-      comment: "surfaceOverlay #FFFFFF",
-    },
-    "--popover-foreground": {
-      value: "oklch(0.187 0.034 260.2)",
-      hex: "#0A1322",
-    },
+    "--card": { value: "oklch(1 0 0)", hex: "#FFFFFF", comment: "surfaceRaised #FFFFFF" },
+    "--card-foreground": { value: "oklch(0.187 0.034 260.2)", hex: "#0A1322" },
+    "--popover": { value: "oklch(1 0 0)", hex: "#FFFFFF", comment: "surfaceOverlay #FFFFFF" },
+    "--popover-foreground": { value: "oklch(0.187 0.034 260.2)", hex: "#0A1322" },
     "--primary": {
       value: "oklch(0.5 0.1193 242.7)",
       hex: "#0369A1",
       comment: "deeper glacier #0369A1 (AA on white text)",
     },
-    "--primary-foreground": {
-      value: "oklch(1 0 0)",
-      hex: "#FFFFFF",
-      comment: "onPrimary #FFFFFF",
-    },
+    "--primary-foreground": { value: "oklch(1 0 0)", hex: "#FFFFFF", comment: "onPrimary #FFFFFF" },
     "--secondary": {
       value: "oklch(0.942 0.017 248)",
       hex: "#E3EDF7",
       comment: "cool surface #E3EDF7",
     },
-    "--secondary-foreground": {
-      value: "oklch(0.187 0.034 260.2)",
-      hex: "#0A1322",
-    },
-    "--muted": {
-      value: "oklch(0.942 0.017 248)",
-      hex: "#E3EDF7",
-      comment: "cool surface #E3EDF7",
-    },
+    "--secondary-foreground": { value: "oklch(0.187 0.034 260.2)", hex: "#0A1322" },
+    "--muted": { value: "oklch(0.942 0.017 248)", hex: "#E3EDF7", comment: "cool surface #E3EDF7" },
     "--muted-foreground": {
       value: "oklch(0.446 0.037 257.3)",
       hex: "#475569",
@@ -81,91 +54,36 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#E3EDF7",
       comment: "cool surface #E3EDF7",
     },
-    "--accent-foreground": {
-      value: "oklch(0.187 0.034 260.2)",
-      hex: "#0A1322",
-    },
+    "--accent-foreground": { value: "oklch(0.187 0.034 260.2)", hex: "#0A1322" },
     "--destructive": {
       value: "oklch(0.505 0.19 27.5)",
       hex: "#B91C1C",
       comment: "danger #B91C1C — 4.9:1 on its own /10 tint",
     },
-    "--border": {
-      value: "oklch(0.879 0.026 250)",
-      hex: "#CBD9E8",
-      comment: "#CBD9E8",
-    },
-    "--input": {
-      value: "oklch(0.879 0.026 250)",
-      hex: "#CBD9E8",
-      comment: "#CBD9E8",
-    },
+    "--border": { value: "oklch(0.879 0.026 250)", hex: "#CBD9E8", comment: "#CBD9E8" },
+    "--input": { value: "oklch(0.879 0.026 250)", hex: "#CBD9E8", comment: "#CBD9E8" },
     "--ring": {
       value: "oklch(0.685 0.148 237.32)",
       hex: "#0EA5E9",
       comment: "glacier #0EA5E9 — one focus color",
     },
-    "--chart-1": {
-      value: "oklch(0.685 0.148 237.32)",
-      hex: "#0EA5E9",
-      comment: "glacier",
-    },
-    "--chart-2": {
-      value: "oklch(0.6002 0.1038 184.7)",
-      hex: "#0D9488",
-      comment: "teal",
-    },
-    "--chart-3": {
-      value: "oklch(0.7686 0.1647 70.1)",
-      hex: "#F59E0B",
-      comment: "aurora",
-    },
-    "--chart-4": {
-      value: "oklch(0.487 0.097 163.5)",
-      hex: "#167050",
-      comment: "success",
-    },
-    "--chart-5": {
-      value: "oklch(0.577 0.215 27.3)",
-      hex: "#DC2626",
-      comment: "danger",
-    },
-    "--sidebar": {
-      value: "oklch(0.954 0.015 248)",
-      hex: "#E8F1FA",
-      comment: "#E8F1FA",
-    },
-    "--sidebar-foreground": {
-      value: "oklch(0.187 0.034 260.2)",
-      hex: "#0A1322",
-    },
+    "--chart-1": { value: "oklch(0.685 0.148 237.32)", hex: "#0EA5E9", comment: "glacier" },
+    "--chart-2": { value: "oklch(0.6002 0.1038 184.7)", hex: "#0D9488", comment: "teal" },
+    "--chart-3": { value: "oklch(0.7686 0.1647 70.1)", hex: "#F59E0B", comment: "aurora" },
+    "--chart-4": { value: "oklch(0.487 0.097 163.5)", hex: "#167050", comment: "success" },
+    "--chart-5": { value: "oklch(0.577 0.215 27.3)", hex: "#DC2626", comment: "danger" },
+    "--sidebar": { value: "oklch(0.954 0.015 248)", hex: "#E8F1FA", comment: "#E8F1FA" },
+    "--sidebar-foreground": { value: "oklch(0.187 0.034 260.2)", hex: "#0A1322" },
     "--sidebar-primary": {
       value: "oklch(0.5 0.1193 242.7)",
       hex: "#0369A1",
       comment: "glacier #0369A1",
     },
-    "--sidebar-primary-foreground": {
-      value: "oklch(1 0 0)",
-      hex: "#FFFFFF",
-    },
-    "--sidebar-accent": {
-      value: "oklch(1 0 0)",
-      hex: "#FFFFFF",
-      comment: "surfaceRaised #FFFFFF",
-    },
-    "--sidebar-accent-foreground": {
-      value: "oklch(0.187 0.034 260.2)",
-      hex: "#0A1322",
-    },
-    "--sidebar-border": {
-      value: "oklch(0.879 0.026 250)",
-      hex: "#CBD9E8",
-    },
-    "--sidebar-ring": {
-      value: "oklch(0.685 0.148 237.32)",
-      hex: "#0EA5E9",
-      comment: "glacier",
-    },
+    "--sidebar-primary-foreground": { value: "oklch(1 0 0)", hex: "#FFFFFF" },
+    "--sidebar-accent": { value: "oklch(1 0 0)", hex: "#FFFFFF", comment: "surfaceRaised #FFFFFF" },
+    "--sidebar-accent-foreground": { value: "oklch(0.187 0.034 260.2)", hex: "#0A1322" },
+    "--sidebar-border": { value: "oklch(0.879 0.026 250)", hex: "#CBD9E8" },
+    "--sidebar-ring": { value: "oklch(0.685 0.148 237.32)", hex: "#0EA5E9", comment: "glacier" },
     "--aurora": {
       value: "oklch(0.7686 0.1647 70.1)",
       hex: "#F59E0B",
@@ -181,11 +99,7 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#167050",
       comment: "deep glacier green #167050 — ≥4.5:1 on canvas, card, and /15 tints",
     },
-    "--accent-teal": {
-      value: "oklch(0.6002 0.1038 184.7)",
-      hex: "#0D9488",
-      comment: "#0D9488",
-    },
+    "--accent-teal": { value: "oklch(0.6002 0.1038 184.7)", hex: "#0D9488", comment: "#0D9488" },
     "--destructive-foreground": {
       value: "oklch(1 0 0)",
       hex: "#FFFFFF",
@@ -228,24 +142,14 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#15233A",
       comment: "surfaceRaised #15233A",
     },
-    "--card-foreground": {
-      value: "oklch(0.984 0.003 247.9)",
-      hex: "#F8FAFC",
-    },
+    "--card-foreground": { value: "oklch(0.984 0.003 247.9)", hex: "#F8FAFC" },
     "--popover": {
       value: "oklch(0.289 0.053 259.7)",
       hex: "#1B2B45",
       comment: "surfaceOverlay #1B2B45",
     },
-    "--popover-foreground": {
-      value: "oklch(0.984 0.003 247.9)",
-      hex: "#F8FAFC",
-    },
-    "--primary": {
-      value: "oklch(0.754 0.139 232.7)",
-      hex: "#38BDF8",
-      comment: "glacier #38BDF8",
-    },
+    "--popover-foreground": { value: "oklch(0.984 0.003 247.9)", hex: "#F8FAFC" },
+    "--primary": { value: "oklch(0.754 0.139 232.7)", hex: "#38BDF8", comment: "glacier #38BDF8" },
     "--primary-foreground": {
       value: "oklch(0.183 0.03 251.4)",
       hex: "#08131F",
@@ -256,29 +160,15 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#0F1A2E",
       comment: "surface #0F1A2E",
     },
-    "--secondary-foreground": {
-      value: "oklch(0.984 0.003 247.9)",
-      hex: "#F8FAFC",
-    },
-    "--muted": {
-      value: "oklch(0.219 0.043 261.6)",
-      hex: "#0F1A2E",
-      comment: "surface #0F1A2E",
-    },
+    "--secondary-foreground": { value: "oklch(0.984 0.003 247.9)", hex: "#F8FAFC" },
+    "--muted": { value: "oklch(0.219 0.043 261.6)", hex: "#0F1A2E", comment: "surface #0F1A2E" },
     "--muted-foreground": {
       value: "oklch(0.66 0.045 255.1)",
       hex: "#8094AE",
       comment: "textMuted #8094AE",
     },
-    "--accent": {
-      value: "oklch(0.219 0.043 261.6)",
-      hex: "#0F1A2E",
-      comment: "surface #0F1A2E",
-    },
-    "--accent-foreground": {
-      value: "oklch(0.984 0.003 247.9)",
-      hex: "#F8FAFC",
-    },
+    "--accent": { value: "oklch(0.219 0.043 261.6)", hex: "#0F1A2E", comment: "surface #0F1A2E" },
+    "--accent-foreground": { value: "oklch(0.984 0.003 247.9)", hex: "#F8FAFC" },
     "--destructive": {
       value: "oklch(0.711 0.166 22.2)",
       hex: "#F87171",
@@ -289,75 +179,29 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#24354E",
       comment: "#24354E — a quiet line: 1.5:1 on the canvas, 1.27:1 on a card",
     },
-    "--input": {
-      value: "oklch(1 0 0 / 8%)",
-      comment: "borderSubtle",
-    },
+    "--input": { value: "oklch(1 0 0 / 8%)", comment: "borderSubtle" },
     "--ring": {
       value: "oklch(0.754 0.139 232.7)",
       hex: "#38BDF8",
       comment: "glacier — one focus color",
     },
-    "--chart-1": {
-      value: "oklch(0.754 0.139 232.7)",
-      hex: "#38BDF8",
-      comment: "glacier",
-    },
-    "--chart-2": {
-      value: "oklch(0.7845 0.1325 181.9)",
-      hex: "#2DD4BF",
-      comment: "teal",
-    },
-    "--chart-3": {
-      value: "oklch(0.7686 0.1647 70.1)",
-      hex: "#F59E0B",
-      comment: "aurora",
-    },
-    "--chart-4": {
-      value: "oklch(0.7729 0.1535 163.2)",
-      hex: "#34D399",
-      comment: "success",
-    },
-    "--chart-5": {
-      value: "oklch(0.711 0.166 22.2)",
-      hex: "#F87171",
-      comment: "danger",
-    },
-    "--sidebar": {
-      value: "oklch(0.219 0.043 261.6)",
-      hex: "#0F1A2E",
-      comment: "surface #0F1A2E",
-    },
-    "--sidebar-foreground": {
-      value: "oklch(0.984 0.003 247.9)",
-      hex: "#F8FAFC",
-    },
-    "--sidebar-primary": {
-      value: "oklch(0.754 0.139 232.7)",
-      hex: "#38BDF8",
-      comment: "glacier",
-    },
-    "--sidebar-primary-foreground": {
-      value: "oklch(0.183 0.03 251.4)",
-      hex: "#08131F",
-    },
+    "--chart-1": { value: "oklch(0.754 0.139 232.7)", hex: "#38BDF8", comment: "glacier" },
+    "--chart-2": { value: "oklch(0.7845 0.1325 181.9)", hex: "#2DD4BF", comment: "teal" },
+    "--chart-3": { value: "oklch(0.7686 0.1647 70.1)", hex: "#F59E0B", comment: "aurora" },
+    "--chart-4": { value: "oklch(0.7729 0.1535 163.2)", hex: "#34D399", comment: "success" },
+    "--chart-5": { value: "oklch(0.711 0.166 22.2)", hex: "#F87171", comment: "danger" },
+    "--sidebar": { value: "oklch(0.219 0.043 261.6)", hex: "#0F1A2E", comment: "surface #0F1A2E" },
+    "--sidebar-foreground": { value: "oklch(0.984 0.003 247.9)", hex: "#F8FAFC" },
+    "--sidebar-primary": { value: "oklch(0.754 0.139 232.7)", hex: "#38BDF8", comment: "glacier" },
+    "--sidebar-primary-foreground": { value: "oklch(0.183 0.03 251.4)", hex: "#08131F" },
     "--sidebar-accent": {
       value: "oklch(0.256 0.048 259.9)",
       hex: "#15233A",
       comment: "surfaceRaised",
     },
-    "--sidebar-accent-foreground": {
-      value: "oklch(0.984 0.003 247.9)",
-      hex: "#F8FAFC",
-    },
-    "--sidebar-border": {
-      value: "oklch(1 0 0 / 8%)",
-    },
-    "--sidebar-ring": {
-      value: "oklch(0.754 0.139 232.7)",
-      hex: "#38BDF8",
-      comment: "glacier",
-    },
+    "--sidebar-accent-foreground": { value: "oklch(0.984 0.003 247.9)", hex: "#F8FAFC" },
+    "--sidebar-border": { value: "oklch(1 0 0 / 8%)" },
+    "--sidebar-ring": { value: "oklch(0.754 0.139 232.7)", hex: "#38BDF8", comment: "glacier" },
     "--aurora": {
       value: "oklch(0.7686 0.1647 70.1)",
       hex: "#F59E0B",
@@ -368,16 +212,8 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
       hex: "#08131F",
       comment: "onAurora #08131F",
     },
-    "--success": {
-      value: "oklch(0.7729 0.1535 163.2)",
-      hex: "#34D399",
-      comment: "#34D399",
-    },
-    "--accent-teal": {
-      value: "oklch(0.7845 0.1325 181.9)",
-      hex: "#2DD4BF",
-      comment: "#2DD4BF",
-    },
+    "--success": { value: "oklch(0.7729 0.1535 163.2)", hex: "#34D399", comment: "#34D399" },
+    "--accent-teal": { value: "oklch(0.7845 0.1325 181.9)", hex: "#2DD4BF", comment: "#2DD4BF" },
     "--destructive-foreground": {
       value: "oklch(0.183 0.03 251.4)",
       hex: "#08131F",
@@ -408,12 +244,8 @@ export const THEME_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
 
 /** 50% black reads as a haze on the light canvas, so light gets 15%. */
 export const ELEVATION_TOKENS: Record<ThemeName, Record<string, ThemeToken>> = {
-  light: {
-    "--elevation-floating": { value: "0 25px 50px -12px rgb(0 0 0 / 15%)" },
-  },
-  dark: {
-    "--elevation-floating": { value: "0 25px 50px -12px rgb(0 0 0 / 50%)" },
-  },
+  light: { "--elevation-floating": { value: "0 25px 50px -12px rgb(0 0 0 / 15%)" } },
+  dark: { "--elevation-floating": { value: "0 25px 50px -12px rgb(0 0 0 / 50%)" } },
 };
 
 export const SHADOW_SCALE = {
@@ -422,13 +254,9 @@ export const SHADOW_SCALE = {
 } as const;
 
 /** The size only: line height is inherited unless named (`text-2xs/4`). */
-export const FONT_SIZE_SCALE = {
-  "2xs": "0.625rem",
-} as const;
+export const FONT_SIZE_SCALE = { "2xs": "0.625rem" } as const;
 
-export const TRACKING_SCALE = {
-  eyebrow: "0.2em",
-} as const;
+export const TRACKING_SCALE = { eyebrow: "0.2em" } as const;
 
 /** App-wide layers only; stacking inside one component stays a plain `z-10`. */
 export const Z_INDEX_SCALE = {
@@ -438,11 +266,7 @@ export const Z_INDEX_SCALE = {
   popover: 60,
 } as const;
 
-export const MOTION_DURATIONS_MS = {
-  micro: 150,
-  standard: 200,
-  page: 300,
-} as const;
+export const MOTION_DURATIONS_MS = { micro: 150, standard: 200, page: 300 } as const;
 
 export const BOOT_COLORS = {
   splashMessage: { light: "#64748B", dark: "#94A3B8" },

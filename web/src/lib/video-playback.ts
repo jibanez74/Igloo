@@ -11,11 +11,7 @@ import {
   WATCH_PROGRESS_SAVE_TIMEOUT_MS,
 } from "@/lib/constants";
 import { mediaApiBasePath } from "@/lib/media-ref";
-import {
-  formatSubtitleLabel,
-  normalizeLang,
-  streamModeLabel,
-} from "@/lib/playback";
+import { formatSubtitleLabel, normalizeLang, streamModeLabel } from "@/lib/playback";
 import { unwrapStringOrUndefined } from "@/lib/nullable";
 import type {
   PlaybackMediaRef,
@@ -37,10 +33,7 @@ type PlaybackStatusArgs = {
   playbackError: string | null;
 };
 
-type PlaybackTimingOptions = {
-  isHlsPlayback: boolean;
-  mediaDurationSec?: number;
-};
+type PlaybackTimingOptions = { isHlsPlayback: boolean; mediaDurationSec?: number };
 
 type SubtitleTrackInfoOptions = {
   media: PlaybackMediaRef;
@@ -79,25 +72,16 @@ export async function stopHlsPlaybackSession(
   playbackSessionId: string,
   options?: { keepalive?: boolean },
 ): Promise<void> {
-  if (
-    !validMediaId(media) ||
-    !HLS_PLAYBACK_SESSION_ID_PATTERN.test(playbackSessionId)
-  ) {
+  if (!validMediaId(media) || !HLS_PLAYBACK_SESSION_ID_PATTERN.test(playbackSessionId)) {
     return;
   }
 
-  const params = new URLSearchParams({
-    [HLS_PLAYBACK_SESSION_QUERY_PARAM]: playbackSessionId,
-  });
+  const params = new URLSearchParams({ [HLS_PLAYBACK_SESSION_QUERY_PARAM]: playbackSessionId });
 
   try {
     await fetch(
       `${mediaApiBasePath(media)}/hls/session/stop?${params.toString()}`,
-      {
-        method: "POST",
-        credentials: "include",
-        keepalive: options?.keepalive === true,
-      },
+      { method: "POST", credentials: "include", keepalive: options?.keepalive === true },
     );
   } catch {
     // Best-effort HLS cleanup; server TTL remains the fallback.
@@ -105,12 +89,7 @@ export async function stopHlsPlaybackSession(
 }
 
 function errorNamed(error: unknown, name: string): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "name" in error &&
-    error.name === name
-  );
+  return (typeof error === "object" && error !== null && "name" in error && error.name === name);
 }
 
 /** A new load or `pause()` rejects a pending play with AbortError. */
@@ -138,10 +117,7 @@ export function derivePlaybackStatus(args: PlaybackStatusArgs): PlaybackStatus {
   // Never start the requested stream blind.
   if (args.techError) return { kind: "error", message: args.techError };
   if (args.modeUnavailable) {
-    return {
-      kind: "modeUnavailable",
-      modeLabel: streamModeLabel(args.requestedMode),
-    };
+    return { kind: "modeUnavailable", modeLabel: streamModeLabel(args.requestedMode) };
   }
   if (args.playbackError) return { kind: "error", message: args.playbackError };
   return { kind: "ready" };
@@ -187,14 +163,11 @@ export function buildStreamUrl(
   if (reloadKey > 0) {
     params.set("reload", String(reloadKey));
   }
-
   return `${base}/hls/${mode}/playlist.m3u8?${params}`;
 }
 
 export function hlsStartTimeSec(isHlsPlayback: boolean, startSec: number) {
-  return isHlsPlayback
-    ? Math.max(0, startSec - HLS_RESUME_REWIND_BUFFER_SEC)
-    : 0;
+  return isHlsPlayback ? Math.max(0, startSec - HLS_RESUME_REWIND_BUFFER_SEC) : 0;
 }
 
 export function displayedMediaDuration(
@@ -215,19 +188,14 @@ export function buildSubtitleTrackInfo({
   actualHlsStartSec = 0,
 }: SubtitleTrackInfoOptions) {
   if (resolvedSubtitleTrack === null || !techLoaded) return null;
-  if (
-    resolvedSubtitleTrack < 0 ||
-    resolvedSubtitleTrack >= subtitleStreams.length
-  ) {
+  if (resolvedSubtitleTrack < 0 || resolvedSubtitleTrack >= subtitleStreams.length) {
     return null;
   }
 
   const sub = subtitleStreams[resolvedSubtitleTrack];
   // A rebased session's timeline starts at zero, but cues carry absolute
   // timestamps, so the server shifts them by the session start.
-  const query =
-    actualHlsStartSec > 0 ? `?start=${actualHlsStartSec}` : "";
-
+  const query = actualHlsStartSec > 0 ? `?start=${actualHlsStartSec}` : "";
   return {
     url: `${mediaApiBasePath(media)}/subtitles/${resolvedSubtitleTrack}/web.vtt${query}`,
     label: formatSubtitleLabel(sub, resolvedSubtitleTrack),
@@ -235,14 +203,9 @@ export function buildSubtitleTrackInfo({
   };
 }
 
-export function hasEligibleResumeProgress(
-  progressSec: number | null,
-  durationSec: number | null,
-) {
+export function hasEligibleResumeProgress(progressSec: number | null, durationSec: number | null) {
   return (
-    progressSec !== null &&
-    durationSec !== null &&
-    durationSec > 0 &&
+    progressSec !== null && durationSec !== null && durationSec > 0 &&
     progressSec >= WATCH_PROGRESS_MIN_SECONDS &&
     progressSec / durationSec < WATCH_PROGRESS_COMPLETION_THRESHOLD
   );
@@ -271,8 +234,7 @@ export function shouldRebaseHlsSession({
   return (
     isHlsPlayback &&
     (targetTimeSec < actualHlsStartSec ||
-      targetTimeSec >
-        currentVideoTimeSec + HLS_FORWARD_REBASE_THRESHOLD_SEC)
+      targetTimeSec > currentVideoTimeSec + HLS_FORWARD_REBASE_THRESHOLD_SEC)
   );
 }
 
@@ -296,21 +258,16 @@ export function shouldDirectPlayFallback(args: DirectPlayFallbackArgs): boolean 
   if (!args.techLoaded || !args.directAvailable) return false;
   if (args.alreadyAttempted) return false;
   return (
-    args.trigger === "stall" ||
-    args.trigger === MEDIA_ERR_DECODE ||
+    args.trigger === "stall" || args.trigger === MEDIA_ERR_DECODE ||
     args.trigger === MEDIA_ERR_SRC_NOT_SUPPORTED
   );
 }
 
 // OR, so near-complete short videos are saved; resume eligibility uses AND.
-export function shouldPersistWatchProgress(
-  progressSec: number,
-  durationSec: number,
-) {
+export function shouldPersistWatchProgress(progressSec: number, durationSec: number) {
   if (!(durationSec > 0)) return false;
   const clampedProgress = Math.max(0, Math.min(progressSec, durationSec));
   const completionRatio = clampedProgress / durationSec;
-
   return (
     completionRatio >= WATCH_PROGRESS_COMPLETION_THRESHOLD ||
     clampedProgress >= WATCH_PROGRESS_MIN_SECONDS
@@ -340,9 +297,7 @@ export async function persistWatchProgress(
         method: "PUT",
         credentials: "include",
         keepalive: true,
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           progress_sec: clampedProgress,
           duration_sec: durationSec,

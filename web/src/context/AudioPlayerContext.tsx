@@ -1,10 +1,4 @@
-import {
-  useState,
-  useRef,
-  useEffect,
-  useLayoutEffect,
-  useSyncExternalStore,
-} from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AudioPlayerActions } from "@/types/audio-player";
 import AudioPlayer from "@/components/playback/AudioPlayer";
@@ -12,11 +6,7 @@ import {
   AudioPlayerActionsContext,
   AudioPlayerNowPlayingContext,
 } from "@/context/audio-player-contexts";
-import {
-  getShuffleTracks,
-  getTracksPaginated,
-  recordPlayEvent,
-} from "@/lib/api";
+import { getShuffleTracks, getTracksPaginated, recordPlayEvent } from "@/lib/api";
 import { resumeMediaElement, toggleMediaPlayback } from "@/lib/audio-utils";
 import { onArtworkReset } from "@/lib/library-cache";
 import { createMusicQueue } from "@/lib/music-queue";
@@ -28,11 +18,7 @@ const MINIMUM_PLAY_SECONDS = 30;
 const COMPLETION_THRESHOLD = 0.8;
 const PLAY_CHECK_INTERVAL_MS = 5000;
 
-export function AudioPlayerProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -43,12 +29,8 @@ export function AudioPlayerProvider({
       getShuffleTracks,
       getTracksPaginated,
       fetchAlbumCover: async albumId => {
-        const response = await queryClient.query(
-          albumDetailsQueryOpts(albumId),
-        );
-        return response.error
-          ? undefined
-          : unwrapString(response.data.album.cover);
+        const response = await queryClient.query(albumDetailsQueryOpts(albumId));
+        return response.error ? undefined : unwrapString(response.data.album.cover);
       },
     }),
   );
@@ -132,8 +114,7 @@ export function AudioPlayerProvider({
       }
 
       const elapsedSeconds = (Date.now() - startTime) / 1000;
-      const progress =
-        audio.duration > 0 ? audio.currentTime / audio.duration : 0;
+      const progress = audio.duration > 0 ? audio.currentTime / audio.duration : 0;
       const isCompleted = progress >= COMPLETION_THRESHOLD;
 
       if (elapsedSeconds >= MINIMUM_PLAY_SECONDS || isCompleted) {
@@ -141,11 +122,7 @@ export function AudioPlayerProvider({
 
         const sendPlayEvent = async () => {
           try {
-            await recordPlayEvent(
-              trackId,
-              Math.floor(elapsedSeconds),
-              isCompleted,
-            );
+            await recordPlayEvent(trackId, Math.floor(elapsedSeconds), isCompleted);
           } catch {
             // Silently fail - don't interrupt playback for stats.
           }
@@ -154,7 +131,6 @@ export function AudioPlayerProvider({
         void sendPlayEvent();
       }
     }, PLAY_CHECK_INTERVAL_MS);
-
     return () => clearInterval(interval);
   }, [isPlaying, currentTrackId]);
 
@@ -167,8 +143,7 @@ export function AudioPlayerProvider({
   };
 
   // Read when the action runs, so the actions never change with the track.
-  const isCurrentTrack = (trackId: number) =>
-    queue.getView().current?.track.id === trackId;
+  const isCurrentTrack = (trackId: number) => queue.getView().current?.track.id === trackId;
 
   const playTracks: AudioPlayerActions["playTracks"] = (tracks, options) => {
     // The row reads "Pause X" for the current track, so a repeat click toggles
@@ -178,15 +153,10 @@ export function AudioPlayerProvider({
       togglePlay();
       return null;
     }
-
     return queue.start(tracks, options);
   };
 
-  const extendQueue: AudioPlayerActions["extendQueue"] = (
-    rawTracks,
-    queueId,
-    options,
-  ) => {
+  const extendQueue: AudioPlayerActions["extendQueue"] = (rawTracks, queueId, options) => {
     queue.extend(queueId, rawTracks, options);
   };
 
@@ -234,11 +204,7 @@ export function AudioPlayerProvider({
 
   const isKeyboardSuspended = keyboardSuspendCount > 0;
 
-  const nowPlayingValue = {
-    currentTrackId,
-    isPlaying,
-    isExpanded,
-  };
+  const nowPlayingValue = { currentTrackId, isPlaying, isExpanded };
 
   const actionsValue = {
     playTracks,
@@ -256,7 +222,6 @@ export function AudioPlayerProvider({
     suspendKeyboard,
     resumeKeyboard,
   };
-
   return (
     // The React Compiler memoizes both provider values - this component is kept
     // compilable on purpose. Splitting actions from now-playing is already the

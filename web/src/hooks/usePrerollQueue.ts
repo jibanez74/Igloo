@@ -1,10 +1,7 @@
 import { useState } from "react";
 import type { PrerollTrailer } from "@/types/playback";
 
-type PrerollQueueOptions = {
-  trailers: PrerollTrailer[] | undefined;
-  loadFailed: boolean;
-};
+type PrerollQueueOptions = { trailers: PrerollTrailer[] | undefined; loadFailed: boolean };
 
 export function usePrerollQueue({ trailers, loadFailed }: PrerollQueueOptions) {
   const [index, setIndex] = useState(0);
@@ -18,7 +15,6 @@ export function usePrerollQueue({ trailers, loadFailed }: PrerollQueueOptions) {
 
   const advance = () => setIndex(previous => previous + 1);
   const skipAll = () => setSkippedAll(true);
-
   return {
     loading,
     done,

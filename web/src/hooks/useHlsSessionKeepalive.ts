@@ -1,8 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
-import {
-  HLS_KEEPALIVE_QUERY_PARAM,
-  HLS_SESSION_KEEPALIVE_INTERVAL_MS,
-} from "@/lib/constants";
+import { HLS_KEEPALIVE_QUERY_PARAM, HLS_SESSION_KEEPALIVE_INTERVAL_MS } from "@/lib/constants";
 import { releaseResponseBody } from "@/lib/video-playback";
 
 type HlsSessionKeepaliveOptions = {
@@ -70,7 +67,6 @@ export function useHlsSessionKeepalive({
     const interval = window.setInterval(() => {
       void ping();
     }, HLS_SESSION_KEEPALIVE_INTERVAL_MS);
-
     return () => {
       window.clearInterval(interval);
       controller.abort();

@@ -19,18 +19,10 @@ export const loginSearchSchema = z.object({
 // A hand-edited link opens the "No Trailer Available" state, not an error.
 export const trailerSearchSchema = z.object({
   mediaType: z.catch(z.optional(z.enum(["movie", "tv"])), undefined),
-  tmdbId: z.catch(
-    z.optional(z.coerce.number().check(z.int(), z.positive())),
-    undefined,
-  ),
+  tmdbId: z.catch(z.optional(z.coerce.number().check(z.int(), z.positive())), undefined),
   videoKey: z.catch(z.optional(z.string()), undefined),
   returnTo: z.catch(
-    z.optional(
-      z.pipe(
-        z.string(),
-        z.transform((url: string) => getSafeRedirect(url, "/")),
-      ),
-    ),
+    z.optional(z.pipe(z.string(), z.transform((url: string) => getSafeRedirect(url, "/")))),
     undefined,
   ),
 });
@@ -38,10 +30,7 @@ export const trailerSearchSchema = z.object({
 export const searchSearchSchema = z.object({
   q: z._default(z.catch(z.string(), ""), ""),
   tab: z._default(
-    z.catch(
-      z.enum(["all", "movies", "shows", "albums", "musicians", "tracks"]),
-      "all",
-    ),
+    z.catch(z.enum(["all", "movies", "shows", "albums", "musicians", "tracks"]), "all"),
     "all",
   ),
   page: pageParam,
@@ -50,10 +39,7 @@ export const searchSearchSchema = z.object({
 export type SearchParams = z.infer<typeof searchSearchSchema>;
 
 export const moviesSearchSchema = z.object({
-  tab: z._default(
-    z.catch(z.enum(["all", "genres", "playlists"]), "all"),
-    "all",
-  ),
+  tab: z._default(z.catch(z.enum(["all", "genres", "playlists"]), "all"), "all"),
   allPage: pageParam,
   sort: sortParam,
   genresPage: pageParam,
@@ -64,10 +50,7 @@ export const moviesSearchSchema = z.object({
 
 export type MoviesSearchParams = z.infer<typeof moviesSearchSchema>;
 
-export const moviePlaylistSearchSchema = z.object({
-  page: pageParam,
-  sort: sortParam,
-});
+export const moviePlaylistSearchSchema = z.object({ page: pageParam, sort: sortParam });
 
 export const showsSearchSchema = z.object({
   tab: z._default(z.catch(z.enum(["all", "genres"]), "all"), "all"),
@@ -81,10 +64,7 @@ export type ShowsSearchParams = z.infer<typeof showsSearchSchema>;
 
 // Specials are season zero, so the bound is >= 0.
 export const showDetailsSearchSchema = z.object({
-  season: z.catch(
-    z.optional(z.coerce.number().check(z.int(), z.minimum(0))),
-    undefined,
-  ),
+  season: z.catch(z.optional(z.coerce.number().check(z.int(), z.minimum(0))), undefined),
 });
 
 export const musicSearchSchema = z.object({
@@ -94,10 +74,7 @@ export const musicSearchSchema = z.object({
   ),
   albumsPage: pageParam,
   musiciansPage: pageParam,
-  playlistsView: z._default(
-    z.catch(z.enum(["playlists", "liked"]), "playlists"),
-    "playlists",
-  ),
+  playlistsView: z._default(z.catch(z.enum(["playlists", "liked"]), "playlists"), "playlists"),
   likedTracksPage: pageParam,
 });
 
@@ -128,33 +105,21 @@ export function searchPatcher<To extends keyof LibrarySearch>(
   return (patch: Partial<S> | ((prev: S) => Partial<S>)) =>
     navigate({
       to,
-      search: prev => ({
-        ...prev,
-        ...(typeof patch === "function" ? patch(prev) : patch),
-      }),
+      search: prev => ({ ...prev, ...(typeof patch === "function" ? patch(prev) : patch) }),
       replace: true,
     });
 }
 
 export const playSearchSchema = z.object({
   mode: z.catch(z.optional(z.enum(STREAM_MODE_IDS)), undefined),
-  audio_track: z._default(
-    z.catch(z.coerce.number().check(z.int(), z.minimum(0)), 0),
-    0,
-  ),
+  audio_track: z._default(z.catch(z.coerce.number().check(z.int(), z.minimum(0)), 0), 0),
   subtitle_track: z.catch(
     z.optional(
-      z.union([
-        z.literal(SUBTITLE_OFF_VALUE),
-        z.coerce.number().check(z.int(), z.minimum(0)),
-      ]),
+      z.union([z.literal(SUBTITLE_OFF_VALUE), z.coerce.number().check(z.int(), z.minimum(0))]),
     ),
     undefined,
   ),
-  start: z._default(
-    z.catch(z.coerce.number().check(z.minimum(0)), 0),
-    0,
-  ),
+  start: z._default(z.catch(z.coerce.number().check(z.minimum(0)), 0), 0),
   autoplay: z.catch(z.optional(z.boolean()), undefined),
 });
 

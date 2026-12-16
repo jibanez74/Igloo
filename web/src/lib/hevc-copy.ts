@@ -2,26 +2,15 @@ import { unwrapInt, unwrapNormalizedString } from "@/lib/nullable";
 import type { PlaybackVideoStreamType } from "@/types/playback";
 
 /** A remux copies HDR untouched, so HDR is declared only to an HDR display. */
-export type HevcCopyCapability = {
-  decodesHevc: boolean;
-  hdrDisplay: boolean;
-};
+export type HevcCopyCapability = { decodesHevc: boolean; hdrDisplay: boolean };
 
-export const NO_HEVC_COPY: HevcCopyCapability = {
-  decodesHevc: false,
-  hdrDisplay: false,
-};
+export const NO_HEVC_COPY: HevcCopyCapability = { decodesHevc: false, hdrDisplay: false };
 
 export type HevcCopyVideoInfo = Pick<
   PlaybackVideoStreamType,
   "codec" | "codec_profile" | "bit_depth" | "pixel_format" | "field_order"
 > &
-  Partial<
-    Pick<
-      PlaybackVideoStreamType,
-      "color_transfer" | "dv_bl_signal_compatibility_id"
-    >
-  >;
+  Partial<Pick<PlaybackVideoStreamType, "color_transfer" | "dv_bl_signal_compatibility_id">>;
 
 const HEVC_CODECS = ["hevc", "h265", "h.265"];
 const REMUX_HEVC_PROFILES = ["main", "main 10"];
@@ -60,7 +49,6 @@ export function isRemuxSafeHevc(video: HevcCopyVideoInfo): boolean {
   if (baseLayer !== null && !REMUX_DOLBY_VISION_BASE_LAYERS.includes(baseLayer)) {
     return false;
   }
-
   return true;
 }
 
@@ -79,10 +67,7 @@ export function isHdrTransfer(video: HevcCopyVideoInfo): boolean {
   return baseLayer !== null && HDR_DOLBY_VISION_BASE_LAYERS.includes(baseLayer);
 }
 
-export function remuxCopiesHevc(
-  video: HevcCopyVideoInfo,
-  capability: HevcCopyCapability,
-): boolean {
+export function remuxCopiesHevc(video: HevcCopyVideoInfo, capability: HevcCopyCapability): boolean {
   if (!capability.decodesHevc || !isRemuxSafeHevc(video)) return false;
   return !isHdrTransfer(video) || capability.hdrDisplay;
 }

@@ -7,26 +7,19 @@ import { unwrapInt, unwrapString } from "@/lib/nullable";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import type { LatestShowType } from "@/types/shows";
 
-type ShowCardProps = {
-  show: LatestShowType;
-};
+type ShowCardProps = { show: LatestShowType };
 
 // A show has nothing single to play, so no play link.
 export default function ShowCard({ show }: ShowCardProps) {
   const { id, name, poster_path, premiere_year } = show;
   const queryClient = useQueryClient();
 
-  const handlePrefetch = () =>
-    queryClient.query(showDetailsQueryOpts(id)).catch(noop);
+  const handlePrefetch = () => queryClient.query(showDetailsQueryOpts(id)).catch(noop);
 
-  const posterUrl = buildTmdbImageUrl(
-    unwrapString(poster_path),
-    TMDB_POSTER_SIZE,
-  );
+  const posterUrl = buildTmdbImageUrl(unwrapString(poster_path), TMDB_POSTER_SIZE);
 
   const premiereYear = unwrapInt(premiere_year);
   const cardAriaLabel = premiereYear == null ? name : `${name} ${premiereYear}`;
-
   return (
     <PosterCard
       detailsLink={{ to: "/tv-shows/$id", params: { id: String(id) } }}

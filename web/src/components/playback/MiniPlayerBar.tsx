@@ -83,22 +83,15 @@ export default function MiniPlayerBar({
               aria-hidden="true"
             >
               {albumCover ? (
-                <img
-                  src={albumCover}
-                  alt=""
-                  className="size-full object-cover"
-                />
+                <img src={albumCover} alt="" className="size-full object-cover" />
               ) : (
                 <div className="flex size-full items-center justify-center">
                   <Disc3 className="size-5 text-muted-foreground" aria-hidden="true" />
                 </div>
               )}
             </div>
-
             <div className="min-w-0 flex-1" aria-hidden="true">
-              <p className="truncate text-sm font-medium text-foreground">
-                {track.title}
-              </p>
+              <p className="truncate text-sm font-medium text-foreground">{track.title}</p>
               {playbackError ? (
                 <p className="flex items-center gap-1 text-xs text-destructive">
                   <CircleAlert className="size-3 shrink-0" aria-hidden="true" />
@@ -109,17 +102,10 @@ export default function MiniPlayerBar({
               )}
             </div>
           </button>
-
           <div className="hidden sm:block">
-            <PlayerLikeButton
-              trackId={track.id}
-              trackTitle={track.title}
-              variant="minimized"
-            />
+            <PlayerLikeButton trackId={track.id} trackTitle={track.title} variant="minimized" />
           </div>
-
           <PlayerTransportControls variant="minimized" {...transport} />
-
           <ProgressBar
             currentTime={currentTime}
             duration={duration}
@@ -127,38 +113,28 @@ export default function MiniPlayerBar({
             variant="minimized"
             resetKey={track.id}
           />
-
           <div className="hidden sm:block">
             <VolumeControl mediaRef={audioRef} variant="minimized" />
           </div>
-
           <button
             type="button"
             onClick={onExpand}
-            className={cn(
-              PLAYER_ICON_BUTTON_CLASS,
-              "hidden size-8 hover:bg-accent sm:flex",
-            )}
+            className={cn(PLAYER_ICON_BUTTON_CLASS, "hidden size-8 hover:bg-accent sm:flex")}
             aria-label="Expand to fullscreen player"
           >
             <ChevronUp className="size-4" aria-hidden="true" />
           </button>
-
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className={cn(
-                PLAYER_ICON_BUTTON_CLASS,
-                "hidden size-8 hover:bg-accent sm:flex",
-              )}
+              className={cn(PLAYER_ICON_BUTTON_CLASS, "hidden size-8 hover:bg-accent sm:flex")}
               aria-label="Stop playback and close player"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           )}
         </div>
-
         <ProgressBar
           currentTime={currentTime}
           duration={duration}

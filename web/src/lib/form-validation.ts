@@ -17,10 +17,7 @@ export const PASSWORD_HINT = `At least ${USER_PASSWORD_MIN_LENGTH} characters.`;
  * Mirrors the server: a minimum in code points, a maximum in UTF-8 bytes,
  * worded in characters.
  */
-export function passwordRuleError(
-  password: string,
-  label = "Password",
-): string | null {
+export function passwordRuleError(password: string, label = "Password"): string | null {
   if (codePointLength(password) < USER_PASSWORD_MIN_LENGTH) {
     return `${label} must be at least ${USER_PASSWORD_MIN_LENGTH} characters.`;
   }
@@ -30,10 +27,7 @@ export function passwordRuleError(
   return null;
 }
 
-export function playlistFieldsError(
-  name: string,
-  description: string,
-): string | null {
+export function playlistFieldsError(name: string, description: string): string | null {
   const trimmedName = name.trim();
   if (!trimmedName) return "Playlist name is required";
   if (codePointLength(trimmedName) > PLAYLIST_NAME_MAX_LENGTH) {

@@ -1,16 +1,10 @@
 import type { KeyboardEvent } from "react";
 
-type RadioListKeyOptions<T> = {
-  inputId: (item: T) => string;
-  onSelect: (item: T) => void;
-};
+type RadioListKeyOptions<T> = { inputId: (item: T) => string; onSelect: (item: T) => void };
 
 function isSpaceKey(event: KeyboardEvent) {
   return (
-    event.key === " " ||
-    event.key === "Space" ||
-    event.key === "Spacebar" ||
-    event.code === "Space"
+    event.key === " " || event.key === "Space" || event.key === "Spacebar" || event.code === "Space"
   );
 }
 

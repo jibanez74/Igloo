@@ -34,11 +34,7 @@ export default function PlayShuffleButtons({
         className="w-full font-semibold shadow-glow sm:w-auto"
         aria-label={playAriaLabel}
       >
-        {isLoading ? (
-          <Spinner />
-        ) : (
-          <Play className="size-4 fill-current" aria-hidden="true" />
-        )}
+        {isLoading ? <Spinner /> : <Play className="size-4 fill-current" aria-hidden="true" />}
         {playLabel}
       </Button>
       <Button
@@ -49,11 +45,7 @@ export default function PlayShuffleButtons({
         className="w-full font-semibold sm:w-auto"
         aria-label={shuffleAriaLabel}
       >
-        {isLoading ? (
-          <Spinner />
-        ) : (
-          <Shuffle className="size-4" aria-hidden="true" />
-        )}
+        {isLoading ? <Spinner /> : <Shuffle className="size-4" aria-hidden="true" />}
         Shuffle
       </Button>
     </>

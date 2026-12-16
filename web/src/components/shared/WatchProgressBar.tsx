@@ -19,14 +19,9 @@ export default function WatchProgressBar({
   fillClassName = "rounded-full",
 }: WatchProgressBarProps) {
   const progressPct = watchProgressPercent(progressSec, durationSec);
-
   return (
     <div
-      className={cn(
-        "h-1 w-full overflow-hidden rounded-full",
-        trackClassName,
-        className,
-      )}
+      className={cn("h-1 w-full overflow-hidden rounded-full", trackClassName, className)}
       aria-hidden="true"
     >
       <div

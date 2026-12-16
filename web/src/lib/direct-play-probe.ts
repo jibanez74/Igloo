@@ -1,8 +1,5 @@
 import { unwrapInt, unwrapNormalizedString } from "@/lib/nullable";
-import type {
-  PlaybackAudioStreamType,
-  PlaybackVideoStreamType,
-} from "@/types/playback";
+import type { PlaybackAudioStreamType, PlaybackVideoStreamType } from "@/types/playback";
 
 export type CanPlayProbe = (typeString: string) => string;
 
@@ -46,10 +43,7 @@ function audioCodecString(audio: ProbeAudioInfo | undefined): string | undefined
  * Never guess a profile: low would widen eligibility, high would refuse valid
  * files. With no usable profile or level this returns the bare `video/mp4`.
  */
-export function buildDirectPlayTypeString(
-  video: ProbeVideoInfo,
-  audio?: ProbeAudioInfo,
-): string {
+export function buildDirectPlayTypeString(video: ProbeVideoInfo, audio?: ProbeAudioInfo): string {
   const profile = unwrapNormalizedString(video.codec_profile);
   const prefix = profile ? H264_PROFILE_PREFIXES[profile] : undefined;
   const level = unwrapInt(video.codec_level);

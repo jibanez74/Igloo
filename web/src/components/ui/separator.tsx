@@ -3,10 +3,7 @@ import { Separator as SeparatorPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-function Separator({
-  className,
-  ...props
-}: Omit<
+function Separator({ className, ...props }: Omit<
   React.ComponentProps<typeof SeparatorPrimitive.Root>,
   "decorative" | "orientation"
 >) {

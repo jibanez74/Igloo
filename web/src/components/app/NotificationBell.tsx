@@ -4,18 +4,10 @@ import { useLastSuccess } from "@/hooks/useLastSuccess";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { Bell, BellOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import LibraryEmptyState from "@/components/shared/LibraryEmptyState";
-import {
-  deleteNotification,
-  markAllNotificationsRead,
-  markNotificationRead,
-} from "@/lib/api";
+import { deleteNotification, markAllNotificationsRead, markNotificationRead } from "@/lib/api";
 import {
   FOCUS_VISIBLE_RING_CLASS,
   NOTIFICATION_TITLES,
@@ -46,9 +38,7 @@ function notificationTitleLabel(title: string): string {
   return NOTIFICATION_TITLE_LABELS[title] ?? "Notification";
 }
 
-const RELATIVE_TIME_FORMAT = new Intl.RelativeTimeFormat(undefined, {
-  numeric: "auto",
-});
+const RELATIVE_TIME_FORMAT = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 function formatRelativeTime(timestamp: string): string {
   const parsed = parseServerTimestamp(timestamp).getTime();
@@ -80,16 +70,11 @@ export default function NotificationBell() {
     enabled: isAdmin,
   });
 
-  const {
-    data: listEnvelope,
-    isError: listIsError,
-    isLoading: listIsLoading,
-  } = useQuery({
+  const { data: listEnvelope, isError: listIsError, isLoading: listIsLoading } = useQuery({
     ...notificationsQueryOpts(),
     enabled: open,
   });
-  const freshListData =
-    listEnvelope?.error === false ? listEnvelope.data : undefined;
+  const freshListData = listEnvelope?.error === false ? listEnvelope.data : undefined;
 
   // A failed refresh keeps the previous list and badge instead of flashing
   // empty.
@@ -97,17 +82,12 @@ export default function NotificationBell() {
   const shownList = useLastSuccess(listEnvelope, NOTIFICATIONS_KEY);
 
   const listData = shownList?.error === false ? shownList.data : undefined;
-  const countUnreadCount =
-    shownCount?.error === false ? shownCount.data.unread_count : 0;
+  const countUnreadCount = shownCount?.error === false ? shownCount.data.unread_count : 0;
   const notifications = listData?.notifications ?? [];
   const listUnreadCount = open ? listData?.unread_count : undefined;
-  const unreadCount = confirmedNonAdmin
-    ? 0
-    : (listUnreadCount ?? countUnreadCount);
+  const unreadCount = confirmedNonAdmin ? 0 : (listUnreadCount ?? countUnreadCount);
   const showRefreshError = Boolean(
-    countIsError ||
-      countEnvelope?.error ||
-      (open && (listIsError || listEnvelope?.error)),
+    countIsError || countEnvelope?.error || (open && (listIsError || listEnvelope?.error)),
   );
   const showInitialLoading = listIsLoading && !listEnvelope;
   const showEmptyState = !!listData && notifications.length === 0;
@@ -155,18 +135,11 @@ export default function NotificationBell() {
     }
   }
 
-  const bellLabel =
-    unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications";
-
+  const bellLabel = unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications";
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost-muted"
-          size="icon"
-          aria-label={bellLabel}
-          className="relative"
-        >
+        <Button variant="ghost-muted" size="icon" aria-label={bellLabel} className="relative">
           <Bell aria-hidden="true" />
           {unreadCount > 0 && (
             <span
@@ -178,11 +151,7 @@ export default function NotificationBell() {
           )}
         </Button>
       </PopoverTrigger>
-
-      <PopoverContent
-        align="end"
-        className="w-80 p-0"
-      >
+      <PopoverContent align="end" className="w-80 p-0">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
           {unreadCount > 0 && (
@@ -197,13 +166,9 @@ export default function NotificationBell() {
             </Button>
           )}
         </div>
-
         <div className="max-h-96 overflow-y-auto">
           {showRefreshError && (
-            <p
-              role="alert"
-              className="border-b border-border px-4 py-3 text-sm text-primary"
-            >
+            <p role="alert" className="border-b border-border px-4 py-3 text-sm text-primary">
               Unable to refresh notifications.
             </p>
           )}
@@ -222,16 +187,9 @@ export default function NotificationBell() {
               {notifications.map((notification) => {
                 const titleLabel = notificationTitleLabel(notification.title);
                 const readStateLabel = notification.is_read ? "Read" : "Unread";
-                const relativeTimeLabel = formatRelativeTime(
-                  notification.created_at,
-                );
-                const messageLabel = notification.message
-                  .replace(/\s+/g, " ")
-                  .trim();
-                const itemLabelParts = [
-                  `${readStateLabel} notification`,
-                  titleLabel,
-                ];
+                const relativeTimeLabel = formatRelativeTime(notification.created_at);
+                const messageLabel = notification.message.replace(/\s+/g, " ").trim();
+                const itemLabelParts = [`${readStateLabel} notification`, titleLabel];
                 const dismissLabelParts = [
                   `Dismiss ${readStateLabel.toLowerCase()} notification`,
                   titleLabel,
@@ -250,15 +208,12 @@ export default function NotificationBell() {
                 if (relativeTimeLabel) {
                   itemLabelParts.push(relativeTimeLabel);
                 }
-
                 return (
                   <li
                     key={notification.id}
                     className={cn(
                       "flex items-start gap-2 px-4 py-3",
-                      notification.is_read
-                        ? "bg-transparent"
-                        : "bg-muted/40",
+                      notification.is_read ? "bg-transparent" : "bg-muted/40",
                     )}
                   >
                     {/* eslint-disable-next-line no-restricted-syntax -- the
@@ -295,7 +250,6 @@ export default function NotificationBell() {
                         </p>
                       )}
                     </button>
-
                     <Button
                       variant="ghost-muted"
                       size="icon-sm"

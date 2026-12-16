@@ -8,13 +8,9 @@ type RunContentFadeTransitionArgs = {
   shouldAnimate?: boolean;
 };
 
-type PendingContentFadeTransition = {
-  onTransition: () => void | Promise<void>;
-};
+type PendingContentFadeTransition = { onTransition: () => void | Promise<void> };
 
-export function useContentFadeTransition(
-  transitionMs: number = CONTENT_FADE_TRANSITION_MS,
-) {
+export function useContentFadeTransition(transitionMs: number = CONTENT_FADE_TRANSITION_MS) {
   const [isExiting, setIsExiting] = useState(false);
   const [pendingTransition, setPendingTransition] =
     useState<PendingContentFadeTransition | null>(null);
@@ -33,7 +29,6 @@ export function useContentFadeTransition(
       ));
       void pendingTransition.onTransition();
     }, transitionMs);
-
     return () => {
       isCurrentTransition = false;
       window.clearTimeout(timeoutId);
@@ -45,10 +40,7 @@ export function useContentFadeTransition(
     setIsExiting(false);
   };
 
-  const runTransition = ({
-    onTransition,
-    shouldAnimate = true,
-  }: RunContentFadeTransitionArgs) => {
+  const runTransition = ({ onTransition, shouldAnimate = true }: RunContentFadeTransitionArgs) => {
     clearPendingTransition();
 
     if (!shouldAnimate || prefersReducedMotion) {
@@ -59,6 +51,5 @@ export function useContentFadeTransition(
     setIsExiting(true);
     setPendingTransition({ onTransition });
   };
-
   return { isExiting, runTransition };
 }

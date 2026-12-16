@@ -30,14 +30,11 @@ const PLAYLIST_KINDS = {
   movie: {
     to: "/movies/playlist/$id",
     icon: ListVideo,
-    artworkUrl: (posterPath: string) =>
-      buildTmdbImageUrl(posterPath, TMDB_POSTER_SIZE),
+    artworkUrl: (posterPath: string) => buildTmdbImageUrl(posterPath, TMDB_POSTER_SIZE),
   },
 } as const;
 
-type PlaylistCardProps = {
-  playlist: PlaylistSummaryType | MoviePlaylistSummaryType;
-};
+type PlaylistCardProps = { playlist: PlaylistSummaryType | MoviePlaylistSummaryType };
 
 export default function PlaylistCard({ playlist }: PlaylistCardProps) {
   const { id, name, cover_image, is_owner } = playlist;
@@ -55,14 +52,11 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
     playlist.content_type === "track"
       ? [
           pluralize(playlist.track_count, "track"),
-          ...(playlist.total_duration > 0
-            ? [formatDuration(playlist.total_duration)]
-            : []),
+          ...(playlist.total_duration > 0 ? [formatDuration(playlist.total_duration)] : []),
         ]
       : [pluralize(playlist.movie_count, "movie")];
   // Its own line, so a long name never pushes the counts out of view.
   const ownerLine = is_owner ? null : `By ${playlist.owner.name}`;
-
   return (
     <article className={cn(CARD_SURFACE_CLASS, "min-w-0 p-4")}>
       <Link
@@ -73,12 +67,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
       >
         <div className="relative mx-auto mb-3 aspect-square w-full overflow-hidden rounded-lg bg-muted">
           {showArt && isCollage ? (
-            <div
-              className={cn(
-                "grid size-full grid-cols-2 grid-rows-2",
-                CARD_MEDIA_HOVER_CLASS,
-              )}
-            >
+            <div className={cn("grid size-full grid-cols-2 grid-rows-2", CARD_MEDIA_HOVER_CLASS)}>
               {artUrls.map((url, slot) => (
                 <img
                   // Fixed cells: two movies can share a poster path.
@@ -124,9 +113,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
           {ownerLine && (
             <p className="mt-0.5 truncate text-xs text-muted-foreground">{ownerLine}</p>
           )}
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {details.join(" · ")}
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{details.join(" · ")}</p>
         </div>
       </Link>
     </article>
@@ -136,12 +123,7 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
 // No owner line: whose it is is unknown while loading.
 export function PlaylistCardSkeleton() {
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-border bg-card p-4",
-        MOTION_LOADING_STATE_CLASS,
-      )}
-    >
+    <div className={cn("rounded-xl border border-border bg-card p-4", MOTION_LOADING_STATE_CLASS)}>
       <Skeleton className="mb-3 aspect-square w-full rounded-lg" />
       <div className="flex h-5 items-center justify-center">
         <Skeleton className="h-4 w-3/4" />

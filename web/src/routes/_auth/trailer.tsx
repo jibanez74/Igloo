@@ -75,20 +75,12 @@ export const Route = createFileRoute("/_auth/trailer")({
   }),
   loader: async ({ context, deps }) => {
     // Skips the movie lookup the page would not make either.
-    if (
-      deps.mediaType !== "movie" ||
-      !deps.tmdbId ||
-      deps.tmdbId <= 0 ||
-      deps.videoKey
-    ) {
+    if (deps.mediaType !== "movie" || !deps.tmdbId || deps.tmdbId <= 0 || deps.videoKey) {
       return { movieTitle: null };
     }
 
     const res = await loadStatic(context.queryClient, movieDetailsQueryOpts(deps.tmdbId));
-
-    return {
-      movieTitle: !res.error ? (res.data.movie?.title ?? null) : null,
-    };
+    return { movieTitle: !res.error ? (res.data.movie?.title ?? null) : null };
   },
   head: ({ loaderData }) =>
     loaderData?.movieTitle
@@ -109,12 +101,7 @@ function handleDialogEscapeKeyDown(event: KeyboardEvent) {
 /** On YouTube's 0–100 scale. */
 const UNMUTE_DEFAULT_VOLUME = 50;
 
-type DialogView =
-  | "playback-error"
-  | "loading"
-  | "load-error"
-  | "no-trailer"
-  | "player";
+type DialogView = | "playback-error" | "loading" | "load-error" | "no-trailer" | "player";
 
 function TrailerPage() {
   const { mediaType, tmdbId, videoKey, returnTo } = Route.useSearch();
@@ -125,18 +112,10 @@ function TrailerPage() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(
-    () => !!getFullscreenElement(),
-  );
+  const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(() => !!getFullscreenElement());
 
-  const shouldFetchMovie =
-    mediaType === "movie" && tmdbId != null && tmdbId > 0 && !videoKey;
-  const {
-    data,
-    isPending: moviePending,
-    isError: movieIsError,
-    refetch: refetchMovie,
-  } = useQuery({
+  const shouldFetchMovie = mediaType === "movie" && tmdbId != null && tmdbId > 0 && !videoKey;
+  const { data, isPending: moviePending, isError: movieIsError, refetch: refetchMovie } = useQuery({
     ...movieDetailsQueryOpts(tmdbId ?? 0),
     enabled: shouldFetchMovie,
   });
@@ -183,12 +162,7 @@ function TrailerPage() {
     setVolume,
     toggleMute,
     retry,
-  } = useYouTubePlayer({
-    videoId: trailerKey,
-    autoplay: true,
-    controls: false,
-    onEnd: close,
-  });
+  } = useYouTubePlayer({ videoId: trailerKey, autoplay: true, controls: false, onEnd: close });
 
   const dialogView: DialogView = error
     ? "playback-error"
@@ -208,10 +182,7 @@ function TrailerPage() {
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
     return () => {
       document.removeEventListener("fullscreenchange", onFullscreenChange);
-      document.removeEventListener(
-        "webkitfullscreenchange",
-        onFullscreenChange,
-      );
+      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
     };
   }, []);
 
@@ -225,10 +196,7 @@ function TrailerPage() {
       return;
     }
 
-    if (
-      !canRequestElementFullscreen(el) ||
-      !isDocumentFullscreenEntryLikely()
-    ) {
+    if (!canRequestElementFullscreen(el) || !isDocumentFullscreenEntryLikely()) {
       showInfo("Full screen isn't available in this browser.");
       return;
     }
@@ -308,11 +276,7 @@ function TrailerPage() {
     onClose: close,
     onOpenAutoFocus: handleDialogOpenAutoFocus,
   };
-  const goBack = {
-    label: "Go Back",
-    icon: ArrowLeft,
-    onClick: close,
-  };
+  const goBack = { label: "Go Back", icon: ArrowLeft, onClick: close };
 
   switch (dialogView) {
     case "playback-error":
@@ -337,7 +301,6 @@ function TrailerPage() {
             <DialogDescription className="sr-only">
               Please wait while the trailer loads.
             </DialogDescription>
-
             <div className="text-center">
               <div className="mx-auto mb-6 flex size-20 items-center justify-center rounded-full bg-primary/10">
                 <Spinner size="2xl" tone="primary" />
@@ -363,11 +326,7 @@ function TrailerPage() {
                 : "Couldn’t load the trailer details from TMDB."
             }
             primaryRef={closeButtonRef}
-            primary={{
-              label: "Try Again",
-              icon: RotateCcw,
-              onClick: () => void refetchMovie(),
-            }}
+            primary={{ label: "Try Again", icon: RotateCcw, onClick: () => void refetchMovie() }}
             secondary={goBack}
           />
         </TrailerDialog>
@@ -390,7 +349,6 @@ function TrailerPage() {
   }
 
   const isEffectivelyMuted = isMuted || volume === 0;
-
   return (
     <TrailerDialog
       {...dialogProps}
@@ -401,9 +359,7 @@ function TrailerPage() {
       describedByShortcuts={showShortcutHints}
       before={
         <>
-          <LiveAnnouncer
-            message={isPlaying ? `Playing: ${title}` : `Paused: ${title}`}
-          />
+          <LiveAnnouncer message={isPlaying ? `Playing: ${title}` : `Paused: ${title}`} />
           {showShortcutHints && (
             <DialogDescription className="sr-only">
               Keyboard shortcuts: Space or K to play/pause, J or left arrow to
@@ -429,7 +385,6 @@ function TrailerPage() {
             onClick={togglePlay}
           />
         </div>
-
         {!isReady && (
           <div
             role="status"
@@ -447,7 +402,6 @@ function TrailerPage() {
           </div>
         )}
       </div>
-
       <footer
         className={cn(
           MOTION_PLAYER_CHROME_PANEL_CLASS,
@@ -462,32 +416,21 @@ function TrailerPage() {
             onSeek={seekTo}
             ariaLabel="Seek through trailer"
           />
-
           <div className="flex items-center justify-between">
             <div className="flex min-w-[100px] items-center gap-2">
               <span className="text-sm text-muted-foreground tabular-nums">
-                {formatTimecode(currentTime, {
-                  forceHours: duration >= 3600,
-                })}
+                {formatTimecode(currentTime, { forceHours: duration >= 3600 })}
               </span>
               <span className="text-muted-foreground">/</span>
               <span className="text-sm text-muted-foreground tabular-nums">
                 {formatTimecode(duration)}
               </span>
             </div>
-
-            <div
-              className="flex items-center gap-2"
-              role="group"
-              aria-label="Playback controls"
-            >
+            <div className="flex items-center gap-2" role="group" aria-label="Playback controls">
               <button
                 type="button"
                 onClick={seekBack}
-                className={cn(
-                  PLAYER_ICON_BUTTON_CLASS,
-                  "size-10 hover:bg-muted",
-                )}
+                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-muted")}
                 aria-label={withShortcut(
                   `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`,
                   "J or Left Arrow",
@@ -495,18 +438,11 @@ function TrailerPage() {
               >
                 <Rewind className="size-5" aria-hidden="true" />
               </button>
-
               <button
                 type="button"
                 onClick={togglePlay}
-                className={cn(
-                  PLAYER_PRIMARY_BUTTON_CLASS,
-                  "size-14 shadow-glow",
-                )}
-                aria-label={withShortcut(
-                  isPlaying ? "Pause" : "Play",
-                  "Space or K",
-                )}
+                className={cn(PLAYER_PRIMARY_BUTTON_CLASS, "size-14 shadow-glow")}
+                aria-label={withShortcut(isPlaying ? "Pause" : "Play", "Space or K")}
               >
                 {isPlaying ? (
                   <Pause className="size-6 fill-current" aria-hidden="true" />
@@ -514,14 +450,10 @@ function TrailerPage() {
                   <Play className="size-6 fill-current" aria-hidden="true" />
                 )}
               </button>
-
               <button
                 type="button"
                 onClick={seekAhead}
-                className={cn(
-                  PLAYER_ICON_BUTTON_CLASS,
-                  "size-10 hover:bg-muted",
-                )}
+                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-muted")}
                 aria-label={withShortcut(
                   `Forward ${MOVIE_SEEK_STEP_SEC} seconds`,
                   "L or Right Arrow",
@@ -530,35 +462,20 @@ function TrailerPage() {
                 <FastForward className="size-5" aria-hidden="true" />
               </button>
             </div>
-
             <div className="flex min-w-[100px] items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={toggleAudio}
-                className={cn(
-                  PLAYER_ICON_BUTTON_CLASS,
-                  "size-10 hover:bg-muted",
-                )}
-                aria-label={withShortcut(
-                  isEffectivelyMuted ? "Unmute" : "Mute",
-                  "M",
-                )}
+                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-muted")}
+                aria-label={withShortcut(isEffectivelyMuted ? "Unmute" : "Mute", "M")}
                 aria-pressed={isEffectivelyMuted}
               >
-                <VolumeLevelIcon
-                  level={volume / 100}
-                  muted={isMuted}
-                  className="size-5"
-                />
+                <VolumeLevelIcon level={volume / 100} muted={isMuted} className="size-5" />
               </button>
-
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className={cn(
-                  PLAYER_ICON_BUTTON_CLASS,
-                  "size-10 hover:bg-muted",
-                )}
+                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-muted")}
                 aria-label={withShortcut(
                   isBrowserFullscreen ? "Exit fullscreen" : "Fullscreen",
                   "F",
@@ -639,11 +556,7 @@ function TrailerDialog({
   );
 }
 
-type TrailerAction = {
-  label: string;
-  icon: ComponentType<LucideProps>;
-  onClick: () => void;
-};
+type TrailerAction = { label: string; icon: ComponentType<LucideProps>; onClick: () => void };
 
 type TrailerMessageProps = {
   icon: ComponentType<LucideProps>;
@@ -671,7 +584,6 @@ function TrailerMessage({
 }: TrailerMessageProps) {
   const toneClasses = MESSAGE_TONE_CLASSES[tone];
   const PrimaryIcon = primary.icon;
-
   return (
     <div className="flex flex-1 items-center justify-center p-4">
       <div className="max-w-md px-4 text-center">
@@ -742,17 +654,11 @@ function TrailerHeader({
         <Film className="size-5 shrink-0 text-primary" aria-hidden="true" />
         <div className="min-w-0">
           {titleIsDialogTitle ? (
-            <DialogTitle className="truncate text-base">
-              {title}
-            </DialogTitle>
+            <DialogTitle className="truncate text-base">{title}</DialogTitle>
           ) : (
-            <p className="truncate text-base font-semibold text-foreground">
-              {title}
-            </p>
+            <p className="truncate text-base font-semibold text-foreground">{title}</p>
           )}
-          {subtitle && (
-            <p className="text-xs text-muted-foreground">{subtitle}</p>
-          )}
+          {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
         </div>
       </div>
       <button

@@ -24,11 +24,7 @@ import {
   watchRoomInviteUsersQueryOpts,
   watchRoomsQueryOpts,
 } from "@/lib/query-opts";
-import {
-  showActionFailed,
-  showCreated,
-  showValidationError,
-} from "@/lib/toast-helpers";
+import { showActionFailed, showCreated, showValidationError } from "@/lib/toast-helpers";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -76,8 +72,7 @@ export default function CreateWatchRoomDialog({
   );
   const techLoaded = Boolean(techData?.data);
 
-  const inviteUsers =
-    inviteUsersData?.error === false ? inviteUsersData.data.users : [];
+  const inviteUsers = inviteUsersData?.error === false ? inviteUsersData.data.users : [];
 
   const videoStreams = techData?.data?.video_streams ?? [];
   const audioStreams = techData?.data?.audio_streams ?? [];
@@ -89,8 +84,7 @@ export default function CreateWatchRoomDialog({
     videoStreamsLoaded: techLoaded,
     audioStreams,
     mimeType,
-    maxTranscodeHeight:
-      playbackSettingsFromResponse(playbackSettingsData)?.max_transcode_height,
+    maxTranscodeHeight: playbackSettingsFromResponse(playbackSettingsData)?.max_transcode_height,
     capabilities: {
       canPlay: browserCapabilities.canPlay,
       // The server never copies HEVC into a room.
@@ -103,10 +97,7 @@ export default function CreateWatchRoomDialog({
     audioStreams,
     subtitleStreams,
   );
-  const modeLabel = playbackModeLabel(
-    resolvedSettings.mode,
-    techLoaded ? audioStreams : undefined,
-  );
+  const modeLabel = playbackModeLabel(resolvedSettings.mode, techLoaded ? audioStreams : undefined);
   const audioLabel =
     audioStreams[resolvedSettings.audioTrack] !== undefined
       ? formatPlaybackAudioLabel(
@@ -142,19 +133,11 @@ export default function CreateWatchRoomDialog({
       // A sign-out during this refetch must still stop the toast and
       // navigation.
       const session = sessionStamp();
-      await queryClient.invalidateQueries({
-        queryKey: watchRoomsQueryOpts().queryKey,
-      });
+      await queryClient.invalidateQueries({ queryKey: watchRoomsQueryOpts().queryKey });
       if (sessionEndedSince(session)) return;
-      showCreated(
-        "Watch room",
-        `"${movieTitle}" is ready to watch together.`,
-      );
+      showCreated("Watch room", `"${movieTitle}" is ready to watch together.`);
       handleOpenChange(false);
-      await navigate({
-        to: "/watch-rooms/$id",
-        params: { id: data.data.room_id },
-      });
+      await navigate({ to: "/watch-rooms/$id", params: { id: data.data.room_id } });
     },
     onError: () => {
       showActionFailed("create watch room");
@@ -187,11 +170,7 @@ export default function CreateWatchRoomDialog({
   // getAvailableModes keeps `direct` until technical details resolve, so an
   // early submit could post an unsupported mode.
   const createDisabled =
-    mutation.isPending ||
-    inviteUsersPending ||
-    !techLoaded ||
-    inviteUsers.length === 0;
-
+    mutation.isPending || inviteUsersPending || !techLoaded || inviteUsers.length === 0;
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -208,7 +187,6 @@ export default function CreateWatchRoomDialog({
               playback together.
             </DialogDescription>
           </DialogHeader>
-
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto py-4 pr-1">
             <section
               aria-labelledby="watch-room-playback-settings"
@@ -230,10 +208,7 @@ export default function CreateWatchRoomDialog({
                 </p>
               ) : !techLoaded ? (
                 <p className="mt-3 text-sm text-destructive">
-                  {apiErrorMessage(
-                    techData,
-                    "Couldn’t load playback options.",
-                  )}
+                  {apiErrorMessage(techData, "Couldn’t load playback options.")}
                 </p>
               ) : (
                 <dl className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -247,22 +222,17 @@ export default function CreateWatchRoomDialog({
                     <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                       Audio
                     </dt>
-                    <dd className="mt-1 text-sm text-foreground">
-                      {audioLabel}
-                    </dd>
+                    <dd className="mt-1 text-sm text-foreground">{audioLabel}</dd>
                   </div>
                   <div>
                     <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                       Subtitles
                     </dt>
-                    <dd className="mt-1 text-sm text-foreground">
-                      {subtitleLabel}
-                    </dd>
+                    <dd className="mt-1 text-sm text-foreground">{subtitleLabel}</dd>
                   </div>
                 </dl>
               )}
             </section>
-
             <WatchRoomInviteePicker
               enabled={open}
               selectedUserIds={selectedUserIds}
@@ -270,7 +240,6 @@ export default function CreateWatchRoomDialog({
               description="Choose who can discover and join this room."
             />
           </div>
-
           <DialogFooter className="border-t border-border pt-4">
             <Button
               variant="ghost-muted"
@@ -279,19 +248,8 @@ export default function CreateWatchRoomDialog({
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={createDisabled}
-            >
-              {mutation.isPending ? (
-                <>
-                  <Spinner />
-                  Creating room…
-                </>
-              ) : (
-                "Create and join room"
-              )}
+            <Button type="submit" variant="accent" disabled={createDisabled}>
+              {mutation.isPending ? <><Spinner />Creating room…</> : ("Create and join room")}
             </Button>
           </DialogFooter>
         </form>

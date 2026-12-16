@@ -30,12 +30,10 @@ export default function AppLoadingScreen() {
     }
 
     observer.observe(document.body, { childList: true, subtree: true });
-
     return () => {
       observer.disconnect();
     };
   }, []);
-
   return (
     <AppScreenCard
       role={hasInitialSplash ? undefined : "status"}
@@ -43,9 +41,7 @@ export default function AppLoadingScreen() {
       aria-atomic={hasInitialSplash ? undefined : "true"}
       markClassName={MOTION_LOADING_STATE_CLASS}
     >
-      <p className="text-2xl font-semibold tracking-tight text-foreground">
-        Igloo
-      </p>
+      <p className="text-2xl font-semibold tracking-tight text-foreground">Igloo</p>
       <p className="mt-2 text-sm text-muted-foreground">Starting Igloo...</p>
     </AppScreenCard>
   );
@@ -58,18 +54,11 @@ export default function AppLoadingScreen() {
 export function AppLoadError({ error }: ErrorComponentProps) {
   const router = useRouter();
   const message =
-    error instanceof ApiFailureError
-      ? "Couldn’t load Igloo."
-      : "Couldn’t load this page.";
-
+    error instanceof ApiFailureError ? "Couldn’t load Igloo." : "Couldn’t load this page.";
   return (
     <AppScreenCard>
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-        Igloo
-      </h1>
-      <p role="alert" className="mt-2 text-sm text-muted-foreground">
-        {message}
-      </p>
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
+      <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
       <RetryButton onRetry={() => void router.invalidate()} />
     </AppScreenCard>
   );
@@ -85,12 +74,8 @@ type AppScreenCardProps = {
 
 function AppScreenCard({ children, markClassName, ...liveRegion }: AppScreenCardProps) {
   return (
-    <div
-      className="fixed inset-0 z-modal overflow-hidden bg-card text-foreground"
-      {...liveRegion}
-    >
+    <div className="fixed inset-0 z-modal overflow-hidden bg-card text-foreground" {...liveRegion}>
       <div className="absolute inset-0 bg-background/70" aria-hidden="true" />
-
       <div className="relative flex min-h-screen items-center justify-center px-4">
         <div className="w-full max-w-md rounded-xl border border-border bg-card/80 shadow-xl backdrop-blur-sm">
           <div className="px-6 py-8 text-center">

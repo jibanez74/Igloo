@@ -4,7 +4,6 @@ import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 
 export function Toaster(props: ToasterProps) {
   const theme = useSyncExternalStore(subscribeTheme, getActiveTheme);
-
   return (
     <Sonner
       theme={theme}

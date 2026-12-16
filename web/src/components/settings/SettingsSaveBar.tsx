@@ -4,9 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useFocusHandoff } from "@/hooks/useFocusHandoff";
 import { cn } from "@/lib/utils";
-import {
-  MOTION_MICRO_COLORS_CLASS,
-} from "@/lib/constants";
+import { MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
 
 type SaveBarTone = "neutral" | "error" | "success";
 
@@ -59,13 +57,11 @@ export default function SettingsSaveBar({
   className,
 }: SettingsSaveBarProps) {
   // A message outlives its edit, so only a neutral, clean bar is idle.
-  const resolvedStatus =
-    isDirty || statusTone !== "neutral" ? statusMessage : CLEAN_STATUS;
+  const resolvedStatus = isDirty || statusTone !== "neutral" ? statusMessage : CLEAN_STATUS;
   const actionsDisabled = !isDirty || isPending;
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
   useFocusHandoff(actionsRef, statusRef, { returns: true });
-
   return (
     <div
       data-dirty={isDirty || undefined}
@@ -79,9 +75,7 @@ export default function SettingsSaveBar({
       )}
     >
       <div className="min-w-0 flex-1">
-        <p className="hidden truncate text-sm font-medium text-foreground sm:block">
-          {title}
-        </p>
+        <p className="hidden truncate text-sm font-medium text-foreground sm:block">{title}</p>
         <p
           ref={statusRef}
           id={statusId}
@@ -107,11 +101,7 @@ export default function SettingsSaveBar({
           <RotateCcw className="size-4" aria-hidden="true" />
           <span className="sr-only sm:not-sr-only">{resetLabel}</span>
         </Button>
-        <Button
-          type="submit"
-          variant="accent"
-          disabled={saveDisabled ?? actionsDisabled}
-        >
+        <Button type="submit" variant="accent" disabled={saveDisabled ?? actionsDisabled}>
           {isPending ? (
             <Spinner aria-hidden="true" />
           ) : (

@@ -15,30 +15,22 @@ type LikeStatusPayload = { is_liked: boolean };
 
 const likeStatusResponse = (
   isLiked: boolean,
-): ApiResponseType<LikeStatusPayload> => ({
-  error: false,
-  data: { is_liked: isLiked },
-});
+): ApiResponseType<LikeStatusPayload> => ({ error: false, data: { is_liked: isLiked } });
 
-type MovieLikeButtonProps = {
-  movieId: number;
-};
+type MovieLikeButtonProps = { movieId: number };
 
 export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
   const queryClient = useQueryClient();
   const likeQuery = movieLikeStatusQueryOpts(movieId);
   const likeKey = likeQuery.queryKey;
   const { data, isLoading } = useQuery(likeQuery);
-  const isLiked =
-    data?.error === false ? data.data.is_liked : false;
+  const isLiked = data?.error === false ? data.data.is_liked : false;
 
   const mutation = useSessionMutation({
     mutationFn: () => toggleLikeMovie(movieId),
     onMutate: (_variables, _context, session) =>
       writeOptimistically(queryClient, likeKey, session, previous =>
-        likeStatusResponse(
-          previous?.error === false ? !previous.data.is_liked : true,
-        ),
+        likeStatusResponse(previous?.error === false ? !previous.data.is_liked : true),
       ),
     onError: (_err, _vars, snapshot) => {
       restoreOptimistic(queryClient, likeKey, snapshot);
@@ -57,7 +49,6 @@ export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
   });
 
   const label = isLiked ? "Unlike this movie" : "Like this movie";
-
   return (
     <Button
       variant="outline"
@@ -72,17 +63,9 @@ export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
       aria-label={label}
       aria-pressed={isLiked}
     >
-      <Heart
-        className={cn(
-          "size-4",
-          isLiked && "fill-primary text-primary!",
-        )}
-        aria-hidden="true"
-      />
+      <Heart className={cn("size-4", isLiked && "fill-primary text-primary!")} aria-hidden="true" />
       {isLiked ? "Liked" : "Like"}
-      {mutation.isPending && (
-        <Spinner tone="primary" aria-hidden="true" />
-      )}
+      {mutation.isPending && <Spinner tone="primary" aria-hidden="true" />}
     </Button>
   );
 }

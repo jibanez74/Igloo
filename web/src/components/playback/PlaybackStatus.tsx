@@ -40,12 +40,7 @@ export default function PlaybackStatusView({
         />
       );
     case "loading":
-      return (
-        <PlaybackStatusScreen
-          variant="loading"
-          message={status.message}
-        />
-      );
+      return <PlaybackStatusScreen variant="loading" message={status.message} />;
     case "modeUnavailable":
       return (
         <PlaybackStatusScreen

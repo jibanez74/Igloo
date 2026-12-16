@@ -15,15 +15,13 @@ export default function MoviesInTheaters() {
   if (data && !data.error) {
     movies = data.data.movies.toSorted(
       (a, b) =>
-        parseCatalogDate(b.release_date).getTime() -
-        parseCatalogDate(a.release_date).getTime(),
+        parseCatalogDate(b.release_date).getTime() - parseCatalogDate(a.release_date).getTime(),
     );
   }
 
   const errorMessage = data?.error
     ? apiErrorMessage(data, "Couldn’t load movies in theaters.")
     : undefined;
-
   return (
     <HomeMediaSection
       title="Now Playing in Theaters"

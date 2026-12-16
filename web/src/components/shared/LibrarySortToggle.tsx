@@ -2,16 +2,10 @@ import { ArrowDownAZ, ArrowUpAZ } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SortOrder } from "@/types/api";
 
-type LibrarySortToggleProps = {
-  sort: SortOrder;
-  onToggle: () => void;
-};
+type LibrarySortToggleProps = { sort: SortOrder; onToggle: () => void };
 
 // The accessible name states the order and what a click does.
-export default function LibrarySortToggle({
-  sort,
-  onToggle,
-}: LibrarySortToggleProps) {
+export default function LibrarySortToggle({ sort, onToggle }: LibrarySortToggleProps) {
   return (
     <Button
       variant="outline"

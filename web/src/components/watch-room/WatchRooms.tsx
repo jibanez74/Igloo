@@ -19,10 +19,7 @@ export default function WatchRooms() {
 
   const rooms = data && !data.error ? (data.data?.rooms ?? []) : [];
   const hasError = data?.error;
-  const loadErrorMessage = apiErrorMessage(
-    data,
-    "Couldn’t load watch rooms.",
-  );
+  const loadErrorMessage = apiErrorMessage(data, "Couldn’t load watch rooms.");
   const sectionDescribedBy = describedBy(
     WATCH_ROOMS_DESCRIPTION_ID,
     !isPending && !hasError && rooms.length > 0 && WATCH_ROOMS_SUMMARY_ID,
@@ -38,7 +35,6 @@ export default function WatchRooms() {
   if (!isPending && !hasError && rooms.length === 0) {
     return null;
   }
-
   return (
     <section
       aria-labelledby="watch-rooms-heading"
@@ -46,7 +42,6 @@ export default function WatchRooms() {
       className={cn("mt-6 md:mt-8", MOTION_SECTION_ENTER_DELAYED_CLASS)}
     >
       <LiveAnnouncer message={announcementMessage} />
-
       {/* eslint-disable-next-line shadcn/no-arbitrary-values -- a long primary
           haze under the hero card, used nowhere else. */}
       <div className="mb-4 rounded-2xl border border-primary/20 bg-linear-to-br from-primary/10 via-card to-background p-5 shadow-[0_20px_60px_-40px] shadow-primary/55">
@@ -69,19 +64,13 @@ export default function WatchRooms() {
               Jump back into rooms you own or rooms other people invited you to.
             </p>
           </div>
-
           {!isPending && !hasError && rooms.length > 0 && (
-            <Badge
-              id={WATCH_ROOMS_SUMMARY_ID}
-              variant="outline"
-              className="px-3 py-1"
-            >
+            <Badge id={WATCH_ROOMS_SUMMARY_ID} variant="outline" className="px-3 py-1">
               {pluralize(rooms.length, "room")}
             </Badge>
           )}
         </div>
       </div>
-
       {isPending ? (
         <div
           className="flex min-h-24 items-center justify-center"
@@ -91,10 +80,7 @@ export default function WatchRooms() {
           <Spinner size="lg" tone="primary" />
         </div>
       ) : hasError ? (
-        <SectionErrorAlert
-          message={loadErrorMessage}
-          onRetry={() => void refetch()}
-        />
+        <SectionErrorAlert message={loadErrorMessage} onRetry={() => void refetch()} />
       ) : (
         <ul
           role="list"

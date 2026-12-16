@@ -19,21 +19,12 @@ import { cn } from "@/lib/utils";
 
 const POSTER_SCRIM_CLASS =
   "absolute inset-x-0 bottom-0 h-[60%] bg-linear-to-t from-black via-black/90 via-50% to-transparent";
-export type PosterCardWatchProgress = {
-  progressSec: number;
-  durationSec: number;
-};
+export type PosterCardWatchProgress = { progressSec: number; durationSec: number };
 
 /** An icon-only button: without `playLabel` it would be unnamed. */
 type PosterCardPlayProps =
-  | {
-      playLink: LinkProps;
-      playLabel: string;
-    }
-  | {
-      playLink?: undefined;
-      playLabel?: never;
-    };
+  | { playLink: LinkProps; playLabel: string }
+  | { playLink?: undefined; playLabel?: never };
 
 type PosterCardProps = {
   detailsLink: LinkProps | { href: string };
@@ -69,8 +60,7 @@ export default function PosterCard({
 }: PosterCardProps) {
   const { showPoster, onError } = usePosterFallback(posterUrl);
 
-  const hasProgress =
-    watchProgress !== undefined && watchProgress.durationSec > 0;
+  const hasProgress = watchProgress !== undefined && watchProgress.durationSec > 0;
 
   const posterContent = (
     <>
@@ -123,22 +113,13 @@ export default function PosterCard({
         <h3 className="line-clamp-2 text-sm/tight font-semibold text-white drop-shadow-lg">
           {title}
         </h3>
-        {subtitle && (
-          <p className="mt-0.5 text-xs text-white/80 drop-shadow-lg">
-            {subtitle}
-          </p>
-        )}
+        {subtitle && <p className="mt-0.5 text-xs text-white/80 drop-shadow-lg">{subtitle}</p>}
       </div>
     </>
   );
-
   return (
     <article
-      className={cn(
-        CARD_SURFACE_CLASS,
-        "min-w-0",
-        CARD_FOCUS_WITHIN_RING_CLASS,
-      )}
+      className={cn(CARD_SURFACE_CLASS, "min-w-0", CARD_FOCUS_WITHIN_RING_CLASS)}
       onMouseEnter={onPrefetch}
       onFocus={onPrefetch}
     >
@@ -148,10 +129,7 @@ export default function PosterCard({
             href={detailsLink.href}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn(
-              "block rounded-xl outline-hidden",
-              FOCUS_VISIBLE_RING_CLASS,
-            )}
+            className={cn("block rounded-xl outline-hidden", FOCUS_VISIBLE_RING_CLASS)}
             aria-label={detailsLabel}
           >
             {posterContent}
@@ -159,17 +137,13 @@ export default function PosterCard({
         ) : (
           <Link
             {...detailsLink}
-            className={cn(
-              "block rounded-xl outline-hidden",
-              FOCUS_VISIBLE_RING_CLASS,
-            )}
+            className={cn("block rounded-xl outline-hidden", FOCUS_VISIBLE_RING_CLASS)}
             aria-label={detailsLabel}
           >
             {posterContent}
           </Link>
         )}
       </div>
-
       {playLink && (
         <Link
           {...playLink}
@@ -183,11 +157,8 @@ export default function PosterCard({
           <Play className="size-7 fill-current" aria-hidden="true" />
         </Link>
       )}
-
       {actions && (
-        <div className={cn(CARD_ACTION_REVEAL_CLASS, POSTER_ACTIONS_CLASS)}>
-          {actions}
-        </div>
+        <div className={cn(CARD_ACTION_REVEAL_CLASS, POSTER_ACTIONS_CLASS)}>{actions}</div>
       )}
     </article>
   );

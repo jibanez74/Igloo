@@ -41,23 +41,18 @@ function browserLocalStorage(): Storage | null {
 }
 
 function sanitizeProfile(value: unknown): string | null {
-  return typeof value === "string" && SELECTABLE_PROFILE_IDS.includes(value)
-    ? value
-    : null;
+  return typeof value === "string" && SELECTABLE_PROFILE_IDS.includes(value) ? value : null;
 }
 
 function sanitizeDownloadMbps(value: unknown): number | null {
-  return typeof value === "number" &&
-    Number.isFinite(value) &&
-    value > 0 &&
+  return typeof value === "number" && Number.isFinite(value) && value > 0 &&
     value < DOWNLOAD_SPEED_MAX_MBPS
     ? value
     : null;
 }
 
 function sanitizeAudioLanguage(value: unknown): string | null {
-  return typeof value === "string" &&
-    value !== SUBTITLE_OFF_VALUE &&
+  return typeof value === "string" && value !== SUBTITLE_OFF_VALUE &&
     LANGUAGE_CODE_PATTERN.test(value)
     ? value
     : null;
@@ -65,9 +60,7 @@ function sanitizeAudioLanguage(value: unknown): string | null {
 
 function sanitizeSubtitleLanguage(value: unknown): string | null {
   if (value === SUBTITLE_OFF_VALUE) return SUBTITLE_OFF_VALUE;
-  return typeof value === "string" && LANGUAGE_CODE_PATTERN.test(value)
-    ? value
-    : null;
+  return typeof value === "string" && LANGUAGE_CODE_PATTERN.test(value) ? value : null;
 }
 
 // localStorage is user-writable and the server no longer validates these.
@@ -81,9 +74,7 @@ function sanitize(raw: unknown): DevicePlaybackPreferences {
     preferredProfile: sanitizeProfile(value.preferredProfile),
     downloadMbps: sanitizeDownloadMbps(value.downloadMbps),
     preferredAudioLanguage: sanitizeAudioLanguage(value.preferredAudioLanguage),
-    preferredSubtitleLanguage: sanitizeSubtitleLanguage(
-      value.preferredSubtitleLanguage,
-    ),
+    preferredSubtitleLanguage: sanitizeSubtitleLanguage(value.preferredSubtitleLanguage),
   };
 }
 
@@ -109,9 +100,7 @@ const listeners = new Set<() => void>();
 // merge against the snapshot.
 const unpersisted = new Set<number>();
 
-export function getDevicePlaybackPreferences(
-  userId: number,
-): DevicePlaybackPreferences {
+export function getDevicePlaybackPreferences(userId: number): DevicePlaybackPreferences {
   const cached = snapshots.get(userId);
   if (cached) return cached;
 
@@ -131,7 +120,6 @@ function userIdFromStorageKey(key: string): number | null {
 
   const suffix = key.slice(PLAYBACK_PREFERENCES_STORAGE_PREFIX.length);
   if (!/^\d+$/.test(suffix)) return null;
-
   return Number(suffix);
 }
 
@@ -163,9 +151,7 @@ export function setDevicePlaybackPreferences(
 ): boolean {
   // Merge against storage, not the snapshot: another tab's `storage` event may
   // not have arrived yet, and a stale merge would clear its change.
-  const base = unpersisted.has(userId)
-    ? getDevicePlaybackPreferences(userId)
-    : read(userId);
+  const base = unpersisted.has(userId) ? getDevicePlaybackPreferences(userId) : read(userId);
   const next = sanitize({ ...base, ...patch });
   snapshots.set(userId, next);
 
@@ -195,9 +181,7 @@ export function setDevicePlaybackPreferences(
  * The `storage` listener lives with the subscribers; dropping it drops the
  * snapshots too, since nothing would invalidate them.
  */
-export function subscribeDevicePlaybackPreferences(
-  listener: () => void,
-): () => void {
+export function subscribeDevicePlaybackPreferences(listener: () => void): () => void {
   if (listeners.size === 0 && typeof window !== "undefined") {
     window.addEventListener("storage", handleStorageEvent);
   }

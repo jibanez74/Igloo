@@ -20,17 +20,12 @@ type DetailSkeletonProps = {
   children?: ReactNode;
 };
 
-export default function DetailSkeleton({
-  label,
-  withActions,
-  children,
-}: DetailSkeletonProps) {
+export default function DetailSkeleton({ label, withActions, children }: DetailSkeletonProps) {
   return (
     <SkeletonStatus label={label} className={MOTION_LOADING_STATE_CLASS}>
       <div className={DETAIL_HERO_SHELL_CLASS}>
         <div className="absolute inset-0 bg-muted" />
         <div className={DETAIL_HERO_SCRIM_FADE_CLASS} />
-
         <div
           className={cn(
             DETAIL_HERO_CONTENT_CLASS,
@@ -55,13 +50,11 @@ export default function DetailSkeleton({
           )}
         </div>
       </div>
-
       <div className="mt-6 space-y-2 text-left">
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-3/4" />
       </div>
-
       {children}
     </SkeletonStatus>
   );

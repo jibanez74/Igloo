@@ -1,9 +1,5 @@
 import type { getShuffleTracks, getTracksPaginated } from "@/lib/api";
-import {
-  dedupeById,
-  extractTrackMetadata,
-  shuffleArray,
-} from "@/lib/audio-utils";
+import { dedupeById, extractTrackMetadata, shuffleArray } from "@/lib/audio-utils";
 import {
   SHUFFLE_EXCLUDE_LIMIT,
   SHUFFLE_TRACKS_LIMIT,
@@ -58,12 +54,7 @@ type QueueMode = "fixed" | EndlessMode;
 // Every track shows its own cover, artist and album.
 function toQueueEntries(rawTracks: PlayableTrackData[]): QueueEntry[] {
   return rawTracks.map(raw => ({
-    track: {
-      id: raw.id,
-      title: raw.title,
-      mime_type: raw.mime_type,
-      album_id: raw.album_id,
-    },
+    track: { id: raw.id, title: raw.title, mime_type: raw.mime_type, album_id: raw.album_id },
     ...extractTrackMetadata(raw),
   }));
 }
@@ -152,10 +143,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
 
     // The server honours only the first SHUFFLE_EXCLUDE_LIMIT ids.
     const excluded = new Set(knownIds);
-
-    return toQueueEntries(
-      response.data.tracks.filter(track => !excluded.has(track.id)),
-    );
+    return toQueueEntries(response.data.tracks.filter(track => !excluded.has(track.id)));
   };
 
   const fetchPlayAllBatch = async (forQueueId: number) => {
@@ -164,10 +152,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     while (playAllOffset < playAllTotal) {
       const offset = playAllOffset;
 
-      const response = await deps.getTracksPaginated(
-        TRACKS_INFINITE_PAGE_SIZE,
-        offset,
-      );
+      const response = await deps.getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, offset);
       // Before the cursor moves: a restart reset it, and moving it now would
       // skip a page the new queue never fetched.
       if (response.error || queueId !== forQueueId) {
@@ -187,14 +172,11 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       // A track added to the library behind the cursor shifts the offsets, and
       // the page repeats tracks the last one ended on.
       const queued = new Set(entries.map(entry => entry.track.id));
-      const fresh = response.data.tracks.filter(
-        track => !queued.has(track.id),
-      );
+      const fresh = response.data.tracks.filter(track => !queued.has(track.id));
       if (fresh.length > 0) {
         return toQueueEntries(fresh);
       }
     }
-
     return [];
   };
 
@@ -240,8 +222,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   const queueChanged = () => {
     publish();
 
-    const isLow =
-      currentIndex >= 0 && entries.length - currentIndex < LOAD_AHEAD_TRACKS;
+    const isLow = currentIndex >= 0 && entries.length - currentIndex < LOAD_AHEAD_TRACKS;
     if (mode !== "fixed" && isLow && refillingQueueId !== queueId) {
       void refill(queueId, mode);
     }
@@ -269,7 +250,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     if (queueId === openedId) {
       emit({ type: "start", keptTrack });
     }
-
     return openedId;
   };
 
@@ -278,7 +258,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     const intent = ++startIntent;
     return () => startIntent === intent;
   };
-
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -326,7 +305,6 @@ export function createMusicQueue(deps: MusicQueueDeps) {
           total: options.libraryTotal,
         });
       }
-
       return open(toQueueEntries(ordered), startIndex, "fixed");
     },
 
@@ -357,10 +335,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         return;
       }
 
-      const response = await deps.getTracksPaginated(
-        TRACKS_INFINITE_PAGE_SIZE,
-        0,
-      );
+      const response = await deps.getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, 0);
       if (!isCurrent()) return;
       if (response.error) {
         throw new Error(response.message || "Failed to fetch tracks");
@@ -389,9 +364,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       if (queueId !== forQueueId) return;
 
       const present = new Set(entries.map(entry => entry.track.id));
-      const added = toQueueEntries(
-        dedupeById(tracks).filter(track => !present.has(track.id)),
-      );
+      const added = toQueueEntries(dedupeById(tracks).filter(track => !present.has(track.id)));
       if (added.length === 0) return;
 
       // The button promised a shuffle of the whole playlist, so the unplayed
@@ -400,10 +373,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         options?.reshuffleTail && currentIndex >= 0
           ? [
               ...entries.slice(0, currentIndex + 1),
-              ...shuffleArray([
-                ...entries.slice(currentIndex + 1),
-                ...added,
-              ]),
+              ...shuffleArray([...entries.slice(currentIndex + 1), ...added]),
             ]
           : [...entries, ...added];
       appended();
@@ -468,16 +438,10 @@ export function createMusicQueue(deps: MusicQueueDeps) {
      */
     refreshArtwork: async () => {
       const albumByStaleCover = new Map<string, number>();
-      const playingFirst =
-        currentIndex >= 0 ? [entries[currentIndex], ...entries] : entries;
+      const playingFirst = currentIndex >= 0 ? [entries[currentIndex], ...entries] : entries;
       for (const { track, cover } of playingFirst) {
         const isCopy = cover?.startsWith("/api/static/") ?? false;
-        if (
-          cover &&
-          isCopy &&
-          track.album_id.Valid &&
-          !albumByStaleCover.has(cover)
-        ) {
+        if (cover && isCopy && track.album_id.Valid && !albumByStaleCover.has(cover)) {
           albumByStaleCover.set(cover, track.album_id.Int64);
         }
       }

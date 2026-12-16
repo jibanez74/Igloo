@@ -1,9 +1,6 @@
 import { SKIP_LINK_CLASS } from "@/lib/constants";
 
-export type DetailSkipLink = {
-  href: string;
-  label: string;
-};
+export type DetailSkipLink = { href: string; label: string };
 
 type DetailSkipLinksProps = {
   titleHref: string;
@@ -12,29 +9,18 @@ type DetailSkipLinksProps = {
   sections: (DetailSkipLink | false)[];
 };
 
-export default function DetailSkipLinks({
-  titleHref,
-  titleLabel,
-  sections,
-}: DetailSkipLinksProps) {
+export default function DetailSkipLinks({ titleHref, titleLabel, sections }: DetailSkipLinksProps) {
   return (
-    <nav
-      aria-label="Skip to section"
-      className="sr-only focus-within:not-sr-only"
-    >
+    <nav aria-label="Skip to section" className="sr-only focus-within:not-sr-only">
       <ul className="mb-4 flex flex-wrap gap-2">
         <li>
-          <a href={titleHref} className={SKIP_LINK_CLASS}>
-            {titleLabel}
-          </a>
+          <a href={titleHref} className={SKIP_LINK_CLASS}>{titleLabel}</a>
         </li>
         {sections.map(
           section =>
             section && (
               <li key={section.href}>
-                <a href={section.href} className={SKIP_LINK_CLASS}>
-                  {section.label}
-                </a>
+                <a href={section.href} className={SKIP_LINK_CLASS}>{section.label}</a>
               </li>
             ),
         )}

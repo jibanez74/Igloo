@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { clearTimeoutRef } from "@/lib/utils";
 
-type IdleControlsOptions = {
-  active: boolean;
-  idleMs: number;
-};
+type IdleControlsOptions = { active: boolean; idleMs: number };
 
-type IdleControlsState = {
-  active: boolean;
-  idleMs: number;
-  visible: boolean;
-};
+type IdleControlsState = { active: boolean; idleMs: number; visible: boolean };
 
 function hideIdleControls(
   state: IdleControlsState,
@@ -20,11 +13,7 @@ function hideIdleControls(
   if (!active || !state.active || state.idleMs !== idleMs || !state.visible) {
     return state;
   }
-
-  return {
-    ...state,
-    visible: false,
-  };
+  return { ...state, visible: false };
 }
 
 export function useIdleControls({ active, idleMs }: IdleControlsOptions) {
@@ -37,11 +26,7 @@ export function useIdleControls({ active, idleMs }: IdleControlsOptions) {
 
   let currentState = idleState;
   if (currentState.active !== active || currentState.idleMs !== idleMs) {
-    currentState = {
-      active,
-      idleMs,
-      visible: true,
-    };
+    currentState = { active, idleMs, visible: true };
     setIdleState(currentState);
   }
 
@@ -59,12 +44,7 @@ export function useIdleControls({ active, idleMs }: IdleControlsOptions) {
       if (state.active === active && state.idleMs === idleMs && state.visible) {
         return state;
       }
-
-      return {
-        active,
-        idleMs,
-        visible: true,
-      };
+      return { active, idleMs, visible: true };
     });
   };
 
@@ -79,11 +59,9 @@ export function useIdleControls({ active, idleMs }: IdleControlsOptions) {
       timerRef.current = null;
       setIdleState(state => hideIdleControls(state, active, idleMs));
     }, idleMs);
-
     return () => clearTimeoutRef(timerRef);
   }, [active, idleMs]);
 
   const visible = active ? currentState.visible : true;
-
   return { visible, showAndReset };
 }

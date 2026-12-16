@@ -1,14 +1,6 @@
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-type SettingsErrorCardProps = {
-  title: string;
-  message: string;
-};
+type SettingsErrorCardProps = { title: string; message: string };
 
 export default function SettingsErrorCard({ title, message }: SettingsErrorCardProps) {
   return (
@@ -18,9 +10,7 @@ export default function SettingsErrorCard({ title, message }: SettingsErrorCardP
           <CardTitle asChild tone="destructive">
             <h2>{title}</h2>
           </CardTitle>
-          <CardDescription className="text-destructive">
-            {message}
-          </CardDescription>
+          <CardDescription className="text-destructive">{message}</CardDescription>
         </CardHeader>
       </Card>
     </div>

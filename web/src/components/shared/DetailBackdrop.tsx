@@ -7,25 +7,14 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-type DetailBackdropProps = {
-  backdropUrl: string | null;
-  posterUrl?: string | null;
-};
+type DetailBackdropProps = { backdropUrl: string | null; posterUrl?: string | null };
 
-export default function DetailBackdrop({
-  backdropUrl,
-  posterUrl = null,
-}: DetailBackdropProps) {
+export default function DetailBackdrop({ backdropUrl, posterUrl = null }: DetailBackdropProps) {
   const { showPoster, onError } = usePosterFallback(posterUrl ?? "");
-
   return (
     <div className="relative size-full overflow-hidden" aria-hidden="true">
       {backdropUrl ? (
-        <img
-          src={backdropUrl}
-          alt=""
-          className="size-full object-cover"
-        />
+        <img src={backdropUrl} alt="" className="size-full object-cover" />
       ) : (
         <>
           {/* So the literal scrims never meet a themed surface (§1.2). */}

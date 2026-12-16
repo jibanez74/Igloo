@@ -2,19 +2,13 @@ import * as React from "react"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { Select as SelectPrimitive } from "radix-ui"
 
-import {
-  FIELD_SIZES,
-  FIELD_VARIANTS,
-  type FieldSize,
-} from "@/components/ui/field-variants"
+import { FIELD_SIZES, FIELD_VARIANTS, type FieldSize } from "@/components/ui/field-variants"
 import { BUSY_CONTROL_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
 const Select = SelectPrimitive.Root
 
-function SelectValue({
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Value>) {
+function SelectValue({ ...props }: React.ComponentProps<typeof SelectPrimitive.Value>) {
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
 
@@ -24,10 +18,7 @@ const SELECT_TRIGGER_VARIANTS = {
   outline: FIELD_VARIANTS.outline,
 } as const
 
-type SelectTriggerProps = Omit<
-  React.ComponentProps<typeof SelectPrimitive.Trigger>,
-  "size"
-> & {
+type SelectTriggerProps = Omit<React.ComponentProps<typeof SelectPrimitive.Trigger>, "size"> & {
   variant?: keyof typeof SELECT_TRIGGER_VARIANTS
   size?: FieldSize
   /**
@@ -70,11 +61,7 @@ function SelectTrigger({
 
 // Always portalled: `fixed` inside a transformed ancestor (a centred dialog)
 // would open the list away from its field.
-function SelectContent({
-  className,
-  children,
-  ...props
-}: Omit<
+function SelectContent({ className, children, ...props }: Omit<
   React.ComponentProps<typeof SelectPrimitive.Content>,
   "align" | "position"
 >) {
@@ -91,9 +78,7 @@ function SelectContent({
         {...props}
       >
         <SelectScrollUpButton />
-        <SelectPrimitive.Viewport className="p-1">
-          {children}
-        </SelectPrimitive.Viewport>
+        <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
         <SelectScrollDownButton />
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
@@ -134,10 +119,7 @@ function SelectScrollUpButton({
   return (
     <SelectPrimitive.ScrollUpButton
       data-slot="select-scroll-up-button"
-      className={cn(
-        "flex cursor-default items-center justify-center py-1",
-        className
-      )}
+      className={cn("flex cursor-default items-center justify-center py-1", className)}
       {...props}
     >
       <ChevronUpIcon className="size-4" />
@@ -152,10 +134,7 @@ function SelectScrollDownButton({
   return (
     <SelectPrimitive.ScrollDownButton
       data-slot="select-scroll-down-button"
-      className={cn(
-        "flex cursor-default items-center justify-center py-1",
-        className
-      )}
+      className={cn("flex cursor-default items-center justify-center py-1", className)}
       {...props}
     >
       <ChevronDownIcon className="size-4" />

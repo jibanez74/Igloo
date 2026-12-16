@@ -20,21 +20,17 @@ export function useWindowScrollMargin<T extends HTMLElement = HTMLDivElement>() 
     updateScrollMargin();
 
     const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(updateScrollMargin);
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateScrollMargin);
 
     resizeObserver?.observe(listElement);
     if (typeof document !== "undefined") {
       resizeObserver?.observe(document.body);
     }
     window.addEventListener("resize", updateScrollMargin);
-
     return () => {
       resizeObserver?.disconnect();
       window.removeEventListener("resize", updateScrollMargin);
     };
   }, []);
-
   return { listRef, scrollMargin };
 }

@@ -55,12 +55,10 @@ export default function LibraryPagination({
 
       pages.push(totalPages);
     }
-
     return pages;
   };
 
   const pageNumbers = getPageNumbers();
-
   return (
     <Pagination>
       <PaginationContent className="max-w-full flex-wrap justify-center gap-y-2">
@@ -71,7 +69,6 @@ export default function LibraryPagination({
             className={currentPage === 1 ? undefined : "hover:bg-accent"}
           />
         </PaginationItem>
-
         {pageNumbers.map((page) =>
           page === "start-ellipsis" || page === "end-ellipsis" ? (
             <PaginationItem key={page}>
@@ -83,9 +80,7 @@ export default function LibraryPagination({
                 onClick={() => handlePageChange(page)}
                 isActive={page === currentPage}
                 aria-label={
-                  page === currentPage
-                    ? `Page ${page}, current page`
-                    : `Go to page ${page}`
+                  page === currentPage ? `Page ${page}, current page` : `Go to page ${page}`
                 }
                 className={
                   page === currentPage
@@ -98,14 +93,11 @@ export default function LibraryPagination({
             </PaginationItem>
           )
         )}
-
         <PaginationItem>
           <PaginationNext
             onClick={() => handlePageChange(currentPage + 1)}
             disabled={currentPage === totalPages}
-            className={
-              currentPage === totalPages ? undefined : "hover:bg-accent"
-            }
+            className={currentPage === totalPages ? undefined : "hover:bg-accent"}
           />
         </PaginationItem>
       </PaginationContent>

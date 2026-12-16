@@ -34,7 +34,6 @@ export default function TrackActionsMenu({
   const hasAlbum = albumId != null && albumId > 0;
   const hasMusician = musicianId != null && musicianId > 0;
   const hasPlaylistActions = canRemoveFromPlaylist && onRemoveFromPlaylist;
-
   return (
     <>
       <DropdownMenu>
@@ -49,24 +48,14 @@ export default function TrackActionsMenu({
             <MoreVertical className="size-4" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-        >
-          <DropdownMenuItem
-            onClick={() => setShowAddToPlaylist(true)}
-          >
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => setShowAddToPlaylist(true)}>
             <Plus className="mr-2 size-4 text-primary" aria-hidden="true" />
             Add to Playlist
           </DropdownMenuItem>
-
-          {(hasAlbum || hasMusician) && (
-            <DropdownMenuSeparator className="bg-border" />
-          )}
-
+          {(hasAlbum || hasMusician) && <DropdownMenuSeparator className="bg-border" />}
           {hasAlbum && (
-            <DropdownMenuItem
-              asChild
-            >
+            <DropdownMenuItem asChild>
               <Link to="/music/album/$id" params={{ id: albumId.toString() }}>
                 <Disc3 className="mr-2 size-4 text-primary" aria-hidden="true" />
                 Go to Album
@@ -74,13 +63,8 @@ export default function TrackActionsMenu({
             </DropdownMenuItem>
           )}
           {hasMusician && (
-            <DropdownMenuItem
-              asChild
-            >
-              <Link
-                to="/music/musician/$id"
-                params={{ id: musicianId.toString() }}
-              >
+            <DropdownMenuItem asChild>
+              <Link to="/music/musician/$id" params={{ id: musicianId.toString() }}>
                 <User className="mr-2 size-4 text-primary" aria-hidden="true" />
                 Go to Artist
               </Link>
@@ -89,10 +73,7 @@ export default function TrackActionsMenu({
           {hasPlaylistActions && (
             <>
               <DropdownMenuSeparator className="bg-border" />
-              <DropdownMenuItem
-                onClick={onRemoveFromPlaylist}
-                variant="destructive"
-              >
+              <DropdownMenuItem onClick={onRemoveFromPlaylist} variant="destructive">
                 <Trash2 className="mr-2 size-4" aria-hidden="true" />
                 Remove from Playlist
               </DropdownMenuItem>
@@ -100,7 +81,6 @@ export default function TrackActionsMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-
       <AddToPlaylistDialog
         kind="music"
         open={showAddToPlaylist}

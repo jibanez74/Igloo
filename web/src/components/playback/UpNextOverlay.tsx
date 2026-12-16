@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
-import {
-  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-} from "@/lib/constants";
+import { MOTION_MEDIA_OVERLAY_ENTER_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { UpNextItem } from "@/types/playback";
 
@@ -15,12 +13,7 @@ type Props = {
 };
 
 /** Mounting starts the countdown; the parent decides by rendering it. */
-export default function UpNextOverlay({
-  item,
-  countdownSec,
-  onPlay,
-  onCancel,
-}: Props) {
+export default function UpNextOverlay({ item, countdownSec, onPlay, onCancel }: Props) {
   const [remainingSec, setRemainingSec] = useState(countdownSec);
   const playButtonRef = useRef<HTMLButtonElement | null>(null);
   // onPlay changes every render; without the latch a hand-off could repeat.
@@ -51,7 +44,6 @@ export default function UpNextOverlay({
     countdownFiredRef.current = true;
     onPlay();
   }
-
   return (
     // The card sits on the player's click-to-toggle surface (fullscreen only),
     // where a click on the still or the title would otherwise restart the
@@ -85,29 +77,15 @@ export default function UpNextOverlay({
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Up next
             </p>
-            <p className="truncate text-sm font-semibold text-foreground">
-              {item.title}
-            </p>
+            <p className="truncate text-sm font-semibold text-foreground">{item.title}</p>
             <p className="text-sm text-muted-foreground tabular-nums">
               {countdownVerb} in {remainingSec}s
             </p>
           </div>
         </div>
         <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onCancel}
-          >
-            Cancel
-          </Button>
-          <Button
-            ref={playButtonRef}
-            size="sm"
-            onClick={handlePlayNow}
-          >
-            {playLabel}
-          </Button>
+          <Button variant="outline" size="sm" onClick={onCancel}>Cancel</Button>
+          <Button ref={playButtonRef} size="sm" onClick={handlePlayNow}>{playLabel}</Button>
         </div>
       </div>
     </section>

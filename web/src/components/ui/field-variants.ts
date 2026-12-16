@@ -11,10 +11,6 @@ export const FIELD_VARIANTS = {
 
 export type FieldVariant = keyof typeof FIELD_VARIANTS
 
-export const FIELD_SIZES = {
-  sm: "h-8",
-  default: "",
-  lg: "h-10",
-} as const
+export const FIELD_SIZES = { sm: "h-8", default: "", lg: "h-10" } as const
 
 export type FieldSize = keyof typeof FIELD_SIZES

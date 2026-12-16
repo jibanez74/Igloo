@@ -23,10 +23,7 @@ import { getMediaImageUrl } from "@/lib/media-image-url";
 import { cn } from "@/lib/utils";
 import type { SimpleAlbumType } from "@/types/music";
 
-type AlbumCardProps = {
-  album: SimpleAlbumType;
-  subtitle?: string;
-};
+type AlbumCardProps = { album: SimpleAlbumType; subtitle?: string };
 
 export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
   const { id, title, cover, musician } = album;
@@ -37,8 +34,7 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
   const coverUrl = getMediaImageUrl(unwrapString(cover)) ?? "";
   const { showPoster: showCover, onError } = usePosterFallback(coverUrl);
 
-  const handlePrefetch = () =>
-    queryClient.query(albumDetailsQueryOpts(id)).catch(noop);
+  const handlePrefetch = () => queryClient.query(albumDetailsQueryOpts(id)).catch(noop);
 
   const handlePlayAlbum = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -82,7 +78,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
   const cardLabel = subtitle
     ? `${title}, ${subtitle}`
     : `${title}${musicianName ? ` by ${musicianName}` : ""}`;
-
   return (
     <article
       className={cn(CARD_SURFACE_CLASS, CARD_FOCUS_WITHIN_RING_CLASS)}
@@ -114,7 +109,6 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
               <Music className="size-10 text-muted-foreground" aria-hidden="true" />
             </div>
           )}
-
           <div
             className={cn(
               CARD_OVERLAY_REVEAL_CLASS,
@@ -123,19 +117,11 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
             aria-hidden="true"
           />
         </div>
-
         <div className="min-h-17 p-3">
-          <h3 className="line-clamp-2 text-sm/tight font-semibold text-foreground">
-            {title}
-          </h3>
-          {infoLine && (
-            <p className="mt-1 truncate text-xs text-muted-foreground">
-              {infoLine}
-            </p>
-          )}
+          <h3 className="line-clamp-2 text-sm/tight font-semibold text-foreground">{title}</h3>
+          {infoLine && <p className="mt-1 truncate text-xs text-muted-foreground">{infoLine}</p>}
         </div>
       </Link>
-
       {/* eslint-disable-next-line no-restricted-syntax -- an over-media reveal
           on the cover, like the poster card's play link (§1.2, §3.2). */}
       <button

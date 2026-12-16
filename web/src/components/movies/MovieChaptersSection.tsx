@@ -23,16 +23,9 @@ export default function MovieChaptersSection({
   playbackSettings,
 }: MovieChaptersSectionProps) {
   if (chapters.length === 0) return null;
-
   return (
     <section className="mt-8 sm:mt-10" aria-labelledby="chapters-heading">
-      <h2
-        id="chapters-heading"
-        tabIndex={-1}
-        className={DETAIL_RAIL_HEADING_CLASS}
-      >
-        Chapters
-      </h2>
+      <h2 id="chapters-heading" tabIndex={-1} className={DETAIL_RAIL_HEADING_CLASS}>Chapters</h2>
       <ScrollRail label="chapters" asChild>
         <ul
           className="snap-x snap-mandatory list-none gap-3 overscroll-x-contain pb-4 sm:gap-4"
@@ -58,9 +51,7 @@ export default function MovieChaptersSection({
                 "sm:min-h-0",
               )}
             >
-              <span className="leading-snug font-medium">
-                {chapterLabel(chapter.title, index)}
-              </span>
+              <span className="leading-snug font-medium">{chapterLabel(chapter.title, index)}</span>
               <span className="mt-0.5 text-muted-foreground">
                 {formatTimecode(chapter.start_time)}
               </span>

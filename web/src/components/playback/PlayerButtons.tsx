@@ -1,8 +1,5 @@
 import type { ComponentProps } from "react";
-import {
-  PLAYER_ICON_BUTTON_CLASS,
-  PLAYER_PRIMARY_BUTTON_CLASS,
-} from "@/lib/constants";
+import { PLAYER_ICON_BUTTON_CLASS, PLAYER_PRIMARY_BUTTON_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 // Plain buttons on the PLAYER_* recipes, not Button variants: the player's

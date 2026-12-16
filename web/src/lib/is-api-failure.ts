@@ -11,19 +11,14 @@ export class ApiFailureError extends Error {
   }
 }
 
-export function unwrapApiData<T extends Record<string, unknown>>(
-  res: ApiResponseType<T>,
-): T {
+export function unwrapApiData<T extends Record<string, unknown>>(res: ApiResponseType<T>): T {
   if (res.error) throw new ApiFailureError(res);
   return res.data;
 }
 
 export function isApiFailure(data: unknown): data is ApiFailureType {
   return (
-    typeof data === "object" &&
-    data !== null &&
-    "error" in data &&
-    data.error === true &&
+    typeof data === "object" && data !== null && "error" in data && data.error === true &&
     "message" in data &&
     typeof data.message === "string"
   );

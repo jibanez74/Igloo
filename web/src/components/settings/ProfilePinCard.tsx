@@ -17,14 +17,8 @@ import {
   setSignedInUser,
   userPinQueryOpts,
 } from "@/lib/query-opts";
-import {
-  MOTION_SETTINGS_SURFACE_CLASS,
-  USER_PIN_LENGTH,
-} from "@/lib/constants";
-import {
-  showSuccess,
-  showActionFailed,
-} from "@/lib/toast-helpers";
+import { MOTION_SETTINGS_SURFACE_CLASS, USER_PIN_LENGTH } from "@/lib/constants";
+import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
 
 type PinErrorField = "currentPin" | "newPin";
 type PinErrors = Partial<Record<PinErrorField, string>>;
@@ -52,14 +46,9 @@ export default function ProfilePinCard() {
     ...userPinQueryOpts(),
     enabled: hasPin && revealed,
   });
-  const revealedPin =
-    pinData?.error === false ? pinData.data?.pin : null;
+  const revealedPin = pinData?.error === false ? pinData.data?.pin : null;
 
-  const showFieldError = (
-    field: PinErrorField,
-    message: string,
-    fieldId: string,
-  ) => {
+  const showFieldError = (field: PinErrorField, message: string, fieldId: string) => {
     setErrors(current => ({ ...current, [field]: message }));
     document.getElementById(fieldId)?.focus();
   };
@@ -68,11 +57,7 @@ export default function ProfilePinCard() {
     setErrors(current => ({ ...current, [field]: undefined }));
   };
 
-  const showMutationError = (
-    hasCurrentPin: boolean,
-    action: string,
-    message: string,
-  ) => {
+  const showMutationError = (hasCurrentPin: boolean, action: string, message: string) => {
     const field = hasCurrentPin ? "currentPin" : "newPin";
     const fieldId = hasCurrentPin ? currentPinId : newPinId;
     setErrors({ [field]: message });
@@ -83,9 +68,7 @@ export default function ProfilePinCard() {
   // Not resetQueries: the reveal's observer is still enabled during the click
   // that hides it, so it would refetch the plaintext at once.
   const forgetPin = () => {
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: userPinQueryOpts().queryKey, exact: true })
+    queryClient.getQueryCache().find({ queryKey: userPinQueryOpts().queryKey, exact: true })
       ?.reset();
   };
 
@@ -116,21 +99,13 @@ export default function ProfilePinCard() {
     onError: (_error, variables) => {
       const removing = variables.pin === "";
       const action = removing ? "remove PIN" : "update PIN";
-      showMutationError(
-        variables.current !== undefined,
-        action,
-        "An unexpected error occurred",
-      );
+      showMutationError(variables.current !== undefined, action, "An unexpected error occurred");
     },
   });
 
   const validateCurrentPin = () => {
     if (!currentPin) {
-      showFieldError(
-        "currentPin",
-        "Current PIN is required.",
-        currentPinId,
-      );
+      showFieldError("currentPin", "Current PIN is required.", currentPinId);
       return false;
     }
     if (!PIN_PATTERN.test(currentPin)) {
@@ -153,19 +128,12 @@ export default function ProfilePinCard() {
     }
 
     if (!PIN_PATTERN.test(newPin)) {
-      showFieldError(
-        "newPin",
-        `PIN must be exactly ${USER_PIN_LENGTH} digits.`,
-        newPinId,
-      );
+      showFieldError("newPin", `PIN must be exactly ${USER_PIN_LENGTH} digits.`, newPinId);
       return;
     }
 
     setErrors({});
-    pinMutation.mutate({
-      pin: newPin,
-      current: hasPin ? currentPin : undefined,
-    });
+    pinMutation.mutate({ pin: newPin, current: hasPin ? currentPin : undefined });
   };
 
   const handleRemove = () => {
@@ -190,7 +158,6 @@ export default function ProfilePinCard() {
       revealedPinDisplay = revealedPin;
     }
   }
-
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
@@ -217,22 +184,12 @@ export default function ProfilePinCard() {
             </Button>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            You have not set a profile PIN.
-          </p>
+          <p className="text-sm text-muted-foreground">You have not set a profile PIN.</p>
         )}
         {revealed && pinData?.error && (
-          <FieldError>
-            {apiErrorMessage(pinData, "Failed to load your PIN.")}
-          </FieldError>
+          <FieldError>{apiErrorMessage(pinData, "Failed to load your PIN.")}</FieldError>
         )}
-
-        <form
-          ref={formRef}
-          onSubmit={handleSubmit}
-          noValidate
-          className="space-y-4"
-        >
+        <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-4">
           {hasPin && (
             <TextField
               id={currentPinId}
@@ -251,7 +208,6 @@ export default function ProfilePinCard() {
               required
             />
           )}
-
           <TextField
             ref={newPinInputRef}
             id={newPinId}
@@ -270,7 +226,6 @@ export default function ProfilePinCard() {
             maxLength={USER_PIN_LENGTH}
             required
           />
-
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button
               type="submit"

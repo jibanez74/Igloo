@@ -1,9 +1,6 @@
 import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
 import { sessionEndedSince, sessionStamp, type SessionStamp } from "@/lib/session";
-import {
-  API_REQUEST_TIMEOUT_MS,
-  AVATAR_UPLOAD_TIMEOUT_MS,
-} from "@/lib/constants";
+import { API_REQUEST_TIMEOUT_MS, AVATAR_UPLOAD_TIMEOUT_MS } from "@/lib/constants";
 import type {
   AddMoviesToPlaylistRequest,
   CreateMoviePlaylistRequest,
@@ -14,12 +11,7 @@ import type {
   UpdateMoviePlaylistRequest,
 } from "@/types/movies";
 import type { AdminCreateUserRequest, AdminUpdateUserRequest, AdminUserType, AuthUser } from "@/types/user";
-import type {
-  ApiFailureType,
-  ApiResponseType,
-  ApiSuccessType,
-  SortOrder,
-} from "@/types/api";
+import type { ApiFailureType, ApiResponseType, ApiSuccessType, SortOrder } from "@/types/api";
 import type {
   CreateNotificationRequest,
   CreateNotificationResponseType,
@@ -130,7 +122,6 @@ export function withQuery(path: string, params: Record<string, string | number |
   for (const [key, value] of Object.entries(params)) {
     query.set(key, String(value));
   }
-
   return `${path}?${query}`;
 }
 
@@ -138,11 +129,7 @@ export function getPage<T extends Record<string, unknown>>(
   path: string,
   page: number,
   perPage: number,
-  {
-    sort,
-    params = {},
-    signal,
-  }: {
+  { sort, params = {}, signal }: {
     sort?: SortOrder;
     params?: Record<string, string>;
     signal?: AbortSignal;
@@ -226,12 +213,7 @@ export async function apiRequest<T extends Record<string, unknown>>(
       return ERROR_NOTFOUND;
     }
 
-    const envelope = await readEnvelope<T>(
-      res,
-      endpoint,
-      failedMessage,
-      controller.signal,
-    );
+    const envelope = await readEnvelope<T>(res, endpoint, failedMessage, controller.signal);
     if (envelope.error && timedOut) {
       console.warn(`apiRequest timed out: ${endpoint}`);
       return REQUEST_TIMEOUT;
@@ -307,10 +289,7 @@ export const login = (email: string, password: string) =>
   });
 
 export const logout = () =>
-  apiRequest("/api/auth/logout", {
-    method: "DELETE",
-    handlesUnauthorized: true,
-  });
+  apiRequest("/api/auth/logout", { method: "DELETE", handlesUnauthorized: true });
 
 export const lookupQuickConnect = (code: string) =>
   apiRequest<QuickConnectLookupType>("/api/quick-connect/lookup", {
@@ -319,33 +298,18 @@ export const lookupQuickConnect = (code: string) =>
   });
 
 export const approveQuickConnect = (code: string) =>
-  apiRequest("/api/quick-connect/approve", {
-    method: "POST",
-    body: { code },
-  });
+  apiRequest("/api/quick-connect/approve", { method: "POST", body: { code } });
 
 export const renameDevice = (id: number, name: string) =>
-  apiRequest(`/api/devices/${id}`, {
-    method: "PATCH",
-    body: { name },
-  });
+  apiRequest(`/api/devices/${id}`, { method: "PATCH", body: { name } });
 
-export const revokeDevice = (id: number) =>
-  apiRequest(`/api/devices/${id}`, {
-    method: "DELETE",
-  });
+export const revokeDevice = (id: number) => apiRequest(`/api/devices/${id}`, { method: "DELETE" });
 
 export const updateUserName = (name: string) =>
-  apiRequest<{ user: AuthUser }>("/api/user/name", {
-    method: "PUT",
-    body: { name },
-  });
+  apiRequest<{ user: AuthUser }>("/api/user/name", { method: "PUT", body: { name } });
 
 export const updateUserEmail = (email: string) =>
-  apiRequest<{ user: AuthUser }>("/api/user/email", {
-    method: "PUT",
-    body: { email },
-  });
+  apiRequest<{ user: AuthUser }>("/api/user/email", { method: "PUT", body: { email } });
 
 export const updateUserPassword = (
   currentPassword: string,
@@ -360,23 +324,18 @@ export const updateUserPassword = (
 export const updateUserPin = (pin: string, currentPin?: string) =>
   apiRequest<{ user: AuthUser }>("/api/user/pin", {
     method: "PUT",
-    body:
-      currentPin === undefined ? { pin } : { pin, current_pin: currentPin },
+    body: currentPin === undefined ? { pin } : { pin, current_pin: currentPin },
     // Only a wrong current PIN is the caller's 401; setting a first PIN sends
     // none, so a 401 there means the session ended.
     handlesUnauthorized: currentPin !== undefined,
   });
 
 export const updateUserAvatar = (avatar: string) =>
-  apiRequest<{ user: AuthUser }>("/api/user/avatar", {
-    method: "PUT",
-    body: { avatar },
-  });
+  apiRequest<{ user: AuthUser }>("/api/user/avatar", { method: "PUT", body: { avatar } });
 
 export const uploadUserAvatar = (file: File) => {
   const formData = new FormData();
   formData.append("avatar", file);
-
   return apiRequest<{ user: AuthUser }>("/api/user/avatar/upload", {
     method: "POST",
     body: formData,
@@ -385,16 +344,10 @@ export const uploadUserAvatar = (file: File) => {
   });
 };
 
-export const deleteUserAccount = () =>
-  apiRequest("/api/user", {
-    method: "DELETE",
-  });
+export const deleteUserAccount = () => apiRequest("/api/user", { method: "DELETE" });
 
 export const createNotification = (body: CreateNotificationRequest): Promise<CreateNotificationResponseType | ApiFailureType> =>
-  apiRequest("/api/notifications", {
-    method: "POST",
-    body,
-  });
+  apiRequest("/api/notifications", { method: "POST", body });
 
 export const markNotificationRead = (id: number) =>
   apiRequest(`/api/notifications/${id}/read`, { method: "POST" });
@@ -412,10 +365,7 @@ export const searchTmdbMovies = (body: TmdbSearchMoviesRequest) =>
   });
 
 export const searchMusicAlbums = (body: AlbumSearchRequest) =>
-  apiRequest<AlbumSearchResponseType>("/api/music/album-search", {
-    method: "POST",
-    body,
-  });
+  apiRequest<AlbumSearchResponseType>("/api/music/album-search", { method: "POST", body });
 
 export const searchAlbumMatches = (id: number, body: AlbumSearchRequest) =>
   apiRequest<AlbumSearchResponseType>(`/api/music/albums/${id}/match/search`, {
@@ -440,19 +390,13 @@ export const searchMusicianMatches = (
 ) =>
   apiRequest<MusicianMatchResponseType>(
     `/api/music/musicians/${id}/match/search`,
-    {
-      method: "POST",
-      body,
-    },
+    { method: "POST", body },
   );
 
 export const searchSpotifyTracks = (body: SpotifyTrackSearchRequest) =>
   apiRequest<SpotifyTrackSearchResponseType>(
     "/api/spotify/tracks/search",
-    {
-      method: "POST",
-      body,
-    },
+    { method: "POST", body },
   );
 
 export const identifyMovie = (movieId: number, tmdbId: number) =>
@@ -474,10 +418,7 @@ export const updateMovieMetadata = (
   movieId: number,
   body: UpdateMovieMetadataRequest,
 ) =>
-  apiRequest<Record<string, never>>(`/api/movies/${movieId}`, {
-    method: "PATCH",
-    body,
-  });
+  apiRequest<Record<string, never>>(`/api/movies/${movieId}`, { method: "PATCH", body });
 
 export const deleteMovie = (movieId: number, deleteFile: boolean) =>
   apiRequest<Record<string, never>>(`/api/movies/${movieId}`, {
@@ -522,19 +463,14 @@ export const deleteMediaWatchProgress = (media: PlaybackMediaRef) =>
 export const setMediaWatched = (media: PlaybackMediaRef, watched: boolean) =>
   apiRequest<{ watched: boolean }>(
     `${mediaApiBasePath(media)}/watch-progress/watched`,
-    {
-      method: "PUT",
-      body: { watched },
-    },
+    { method: "PUT", body: { watched } },
   );
 
 export const setMovieWatched = (movieId: number, watched: boolean) =>
   setMediaWatched(movieMediaRef(movieId), watched);
 
 export const deleteAlbum = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/music/albums/${id}`, {
-    method: "DELETE",
-  });
+  apiRequest<Record<string, never>>(`/api/music/albums/${id}`, { method: "DELETE" });
 
 export const getTracksPaginated = (
   limit: number,
@@ -551,17 +487,12 @@ export const getShuffleTracks = (
   apiRequest<ShuffleTracksResponseType>(
     withQuery("/api/music/tracks/shuffle", {
       limit,
-      ...(excludeTrackIds.length > 0
-        ? { exclude: excludeTrackIds.join(",") }
-        : {}),
+      ...(excludeTrackIds.length > 0 ? { exclude: excludeTrackIds.join(",") } : {}),
     }),
   );
 
 export const toggleLikeTrack = (trackId: number) =>
-  apiRequest<TrackLikeToggleResponseType>(
-    `/api/music/tracks/${trackId}/like`,
-    { method: "POST" },
-  );
+  apiRequest<TrackLikeToggleResponseType>(`/api/music/tracks/${trackId}/like`, { method: "POST" });
 
 export const recordPlayEvent = (
   trackId: number,
@@ -570,18 +501,11 @@ export const recordPlayEvent = (
 ) =>
   apiRequest<RecordedPlayResponseType>("/api/music/user-stats/play", {
     method: "POST",
-    body: {
-      track_id: trackId,
-      duration_played: durationPlayed,
-      completed,
-    },
+    body: { track_id: trackId, duration_played: durationPlayed, completed },
   });
 
 export const createPlaylist = (data: CreatePlaylistRequest) =>
-  apiRequest<PlaylistMutationResponseType>("/api/music/playlists", {
-    method: "POST",
-    body: data,
-  });
+  apiRequest<PlaylistMutationResponseType>("/api/music/playlists", { method: "POST", body: data });
 
 export const updatePlaylist = (
   id: number,
@@ -593,17 +517,12 @@ export const updatePlaylist = (
   });
 
 export const deletePlaylist = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/music/playlists/${id}`, {
-    method: "DELETE",
-  });
+  apiRequest<Record<string, never>>(`/api/music/playlists/${id}`, { method: "DELETE" });
 
 export const addTracksToPlaylist = (playlistId: number, trackIds: number[]) =>
   apiRequest<BulkAddResponseType>(
     `/api/music/playlists/${playlistId}/tracks`,
-    {
-      method: "POST",
-      body: { track_ids: trackIds },
-    },
+    { method: "POST", body: { track_ids: trackIds } },
   );
 
 export const removeTrackFromPlaylist = (playlistId: number, trackId: number) =>
@@ -615,10 +534,7 @@ export const removeTrackFromPlaylist = (playlistId: number, trackId: number) =>
 export const reorderPlaylistTracks = (playlistId: number, trackIds: number[]) =>
   apiRequest<Record<string, never>>(
     `/api/music/playlists/${playlistId}/tracks/reorder`,
-    {
-      method: "PUT",
-      body: { track_ids: trackIds },
-    },
+    { method: "PUT", body: { track_ids: trackIds } },
   );
 
 export const createMoviePlaylist = (data: CreateMoviePlaylistRequest) =>
@@ -637,9 +553,7 @@ export const updateMoviePlaylist = (
   );
 
 export const deleteMoviePlaylist = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/movies/playlists/${id}`, {
-    method: "DELETE",
-  });
+  apiRequest<Record<string, never>>(`/api/movies/playlists/${id}`, { method: "DELETE" });
 
 export const addMoviesToMoviePlaylist = (
   playlistId: number,
@@ -647,10 +561,7 @@ export const addMoviesToMoviePlaylist = (
 ) =>
   apiRequest<BulkAddResponseType>(
     `/api/movies/playlists/${playlistId}/movies`,
-    {
-      method: "POST",
-      body: { movie_ids: movieIds } satisfies AddMoviesToPlaylistRequest,
-    },
+    { method: "POST", body: { movie_ids: movieIds } satisfies AddMoviesToPlaylistRequest },
   );
 
 export const removeMovieFromMoviePlaylist = (
@@ -675,10 +586,7 @@ export const updateLibrarySettings = (data: UpdateLibrarySettingsRequest) =>
   });
 
 export const updatePlaybackSettings = (data: UpdatePlaybackSettingsRequest) =>
-  apiRequest<PlaybackSettingsResponseType>("/api/settings/playback", {
-    method: "PUT",
-    body: data,
-  });
+  apiRequest<PlaybackSettingsResponseType>("/api/settings/playback", { method: "PUT", body: data });
 
 export const updateTrailerPreferences = (data: UpdateTrailerPreferencesRequest) =>
   apiRequest<TrailerPreferencesData>("/api/user/preferences/trailers", {
@@ -690,21 +598,13 @@ export const triggerScan = (library: "movies" | "music" | "shows") =>
   apiRequest<{ message: string }>(`/api/settings/scan/${library}`, { method: "POST" });
 
 export const adminCreateUser = (data: AdminCreateUserRequest) =>
-  apiRequest<{ user: AdminUserType }>("/api/admin/users", {
-    method: "POST",
-    body: data,
-  });
+  apiRequest<{ user: AdminUserType }>("/api/admin/users", { method: "POST", body: data });
 
 export const adminUpdateUser = (id: number, data: AdminUpdateUserRequest) =>
-  apiRequest<{ user: AdminUserType }>(`/api/admin/users/${id}`, {
-    method: "PATCH",
-    body: data,
-  });
+  apiRequest<{ user: AdminUserType }>(`/api/admin/users/${id}`, { method: "PATCH", body: data });
 
 export const adminDeleteUser = (id: number) =>
-  apiRequest<Record<string, never>>(`/api/admin/users/${id}`, {
-    method: "DELETE",
-  });
+  apiRequest<Record<string, never>>(`/api/admin/users/${id}`, { method: "DELETE" });
 
 export const adminResetUserPassword = (id: number, password: string) =>
   apiRequest<Record<string, never>>(`/api/admin/users/${id}/password`, {
@@ -715,33 +615,22 @@ export const adminResetUserPassword = (id: number, password: string) =>
 export const createWatchRoom = (
   body: CreateWatchRoomRequestType,
 ) =>
-  apiRequest<CreateWatchRoomResponseType>("/api/watch-rooms", {
-    method: "POST",
-    body,
-  });
+  apiRequest<CreateWatchRoomResponseType>("/api/watch-rooms", { method: "POST", body });
 
 export const getWatchRoom = (id: number, signal?: AbortSignal) =>
   apiRequest<WatchRoomResponseType>(`/api/watch-rooms/${id}`, { signal });
 
 export const joinWatchRoom = (id: number) =>
-  apiRequest<JoinWatchRoomResponseType>(
-    `/api/watch-rooms/${id}/join`,
-    { method: "POST" },
-  );
+  apiRequest<JoinWatchRoomResponseType>(`/api/watch-rooms/${id}/join`, { method: "POST" });
 
 export const updateWatchRoomMembers = (
   id: number,
   body: UpdateWatchRoomMembersRequestType,
 ) =>
-  apiRequest<WatchRoomResponseType>(`/api/watch-rooms/${id}/members`, {
-    method: "PUT",
-    body,
-  });
+  apiRequest<WatchRoomResponseType>(`/api/watch-rooms/${id}/members`, { method: "PUT", body });
 
 export const leaveWatchRoom = (id: number) =>
-  apiRequest<LeaveWatchRoomResponseType>(`/api/watch-rooms/${id}/leave`, {
-    method: "POST",
-  });
+  apiRequest<LeaveWatchRoomResponseType>(`/api/watch-rooms/${id}/leave`, { method: "POST" });
 
 export const deleteWatchRoom = (id: number) =>
   apiRequest(`/api/watch-rooms/${id}`, { method: "DELETE" });

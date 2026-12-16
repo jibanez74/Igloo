@@ -44,9 +44,7 @@ function HomePage() {
     <div className="min-w-0">
       {/* The billboard leads with a title's own name, not the page's. */}
       <h1 className="sr-only">Home</h1>
-
       <HomeBillboard />
-
       <WatchRooms />
       <ContinueWatching />
       <LatestMovies />

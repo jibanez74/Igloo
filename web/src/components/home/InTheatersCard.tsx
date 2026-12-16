@@ -6,9 +6,7 @@ import { catalogYear } from "@/lib/format";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import type { TheaterMovieType } from "@/types/movies";
 
-type InTheatersCardProps = {
-  movie: TheaterMovieType;
-};
+type InTheatersCardProps = { movie: TheaterMovieType };
 
 // Unreleased: nothing to play and no detail query to prefetch.
 export default function InTheatersCard({ movie }: InTheatersCardProps) {
@@ -18,13 +16,9 @@ export default function InTheatersCard({ movie }: InTheatersCardProps) {
 
   const rating = vote_average ? vote_average.toFixed(1) : null;
   const year = catalogYear(release_date);
-
   return (
     <PosterCard
-      detailsLink={{
-        to: "/movies/in-theaters/$id",
-        params: { id: id.toString() },
-      }}
+      detailsLink={{ to: "/movies/in-theaters/$id", params: { id: id.toString() } }}
       posterUrl={posterUrl}
       fallbackIcon={Film}
       title={title}

@@ -14,20 +14,11 @@ export default function InfiniteListFooter({
   onRetry,
 }: InfiniteListFooterProps) {
   if (isFetchingNextPage) {
-    return (
-      <div className="flex justify-center py-4">
-        <Spinner size="lg" tone="primary" />
-      </div>
-    );
+    return <div className="flex justify-center py-4"><Spinner size="lg" tone="primary" /></div>;
   }
 
   if (loadMoreError) {
-    return (
-      <div className="p-4">
-        <LoadErrorAlert message={loadMoreError} onRetry={onRetry} />
-      </div>
-    );
+    return <div className="p-4"><LoadErrorAlert message={loadMoreError} onRetry={onRetry} /></div>;
   }
-
   return null;
 }

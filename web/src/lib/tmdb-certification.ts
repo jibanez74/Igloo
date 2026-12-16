@@ -20,6 +20,5 @@ export function pickTmdbCertification(
       }
     }
   }
-
   return firstCert;
 }

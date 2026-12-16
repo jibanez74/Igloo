@@ -30,7 +30,6 @@ export default function SwitchField({
 }: SwitchFieldProps) {
   const labelId = `${id}-label`;
   const descriptionId = `${id}-description`;
-
   return (
     <div
       className={cn(
@@ -45,12 +44,7 @@ export default function SwitchField({
         >
           {icon}
         </div>
-        <p
-          id={labelId}
-          className="min-w-0 pt-1 text-sm font-medium text-foreground"
-        >
-          {label}
-        </p>
+        <p id={labelId} className="min-w-0 pt-1 text-sm font-medium text-foreground">{label}</p>
         <Switch
           ref={ref}
           checked={checked}

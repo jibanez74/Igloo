@@ -7,5 +7,4 @@ type Schema = components["schemas"];
 export type ContinueWatchingDataType = Schema["ContinueWatchingData"];
 
 export type ContinueWatchingItemType = Schema["ContinueWatchingItem"];
-export type ContinueWatchingEpisodeItemType =
-  Schema["ContinueWatchingEpisodeItem"];
+export type ContinueWatchingEpisodeItemType = Schema["ContinueWatchingEpisodeItem"];

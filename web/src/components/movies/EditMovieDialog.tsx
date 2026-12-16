@@ -1,10 +1,7 @@
 import { useEffect, useReducer, useState, type Dispatch, type RefObject } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import {
-  identifyMovie,
-  updateMovieMetadata,
-} from "@/lib/api";
+import { identifyMovie, updateMovieMetadata } from "@/lib/api";
 import {
   DIALOG_SCROLL_BODY_CLASS,
   DIALOG_SCROLL_CONTENT_CLASS,
@@ -13,12 +10,7 @@ import {
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
-import {
-  showActionFailed,
-  showInfo,
-  showSuccess,
-  showUpdated,
-} from "@/lib/toast-helpers";
+import { showActionFailed, showInfo, showSuccess, showUpdated } from "@/lib/toast-helpers";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,10 +27,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
-import type {
-  LibraryMovieDetailsMovieType,
-  UpdateMovieMetadataRequest,
-} from "@/types/movies";
+import type { LibraryMovieDetailsMovieType, UpdateMovieMetadataRequest } from "@/types/movies";
 
 type Props = {
   movieId: number;
@@ -66,10 +55,7 @@ type MovieMetadataField = (typeof movieMetadataFields)[number];
 
 type MovieMetadataForm = Record<MovieMetadataField, string>;
 
-type MovieMetadataFormState = {
-  baseline: MovieMetadataForm;
-  draft: MovieMetadataForm;
-};
+type MovieMetadataFormState = { baseline: MovieMetadataForm; draft: MovieMetadataForm };
 
 type MovieMetadataFormAction =
   | { type: "field"; field: MovieMetadataField; value: string }
@@ -92,9 +78,7 @@ const MANUAL_FIELDS: {
   { field: "backdropPath", label: "Backdrop Path", id: "manual-backdrop", placeholder: "/abcdef.jpg" },
 ];
 
-function buildMovieMetadataForm(
-  movie: LibraryMovieDetailsMovieType,
-): MovieMetadataForm {
+function buildMovieMetadataForm(movie: LibraryMovieDetailsMovieType): MovieMetadataForm {
   return {
     title: movie.title,
     year: String(unwrapInt(movie.year) ?? ""),
@@ -108,9 +92,7 @@ function buildMovieMetadataForm(
   };
 }
 
-function createMovieMetadataFormState(
-  movie: LibraryMovieDetailsMovieType,
-): MovieMetadataFormState {
+function createMovieMetadataFormState(movie: LibraryMovieDetailsMovieType): MovieMetadataFormState {
   const baseline = buildMovieMetadataForm(movie);
   return { baseline, draft: { ...baseline } };
 }
@@ -132,7 +114,6 @@ function movieMetadataFormReducer(
   for (const field of movieMetadataFields) {
     if (state.draft[field] !== state.baseline[field]) draft[field] = state.draft[field];
   }
-
   return { baseline: action.baseline, draft };
 }
 
@@ -164,7 +145,6 @@ function buildUpdateMovieMetadataRequest(
     body.backdrop_path = draft.backdropPath;
   }
   if (draft.language !== baseline.language) body.language = draft.language;
-
   return body;
 }
 
@@ -189,22 +169,15 @@ export default function EditMovieDialog({
             individual fields.
           </DialogDescription>
         </DialogHeader>
-
         <div className={DIALOG_SCROLL_BODY_CLASS}>
         <Tabs defaultValue="tmdb">
           <TabsList className="w-full">
-            <TabsTrigger value="tmdb" className="flex-1">
-              Identify with TMDB
-            </TabsTrigger>
-            <TabsTrigger value="manual" className="flex-1">
-              Manual
-            </TabsTrigger>
+            <TabsTrigger value="tmdb" className="flex-1">Identify with TMDB</TabsTrigger>
+            <TabsTrigger value="manual" className="flex-1">Manual</TabsTrigger>
           </TabsList>
-
           <TabsContent key={`tmdb-${movieId}`} value="tmdb">
             <TmdbTab movieId={movieId} movie={movie} onOpenChange={onOpenChange} />
           </TabsContent>
-
           <TabsContent key={`manual-${movieId}`} value="manual">
             <ManualTab movieId={movieId} movie={movie} onOpenChange={onOpenChange} />
           </TabsContent>
@@ -228,16 +201,10 @@ async function refreshMovieDetails(
     { queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey },
     { cancelRefetch: false },
   );
-  await router.invalidate({
-    filter: match => match.routeId === "/_auth/movies/$id/",
-  });
+  await router.invalidate({ filter: match => match.routeId === "/_auth/movies/$id/" });
 }
 
-function TmdbTab({
-  movieId,
-  movie,
-  onOpenChange,
-}: {
+function TmdbTab({ movieId, movie, onOpenChange }: {
   movieId: number;
   movie: LibraryMovieDetailsMovieType;
   onOpenChange: (open: boolean) => void;
@@ -259,7 +226,6 @@ function TmdbTab({
     onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
-
   return (
     <TmdbMoviePicker
       confirmLabel="Apply Selected"
@@ -272,11 +238,7 @@ function TmdbTab({
   );
 }
 
-function ManualTab({
-  movieId,
-  movie,
-  onOpenChange,
-}: {
+function ManualTab({ movieId, movie, onOpenChange }: {
   movieId: number;
   movie: LibraryMovieDetailsMovieType;
   onOpenChange: (open: boolean) => void;
@@ -291,10 +253,7 @@ function ManualTab({
   );
 
   useEffect(() => {
-    dispatchForm({
-      type: "source",
-      baseline: buildMovieMetadataForm(movie),
-    });
+    dispatchForm({ type: "source", baseline: buildMovieMetadataForm(movie) });
   }, [movie]);
 
   const { draft, baseline } = form;
@@ -327,7 +286,6 @@ function ManualTab({
     onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
-
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -335,33 +293,17 @@ function ManualTab({
           <ManualField key={spec.id} spec={spec} value={draft[spec.field]} dispatch={dispatchForm} />
         ))}
       </div>
-
-      <FieldGroup
-        label="Overview"
-        htmlFor="manual-overview"
-        labelId={MANUAL_OVERVIEW_LABEL_ID}
-      >
+      <FieldGroup label="Overview" htmlFor="manual-overview" labelId={MANUAL_OVERVIEW_LABEL_ID}>
         <Textarea
           id="manual-overview"
           aria-labelledby={MANUAL_OVERVIEW_LABEL_ID}
           value={draft.overview}
-          onChange={(e) =>
-            dispatchForm({
-              type: "field",
-              field: "overview",
-              value: e.target.value,
-            })
+          onChange={(e) => dispatchForm({ type: "field", field: "overview", value: e.target.value })
           }
           rows={4}
         />
       </FieldGroup>
-
-      <Button
-        onClick={handleSave}
-        disabled={saving}
-        variant="accent"
-        className="w-full"
-      >
+      <Button onClick={handleSave} disabled={saving} variant="accent" className="w-full">
         {saving && <Spinner />}
         {saving ? "Saving…" : "Save Changes"}
       </Button>
@@ -380,7 +322,6 @@ type ManualFieldProps = {
 // about a timestamp every time.
 function ManualField({ spec, value, dispatch }: ManualFieldProps) {
   const { field, label, id, type, placeholder } = spec;
-
   return (
     <FieldGroup label={label} htmlFor={id}>
       <Input
@@ -394,12 +335,7 @@ function ManualField({ spec, value, dispatch }: ManualFieldProps) {
   );
 }
 
-function FieldGroup({
-  label,
-  htmlFor,
-  labelId,
-  children,
-}: {
+function FieldGroup({ label, htmlFor, labelId, children }: {
   label: string;
   htmlFor: string;
   labelId?: string;
@@ -407,9 +343,7 @@ function FieldGroup({
 }) {
   return (
     <div>
-      <Label id={labelId} htmlFor={htmlFor} tone="muted">
-        {label}
-      </Label>
+      <Label id={labelId} htmlFor={htmlFor} tone="muted">{label}</Label>
       <div className="mt-1">{children}</div>
     </div>
   );

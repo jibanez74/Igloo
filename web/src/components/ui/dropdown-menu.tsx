@@ -8,24 +8,16 @@ const DropdownMenu = DropdownMenuPrimitive.Root
 function DropdownMenuTrigger({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
-  return (
-    <DropdownMenuPrimitive.Trigger
-      data-slot="dropdown-menu-trigger"
-      {...props}
-    />
-  )
+  return <DropdownMenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
 // The menu focuses its trigger only once it has faded out. By then an item may
 // have opened a dialog, whose focus trap would pull focus straight back (and
 // reselect a text field); a menu inside a dialog still returns to its trigger.
 function dialogHoldsFocus(content: EventTarget | null) {
-  const dialog = document.activeElement?.closest(
-    '[role="dialog"], [role="alertdialog"]'
-  )
+  const dialog = document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')
   if (!dialog) return false
-  const triggerId =
-    content instanceof Element ? content.getAttribute("aria-labelledby") : null
+  const triggerId = content instanceof Element ? content.getAttribute("aria-labelledby") : null
   const trigger = triggerId ? document.getElementById(triggerId) : null
   return !trigger || !dialog.contains(trigger)
 }

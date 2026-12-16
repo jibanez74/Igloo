@@ -1,12 +1,7 @@
 import { useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Disc3,
-  Music,
-  ListOrdered,
-  MoreHorizontal,
-} from "lucide-react";
+import { Disc3, Music, ListOrdered, MoreHorizontal } from "lucide-react";
 import {
   authUserFrom,
   authUserQueryOpts,
@@ -24,10 +19,7 @@ import MusicDetailArt from "@/components/music/MusicDetailArt";
 import MusicDetailBackdrop from "@/components/music/MusicDetailBackdrop";
 import MusicGenreList from "@/components/music/MusicGenreList";
 import PlayShuffleButtons from "@/components/music/PlayShuffleButtons";
-import MusicStatList, {
-  MusicDurationChip,
-  MusicStatChip,
-} from "@/components/music/MusicStatList";
+import MusicStatList, { MusicDurationChip, MusicStatChip } from "@/components/music/MusicStatList";
 import MusicDetailBackNav from "@/components/music/MusicDetailBackNav";
 import MusicDetailSkeleton from "@/components/music/MusicDetailSkeleton";
 import CatalogLink from "@/components/music/CatalogLink";
@@ -62,17 +54,12 @@ import type { MusicianAlbumType, MusicianDetailsResponseType } from "@/types/mus
 import type { PlayableTrackData } from "@/types/audio-player";
 import { loadStatic } from "@/lib/route-loads";
 
-type MusicianHeadData = {
-  name: string;
-  albumCount: number;
-  trackCount: number;
-};
+type MusicianHeadData = { name: string; albumCount: number; trackCount: number };
 
 const MUSICIAN_FALLBACK_HEAD = routeHead("Musician");
 
 function musicianHead(musician: MusicianHeadData | null | undefined) {
   if (!musician) return MUSICIAN_FALLBACK_HEAD;
-
   return listenHead(
     musician.name,
     `${pluralize(musician.albumCount, "album")}, ${pluralize(musician.trackCount, "track")}`,
@@ -87,7 +74,6 @@ export const Route = createFileRoute("/_auth/music/musician/$id")({
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, musicianDetailsQueryOpts(musicianId));
     if (res.error || !res.data.musician) return { musician: null };
-
     return {
       musician: {
         name: res.data.musician.name,
@@ -106,7 +92,6 @@ function MusicianDetailsSkeleton() {
   // Holds a place for the admin button; _auth's beforeLoad cached the user.
   const { data } = useQuery(authUserQueryOpts());
   const isAdmin = authUserFrom(data)?.is_admin === true;
-
   return <MusicDetailSkeleton variant="musician" withMenu={isAdmin} />;
 }
 
@@ -115,10 +100,7 @@ function MusicianDetailsPage() {
   const musicianId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel): straight to not-found.
-  const { data, isPending, isError, refetch } = useQuery(
-    musicianDetailsQueryOpts(musicianId ?? 0),
-  );
-
+  const { data, isPending, isError, refetch } = useQuery(musicianDetailsQueryOpts(musicianId ?? 0));
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -187,60 +169,35 @@ function MusicianDetailsContent({
     if (trackIndex < 0) return;
 
     audioPlayer.playTracks(
-      [
-        ...playableTracks.slice(trackIndex),
-        ...playableTracks.slice(0, trackIndex),
-      ],
+      [...playableTracks.slice(trackIndex), ...playableTracks.slice(0, trackIndex)],
       { startTrackId: trackId },
     );
   };
 
   const pageAnnouncement = `${musician.name}. ${pluralize(albums.length, "album")}, ${pluralize(tracks.length, "track")}. Total duration: ${formatDuration(total_duration)}.${genres.length > 0 ? ` Genres: ${genres.join(", ")}.` : ""}`;
   const pageAnnouncementId = `musician-${musician.id}-summary`;
-
   return (
     <article
       className="w-full min-w-0 pb-6 sm:pb-10"
       aria-labelledby="musician-name"
       aria-describedby={pageAnnouncementId}
     >
-      <span id={pageAnnouncementId} className="sr-only">
-        {pageAnnouncement}
-      </span>
-
+      <span id={pageAnnouncementId} className="sr-only">{pageAnnouncement}</span>
       <DetailSkipLinks
         titleHref="#musician-name"
         titleLabel="Skip to musician info"
         sections={[
-          albums.length > 0 && {
-            href: "#discography-heading",
-            label: "Skip to discography",
-          },
-          tracks.length > 0 && {
-            href: "#tracks-heading",
-            label: "Skip to all tracks",
-          },
+          albums.length > 0 && { href: "#discography-heading", label: "Skip to discography" },
+          tracks.length > 0 && { href: "#tracks-heading", label: "Skip to all tracks" },
         ]}
       />
-
       <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS)}>
         <MusicDetailBackdrop imageUrl={fanartUrl || thumbUrl} />
       </div>
-
       <div className={MUSIC_DETAIL_SHELL_CLASS}>
-        <div
-          className={cn(
-            DETAIL_PAGE_CONTENT_ENTER_CLASS,
-            "delay-75 motion-reduce:delay-0",
-          )}
-        >
+        <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "delay-75 motion-reduce:delay-0")}>
           <header className={MUSIC_DETAIL_HERO_ROW_CLASS}>
-            <MusicDetailArt
-              variant="musician"
-              src={thumbUrl}
-              name={musician.name}
-            />
-
+            <MusicDetailArt variant="musician" src={thumbUrl} name={musician.name} />
             <div className="flex min-w-0 flex-1 flex-col text-center lg:text-left">
               <h1
                 id="musician-name"
@@ -253,21 +210,13 @@ function MusicianDetailsContent({
               >
                 {musician.name}
               </h1>
-
               {summary && <MusicianBio text={summary} />}
-
               <MusicGenreList genres={genres} />
-
               <MusicStatList label="Musician statistics">
-                <MusicStatChip icon={Disc3}>
-                  {pluralize(albums.length, "album")}
-                </MusicStatChip>
-                <MusicStatChip icon={Music}>
-                  {pluralize(tracks.length, "track")}
-                </MusicStatChip>
+                <MusicStatChip icon={Disc3}>{pluralize(albums.length, "album")}</MusicStatChip>
+                <MusicStatChip icon={Music}>{pluralize(tracks.length, "track")}</MusicStatChip>
                 <MusicDurationChip ms={total_duration} />
               </MusicStatList>
-
               {(tracks.length > 0 || isAdmin) && (
                 <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
                   {tracks.length > 0 && (
@@ -279,7 +228,6 @@ function MusicianDetailsContent({
                       onShuffle={() => startMusicianQueue(true)}
                     />
                   )}
-
                   {isAdmin && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -305,7 +253,6 @@ function MusicianDetailsContent({
                   )}
                 </div>
               )}
-
               {isAdmin && (
                 <FixMatchDialog
                   open={isFixMatchOpen}
@@ -314,7 +261,6 @@ function MusicianDetailsContent({
                   target={{ kind: "musician", id: musician.id, name: musician.name }}
                 />
               )}
-
               {(spotifyUrl || musicBrainzUrl) && (
                 <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 lg:justify-start">
                   {spotifyUrl && (
@@ -325,11 +271,9 @@ function MusicianDetailsContent({
                   )}
                 </div>
               )}
-
             </div>
           </header>
         </div>
-
         <div
           className={cn(
             DETAIL_PAGE_CONTENT_ENTER_CLASS,
@@ -346,7 +290,6 @@ function MusicianDetailsContent({
                 <Disc3 className="size-5 text-primary" aria-hidden="true" />
                 Discography
               </h2>
-
               <div className={LIBRARY_POSTER_GRID_CLASS}>
                 {albums.map((album) => (
                   <AlbumCard
@@ -364,7 +307,6 @@ function MusicianDetailsContent({
               </div>
             </section>
           )}
-
           {tracks.length > 0 && (
             <section aria-labelledby="tracks-heading">
               <h2
@@ -372,13 +314,9 @@ function MusicianDetailsContent({
                 tabIndex={-1}
                 className={cn(DETAIL_RAIL_HEADING_CLASS, "flex items-center gap-2")}
               >
-                <ListOrdered
-                  className="size-5 text-primary"
-                  aria-hidden="true"
-                />
+                <ListOrdered className="size-5 text-primary" aria-hidden="true" />
                 All Tracks
               </h2>
-
               <VirtualTrackList
                 className={DETAIL_TRACK_LIST_CONTAINER_CLASS}
                 label="All tracks"
@@ -402,7 +340,6 @@ function MusicianDetailsContent({
               />
             </section>
           )}
-
           <MusicDetailBackNav tab="musicians" label="Back to Musicians" />
         </div>
       </div>
@@ -413,6 +350,5 @@ function MusicianDetailsContent({
 function albumSubtitle(album: MusicianAlbumType) {
   const year = unwrapInt(album.year);
   const trackCount = pluralize(album.track_count, "track");
-
   return year ? `${year} · ${trackCount}` : trackCount;
 }

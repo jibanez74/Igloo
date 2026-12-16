@@ -14,14 +14,8 @@ import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
 import { catalogYear } from "@/lib/format";
-import {
-  authUserQueryOpts,
-  invalidateNotifications,
-} from "@/lib/query-opts";
-import {
-  showActionFailed,
-  showCreated,
-} from "@/lib/toast-helpers";
+import { authUserQueryOpts, invalidateNotifications } from "@/lib/query-opts";
+import { showActionFailed, showCreated } from "@/lib/toast-helpers";
 import type { TmdbSearchResultType } from "@/types/movies";
 
 type RequestMovieDialogProps = {
@@ -40,10 +34,7 @@ export default function RequestMovieDialog({
 
   async function handleConfirm(selectedResult: TmdbSearchResultType) {
     if (authData?.error !== false) {
-      showActionFailed(
-        "send movie request",
-        "Your account details are unavailable right now.",
-      );
+      showActionFailed("send movie request", "Your account details are unavailable right now.");
       return;
     }
 
@@ -80,7 +71,6 @@ export default function RequestMovieDialog({
       );
     }, 0);
   }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -94,7 +84,6 @@ export default function RequestMovieDialog({
             Search TMDB, pick the exact movie you want, and send the request to an admin.
           </DialogDescription>
         </DialogHeader>
-
         <TmdbMoviePicker
           confirmLabel="Send Request"
           initialTitle=""
@@ -105,7 +94,6 @@ export default function RequestMovieDialog({
             if (!result.already_in_library || result.library_movie_id == null) {
               return null;
             }
-
             return (
               <p className="text-primary">
                 This movie is already in your library.

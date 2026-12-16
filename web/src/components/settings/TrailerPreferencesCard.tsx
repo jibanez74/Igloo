@@ -25,10 +25,7 @@ import {
   TRAILER_COUNT_OPTIONS,
   TRAILER_SOURCE_OPTIONS,
 } from "@/lib/constants";
-import {
-  tmdbStatusQueryOpts,
-  trailerPreferencesQueryOpts,
-} from "@/lib/query-opts";
+import { tmdbStatusQueryOpts, trailerPreferencesQueryOpts } from "@/lib/query-opts";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { showActionFailed } from "@/lib/toast-helpers";
 import type { TrailerPreferencesData, TrailerSource } from "@/types/playback";
@@ -39,16 +36,10 @@ const ACCOUNT_SAVED_SUFFIX = "Saved to your account.";
 const TMDB_UNAVAILABLE_HINT =
   "In theaters trailers are unavailable because TMDB is not configured on this server. Library trailers will be used instead.";
 
-type SaveVariables = {
-  prefs: TrailerPreferencesData;
-  announcement: string;
-};
+type SaveVariables = { prefs: TrailerPreferencesData; announcement: string };
 
 function sourceLabel(source: TrailerSource) {
-  return (
-    TRAILER_SOURCE_OPTIONS.find((option) => option.value === source)?.label ??
-    source
-  );
+  return (TRAILER_SOURCE_OPTIONS.find((option) => option.value === source)?.label ?? source);
 }
 
 function isTrailerSource(value: string): value is TrailerSource {
@@ -81,20 +72,13 @@ export default function TrailerPreferencesCard() {
         showActionFailed("save trailer preferences", res);
         return;
       }
-      queryClient.setQueryData(prefsKey, {
-        error: false,
-        message: res.message,
-        data: res.data,
-      });
+      queryClient.setQueryData(prefsKey, { error: false, message: res.message, data: res.data });
       setAnnouncement(`${variables.announcement} ${ACCOUNT_SAVED_SUFFIX}`);
       setAnnouncementKey((current) => current + 1);
     },
     onError: (_error, _variables, snapshot) => {
       restoreOptimistic(queryClient, prefsKey, snapshot);
-      showActionFailed(
-        "save trailer preferences",
-        "An unexpected error occurred",
-      );
+      showActionFailed("save trailer preferences", "An unexpected error occurred");
     },
   });
 
@@ -113,17 +97,13 @@ export default function TrailerPreferencesCard() {
 
   const prefs = data.data;
   const saving = saveMutation.isPending;
-  const tmdbUnavailable =
-    tmdbStatusData?.error === false && !tmdbStatusData.data.available;
+  const tmdbUnavailable = tmdbStatusData?.error === false && !tmdbStatusData.data.available;
 
   const save = (next: TrailerPreferencesData, announcement: string) => {
     saveMutation.mutate({ prefs: next, announcement });
   };
-
   return (
-    <Card
-      className={MOTION_SETTINGS_SURFACE_CLASS}
-    >
+    <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
         icon={Clapperboard}
         title="Trailers before movies"
@@ -144,11 +124,8 @@ export default function TrailerPreferencesCard() {
               `Trailers before movies turned ${checked ? "on" : "off"}.`,
             )
           }
-          icon={
-            <Clapperboard className="size-5 text-primary" aria-hidden="true" />
-          }
+          icon={<Clapperboard className="size-5 text-primary" aria-hidden="true" />}
         />
-
         <div className="grid gap-5 @2xl:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor={countId}>Number of trailers</Label>
@@ -172,17 +149,13 @@ export default function TrailerPreferencesCard() {
               </SelectTrigger>
               <SelectContent>
                 {TRAILER_COUNT_OPTIONS.map((count) => (
-                  <SelectItem
-                    key={count}
-                    value={String(count)}
-                  >
+                  <SelectItem key={count} value={String(count)}>
                     {count === 1 ? "1 trailer" : `${count} trailers`}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-
           <div className="grid gap-2">
             <Label htmlFor={sourceId}>Trailer source</Label>
             <Select
@@ -190,10 +163,7 @@ export default function TrailerPreferencesCard() {
               value={prefs.source}
               onValueChange={(value) => {
                 if (saving || !isTrailerSource(value)) return;
-                save(
-                  { ...prefs, source: value },
-                  `Trailer source set to ${sourceLabel(value)}.`,
-                );
+                save({ ...prefs, source: value }, `Trailer source set to ${sourceLabel(value)}.`);
               }}
             >
               <SelectTrigger
@@ -206,18 +176,11 @@ export default function TrailerPreferencesCard() {
               </SelectTrigger>
               <SelectContent>
                 {TRAILER_SOURCE_OPTIONS.map((option) => (
-                  <SelectItem
-                    key={option.value}
-                    value={option.value}
-                  >
-                    {option.label}
-                  </SelectItem>
+                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            {tmdbUnavailable && (
-              <FieldHint id={sourceHintId}>{TMDB_UNAVAILABLE_HINT}</FieldHint>
-            )}
+            {tmdbUnavailable && <FieldHint id={sourceHintId}>{TMDB_UNAVAILABLE_HINT}</FieldHint>}
           </div>
         </div>
       </CardContent>

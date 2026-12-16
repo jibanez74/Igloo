@@ -13,16 +13,11 @@ export const THEME_SWITCH_CLASS = "theme-switching";
 
 // Literals, so THEME_TOKENS stays out of the bundle; theme-drift.test.ts pins
 // them.
-export const THEME_COLORS: Record<Theme, string> = {
-  dark: "#0A1322",
-  light: "#F2F7FC",
-};
+export const THEME_COLORS: Record<Theme, string> = { dark: "#0A1322", light: "#F2F7FC" };
 
 export function getStoredTheme(): Theme {
   try {
-    return localStorage.getItem(THEME_STORAGE_KEY) === "light"
-      ? "light"
-      : "dark";
+    return localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
   } catch {
     return "dark";
   }

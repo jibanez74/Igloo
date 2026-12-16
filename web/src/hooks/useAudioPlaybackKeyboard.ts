@@ -49,18 +49,14 @@ export function useAudioPlaybackKeyboard({
 
     // The player's sliders keep the shortcuts but not their range keys.
     const isPlayerRangeInput =
-      target instanceof HTMLInputElement &&
-      target.type === "range" &&
+      target instanceof HTMLInputElement && target.type === "range" &&
       target.closest(PLAYER_CHROME_SELECTOR) !== null;
 
     if (target && !isPlayerRangeInput && isEditableTarget(target)) {
       return;
     }
 
-    if (
-      isPlayerRangeInput &&
-      (ARROW_KEYS.has(event.key) || event.key === "Home")
-    ) {
+    if (isPlayerRangeInput && (ARROW_KEYS.has(event.key) || event.key === "Home")) {
       return;
     }
 
@@ -75,11 +71,7 @@ export function useAudioPlaybackKeyboard({
 
       const interactive = target.closest(INTERACTIVE_SELECTOR);
       if (interactive && !interactive.closest(PLAYER_CHROME_SELECTOR)) {
-        if (
-          event.key === " " ||
-          ARROW_KEYS.has(event.key) ||
-          event.key === "Home"
-        ) {
+        if (event.key === " " || ARROW_KEYS.has(event.key) || event.key === "Home") {
           return;
         }
       }
@@ -144,7 +136,6 @@ export function useAudioPlaybackKeyboard({
 
   useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
-
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 }

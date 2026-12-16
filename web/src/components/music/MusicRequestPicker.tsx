@@ -17,11 +17,7 @@ import type { ApiResponseType } from "@/types/api";
  */
 export type MusicRequestKind = "album" | "track" | "musician";
 
-export type MusicRequestResult = {
-  title: string;
-  artist_names: string[];
-  cover_url: string;
-};
+export type MusicRequestResult = { title: string; artist_names: string[]; cover_url: string };
 
 export type MusicRequestSearch = { title: string; artist?: string };
 
@@ -61,9 +57,7 @@ type MusicRequestPickerProps<T extends MusicRequestResult> = {
   confirmAction?: string;
   initialTitle: string;
   initialArtist?: string;
-  searchFn: (
-    body: MusicRequestSearch,
-  ) => Promise<ApiResponseType<{ results: T[] }>>;
+  searchFn: (body: MusicRequestSearch) => Promise<ApiResponseType<{ results: T[] }>>;
   onConfirm: (result: T) => Promise<void>;
   getResultId: (result: T) => string;
   getProviderLine: (result: T) => string;
@@ -101,8 +95,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
   const copy = KIND_COPY[kind];
   const trimmedTitle = title.trim();
   const trimmedArtist = artist.trim();
-  const selectedResult =
-    results.find(result => getResultId(result) === selectedId) ?? null;
+  const selectedResult = results.find(result => getResultId(result) === selectedId) ?? null;
   const canSearch = trimmedTitle.length > 0;
   const titleInputId = `${pickerId}-title`;
   const artistInputId = `${pickerId}-artist`;
@@ -151,10 +144,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
         }
       }
     } catch {
-      showActionFailed(
-        copy.searchAction,
-        "Unable to complete this search right now.",
-      );
+      showActionFailed(copy.searchAction, "Unable to complete this search right now.");
     }
 
     setSearching(false);
@@ -177,15 +167,10 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
   // phone's edge.
   return (
     <div className="min-w-0 space-y-4">
-      <LiveAnnouncer
-        message={announcement.text}
-        announcementKey={announcement.key}
-      />
+      <LiveAnnouncer message={announcement.text} announcementKey={announcement.key} />
       <div className={copy.artistLabel ? "grid gap-4 sm:grid-cols-2" : undefined}>
         <div>
-          <Label htmlFor={titleInputId} tone="muted">
-            {copy.label}
-          </Label>
+          <Label htmlFor={titleInputId} tone="muted">{copy.label}</Label>
           <Input
             id={titleInputId}
             value={title}
@@ -197,9 +182,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
         </div>
         {copy.artistLabel && (
           <div>
-            <Label htmlFor={artistInputId} tone="muted">
-              {copy.artistLabel}
-            </Label>
+            <Label htmlFor={artistInputId} tone="muted">{copy.artistLabel}</Label>
             <Input
               id={artistInputId}
               value={artist}
@@ -210,34 +193,20 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           </div>
         )}
       </div>
-
-      <Button
-        onClick={handleSearch}
-        disabled={searching || !canSearch}
-        className="w-full"
-      >
-        {searching ? (
-          <Spinner />
-        ) : (
-          <Search className="size-4" aria-hidden="true" />
-        )}
+      <Button onClick={handleSearch} disabled={searching || !canSearch} className="w-full">
+        {searching ? <Spinner /> : <Search className="size-4" aria-hidden="true" />}
         {searching ? "Searching..." : copy.search}
       </Button>
-
       {results.length > 0 && (
         <fieldset className="min-w-0 space-y-2">
-          <legend id={resultsLabelId} className="sr-only">
-            {copy.legend}
-          </legend>
+          <legend id={resultsLabelId} className="sr-only">{copy.legend}</legend>
           <p className="text-sm text-muted-foreground">
             {pluralize(results.length, "result")} found
           </p>
-
           <ul className="max-h-72 space-y-2 overflow-y-auto">
             {results.map((result, index) => {
               const id = getResultId(result);
               const meta = renderResultMeta?.(result);
-
               return (
                 <ResultCard
                   key={id}
@@ -260,7 +229,6 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           </ul>
         </fieldset>
       )}
-
       <Button
         onClick={handleConfirm}
         disabled={selectedResult == null || confirming}
@@ -305,7 +273,6 @@ function ResultCard({
 }) {
   // A MusicBrainz group without archived cover answers 404.
   const [coverFailed, setCoverFailed] = useState(false);
-
   return (
     <RadioCard
       as="li"
@@ -315,13 +282,7 @@ function ResultCard({
       onChange={onSelect}
       onKeyDown={onKeyDown}
       aria-describedby={metaId}
-      footer={
-        meta ? (
-          <div id={metaId} className="px-2 pb-2 pl-21 text-sm">
-            {meta}
-          </div>
-        ) : null
-      }
+      footer={meta ? <div id={metaId} className="px-2 pb-2 pl-21 text-sm">{meta}</div> : null}
     >
         {result.cover_url && !coverFailed ? (
           <img
@@ -332,35 +293,22 @@ function ResultCard({
           />
         ) : (
           <div className="flex size-20 shrink-0 items-center justify-center rounded-sm bg-accent">
-            <FallbackIcon
-              className="size-6 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <FallbackIcon className="size-6 text-muted-foreground" aria-hidden="true" />
           </div>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-foreground">
             {result.title}
-            {titleSuffix && (
-              <span className="ml-1 text-muted-foreground">({titleSuffix})</span>
-            )}
+            {titleSuffix && <span className="ml-1 text-muted-foreground">({titleSuffix})</span>}
           </p>
-          {subtitle && (
-            <p className="mt-0.5 truncate text-sm text-muted-foreground">
-              {subtitle}
-            </p>
-          )}
+          {subtitle && <p className="mt-0.5 truncate text-sm text-muted-foreground">{subtitle}</p>}
           {details}
-          <p className="mt-1 text-xs text-muted-foreground">
-            {providerLine}
-          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{providerLine}</p>
         </div>
     </RadioCard>
   );
 }
 
 function artistsLine(result: MusicRequestResult) {
-  return result.artist_names.length > 0
-    ? result.artist_names.join(", ")
-    : "Unknown artist";
+  return result.artist_names.length > 0 ? result.artist_names.join(", ") : "Unknown artist";
 }

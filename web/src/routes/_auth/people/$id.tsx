@@ -1,10 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import {
-  createFileRoute,
-  Link,
-  stripSearchParams,
-} from "@tanstack/react-router";
+import { createFileRoute, Link, stripSearchParams } from "@tanstack/react-router";
 import { ArrowLeft, Film, User } from "lucide-react";
 import { useState } from "react";
 
@@ -64,20 +60,14 @@ export const Route = createFileRoute("/_auth/people/$id")({
     return { person: response.error ? null : response.data.person };
   },
   head: ({ loaderData }) =>
-    routeHead(
-      loaderData?.person?.name ?? "Person",
-      loaderData?.person?.biography,
-    ),
+    routeHead(loaderData?.person?.name ?? "Person", loaderData?.person?.biography),
   pendingComponent: PersonSkeleton,
   component: PersonPage,
 });
 
 function PersonSkeleton() {
   return (
-    <SkeletonStatus
-      label="Loading person profile"
-      className={MOTION_LOADING_STATE_CLASS}
-    >
+    <SkeletonStatus label="Loading person profile" className={MOTION_LOADING_STATE_CLASS}>
       <Skeleton className="mb-6 h-9 w-24 rounded-md" />
       <div className="flex flex-col gap-6 md:flex-row md:gap-8">
         <Skeleton className="aspect-2/3 w-48 shrink-0 rounded-xl md:w-64" />
@@ -90,9 +80,7 @@ function PersonSkeleton() {
       </div>
       <Skeleton className="mt-8 h-7 w-40 rounded-md" />
       <div className="mt-4 space-y-3">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-24 rounded-xl" />
-        ))}
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
       </div>
     </SkeletonStatus>
   );
@@ -126,19 +114,12 @@ function PersonPage() {
   );
 }
 
-function PersonImage({
-  path,
-  name,
-  thumbnail = false,
-}: {
+function PersonImage({ path, name, thumbnail = false }: {
   path: string;
   name: string;
   thumbnail?: boolean;
 }) {
-  const url = buildTmdbImageUrl(
-    path,
-    thumbnail ? TMDB_PROFILE_SIZE : "original",
-  );
+  const url = buildTmdbImageUrl(path, thumbnail ? TMDB_PROFILE_SIZE : "original");
   const { showPoster, onError } = usePosterFallback(url);
   return (
     <div className="aspect-2/3 overflow-hidden rounded-xl border border-primary/20 bg-muted">
@@ -170,15 +151,10 @@ function PersonImage({
 function Biography({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const long = text.length > 600;
-  const shown =
-    long && !expanded ? `${text.slice(0, 600).replace(/\s+\S*$/, "")}…` : text;
+  const shown = long && !expanded ? `${text.slice(0, 600).replace(/\s+\S*$/, "")}…` : text;
   return (
     <section aria-labelledby="biography-heading" className="mt-6">
-      <h2
-        id="biography-heading"
-        tabIndex={-1}
-        className={DETAIL_SECTION_HEADING_CLASS}
-      >
+      <h2 id="biography-heading" tabIndex={-1} className={DETAIL_SECTION_HEADING_CLASS}>
         Biography
       </h2>
       <div
@@ -187,9 +163,7 @@ function Biography({ text }: { text: string }) {
       >
         {shown ? (
           shown.split(/\n\s*\n/).map((paragraph, i) => (
-            <p key={i} className="whitespace-pre-line">
-              {paragraph}
-            </p>
+            <p key={i} className="whitespace-pre-line">{paragraph}</p>
           ))
         ) : (
           <p>No biography available.</p>
@@ -214,16 +188,11 @@ function Biography({ text }: { text: string }) {
 function titleLink(title: PersonTitle) {
   if (title.library_id !== null) {
     return {
-      to:
-        title.media_type === "movie"
-          ? ("/movies/$id" as const)
-          : ("/tv-shows/$id" as const),
+      to: title.media_type === "movie" ? ("/movies/$id" as const) : ("/tv-shows/$id" as const),
       params: { id: String(title.library_id) },
     };
   }
-  return {
-    href: `https://www.themoviedb.org/${title.media_type}/${title.tmdb_id}`,
-  };
+  return { href: `https://www.themoviedb.org/${title.media_type}/${title.tmdb_id}` };
 }
 
 function FilmographyRow({ title }: { title: PersonTitle }) {
@@ -271,9 +240,7 @@ function FilmographyRow({ title }: { title: PersonTitle }) {
           ))}
         </ul>
         {title.library_id !== null && (
-          <p className="mt-1 text-xs font-medium text-primary">
-            In your library
-          </p>
+          <p className="mt-1 text-xs font-medium text-primary">In your library</p>
         )}
       </div>
     </>
@@ -295,19 +262,13 @@ function FilmographyRow({ title }: { title: PersonTitle }) {
           {content}
         </a>
       ) : (
-        <Link {...link} className={className}>
-          {content}
-        </Link>
+        <Link {...link} className={className}>{content}</Link>
       )}
     </li>
   );
 }
 
-function PersonContent({
-  data,
-  onRetry,
-  isFetching,
-}: {
+function PersonContent({ data, onRetry, isFetching }: {
   data: PersonData;
   onRetry: () => void;
   isFetching: boolean;
@@ -316,16 +277,8 @@ function PersonContent({
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const knownFor = knownForTitles(filmography, person.known_for_department);
-  const filtered = filterPersonTitles(
-    filmography,
-    search.media,
-    search.work,
-    search.library,
-  );
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filtered.length / PERSON_TITLES_PER_PAGE),
-  );
+  const filtered = filterPersonTitles(filmography, search.media, search.work, search.library);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PERSON_TITLES_PER_PAGE));
   const page = Math.min(search.page, totalPages);
   const visible = filtered.slice(
     (page - 1) * PERSON_TITLES_PER_PAGE,
@@ -337,10 +290,7 @@ function PersonContent({
   const gender = ["", "Female", "Male", "Non-binary"][person.gender];
   const facts: [string, string | null][] = [
     ["Birthday", birthday],
-    [
-      person.deathday ? "Age at death" : "Age",
-      age === null ? null : String(age),
-    ],
+    [person.deathday ? "Age at death" : "Age", age === null ? null : String(age)],
     ["Place of birth", person.place_of_birth],
     ["Death date", deathday],
     ["Gender", gender],
@@ -348,9 +298,7 @@ function PersonContent({
   ];
   const links = personExternalLinks(person);
   const changeFilter = (key: "media" | "work" | "library", value: string) =>
-    void navigate({
-      search: (previous) => ({ ...previous, [key]: value, page: 1 }),
-    });
+    void navigate({ search: (previous) => ({ ...previous, [key]: value, page: 1 }) });
   const partialMessage =
     status === "unavailable"
       ? "TMDB is temporarily unavailable. Showing stored information and library credits."
@@ -364,22 +312,13 @@ function PersonContent({
         titleLabel="Skip to person"
         sections={[
           { href: "#biography-heading", label: "Skip to biography" },
-          knownFor.length > 0 && {
-            href: "#known-for-heading",
-            label: "Skip to known for",
-          },
+          knownFor.length > 0 && { href: "#known-for-heading", label: "Skip to known for" },
           { href: "#filmography-heading", label: "Skip to filmography" },
-          photos.length > 0 && {
-            href: "#photos-heading",
-            label: "Skip to photos",
-          },
+          photos.length > 0 && { href: "#photos-heading", label: "Skip to photos" },
         ]}
       />
       <nav aria-label="Page navigation" className="mb-6">
-        <Link
-          to={search.returnTo}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
+        <Link to={search.returnTo} className={buttonVariants({ variant: "outline", size: "sm" })}>
           <ArrowLeft aria-hidden="true" className="size-4" />
           {search.returnTo === "/" ? "Back to Home" : "Back"}
         </Link>
@@ -389,9 +328,7 @@ function PersonContent({
           <p role="status" className="text-sm text-muted-foreground">
             {isFetching ? "Refreshing person information…" : partialMessage}
           </p>
-          {status === "unavailable" && !isFetching && (
-            <RetryButton onRetry={onRetry} />
-          )}
+          {status === "unavailable" && !isFetching && <RetryButton onRetry={onRetry} />}
         </div>
       )}
       <div className="flex flex-col gap-6 md:flex-row md:gap-8">
@@ -410,17 +347,12 @@ function PersonContent({
             {person.name}
           </h1>
           {person.known_for_department && (
-            <p className="mt-3 text-lg text-primary">
-              {person.known_for_department}
-            </p>
+            <p className="mt-3 text-lg text-primary">{person.known_for_department}</p>
           )}
           <Biography text={person.biography} />
           {facts.some(([, value]) => value) && (
             <section aria-labelledby="personal-info-heading" className="mt-6">
-              <h2
-                id="personal-info-heading"
-                className={DETAIL_SECTION_HEADING_CLASS}
-              >
+              <h2 id="personal-info-heading" className={DETAIL_SECTION_HEADING_CLASS}>
                 Personal information
               </h2>
               <dl className="grid gap-4 sm:grid-cols-2">
@@ -428,9 +360,7 @@ function PersonContent({
                   ([label, value]) =>
                     value && (
                       <div key={label} className="min-w-0">
-                        <dt className="text-sm text-muted-foreground">
-                          {label}
-                        </dt>
+                        <dt className="text-sm text-muted-foreground">{label}</dt>
                         <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
                       </div>
                     ),
@@ -462,11 +392,7 @@ function PersonContent({
       </div>
       {knownFor.length > 0 && (
         <section className="mt-8" aria-labelledby="known-for-heading">
-          <h2
-            id="known-for-heading"
-            tabIndex={-1}
-            className={DETAIL_SECTION_HEADING_CLASS}
-          >
+          <h2 id="known-for-heading" tabIndex={-1} className={DETAIL_SECTION_HEADING_CLASS}>
             Known for
           </h2>
           <ScrollRail label="known for" asChild>
@@ -479,10 +405,7 @@ function PersonContent({
                   <PosterCard
                     detailsLink={titleLink(title)}
                     title={title.title}
-                    posterUrl={buildTmdbImageUrl(
-                      title.poster_path,
-                      TMDB_POSTER_SIZE,
-                    )}
+                    posterUrl={buildTmdbImageUrl(title.poster_path, TMDB_POSTER_SIZE)}
                     fallbackIcon={Film}
                     subtitle={`${title.date.slice(0, 4) || "Undated"}${title.library_id !== null ? " · In your library" : ""}`}
                     detailsLabel={
@@ -498,11 +421,7 @@ function PersonContent({
         </section>
       )}
       <section className="mt-8" aria-labelledby="filmography-heading">
-        <h2
-          id="filmography-heading"
-          tabIndex={-1}
-          className={DETAIL_SECTION_HEADING_CLASS}
-        >
+        <h2 id="filmography-heading" tabIndex={-1} className={DETAIL_SECTION_HEADING_CLASS}>
           Filmography
         </h2>
         <div className="mb-4 grid gap-4 sm:grid-cols-3">
@@ -511,21 +430,9 @@ function PersonContent({
               [
                 "media",
                 "Media type",
-                [
-                  ["all", "All titles"],
-                  ["movie", "Movies"],
-                  ["tv", "TV shows"],
-                ],
+                [["all", "All titles"], ["movie", "Movies"], ["tv", "TV shows"]],
               ],
-              [
-                "work",
-                "Work",
-                [
-                  ["all", "All work"],
-                  ["acting", "Acting"],
-                  ["crew", "Crew"],
-                ],
-              ],
+              ["work", "Work", [["all", "All work"], ["acting", "Acting"], ["crew", "Crew"]]],
               [
                 "library",
                 "Availability",
@@ -538,10 +445,7 @@ function PersonContent({
             ] as const
           ).map(([key, label, options]) => (
             <div key={key}>
-              <label
-                htmlFor={`person-${key}`}
-                className="mb-2 block text-sm font-medium"
-              >
+              <label htmlFor={`person-${key}`} className="mb-2 block text-sm font-medium">
                 {label}
               </label>
               <NativeSelect
@@ -549,11 +453,7 @@ function PersonContent({
                 value={search[key]}
                 onChange={(event) => changeFilter(key, event.target.value)}
               >
-                {options.map(([value, text]) => (
-                  <option key={value} value={value}>
-                    {text}
-                  </option>
-                ))}
+                {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
               </NativeSelect>
             </div>
           ))}
@@ -580,9 +480,7 @@ function PersonContent({
             ))}
           </ul>
         ) : (
-          <p className="py-8 text-center text-muted-foreground">
-            No credits match these filters.
-          </p>
+          <p className="py-8 text-center text-muted-foreground">No credits match these filters.</p>
         )}
         {totalPages > 1 && (
           <div className="mt-6">
@@ -590,9 +488,7 @@ function PersonContent({
               currentPage={page}
               totalPages={totalPages}
               onPageChange={(next) =>
-                void navigate({
-                  search: (previous) => ({ ...previous, page: next }),
-                })
+                void navigate({ search: (previous) => ({ ...previous, page: next }) })
               }
             />
           </div>
@@ -600,13 +496,7 @@ function PersonContent({
       </section>
       {photos.length > 0 && (
         <section className="mt-8" aria-labelledby="photos-heading">
-          <h2
-            id="photos-heading"
-            tabIndex={-1}
-            className={DETAIL_SECTION_HEADING_CLASS}
-          >
-            Photos
-          </h2>
+          <h2 id="photos-heading" tabIndex={-1} className={DETAIL_SECTION_HEADING_CLASS}>Photos</h2>
           <ScrollRail label="photos" asChild>
             <ul className="list-none gap-4 pb-4" role="list">
               {photos.map((path, i) => (

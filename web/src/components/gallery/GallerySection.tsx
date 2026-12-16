@@ -9,17 +9,13 @@ type GallerySectionProps = {
 
 export function GallerySection({ id, title, children }: GallerySectionProps) {
   const headingId = `gallery-${id}`;
-
   return (
     <section
       data-gallery={id}
       aria-labelledby={headingId}
       className="rounded-xl border border-border bg-background p-6"
     >
-      <h2
-        id={headingId}
-        className="mb-4 text-lg font-semibold tracking-tight text-foreground"
-      >
+      <h2 id={headingId} className="mb-4 text-lg font-semibold tracking-tight text-foreground">
         {title}
       </h2>
       <div className="flex flex-col gap-5">{children}</div>
@@ -27,10 +23,7 @@ export function GallerySection({ id, title, children }: GallerySectionProps) {
   );
 }
 
-type GalleryRowProps = {
-  label: string;
-  children: ReactNode;
-};
+type GalleryRowProps = { label: string; children: ReactNode };
 
 export function GalleryRow({ label, children }: GalleryRowProps) {
   return (

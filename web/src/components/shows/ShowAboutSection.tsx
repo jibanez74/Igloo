@@ -30,8 +30,7 @@ export default function ShowAboutSection({
 }: ShowAboutSectionProps) {
   const companyNames = companies.map(pc => pc.name).join(", ");
   const originalNameLabel = trimmedOrNull(originalName);
-  const showOriginalName =
-    originalNameLabel != null && originalNameLabel !== name;
+  const showOriginalName = originalNameLabel != null && originalNameLabel !== name;
   const statusLabel = trimmedOrNull(status);
   const typeLabel = trimmedOrNull(type);
   const languageLabel = formatLanguageName(language ?? undefined);
@@ -39,30 +38,19 @@ export default function ShowAboutSection({
   const lastAired = trimmedOrNull(lastAirDate);
 
   const hasRows =
-    showOriginalName ||
-    networks.length > 0 ||
-    companyNames !== "" ||
-    statusLabel ||
-    typeLabel ||
+    showOriginalName || networks.length > 0 || companyNames !== "" || statusLabel || typeLabel ||
     languageLabel ||
     firstAired ||
     lastAired;
   if (!hasRows) return null;
-
   return (
     <AboutSection title={name}>
-      {showOriginalName && (
-        <AboutRow label="Original name">{originalNameLabel}</AboutRow>
-      )}
+      {showOriginalName && <AboutRow label="Original name">{originalNameLabel}</AboutRow>}
       {networks.length > 0 && (
         <AboutRow label="Network">
           <ul className="flex list-none flex-wrap items-center gap-x-3 gap-y-1">
             {networks.map(network => {
-              const logoUrl = buildTmdbImageUrl(
-                unwrapString(network.logo),
-                TMDB_LOGO_SIZE,
-              );
-
+              const logoUrl = buildTmdbImageUrl(unwrapString(network.logo), TMDB_LOGO_SIZE);
               return (
                 <li key={network.id} className="flex items-center gap-1.5">
                   {logoUrl !== "" && (
@@ -85,14 +73,10 @@ export default function ShowAboutSection({
           </ul>
         </AboutRow>
       )}
-      {companyNames !== "" && (
-        <AboutRow label="Production">{companyNames}</AboutRow>
-      )}
+      {companyNames !== "" && <AboutRow label="Production">{companyNames}</AboutRow>}
       {statusLabel && <AboutRow label="Status">{statusLabel}</AboutRow>}
       {typeLabel && <AboutRow label="Type">{typeLabel}</AboutRow>}
-      {languageLabel && (
-        <AboutRow label="Original language">{languageLabel}</AboutRow>
-      )}
+      {languageLabel && <AboutRow label="Original language">{languageLabel}</AboutRow>}
       {firstAired && (
         <AboutRow label="First aired">
           <time dateTime={firstAired}>{formatDate(firstAired)}</time>

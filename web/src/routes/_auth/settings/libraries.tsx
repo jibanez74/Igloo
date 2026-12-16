@@ -57,11 +57,7 @@ export const Route = createFileRoute("/_auth/settings/libraries")({
 type LibraryPathField = keyof SettingsType;
 type ImplementedScan = "movies" | "music" | "shows";
 
-type LibrariesForm = {
-  movies_dir: string;
-  shows_dir: string;
-  music_dir: string;
-};
+type LibrariesForm = { movies_dir: string; shows_dir: string; music_dir: string };
 
 type LibrarySectionConfig = {
   field: LibraryPathField;
@@ -80,10 +76,7 @@ type LibrarySectionConfig = {
   Stats: (props: StatsProps) => ReactNode;
 };
 
-type FormFeedback = {
-  message: string;
-  tone: "neutral" | "success" | "error";
-};
+type FormFeedback = { message: string; tone: "neutral" | "success" | "error" };
 
 const DEFAULT_FEEDBACK: FormFeedback = {
   message: "Saved library paths are used by scan and playback features.",
@@ -160,8 +153,7 @@ function payloadFromForm(form: LibrariesForm): SettingsType {
 function formHasChanges(form: LibrariesForm, settings: SettingsType) {
   const savedForm = formFromSettings(settings);
   return (
-    form.movies_dir !== savedForm.movies_dir ||
-    form.shows_dir !== savedForm.shows_dir ||
+    form.movies_dir !== savedForm.movies_dir || form.shows_dir !== savedForm.shows_dir ||
     form.music_dir !== savedForm.music_dir
   );
 }
@@ -193,13 +185,10 @@ function LibrariesSettings() {
   if (data?.error === false && data.data) {
     return <LibrariesSettingsForm settings={data.data} />;
   }
-
   return null;
 }
 
-type LibrariesSettingsFormProps = {
-  settings: SettingsType;
-};
+type LibrariesSettingsFormProps = { settings: SettingsType };
 
 function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
   const queryClient = useQueryClient();
@@ -207,12 +196,9 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
   const scanQuery = useQuery({ ...scanStatusQueryOpts(), enabled: false });
   const scanStatusUnavailable = scanQuery.isPending || scanQuery.isError;
   const [syncedSettings, setSyncedSettings] = useState(settings);
-  const [form, setForm] = useState<LibrariesForm>(() =>
-    formFromSettings(settings),
-  );
+  const [form, setForm] = useState<LibrariesForm>(() => formFromSettings(settings));
   const [feedback, setFeedback] = useState<FormFeedback>(DEFAULT_FEEDBACK);
-  const [validationField, setValidationField] =
-    useState<LibraryPathField | null>(null);
+  const [validationField, setValidationField] = useState<LibraryPathField | null>(null);
   const [activeScan, setActiveScan] = useState<ImplementedScan | null>(null);
   const formStatusId = useId();
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
@@ -262,10 +248,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
   const handlePathChange = (field: LibraryPathField, value: string) => {
     setForm(current => ({ ...current, [field]: value }));
     setValidationField(current => (current === field ? null : current));
-    setFeedback({
-      message: "Library path changes are ready to save.",
-      tone: "neutral",
-    });
+    setFeedback({ message: "Library path changes are ready to save.", tone: "neutral" });
   };
 
   const handleReset = () => {
@@ -292,10 +275,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
     }
 
     setActiveScan(scan);
-    setFeedback({
-      message: `Starting ${label} library scan...`,
-      tone: "neutral",
-    });
+    setFeedback({ message: `Starting ${label} library scan...`, tone: "neutral" });
 
     try {
       const res = await triggerScan(scan);
@@ -318,14 +298,8 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
           `${title} library scan starts after the library watcher's changes`,
         );
       } else {
-        setFeedback({
-          message: `${title} library scan started.`,
-          tone: "success",
-        });
-        showSuccess(
-          "Scan started",
-          `${title} library scan has been initiated`,
-        );
+        setFeedback({ message: `${title} library scan started.`, tone: "success" });
+        showSuccess("Scan started", `${title} library scan has been initiated`);
       }
       // The scan poll refreshes the lists once the status shows the new run.
       await queryClient.invalidateQueries({ queryKey: [SCAN_STATUS_KEY] });
@@ -337,7 +311,6 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
       setActiveScan(current => (current === scan ? null : current));
     }
   };
-
   return (
     <SettingsPage as="form" onSubmit={handleSubmit} noValidate>
       <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
@@ -360,12 +333,9 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
                 disabled={updateMutation.isPending}
                 scanPending={activeScan === section.scan || scanRunning}
                 scanDisabled={
-                  updateMutation.isPending ||
-                  scanRunning ||
-                  scanStatusUnavailable ||
+                  updateMutation.isPending || scanRunning || scanStatusUnavailable ||
                   activeScan !== null ||
-                  form[section.field] !==
-                    formFromSettings(syncedSettings)[section.field]
+                  form[section.field] !== formFromSettings(syncedSettings)[section.field]
                 }
                 formStatusId={formStatusId}
                 onPathChange={value => handlePathChange(section.field, value)}
@@ -387,7 +357,6 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
           })}
         </CardContent>
       </Card>
-
       <SettingsSaveBar
         title="Library path settings"
         isDirty={hasChanges}
@@ -398,9 +367,7 @@ function LibrariesSettingsForm({ settings }: LibrariesSettingsFormProps) {
         resetLabel="Reset library paths"
         saveLabel="Save library paths"
         isPending={updateMutation.isPending}
-        stickyClassName={
-          isMiniPlayerVisible ? MINI_PLAYER_CLEARANCE_BOTTOM_CLASS : "bottom-4"
-        }
+        stickyClassName={isMiniPlayerVisible ? MINI_PLAYER_CLEARANCE_BOTTOM_CLASS : "bottom-4"}
         className={MOTION_SETTINGS_SURFACE_CLASS}
       />
     </SettingsPage>
@@ -449,7 +416,6 @@ function LibraryPathSection({
   const hasSavedPath = savedValue !== "";
   const hasPathValue = trimmedPath !== "";
   const pathChanged = pathValue !== savedValue;
-
   return (
     <section ref={sectionRef} aria-labelledby={headingId} className="space-y-4">
       <div className="flex items-center gap-3">
@@ -475,7 +441,6 @@ function LibraryPathSection({
           <p className="text-sm text-muted-foreground">{config.description}</p>
         </div>
       </div>
-
       <div className="space-y-3 rounded-lg border border-border/50 bg-card/50 p-4">
         <div
           id={pathStatusId}
@@ -533,9 +498,7 @@ function LibraryPathSection({
           </Button>
         )}
       </div>
-
       {children}
-
       {hasSavedPath && (
         <Button
           variant="outline"
@@ -563,11 +526,7 @@ function LibraryPathSection({
   );
 }
 
-function libraryPathStatusText(
-  hasSavedPath: boolean,
-  hasPathValue: boolean,
-  pathChanged: boolean,
-) {
+function libraryPathStatusText(hasSavedPath: boolean, hasPathValue: boolean, pathChanged: boolean) {
   if (pathChanged && !hasPathValue) return "Path will be cleared after saving.";
   if (pathChanged && hasSavedPath) return "Path changed, save to apply.";
   if (pathChanged) return "Path ready to save.";
@@ -575,16 +534,13 @@ function libraryPathStatusText(
   return "No library path configured.";
 }
 
-type StatsProps = {
-  hasLibrary: boolean;
-};
+type StatsProps = { hasLibrary: boolean };
 
 function MoviesLibraryStats({ hasLibrary }: StatsProps) {
   const { data, isLoading } = useQuery({ ...moviesStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
-
   return (
     <LibraryStats name="Movies" loading={isLoading} items={[["Movies", stats?.total_movies, Film]]} />
   );
@@ -595,7 +551,6 @@ function MusicLibraryStats({ hasLibrary }: StatsProps) {
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
-
   return (
     <LibraryStats
       name="Music"
@@ -614,7 +569,6 @@ function ShowsLibraryStats({ hasLibrary }: StatsProps) {
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
-
   return (
     <LibraryStats
       name="TV shows"
@@ -668,9 +622,7 @@ function LibraryStats({ name, loading, items }: LibraryStatsProps) {
                       <span aria-hidden="true">—</span>
                       <span className="sr-only">{`${label} count unavailable`}</span>
                     </>
-                  ) : (
-                    value.toLocaleString()
-                  )}
+                  ) : (value.toLocaleString())}
                 </p>
                 <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
               </div>

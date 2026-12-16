@@ -18,20 +18,11 @@ import {
   TMDB_POSTER_SIZE,
 } from "@/lib/constants";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
-import {
-  catalogYear,
-  formatRuntimeMinutes,
-  prepareYouTubeExtrasForDisplay,
-} from "@/lib/format";
+import { catalogYear, formatRuntimeMinutes, prepareYouTubeExtrasForDisplay } from "@/lib/format";
 import { parseRouteId } from "@/lib/route-id";
 import { crewSectionLabels, movieHasKeyCrew } from "@/lib/crew";
 import { movieHead, type MediaHeadData } from "@/lib/route-head";
-import {
-  trimmedOrNull,
-  unwrapFloat,
-  unwrapInt,
-  unwrapString,
-} from "@/lib/nullable";
+import { trimmedOrNull, unwrapFloat, unwrapInt, unwrapString } from "@/lib/nullable";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import DetailSkeleton from "@/components/shared/DetailSkeleton";
 import CastSection from "@/components/shared/CastSection";
@@ -55,17 +46,12 @@ import { useDevicePlaybackPreferences } from "@/hooks/useDevicePlaybackPreferenc
 import { deriveMediaCapabilityBadges } from "@/lib/media-capabilities";
 import type { PlaybackSettings } from "@/types/playback";
 import { cn } from "@/lib/utils";
-import type {
-  LibraryMovieDetailsMovieType,
-  LibraryMovieDetailsResponse,
-} from "@/types/movies";
+import type { LibraryMovieDetailsMovieType, LibraryMovieDetailsResponse } from "@/types/movies";
 import type { CastSectionItem } from "@/components/shared/CastSection";
 import { loadStatic } from "@/lib/route-loads";
 
 function movieReleaseYear(movie: LibraryMovieDetailsMovieType) {
-  return (
-    unwrapInt(movie.year) ?? catalogYear(unwrapString(movie.release_date))
-  );
+  return (unwrapInt(movie.year) ?? catalogYear(unwrapString(movie.release_date)));
 }
 
 export const Route = createFileRoute("/_auth/movies/$id/")({
@@ -90,7 +76,6 @@ export const Route = createFileRoute("/_auth/movies/$id/")({
           overview: unwrapString(movie.overview),
         }
       : null;
-
     return { movie: headData };
   },
   head: ({ loaderData }) => movieHead(loaderData?.movie),
@@ -98,9 +83,7 @@ export const Route = createFileRoute("/_auth/movies/$id/")({
   component: MovieDetailsPage,
 });
 
-function libraryCastToCastSection(
-  cast: LibraryMovieDetailsResponse["cast"],
-): CastSectionItem[] {
+function libraryCastToCastSection(cast: LibraryMovieDetailsResponse["cast"]): CastSectionItem[] {
   return cast.map(c => ({
     key: String(c.id),
     personId: c.tmdb_id,
@@ -126,7 +109,6 @@ function MovieDetailsPage() {
 
   const payload = data?.data;
   const movie = payload?.movie;
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -139,17 +121,12 @@ function MovieDetailsPage() {
       payload={movie && payload ? payload : null}
       skeleton={<MovieDetailsSkeleton />}
     >
-      {(loaded, id) => (
-        <LibraryMovieDetailsContent key={id} movieId={id} payload={loaded} />
-      )}
+      {(loaded, id) => <LibraryMovieDetailsContent key={id} movieId={id} payload={loaded} />}
     </MediaDetailGuard>
   );
 }
 
-function LibraryMovieDetailsContent({
-  movieId,
-  payload,
-}: {
+function LibraryMovieDetailsContent({ movieId, payload }: {
   movieId: number;
   payload: LibraryMovieDetailsResponse;
 }) {
@@ -161,13 +138,9 @@ function LibraryMovieDetailsContent({
   const { data: userData } = useQuery(authUserQueryOpts());
   const user = authUserFrom(userData);
   const { data: playbackSettingsData } = useQuery(playbackSettingsQueryOpts());
-  const serverPlaybackSettings =
-    playbackSettingsFromResponse(playbackSettingsData);
+  const serverPlaybackSettings = playbackSettingsFromResponse(playbackSettingsData);
   const devicePrefs = useDevicePlaybackPreferences(user?.id ?? 0);
-  const userPlaybackPrefs = playbackDefaultsInput(
-    devicePrefs,
-    serverPlaybackSettings,
-  );
+  const userPlaybackPrefs = playbackDefaultsInput(devicePrefs, serverPlaybackSettings);
   const videoStreams = techData?.data?.video_streams ?? [];
   const audioStreams = techData?.data?.audio_streams ?? [];
   const chapters = techData?.data?.chapters ?? [];
@@ -191,9 +164,7 @@ function LibraryMovieDetailsContent({
 
   // Null until saved; after a save the choice is only re-resolved against the
   // current streams, never replaced.
-  const [savedSettings, setSavedSettings] = useState<PlaybackSettings | null>(
-    null,
-  );
+  const [savedSettings, setSavedSettings] = useState<PlaybackSettings | null>(null);
   const playbackSettings =
     savedSettings === null
       ? smartDefault
@@ -205,8 +176,7 @@ function LibraryMovieDetailsContent({
           userPlaybackPrefs,
         );
 
-  const { movie, cast, crew, genres, production_companies, extra_videos } =
-    payload;
+  const { movie, cast, crew, genres, production_companies, extra_videos } = payload;
 
   const youtubeExtraVideos = prepareYouTubeExtrasForDisplay(extra_videos);
 
@@ -235,12 +205,8 @@ function LibraryMovieDetailsContent({
   const certificationLabel = trimmedOrNull(certification);
 
   const capabilityBadges = deriveMediaCapabilityBadges(techData?.data);
-
   return (
-    <article
-      aria-labelledby="movie-title"
-      className="w-full min-w-0 pb-6 sm:pb-10"
-    >
+    <article aria-labelledby="movie-title" className="w-full min-w-0 pb-6 sm:pb-10">
       <DetailSkipLinks
         titleHref="#movie-title"
         titleLabel="Skip to movie info"
@@ -250,14 +216,8 @@ function LibraryMovieDetailsContent({
             href: "#crew-heading",
             label: crewSectionLabels(movieHasKeyCrew(crew)).skipLabel,
           },
-          castForSection.length > 0 && {
-            href: "#cast-heading",
-            label: "Skip to cast",
-          },
-          chapters.length > 0 && {
-            href: "#chapters-heading",
-            label: "Skip to chapters",
-          },
+          castForSection.length > 0 && { href: "#cast-heading", label: "Skip to cast" },
+          chapters.length > 0 && { href: "#chapters-heading", label: "Skip to chapters" },
           youtubeExtraVideos.length > 0 && {
             href: "#extra-videos-heading",
             label: "Skip to extra videos",
@@ -265,7 +225,6 @@ function LibraryMovieDetailsContent({
           { href: "#details-heading", label: "Skip to about" },
         ]}
       />
-
       <DetailHero
         backdropUrl={backdropUrl}
         posterUrl={posterUrl}
@@ -307,29 +266,16 @@ function LibraryMovieDetailsContent({
           />
         }
       />
-
-      <div
-        className={cn(
-          DETAIL_PAGE_CONTENT_ENTER_CLASS,
-          "delay-150 motion-reduce:delay-0",
-        )}
-      >
+      <div className={cn(DETAIL_PAGE_CONTENT_ENTER_CLASS, "delay-150 motion-reduce:delay-0")}>
         <OverviewSection overview={overview} />
         <MovieKeyCrewSection crew={crew} />
-
         {castForSection.length > 0 && <CastSection cast={castForSection} />}
-
         <MovieChaptersSection
           chapters={chapters}
           movieId={movieId}
           playbackSettings={playbackSettings}
         />
-
-        <ExtraVideosSection
-          videos={youtubeExtraVideos}
-          returnTo={`/movies/${movieId}`}
-        />
-
+        <ExtraVideosSection videos={youtubeExtraVideos} returnTo={`/movies/${movieId}`} />
         <MovieAboutSection
           movieTitle={movie.title}
           language={language}

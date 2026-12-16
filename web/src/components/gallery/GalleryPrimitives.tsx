@@ -68,77 +68,42 @@ function ButtonsSection() {
     <GallerySection id="buttons" title="Button">
       {BUTTON_ROWS.map(({ label, variant, shape }) => (
         <GalleryRow key={label} label={label}>
-          <Button variant={variant} shape={shape} size="sm">
-            Small
-          </Button>
-          <Button variant={variant} shape={shape}>
-            Default
-          </Button>
-          <Button variant={variant} shape={shape} size="lg">
-            Large
-          </Button>
+          <Button variant={variant} shape={shape} size="sm">Small</Button>
+          <Button variant={variant} shape={shape}>Default</Button>
+          <Button variant={variant} shape={shape} size="lg">Large</Button>
           <Button variant={variant} shape={shape}>
             <Play aria-hidden="true" />
             With icon
           </Button>
-          <Button
-            variant={variant}
-            shape={shape}
-            size="icon"
-            aria-label={`${label} icon`}
-          >
+          <Button variant={variant} shape={shape} size="icon" aria-label={`${label} icon`}>
             <Plus aria-hidden="true" />
           </Button>
-          <Button
-            variant={variant}
-            shape={shape}
-            size="icon-sm"
-            aria-label={`${label} small icon`}
-          >
+          <Button variant={variant} shape={shape} size="icon-sm" aria-label={`${label} small icon`}>
             <Plus aria-hidden="true" />
           </Button>
-          <Button variant={variant} shape={shape} disabled>
-            Disabled
-          </Button>
+          <Button variant={variant} shape={shape} disabled>Disabled</Button>
         </GalleryRow>
       ))}
-
       <GalleryRow label="xl: hero and status calls to action">
         <Button size="xl" shape="pill" className="font-semibold shadow-glow">
           <Play aria-hidden="true" />
           Play
         </Button>
-        <Button variant="outline" size="xl" shape="pill" className="font-semibold">
-          Details
-        </Button>
+        <Button variant="outline" size="xl" shape="pill" className="font-semibold">Details</Button>
         <Button variant="accent" size="xl">
           <Play aria-hidden="true" />
           Resume
         </Button>
-        <Button variant="outline" size="xl">
-          More
-        </Button>
+        <Button variant="outline" size="xl">More</Button>
       </GalleryRow>
-
       <GalleryRow label="invalid, and buttonVariants on a link">
-        <Button variant="outline" aria-invalid="true">
-          Invalid
-        </Button>
-        <a
-          href="#gallery-buttons"
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
+        <Button variant="outline" aria-invalid="true">Invalid</Button>
+        <a href="#gallery-buttons" className={buttonVariants({ variant: "outline", size: "sm" })}>
           Link as button
         </a>
       </GalleryRow>
-
       <GalleryRow label="call-site recipes">
-        <Button
-          variant="ghost-muted"
-          size="icon"
-          aria-label="Muted ghost"
-          className="relative"
-        >
+        <Button variant="ghost-muted" size="icon" aria-label="Muted ghost" className="relative">
           <Bell aria-hidden="true" />
         </Button>
         <Button variant="outline">Dialog cancel</Button>
@@ -150,10 +115,7 @@ function ButtonsSection() {
           <RotateCcw aria-hidden="true" />
           Reset
         </Button>
-        <Button
-          variant="accent"
-          className="font-semibold shadow-glow"
-        >
+        <Button variant="accent" className="font-semibold shadow-glow">
           <Play aria-hidden="true" />
           Play all
         </Button>
@@ -176,34 +138,15 @@ function BadgesSection() {
       <GalleryRow label="badge variants and call-site recipes">
         <Badge>Owner</Badge>
         <Badge variant="outline">Outline</Badge>
-        <Badge variant="outline" className="px-3 py-1">
-          12 movies
-        </Badge>
-        <Badge variant="outline" className="px-3 py-1 text-sm font-normal">
-          Pop, Rock
-        </Badge>
-        <span
-          className={cn(
-            "inline-flex rounded-lg p-3",
-            MEDIA_FALLBACK_SURFACE_CLASS,
-          )}
-        >
-          <Badge variant="over-media" size="lg">
-            PG-13
-          </Badge>
+        <Badge variant="outline" className="px-3 py-1">12 movies</Badge>
+        <Badge variant="outline" className="px-3 py-1 text-sm font-normal">Pop, Rock</Badge>
+        <span className={cn("inline-flex rounded-lg p-3", MEDIA_FALLBACK_SURFACE_CLASS)}>
+          <Badge variant="over-media" size="lg">PG-13</Badge>
         </span>
-        <span
-          className={cn(
-            "inline-flex rounded-lg p-3",
-            MEDIA_FALLBACK_SURFACE_CLASS,
-          )}
-        >
-          <Badge variant="over-poster" size="sm">
-            TMDB 7.6
-          </Badge>
+        <span className={cn("inline-flex rounded-lg p-3", MEDIA_FALLBACK_SURFACE_CLASS)}>
+          <Badge variant="over-poster" size="sm">TMDB 7.6</Badge>
         </span>
       </GalleryRow>
-
       <GalleryRow label="spinner sizes and tone">
         <Spinner />
         <Spinner size="md" />
@@ -224,29 +167,15 @@ function FieldsSection() {
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="gallery-input-default">Outline</Label>
-          <Input
-            id="gallery-input-default"
-            placeholder="Placeholder"
-            variant="outline"
-          />
+          <Input id="gallery-input-default" placeholder="Placeholder" variant="outline" />
         </div>
         <div>
           <Label htmlFor="gallery-input-value">Outline, with a value</Label>
-          <Input
-            id="gallery-input-value"
-            defaultValue="Casino Royale"
-            variant="outline"
-            readOnly
-          />
+          <Input id="gallery-input-value" defaultValue="Casino Royale" variant="outline" readOnly />
         </div>
         <div>
           <Label htmlFor="gallery-input-disabled">Outline, disabled</Label>
-          <Input
-            id="gallery-input-disabled"
-            placeholder="Disabled"
-            variant="outline"
-            disabled
-          />
+          <Input id="gallery-input-disabled" placeholder="Disabled" variant="outline" disabled />
         </div>
         <div>
           <Label htmlFor="gallery-input-invalid">Outline, invalid</Label>
@@ -259,17 +188,11 @@ function FieldsSection() {
           />
         </div>
         <div>
-          <Label htmlFor="gallery-input-muted">
-            Filled (the default)
-          </Label>
+          <Label htmlFor="gallery-input-muted">Filled (the default)</Label>
           <Input id="gallery-input-muted" placeholder="Playlist name" />
         </div>
         <div>
-          <Label
-            htmlFor="gallery-input-settings" tone="muted"
-          >
-            Inset, large
-          </Label>
+          <Label htmlFor="gallery-input-settings" tone="muted">Inset, large</Label>
           <Input
             id="gallery-input-settings"
             placeholder="/media/static"
@@ -279,20 +202,12 @@ function FieldsSection() {
         </div>
         <div>
           <Label htmlFor="gallery-input-glass">Glass</Label>
-          <Input
-            id="gallery-input-glass"
-            placeholder="Search…"
-            variant="glass"
-          />
+          <Input id="gallery-input-glass" placeholder="Search…" variant="glass" />
         </div>
         <div>
           <Label htmlFor="gallery-select-default">Select, outline</Label>
           <Select value="recommended" onValueChange={noop}>
-            <SelectTrigger
-              id="gallery-select-default"
-              variant="outline"
-              className="w-fit"
-            >
+            <SelectTrigger id="gallery-select-default" variant="outline" className="w-fit">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -301,15 +216,9 @@ function FieldsSection() {
           </Select>
         </div>
         <div>
-          <Label htmlFor="gallery-select-settings">
-            Select, inset and large
-          </Label>
+          <Label htmlFor="gallery-select-settings">Select, inset and large</Label>
           <Select value="two" onValueChange={noop}>
-            <SelectTrigger
-              id="gallery-select-settings"
-              variant="inset"
-              size="lg"
-            >
+            <SelectTrigger id="gallery-select-settings" variant="inset" size="lg">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -318,9 +227,7 @@ function FieldsSection() {
           </Select>
         </div>
         <div>
-          <Label htmlFor="gallery-select-playback">
-            Select, filled (the default)
-          </Label>
+          <Label htmlFor="gallery-select-playback">Select, filled (the default)</Label>
           <Select value="1080" onValueChange={noop}>
             <SelectTrigger id="gallery-select-playback">
               <SelectValue />
@@ -331,7 +238,6 @@ function FieldsSection() {
           </Select>
         </div>
       </div>
-
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="gallery-textarea-filled">Textarea, filled</Label>
@@ -361,35 +267,17 @@ function FieldsSection() {
           </NativeSelect>
         </div>
         <div>
-          <Label htmlFor="gallery-native-select-disabled">
-            Native select, disabled
-          </Label>
-          <NativeSelect
-            id="gallery-native-select-disabled"
-            defaultValue="direct"
-            disabled
-          >
+          <Label htmlFor="gallery-native-select-disabled">Native select, disabled</Label>
+          <NativeSelect id="gallery-native-select-disabled" defaultValue="direct" disabled>
             <option value="direct">Original video</option>
           </NativeSelect>
         </div>
       </div>
-
       <GalleryRow label="input sizes">
-        <Input
-          aria-label="Small"
-          placeholder="Small"
-          size="sm"
-          className="w-40"
-        />
+        <Input aria-label="Small" placeholder="Small" size="sm" className="w-40" />
         <Input aria-label="Default size" placeholder="Default" className="w-40" />
-        <Input
-          aria-label="Large"
-          placeholder="Large"
-          size="lg"
-          className="w-40"
-        />
+        <Input aria-label="Large" placeholder="Large" size="lg" className="w-40" />
       </GalleryRow>
-
       <GalleryRow label="field help above the control, error below">
         <div className="w-72">
           <TextField
@@ -403,19 +291,12 @@ function FieldsSection() {
           />
         </div>
       </GalleryRow>
-
       <GalleryRow label="checkbox">
         <Checkbox aria-label="Unchecked" />
         <Checkbox aria-label="Checked" checked onCheckedChange={noop} />
         <Checkbox aria-label="Disabled" disabled />
-        <Checkbox
-          aria-label="Disabled and checked"
-          checked
-          disabled
-          onCheckedChange={noop}
-        />
+        <Checkbox aria-label="Disabled and checked" checked disabled onCheckedChange={noop} />
       </GalleryRow>
-
       <div className="grid gap-4 sm:grid-cols-2">
         <SwitchField
           id="gallery-switch-off"
@@ -444,15 +325,9 @@ function ControlsSection() {
       <GalleryRow label="Switch: off, on, disabled off, disabled on">
         <Switch checked={false} onCheckedChange={noop} aria-label="Off" />
         <Switch checked onCheckedChange={noop} aria-label="On" />
-        <Switch
-          checked={false}
-          onCheckedChange={noop}
-          disabled
-          aria-label="Disabled off"
-        />
+        <Switch checked={false} onCheckedChange={noop} disabled aria-label="Disabled off" />
         <Switch checked onCheckedChange={noop} disabled aria-label="Disabled on" />
       </GalleryRow>
-
       <GalleryRow label="Radio card: picked, not picked, with a footer">
         <ul className="grid w-full max-w-md gap-2">
           <RadioCard
@@ -505,7 +380,6 @@ function ControlsSection() {
           </RadioCard>
         </ul>
       </GalleryRow>
-
       <GalleryRow label="Skeleton: text line, pill, block, square with no radius">
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-8 w-24 rounded-full" />
@@ -529,12 +403,9 @@ function SurfacesSection() {
             <p className="text-sm text-muted-foreground">Card content.</p>
           </CardContent>
           <CardFooter>
-            <Button variant="outline" size="sm">
-              Action
-            </Button>
+            <Button variant="outline" size="sm">Action</Button>
           </CardFooter>
         </Card>
-
         <Card>
           <CardHeader>
             <CardTitle asChild>
@@ -543,16 +414,13 @@ function SurfacesSection() {
                 Recipe: settings card
               </h3>
             </CardTitle>
-            <CardDescription>
-              The surface every Settings card passes today.
-            </CardDescription>
+            <CardDescription>The surface every Settings card passes today.</CardDescription>
           </CardHeader>
           <CardContent>
             <Separator className="bg-accent/50" />
           </CardContent>
         </Card>
       </div>
-
       {/* Not a live alert: the gallery must not announce itself. */}
       <Alert role="presentation">
         <AlertCircle aria-hidden="true" />
@@ -566,7 +434,6 @@ function SurfacesSection() {
         <AlertCircle className="size-4" aria-hidden="true" />
         <AlertDescription>Recipe: section error alert.</AlertDescription>
       </Alert>
-
       <GalleryRow label="avatar">
         <Avatar>
           <AvatarFallback>AD</AvatarFallback>
@@ -577,12 +444,9 @@ function SurfacesSection() {
           </AvatarFallback>
         </Avatar>
         <Avatar className="size-20">
-          <AvatarFallback className="bg-primary/20 text-lg text-primary">
-            JI
-          </AvatarFallback>
+          <AvatarFallback className="bg-primary/20 text-lg text-primary">JI</AvatarFallback>
         </Avatar>
       </GalleryRow>
-
       <Separator />
     </GallerySection>
   );
@@ -595,36 +459,24 @@ function NavigationSection() {
         <TabsList>
           <TabsTrigger value="all">All</TabsTrigger>
           <TabsTrigger value="genres">Genres</TabsTrigger>
-          <TabsTrigger value="playlists" disabled>
-            Disabled
-          </TabsTrigger>
+          <TabsTrigger value="playlists" disabled>Disabled</TabsTrigger>
         </TabsList>
         <TabsContent value="all">
           <p className="text-sm text-muted-foreground">Default tabs panel.</p>
         </TabsContent>
       </Tabs>
-
       <Tabs value="genres" onValueChange={noop}>
-        <TabsList
-          className={cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-3 sm:grid-cols-3")}
-        >
-          <TabsTrigger value="all" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            All Movies
-          </TabsTrigger>
-          <TabsTrigger value="genres" className={LIBRARY_TAB_TRIGGER_CLASS}>
-            Genres
-          </TabsTrigger>
+        <TabsList className={cn(LIBRARY_TABS_LIST_CLASS, "grid-cols-3 sm:grid-cols-3")}>
+          <TabsTrigger value="all" className={LIBRARY_TAB_TRIGGER_CLASS}>All Movies</TabsTrigger>
+          <TabsTrigger value="genres" className={LIBRARY_TAB_TRIGGER_CLASS}>Genres</TabsTrigger>
           <TabsTrigger value="playlists" className={LIBRARY_TAB_TRIGGER_CLASS}>
             Playlists
           </TabsTrigger>
         </TabsList>
         <TabsContent value="genres">
-          <p className="text-sm text-muted-foreground">
-            Recipe: library tabs.
-          </p>
+          <p className="text-sm text-muted-foreground">Recipe: library tabs.</p>
         </TabsContent>
       </Tabs>
-
       <LibraryPagination currentPage={2} totalPages={9} onPageChange={noop} />
     </GallerySection>
   );
@@ -648,7 +500,6 @@ function TokensSection() {
           shadow-glow
         </div>
       </GalleryRow>
-
       <GalleryRow label="layers">
         <span
           data-token="z-chrome"
@@ -669,7 +520,6 @@ function TokensSection() {
           z-popover
         </span>
       </GalleryRow>
-
       <GalleryRow label="durations">
         <span
           data-token="duration-micro"
@@ -705,17 +555,13 @@ const SECTIONS = [
   ["tokens", TokensSection],
 ] as const;
 
-type GalleryPrimitivesProps = {
-  only?: string;
-};
+type GalleryPrimitivesProps = { only?: string };
 
 export default function GalleryPrimitives({ only }: GalleryPrimitivesProps) {
   return (
     <>
       {SECTIONS.filter(([id]) => only === undefined || id === only).map(
-        ([id, Section]) => (
-          <Section key={id} />
-        ),
+        ([id, Section]) => <Section key={id} />,
       )}
     </>
   );

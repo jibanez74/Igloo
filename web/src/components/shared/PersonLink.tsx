@@ -11,24 +11,14 @@ type PersonLinkProps = {
   label?: string;
 };
 
-export default function PersonLink({
-  personId,
-  children,
-  className,
-  label,
-}: PersonLinkProps) {
+export default function PersonLink({ personId, children, className, label }: PersonLinkProps) {
   const returnTo = useLocation({ select: (location) => location.href });
-
   return (
     <Link
       to="/people/$id"
       params={{ id: String(personId) }}
       search={{ returnTo }}
-      className={cn(
-        "rounded-sm hover:text-primary",
-        FOCUS_VISIBLE_RING_CLASS,
-        className,
-      )}
+      className={cn("rounded-sm hover:text-primary", FOCUS_VISIBLE_RING_CLASS, className)}
       aria-label={label}
     >
       {children}

@@ -7,17 +7,12 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { ArrowLeft, ListVideo, User } from "lucide-react";
 import MovieCard from "@/components/movies/MovieCard";
 import PlaylistMovieMenu from "@/components/movies/PlaylistMovieMenu";
-import LibraryAllTab, {
-  LibraryAllTabSkeleton,
-} from "@/components/shared/LibraryAllTab";
+import LibraryAllTab, { LibraryAllTabSkeleton } from "@/components/shared/LibraryAllTab";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import PlaylistOwnerActions from "@/components/shared/PlaylistOwnerActions";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import { removeMovieFromMoviePlaylist } from "@/lib/api";
-import {
-  moviePlaylistDetailsQueryOpts,
-  moviePlaylistMoviesQueryOpts,
-} from "@/lib/query-opts";
+import { moviePlaylistDetailsQueryOpts, moviePlaylistMoviesQueryOpts } from "@/lib/query-opts";
 import {
   FOCUS_VISIBLE_RING_CLASS,
   MOTION_LOADING_STATE_CLASS,
@@ -53,19 +48,11 @@ export const Route = createFileRoute("/_auth/movies/playlist/$id")({
       loadStatic(context.queryClient, moviePlaylistMoviesQueryOpts(id, page, MOVIES_PER_PAGE, sort)),
     ]);
     const details = await detailsLoad;
-
-    return {
-      playlistName: details.error
-        ? null
-        : (details.data.playlist?.name ?? null),
-    };
+    return { playlistName: details.error ? null : (details.data.playlist?.name ?? null) };
   },
   head: ({ loaderData }) => {
     const name = loaderData?.playlistName;
-
-    return name
-      ? routeHead(name, `Movie playlist: ${name}`)
-      : MOVIE_PLAYLIST_FALLBACK_HEAD;
+    return name ? routeHead(name, `Movie playlist: ${name}`) : MOVIE_PLAYLIST_FALLBACK_HEAD;
   },
   pendingComponent: MoviePlaylistSkeleton,
   component: MoviePlaylistPage,
@@ -79,7 +66,6 @@ function MoviePlaylistPage() {
   const { data, isPending, isError, refetch } = useQuery(
     moviePlaylistDetailsQueryOpts(playlistId ?? 0),
   );
-
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -97,10 +83,7 @@ function MoviePlaylistPage() {
   );
 }
 
-type MoviePlaylistContentProps = {
-  playlistId: number;
-  data: MoviePlaylistDetailResponseType;
-};
+type MoviePlaylistContentProps = { playlistId: number; data: MoviePlaylistDetailResponseType };
 
 function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
   const { page, sort } = Route.useSearch();
@@ -114,8 +97,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
   // Reversible, so no confirmation. The list, the header count and the
   // Playlists card all carry the count.
   const removeMutation = useSessionMutation({
-    mutationFn: (movieId: number) =>
-      removeMovieFromMoviePlaylist(playlistId, movieId),
+    mutationFn: (movieId: number) => removeMovieFromMoviePlaylist(playlistId, movieId),
     onSuccess: async result => {
       if (result.error) {
         showActionFailed("remove movie", result);
@@ -132,11 +114,9 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
       showActionFailed("remove movie");
     },
   });
-
   return (
     <div className="min-w-0">
       <MoviePlaylistsBackLink />
-
       <header className="mb-8">
         <div className="flex items-start gap-3">
           <ListVideo className="mt-1 size-8 shrink-0 text-primary" aria-hidden="true" />
@@ -151,12 +131,8 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
             >
               {playlist.name}
             </h1>
-            {desc ? (
-              <p className="mt-2 text-muted-foreground">{desc}</p>
-            ) : null}
-            <p className="mt-2 text-sm text-muted-foreground">
-              {pluralize(movie_count, "movie")}
-            </p>
+            {desc ? <p className="mt-2 text-muted-foreground">{desc}</p> : null}
+            <p className="mt-2 text-sm text-muted-foreground">{pluralize(movie_count, "movie")}</p>
             {!is_owner && (
               <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
                 <User className="size-4" aria-hidden="true" />
@@ -164,16 +140,11 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
               </p>
             )}
             {is_owner && (
-              <PlaylistOwnerActions
-                kind="movie"
-                playlist={playlist}
-                className="mt-4 -ml-2.5"
-              />
+              <PlaylistOwnerActions kind="movie" playlist={playlist} className="mt-4 -ml-2.5" />
             )}
           </div>
         </div>
       </header>
-
       <LibraryAllTab
         queryOpts={moviePlaylistMoviesQueryOpts(playlistId, page, MOVIES_PER_PAGE, sort)}
         getItems={data => data.movies}
@@ -186,10 +157,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
                   movieTitle={movie.title}
                   onRemove={() => removeMutation.mutate(movie.id)}
                   fallbackFocusRef={headingRef}
-                  disabled={
-                    removeMutation.isPending &&
-                    removeMutation.variables === movie.id
-                  }
+                  disabled={removeMutation.isPending && removeMutation.variables === movie.id}
                 />
               ) : undefined
             }
@@ -202,24 +170,15 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
         emptyIcon={ListVideo}
         emptyMessage="No movies in this playlist yet."
         onPageChange={newPage =>
-          navigate({
-            search: prev => ({ ...prev, page: newPage }),
-            replace: true,
-          })
+          navigate({ search: prev => ({ ...prev, page: newPage }), replace: true })
         }
         onSortToggle={() =>
           navigate({
-            search: prev => ({
-              ...prev,
-              sort: prev.sort === "asc" ? "desc" : "asc",
-              page: 1,
-            }),
+            search: prev => ({ ...prev, sort: prev.sort === "asc" ? "desc" : "asc", page: 1 }),
             replace: true,
           })
         }
-        toolbarStartSlot={
-          <span className="text-sm text-muted-foreground">Playlist movies</span>
-        }
+        toolbarStartSlot={<span className="text-sm text-muted-foreground">Playlist movies</span>}
       />
     </div>
   );
@@ -230,10 +189,7 @@ function MoviePlaylistsBackLink() {
     <Link
       to="/movies"
       search={MOVIES_PLAYLISTS_TAB_SEARCH}
-      className={cn(
-        buttonVariants({ variant: "link-muted", size: "inline" }),
-        "mb-6",
-      )}
+      className={cn(buttonVariants({ variant: "link-muted", size: "inline" }), "mb-6")}
     >
       <ArrowLeft className="size-4" aria-hidden="true" />
       Movie playlists

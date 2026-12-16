@@ -26,29 +26,16 @@ export default function LiveAnnouncer({
 
     // So the live region is in the DOM first.
     timeoutRef.current = window.setTimeout(() => {
-      setAnnouncement((prev) => ({
-        text: message,
-        slot: prev.slot === 0 ? 1 : 0,
-      }));
+      setAnnouncement((prev) => ({ text: message, slot: prev.slot === 0 ? 1 : 0 }));
     }, LIVE_ANNOUNCE_DELAY_MS);
-
     return () => clearTimeoutRef(timeoutRef);
   }, [message, announcementKey]);
-
   return (
     <div className="sr-only" aria-atomic="true">
-      <div
-        role="status"
-        aria-live={politeness}
-        aria-relevant="additions text"
-      >
+      <div role="status" aria-live={politeness} aria-relevant="additions text">
         {announcement.slot === 0 ? announcement.text : ""}
       </div>
-      <div
-        role="status"
-        aria-live={politeness}
-        aria-relevant="additions text"
-      >
+      <div role="status" aria-live={politeness} aria-relevant="additions text">
         {announcement.slot === 1 ? announcement.text : ""}
       </div>
     </div>

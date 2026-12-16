@@ -5,9 +5,7 @@ const KEY_CREW_WRITERS_CAP = 3;
 export function movieKeyCrew(crew: LibraryMovieCrewType[]) {
   return {
     director: crew.find(c => c.job === "Director"),
-    writers: crew
-      .filter(c => c.department === "Writing")
-      .slice(0, KEY_CREW_WRITERS_CAP),
+    writers: crew.filter(c => c.department === "Writing").slice(0, KEY_CREW_WRITERS_CAP),
   };
 }
 

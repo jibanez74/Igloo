@@ -47,20 +47,12 @@ type MusicDetailArtProps = {
 };
 
 /** The page's largest above-the-fold image, so it loads eagerly (§3.3). */
-export default function MusicDetailArt({
-  variant,
-  src,
-  collage,
-  name,
-}: MusicDetailArtProps) {
+export default function MusicDetailArt({ variant, src, collage, name }: MusicDetailArtProps) {
   const art = ART_BY_VARIANT[variant];
   const isCollage = collage?.length === PLAYLIST_COLLAGE_SIZE;
   // One failure state for the whole box: a collage with a hole reads as broken.
-  const { showPoster: showImage, onError } = usePosterFallback(
-    isCollage ? collage.join(" ") : src,
-  );
+  const { showPoster: showImage, onError } = usePosterFallback(isCollage ? collage.join(" ") : src);
   const FallbackIcon = art.icon;
-
   return (
     <figure className={cn(FIGURE_CLASS, art.figureClassName)}>
       <div
@@ -101,17 +93,11 @@ export default function MusicDetailArt({
           />
         ) : (
           <div
-            className={cn(
-              "flex size-full items-center justify-center",
-              art.fallbackClassName,
-            )}
+            className={cn("flex size-full items-center justify-center", art.fallbackClassName)}
             role="img"
             aria-label={art.emptyLabel}
           >
-            <FallbackIcon
-              className={cn("size-16", art.iconClassName)}
-              aria-hidden="true"
-            />
+            <FallbackIcon className={cn("size-16", art.iconClassName)} aria-hidden="true" />
           </div>
         )}
       </div>
@@ -119,13 +105,8 @@ export default function MusicDetailArt({
   );
 }
 
-export function MusicDetailArtSkeleton({
-  variant,
-}: {
-  variant: MusicDetailArtVariant;
-}) {
+export function MusicDetailArtSkeleton({ variant }: { variant: MusicDetailArtVariant }) {
   const art = ART_BY_VARIANT[variant];
-
   return (
     <div className={cn(FIGURE_CLASS, art.figureClassName)}>
       <div className={cn("aspect-square bg-muted", art.boxClassName)} />

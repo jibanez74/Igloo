@@ -4,9 +4,7 @@ type WebkitDocument = Document & {
   webkitFullscreenEnabled?: boolean;
 };
 
-type WebkitHTMLElement = HTMLElement & {
-  webkitRequestFullscreen?: () => void;
-};
+type WebkitHTMLElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 
 type WebkitHTMLVideoElement = HTMLVideoElement & {
   webkitEnterFullscreen?: () => void;
@@ -21,18 +19,13 @@ export function getFullscreenElement(): Element | null {
 
 export function exitDocumentFullscreen(): Promise<void> {
   const doc = document as WebkitDocument;
-  const exit =
-    document.exitFullscreen?.bind(document) ??
-    doc.webkitExitFullscreen?.bind(document);
+  const exit = document.exitFullscreen?.bind(document) ?? doc.webkitExitFullscreen?.bind(document);
   if (!exit) {
     return Promise.resolve();
   }
   try {
     const result = exit();
-    if (
-      result !== undefined &&
-      typeof (result).then === "function"
-    ) {
+    if (result !== undefined && typeof (result).then === "function") {
       return result;
     }
   } catch {
@@ -43,23 +36,17 @@ export function exitDocumentFullscreen(): Promise<void> {
 
 export function requestElementFullscreen(el: HTMLElement): Promise<void> {
   const node = el as WebkitHTMLElement;
-  const req =
-    el.requestFullscreen?.bind(el) ?? node.webkitRequestFullscreen?.bind(el);
+  const req = el.requestFullscreen?.bind(el) ?? node.webkitRequestFullscreen?.bind(el);
   if (!req) {
     return Promise.reject(new Error("Fullscreen API not available"));
   }
   try {
     const result = req();
-    if (
-      result !== undefined &&
-      typeof (result).then === "function"
-    ) {
+    if (result !== undefined && typeof (result).then === "function") {
       return result;
     }
   } catch (error) {
-    return Promise.reject(
-      error instanceof Error ? error : new Error("Fullscreen request failed"),
-    );
+    return Promise.reject(error instanceof Error ? error : new Error("Fullscreen request failed"));
   }
   return Promise.resolve();
 }
@@ -67,8 +54,7 @@ export function requestElementFullscreen(el: HTMLElement): Promise<void> {
 export function canRequestElementFullscreen(el: HTMLElement): boolean {
   const node = el as WebkitHTMLElement;
   return (
-    typeof el.requestFullscreen === "function" ||
-    typeof node.webkitRequestFullscreen === "function"
+    typeof el.requestFullscreen === "function" || typeof node.webkitRequestFullscreen === "function"
   );
 }
 
@@ -129,7 +115,5 @@ export function fullscreenToggleLabel({
   isImmersiveViewport,
 }: FullscreenToggleState): string {
   if (!chromeFullscreenMode) return "Fullscreen";
-  return isImmersiveViewport && !isFullscreen
-    ? "Exit expanded view"
-    : "Exit fullscreen";
+  return isImmersiveViewport && !isFullscreen ? "Exit expanded view" : "Exit fullscreen";
 }

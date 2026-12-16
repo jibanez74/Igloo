@@ -1,15 +1,6 @@
-import {
-  describePlaybackChannelLayout,
-  getPrimaryVideoStream,
-} from "@/lib/playback";
-import {
-  unwrapNormalizedString,
-  unwrapStringOrUndefined,
-} from "@/lib/nullable";
-import type {
-  MediaCapabilityBadge,
-  MovieTechnicalDetailsResponse,
-} from "@/types/movies";
+import { describePlaybackChannelLayout, getPrimaryVideoStream } from "@/lib/playback";
+import { unwrapNormalizedString, unwrapStringOrUndefined } from "@/lib/nullable";
+import type { MediaCapabilityBadge, MovieTechnicalDetailsResponse } from "@/types/movies";
 
 const HDR_COLOR_TRANSFERS = ["smpte2084", "arib-std-b67"];
 
@@ -35,8 +26,7 @@ export function deriveMediaCapabilityBadges(
     }
   }
 
-  const surround = (tech.audio_streams ?? [])
-    .filter(stream => stream.channels >= 6)
+  const surround = (tech.audio_streams ?? []).filter(stream => stream.channels >= 6)
     .sort((a, b) => b.channels - a.channels)[0];
   if (surround) {
     const layout = describePlaybackChannelLayout(
@@ -51,16 +41,12 @@ export function deriveMediaCapabilityBadges(
         : "Surround";
     badges.push({
       label,
-      description:
-        label === "Surround"
-          ? "Surround sound audio"
-          : `${label} surround sound audio`,
+      description: label === "Surround" ? "Surround sound audio" : `${label} surround sound audio`,
     });
   }
 
   if ((tech.subtitles ?? []).length > 0) {
     badges.push({ label: "CC", description: "Subtitles available" });
   }
-
   return badges;
 }

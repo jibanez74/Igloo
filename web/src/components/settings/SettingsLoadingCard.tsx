@@ -2,13 +2,10 @@ import { useId } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 
-type SettingsLoadingCardProps = {
-  label: string;
-};
+type SettingsLoadingCardProps = { label: string };
 
 export default function SettingsLoadingCard({ label }: SettingsLoadingCardProps) {
   const loadingId = useId();
-
   return (
     <div className="max-w-5xl" role="status" aria-labelledby={loadingId}>
       <Card>

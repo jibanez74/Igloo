@@ -8,23 +8,14 @@ const BAND_SHELL_CLASS = "relative -mx-4 -mt-6 sm:-mx-6 lg:-mx-8";
 const BAND_SCRIM_CLASS =
   "absolute inset-0 bg-linear-to-t from-background via-background/60 to-transparent";
 
-type MusicDetailBackdropProps = {
-  imageUrl: string;
-};
+type MusicDetailBackdropProps = { imageUrl: string };
 
 // Aria-hidden: it repeats the cover. No fallback icon: the cover block
 // already shows one, and a second read as a glitch.
-export default function MusicDetailBackdrop({
-  imageUrl,
-}: MusicDetailBackdropProps) {
+export default function MusicDetailBackdrop({ imageUrl }: MusicDetailBackdropProps) {
   const { showPoster: showImage, onError } = usePosterFallback(imageUrl);
-
   return (
-    <div
-      data-slot="music-detail-band"
-      className={BAND_SHELL_CLASS}
-      aria-hidden="true"
-    >
+    <div data-slot="music-detail-band" className={BAND_SHELL_CLASS} aria-hidden="true">
       {showImage ? (
         <img
           src={imageUrl}
@@ -45,11 +36,7 @@ export default function MusicDetailBackdrop({
 
 export function MusicDetailBackdropSkeleton() {
   return (
-    <div
-      data-slot="music-detail-band"
-      className={BAND_SHELL_CLASS}
-      aria-hidden="true"
-    >
+    <div data-slot="music-detail-band" className={BAND_SHELL_CLASS} aria-hidden="true">
       <div className={cn(BAND_CLASS, "bg-muted")} />
       <div className={BAND_SCRIM_CLASS} />
     </div>

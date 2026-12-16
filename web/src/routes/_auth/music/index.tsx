@@ -1,24 +1,8 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { noop, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import {
-  Disc3,
-  Heart,
-  List,
-  ListMusic,
-  Music,
-  Play,
-  Shuffle,
-  User,
-  Users,
-} from "lucide-react";
+import { Disc3, Heart, List, ListMusic, Music, Play, Shuffle, User, Users } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
 import {
@@ -58,9 +42,7 @@ import {
 } from "@/lib/constants";
 
 import AlbumCard, { AlbumCardSkeleton } from "@/components/music/AlbumCard";
-import MusicianCard, {
-  MusicianCardSkeleton,
-} from "@/components/music/MusicianCard";
+import MusicianCard, { MusicianCardSkeleton } from "@/components/music/MusicianCard";
 import LibraryAllTab from "@/components/shared/LibraryAllTab";
 import LibraryMoreMenu, {
   RequestMediaMenuItem,
@@ -79,11 +61,7 @@ import { Button } from "@/components/ui/button";
 import RequestAlbumDialog from "@/components/music/RequestAlbumDialog";
 import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import type { TrackListItemType, VirtualItem } from "@/types/music";
-import {
-  musicSearchSchema,
-  searchPatcher,
-  type MusicSearchParams,
-} from "@/lib/route-search";
+import { musicSearchSchema, searchPatcher, type MusicSearchParams } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
@@ -98,9 +76,7 @@ export const Route = createFileRoute("/_auth/music/")({
   head: () => MUSIC_HEAD,
   validateSearch: musicSearchSchema,
   search: { middlewares: [stripSearchParams(MUSIC_INDEX_DEFAULT_SEARCH)] },
-  loaderDeps: ({
-    search: { tab, albumsPage, musiciansPage, playlistsView, likedTracksPage },
-  }) => ({
+  loaderDeps: ({ search: { tab, albumsPage, musiciansPage, playlistsView, likedTracksPage } }) => ({
     tab,
     albumsPage,
     musiciansPage,
@@ -109,9 +85,7 @@ export const Route = createFileRoute("/_auth/music/")({
   }),
   loader: async ({ context, cause, deps }) => {
     const { queryClient } = context;
-    const loads: Promise<unknown>[] = [
-      loadStatic(queryClient, musicStatsQueryOpts()),
-    ];
+    const loads: Promise<unknown>[] = [loadStatic(queryClient, musicStatsQueryOpts())];
 
     switch (deps.tab) {
       case "albums":
@@ -199,10 +173,7 @@ function MusicPage() {
         queryOpts={playlistsQueryOpts()}
         liked={playlistsView === "liked"}
         onLikedChange={liked =>
-          patchSearch({
-            playlistsView: liked ? "liked" : "playlists",
-            likedTracksPage: 1,
-          })
+          patchSearch({ playlistsView: liked ? "liked" : "playlists", likedTracksPage: 1 })
         }
         likedLabel="Liked tracks"
         likedAriaLabel="View liked tracks"
@@ -214,7 +185,6 @@ function MusicPage() {
       />
     );
   }
-
   return (
     <div className="min-w-0">
       <PageHeader
@@ -245,11 +215,8 @@ function MusicPage() {
             ]}
           />
         }
-        actions={
-          <MoreMenu />
-        }
+        actions={<MoreMenu />}
       />
-
       <LibraryTabs
         tabs={MUSIC_TABS}
         value={tab}
@@ -275,25 +242,13 @@ function MoreMenu() {
     useQuery(albumSearchStatusQueryOpts());
 
   const spotifyAvailable =
-    spotifyStatusData?.error === false
-      ? spotifyStatusData.data.available
-      : false;
+    spotifyStatusData?.error === false ? spotifyStatusData.data.available : false;
   const albumSearchAvailable =
-    albumSearchStatusData?.error === false
-      ? albumSearchStatusData.data.available
-      : false;
-
+    albumSearchStatusData?.error === false ? albumSearchStatusData.data.available : false;
   return (
     <>
-      <LibraryMoreMenu
-        open={menuOpen}
-        onOpenChange={setMenuOpen}
-        triggerRef={moreOptionsButtonRef}
-      >
-        <RefreshLibraryMenuItem
-          library="music"
-          onSettled={() => setMenuOpen(false)}
-        />
+      <LibraryMoreMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={moreOptionsButtonRef}>
+        <RefreshLibraryMenuItem library="music" onSettled={() => setMenuOpen(false)} />
         <RequestMediaMenuItem
           label="Request Album"
           provider="Album"
@@ -309,7 +264,6 @@ function MoreMenu() {
           onSelect={() => setRequestTrackOpen(true)}
         />
       </LibraryMoreMenu>
-
       {requestAlbumOpen && (
         <RequestAlbumDialog
           open={requestAlbumOpen}
@@ -317,7 +271,6 @@ function MoreMenu() {
           restoreFocusRef={moreOptionsButtonRef}
         />
       )}
-
       {requestTrackOpen && (
         <RequestTrackDialog
           open={requestTrackOpen}
@@ -334,9 +287,7 @@ function TrackRowSkeleton() {
   return (
     <div
       className="flex h-(--row-height) items-center gap-2 p-3 sm:gap-4 sm:px-4"
-      style={
-        { "--row-height": `${VIRTUAL_LIST_TRACK_HEIGHT}px` } as CSSProperties
-      }
+      style={{ "--row-height": `${VIRTUAL_LIST_TRACK_HEIGHT}px` } as CSSProperties}
     >
       <Skeleton pulse className="size-9 shrink-0 rounded-full" />
       <div className="min-w-0 flex-1">
@@ -352,9 +303,7 @@ function TracksListSkeleton() {
   return (
     <SkeletonStatus label="Loading tracks">
       <div className={TRACK_LIST_CONTAINER_CLASS}>
-        {Array.from({ length: 8 }).map((_, i) => (
-          <TrackRowSkeleton key={i} />
-        ))}
+        {Array.from({ length: 8 }).map((_, i) => <TrackRowSkeleton key={i} />)}
       </div>
     </SkeletonStatus>
   );
@@ -413,18 +362,15 @@ function TracksTabContent() {
       </div>
     );
   }
-
   return (
     <div>
       <LiveAnnouncer message={getAnnouncement()} />
-
       <div className="mb-4 flex justify-end">
         <div className="flex flex-wrap justify-end gap-2">
           <LibraryStartButton kind="play" />
           <LibraryStartButton kind="shuffle" />
         </div>
       </div>
-
       <VirtualizedTracksList
         virtualItems={virtualItems}
         allTracks={allTracks}
@@ -433,9 +379,7 @@ function TracksTabContent() {
         isFetchingNextPage={isFetchingNextPage}
         fetchNextPage={fetchNextPage}
         loadMoreError={
-          isFetchNextPageError
-            ? apiErrorMessage(error, "Couldn’t load more tracks.")
-            : null
+          isFetchNextPageError ? apiErrorMessage(error, "Couldn’t load more tracks.") : null
         }
       />
     </div>
@@ -465,10 +409,7 @@ function VirtualizedTracksList({
   loadMoreError,
 }: VirtualizedTracksListProps) {
   // Rows are memoized, so they read the list through a stable ref.
-  const libraryRef = useRef<LoadedLibrary>({
-    tracks: allTracks,
-    total: totalTracks,
-  });
+  const libraryRef = useRef<LoadedLibrary>({ tracks: allTracks, total: totalTracks });
   useEffect(() => {
     libraryRef.current = { tracks: allTracks, total: totalTracks };
   });
@@ -480,7 +421,6 @@ function VirtualizedTracksList({
     fetchNextPage,
     scopeKey: "music-tracks",
   });
-
   return (
     <VirtualTrackList
       className={TRACK_LIST_CONTAINER_CLASS}
@@ -502,13 +442,10 @@ function VirtualizedTracksList({
         const item = virtualItems[index];
         if (!item) return null;
         if (item.type === "letter") return <LetterHeader letter={item.letter} />;
-
         return (
           <>
             {item.sectionLetter !== undefined && (
-              <span className="sr-only">
-                {sectionCueLabel(item.sectionLetter)}
-              </span>
+              <span className="sr-only">{sectionCueLabel(item.sectionLetter)}</span>
             )}
             <TrackListItem track={item.track} libraryRef={libraryRef} />
           </>
@@ -564,7 +501,6 @@ function LibraryStartButton({ kind }: { kind: keyof typeof LIBRARY_STARTS }) {
 
     setIsLoading(false);
   };
-
   return (
     <Button
       variant={variant}
@@ -604,10 +540,7 @@ function LetterHeader({ letter }: { letter: string }) {
 const TrackListItem = memo(function TrackListItem({
   track,
   libraryRef,
-}: {
-  track: TrackListItemType;
-  libraryRef: React.RefObject<LoadedLibrary>;
-}) {
+}: { track: TrackListItemType; libraryRef: React.RefObject<LoadedLibrary> }) {
   const audioPlayer = useAudioPlayerActions();
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
@@ -615,12 +548,8 @@ const TrackListItem = memo(function TrackListItem({
   // past them instead of ending where the list stopped loading.
   const handlePlay = () => {
     const { tracks, total } = libraryRef.current;
-    audioPlayer.playTracks(tracks, {
-      startTrackId: track.id,
-      libraryTotal: total,
-    });
+    audioPlayer.playTracks(tracks, { startTrackId: track.id, libraryTotal: total });
   };
-
   return (
     <TrackItem
       {...trackRowProps(track)}
@@ -657,7 +586,6 @@ function flattenToVirtualItems(tracks: TrackListItemType[]): VirtualItem[] {
       sectionLetter: startsSection ? letter : undefined,
     });
   });
-
   return items;
 }
 
@@ -679,7 +607,6 @@ function LikedTracks({ back }: { back: LikedViewBack }) {
   const handlePlayTrack = (track: TrackListItemType) => {
     audioPlayer.playTracks(tracks, { startTrackId: track.id });
   };
-
   return (
     <LibraryAllTab
       queryOpts={likedTracksQueryOpts(page)}

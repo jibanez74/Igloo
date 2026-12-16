@@ -15,31 +15,21 @@ type MovieCardProps = {
   actions?: ReactNode;
 };
 
-export default function MovieCard({
-  movie,
-  watchProgress,
-  actions,
-}: MovieCardProps) {
+export default function MovieCard({ movie, watchProgress, actions }: MovieCardProps) {
   const { id, title, poster_path, year } = movie;
   const queryClient = useQueryClient();
 
-  const handlePrefetch = () =>
-    queryClient.query(libraryMovieDetailsQueryOpts(id)).catch(noop);
+  const handlePrefetch = () => queryClient.query(libraryMovieDetailsQueryOpts(id)).catch(noop);
 
   const releaseYear = unwrapInt(year);
   const ariaTitle = releaseYear == null ? title : `${title} ${releaseYear}`;
 
-  const hasProgress =
-    watchProgress !== undefined && watchProgress.durationSec > 0;
+  const hasProgress = watchProgress !== undefined && watchProgress.durationSec > 0;
   const detailsLabel = hasProgress
     ? `${ariaTitle}, ${watchProgressPercent(watchProgress.progressSec, watchProgress.durationSec)}% watched`
     : ariaTitle;
 
-  const posterUrl = buildTmdbImageUrl(
-    unwrapString(poster_path),
-    TMDB_POSTER_SIZE,
-  );
-
+  const posterUrl = buildTmdbImageUrl(unwrapString(poster_path), TMDB_POSTER_SIZE);
   return (
     <PosterCard
       detailsLink={{ to: "/movies/$id", params: { id: String(id) } }}

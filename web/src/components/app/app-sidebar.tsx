@@ -73,23 +73,16 @@ const LIBRARY_ITEMS: NavItem[] = [
   { title: "TV Shows", url: "/tv-shows", icon: Tv },
   { title: "Music", url: "/music", icon: Music },
 ];
-const SETTINGS_ITEM: NavItem = {
-  title: "Settings",
-  url: "/settings",
-  icon: Settings,
-};
+const SETTINGS_ITEM: NavItem = { title: "Settings", url: "/settings", icon: Settings };
 
 const LIBRARY_LABEL_ID = "sidebar-library-label";
 
 const NAV_ITEM_CLASS = {
-  active:
-    "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
+  active: "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
   idle: "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
 } as const;
 
-export default function AppSidebar({
-  ...props
-}: React.ComponentProps<typeof Sidebar>) {
+export default function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const routerState = useRouterState();
   const endSession = useEndSession();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -114,7 +107,6 @@ export default function AppSidebar({
     if (exact) {
       return currentPath === url;
     }
-
     return currentPath.startsWith(url);
   };
 
@@ -139,7 +131,6 @@ export default function AppSidebar({
   const renderNavItem = (item: NavItem) => {
     const active = isActive(item.url, item.exact);
     const Icon = item.icon;
-
     return (
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton
@@ -169,7 +160,6 @@ export default function AppSidebar({
 
   const accountName = user?.name ?? "Account";
   const accountRole = user ? (user.is_admin ? "Administrator" : "Member") : "";
-
   return (
     <Sidebar
       className={cn(
@@ -185,10 +175,7 @@ export default function AppSidebar({
           preload={false}
           onClick={handleNavClick}
           aria-label="Igloo – Home"
-          className={cn(
-            "flex items-center gap-3 hover:opacity-80",
-            MOTION_MICRO_OPACITY_CLASS,
-          )}
+          className={cn("flex items-center gap-3 hover:opacity-80", MOTION_MICRO_OPACITY_CLASS)}
         >
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-glow">
             <BrandMark className="size-5" />
@@ -198,18 +185,12 @@ export default function AppSidebar({
           </span>
         </Link>
       </SidebarHeader>
-
-      <SidebarContent
-        role="navigation"
-        aria-label="Main navigation"
-        className="gap-0 px-2 py-3"
-      >
+      <SidebarContent role="navigation" aria-label="Main navigation" className="gap-0 px-2 py-3">
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>{renderNavItem(HOME_ITEM)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
         <SidebarGroup>
           <SidebarGroupLabel id={LIBRARY_LABEL_ID}>Library</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -223,14 +204,12 @@ export default function AppSidebar({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
             <SidebarMenu>{renderNavItem(SETTINGS_ITEM)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
       <SidebarFooter className="border-t border-sidebar-border p-2">
         <SidebarMenu>
           <SidebarMenuItem>
@@ -243,13 +222,9 @@ export default function AppSidebar({
                   className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent"
                 >
                   <Avatar className="size-8 rounded-lg">
-                    {user?.avatar ? (
-                      <AvatarImage src={user.avatar} alt="" />
-                    ) : null}
+                    {user?.avatar ? <AvatarImage src={user.avatar} alt="" /> : null}
                     <AvatarFallback className="rounded-lg bg-primary/15 text-xs font-semibold text-primary">
-                      {user ? (
-                        getInitials(user.name)
-                      ) : (
+                      {user ? (getInitials(user.name)) : (
                         <UserRound className="size-4" aria-hidden="true" />
                       )}
                     </AvatarFallback>
@@ -258,13 +233,9 @@ export default function AppSidebar({
                     aria-hidden="true"
                     className="grid min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden"
                   >
-                    <span className="truncate text-sm font-medium">
-                      {accountName}
-                    </span>
+                    <span className="truncate text-sm font-medium">{accountName}</span>
                     {accountRole ? (
-                      <span className="truncate text-xs text-muted-foreground">
-                        {accountRole}
-                      </span>
+                      <span className="truncate text-xs text-muted-foreground">{accountRole}</span>
                     ) : null}
                   </span>
                   <ChevronsUpDown
@@ -296,20 +267,11 @@ export default function AppSidebar({
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setTheme(nextTheme)}>
-                  {nextTheme === "light" ? (
-                    <Sun aria-hidden="true" />
-                  ) : (
-                    <Moon aria-hidden="true" />
-                  )}
-                  {nextTheme === "light"
-                    ? "Switch to light theme"
-                    : "Switch to dark theme"}
+                  {nextTheme === "light" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+                  {nextTheme === "light" ? "Switch to light theme" : "Switch to dark theme"}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={loggingOut}
-                  onSelect={() => void handleLogout()}
-                >
+                <DropdownMenuItem disabled={loggingOut} onSelect={() => void handleLogout()}>
                   <LogOut aria-hidden="true" />
                   Logout
                 </DropdownMenuItem>
@@ -318,7 +280,6 @@ export default function AppSidebar({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-
       <SidebarRail />
     </Sidebar>
   );

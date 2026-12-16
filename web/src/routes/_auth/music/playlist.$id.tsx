@@ -9,12 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { showRemoved, showActionFailed } from "@/lib/toast-helpers";
-import {
-  Music,
-  Clock,
-  User,
-  List,
-} from "lucide-react";
+import { Music, Clock, User, List } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import TrackItem from "@/components/music/TrackItem";
 import VirtualTrackList from "@/components/music/VirtualTrackList";
@@ -66,9 +61,7 @@ import { loadStatic } from "@/lib/route-loads";
 
 // Kept per track, or a mixed playlist shows the playlist's own name and cover
 // for every track.
-function playlistTrackToPlayableData(
-  track: PlaylistTrackType,
-): PlayableTrackData {
+function playlistTrackToPlayableData(track: PlaylistTrackType): PlayableTrackData {
   return {
     id: track.id,
     title: track.title,
@@ -102,17 +95,12 @@ function whenIdle<TResult extends { isFetching: boolean }>(observer: {
   });
 }
 
-type PlaylistHeadData = {
-  name: string;
-  trackCount: number;
-  duration: number;
-};
+type PlaylistHeadData = { name: string; trackCount: number; duration: number };
 
 const PLAYLIST_FALLBACK_HEAD = routeHead("Playlist");
 
 function playlistHead(playlist: PlaylistHeadData | null | undefined) {
   if (!playlist) return PLAYLIST_FALLBACK_HEAD;
-
   return listenHead(
     playlist.name,
     `${pluralize(playlist.trackCount, "track")}, ${formatDuration(playlist.duration)}`,
@@ -126,13 +114,10 @@ export const Route = createFileRoute("/_auth/music/playlist/$id")({
     if (id == null) return { playlist: null };
 
     // Its pages throw and retry, so the loader does not wait on them.
-    void context.queryClient
-      .infiniteQuery(playlistTracksInfiniteQueryOpts(id))
-      .catch(noop);
+    void context.queryClient.infiniteQuery(playlistTracksInfiniteQueryOpts(id)).catch(noop);
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, playlistDetailsQueryOpts(id));
     if (res.error || !res.data.playlist) return { playlist: null };
-
     return {
       playlist: {
         name: res.data.playlist.name,
@@ -156,10 +141,7 @@ function PlaylistPage() {
   const playlistId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel); the guard rejects it.
-  const { data, isPending, isError, refetch } = useQuery(
-    playlistDetailsQueryOpts(playlistId ?? 0),
-  );
-
+  const { data, isPending, isError, refetch } = useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -177,10 +159,7 @@ function PlaylistPage() {
   );
 }
 
-type PlaylistContentProps = {
-  playlistId: number;
-  data: PlaylistDetailResponseType;
-};
+type PlaylistContentProps = { playlistId: number; data: PlaylistDetailResponseType };
 
 function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const queryClient = useQueryClient();
@@ -212,8 +191,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
 
   const removeTrackMutation = useSessionMutation({
-    mutationFn: (trackId: number) =>
-      removeTrackFromPlaylist(playlistId, trackId),
+    mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
     onSuccess: async result => {
       if (result.error) {
         showActionFailed("remove track", result);
@@ -229,10 +207,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
 
   // A second removal of the same track would only fail once the first lands.
   const removeTrack = (trackId: number) => {
-    if (
-      removeTrackMutation.isPending &&
-      removeTrackMutation.variables === trackId
-    ) {
+    if (removeTrackMutation.isPending && removeTrackMutation.variables === trackId) {
       return;
     }
     removeTrackMutation.mutate(trackId);
@@ -245,8 +220,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   // Scoped so drags save in order; pending until the refetch lands, so the old
   // order never flashes.
   const reorderMutation = useSessionMutation({
-    mutationFn: (trackIds: number[]) =>
-      reorderPlaylistTracks(playlistId, trackIds),
+    mutationFn: (trackIds: number[]) => reorderPlaylistTracks(playlistId, trackIds),
     scope: { id: `playlist-reorder-${playlistId}` },
     onSuccess: (result) => {
       if (result.error) showActionFailed("reorder tracks", result);
@@ -254,15 +228,13 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     onError: () => {
       showActionFailed("reorder tracks");
     },
-    onSettled: () =>
-      invalidatePlaylistContents(queryClient, "music", [playlistId]),
+    onSettled: () => invalidatePlaylistContents(queryClient, "music", [playlistId]),
   });
 
   const reorderTracks = (trackIds: number[]) => {
     setDropOrder(trackIds);
     reorderMutation.mutate(trackIds, {
-      onSettled: () =>
-        setDropOrder((current) => (current === trackIds ? null : current)),
+      onSettled: () => setDropOrder((current) => (current === trackIds ? null : current)),
     });
   };
 
@@ -291,8 +263,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       result = await drain.fetchNextPage();
       if (result.isFetchNextPageError) break;
 
-      const added =
-        (result.data?.pages.length ?? 0) > (before.data?.pages.length ?? 0);
+      const added = (result.data?.pages.length ?? 0) > (before.data?.pages.length ?? 0);
       if (!added && result.dataUpdatedAt === before.dataUpdatedAt) break;
     }
 
@@ -310,11 +281,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
 
   // A queue starts on the pages already loaded; the rest follows it here.
   // `action` words the toast when a page fails.
-  const queueRemainingTracks = async (
-    queueId: number,
-    shuffle: boolean,
-    action: string,
-  ) => {
+  const queueRemainingTracks = async (queueId: number, shuffle: boolean, action: string) => {
     const isLive = () => audioPlayer.isQueueLive(queueId);
 
     const { tracks, total, complete } = await loadRemainingTracks(isLive);
@@ -330,10 +297,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     );
 
     if (!complete) {
-      showActionFailed(
-        action,
-        `Only ${tracks.length} of ${total} tracks could be loaded.`,
-      );
+      showActionFailed(action, `Only ${tracks.length} of ${total} tracks could be loaded.`);
     }
   };
 
@@ -346,10 +310,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       return;
     }
 
-    const queueId = audioPlayer.playTracks(
-      allTracks.map(playlistTrackToPlayableData),
-      { shuffle },
-    );
+    const queueId = audioPlayer.playTracks(allTracks.map(playlistTrackToPlayableData), { shuffle });
 
     if (queueId === null || !hasNextPage) return;
 
@@ -361,10 +322,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   // Raw rows keep each track's own cover and artist as the queue advances.
   // A row plays on through the pages the list has not loaded, as Play All
   // does, without the buttons' spinner: it is not their action.
-  const playFromRow = (
-    listed: PlaylistTrackType[],
-    track: PlaylistTrackType,
-  ) => {
+  const playFromRow = (listed: PlaylistTrackType[], track: PlaylistTrackType) => {
     const queueId = audioPlayer.playTracks(
       listed.map(playlistTrackToPlayableData),
       { startTrackId: track.id },
@@ -383,7 +341,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const handleShuffle = () => {
     void startPlaylistQueue(true);
   };
-
   return (
     <article
       className={cn(
@@ -395,14 +352,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       <DetailSkipLinks
         titleHref="#playlist-name"
         titleLabel="Skip to playlist info"
-        sections={[
-          allTracks.length > 0 && {
-            href: "#tracks-heading",
-            label: "Skip to tracks",
-          },
-        ]}
+        sections={[allTracks.length > 0 && { href: "#tracks-heading", label: "Skip to tracks" }]}
       />
-
       <header className={MUSIC_DETAIL_HERO_ROW_CLASS}>
         <MusicDetailArt
           variant="playlist"
@@ -410,7 +361,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           collage={artUrls}
           name={playlist.name}
         />
-
         <div className="flex max-w-full min-w-0 flex-1 flex-col overflow-hidden text-center lg:text-left">
           <h1
             id="playlist-name"
@@ -423,13 +373,11 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           >
             {playlist.name}
           </h1>
-
           {description && (
             <p className="mt-2 line-clamp-2 text-sm text-muted-foreground sm:mt-3 sm:line-clamp-none sm:text-base md:max-w-2xl">
               {description}
             </p>
           )}
-
           <ul
             className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-muted-foreground sm:gap-x-4 sm:text-sm lg:justify-start lg:text-base"
             aria-label="Playlist statistics"
@@ -454,7 +402,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
               </li>
             )}
           </ul>
-
           {track_count > 0 && (
             <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
               <PlayShuffleButtons
@@ -467,7 +414,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
               />
             </div>
           )}
-
           {is_owner && (
             <PlaylistOwnerActions
               kind="music"
@@ -477,7 +423,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           )}
         </div>
       </header>
-
       <section aria-labelledby="tracks-heading">
         <h2
           id="tracks-heading"
@@ -487,7 +432,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           <List className="size-5 text-primary" aria-hidden="true" />
           Tracks
         </h2>
-
         {isLoadingTracks && (
           <div className="flex justify-center py-12">
             <Spinner size="xl" tone="primary" />
@@ -495,10 +439,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
         )}
         {tracksLoadFailed && (
           <LoadErrorAlert
-            message={apiErrorMessage(
-              tracksError,
-              "Couldn’t load this playlist’s tracks.",
-            )}
+            message={apiErrorMessage(tracksError, "Couldn’t load this playlist’s tracks.")}
             onRetry={() => void refetchTracks()}
           />
         )}
@@ -534,13 +475,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           />
         )}
       </section>
-
-      <MusicDetailBackNav
-        tab="playlists"
-        label="Back to Playlists"
-        className="mt-8"
-      />
-
+      <MusicDetailBackNav tab="playlists" label="Back to Playlists" className="mt-8" />
     </article>
   );
 }
@@ -580,11 +515,9 @@ function PlaylistTracksList({
   // A removal landing meanwhile falls back to the server's list.
   const trackMap = new Map(tracks.map((track) => [track.id, track]));
   const orderedTracks =
-    dropOrder !== null &&
-    dropOrder.length === tracks.length &&
+    dropOrder !== null && dropOrder.length === tracks.length &&
     dropOrder.every((trackId) => trackMap.has(trackId))
-      ? dropOrder
-          .map((trackId) => trackMap.get(trackId))
+      ? dropOrder.map((trackId) => trackMap.get(trackId))
           .filter((track): track is PlaylistTrackType => track !== undefined)
       : tracks;
 
@@ -600,9 +533,7 @@ function PlaylistTracksList({
   // page and threw the scroll back to the top. A playlist that opens draggable
   // still shows the spinner. Only the switch to dragging waits: a list that
   // stops being whole must stop taking drops at once.
-  const showDraggableList =
-    useDeferredValue(useDraggableList) && useDraggableList;
-
+  const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
   return (
     <Suspense
       fallback={
@@ -678,7 +609,6 @@ function VirtualizedPlaylistTracksList({
     fetchNextPage,
     scopeKey: playlistId,
   });
-
   return (
     <VirtualTrackList
       className={DETAIL_TRACK_LIST_CONTAINER_CLASS}

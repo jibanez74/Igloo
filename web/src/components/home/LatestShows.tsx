@@ -3,20 +3,14 @@ import { latestShowsQueryOpts } from "@/lib/query-opts";
 import { Tv } from "lucide-react";
 import HomeMediaSection from "@/components/home/HomeMediaSection";
 import ShowCard from "@/components/shows/ShowCard";
-import {
-  HOME_RAIL_POSTER_ITEM_CLASS,
-  SHOWS_INDEX_DEFAULT_SEARCH,
-} from "@/lib/constants";
+import { HOME_RAIL_POSTER_ITEM_CLASS, SHOWS_INDEX_DEFAULT_SEARCH } from "@/lib/constants";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 export default function LatestShows() {
   const { data, isPending, refetch } = useQuery(latestShowsQueryOpts());
 
   const shows = data && !data.error ? (data.data?.shows ?? []) : [];
-  const errorMessage = data?.error
-    ? apiErrorMessage(data, "Couldn’t load shows.")
-    : undefined;
-
+  const errorMessage = data?.error ? apiErrorMessage(data, "Couldn’t load shows.") : undefined;
   return (
     <HomeMediaSection
       title="Recently Added Shows"

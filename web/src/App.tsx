@@ -5,9 +5,7 @@ import RoutePending from "./components/app/RoutePending";
 
 const router = createRouter({
   routeTree,
-  context: {
-    queryClient: undefined!,
-  },
+  context: { queryClient: undefined! },
   defaultPreload: "intent",
   scrollRestoration: true,
   defaultStructuralSharing: true,
@@ -29,9 +27,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-type AppProps = {
-  queryClient: QueryClient;
-};
+type AppProps = { queryClient: QueryClient };
 
 export default function App({ queryClient }: AppProps) {
   return <RouterProvider router={router} context={{ queryClient }} />;

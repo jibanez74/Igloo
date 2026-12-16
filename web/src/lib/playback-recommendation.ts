@@ -26,6 +26,5 @@ export function recommendedProfileId(
       match = profile;
     }
   }
-
   return (match ?? lowest)?.id ?? null;
 }

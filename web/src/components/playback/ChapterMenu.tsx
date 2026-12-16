@@ -5,16 +5,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  MOTION_PLAYER_CHROME_PANEL_CLASS,
-  PLAYER_ICON_BUTTON_CLASS,
-} from "@/lib/constants";
-import {
-  chapterLabel,
-  formatSpokenTime,
-  formatTimecode,
-  pluralize,
-} from "@/lib/format";
+import { MOTION_PLAYER_CHROME_PANEL_CLASS, PLAYER_ICON_BUTTON_CLASS } from "@/lib/constants";
+import { chapterLabel, formatSpokenTime, formatTimecode, pluralize } from "@/lib/format";
 import { trimmedOrNull } from "@/lib/nullable";
 import { cn } from "@/lib/utils";
 import type { PlaybackChapterType } from "@/types/playback";
@@ -26,10 +18,7 @@ type ChapterMenuProps = {
 };
 
 // Unmemoized: a scan of a few dozen chapters is cheaper than caching.
-function getActiveChapterIndex(
-  chapters: PlaybackChapterType[],
-  currentTimeSec: number,
-): number {
+function getActiveChapterIndex(chapters: PlaybackChapterType[], currentTimeSec: number): number {
   for (let i = chapters.length - 1; i >= 0; i--) {
     if (currentTimeSec >= chapters[i].start_time) {
       return i;
@@ -46,19 +35,14 @@ export default function ChapterMenu({
   if (chapters.length === 0) return null;
 
   const activeIndex = getActiveChapterIndex(chapters, currentTimeSec);
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={cn(
-          PLAYER_ICON_BUTTON_CLASS,
-          "size-10 hover:bg-accent",
-        )}
+        className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent")}
         aria-label={`Chapters, ${pluralize(chapters.length, "chapter")}`}
       >
         <ListOrdered className="size-5" aria-hidden="true" />
       </DropdownMenuTrigger>
-
       <DropdownMenuContent
         side="top"
         align="center"
@@ -78,7 +62,6 @@ export default function ChapterMenu({
           ]
             .filter(Boolean)
             .join(", ");
-
           return (
             <DropdownMenuItem
               key={chapter.id}

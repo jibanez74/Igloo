@@ -20,28 +20,15 @@ type ExtraVideoItem = {
   site: string;
 };
 
-type ExtraVideosSectionProps = {
-  videos: ExtraVideoItem[];
-  returnTo: string;
-};
+type ExtraVideosSectionProps = { videos: ExtraVideoItem[]; returnTo: string };
 
-function ExtraVideoCard({
-  video,
-  returnTo,
-}: {
-  video: ExtraVideoItem;
-  returnTo: string;
-}) {
+function ExtraVideoCard({ video, returnTo }: { video: ExtraVideoItem; returnTo: string }) {
   const thumbnailUrl = buildYouTubeThumbnailUrl(video.key);
   const { showPoster, onError } = usePosterFallback(thumbnailUrl);
-
   return (
     <Link
       to="/trailer"
-      search={{
-        videoKey: video.key,
-        returnTo,
-      }}
+      search={{ videoKey: video.key, returnTo }}
       className={cn(
         MOTION_MICRO_COLORS_CLASS,
         "group block touch-manipulation overflow-hidden rounded-lg border border-primary/20 bg-muted/50 hover:border-primary/40",
@@ -80,9 +67,7 @@ function ExtraVideoCard({
         </div>
       </div>
       <div className="px-3 py-2.5 text-left text-sm">
-        <span className="line-clamp-2 leading-snug font-medium text-foreground">
-          {video.title}
-        </span>
+        <span className="line-clamp-2 leading-snug font-medium text-foreground">{video.title}</span>
         <span className="mt-0.5 block text-muted-foreground">
           ({formatExtraVideoType(video.type)})
         </span>
@@ -91,22 +76,11 @@ function ExtraVideoCard({
   );
 }
 
-export default function ExtraVideosSection({
-  videos,
-  returnTo,
-}: ExtraVideosSectionProps) {
+export default function ExtraVideosSection({ videos, returnTo }: ExtraVideosSectionProps) {
   if (videos.length === 0) return null;
-
   return (
-    <section
-      className="mt-8 sm:mt-10"
-      aria-labelledby="extra-videos-heading"
-    >
-      <h2
-        id="extra-videos-heading"
-        tabIndex={-1}
-        className={DETAIL_RAIL_HEADING_CLASS}
-      >
+    <section className="mt-8 sm:mt-10" aria-labelledby="extra-videos-heading">
+      <h2 id="extra-videos-heading" tabIndex={-1} className={DETAIL_RAIL_HEADING_CLASS}>
         Extra Videos
       </h2>
       <ScrollRail label="extra videos" asChild>

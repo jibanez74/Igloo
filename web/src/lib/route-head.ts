@@ -12,47 +12,26 @@ export function routeHead(title: string, description?: string | null) {
     meta: [
       { title: `${title} - ${APP_NAME}` },
       ...(description
-        ? [
-            {
-              name: "description",
-              content: description.slice(0, DESCRIPTION_MAX_LENGTH),
-            },
-          ]
+        ? [{ name: "description", content: description.slice(0, DESCRIPTION_MAX_LENGTH) }]
         : []),
     ],
   };
 }
 
-export type MediaHeadData = {
-  title: string;
-  year: number | null;
-  overview: string | null;
-};
+export type MediaHeadData = { title: string; year: number | null; overview: string | null };
 
 type MediaHead = ReturnType<typeof routeHead>;
 
-function mediaHead(
-  media: MediaHeadData | null | undefined,
-  fallback: MediaHead,
-  verb: string,
-) {
+function mediaHead(media: MediaHeadData | null | undefined, fallback: MediaHead, verb: string) {
   if (!media) return fallback;
-
   return routeHead(
     media.year ? `${media.title} (${media.year})` : media.title,
     media.overview || `${verb} ${media.title} in your ${APP_NAME} media library.`,
   );
 }
 
-export function listenHead(
-  title: string,
-  summary: string,
-  place = "music library",
-) {
-  return routeHead(
-    title,
-    `Listen to ${title} - ${summary} in your ${APP_NAME} ${place}.`,
-  );
+export function listenHead(title: string, summary: string, place = "music library") {
+  return routeHead(title, `Listen to ${title} - ${summary} in your ${APP_NAME} ${place}.`);
 }
 
 const MOVIE_FALLBACK_HEAD = routeHead("Movie");

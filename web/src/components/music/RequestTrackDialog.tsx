@@ -27,16 +27,12 @@ export default function RequestTrackDialog({
       getTitleSuffix={result => formatTrackDuration(result.duration_ms)}
       renderDetails={result =>
         result.album_name ? (
-          <p className="mt-1 truncate text-xs text-muted-foreground">
-            Album: {result.album_name}
-          </p>
+          <p className="mt-1 truncate text-xs text-muted-foreground">Album: {result.album_name}</p>
         ) : null
       }
       buildDetailLines={result => [
         `Track: ${result.title}`,
-        result.artist_names.length > 0
-          ? `Artists: ${result.artist_names.join(", ")}`
-          : null,
+        result.artist_names.length > 0 ? `Artists: ${result.artist_names.join(", ")}` : null,
         result.album_name ? `Album: ${result.album_name}` : null,
         `Spotify ID: ${result.spotify_id}`,
         `Spotify URL: ${spotifyTrackURL(result)}`,

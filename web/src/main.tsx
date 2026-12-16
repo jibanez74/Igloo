@@ -9,9 +9,5 @@ const queryClient = createQueryClient();
 const rootElement = document.getElementById("app");
 if (rootElement && !rootElement.innerHTML) {
   const root = createRoot(rootElement);
-  root.render(
-    <StrictMode>
-      <AppBoot queryClient={queryClient} />
-    </StrictMode>
-  );
+  root.render(<StrictMode><AppBoot queryClient={queryClient} /></StrictMode>);
 }

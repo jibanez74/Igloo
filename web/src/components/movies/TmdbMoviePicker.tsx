@@ -6,9 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { RadioCard } from "@/components/ui/radio-card";
 import { searchTmdbMovies } from "@/lib/api";
-import {
-  TMDB_POSTER_SIZE,
-} from "@/lib/constants";
+import { TMDB_POSTER_SIZE } from "@/lib/constants";
 import { catalogYear, pluralize } from "@/lib/format";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
@@ -57,9 +55,7 @@ export default function TmdbMoviePicker({
 
   const selectedResult = results.find(result => result.tmdb_id === selectedId) ?? null;
   const isSelectedBlocked =
-    selectedResult != null && isResultBlocked
-      ? isResultBlocked(selectedResult)
-      : false;
+    selectedResult != null && isResultBlocked ? isResultBlocked(selectedResult) : false;
   const canSearch = title.trim().length > 0 || tmdbIdInput.trim().length > 0;
   const resultsGroupName = `${pickerId}-tmdb-result`;
   const resultsLabelId = `${pickerId}-tmdb-results-label`;
@@ -84,9 +80,7 @@ export default function TmdbMoviePicker({
     setResults([]);
     setSelectedId(null);
 
-    const body: TmdbSearchMoviesRequest = {
-      title: title.trim(),
-    };
+    const body: TmdbSearchMoviesRequest = { title: title.trim() };
     const parsedYear = Number.parseInt(year, 10);
     if (parsedYear > 0) {
       body.year = parsedYear;
@@ -129,14 +123,11 @@ export default function TmdbMoviePicker({
       throw caughtError;
     }
   }
-
   return (
     <div className="space-y-4">
       <div className={`grid gap-3 ${showTmdbIdInput ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <div className={showTmdbIdInput ? "sm:col-span-1" : ""}>
-          <Label htmlFor="tmdb-title" tone="muted">
-            Title
-          </Label>
+          <Label htmlFor="tmdb-title" tone="muted">Title</Label>
           <Input
             id="tmdb-title"
             value={title}
@@ -148,9 +139,7 @@ export default function TmdbMoviePicker({
           />
         </div>
         <div>
-          <Label htmlFor="tmdb-year" tone="muted">
-            Year
-          </Label>
+          <Label htmlFor="tmdb-year" tone="muted">Year</Label>
           <Input
             id="tmdb-year"
             type="number"
@@ -162,9 +151,7 @@ export default function TmdbMoviePicker({
         </div>
         {showTmdbIdInput && (
           <div>
-            <Label htmlFor="tmdb-id" tone="muted">
-              TMDB ID
-            </Label>
+            <Label htmlFor="tmdb-id" tone="muted">TMDB ID</Label>
             <Input
               id="tmdb-id"
               type="number"
@@ -177,29 +164,19 @@ export default function TmdbMoviePicker({
           </div>
         )}
       </div>
-
       <Button onClick={handleSearch} disabled={searching || !canSearch} className="w-full">
-        {searching ? (
-          <Spinner />
-        ) : (
-          <Search className="size-4" aria-hidden="true" />
-        )}
+        {searching ? <Spinner /> : <Search className="size-4" aria-hidden="true" />}
         {searching ? "Searching…" : "Search TMDB"}
       </Button>
-
       {results.length > 0 && (
         <fieldset className="space-y-2">
-          <legend id={resultsLabelId} className="sr-only">
-            TMDB movie results
-          </legend>
+          <legend id={resultsLabelId} className="sr-only">TMDB movie results</legend>
           <p className="text-sm text-muted-foreground">
             {pluralize(results.length, "result")} found
           </p>
-
           <ul className="max-h-64 space-y-2 overflow-y-auto">
             {results.map((result, index) => {
               const meta = renderResultMeta?.(result);
-
               return (
                 <TmdbResultCard
                   key={result.tmdb_id}
@@ -217,7 +194,6 @@ export default function TmdbMoviePicker({
           </ul>
         </fieldset>
       )}
-
       <Button
         onClick={handleConfirm}
         disabled={selectedResult == null || confirming || isSelectedBlocked}
@@ -254,7 +230,6 @@ function TmdbResultCard({
     ? buildTmdbImageUrl(result.poster_path, TMDB_POSTER_SIZE)
     : null;
   const releaseYear = catalogYear(result.release_date);
-
   return (
     <RadioCard
       as="li"
@@ -264,20 +239,10 @@ function TmdbResultCard({
       onChange={onSelect}
       onKeyDown={onKeyDown}
       aria-describedby={metaId}
-      footer={
-        meta ? (
-          <div id={metaId} className="px-2 pb-2 pl-19 text-sm">
-            {meta}
-          </div>
-        ) : null
-      }
+      footer={meta ? <div id={metaId} className="px-2 pb-2 pl-19 text-sm">{meta}</div> : null}
     >
         {posterUrl ? (
-          <img
-            src={posterUrl}
-            alt=""
-            className="h-20 w-14 shrink-0 rounded-sm object-cover"
-          />
+          <img src={posterUrl} alt="" className="h-20 w-14 shrink-0 rounded-sm object-cover" />
         ) : (
           <div className="flex h-20 w-14 shrink-0 items-center justify-center rounded-sm bg-accent">
             <Film className="size-5 text-muted-foreground" aria-hidden="true" />
@@ -290,13 +255,9 @@ function TmdbResultCard({
               <span className="ml-1 text-muted-foreground">({releaseYear})</span>
             )}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            TMDB ID: {result.tmdb_id}
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">TMDB ID: {result.tmdb_id}</p>
           {result.overview && (
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-              {result.overview}
-            </p>
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{result.overview}</p>
           )}
         </div>
     </RadioCard>

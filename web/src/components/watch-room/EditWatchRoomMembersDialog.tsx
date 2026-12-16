@@ -47,8 +47,7 @@ export default function EditWatchRoomMembersDialog({
   }
 
   const mutation = useSessionMutation({
-    mutationFn: (ids: number[]) =>
-      updateWatchRoomMembers(roomId, { invited_user_ids: ids }),
+    mutationFn: (ids: number[]) => updateWatchRoomMembers(roomId, { invited_user_ids: ids }),
     onSuccess: data => {
       if (data.error) {
         showActionFailed("update the invitees", data);
@@ -64,7 +63,6 @@ export default function EditWatchRoomMembersDialog({
   });
 
   const unchanged = sameIds(selectedUserIds, inviteeIds);
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -87,7 +85,6 @@ export default function EditWatchRoomMembersDialog({
               Anyone you remove leaves the room right away.
             </DialogDescription>
           </DialogHeader>
-
           <div className="min-h-0 flex-1 overflow-y-auto py-4 pr-1">
             <WatchRoomInviteePicker
               enabled={open}
@@ -96,7 +93,6 @@ export default function EditWatchRoomMembersDialog({
               description="Everyone checked here can join and control playback."
             />
           </div>
-
           <DialogFooter className="border-t border-border pt-4">
             <Button
               variant="ghost-muted"
@@ -105,19 +101,8 @@ export default function EditWatchRoomMembersDialog({
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={mutation.isPending || unchanged}
-            >
-              {mutation.isPending ? (
-                <>
-                  <Spinner />
-                  Saving…
-                </>
-              ) : (
-                "Save invitees"
-              )}
+            <Button type="submit" variant="accent" disabled={mutation.isPending || unchanged}>
+              {mutation.isPending ? <><Spinner />Saving…</> : ("Save invitees")}
             </Button>
           </DialogFooter>
         </form>

@@ -12,14 +12,10 @@ const renderCard = (item: ContinueWatchingItemType) => {
   if (item.kind === "episode") {
     return <ContinueWatchingEpisodeCard episode={item} />;
   }
-
   return (
     <MovieCard
       movie={item}
-      watchProgress={{
-        progressSec: item.progress_sec,
-        durationSec: item.duration_sec,
-      }}
+      watchProgress={{ progressSec: item.progress_sec, durationSec: item.duration_sec }}
     />
   );
 };
@@ -35,7 +31,6 @@ export default function ContinueWatching() {
   // The loader awaits this query: never a block that collapses (layout shift).
   if (isPending) return null;
   if (!errorMessage && items.length === 0) return null;
-
   return (
     <HomeMediaSection
       title="Continue Watching"

@@ -5,10 +5,7 @@ export function useAudioPlayerActions() {
   const actions = useContext(AudioPlayerActionsContext);
 
   if (!actions) {
-    throw new Error(
-      "useAudioPlayerActions must be used within an AudioPlayerProvider",
-    );
+    throw new Error("useAudioPlayerActions must be used within an AudioPlayerProvider");
   }
-
   return actions;
 }

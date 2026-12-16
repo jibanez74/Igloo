@@ -31,9 +31,7 @@ export function freshFor(ms: number) {
  */
 function retryServerFailures(failureCount: number, error: unknown) {
   return (
-    failureCount < 2 &&
-    error instanceof ApiFailureError &&
-    (error.failure.status ?? 500) >= 500
+    failureCount < 2 && error instanceof ApiFailureError && (error.failure.status ?? 500) >= 500
   );
 }
 
@@ -41,11 +39,7 @@ export function createQueryClient(overrides: DefaultOptions = {}) {
   return new QueryClient({
     defaultOptions: {
       ...overrides,
-      queries: {
-        gcTime: GC_DEFAULT,
-        retry: retryServerFailures,
-        ...overrides.queries,
-      },
+      queries: { gcTime: GC_DEFAULT, retry: retryServerFailures, ...overrides.queries },
     },
   });
 }

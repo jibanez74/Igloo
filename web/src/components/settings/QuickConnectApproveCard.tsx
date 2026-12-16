@@ -18,11 +18,7 @@ import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
 import { describedBy } from "@/lib/utils";
 import { useFocusHandoff } from "@/hooks/useFocusHandoff";
 import type { ApiResponseType } from "@/types/api";
-import type {
-  DeviceType,
-  DevicesListResponseType,
-  QuickConnectLookupType,
-} from "@/types/devices";
+import type { DeviceType, DevicesListResponseType, QuickConnectLookupType } from "@/types/devices";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const CODE_LENGTH = 6;
@@ -50,23 +46,15 @@ type ApprovalResult = {
   response: Awaited<ReturnType<typeof approveQuickConnect>>;
 };
 
-function getDeviceIds(
-  response: ApiResponseType<DevicesListResponseType>,
-): number[] | null {
+function getDeviceIds(response: ApiResponseType<DevicesListResponseType>): number[] | null {
   if (response.error || !response.data?.devices) return null;
-
   return response.data.devices.map(device => device.id);
 }
 
-function matchesPendingDevice(
-  device: DeviceType,
-  pendingDevice: QuickConnectLookupType | null,
-) {
+function matchesPendingDevice(device: DeviceType, pendingDevice: QuickConnectLookupType | null) {
   if (!pendingDevice) return false;
-
   return (
-    device.name === pendingDevice.device_name &&
-    device.platform === pendingDevice.platform &&
+    device.name === pendingDevice.device_name && device.platform === pendingDevice.platform &&
     device.app_version === pendingDevice.app_version
   );
 }
@@ -79,8 +67,7 @@ export default function QuickConnectApproveCard() {
   const [step, setStep] = useState<Step>("enter");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pendingDevice, setPendingDevice] =
-    useState<QuickConnectLookupType | null>(null);
+  const [pendingDevice, setPendingDevice] = useState<QuickConnectLookupType | null>(null);
   const [connectedName, setConnectedName] = useState<string | null>(null);
 
   // Null until known: the first poll supplies them if the approval could not.
@@ -135,10 +122,7 @@ export default function QuickConnectApproveCard() {
 
       try {
         baselineDeviceIds = getDeviceIds(
-          await queryClient.query({
-            ...devicesQueryOpts(),
-            staleTime: 0,
-          }),
+          await queryClient.query({ ...devicesQueryOpts(), staleTime: 0 }),
         );
       } catch {
         baselineDeviceIds = null;
@@ -149,11 +133,7 @@ export default function QuickConnectApproveCard() {
       if (sessionEndedSince(session)) {
         throw new Error("The session ended before the device was approved.");
       }
-
-      return {
-        baselineDeviceIds,
-        response: await approveQuickConnect(deviceCode),
-      };
+      return { baselineDeviceIds, response: await approveQuickConnect(deviceCode) };
     },
     onSuccess: ({ baselineDeviceIds, response: res }) => {
       if (res.error) {
@@ -187,8 +167,7 @@ export default function QuickConnectApproveCard() {
     staleTime: 0,
     refetchInterval: waiting ? 2000 : false,
   });
-  const polledDevices =
-    waiting && devicesData?.error === false ? devicesData.data.devices : null;
+  const polledDevices = waiting && devicesData?.error === false ? devicesData.data.devices : null;
 
   if (polledDevices && knownDeviceIds === null) {
     setKnownDeviceIds(polledDevices.map(device => device.id));
@@ -221,11 +200,8 @@ export default function QuickConnectApproveCard() {
     const timeout = window.setTimeout(() => {
       setConnectedName(null);
       setStep("done");
-      void queryClient.invalidateQueries({
-        queryKey: devicesQueryOpts().queryKey,
-      });
+      void queryClient.invalidateQueries({ queryKey: devicesQueryOpts().queryKey });
     }, WAIT_FOR_DEVICE_MS);
-
     return () => window.clearTimeout(timeout);
   }, [waiting, queryClient]);
 
@@ -239,9 +215,7 @@ export default function QuickConnectApproveCard() {
     }
 
     if (!CODE_PATTERN.test(code)) {
-      setError(
-        "Codes never contain I, L, O, 0 or 1. Check the code on your device.",
-      );
+      setError("Codes never contain I, L, O, 0 or 1. Check the code on your device.");
       codeInputRef.current?.focus();
       return;
     }
@@ -263,7 +237,6 @@ export default function QuickConnectApproveCard() {
     setError(null);
     setStep("enter");
   };
-
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
       <SettingsCardHeader
@@ -273,15 +246,8 @@ export default function QuickConnectApproveCard() {
       />
       <CardContent className="max-w-2xl">
         {step === "enter" && (
-          <form
-            ref={enterFormRef}
-            onSubmit={handleSubmit}
-            className="space-y-2"
-            noValidate
-          >
-            <Label htmlFor={codeId} tone="muted">
-              Quick Connect code
-            </Label>
+          <form ref={enterFormRef} onSubmit={handleSubmit} className="space-y-2" noValidate>
+            <Label htmlFor={codeId} tone="muted">Quick Connect code</Label>
             <FieldHint id={codeDescriptionId}>
               {CODE_LENGTH} characters, never containing I, L, O, 0 or 1.
               You&apos;ll see which device is asking before it gets signed in.
@@ -302,10 +268,7 @@ export default function QuickConnectApproveCard() {
                 variant="outline"
                 className="font-mono tracking-widest uppercase placeholder:tracking-normal placeholder:normal-case sm:max-w-48"
                 aria-invalid={!!error || undefined}
-                aria-describedby={describedBy(
-                  codeDescriptionId,
-                  error && codeErrorId,
-                )}
+                aria-describedby={describedBy(codeDescriptionId, error && codeErrorId)}
               />
               <Button
                 type="submit"
@@ -313,16 +276,13 @@ export default function QuickConnectApproveCard() {
                 variant="accent"
                 className="w-full sm:w-auto"
               >
-                {lookupMutation.isPending ? (
-                  <Spinner aria-hidden="true" />
-                ) : null}
+                {lookupMutation.isPending ? <Spinner aria-hidden="true" /> : null}
                 {lookupMutation.isPending ? "Checking..." : "Continue"}
               </Button>
             </div>
             {error && <FieldError id={codeErrorId}>{error}</FieldError>}
           </form>
         )}
-
         {step === "confirm" && pendingDevice && (
           <div ref={confirmRef} className="space-y-3">
             <h3
@@ -335,9 +295,7 @@ export default function QuickConnectApproveCard() {
             <dl className="space-y-1 text-sm">
               <div className="flex gap-2">
                 <dt className="text-muted-foreground">Name</dt>
-                <dd className="font-medium text-foreground">
-                  {pendingDevice.device_name}
-                </dd>
+                <dd className="font-medium text-foreground">{pendingDevice.device_name}</dd>
               </div>
               {pendingDevice.platform && (
                 <div className="flex gap-2">
@@ -348,9 +306,7 @@ export default function QuickConnectApproveCard() {
               {pendingDevice.app_version && (
                 <div className="flex gap-2">
                   <dt className="text-muted-foreground">App version</dt>
-                  <dd className="text-foreground">
-                    {pendingDevice.app_version}
-                  </dd>
+                  <dd className="text-foreground">{pendingDevice.app_version}</dd>
                 </div>
               )}
             </dl>
@@ -366,22 +322,15 @@ export default function QuickConnectApproveCard() {
                 onClick={() => approveMutation.mutate(code)}
                 className="w-full sm:w-auto"
               >
-                {approveMutation.isPending ? (
-                  <Spinner aria-hidden="true" />
-                ) : null}
+                {approveMutation.isPending ? <Spinner aria-hidden="true" /> : null}
                 {approveMutation.isPending ? "Approving..." : "Approve device"}
               </Button>
-              <Button
-                variant="ghost"
-                onClick={handleBack}
-                className="w-full sm:w-auto"
-              >
+              <Button variant="ghost" onClick={handleBack} className="w-full sm:w-auto">
                 Back
               </Button>
             </div>
           </div>
         )}
-
         {step === "waiting" && (
           <div role="status" className="space-y-2">
             <h3
@@ -399,7 +348,6 @@ export default function QuickConnectApproveCard() {
             </FieldHint>
           </div>
         )}
-
         {step === "done" && (
           <div role="status" className="space-y-3">
             <h3
@@ -407,20 +355,14 @@ export default function QuickConnectApproveCard() {
               tabIndex={-1}
               className="text-sm font-medium text-foreground outline-hidden"
             >
-              {connectedName
-                ? `${connectedName} is connected`
-                : "Device approved"}
+              {connectedName ? `${connectedName} is connected` : "Device approved"}
             </h3>
             <FieldHint>
               {connectedName
                 ? "It now appears under Devices below."
                 : "The device should appear under Devices shortly."}
             </FieldHint>
-            <Button
-              variant="outline"
-              onClick={handleReset}
-              className="w-full sm:w-auto"
-            >
+            <Button variant="outline" onClick={handleReset} className="w-full sm:w-auto">
               Pair another device
             </Button>
           </div>

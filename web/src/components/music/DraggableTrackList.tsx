@@ -50,20 +50,9 @@ export default function DraggableTrackList({
   const hasLeftOriginRef = useRef(false);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    }),
-    useSensor(TouchSensor, {
-      activationConstraint: {
-        delay: 200,
-        tolerance: 5,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -91,9 +80,7 @@ export default function DraggableTrackList({
     setActiveId(null);
   };
 
-  const activeTrack = activeId
-    ? tracks.find((t) => t.id === activeId)
-    : null;
+  const activeTrack = activeId ? tracks.find((t) => t.id === activeId) : null;
 
   const sortableIds = tracks.map((t) => t.id);
 
@@ -142,7 +129,6 @@ export default function DraggableTrackList({
       return `Dragging cancelled. ${track?.title || "Track"} was returned to its original position.`;
     },
   };
-
   return (
     <div className="overflow-hidden rounded-xl border border-primary/10 bg-muted/30">
       <DndContext
@@ -152,15 +138,9 @@ export default function DraggableTrackList({
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
         modifiers={[restrictToVerticalAxis]}
-        accessibility={{
-          announcements,
-          screenReaderInstructions,
-        }}
+        accessibility={{ announcements, screenReaderInstructions }}
       >
-        <SortableContext
-          items={sortableIds}
-          strategy={verticalListSortingStrategy}
-        >
+        <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
           <div className="divide-y divide-border/30">
             {tracks.map((track) => (
               <SortableTrackItem
@@ -177,7 +157,6 @@ export default function DraggableTrackList({
             ))}
           </div>
         </SortableContext>
-
         {/* Under body: the page's enter transform would make an ancestor
            the fixed overlay's containing block and shift it (and the drop
            target). */}

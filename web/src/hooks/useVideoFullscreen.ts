@@ -24,20 +24,15 @@ type ToggleFullscreenOptions = {
   videoFallback?: boolean;
 };
 
-export function useVideoFullscreen({
-  containerRef,
-  videoRef,
-}: VideoFullscreenOptions) {
-  const [fullscreenMode, setFullscreenModeState] =
-    useState<FullscreenMode>("none");
+export function useVideoFullscreen({ containerRef, videoRef }: VideoFullscreenOptions) {
+  const [fullscreenMode, setFullscreenModeState] = useState<FullscreenMode>("none");
   const fullscreenModeRef = useRef<FullscreenMode>("none");
   const setFullscreenMode = (mode: FullscreenMode) => {
     fullscreenModeRef.current = mode;
     setFullscreenModeState(mode);
   };
 
-  const isFullscreen =
-    fullscreenMode === "document" || fullscreenMode === "webkitVideo";
+  const isFullscreen = fullscreenMode === "document" || fullscreenMode === "webkitVideo";
   const isImmersiveViewport = fullscreenMode === "immersiveViewport";
   const chromeFullscreenMode = fullscreenMode !== "none";
 
@@ -56,10 +51,7 @@ export function useVideoFullscreen({
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
     return () => {
       document.removeEventListener("fullscreenchange", onFullscreenChange);
-      document.removeEventListener(
-        "webkitfullscreenchange",
-        onFullscreenChange,
-      );
+      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
     };
   }, []);
 
@@ -123,9 +115,7 @@ export function useVideoFullscreen({
   };
 
   // The container goes fullscreen; the video is absent during the pre-roll.
-  const toggleFullscreen = async ({
-    videoFallback = true,
-  }: ToggleFullscreenOptions = {}) => {
+  const toggleFullscreen = async ({ videoFallback = true }: ToggleFullscreenOptions = {}) => {
     const container = containerRef.current;
     const video = videoRef.current;
     if (!container) return;
@@ -149,15 +139,10 @@ export function useVideoFullscreen({
         return;
       }
       setFullscreenMode("immersiveViewport");
-      showInfo(
-        "Full screen isn't available in this browser. Using expanded view instead.",
-      );
+      showInfo("Full screen isn't available in this browser. Using expanded view instead.");
     };
 
-    if (
-      !canRequestElementFullscreen(container) ||
-      !isDocumentFullscreenEntryLikely()
-    ) {
+    if (!canRequestElementFullscreen(container) || !isDocumentFullscreenEntryLikely()) {
       enterFallback();
       return;
     }
@@ -177,9 +162,7 @@ export function useVideoFullscreen({
     }
     const video = videoRef.current;
     if (
-      fullscreenModeRef.current === "webkitVideo" &&
-      video &&
-      tryWebKitVideoExitFullscreen(video)
+      fullscreenModeRef.current === "webkitVideo" && video && tryWebKitVideoExitFullscreen(video)
     ) {
       return true;
     }
@@ -189,7 +172,6 @@ export function useVideoFullscreen({
     }
     return false;
   };
-
   return {
     isFullscreen,
     isImmersiveViewport,

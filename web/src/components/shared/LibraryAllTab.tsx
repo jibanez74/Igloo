@@ -1,9 +1,5 @@
 import { Fragment, useEffect, type ReactNode } from "react";
-import {
-  useQuery,
-  type QueryKey,
-  type UseQueryOptions,
-} from "@tanstack/react-query";
+import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import LibraryEmptyState from "@/components/shared/LibraryEmptyState";
 import LibraryPagination from "@/components/shared/LibraryPagination";
@@ -24,26 +20,14 @@ export type LibraryQueryOptions<
   TKey extends QueryKey = QueryKey,
 > = UseQueryOptions<ApiResponseType<TData>, Error, ApiResponseType<TData>, TKey>;
 
-export type LibraryPageData = {
-  total: number;
-  total_pages: number;
-};
+export type LibraryPageData = { total: number; total_pages: number };
 
-export type LibraryNoun = {
-  singular: string;
-  plural: string;
-};
+export type LibraryNoun = { singular: string; plural: string };
 
 /** Lists whose API does not sort (albums, musicians) pass neither. */
 type LibrarySortProps =
-  | {
-      sort: SortOrder;
-      onSortToggle: () => void;
-    }
-  | {
-      sort?: undefined;
-      onSortToggle?: undefined;
-    };
+  | { sort: SortOrder; onSortToggle: () => void }
+  | { sort?: undefined; onSortToggle?: undefined };
 
 type LibraryAllTabProps<
   TItem extends { id: number },
@@ -119,10 +103,7 @@ export default function LibraryAllTab<
   // moves down (§3.4). Without a start slot the row drops once it knows it has
   // a single page, nothing, or an error.
   const showToolbar =
-    (hasSort && sortToggleVisible) ||
-    toolbarStartSlot != null ||
-    hasMultiplePages ||
-    isLoading;
+    (hasSort && sortToggleVisible) || toolbarStartSlot != null || hasMultiplePages || isLoading;
   const toolbar = showToolbar && (
     <div
       data-slot="library-tab-toolbar"
@@ -131,13 +112,9 @@ export default function LibraryAllTab<
       <div className="flex flex-wrap items-center gap-3">{toolbarStartSlot}</div>
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         {hasMultiplePages && (
-          <span className="text-sm text-muted-foreground">
-            Page {currentPage} of {totalPages}
-          </span>
+          <span className="text-sm text-muted-foreground">Page {currentPage} of {totalPages}</span>
         )}
-        {hasSort && sortToggleVisible && (
-          <LibrarySortToggle sort={sort} onToggle={onSortToggle} />
-        )}
+        {hasSort && sortToggleVisible && <LibrarySortToggle sort={sort} onToggle={onSortToggle} />}
       </div>
     </div>
   );
@@ -172,15 +149,11 @@ export default function LibraryAllTab<
         />
       );
     }
-
     return (
       <>
         <div className={cn("mb-8", gridClassName)}>
-          {items.map(item => (
-            <Fragment key={item.id}>{renderCard(item)}</Fragment>
-          ))}
+          {items.map(item => <Fragment key={item.id}>{renderCard(item)}</Fragment>)}
         </div>
-
         {hasMultiplePages && (
           <LibraryPagination
             currentPage={currentPage}
@@ -191,14 +164,7 @@ export default function LibraryAllTab<
       </>
     );
   };
-
-  return (
-    <div>
-      <LiveAnnouncer message={getAnnouncement()} />
-      {toolbar}
-      {renderBody()}
-    </div>
-  );
+  return <div><LiveAnnouncer message={getAnnouncement()} />{toolbar}{renderBody()}</div>;
 }
 
 type LibraryAllTabSkeletonProps = {
@@ -216,9 +182,7 @@ export function LibraryAllTabSkeleton({
   const card = skeletonCard === undefined ? <PosterCardSkeleton /> : skeletonCard;
   return (
     <div className={cn("mb-8", gridClassName)}>
-      {Array.from({ length: perPage }).map((_, i) => (
-        <Fragment key={i}>{card}</Fragment>
-      ))}
+      {Array.from({ length: perPage }).map((_, i) => <Fragment key={i}>{card}</Fragment>)}
     </div>
   );
 }

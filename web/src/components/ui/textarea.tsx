@@ -1,14 +1,9 @@
 import * as React from "react"
 
-import {
-  FIELD_VARIANTS,
-  type FieldVariant,
-} from "@/components/ui/field-variants"
+import { FIELD_VARIANTS, type FieldVariant } from "@/components/ui/field-variants"
 import { cn } from "@/lib/utils"
 
-type TextareaProps = React.ComponentProps<"textarea"> & {
-  variant?: FieldVariant
-}
+type TextareaProps = React.ComponentProps<"textarea"> & { variant?: FieldVariant }
 
 function Textarea({ className, variant = "filled", ...props }: TextareaProps) {
   return (

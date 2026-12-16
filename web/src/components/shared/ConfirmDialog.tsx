@@ -43,34 +43,17 @@ export default function ConfirmDialog({
     if (pending && !next) return;
     onOpenChange(next);
   };
-
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent
-        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef, fallbackFocusRef)}
-      >
+      <AlertDialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef, fallbackFocusRef)}>
         <AlertDialogHeader>
-          <AlertDialogTitle tone="destructive">
-            {title}
-          </AlertDialogTitle>
-          {description ? (
-            <AlertDialogDescription>
-              {description}
-            </AlertDialogDescription>
-          ) : null}
+          <AlertDialogTitle tone="destructive">{title}</AlertDialogTitle>
+          {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}
         </AlertDialogHeader>
-
         {children}
-
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>
-            Cancel
-          </AlertDialogCancel>
-          <Button
-            variant="destructive"
-            onClick={onConfirm}
-            disabled={pending}
-          >
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <Button variant="destructive" onClick={onConfirm} disabled={pending}>
             {pending ? <Spinner aria-hidden="true" /> : null}
             {pending ? (pendingLabel ?? `${confirmLabel}...`) : confirmLabel}
           </Button>

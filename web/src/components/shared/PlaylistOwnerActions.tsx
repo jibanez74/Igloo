@@ -7,11 +7,7 @@ import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  PLAYLIST_KINDS,
-  type EditablePlaylist,
-  type PlaylistKind,
-} from "@/lib/playlist-kinds";
+import { PLAYLIST_KINDS, type EditablePlaylist, type PlaylistKind } from "@/lib/playlist-kinds";
 import { showActionFailed, showDeleted } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
 import type { ApiResponseType } from "@/types/api";
@@ -28,10 +24,7 @@ const withoutPlaylist = (list: PlaylistsListData | undefined, id: number) =>
   list?.error === false
     ? {
         ...list,
-        data: {
-          ...list.data,
-          playlists: list.data.playlists.filter(row => row.id !== id),
-        },
+        data: { ...list.data, playlists: list.data.playlists.filter(row => row.id !== id) },
       }
     : list;
 
@@ -73,7 +66,6 @@ export default function PlaylistOwnerActions({
       showActionFailed("delete playlist");
     },
   });
-
   return (
     <>
       <div className={cn("flex flex-wrap gap-2", className)}>
@@ -107,7 +99,6 @@ export default function PlaylistOwnerActions({
           </span>
         </Button>
       </div>
-
       <PlaylistFormDialog
         kind={kind}
         mode="edit"
@@ -116,7 +107,6 @@ export default function PlaylistOwnerActions({
         playlist={playlist}
         restoreFocusRef={editButtonRef}
       />
-
       <ConfirmDialog
         open={showDeleteDialog}
         onOpenChange={setShowDeleteDialog}

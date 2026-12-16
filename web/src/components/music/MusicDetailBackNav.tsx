@@ -1,23 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import {
-  FOCUS_VISIBLE_RING_CLASS,
-  MOTION_MICRO_COLORS_CLASS,
-} from "@/lib/constants";
+import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
 import type { MusicSearchParams } from "@/lib/route-search";
 import { cn } from "@/lib/utils";
 
-type MusicDetailBackNavProps = {
-  tab: MusicSearchParams["tab"];
-  label: string;
-  className?: string;
-};
+type MusicDetailBackNavProps = { tab: MusicSearchParams["tab"]; label: string; className?: string };
 
-export default function MusicDetailBackNav({
-  tab,
-  label,
-  className,
-}: MusicDetailBackNavProps) {
+export default function MusicDetailBackNav({ tab, label, className }: MusicDetailBackNavProps) {
   return (
     <nav className={className} aria-label="Page navigation">
       <Link

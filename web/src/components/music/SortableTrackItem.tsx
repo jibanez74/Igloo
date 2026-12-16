@@ -5,14 +5,9 @@ import TrackItem, { type TrackItemProps } from "./TrackItem";
 type SortableTrackItemProps = Omit<
   TrackItemProps,
   "isDraggable" | "isDragging" | "dragHandleProps"
-> & {
-  sortableId: number;
-};
+> & { sortableId: number };
 
-export default function SortableTrackItem({
-  sortableId,
-  ...trackProps
-}: SortableTrackItemProps) {
+export default function SortableTrackItem({ sortableId, ...trackProps }: SortableTrackItemProps) {
   const {
     attributes,
     listeners,
@@ -20,12 +15,7 @@ export default function SortableTrackItem({
     transform,
     transition,
     isDragging,
-  } = useSortable({
-    id: sortableId,
-    data: {
-      title: trackProps.title,
-    },
-  });
+  } = useSortable({ id: sortableId, data: { title: trackProps.title } });
 
   // dnd-kit hands over the transform and transition as strings for the
   // style attribute, recomputed on every drag frame.
@@ -43,10 +33,7 @@ export default function SortableTrackItem({
         {...trackProps}
         isDraggable
         isDragging={isDragging}
-        dragHandleProps={{
-          ...attributes,
-          ...listeners,
-        }}
+        dragHandleProps={{ ...attributes, ...listeners }}
       />
     </div>
   );

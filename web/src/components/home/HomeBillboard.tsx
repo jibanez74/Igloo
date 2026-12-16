@@ -13,10 +13,7 @@ import {
 } from "@/lib/constants";
 import { episodeCode, formatTimeLeft } from "@/lib/format";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
-import {
-  continueWatchingQueryOpts,
-  latestMoviesQueryOpts,
-} from "@/lib/query-opts";
+import { continueWatchingQueryOpts, latestMoviesQueryOpts } from "@/lib/query-opts";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
 import type { ContinueWatchingItemType } from "@/types/home";
@@ -39,27 +36,15 @@ function featuredInProgress(item: ContinueWatchingItemType): Featured {
     eyebrow: "Continue watching",
     title: item.title,
     overview: unwrapString(item.overview) ?? "",
-    backdropUrl: buildTmdbImageUrl(
-      unwrapString(item.backdrop_path),
-      TMDB_BACKDROP_SIZE,
-    ),
-    posterUrl: buildTmdbImageUrl(
-      unwrapString(item.poster_path),
-      TMDB_POSTER_SIZE,
-    ),
-    progress: {
-      progressSec: item.progress_sec,
-      durationSec: item.duration_sec,
-    },
+    backdropUrl: buildTmdbImageUrl(unwrapString(item.backdrop_path), TMDB_BACKDROP_SIZE),
+    posterUrl: buildTmdbImageUrl(unwrapString(item.poster_path), TMDB_POSTER_SIZE),
+    progress: { progressSec: item.progress_sec, durationSec: item.duration_sec },
   };
 
   if (item.kind === "episode") {
     return {
       ...shared,
-      facts: [
-        episodeCode(item.season_number, item.episode_number),
-        item.episode_name,
-      ],
+      facts: [episodeCode(item.season_number, item.episode_number), item.episode_name],
       detailsLink: { to: "/tv-shows/$id", params: { id: String(item.show_id) } },
       playLink: {
         to: "/tv-shows/$id/episodes/$episodeId/play",
@@ -84,14 +69,8 @@ function featuredNewMovie(movie: LatestMovieType): Featured {
     title: movie.title,
     facts: year == null ? [] : [String(year)],
     overview: unwrapString(movie.overview) ?? "",
-    backdropUrl: buildTmdbImageUrl(
-      unwrapString(movie.backdrop_path),
-      TMDB_BACKDROP_SIZE,
-    ),
-    posterUrl: buildTmdbImageUrl(
-      unwrapString(movie.poster_path),
-      TMDB_POSTER_SIZE,
-    ),
+    backdropUrl: buildTmdbImageUrl(unwrapString(movie.backdrop_path), TMDB_BACKDROP_SIZE),
+    posterUrl: buildTmdbImageUrl(unwrapString(movie.poster_path), TMDB_POSTER_SIZE),
     detailsLink: { to: "/movies/$id", params: { id: String(movie.id) } },
     playLink: { to: "/movies/$id/play", params: { id: String(movie.id) } },
   };
@@ -104,10 +83,8 @@ export default function HomeBillboard() {
   const { data: watching } = useQuery(continueWatchingQueryOpts());
   const { data: latest } = useQuery(latestMoviesQueryOpts());
 
-  const inProgress =
-    watching && !watching.error ? watching.data?.items?.[0] : undefined;
-  const newest =
-    latest && !latest.error ? latest.data?.movies?.[0] : undefined;
+  const inProgress = watching && !watching.error ? watching.data?.items?.[0] : undefined;
+  const newest = latest && !latest.error ? latest.data?.movies?.[0] : undefined;
 
   if (inProgress) return <Billboard featured={featuredInProgress(inProgress)} />;
   if (newest) return <Billboard featured={featuredNewMovie(newest)} />;
@@ -128,11 +105,8 @@ function Billboard({ featured }: { featured: Featured }) {
   } = featured;
   const imageUrl = backdropUrl || posterUrl;
   const { showPoster: showImage, onError } = usePosterFallback(imageUrl);
-  const timeLeft = progress
-    ? formatTimeLeft(progress.progressSec, progress.durationSec)
-    : null;
+  const timeLeft = progress ? formatTimeLeft(progress.progressSec, progress.durationSec) : null;
   const playVerb = progress ? "Resume" : "Play";
-
   return (
     <section
       aria-labelledby="home-billboard-title"
@@ -159,7 +133,6 @@ function Billboard({ featured }: { featured: Featured }) {
         <div className="absolute inset-0 bg-linear-to-t from-black from-25% via-black/80 via-55% to-transparent sm:from-black/90 sm:from-0% sm:via-black/50 sm:via-50% sm:to-black/10" />
         <div className="absolute inset-0 hidden bg-linear-to-r from-black/75 via-black/35 to-transparent sm:block" />
       </div>
-
       <div className="flex min-h-120 max-w-2xl flex-col justify-end p-5 sm:min-h-96 sm:p-8 lg:min-h-104 lg:p-10">
         <p className="text-xs font-semibold tracking-eyebrow text-white/80 uppercase drop-shadow-md">
           {eyebrow}
@@ -170,7 +143,6 @@ function Billboard({ featured }: { featured: Featured }) {
         >
           {title}
         </h2>
-
         {(facts.length > 0 || timeLeft) && (
           <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-white/85 drop-shadow-md">
             {facts.map(fact => (
@@ -186,7 +158,6 @@ function Billboard({ featured }: { featured: Featured }) {
             )}
           </p>
         )}
-
         {progress && (
           <WatchProgressBar
             progressSec={progress.progressSec}
@@ -195,13 +166,11 @@ function Billboard({ featured }: { featured: Featured }) {
             className="mt-3 max-w-xs"
           />
         )}
-
         {overview && (
           <p className="mt-4 line-clamp-2 max-w-xl text-sm text-white/85 drop-shadow-md sm:line-clamp-3 sm:text-base">
             {overview}
           </p>
         )}
-
         <div className="mt-5 flex flex-wrap gap-3">
           <Link
             {...playLink}

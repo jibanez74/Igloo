@@ -1,10 +1,7 @@
-type DetailGenresListProps = {
-  genres: { id: number; tag: string }[];
-};
+type DetailGenresListProps = { genres: { id: number; tag: string }[] };
 
 export default function DetailGenresList({ genres }: DetailGenresListProps) {
   if (genres.length === 0) return null;
-
   return (
     <ul
       className="mt-3 flex list-none flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-white/75 drop-shadow-sm lg:justify-start"

@@ -37,8 +37,7 @@ const DEVICE_SESSION_ONLY_SUFFIX =
 const DEVICE_PERSISTENCE_FAILED_MESSAGE =
   "This browser is not saving settings, so these choices are lost when the page reloads. Private browsing or a full storage quota is the usual cause.";
 
-const LANGUAGE_OPTIONS = Object.entries(LANGUAGE_NAMES)
-  .sort(([, a], [, b]) => a.localeCompare(b))
+const LANGUAGE_OPTIONS = Object.entries(LANGUAGE_NAMES).sort(([, a], [, b]) => a.localeCompare(b))
   .map(([value, label]) => ({ value, label }));
 
 const SUBTITLE_OPTIONS = [
@@ -56,10 +55,7 @@ function languageLabel(code: string | null) {
   return LANGUAGE_NAMES[code] ?? code;
 }
 
-type PreferenceOption = {
-  value: string;
-  label: string;
-};
+type PreferenceOption = { value: string; label: string };
 
 type PreferenceSelectProps = {
   name: string;
@@ -82,7 +78,6 @@ function PreferenceSelect({
 }: PreferenceSelectProps) {
   const selectId = useId();
   const hintId = `${selectId}-description`;
-
   return (
     <PlaybackField htmlFor={selectId} label={label} hintId={hintId} hint={hint}>
       {/* Radix's hidden <select name> is flagged "no label" by Chrome's Issues
@@ -90,31 +85,15 @@ function PreferenceSelect({
       <Select
         name={name}
         value={value ?? NO_SELECTION_VALUE}
-        onValueChange={next =>
-          onChange(next === NO_SELECTION_VALUE ? null : next)
-        }
+        onValueChange={next => onChange(next === NO_SELECTION_VALUE ? null : next)}
       >
-        <SelectTrigger
-          id={selectId}
-          aria-describedby={hintId}
-          variant="inset"
-          size="lg"
-        >
+        <SelectTrigger id={selectId} aria-describedby={hintId} variant="inset" size="lg">
           <SelectValue placeholder={noSelectionLabel} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem
-            value={NO_SELECTION_VALUE}
-          >
-            {noSelectionLabel}
-          </SelectItem>
+          <SelectItem value={NO_SELECTION_VALUE}>{noSelectionLabel}</SelectItem>
           {options.map(option => (
-            <SelectItem
-              key={option.value}
-              value={option.value}
-            >
-              {option.label}
-            </SelectItem>
+            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -147,9 +126,7 @@ export default function DevicePlaybackCards({
   const [persistenceFailed, setPersistenceFailed] = useState(false);
 
   const announce = (message: string, persisted: boolean) => {
-    setAnnouncement(
-      `${message} ${persisted ? DEVICE_SAVED_SUFFIX : DEVICE_SESSION_ONLY_SUFFIX}`,
-    );
+    setAnnouncement(`${message} ${persisted ? DEVICE_SAVED_SUFFIX : DEVICE_SESSION_ONLY_SUFFIX}`);
     setAnnouncementKey(current => current + 1);
   };
 
@@ -159,15 +136,11 @@ export default function DevicePlaybackCards({
     return persisted;
   };
 
-  const persist = (
-    patch: Partial<DevicePlaybackPreferences>,
-    message: string,
-  ) => {
+  const persist = (patch: Partial<DevicePlaybackPreferences>, message: string) => {
     announce(message, write(patch));
   };
 
-  const pendingDownload =
-    downloadText === null ? prefs.downloadMbps : parseMbpsInput(downloadText);
+  const pendingDownload = downloadText === null ? prefs.downloadMbps : parseMbpsInput(downloadText);
   const downloadInvalid = isDownloadSpeedOutOfRange(pendingDownload);
 
   const handleDownloadMbpsChange = (value: string) => {
@@ -197,8 +170,7 @@ export default function DevicePlaybackCards({
 
   const handleProfileChange = (preferredProfile: string | null) => {
     const label = preferredProfile
-      ? (settings.profiles.find(p => p.id === preferredProfile)?.label ??
-        preferredProfile)
+      ? (settings.profiles.find(p => p.id === preferredProfile)?.label ?? preferredProfile)
       : "Use recommended";
     persist({ preferredProfile }, `Preferred profile set to ${label}.`);
   };
@@ -210,9 +182,7 @@ export default function DevicePlaybackCards({
     );
   };
 
-  const handleSubtitleLanguageChange = (
-    preferredSubtitleLanguage: string | null,
-  ) => {
+  const handleSubtitleLanguageChange = (preferredSubtitleLanguage: string | null) => {
     persist(
       { preferredSubtitleLanguage },
       `Preferred subtitles set to ${languageLabel(preferredSubtitleLanguage)}.`,
@@ -229,17 +199,12 @@ export default function DevicePlaybackCards({
     : null;
 
   const persistenceNotice = persistenceFailed ? (
-    <p className="px-6 text-sm text-destructive">
-      {DEVICE_PERSISTENCE_FAILED_MESSAGE}
-    </p>
+    <p className="px-6 text-sm text-destructive">{DEVICE_PERSISTENCE_FAILED_MESSAGE}</p>
   ) : null;
-
   return (
     <>
       <LiveAnnouncer message={announcement} announcementKey={announcementKey} />
-      <Card
-        className={MOTION_SETTINGS_SURFACE_CLASS}
-      >
+      <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={Gauge}
           title="Streaming & bandwidth"
@@ -315,10 +280,7 @@ export default function DevicePlaybackCards({
           </PlaybackSection>
         </CardContent>
       </Card>
-
-      <Card
-        className={MOTION_SETTINGS_SURFACE_CLASS}
-      >
+      <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
         <SettingsCardHeader
           icon={Sliders}
           title="Stream defaults"

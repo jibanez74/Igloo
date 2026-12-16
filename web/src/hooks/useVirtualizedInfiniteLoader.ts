@@ -1,9 +1,7 @@
 import { useRef } from "react";
 import type { Virtualizer } from "@tanstack/react-virtual";
 
-export type FetchNextPage = (options?: {
-  throwOnError?: boolean;
-}) => Promise<unknown>;
+export type FetchNextPage = (options?: { throwOnError?: boolean }) => Promise<unknown>;
 
 type UseVirtualizedInfiniteLoaderOptions = {
   itemCount: number;
@@ -52,7 +50,6 @@ export function useVirtualizedInfiniteLoader({
 
     isFetchingNextRef.current = false;
   };
-
   return (virtualizer) => {
     if (!hasNextPage || isFetchingNextPage || isFetchingNextRef.current) {
       return;

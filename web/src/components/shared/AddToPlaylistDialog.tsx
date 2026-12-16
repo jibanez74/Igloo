@@ -21,19 +21,13 @@ import {
   type PlaylistKind,
 } from "@/lib/playlist-kinds";
 import { capitalize, pluralize } from "@/lib/format";
-import {
-  FOCUS_VISIBLE_RING_CLASS,
-  MOTION_MICRO_COLORS_CLASS,
-} from "@/lib/constants";
+import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import type { ApiFailureType } from "@/types/api";
 
-const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = {
-  music: ListMusic,
-  movie: ListVideo,
-};
+const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = { music: ListMusic, movie: ListVideo };
 
 type AddToPlaylistDialogProps = {
   kind: PlaylistKind;
@@ -54,9 +48,7 @@ export default function AddToPlaylistDialog({
   restoreFocusRef,
 }: AddToPlaylistDialogProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedPlaylists, setSelectedPlaylists] = useState<Set<number>>(
-    new Set()
-  );
+  const [selectedPlaylists, setSelectedPlaylists] = useState<Set<number>>(new Set());
   const [announcement, setAnnouncement] = useState("");
   const queryClient = useQueryClient();
   const { addItems, itemNoun } = PLAYLIST_KINDS[kind];
@@ -73,9 +65,7 @@ export default function AddToPlaylistDialog({
 
   const filteredPlaylists = !searchQuery.trim()
     ? editablePlaylists
-    : editablePlaylists.filter((p) =>
-        p.name.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+    : editablePlaylists.filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
   const mutation = useSessionMutation({
     mutationFn: (playlistIds: number[]) =>
@@ -94,9 +84,7 @@ export default function AddToPlaylistDialog({
         void invalidatePlaylistContents(queryClient, kind, grown);
       }
 
-      const failure = results.find(
-        (result): result is ApiFailureType => result.error,
-      );
+      const failure = results.find((result): result is ApiFailureType => result.error);
       if (failure) {
         showActionFailed(`add ${itemNoun.singular} to playlists`, failure);
         return;
@@ -158,21 +146,14 @@ export default function AddToPlaylistDialog({
     if (selectedPlaylists.size === 0) return;
     mutation.mutate(Array.from(selectedPlaylists));
   };
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
-      >
+      <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
         <LiveAnnouncer message={announcement} />
-
         <DialogHeader>
           <DialogTitle>Add to Playlist</DialogTitle>
-          <DialogDescription>
-            Add "{itemTitle}" to one or more playlists.
-          </DialogDescription>
+          <DialogDescription>Add "{itemTitle}" to one or more playlists.</DialogDescription>
         </DialogHeader>
-
         {editablePlaylists.length > 5 && (
           <Input
             type="text"
@@ -182,13 +163,9 @@ export default function AddToPlaylistDialog({
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         )}
-
         {/* A failed load is not "no playlists". */}
         {loadFailed && (
-          <LoadErrorAlert
-            message="Couldn’t load your playlists."
-            onRetry={() => void refetch()}
-          />
+          <LoadErrorAlert message="Couldn’t load your playlists." onRetry={() => void refetch()} />
         )}
         {!loadFailed && (
           // -m-1 p-1: room for a row's focus ring inside the scroll box.
@@ -248,13 +225,8 @@ export default function AddToPlaylistDialog({
             )}
           </div>
         )}
-
         <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={handleClose}
-            disabled={mutation.isPending}
-          >
+          <Button variant="outline" onClick={handleClose} disabled={mutation.isPending}>
             Cancel
           </Button>
           <Button

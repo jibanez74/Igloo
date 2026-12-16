@@ -8,10 +8,7 @@ import {
 import { mediaWatchProgressQueryKey } from "@/lib/query-opts";
 import type { PlaybackMediaRef } from "@/types/playback";
 
-type PlaybackLocation = {
-  routeId: string;
-  pathname: string;
-};
+type PlaybackLocation = { routeId: string; pathname: string };
 
 type PlaybackExitSyncOptions = {
   pausePlayback: () => void;
@@ -32,15 +29,9 @@ export function watchListQueryKeys(media: PlaybackMediaRef) {
 // an episode stales the entry of the one before it, which the caller cannot
 // name: every cached episode is marked stale. No refetch: the playing episode
 // keeps the entry it shows.
-export function markNextEpisodesStale(
-  queryClient: QueryClient,
-  media: PlaybackMediaRef,
-) {
+export function markNextEpisodesStale(queryClient: QueryClient, media: PlaybackMediaRef) {
   if (media.kind !== "episode") return Promise.resolve();
-  return queryClient.invalidateQueries({
-    queryKey: [EPISODE_KEY],
-    refetchType: "none",
-  });
+  return queryClient.invalidateQueries({ queryKey: [EPISODE_KEY], refetchType: "none" });
 }
 
 // Exit refetches the lists even while inactive, since the page being returned
@@ -54,17 +45,12 @@ export function refreshWatchQueries(
     ...watchListQueryKeys(media).map(queryKey =>
       queryClient.invalidateQueries({ queryKey, refetchType }),
     ),
-    queryClient.invalidateQueries({
-      queryKey: mediaWatchProgressQueryKey(media),
-    }),
+    queryClient.invalidateQueries({ queryKey: mediaWatchProgressQueryKey(media) }),
     markNextEpisodesStale(queryClient, media),
   ]);
 }
 
-export function staysOnCurrentPlayback(
-  current: PlaybackLocation,
-  next: PlaybackLocation,
-) {
+export function staysOnCurrentPlayback(current: PlaybackLocation, next: PlaybackLocation) {
   return current.routeId === next.routeId && current.pathname === next.pathname;
 }
 

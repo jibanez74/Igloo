@@ -5,9 +5,7 @@ import { crewSectionLabels, movieKeyCrew } from "@/lib/crew";
 import { sortLibraryCrewForDisplay } from "@/lib/format";
 import type { LibraryMovieCrewType } from "@/types/movies";
 
-type MovieKeyCrewSectionProps = {
-  crew: LibraryMovieCrewType[];
-};
+type MovieKeyCrewSectionProps = { crew: LibraryMovieCrewType[] };
 
 export default function MovieKeyCrewSection({ crew }: MovieKeyCrewSectionProps) {
   const { director, writers } = movieKeyCrew(crew);
@@ -16,21 +14,14 @@ export default function MovieKeyCrewSection({ crew }: MovieKeyCrewSectionProps) 
   if (director) keyCrewRowIds.add(director.id);
   for (const w of writers) keyCrewRowIds.add(w.id);
 
-  const remainingCrew = crew
-    .filter(c => !keyCrewRowIds.has(c.id))
-    .sort(sortLibraryCrewForDisplay);
+  const remainingCrew = crew.filter(c => !keyCrewRowIds.has(c.id)).sort(sortLibraryCrewForDisplay);
 
   const showKeyCrewSummary = Boolean(director || writers.length > 0);
 
   if (crew.length === 0) return null;
-
   return (
     <section className="mt-6 text-left" aria-labelledby="crew-heading">
-      <h2
-        id="crew-heading"
-        tabIndex={-1}
-        className={DETAIL_SECTION_HEADING_CLASS}
-      >
+      <h2 id="crew-heading" tabIndex={-1} className={DETAIL_SECTION_HEADING_CLASS}>
         {crewSectionLabels(showKeyCrewSummary).heading}
       </h2>
       {showKeyCrewSummary && (

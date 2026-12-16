@@ -32,31 +32,16 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function SectionHeading({
-  id,
-  children,
-}: {
-  id: string;
-  children: React.ReactNode;
-}) {
+function SectionHeading({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <h3
-      id={id}
-      className="mb-3 text-sm font-semibold tracking-wide text-primary/90 uppercase"
-    >
+    <h3 id={id} className="mb-3 text-sm font-semibold tracking-wide text-primary/90 uppercase">
       {children}
     </h3>
   );
 }
 
 /** No landmark role: avoids "region" spam in rotor navigation. */
-function DetailRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | null | undefined;
-}) {
+function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null;
   return (
     <p className="m-0 flex flex-col gap-0.5 border-b border-border/50 py-2 text-sm last:border-b-0 sm:flex-row sm:justify-between sm:gap-x-4">
@@ -77,12 +62,8 @@ function StreamCard({ name, slug, stream, children }: StreamCardProps) {
   const language = unwrapString(stream.language);
   const title = unwrapString(stream.title);
   const headingId = `td-${slug}-title-${stream.id}`;
-
   return (
-    <div
-      className="rounded-lg border border-border bg-muted/60 p-3"
-      aria-labelledby={headingId}
-    >
+    <div className="rounded-lg border border-border bg-muted/60 p-3" aria-labelledby={headingId}>
       <h4
         id={headingId}
         className="mb-2 flex flex-wrap items-center gap-2 text-base font-medium text-foreground"
@@ -93,9 +74,7 @@ function StreamCard({ name, slug, stream, children }: StreamCardProps) {
             {language}
           </span>
         )}
-        {title && (
-          <span className="text-sm font-normal text-muted-foreground">({title})</span>
-        )}
+        {title && <span className="text-sm font-normal text-muted-foreground">({title})</span>}
       </h4>
       <div className="space-y-0">{children}</div>
     </div>
@@ -109,24 +88,13 @@ function VideoStreamCard({ stream }: { stream: VideoStreamType }) {
   const colorSpace = unwrapString(stream.color_space);
   return (
     <StreamCard name="Video" slug="video" stream={stream}>
-        <DetailRow
-          label="Codec"
-          value={profile ? `${stream.codec} (${profile})` : stream.codec}
-        />
-        <DetailRow
-          label="Resolution"
-          value={`${stream.width}×${stream.height}`}
-        />
+        <DetailRow label="Codec" value={profile ? `${stream.codec} (${profile})` : stream.codec} />
+        <DetailRow label="Resolution" value={`${stream.width}×${stream.height}`} />
         {aspect && <DetailRow label="Aspect ratio" value={aspect} />}
-        <DetailRow
-          label="Frame rate"
-          value={`${stream.frame_rate.toFixed(2)} fps`}
-        />
+        <DetailRow label="Frame rate" value={`${stream.frame_rate.toFixed(2)} fps`} />
         <DetailRow
           label="Bit rate"
-          value={
-            stream.bit_rate > 0 ? formatBitRate(stream.bit_rate) : undefined
-          }
+          value={stream.bit_rate > 0 ? formatBitRate(stream.bit_rate) : undefined}
         />
         {bitDepth != null && <DetailRow label="Bit depth" value={`${bitDepth}-bit`} />}
         {colorSpace && <DetailRow label="Color space" value={colorSpace} />}
@@ -140,51 +108,31 @@ function AudioStreamCard({ stream }: { stream: AudioStreamType }) {
   const profile = unwrapString(stream.codec_profile);
   return (
     <StreamCard name="Audio" slug="audio" stream={stream}>
-        <DetailRow
-          label="Codec"
-          value={profile ? `${stream.codec} (${profile})` : stream.codec}
-        />
+        <DetailRow label="Codec" value={profile ? `${stream.codec} (${profile})` : stream.codec} />
         <DetailRow
           label="Channels"
-          value={
-            layout ? `${stream.channels} (${layout})` : String(stream.channels)
-          }
+          value={layout ? `${stream.channels} (${layout})` : String(stream.channels)}
         />
-        {sampleRate != null && (
-          <DetailRow label="Sample rate" value={`${sampleRate} Hz`} />
-        )}
+        {sampleRate != null && <DetailRow label="Sample rate" value={`${sampleRate} Hz`} />}
         <DetailRow
           label="Bit rate"
-          value={
-            stream.bit_rate > 0 ? formatBitRate(stream.bit_rate) : undefined
-          }
+          value={stream.bit_rate > 0 ? formatBitRate(stream.bit_rate) : undefined}
         />
     </StreamCard>
   );
 }
 
 function SubtitleCard({ subtitle }: { subtitle: SubtitleType }) {
-  const flags = [
-    subtitle.is_default && "Default",
-    subtitle.is_forced && "Forced",
-  ].filter(Boolean);
-
+  const flags = [subtitle.is_default && "Default", subtitle.is_forced && "Forced"].filter(Boolean);
   return (
     <StreamCard name="Subtitle" slug="sub" stream={subtitle}>
         <DetailRow label="Codec" value={subtitle.codec} />
-        {flags.length > 0 && (
-          <DetailRow label="Flags" value={flags.join(", ")} />
-        )}
+        {flags.length > 0 && <DetailRow label="Flags" value={flags.join(", ")} />}
     </StreamCard>
   );
 }
 
-export default function TechnicalDetailsDialog({
-  movieId,
-  open,
-  onOpenChange,
-  restoreFocusRef,
-}: {
+export default function TechnicalDetailsDialog({ movieId, open, onOpenChange, restoreFocusRef }: {
   movieId: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -192,9 +140,7 @@ export default function TechnicalDetailsDialog({
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
 
-  const { data, isPending, isError, refetch } = useQuery(
-    movieTechnicalDetailsQueryOpts(movieId),
-  );
+  const { data, isPending, isError, refetch } = useQuery(movieTechnicalDetailsQueryOpts(movieId));
 
   const details = data?.data;
   const loadFailed = isError || data?.error === true;
@@ -210,7 +156,6 @@ export default function TechnicalDetailsDialog({
       titleRef.current?.focus();
     });
   };
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -235,57 +180,35 @@ export default function TechnicalDetailsDialog({
             the container format. Use headings to move between sections.
           </DialogDescription>
         </DialogHeader>
-
         {/* The tab stop that lets a keyboard user scroll the body (§1.6). */}
-        <div
-          className={cn(DIALOG_SCROLL_BODY_CLASS, FOCUS_VISIBLE_RING_CLASS)}
-          tabIndex={0}
-        >
-
+        <div className={cn(DIALOG_SCROLL_BODY_CLASS, FOCUS_VISIBLE_RING_CLASS)} tabIndex={0}>
         {isPending && (
           <div className="flex justify-center py-8" role="status" aria-live="polite">
             <Spinner size="lg" tone="primary" aria-hidden="true" />
             <span className="sr-only">Loading technical details</span>
           </div>
         )}
-
         {loadFailed && (
           <LoadErrorAlert
             message={apiErrorMessage(data, "Failed to load technical details.")}
             onRetry={() => void refetch()}
           />
         )}
-
         {details && (
           <div className="space-y-8">
-            <section
-              aria-label="File"
-              className="rounded-lg outline-hidden"
-            >
+            <section aria-label="File" className="rounded-lg outline-hidden">
               <SectionHeading id="td-file">File</SectionHeading>
               <div className="rounded-lg border border-border bg-muted/60 p-3">
                 <div className="space-y-0">
-                  <DetailRow
-                    label="File name"
-                    value={details.movie.file_name}
-                  />
-                  <DetailRow
-                    label="File size"
-                    value={formatFileSize(details.movie.size)}
-                  />
+                  <DetailRow label="File name" value={details.movie.file_name} />
+                  <DetailRow label="File size" value={formatFileSize(details.movie.size)} />
                   <DetailRow
                     label="Container format"
                     value={details.movie.container.toUpperCase()}
                   />
-                  <DetailRow
-                    label="Media type (MIME)"
-                    value={details.movie.mime_type}
-                  />
+                  <DetailRow label="Media type (MIME)" value={details.movie.mime_type} />
                   {formattedRuntime && (
-                    <DetailRow
-                      label="Duration (rounded, for display)"
-                      value={formattedRuntime}
-                    />
+                    <DetailRow label="Duration (rounded, for display)" value={formattedRuntime} />
                   )}
                   {durationSec != null && (
                     <DetailRow
@@ -296,7 +219,6 @@ export default function TechnicalDetailsDialog({
                 </div>
               </div>
             </section>
-
             {details.video_streams.length > 0 && (
               <section
                 aria-label={
@@ -307,9 +229,7 @@ export default function TechnicalDetailsDialog({
               >
                 <SectionHeading id="td-video">
                   Video streams
-                  {details.video_streams.length > 1
-                    ? ` (${details.video_streams.length})`
-                    : ""}
+                  {details.video_streams.length > 1 ? ` (${details.video_streams.length})` : ""}
                 </SectionHeading>
                 <ul className="m-0 flex list-none flex-col gap-3 p-0">
                   {details.video_streams.map(s => (
@@ -320,7 +240,6 @@ export default function TechnicalDetailsDialog({
                 </ul>
               </section>
             )}
-
             {details.audio_streams.length > 0 && (
               <section
                 aria-label={
@@ -331,9 +250,7 @@ export default function TechnicalDetailsDialog({
               >
                 <SectionHeading id="td-audio">
                   Audio streams
-                  {details.audio_streams.length > 1
-                    ? ` (${details.audio_streams.length})`
-                    : ""}
+                  {details.audio_streams.length > 1 ? ` (${details.audio_streams.length})` : ""}
                 </SectionHeading>
                 <ul className="m-0 flex list-none flex-col gap-3 p-0">
                   {details.audio_streams.map(s => (
@@ -344,7 +261,6 @@ export default function TechnicalDetailsDialog({
                 </ul>
               </section>
             )}
-
             {details.subtitles.length > 0 && (
               <section
                 aria-label={
@@ -355,22 +271,14 @@ export default function TechnicalDetailsDialog({
               >
                 <SectionHeading id="td-subtitles">
                   Subtitle streams
-                  {details.subtitles.length > 1
-                    ? ` (${details.subtitles.length})`
-                    : ""}
+                  {details.subtitles.length > 1 ? ` (${details.subtitles.length})` : ""}
                 </SectionHeading>
                 <ul className="m-0 flex list-none flex-col gap-3 p-0">
-                  {details.subtitles.map(s => (
-                    <li key={s.id}>
-                      <SubtitleCard subtitle={s} />
-                    </li>
-                  ))}
+                  {details.subtitles.map(s => <li key={s.id}><SubtitleCard subtitle={s} /></li>)}
                 </ul>
               </section>
             )}
-
-            {details.video_streams.length === 0 &&
-              details.audio_streams.length === 0 &&
+            {details.video_streams.length === 0 && details.audio_streams.length === 0 &&
               details.subtitles.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   No video, audio, or subtitle streams were reported for this file.

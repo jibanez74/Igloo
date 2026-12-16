@@ -9,13 +9,8 @@ type PlayerLikeButtonProps = {
   variant: "expanded" | "minimized";
 };
 
-export default function PlayerLikeButton({
-  trackId,
-  trackTitle,
-  variant,
-}: PlayerLikeButtonProps) {
+export default function PlayerLikeButton({ trackId, trackTitle, variant }: PlayerLikeButtonProps) {
   const likeButton = useLikeButtonState(trackId, trackTitle);
-
   return (
     <button
       type="button"
@@ -27,9 +22,7 @@ export default function PlayerLikeButton({
         variant === "expanded"
           ? "size-10 shrink-0 hover:bg-accent/50"
           : "size-10 shrink-0 hover:bg-accent",
-        likeButton.isLiked
-          ? "text-destructive hover:text-destructive"
-          : "hover:text-destructive",
+        likeButton.isLiked ? "text-destructive hover:text-destructive" : "hover:text-destructive",
         likeButton.isDisabled && "cursor-not-allowed opacity-50",
       )}
       aria-label={likeButton.ariaLabel}

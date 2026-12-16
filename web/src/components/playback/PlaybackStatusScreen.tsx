@@ -28,7 +28,6 @@ function StatusActionIcon({ icon }: { icon: StatusAction["icon"] }) {
   if (icon === "retry") {
     return <RotateCcw className="size-4" aria-hidden="true" />;
   }
-
   return <ArrowLeft className="size-4" aria-hidden="true" />;
 }
 
@@ -40,7 +39,6 @@ export default function PlaybackStatusScreen({
   containerRef,
 }: PlaybackStatusScreenProps) {
   const isLoading = variant === "loading";
-
   return (
     <div
       ref={containerRef}
@@ -61,20 +59,14 @@ export default function PlaybackStatusScreen({
             <AlertCircle className="size-10 text-destructive" aria-hidden="true" />
           </div>
         )}
-
-        {title ? (
-          <h1 className="mb-2 text-xl font-semibold text-foreground">{title}</h1>
-        ) : null}
+        {title ? <h1 className="mb-2 text-xl font-semibold text-foreground">{title}</h1> : null}
         <p
           className={
-            isLoading
-              ? "text-lg font-medium text-foreground"
-              : "mb-6 text-muted-foreground"
+            isLoading ? "text-lg font-medium text-foreground" : "mb-6 text-muted-foreground"
           }
         >
           {message}
         </p>
-
         {actions.length > 0 ? (
           <div className="flex items-center justify-center gap-3">
             {actions.map((action) => (
@@ -85,10 +77,7 @@ export default function PlaybackStatusScreen({
                 size="xl"
                 shape="pill"
                 onClick={action.onClick}
-                className={cn(
-                  "font-semibold",
-                  action.variant !== "secondary" && "shadow-glow",
-                )}
+                className={cn("font-semibold", action.variant !== "secondary" && "shadow-glow")}
                 aria-label={action.ariaLabel}
               >
                 <StatusActionIcon icon={action.icon} />

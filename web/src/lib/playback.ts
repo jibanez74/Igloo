@@ -4,10 +4,7 @@ import {
   STREAM_MODES,
   SUBTITLE_OFF_VALUE,
 } from "@/lib/constants";
-import {
-  browserCapabilities,
-  type BrowserCapabilities,
-} from "@/lib/browser-capabilities";
+import { browserCapabilities, type BrowserCapabilities } from "@/lib/browser-capabilities";
 import { buildDirectPlayTypeString } from "@/lib/direct-play-probe";
 import { formatLanguageName } from "@/lib/format";
 import {
@@ -16,26 +13,15 @@ import {
   type HevcCopyCapability,
   type HevcCopyVideoInfo,
 } from "@/lib/hevc-copy";
-import {
-  unwrapInt,
-  unwrapNormalizedString,
-  unwrapStringOrUndefined,
-} from "@/lib/nullable";
+import { unwrapInt, unwrapNormalizedString, unwrapStringOrUndefined } from "@/lib/nullable";
 import { recommendedProfileId } from "@/lib/playback-recommendation";
 import type {
   PlaybackAudioStreamType,
   PlaybackSubtitleType,
   PlaybackVideoStreamType,
 } from "@/types/playback";
-import type {
-  DevicePlaybackPreferences,
-  PlaybackSettings,
-  StreamModeId,
-} from "@/types/playback";
-import type {
-  PlaybackProfileType,
-  PlaybackSettingsType,
-} from "@/types/settings";
+import type { DevicePlaybackPreferences, PlaybackSettings, StreamModeId } from "@/types/playback";
+import type { PlaybackProfileType, PlaybackSettingsType } from "@/types/settings";
 
 /** Blank or unparseable is null, so a half-typed number never commits. */
 export function parseMbpsInput(value: string): number | null {
@@ -45,9 +31,7 @@ export function parseMbpsInput(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-type PlaybackModeOption = {
-  id: StreamModeId;
-};
+type PlaybackModeOption = { id: StreamModeId };
 
 /** Travel together: the device half alone disables the speed recommendation. */
 export type PlaybackDefaultsInput = DevicePlaybackPreferences & {
@@ -93,9 +77,7 @@ export function getPrimaryVideoStream(
   streams: PlaybackVideoStreamType[] | undefined,
 ): PlaybackVideoStreamType | undefined {
   if (!streams || streams.length === 0) return undefined;
-  const primary = streams.find(
-    (s) => !COVER_ART_CODECS.includes(s.codec.toLowerCase()),
-  );
+  const primary = streams.find((s) => !COVER_ART_CODECS.includes(s.codec.toLowerCase()));
   return primary ?? streams[0];
 }
 
@@ -129,12 +111,7 @@ const NON_BROWSER_H264_PROFILE_MARKERS = ["10", "4:2:2", "422", "4:4:4", "444"];
  * An allowlist: substring markers misread `nv12` and `yuv410p`. Keep in sync
  * with browserSafeH264PixelFormats (server/cmd/api/hls_decision.go).
  */
-const BROWSER_SAFE_H264_PIXEL_FORMATS = [
-  "yuv420p",
-  "yuvj420p",
-  "nv12",
-  "nv21",
-];
+const BROWSER_SAFE_H264_PIXEL_FORMATS = ["yuv420p", "yuvj420p", "nv12", "nv21"];
 
 /**
  * Mirrors isBrowserSafeH264RemuxCandidate (server/cmd/api/hls_decision.go).
@@ -151,10 +128,7 @@ function isBrowserSafeH264(video: DirectPlayVideoInfo): boolean {
   }
 
   const profile = unwrapNormalizedString(video.codec_profile);
-  if (
-    profile &&
-    NON_BROWSER_H264_PROFILE_MARKERS.some((m) => profile.includes(m))
-  ) {
+  if (profile && NON_BROWSER_H264_PROFILE_MARKERS.some((m) => profile.includes(m))) {
     return false;
   }
 
@@ -163,7 +137,6 @@ function isBrowserSafeH264(video: DirectPlayVideoInfo): boolean {
   if (fieldOrder && INTERLACED_FIELD_ORDERS.includes(fieldOrder)) {
     return false;
   }
-
   return true;
 }
 
@@ -212,8 +185,7 @@ export function getAvailableModes(args: AvailableModesArgs) {
     if (m.type === "direct") {
       if (!video) return !args.videoStreamsLoaded;
       const staticRulesPass =
-        isVideoDirectPlayable(video.codec) &&
-        isBrowserSafeH264(video) &&
+        isVideoDirectPlayable(video.codec) && isBrowserSafeH264(video) &&
         isAudioDirectPlayable(audioStreams?.[0]?.codec) &&
         isContainerDirectPlayable(mimeType ?? "") &&
         directPlayAudioSelectionEligible(audioStreams ?? []);
@@ -230,18 +202,13 @@ export function getAvailableModes(args: AvailableModesArgs) {
       return copiesH264(video) || remuxCopiesHevc(video, hevcCopy);
     }
     const withinServerCap =
-      args.maxTranscodeHeight === undefined ||
-      m.maxHeight <= args.maxTranscodeHeight;
+      args.maxTranscodeHeight === undefined || m.maxHeight <= args.maxTranscodeHeight;
     return sourceHeight > 0 && m.maxHeight <= sourceHeight && withinServerCap;
   });
 
   // Even below every tier, the lowest one stays when nothing else plays it or
   // its only copy is HEVC, so a failed decode has a transcode to fall back to.
-  if (
-    !video ||
-    copiesH264(video) ||
-    availableModes.some((m) => m.type === "transcode")
-  ) {
+  if (!video || copiesH264(video) || availableModes.some((m) => m.type === "transcode")) {
     return availableModes;
   }
 
@@ -270,20 +237,14 @@ export function hlsVideoCodecsFor(
  * Direct play always decodes the first audio track, so another choice
  * upgrades to remux. Safe unconditionally (see `getAvailableModes`).
  */
-export function resolveModeForAudioTrack(
-  mode: StreamModeId,
-  audioTrack: number,
-): StreamModeId {
+export function resolveModeForAudioTrack(mode: StreamModeId, audioTrack: number): StreamModeId {
   if (mode === "direct" && audioTrack !== DIRECT_PLAY_AUDIO_TRACK) {
     return "remux";
   }
   return mode;
 }
 
-export function resolveAudioTrackForMode(
-  mode: StreamModeId,
-  audioTrack: number,
-): number {
+export function resolveAudioTrackForMode(mode: StreamModeId, audioTrack: number): number {
   if (mode === "direct") return DIRECT_PLAY_AUDIO_TRACK;
   return audioTrack;
 }
@@ -302,18 +263,13 @@ export function getDefaultPlaybackSettings(
   audioStreams?: PlaybackAudioStreamType[],
   subtitleStreams?: PlaybackSubtitleType[],
 ): PlaybackSettings {
-  const fallbackMode =
-    availableModes[0]?.id ?? DEFAULT_PLAYBACK_SETTINGS.mode;
+  const fallbackMode = availableModes[0]?.id ?? DEFAULT_PLAYBACK_SETTINGS.mode;
 
-  const isInAvailableModes = (id: string) =>
-    availableModes.some((m) => m.id === id);
+  const isInAvailableModes = (id: string) => availableModes.some((m) => m.id === id);
 
   let mode: StreamModeId = fallbackMode;
   if (userPrefs) {
-    if (
-      userPrefs.preferredProfile &&
-      isInAvailableModes(userPrefs.preferredProfile)
-    ) {
+    if (userPrefs.preferredProfile && isInAvailableModes(userPrefs.preferredProfile)) {
       mode = userPrefs.preferredProfile as StreamModeId;
     } else if (userPrefs.downloadMbps != null) {
       const recommended = recommendedProfileId(
@@ -328,13 +284,10 @@ export function getDefaultPlaybackSettings(
   }
 
   let audioTrack = 0;
-  const preferredAudio = normalizeLang(
-    userPrefs?.preferredAudioLanguage ?? undefined,
-  );
+  const preferredAudio = normalizeLang(userPrefs?.preferredAudioLanguage ?? undefined);
   if (preferredAudio && audioStreams && audioStreams.length > 0) {
     const matchIndex = audioStreams.findIndex(
-      (s) =>
-        normalizeLang(unwrapStringOrUndefined(s.language)) === preferredAudio,
+      (s) => normalizeLang(unwrapStringOrUndefined(s.language)) === preferredAudio,
     );
     if (matchIndex >= 0) audioTrack = matchIndex;
   }
@@ -352,12 +305,7 @@ export function getDefaultPlaybackSettings(
       if (matchIndex >= 0) subtitleTrack = matchIndex;
     }
   }
-
-  return {
-    mode: resolveModeForAudioTrack(mode, audioTrack),
-    audioTrack,
-    subtitleTrack,
-  };
+  return { mode: resolveModeForAudioTrack(mode, audioTrack), audioTrack, subtitleTrack };
 }
 
 export function resolvePlaybackSettings(
@@ -381,9 +329,7 @@ export function resolvePlaybackSettings(
 
   const audioStreamCount = audioStreams?.length ?? 0;
   const resolvedAudioTrack =
-    audioStreamCount > 0 &&
-    Number.isInteger(settings.audioTrack) &&
-    settings.audioTrack >= 0 &&
+    audioStreamCount > 0 && Number.isInteger(settings.audioTrack) && settings.audioTrack >= 0 &&
     settings.audioTrack < audioStreamCount
       ? settings.audioTrack
       : defaults.audioTrack;
@@ -393,17 +339,13 @@ export function resolvePlaybackSettings(
   if (settings.subtitleTrack === null) {
     resolvedSubtitleTrack = null;
   } else if (
-    settings.subtitleTrack !== undefined &&
-    Number.isInteger(settings.subtitleTrack) &&
+    settings.subtitleTrack !== undefined && Number.isInteger(settings.subtitleTrack) &&
     settings.subtitleTrack >= 0 &&
     settings.subtitleTrack < subtitleStreamCount &&
-    !isBitmapSubtitleCodec(
-      subtitleStreams?.[settings.subtitleTrack]?.codec ?? "",
-    )
+    !isBitmapSubtitleCodec(subtitleStreams?.[settings.subtitleTrack]?.codec ?? "")
   ) {
     resolvedSubtitleTrack = settings.subtitleTrack;
   }
-
   return {
     mode: resolveModeForAudioTrack(resolvedMode, resolvedAudioTrack),
     audioTrack: resolvedAudioTrack,
@@ -425,10 +367,7 @@ export function describePlaybackChannelLayout(
   return `${channels} channels`;
 }
 
-export function formatPlaybackAudioLabel(
-  stream: PlaybackAudioStreamType,
-  index: number,
-): string {
+export function formatPlaybackAudioLabel(stream: PlaybackAudioStreamType, index: number): string {
   const langRaw = unwrapStringOrUndefined(stream.language);
   const langName = formatLanguageName(langRaw);
   const channels = describePlaybackChannelLayout(
@@ -446,13 +385,9 @@ export function streamModeLabel(mode: string): string {
 }
 
 /** Direct play's audible stream is always ordinal 0, so it can be named. */
-export function directPlayModeLabel(
-  audioStreams: PlaybackAudioStreamType[] | undefined,
-): string {
+export function directPlayModeLabel(audioStreams: PlaybackAudioStreamType[] | undefined): string {
   const fallback = streamModeLabel("direct");
-  const langName = formatLanguageName(
-    unwrapStringOrUndefined(audioStreams?.[0]?.language),
-  );
+  const langName = formatLanguageName(unwrapStringOrUndefined(audioStreams?.[0]?.language));
   if (!langName) return fallback;
   const base = fallback.split(" — ")[0];
   return `${base} — ${langName} audio`;
@@ -462,9 +397,7 @@ export function playbackModeLabel(
   mode: StreamModeId,
   audioStreams: PlaybackAudioStreamType[] | undefined,
 ): string {
-  return mode === "direct"
-    ? directPlayModeLabel(audioStreams)
-    : streamModeLabel(mode);
+  return mode === "direct" ? directPlayModeLabel(audioStreams) : streamModeLabel(mode);
 }
 
 /**
@@ -481,15 +414,12 @@ export function effectiveModeLabel(
     return requestedLabel;
   }
 
-  const effectiveLabel = STREAM_MODES.find(
-    m => m.id === effectiveProfile,
-  )?.label;
+  const effectiveLabel = STREAM_MODES.find(m => m.id === effectiveProfile)?.label;
   if (!effectiveLabel) return requestedLabel;
 
   if (requestedMode === "remux") {
     return `${effectiveLabel} — remux unavailable`;
   }
-
   return effectiveLabel;
 }
 
@@ -516,20 +446,14 @@ export function describePlaybackExperience(
   const audioPart = audioStream
     ? ` You'll hear: ${formatPlaybackAudioLabel(audioStream, audioTrackIndex)}.`
     : " Default audio is used.";
-
   return videoPart + audioPart;
 }
 
 export function isBitmapSubtitleCodec(codec: string): boolean {
-  return (BITMAP_SUBTITLE_CODECS as readonly string[]).includes(
-    codec.toLowerCase(),
-  );
+  return (BITMAP_SUBTITLE_CODECS as readonly string[]).includes(codec.toLowerCase());
 }
 
-export function formatSubtitleLabel(
-  subtitle: PlaybackSubtitleType,
-  index: number,
-): string {
+export function formatSubtitleLabel(subtitle: PlaybackSubtitleType, index: number): string {
   const lang = formatLanguageName(unwrapStringOrUndefined(subtitle.language));
   const title = unwrapStringOrUndefined(subtitle.title);
 

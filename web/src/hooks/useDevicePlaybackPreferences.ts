@@ -5,9 +5,7 @@ import {
 } from "@/lib/playback-preferences";
 import type { DevicePlaybackPreferences } from "@/types/playback";
 
-export function useDevicePlaybackPreferences(
-  userId: number,
-): DevicePlaybackPreferences {
+export function useDevicePlaybackPreferences(userId: number): DevicePlaybackPreferences {
   return useSyncExternalStore(
     subscribeDevicePlaybackPreferences,
     () => getDevicePlaybackPreferences(userId),

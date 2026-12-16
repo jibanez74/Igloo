@@ -20,9 +20,7 @@ import { loadStatic } from "@/lib/route-loads";
 
 const PLAY_EPISODE_FALLBACK_HEAD = routeHead("Playing Episode");
 
-export const Route = createFileRoute(
-  "/_auth/tv-shows/$id/episodes/$episodeId/play",
-)({
+export const Route = createFileRoute("/_auth/tv-shows/$id/episodes/$episodeId/play")({
   staticData: { immersive: true },
   validateSearch: playSearchSchema,
   // Start and autoplay only build the no-mode redirect: keyed on them always,
@@ -38,8 +36,7 @@ export const Route = createFileRoute(
     const search = await loadPlayRoute({
       queryClient: context.queryClient,
       media: episodeMediaRef(episodeId),
-      ensureDetails: () =>
-        loadStatic(context.queryClient, showEpisodeQueryOpts(episodeId)),
+      ensureDetails: () => loadStatic(context.queryClient, showEpisodeQueryOpts(episodeId)),
       deps,
     });
     if (search) {
@@ -52,10 +49,7 @@ export const Route = createFileRoute(
     }
 
     // Cache only: a URL with a mode starts without waiting on the details.
-    const details = context.queryClient.getQueryData(
-      showEpisodeQueryOpts(episodeId).queryKey,
-    );
-
+    const details = context.queryClient.getQueryData(showEpisodeQueryOpts(episodeId).queryKey);
     return {
       title:
         details && !details.error
@@ -69,9 +63,7 @@ export const Route = createFileRoute(
     };
   },
   head: ({ loaderData }) =>
-    loaderData?.title
-      ? routeHead(`Playing ${loaderData.title}`)
-      : PLAY_EPISODE_FALLBACK_HEAD,
+    loaderData?.title ? routeHead(`Playing ${loaderData.title}`) : PLAY_EPISODE_FALLBACK_HEAD,
   pendingComponent: PlaybackRoutePending,
   component: PlayEpisodePage,
 });
@@ -89,17 +81,14 @@ function PlayEpisodePage() {
   // A failed background refetch must not turn a playing episode "not found".
   const data = useLastSuccess(episodeQuery.data, episodeId);
   const payload = data && !data.error ? data.data : null;
-  const notFound =
-    parsedId === null || Boolean(isError || data?.error);
+  const notFound = parsedId === null || Boolean(isError || data?.error);
 
   const seasonNumber = payload?.season.season_number;
 
   // From its saved position, so the hand-off never stops on the resume dialog.
   // A push: Back returns to the episode that just ended.
   const nextEpisode = payload?.next_episode ?? null;
-  const nextPresentation = nextEpisode
-    ? episodeUpNextPresentation(nextEpisode)
-    : null;
+  const nextPresentation = nextEpisode ? episodeUpNextPresentation(nextEpisode) : null;
   const upNext: UpNextItem | null =
     nextEpisode && nextPresentation
       ? {
@@ -110,14 +99,10 @@ function PlayEpisodePage() {
             void navigate({
               to: "/tv-shows/$id/episodes/$episodeId/play",
               params: { id, episodeId: String(nextEpisode.id) },
-              search: {
-                start: nextPresentation.startSec,
-                autoplay: true,
-              },
+              search: { start: nextPresentation.startSec, autoplay: true },
             }),
         }
       : null;
-
   return (
     // Unkeyed: the page keys its own session, under a fullscreen target that
     // stays across the hand-off.
@@ -125,10 +110,7 @@ function PlayEpisodePage() {
       media={episodeMediaRef(episodeId)}
       search={search}
       onNavigateSearch={(update) =>
-        navigate({
-          search: (prev: PlaySearchParams) => update(prev),
-          replace: true,
-        })
+        navigate({ search: (prev: PlaySearchParams) => update(prev), replace: true })
       }
       onBackFallback={() =>
         navigate({
@@ -148,23 +130,12 @@ function PlayEpisodePage() {
           : "Episode"
       }
       artworkUrl={
-        payload
-          ? buildTmdbImageUrl(
-              unwrapString(payload.show.poster_path),
-              TMDB_POSTER_SIZE,
-            )
-          : null
+        payload ? buildTmdbImageUrl(unwrapString(payload.show.poster_path), TMDB_POSTER_SIZE) : null
       }
       posterUrl={
         payload
-          ? buildTmdbImageUrl(
-              unwrapString(payload.episode.still_path),
-              TMDB_STILL_SIZE,
-            ) ||
-            buildTmdbImageUrl(
-              unwrapString(payload.show.backdrop_path),
-              TMDB_BACKDROP_SIZE,
-            )
+          ? buildTmdbImageUrl(unwrapString(payload.episode.still_path), TMDB_STILL_SIZE) ||
+            buildTmdbImageUrl(unwrapString(payload.show.backdrop_path), TMDB_BACKDROP_SIZE)
           : null
       }
       headerIcon={Tv}

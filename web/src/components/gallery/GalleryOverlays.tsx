@@ -19,11 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -49,24 +45,16 @@ function DialogStage() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add User</DialogTitle>
-          <DialogDescription>
-            Create a new user account.
-          </DialogDescription>
+          <DialogDescription>Create a new user account.</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={event => event.preventDefault()}>
           <div className="space-y-2">
-            <Label htmlFor="gallery-dialog-name">
-              Name
-            </Label>
+            <Label htmlFor="gallery-dialog-name">Name</Label>
             <Input id="gallery-dialog-name" placeholder="Full name" />
           </div>
           <DialogFooter className="pt-2">
-            <Button variant="outline">
-              Cancel
-            </Button>
-            <Button type="submit" variant="accent">
-              Create User
-            </Button>
+            <Button variant="outline">Cancel</Button>
+            <Button type="submit" variant="accent">Create User</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -92,21 +80,12 @@ function SelectStage() {
     <div className="w-80">
       <Label htmlFor="gallery-open-select">Profile</Label>
       <Select open value="recommended" onValueChange={noop}>
-        <SelectTrigger
-          id="gallery-open-select"
-          variant="inset"
-          size="lg"
-        >
+        <SelectTrigger id="gallery-open-select" variant="inset" size="lg">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {STREAM_PROFILES.map(([value, label]) => (
-            <SelectItem
-              key={value}
-              value={value}
-            >
-              {label}
-            </SelectItem>
+            <SelectItem key={value} value={value}>{label}</SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -120,9 +99,7 @@ function DropdownStage() {
       <DropdownMenuTrigger asChild>
         <Button variant="outline">More options</Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-      >
+      <DropdownMenuContent align="start">
         <DropdownMenuItem>
           <Radio aria-hidden="true" />
           Watch Together
@@ -155,10 +132,7 @@ function PopoverStage() {
       <PopoverTrigger asChild>
         <Button variant="outline">Notifications</Button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-80 p-0"
-      >
+      <PopoverContent align="start" className="w-80 p-0">
         <p className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">
           Notifications
         </p>
@@ -199,25 +173,16 @@ const renderStage = (name: string) => {
   }
 };
 
-type GalleryOverlayStageProps = {
-  name: string;
-};
+type GalleryOverlayStageProps = { name: string };
 
-export default function GalleryOverlayStage({
-  name,
-}: GalleryOverlayStageProps) {
+export default function GalleryOverlayStage({ name }: GalleryOverlayStageProps) {
   const stage = renderStage(name);
-
   return (
     <div
       data-gallery-overlay={stage ? name : "unknown"}
       className="flex min-h-svh items-start justify-center px-6 pt-24"
     >
-      {stage ?? (
-        <p className="text-sm text-muted-foreground">
-          Unknown overlay “{name}”.
-        </p>
-      )}
+      {stage ?? <p className="text-sm text-muted-foreground">Unknown overlay “{name}”.</p>}
     </div>
   );
 }

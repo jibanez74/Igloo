@@ -36,11 +36,7 @@ export function useWatchProgressSaver({
   // re-reporting an old position (a paused tab closed after watching on the
   // TV) would roll progress back. Only a moved position is reported, and the
   // first only once the media has played; `seq` lets a failure clear its own.
-  const lastReportRef = useRef<{
-    sec: number;
-    seq: number;
-    settled: boolean;
-  } | null>(null);
+  const lastReportRef = useRef<{ sec: number; seq: number; settled: boolean } | null>(null);
   const playedRef = useRef(false);
   const { kind, id } = media;
 
@@ -80,11 +76,7 @@ export function useWatchProgressSaver({
     }
     const saveSequence = ++saveSequenceRef.current;
     const previous = pendingSaveRef.current;
-    lastReportRef.current = {
-      sec: progressSec,
-      seq: saveSequence,
-      settled: false,
-    };
+    lastReportRef.current = { sec: progressSec, seq: saveSequence, settled: false };
     const save = (async () => {
       await previous;
       try {
@@ -157,11 +149,7 @@ export function useWatchProgressSaver({
     if (!shouldPersistWatchProgress(progressSec, durationSec)) return;
 
     const saveSequence = ++saveSequenceRef.current;
-    lastReportRef.current = {
-      sec: progressSec,
-      seq: saveSequence,
-      settled: true,
-    };
+    lastReportRef.current = { sec: progressSec, seq: saveSequence, settled: true };
     const sent = await persistWatchProgress(
       { kind, id },
       progressSec,
@@ -208,10 +196,7 @@ export function useWatchProgressSaver({
     try {
       await queueProgressSave(durationSec, durationSec);
     } catch {
-      showActionFailed(
-        "save watch progress",
-        `Unable to mark this ${kind} as watched.`,
-      );
+      showActionFailed("save watch progress", `Unable to mark this ${kind} as watched.`);
     }
   };
 
@@ -219,6 +204,5 @@ export function useWatchProgressSaver({
     if (!enabled) return Promise.resolve();
     return saveIfNewProgress();
   };
-
   return { handlePauseSave, handleEndedSave, flushProgress };
 }

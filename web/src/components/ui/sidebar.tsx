@@ -5,17 +5,9 @@ import { Slot } from "radix-ui"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Tooltip } from "@/components/ui/tooltip"
-import {
-  SidebarContext,
-  useSidebar,
-} from "@/components/ui/sidebar-context"
+import { SidebarContext, useSidebar } from "@/components/ui/sidebar-context"
 import type { SidebarContextProps } from "./sidebar-context"
 
 const SIDEBAR_WIDTH = "16rem"
@@ -35,21 +27,13 @@ function readStoredOpen() {
 
 function storeOpen(open: boolean) {
   try {
-    window.localStorage.setItem(
-      SIDEBAR_STORAGE_KEY,
-      open ? "expanded" : "collapsed"
-    )
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? "expanded" : "collapsed")
   } catch {
     // Nothing to do: the state still holds for this page.
   }
 }
 
-function SidebarProvider({
-  className,
-  style,
-  children,
-  ...props
-}: React.ComponentProps<"div">) {
+function SidebarProvider({ className, style, children, ...props }: React.ComponentProps<"div">) {
   const isMobile = useMediaQuery("(width < 48rem)")
   const [open, setOpen] = React.useState(readStoredOpen)
   const [openMobile, setOpenMobile] = React.useState(false)
@@ -68,10 +52,7 @@ function SidebarProvider({
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
-      ) {
+      if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
         event.preventDefault()
         if (isMobile) {
           setOpenMobile((currentOpen) => !currentOpen)
@@ -92,7 +73,6 @@ function SidebarProvider({
     setOpenMobile,
     toggleSidebar,
   }
-
   return (
     // The React Compiler memoizes contextValue; a manual useMemo here would go
     // against web/AGENTS.md.
@@ -116,11 +96,7 @@ function SidebarProvider({
   )
 }
 
-function Sidebar({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"div">) {
+function Sidebar({ className, children, ...props }: React.ComponentProps<"div">) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
   if (isMobile) {
@@ -132,11 +108,7 @@ function Sidebar({
           data-slot="sidebar"
           data-mobile="true"
           className="w-(--sidebar-width) border-sidebar-border bg-sidebar p-0 text-sidebar-foreground"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
+          style={{ "--sidebar-width": SIDEBAR_WIDTH_MOBILE } as React.CSSProperties}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
@@ -146,7 +118,6 @@ function Sidebar({
       </Sheet>
     )
   }
-
   return (
     <div
       className="group hidden text-sidebar-foreground md:block"
@@ -178,11 +149,7 @@ function Sidebar({
   )
 }
 
-function SidebarTrigger({
-  className,
-  onClick,
-  ...props
-}: React.ComponentProps<typeof Button>) {
+function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
   const { isMobile, openMobile, state, toggleSidebar } = useSidebar()
   const expanded = isMobile ? openMobile : state === "expanded"
   const label = isMobile
@@ -206,20 +173,14 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      {isMobile ? (
-        <MenuIcon aria-hidden="true" />
-      ) : (
-        <PanelLeftIcon aria-hidden="true" />
-      )}
+      {isMobile ? <MenuIcon aria-hidden="true" /> : <PanelLeftIcon aria-hidden="true" />}
     </Button>
   )
-
   return isMobile ? button : <Tooltip label={label} side="bottom">{button}</Tooltip>
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar } = useSidebar()
-
   return (
     <button
       type="button"
@@ -242,10 +203,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sidebar-inset"
-      className={cn(
-        "relative flex min-w-0 flex-1 flex-col bg-background",
-        className
-      )}
+      className={cn("relative flex min-w-0 flex-1 flex-col bg-background", className)}
       {...props}
     />
   )
@@ -298,10 +256,7 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function SidebarGroupLabel({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
+function SidebarGroupLabel({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sidebar-group-label"
@@ -315,10 +270,7 @@ function SidebarGroupLabel({
   )
 }
 
-function SidebarGroupContent({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
+function SidebarGroupContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sidebar-group-content"
@@ -389,12 +341,7 @@ function SidebarMenuButton({
   )
 
   if (!tooltip || isMobile || state !== "collapsed") return button
-
-  return (
-    <Tooltip label={tooltip} side="right">
-      {button}
-    </Tooltip>
-  )
+  return <Tooltip label={tooltip} side="right">{button}</Tooltip>
 }
 
 export {

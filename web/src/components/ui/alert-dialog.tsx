@@ -43,10 +43,7 @@ function AlertDialogContent({
   )
 }
 
-function AlertDialogHeader({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
+function AlertDialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-dialog-header"
@@ -59,17 +56,11 @@ function AlertDialogHeader({
   )
 }
 
-function AlertDialogFooter({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
+function AlertDialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-dialog-footer"
-      className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className
-      )}
+      className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
       {...props}
     />
   )
@@ -79,9 +70,7 @@ function AlertDialogTitle({
   className,
   tone = "default",
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title> & {
-  tone?: "default" | "destructive"
-}) {
+}: React.ComponentProps<typeof AlertDialogPrimitive.Title> & { tone?: "default" | "destructive" }) {
   return (
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"

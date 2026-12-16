@@ -23,11 +23,7 @@ export function useFocusHandoff(
 
     const active = document.activeElement;
 
-    if (
-      active instanceof HTMLButtonElement &&
-      active.disabled &&
-      scope.contains(active)
-    ) {
+    if (active instanceof HTMLButtonElement && active.disabled && scope.contains(active)) {
       handedOffFromRef.current = active;
       target.focus({ preventScroll: true });
       return;
