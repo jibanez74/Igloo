@@ -155,13 +155,7 @@ func lookupFailure(err error) (fatal, transient bool) {
 }
 
 func outcomeDue(status, candidate sql.NullString, retryAfter sql.NullInt64, basis string, now time.Time) bool {
-	switch {
-	case !status.Valid, candidate.String != basis:
-		return true
-	case status.String == musicStatusFailed:
-		return !retryAfter.Valid || !now.Before(time.Unix(retryAfter.Int64, 0))
-	}
-	return false
+	return candidate.String != basis || retryDue(status, retryAfter, now)
 }
 
 type lookedUp struct {

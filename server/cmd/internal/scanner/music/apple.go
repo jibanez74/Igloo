@@ -13,6 +13,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
+	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/musicmatch"
 )
 
@@ -350,6 +351,14 @@ func (s *Scanner) appleReady(scan *musicScanContext) bool {
 	return scan.appleEnabled && !scan.appleBreaker.Stopped
 }
 
+// Reports the stop once per scan.
 func (s *Scanner) noteAppleStop(scan *musicScanContext, report *scanReport) {
-	s.noteProviderStop(report, scan.appleBreaker, &scan.appleStopReported, musicProviderApple, reasonAppleStopped)
+	unreported := scan.appleBreaker.Stopped && !scan.appleStopReported
+	if !unreported {
+		return
+	}
+	scan.appleStopReported = true
+	s.Logger.Warn("provider lookups stopped for this scan", "run", report.status.RunID, "provider", musicProviderApple)
+	report.Issue("", scanner.PhaseEnrichment, reasonAppleStopped)
+	s.publish(report)
 }

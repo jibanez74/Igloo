@@ -53,7 +53,7 @@ func (s *Scanner) spotifyService(settings LookupSettings) SpotifyService {
 	return s.Spotify(settings.SpotifyClientID, settings.SpotifyClientSecret)
 }
 
-func spotifyDue(status sql.NullString, retryAfter sql.NullInt64, now time.Time) bool {
+func retryDue(status sql.NullString, retryAfter sql.NullInt64, now time.Time) bool {
 	switch {
 	case !status.Valid:
 		return true
@@ -81,7 +81,7 @@ func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, now time.Time
 	case row.MbStatus.String == musicStatusMatched || row.MatchedReleaseID.Valid:
 		return false
 	}
-	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
+	return retryDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
 }
 
 func claimedOutcome(spotifyID string) *resolvedMatch {
@@ -547,7 +547,7 @@ func failPendingTracks(ctx context.Context, q *database.Queries, runID, albumID 
 		return err
 	}
 	for _, row := range rows {
-		if !spotifyDue(row.Status, row.RetryAfter, now) {
+		if !retryDue(row.Status, row.RetryAfter, now) {
 			continue
 		}
 		err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityTrack, row.ID, &resolvedMatch{status: musicStatusFailed})
@@ -587,7 +587,7 @@ func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotify
 		// have changed, and the match is judged on what it pairs now.
 		unjudged := !gone && row.Status.String == musicStatusUnmatched
 		switch {
-		case gone && row.Status.String == musicStatusFailed && !spotifyDue(row.Status, row.RetryAfter, now):
+		case gone && row.Status.String == musicStatusFailed && !retryDue(row.Status, row.RetryAfter, now):
 			continue
 		case !row.Status.Valid || row.Status.String == musicStatusFailed || unlisted || unjudged:
 			result.pending = append(result.pending, row)
@@ -705,7 +705,7 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 		return false
 	}
 	if row.SpotifyID.Valid {
-		return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
+		return retryDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
 	}
 	if musicmatch.IsVariousArtists(row.Name) {
 		return false
@@ -733,7 +733,7 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 			return false
 		}
 	}
-	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
+	return retryDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
 }
 
 type spotifyArtistFound struct {
