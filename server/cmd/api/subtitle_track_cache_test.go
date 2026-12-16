@@ -962,6 +962,35 @@ func TestSubtitleWebVTT_FirstRequestCopiesTheTrackAndConvertsTheCopy(t *testing.
 	}
 }
 
+// A request makes no copy of a track converted to SubRip, but a stream may
+// have left one. The lookup must name it by the same plan as the stream: under
+// another name it would miss the copy and remove it as stale.
+func TestSubtitleWebVTT_ConvertsTheSubRipCopyAStreamLeft(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mp4", "mov_text")
+	ref := testTrackRef(movieID, sourcePath)
+	ref.ConvertToSubRip = true
+	cachePath := expectedCachePath(t, app, ref)
+	writeCachedTrack(t, cachePath, time.Now())
+
+	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+
+	converted := fake.CachedSubtitleCalls()
+	if recorder.Code != http.StatusOK || len(converted) != 1 || converted[0] != cachePath {
+		t.Fatalf("status %d, copy conversions %v, want the stream's copy converted", recorder.Code, converted)
+	}
+	if len(fake.ExtractTrackCalls()) != 0 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d, want neither", len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+	_, err := os.Stat(cachePath)
+	must.NoErr(t, err, "the stream's copy is gone")
+}
+
 // The copy has its own budget; a file that takes longer to read than the
 // WebVTT budget is exactly the one that needs the copy.
 func TestSubtitleWebVTT_CopyMayOutlastTheExtractionBudget(t *testing.T) {

@@ -124,9 +124,8 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	}
 
 	// The same plan as the subtitle stream's, so a copy made for one serves the
-	// other. A track converted to SubRip is not copied for this request: the
-	// conversion drops markup WebVTT keeps, and its containers are indexed, so
-	// the direct read is short.
+	// other. A track converted to SubRip is not copied for this request: for
+	// mov_text the conversion drops text the direct read keeps.
 	plan := helpers.SubtitleMatroskaPlanFor(sub.Codec, track.Source.Container)
 	ref := subtitleTrackRef{
 		Kind:            kind,
