@@ -319,7 +319,7 @@ func TestExtractSubtitleWebVTT_ShutdownWaitsForARunItsCallerLeft(t *testing.T) {
 		FileID:      1,
 		StreamIndex: testSubtitleStreamIndex,
 		SourcePath:  "/media/movie.mkv",
-	}, 0)
+	}, false, 0)
 
 	app.Wait.Wait()
 	if fake.SubtitleCallCount() != 1 {
@@ -344,7 +344,7 @@ func TestExtractSubtitleWebVTT_RefusesToStartOnceShutdownBegan(t *testing.T) {
 		FileID:      1,
 		StreamIndex: testSubtitleStreamIndex,
 		SourcePath:  "/media/movie.mkv",
-	}, 0)
+	}, false, 0)
 
 	app.Wait.Wait()
 	if !errors.Is(err, errHLSShuttingDown) {

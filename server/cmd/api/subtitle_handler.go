@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 // Variables so tests can exercise timeout cancellation.
 var (
 	subtitleStartProbeTimeout = 10 * time.Second
-	subtitleExtractTimeout    = 60 * time.Second
+	subtitleExtractTimeout    = 30 * time.Minute
 )
 
 const (
@@ -123,13 +124,17 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// The same plan as the subtitle stream's, so both share one copy.
+	plan := helpers.SubtitleMatroskaPlanFor(sub.Codec, track.Source.Container)
 	ref := subtitleTrackRef{
-		Kind:        kind,
-		FileID:      track.Source.FileID,
-		StreamIndex: sub.StreamIndex,
-		SourcePath:  track.Source.FilePath,
+		Kind:            kind,
+		FileID:          track.Source.FileID,
+		StreamIndex:     sub.StreamIndex,
+		SourcePath:      track.Source.FilePath,
+		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip,
 	}
-	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, generation)
+	copyTrack := plan != helpers.SubtitleMatroskaUnsupported
+	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {
@@ -148,7 +153,7 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 // rebase, and canceling the shared run would fail all joined requests and waste
 // a whole-file read for Matroska. Each caller waits in a goroutine counted in
 // app.Wait before returning, so shutdown never passes Wait with a run to start.
-func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, generation uint64) ([]byte, error) {
+func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, copyTrack bool, generation uint64) ([]byte, error) {
 	// Shutdown may already be waiting on app.Wait if its HTTP grace period ran
 	// out, so a run must not be counted once shutdown has begun.
 	if !app.HLS.addWorkUnlessShuttingDown() {
@@ -163,9 +168,7 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 		flightKey := fmt.Sprintf("%s:g%d", cacheKey, generation)
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
 			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {
-				extractCtx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
-				defer cancel()
-				return app.convertSubtitleToWebVTT(extractCtx, ref)
+				return app.convertSubtitleToWebVTT(ref, copyTrack)
 			})
 		})
 		results <- singleflight.Result{Val: val, Err: err, Shared: shared}
@@ -185,22 +188,81 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 	return out, nil
 }
 
-// Uses the track's cached copy (a few KB) when there is one, else the media file
-// (all of it for Matroska). Never starts or waits for a copy.
-func (app *Application) convertSubtitleToWebVTT(ctx context.Context, ref subtitleTrackRef) ([]byte, error) {
+// Converts the track's copy (a few KB), making it first when copyTrack allows:
+// reading the media file (all of it for Matroska) then also serves every later
+// request and stream. Reads the media file directly when there is no copy to
+// convert. The copy has its own budget; subtitleExtractTimeout starts after it.
+func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
-	if cachePath != "" {
-		out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
-		if err == nil {
-			return out, nil
+	makeCopy := cachePath == "" && copyTrack
+	if makeCopy {
+		converted, err := app.convertSubtitleThroughTrackCopy(ref)
+		if err != nil {
+			app.Logger.Warn("new subtitle track copy could not be converted; reading the media file",
+				"track", ref.String(), "error", err)
+			return app.readSubtitleAsWebVTT(ref)
 		}
-		if ctx.Err() != nil {
-			return nil, err
+		if converted != nil {
+			return converted.vtt, nil
 		}
-		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
-			"track", ref.String(), "error", err)
+		// Joined a copy made for a stream, or none could be made.
+		cachePath = app.cachedSubtitleTrack(ref)
 	}
+	if cachePath == "" {
+		return app.readSubtitleAsWebVTT(ref)
+	}
+
+	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+	defer cancel()
+	out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
+	if err == nil {
+		return out, nil
+	}
+	if ctx.Err() != nil {
+		return nil, err
+	}
+	app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
+		"track", ref.String(), "error", err)
+	return app.readSubtitleAsWebVTT(ref)
+}
+
+func (app *Application) readSubtitleAsWebVTT(ref subtitleTrackRef) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+	defer cancel()
 	return app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+}
+
+type convertedSubtitleTrackCopy struct {
+	vtt []byte
+}
+
+// Nil without an error when no copy was made here: another caller's copy was
+// joined, or the cache cannot take one. The cues come from the copy before it is
+// published: any file's invalidation refuses a copy in progress (a scan commits
+// many), and the request must not then read the media file a second time.
+func (app *Application) convertSubtitleThroughTrackCopy(ref subtitleTrackRef) (*convertedSubtitleTrackCopy, error) {
+	val, err, _ := app.SubtitleTrackCopyGroup.Do(app.subtitleTrackCopyKey(ref), func() (any, error) {
+		made, ok := app.makeSubtitleTrackCopy(ref)
+		if !ok {
+			return nil, nil
+		}
+		defer func() { _ = os.Remove(made.tempPath) }()
+
+		ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+		defer cancel()
+		vtt, convertErr := app.convertCachedSubtitleToWebVTT(ctx, ref, made.tempPath)
+		// Published even if it would not convert: a stream can still use it.
+		app.publishSubtitleTrackCopy(ref, made)
+		if convertErr != nil {
+			return nil, convertErr
+		}
+		return &convertedSubtitleTrackCopy{vtt: vtt}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	converted, _ := val.(*convertedSubtitleTrackCopy)
+	return converted, nil
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.

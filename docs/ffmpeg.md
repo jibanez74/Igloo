@@ -386,9 +386,15 @@ ffmpeg -v error -i <source> -map 0:<absolute stream index> -c:s webvtt -f webvtt
 
 The early bitmap rejection list is PGS (`hdmv_pgs_subtitle`), DVD (`dvd_subtitle`), DVB (`dvb_subtitle`), and XSUB (`xsub`), returning `415`. This is not exhaustive classification of every unsupported subtitle codec: other unconvertible codecs can reach FFmpeg and fail with `500`. Escaped `\h` sequences in successful output become spaces. Cues of 1,400 bytes or more are sent gzip-compressed to a client whose `Accept-Encoding` accepts it; the Matroska subtitle stream is never compressed.
 
-Full, unshifted output is cached by media kind, physical file ID, and absolute stream index. Concurrent requests share an extraction detached from the first request, so a departing caller stops waiting without canceling others' work. Shutdown or the extraction timeout cancels it. Cache hits renew its idle lifetime. Invalidation advances a generation captured before source metadata resolution; extraction deduplication includes that generation, and cache publication and renewal are synchronized with invalidation. Older requests can finish with their original cues but cannot repopulate or renew the cache. Track copies are invalidated before the WebVTT generation advances, so new work cannot convert an invalidated copy. Eviction remains specific to the physical file and media kind; see the [settings table](#operational-settings-and-budgets).
+Full, unshifted output is cached by media kind, physical file ID, and absolute stream index. Concurrent requests share an extraction detached from the first request, so a departing caller stops waiting without canceling others' work, and a request sent again while it runs joins it rather than reading the file from the start. Shutdown or a budget running out cancels it. Cache hits renew its idle lifetime. Invalidation advances a generation captured before source metadata resolution; extraction deduplication includes that generation, and cache publication and renewal are synchronized with invalidation. Older requests can finish with their original cues but cannot repopulate or renew the cache. Track copies are invalidated before the WebVTT generation advances, so new work cannot convert an invalidated copy. Eviction remains specific to the physical file and media kind; see the [settings table](#operational-settings-and-budgets).
 
-At serve time, positive `start` subtracts the session offset, drops cues ending before it, and clamps a cue spanning it to zero. A cached Matroska track can supply conversion input without starting or waiting for a copy: the server probes the source container's start time, preserves cached timestamps with `-copyts`, and subtracts container start using `-output_ts_offset`. Unknown start time or failed conversion falls back to reading the source file. Do not assume all containers start at zero.
+A cache miss converts the track's [cached copy](#subtitle-track-cache) rather than the media file. The command above then takes the copy as input: the server probes the source container's start time, preserves the copy's timestamps with `-copyts`, and subtracts container start using `-output_ts_offset`. Do not assume all containers start at zero.
+
+When the track has no copy, the request makes one, so a single read of the media file answers it and serves every later WebVTT request and Matroska stream of that track. The copy follows the Matroska codec plan and has the track copy's own budget; the extraction budget in the [settings table](#operational-settings-and-budgets) covers only the conversion and the direct read below. This copy skips the cache gate and takes no extraction slot, because a viewer is waiting for the cues. A copy of the same track already being made is joined, not repeated, unless an invalidation came between the two: a request never takes cues from a copy begun before it. The cues are converted from the new copy before it enters the cache, so an invalidation that refuses the copy meanwhile (any file's does) still answers the request from that one read.
+
+The command above reads the media file directly when there is no copy to convert: the codec has no Matroska plan, no transcode directory is set or it is nearly full, the copy failed or reached its byte cap, or the start-time probe or the copy's conversion failed. A new copy that would not convert is still cached for streams.
+
+At serve time, positive `start` subtracts the session offset, drops cues ending before it, and clamps a cue spanning it to zero.
 
 ### Matroska streams
 
@@ -417,7 +423,7 @@ The stream has a request-owned FFmpeg process. Disconnect/shutdown cancels it; s
 
 ### Subtitle track cache
 
-After a source-backed Matroska stream stays open through the cache gate, the server schedules a full-file track extraction. Identical requests share an extraction. Extractions take one of two slots server-wide: a source of 8 GiB or more waits for the main slot, so large files are read one at a time, while a smaller source takes whichever slot frees first (preferring the second), so it never waits behind a large copy. At most two media files are read at once. WebVTT alone never schedules copies.
+After a source-backed Matroska stream stays open through the cache gate, the server schedules a full-file track extraction. Identical requests share an extraction. Extractions take one of two slots server-wide: a source of 8 GiB or more waits for the main slot, so large files are read one at a time, while a smaller source takes whichever slot frees first (preferring the second), so it never waits behind a large copy. Scheduled extractions read at most two media files at once. A [WebVTT](#webvtt) request for a track without a copy makes one outside the gate and the slots, sharing the file read with a scheduled extraction of the same track.
 
 Copies preserve source timestamps and use the Matroska codec plan above. They live at:
 
@@ -464,7 +470,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | Successful room-membership cache | 30 s | `watch_room_auth.go` |
 | HTTP shutdown grace | 10 s | Server shutdown |
 | HLS stderr tail | Last 20 lines | `ffmpeg_hls.go` |
-| WebVTT extraction / source-start probe | 60 s / 10 s within extraction | `subtitle_handler.go` |
+| WebVTT extraction (after any track copy) / source-start probe | 30 min / 10 s within extraction | `subtitle_handler.go` |
 | WebVTT cache idle TTL / sweep | 1 h / 10 min | Subtitle cache constants |
 | Subtitle stream slots / acquisition wait / `Retry-After` | 8 / 3 s / 2 s | `subtitle_stream_handler.go` |
 | Subtitle stream silence keepalive | 3 s at element boundaries | `subtitleStreamKeepalive` |

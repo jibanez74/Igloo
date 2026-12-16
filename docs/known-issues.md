@@ -37,17 +37,6 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-### Subtitle extraction gives up after 60 s on very large files
-
-`GET …/subtitles/{index}/web.vtt` extracts the track with FFmpeg under
-`subtitleExtractTimeout` (60 s, `server/cmd/api/subtitle_handler.go`). On 2026-12-14 the first
-request for an SRT track of a 7 GB 4K MKV (Cast Away, on swifty) took 40 s, so a larger or slower
-file can run out of time. FFmpeg is then killed and the request gets a 500 "failed to extract
-subtitle track". Nothing is cached after a failure (`generation_cache.go`), so each retry reads the
-file again from the start. The background track-copy cache (`subtitle_track_cache.go`, 30 s gate,
-3 h budget) makes later requests fast once its copy exists. Options: a larger budget, or answer
-the first request from the track copy once it is ready.
-
 ### Two seeks inside one settle window can lose the newer target
 
 Read from the code on 2026-12-16 and not reproduced. In HLS mode, `VideoPlayer.tsx` holds a far

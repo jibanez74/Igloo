@@ -129,7 +129,10 @@ type Application struct {
 	SubtitleStreamSlots chan struct{}
 	// One copy of a track is shared between streams that ask for it; the
 	// extract slots let one source (and one small source) copy at a time.
+	// CopyGroup shares the file read itself with WebVTT requests, which take
+	// no slot.
 	SubtitleTrackCacheGroup       singleflight.Group
+	SubtitleTrackCopyGroup        singleflight.Group
 	SubtitleTrackExtractSlot      chan struct{}
 	SubtitleTrackSmallExtractSlot chan struct{}
 	// Generation counts cache invalidations: a copy begun before one is not
