@@ -123,33 +123,23 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 	switch cfg {
 	case helpers.HARDWARE_ACCELERATION_DEVICE_CPU:
 		return decision
-	case helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA:
+	case helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA, helpers.HARDWARE_ACCELERATION_DEVICE_INTEL:
 		if !caps.Probed {
 			return decision
 		}
-		switch {
-		case !caps.SupportsEncoder("h264_nvenc"):
-			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = "ffmpeg does not list h264_nvenc"
-		case !caps.H264NVENCRuntimeUsable:
-			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = "h264_nvenc runtime probe failed"
-			if caps.H264NVENCProbeError != "" {
-				decision.Reason += ": " + caps.H264NVENCProbeError
-			}
+		encoder, usable, probeError := "h264_nvenc", caps.H264NVENCRuntimeUsable, caps.H264NVENCProbeError
+		if cfg == helpers.HARDWARE_ACCELERATION_DEVICE_INTEL {
+			encoder, usable, probeError = "h264_qsv", caps.H264QSVRuntimeUsable, caps.H264QSVProbeError
 		}
-	case helpers.HARDWARE_ACCELERATION_DEVICE_INTEL:
-		if caps.Probed {
-			switch {
-			case !caps.SupportsEncoder("h264_qsv"):
-				decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-				decision.Reason = "ffmpeg does not list h264_qsv"
-			case !caps.H264QSVRuntimeUsable:
-				decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-				decision.Reason = "h264_qsv runtime probe failed"
-				if caps.H264QSVProbeError != "" {
-					decision.Reason += ": " + caps.H264QSVProbeError
-				}
+		switch {
+		case !caps.SupportsEncoder(encoder):
+			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
+			decision.Reason = "ffmpeg does not list " + encoder
+		case !usable:
+			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
+			decision.Reason = encoder + " runtime probe failed"
+			if probeError != "" {
+				decision.Reason += ": " + probeError
 			}
 		}
 	case helpers.HARDWARE_ACCELERATION_DEVICE_APPLE:
