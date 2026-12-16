@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, type RefObject } from "react";
+import { useEffect, useReducer, useState, type Dispatch, type RefObject } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -33,7 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import type {
   LibraryMovieDetailsMovieType,
@@ -66,24 +66,31 @@ type MovieMetadataField = (typeof movieMetadataFields)[number];
 
 type MovieMetadataForm = Record<MovieMetadataField, string>;
 
-type MovieMetadataDirtyFields = Record<MovieMetadataField, boolean>;
-
 type MovieMetadataFormState = {
   baseline: MovieMetadataForm;
   draft: MovieMetadataForm;
-  dirty: MovieMetadataDirtyFields;
 };
 
 type MovieMetadataFormAction =
-  | {
-      type: "field";
-      field: MovieMetadataField;
-      value: string;
-    }
-  | {
-      type: "source";
-      baseline: MovieMetadataForm;
-    };
+  | { type: "field"; field: MovieMetadataField; value: string }
+  | { type: "source"; baseline: MovieMetadataForm };
+
+const MANUAL_FIELDS: {
+  field: MovieMetadataField;
+  label: string;
+  id: string;
+  type?: string;
+  placeholder?: string;
+}[] = [
+  { field: "title", label: "Title", id: "manual-title" },
+  { field: "year", label: "Year", id: "manual-year", type: "number" },
+  { field: "releaseDate", label: "Release Date", id: "manual-release-date", type: "date" },
+  { field: "certification", label: "Certification", id: "manual-certification", placeholder: "e.g. PG-13, R" },
+  { field: "language", label: "Language", id: "manual-language", placeholder: "e.g. en" },
+  { field: "tagLine", label: "Tagline", id: "manual-tagline" },
+  { field: "posterPath", label: "Poster Path", id: "manual-poster", placeholder: "/abcdef.jpg" },
+  { field: "backdropPath", label: "Backdrop Path", id: "manual-backdrop", placeholder: "/abcdef.jpg" },
+];
 
 function buildMovieMetadataForm(
   movie: LibraryMovieDetailsMovieType,
@@ -101,45 +108,11 @@ function buildMovieMetadataForm(
   };
 }
 
-function movieMetadataFormsEqual(
-  first: MovieMetadataForm,
-  second: MovieMetadataForm,
-) {
-  return movieMetadataFields.every((field) => first[field] === second[field]);
-}
-
-function buildDirtyFields(
-  draft: MovieMetadataForm,
-  baseline: MovieMetadataForm,
-): MovieMetadataDirtyFields {
-  return movieMetadataFields.reduce((dirty, field) => {
-    dirty[field] = draft[field] !== baseline[field];
-    return dirty;
-  }, {} as MovieMetadataDirtyFields);
-}
-
-function mergeBackingMetadataIntoDraft(
-  draft: MovieMetadataForm,
-  dirty: MovieMetadataDirtyFields,
-  nextBaseline: MovieMetadataForm,
-): MovieMetadataForm {
-  return movieMetadataFields.reduce((nextDraft, field) => {
-    nextDraft[field] = dirty[field] ? draft[field] : nextBaseline[field];
-    return nextDraft;
-  }, {} as MovieMetadataForm);
-}
-
 function createMovieMetadataFormState(
   movie: LibraryMovieDetailsMovieType,
 ): MovieMetadataFormState {
   const baseline = buildMovieMetadataForm(movie);
-  const draft = { ...baseline };
-
-  return {
-    baseline,
-    draft,
-    dirty: buildDirtyFields(draft, baseline),
-  };
+  return { baseline, draft: { ...baseline } };
 }
 
 function movieMetadataFormReducer(
@@ -147,37 +120,20 @@ function movieMetadataFormReducer(
   action: MovieMetadataFormAction,
 ): MovieMetadataFormState {
   if (action.type === "field") {
-    const draft = {
-      ...state.draft,
-      [action.field]: action.value,
-    };
-    const dirty = {
-      ...state.dirty,
-      [action.field]: action.value !== state.baseline[action.field],
-    };
-
-    return {
-      ...state,
-      draft,
-      dirty,
-    };
+    return { ...state, draft: { ...state.draft, [action.field]: action.value } };
   }
 
-  if (movieMetadataFormsEqual(state.baseline, action.baseline)) {
+  if (movieMetadataFields.every(field => state.baseline[field] === action.baseline[field])) {
     return state;
   }
 
-  const draft = mergeBackingMetadataIntoDraft(
-    state.draft,
-    state.dirty,
-    action.baseline,
-  );
+  // An edited field keeps its edit; the rest follow the refetched movie.
+  const draft = { ...action.baseline };
+  for (const field of movieMetadataFields) {
+    if (state.draft[field] !== state.baseline[field]) draft[field] = state.draft[field];
+  }
 
-  return {
-    baseline: action.baseline,
-    draft,
-    dirty: buildDirtyFields(draft, action.baseline),
-  };
+  return { baseline: action.baseline, draft };
 }
 
 function buildUpdateMovieMetadataRequest(
@@ -224,11 +180,7 @@ export default function EditMovieDialog({
       <DialogContent
         size="2xl"
         className={DIALOG_SCROLL_CONTENT_CLASS}
-        onCloseAutoFocus={(event) => {
-          if (!restoreFocusRef) return;
-          event.preventDefault();
-          focusDialogRestoreTarget(restoreFocusRef.current);
-        }}
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <DialogHeader className={DIALOG_SCROLL_HEADER_CLASS}>
           <DialogTitle>Edit Movie</DialogTitle>
@@ -379,116 +331,9 @@ function ManualTab({
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <FieldGroup label="Title" htmlFor="manual-title">
-          <Input
-            id="manual-title"
-            value={draft.title}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "title",
-                value: e.target.value,
-              })
-            }
-          />
-        </FieldGroup>
-        <FieldGroup label="Year" htmlFor="manual-year">
-          <Input
-            id="manual-year"
-            type="number"
-            value={draft.year}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "year",
-                value: e.target.value,
-              })
-            }
-          />
-        </FieldGroup>
-        <FieldGroup label="Release Date" htmlFor="manual-release-date">
-          <Input
-            id="manual-release-date"
-            type="date"
-            value={draft.releaseDate}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "releaseDate",
-                value: e.target.value,
-              })
-            }
-          />
-        </FieldGroup>
-        <FieldGroup label="Certification" htmlFor="manual-certification">
-          <Input
-            id="manual-certification"
-            value={draft.certification}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "certification",
-                value: e.target.value,
-              })
-            }
-            placeholder="e.g. PG-13, R"
-          />
-        </FieldGroup>
-        <FieldGroup label="Language" htmlFor="manual-language">
-          <Input
-            id="manual-language"
-            value={draft.language}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "language",
-                value: e.target.value,
-              })
-            }
-            placeholder="e.g. en"
-          />
-        </FieldGroup>
-        <FieldGroup label="Tagline" htmlFor="manual-tagline">
-          <Input
-            id="manual-tagline"
-            value={draft.tagLine}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "tagLine",
-                value: e.target.value,
-              })
-            }
-          />
-        </FieldGroup>
-        <FieldGroup label="Poster Path" htmlFor="manual-poster">
-          <Input
-            id="manual-poster"
-            value={draft.posterPath}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "posterPath",
-                value: e.target.value,
-              })
-            }
-            placeholder="/abcdef.jpg"
-          />
-        </FieldGroup>
-        <FieldGroup label="Backdrop Path" htmlFor="manual-backdrop">
-          <Input
-            id="manual-backdrop"
-            value={draft.backdropPath}
-            onChange={(e) =>
-              dispatchForm({
-                type: "field",
-                field: "backdropPath",
-                value: e.target.value,
-              })
-            }
-            placeholder="/abcdef.jpg"
-          />
-        </FieldGroup>
+        {MANUAL_FIELDS.map(spec => (
+          <ManualField key={spec.id} spec={spec} value={draft[spec.field]} dispatch={dispatchForm} />
+        ))}
       </div>
 
       <FieldGroup
@@ -521,6 +366,31 @@ function ManualTab({
         {saving ? "Saving…" : "Save Changes"}
       </Button>
     </div>
+  );
+}
+
+type ManualFieldProps = {
+  spec: (typeof MANUAL_FIELDS)[number];
+  value: string;
+  dispatch: Dispatch<MovieMetadataFormAction>;
+};
+
+// Its own component, so typing in one field leaves the others' inputs alone:
+// React writes a re-rendered input's value again, and the date input warns
+// about a timestamp every time.
+function ManualField({ spec, value, dispatch }: ManualFieldProps) {
+  const { field, label, id, type, placeholder } = spec;
+
+  return (
+    <FieldGroup label={label} htmlFor={id}>
+      <Input
+        id={id}
+        type={type}
+        value={value}
+        onChange={e => dispatch({ type: "field", field, value: e.target.value })}
+        placeholder={placeholder}
+      />
+    </FieldGroup>
   );
 }
 

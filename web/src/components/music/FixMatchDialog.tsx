@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import {
   fixMusicMatch,
   searchAlbumMatches,
@@ -105,14 +105,7 @@ export default function FixMatchDialog({
       <DialogContent
         size="2xl"
         className="max-h-[85vh] overflow-y-auto"
-        onCloseAutoFocus={
-          restoreFocusRef
-            ? event => {
-                event.preventDefault();
-                focusDialogRestoreTarget(restoreFocusRef.current);
-              }
-            : undefined
-        }
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <DialogHeader>
           <DialogTitle>{copy.heading}</DialogTitle>

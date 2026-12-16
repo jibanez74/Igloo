@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -47,17 +47,7 @@ export default function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
-        onCloseAutoFocus={
-          restoreFocusRef
-            ? event => {
-                event.preventDefault();
-                focusDialogRestoreTarget(
-                  restoreFocusRef.current,
-                  fallbackFocusRef?.current,
-                );
-              }
-            : undefined
-        }
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef, fallbackFocusRef)}
       >
         <AlertDialogHeader>
           <AlertDialogTitle tone="destructive">

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTimecode } from "@/lib/format";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 
 type Props = {
   open: boolean;
@@ -64,14 +64,7 @@ export default function ResumeDialog({
           event.preventDefault();
           resumeButtonRef.current?.focus({ preventScroll: true });
         }}
-        onCloseAutoFocus={
-          restoreFocusRef
-            ? event => {
-                event.preventDefault();
-                focusDialogRestoreTarget(restoreFocusRef.current);
-              }
-            : undefined
-        }
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
         onEscapeKeyDown={event => event.preventDefault()}
         onPointerDownOutside={event => event.preventDefault()}
         onInteractOutside={event => event.preventDefault()}

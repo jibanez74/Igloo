@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import TmdbMoviePicker from "@/components/movies/TmdbMoviePicker";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
@@ -86,14 +86,7 @@ export default function RequestMovieDialog({
       <DialogContent
         size="2xl"
         className="max-h-[85vh] overflow-y-auto"
-        onCloseAutoFocus={
-          restoreFocusRef
-            ? event => {
-                event.preventDefault();
-                focusDialogRestoreTarget(restoreFocusRef.current);
-              }
-            : undefined
-        }
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <DialogHeader>
           <DialogTitle>Request Movie</DialogTitle>

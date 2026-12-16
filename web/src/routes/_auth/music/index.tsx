@@ -420,8 +420,8 @@ function TracksTabContent() {
 
       <div className="mb-4 flex justify-end">
         <div className="flex flex-wrap justify-end gap-2">
-          <PlayAllButton />
-          <ShuffleButton />
+          <LibraryStartButton kind="play" />
+          <LibraryStartButton kind="shuffle" />
         </div>
       </div>
 
@@ -525,21 +525,41 @@ function VirtualizedTracksList({
   );
 }
 
+const LIBRARY_STARTS = {
+  play: {
+    start: "startPlayAllPlayback",
+    variant: "outline",
+    label: "Play all",
+    action: "start playback",
+    log: "Failed to start playback:",
+    icon: <Play className="size-4 fill-current" aria-hidden="true" />,
+  },
+  shuffle: {
+    start: "startShufflePlayback",
+    variant: "accent",
+    label: "Shuffle all",
+    action: "start shuffle",
+    log: "Failed to start shuffle playback:",
+    icon: <Shuffle className="size-4" aria-hidden="true" />,
+  },
+} as const;
+
 // Not `disabled`: a disabled media control leaves iOS VoiceOver's focus
 // order (§1.7).
-function PlayAllButton() {
+function LibraryStartButton({ kind }: { kind: keyof typeof LIBRARY_STARTS }) {
   const [isLoading, setIsLoading] = useState(false);
   const audioPlayer = useAudioPlayerActions();
+  const { start, variant, label, action, log, icon } = LIBRARY_STARTS[kind];
 
-  const handlePlayAll = async () => {
+  const handleStart = async () => {
     if (isLoading) return;
     setIsLoading(true);
 
     try {
-      await audioPlayer.startPlayAllPlayback();
+      await audioPlayer[start]();
     } catch (error) {
-      console.error("Failed to start playback:", error);
-      showActionFailed("start playback");
+      console.error(log, error);
+      showActionFailed(action);
     }
 
     setIsLoading(false);
@@ -547,56 +567,15 @@ function PlayAllButton() {
 
   return (
     <Button
-      variant="outline"
+      variant={variant}
       shape="pill"
-      onClick={handlePlayAll}
+      onClick={handleStart}
       aria-disabled={isLoading}
       className="min-h-10 aria-disabled:opacity-50"
-      aria-label="Play all tracks"
+      aria-label={`${label} tracks`}
     >
-      {isLoading ? (
-        <Spinner />
-      ) : (
-        <Play className="size-4 fill-current" aria-hidden="true" />
-      )}
-      <span>Play all</span>
-    </Button>
-  );
-}
-
-function ShuffleButton() {
-  const [isLoading, setIsLoading] = useState(false);
-  const audioPlayer = useAudioPlayerActions();
-
-  const handleShuffle = async () => {
-    if (isLoading) return;
-    setIsLoading(true);
-
-    try {
-      await audioPlayer.startShufflePlayback();
-    } catch (error) {
-      console.error("Failed to start shuffle playback:", error);
-      showActionFailed("start shuffle");
-    }
-
-    setIsLoading(false);
-  };
-
-  return (
-    <Button
-      variant="accent"
-      shape="pill"
-      onClick={handleShuffle}
-      aria-disabled={isLoading}
-      className="min-h-10 aria-disabled:opacity-50"
-      aria-label="Shuffle all tracks"
-    >
-      {isLoading ? (
-        <Spinner />
-      ) : (
-        <Shuffle className="size-4" aria-hidden="true" />
-      )}
-      <span>Shuffle all</span>
+      {isLoading ? <Spinner /> : icon}
+      <span>{label}</span>
     </Button>
   );
 }

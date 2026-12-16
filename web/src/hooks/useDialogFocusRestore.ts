@@ -31,6 +31,18 @@ export function focusDialogRestoreTarget(
   schedule(focus);
 }
 
+/** A dialog's `onCloseAutoFocus`: back to what opened it, or Radix's own return without one. */
+export function restoreFocusOnClose(
+  restoreFocusRef: RefObject<HTMLElement | null> | undefined,
+  fallbackRef?: RefObject<HTMLElement | null>,
+) {
+  return (event: Event) => {
+    if (!restoreFocusRef) return;
+    event.preventDefault();
+    focusDialogRestoreTarget(restoreFocusRef.current, fallbackRef?.current);
+  };
+}
+
 export function useDialogFocusRestore(options: Options = {}) {
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 

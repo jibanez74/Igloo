@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import WatchRoomInviteePicker from "@/components/watch-room/WatchRoomInviteePicker";
 
 type EditWatchRoomMembersDialogProps = {
@@ -70,11 +70,7 @@ export default function EditWatchRoomMembersDialog({
       <DialogContent
         size="xl"
         className="flex max-h-[90vh] flex-col overflow-hidden"
-        onCloseAutoFocus={event => {
-          if (!restoreFocusRef) return;
-          event.preventDefault();
-          focusDialogRestoreTarget(restoreFocusRef.current);
-        }}
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
         <form
           className="flex min-h-0 flex-1 flex-col"

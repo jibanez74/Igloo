@@ -28,7 +28,7 @@ import {
 } from "@/lib/playlist-kinds";
 import { unwrapString, unwrapStringOrUndefined } from "@/lib/nullable";
 import { playlistFieldsError } from "@/lib/form-validation";
-import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
 type CreateModeProps = {
@@ -196,14 +196,7 @@ function PlaylistForm({
 
   return (
     <DialogContent
-      onCloseAutoFocus={
-        restoreFocusRef
-          ? event => {
-              event.preventDefault();
-              focusDialogRestoreTarget(restoreFocusRef.current);
-            }
-          : undefined
-      }
+      onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
     >
       <DialogHeader>
         <DialogTitle>{config.title}</DialogTitle>
