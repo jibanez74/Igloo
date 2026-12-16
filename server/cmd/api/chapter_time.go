@@ -40,6 +40,5 @@ func normalizeChaptersStartTimes(
 			durationSec,
 		)
 	}
-
 	return normalized
 }

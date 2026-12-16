@@ -7,8 +7,5 @@ import "syscall"
 // session encodes the whole remaining film into a directory the next startup
 // deletes.
 func childProcessAttributes() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{
-		Setpgid:   true,
-		Pdeathsig: syscall.SIGKILL,
-	}
+	return &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 }

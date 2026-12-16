@@ -311,7 +311,6 @@ func isOptionalHTTPURL(value string) bool {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return false
 	}
-
 	return parsed.Hostname() != ""
 }
 

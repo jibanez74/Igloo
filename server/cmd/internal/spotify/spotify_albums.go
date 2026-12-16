@@ -27,7 +27,6 @@ func (c *Client) SearchAlbums(ctx context.Context, title string) ([]SimpleAlbum,
 	if results.Albums == nil {
 		return []SimpleAlbum{}, nil
 	}
-
 	return results.Albums.Items, nil
 }
 
@@ -81,6 +80,5 @@ func (c *Client) GetAlbum(ctx context.Context, id ID) (*FullAlbum, error) {
 		}
 		tracks = append(tracks, page.Items...)
 	}
-
 	return &FullAlbum{SimpleAlbum: details.SimpleAlbum, Tracks: tracks}, nil
 }

@@ -40,7 +40,6 @@ func (app *Application) movieStreamsFor(ctx context.Context, movieID int64) (mov
 		if err != nil {
 			return movieStreams{}, err
 		}
-
 		return movieStreams{Audio: audio, Subtitles: subtitles}, nil
 	})
 }

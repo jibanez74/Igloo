@@ -51,7 +51,6 @@ func LoadEnvFile(path string) error {
 			return fmt.Errorf("set env %s: %w", key, err)
 		}
 	}
-
 	return nil
 }
 
@@ -85,7 +84,6 @@ func parseEnvLine(line string) (string, string, bool, error) {
 	if err != nil {
 		return "", "", false, err
 	}
-
 	return key, parsedValue, true, nil
 }
 
@@ -117,7 +115,6 @@ func parseSingleQuotedEnvValue(value string) (string, error) {
 	if remainder != "" && !strings.HasPrefix(remainder, "#") {
 		return "", fmt.Errorf("unexpected text after single-quoted env value")
 	}
-
 	return value[1:end], nil
 }
 
@@ -158,7 +155,6 @@ func parseDoubleQuotedEnvValue(value string) (string, error) {
 			builder.WriteByte(ch)
 		}
 	}
-
 	return "", fmt.Errorf("unterminated double-quoted env value")
 }
 

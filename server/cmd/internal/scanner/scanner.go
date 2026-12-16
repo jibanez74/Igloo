@@ -26,7 +26,6 @@ func NormalizedScanCacheKey(parts ...string) string {
 	for _, part := range parts {
 		normalized = append(normalized, strings.ToLower(strings.TrimSpace(part)))
 	}
-
 	return strings.Join(normalized, "\x00")
 }
 
@@ -217,7 +216,6 @@ func WalkMediaLibraryContext(
 			}
 			return nil
 		}
-
 		return visitMediaFile(path, entry, validExts, onError, onFile)
 	})
 }

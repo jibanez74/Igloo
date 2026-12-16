@@ -103,7 +103,6 @@ func (s *HLSSession) setActualStartSec(startSec float64) {
 func (s *HLSSession) actualStartSec() float64 {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
-
 	return s.ActualStartSec
 }
 
@@ -124,14 +123,12 @@ func (s *HLSSession) awaitActualStart(ctx context.Context, maxWait time.Duration
 func (s *HLSSession) currentFinalPlaylist() string {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
-
 	return s.FinalPlaylist
 }
 
 func (s *HLSSession) exitStatus() (bool, error) {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
-
 	return s.Exited, s.ExitErr
 }
 
@@ -140,7 +137,6 @@ func (s *HLSSession) exitStatus() (bool, error) {
 func (s *HLSSession) failed() bool {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
-
 	return s.Exited && s.ExitErr != nil && !s.ExpectedStop
 }
 
@@ -149,7 +145,6 @@ func (s *HLSSession) failed() bool {
 func (s *HLSSession) stopped() bool {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
-
 	return s.ExpectedStop
 }
 
@@ -291,7 +286,6 @@ func normalizedHLSStartSec(startSec int, durationSec float64) int {
 	if float64(startSec) < durationSec {
 		return startSec
 	}
-
 	return max(0, int(durationSec)-hlsStartClampTailSec)
 }
 
@@ -316,7 +310,6 @@ func (app *Application) checkHLSTranscodeSpace(transcodeRoot string) error {
 		"free_bytes", freeBytes,
 		"required_bytes", uint64(hlsMinFreeTranscodeBytes),
 	)
-
 	return &hlsStorageCapacityError{
 		FreeBytes:     freeBytes,
 		RequiredBytes: hlsMinFreeTranscodeBytes,
@@ -645,7 +638,6 @@ func (app *Application) lookupPersonalHLSSession(ctx context.Context, params hls
 			return cached, target, err
 		}
 	}
-
 	return nil, target, nil
 }
 
@@ -848,7 +840,6 @@ func (app *Application) planHLSSession(
 		return nil, err
 	}
 	app.logHLSDecision(media, decision)
-
 	return &hlsSessionPlan{
 		params: hlsSessionStartParams{
 			Source:          *source,
@@ -1019,6 +1010,5 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		"checked_segments", validationSummary.CheckedSegments,
 		"checked_sync_samples", validationSummary.CheckedSyncSamples,
 	)
-
 	return session, nil
 }

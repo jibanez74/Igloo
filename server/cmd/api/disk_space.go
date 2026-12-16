@@ -12,6 +12,5 @@ func freeDiskBytes(path string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-
 	return stat.Bavail * uint64(stat.Bsize), nil
 }

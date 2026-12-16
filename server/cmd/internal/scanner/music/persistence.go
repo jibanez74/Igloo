@@ -47,7 +47,6 @@ func (s *Scanner) persistResolvedTrack(ctx context.Context, scan *musicScanConte
 	scan.trackIndex[filepath.Clean(resolved.params.FilePath)] = resolved.inspection.Fingerprint
 
 	scan.mergeFrom(txScan)
-
 	return trackID, nil
 }
 
@@ -250,7 +249,6 @@ func (s *Scanner) syncTrackMusicians(ctx context.Context, qtx *database.Queries,
 			return err
 		}
 	}
-
 	return nil
 }
 

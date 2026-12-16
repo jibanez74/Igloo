@@ -69,6 +69,5 @@ func (c *Client) SearchArtistByName(ctx context.Context, artistName string) (*Fu
 	if returned == nil {
 		return nil, newMatchError(info, nil)
 	}
-
 	return returned, nil
 }

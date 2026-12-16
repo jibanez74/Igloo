@@ -166,7 +166,6 @@ func rowImages[R any](rows []R, err error, imagesOf func(R) []image) ([]image, i
 	if hasImages {
 		lastID = images[len(images)-1].rowID
 	}
-
 	return images, lastID, len(rows), nil
 }
 
@@ -435,7 +434,6 @@ func managedDirs() []string {
 			dirs = append(dirs, c.dir)
 		}
 	}
-
 	return dirs
 }
 
@@ -474,7 +472,6 @@ func slug(s string) string {
 	if b.Len() == 0 {
 		return "untitled"
 	}
-
 	return b.String()
 }
 
@@ -501,7 +498,6 @@ func (c *column) sourceURL(tmdbBaseURL, source string) string {
 	if isSVG {
 		return ""
 	}
-
 	return tmdbBaseURL + "/" + c.size + "/" + file
 }
 
@@ -516,7 +512,6 @@ func remoteImageURL(source string) string {
 	if !isWeb || parsed.Host == "" || isSVG {
 		return ""
 	}
-
 	return source
 }
 
@@ -529,7 +524,6 @@ func parseLocalURL(value string) (rel, version string, ok bool) {
 	if !isLocal {
 		return "", "", false
 	}
-
 	return strings.Cut(rest, "?v=")
 }
 
@@ -556,7 +550,6 @@ func isManagedFile(dir, name string) bool {
 			return true
 		}
 	}
-
 	return false
 }
 
@@ -571,6 +564,5 @@ func isSlug(s string) bool {
 			return false
 		}
 	}
-
 	return true
 }

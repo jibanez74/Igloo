@@ -26,10 +26,7 @@ type rateLimiter struct {
 }
 
 func newRateLimiter() *rateLimiter {
-	return &rateLimiter{
-		buckets: make(map[string]rateBucket),
-		now:     time.Now,
-	}
+	return &rateLimiter{buckets: make(map[string]rateBucket), now: time.Now}
 }
 
 // A refused attempt gets the time left until the window ends; an allowed one
@@ -105,7 +102,6 @@ func clientIP(r *http.Request) string {
 	if ip := middleware.GetClientIP(r.Context()); ip != "" {
 		return ip
 	}
-
 	return remoteAddrIP(r.RemoteAddr)
 }
 

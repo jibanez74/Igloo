@@ -78,7 +78,6 @@ func sourceVideoBitRate(source playbackSource, primaryVideo *database.VideoStrea
 	if source.Size <= 0 || !source.Duration.Valid || source.Duration.Float64 <= 0 {
 		return 0
 	}
-
 	return int64(float64(source.Size) * 8 / source.Duration.Float64)
 }
 

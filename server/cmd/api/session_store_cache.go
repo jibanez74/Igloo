@@ -54,7 +54,6 @@ func (s *cachedSessionStore) Find(token string) ([]byte, bool, error) {
 	}
 
 	s.cache.SetDefault(token, data)
-
 	return data, true, nil
 }
 
@@ -73,13 +72,11 @@ func (s *cachedSessionStore) Commit(token string, b []byte, expiry time.Time) er
 	}
 
 	s.cache.Set(token, b, ttl)
-
 	return nil
 }
 
 func (s *cachedSessionStore) Delete(token string) error {
 	s.cache.Delete(token)
-
 	return s.store.Delete(token)
 }
 
@@ -121,6 +118,5 @@ func (c *memoSessionCodec) Decode(b []byte) (time.Time, map[string]any, error) {
 	}
 	c.decoded[string(b)] = decodedSession{deadline: deadline, values: maps.Clone(values)}
 	c.mu.Unlock()
-
 	return deadline, values, nil
 }

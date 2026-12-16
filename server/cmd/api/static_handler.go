@@ -58,7 +58,6 @@ func (app *Application) ServeStaticFiles(w http.ResponseWriter, r *http.Request)
 			app.Logger.Error("failed to stat static file", "error", err, "path", fullPath)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
-
 		return
 	}
 
@@ -161,7 +160,6 @@ func loadFrontendAssets(fsys fs.FS) map[string]*frontendAsset {
 		assets[path] = asset
 		return nil
 	})
-
 	return assets
 }
 
@@ -222,7 +220,6 @@ func frontendContentType(path string) string {
 	if contentType := mime.TypeByExtension(ext); contentType != "" {
 		return contentType
 	}
-
 	return "application/octet-stream"
 }
 

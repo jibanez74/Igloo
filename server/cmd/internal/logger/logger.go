@@ -45,7 +45,6 @@ func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 		} else {
 			handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 		}
-
 		return slog.New(handler), func() error { return nil }, nil
 	}
 
@@ -63,7 +62,6 @@ func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 		if os.IsNotExist(err) {
 			return nil, nil, fmt.Errorf("log directory does not exist: %s", cfg.LogDir)
 		}
-
 		return nil, nil, fmt.Errorf("failed to stat log directory: %w", err)
 	}
 
@@ -77,15 +75,11 @@ func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open log file: %w", err)
 	}
-
 	return slog.New(newFileHandler(rw, level)), rw.Close, nil
 }
 
 func newFileHandler(rw *rotatingWriter, level slog.Level) slog.Handler {
-	handler := slog.NewJSONHandler(rw, &slog.HandlerOptions{
-		Level: level,
-	})
-
+	handler := slog.NewJSONHandler(rw, &slog.HandlerOptions{Level: level})
 	return flushOnSevereHandler{Handler: handler, flush: rw.Flush}
 }
 

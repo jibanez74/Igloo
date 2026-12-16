@@ -696,7 +696,6 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, 
 	if ok {
 		return session, nil
 	}
-
 	return r.flight(ctx, roomHLSSessionKey(roomID), func() (*HLSSession, error) {
 		existing, found, getErr := r.liveRoom(roomID)
 		if getErr != nil {
@@ -767,7 +766,6 @@ func (r *hlsSessionRegistry) storeRoom(roomID int64, session *HLSSession) error 
 		cleanupHLSSession(session)
 		return fmt.Errorf("watch room %d: %w during hls session creation", roomID, errWatchRoomDeleted)
 	}
-
 	return nil
 }
 

@@ -186,7 +186,6 @@ func BuildSegmentWithFlags(videoSample []byte, videoFlags uint32, includeAudioNo
 
 	moof := Box("moof", append([][]byte{mfhdBox}, trafsWithOffsets...)...)
 	mdat := Box("mdat", mdatPayload)
-
 	return append(moof, mdat...)
 }
 
@@ -332,7 +331,6 @@ func videoSampleFlags(sample []byte) uint32 {
 
 		offset += naluLen
 	}
-
 	return nonIDRSampleFlags
 }
 
@@ -387,6 +385,5 @@ func Box(typ string, payloadParts ...[]byte) []byte {
 		copy(out[offset:], part)
 		offset += len(part)
 	}
-
 	return out
 }

@@ -68,7 +68,6 @@ func extractEmbeddedZstd(binaryName string, compressed []byte) (string, string, 
 		os.RemoveAll(tempDir)
 		return "", "", fmt.Errorf("failed to write %s binary: %w", binaryName, err)
 	}
-
 	return binPath, tempDir, nil
 }
 
@@ -132,7 +131,6 @@ func extractToCache(binaryName string, compressed []byte) (string, error) {
 	}
 
 	pruneStaleCacheEntries(filepath.Dir(dir), binaryName, filepath.Base(dir))
-
 	return binPath, nil
 }
 

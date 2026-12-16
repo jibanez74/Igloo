@@ -32,10 +32,7 @@ var matroskaCopySubtitleCodecs = map[string]bool{
 	"dvb_subtitle":      true,
 }
 
-var unconvertibleSubtitleCodecs = map[string]bool{
-	"dvb_teletext": true,
-	"arib_caption": true,
-}
+var unconvertibleSubtitleCodecs = map[string]bool{"dvb_teletext": true, "arib_caption": true}
 
 // A VobSub track is copied only out of Matroska, which keeps the palette in its
 // codec data; a player cannot draw it without one.

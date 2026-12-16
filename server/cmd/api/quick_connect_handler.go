@@ -193,7 +193,6 @@ func (app *Application) issueDeviceToken(w http.ResponseWriter, r *http.Request,
 	}
 
 	app.Logger.Info("device token issued", "user_id", userID, "device_id", device.ID)
-
 	return token, device, true
 }
 
@@ -205,10 +204,8 @@ func normalizeQuickConnectCode(code string) string {
 		if isSeparator {
 			return -1
 		}
-
 		return r
 	}
-
 	return strings.Map(stripSeparators, strings.ToUpper(strings.TrimSpace(code)))
 }
 

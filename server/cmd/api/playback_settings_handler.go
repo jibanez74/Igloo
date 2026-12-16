@@ -39,7 +39,6 @@ func hardwareAccelerationDeviceOrDefault(settings database.Setting) string {
 		settings.HardwareAccelerationDevice.String != "" {
 		return settings.HardwareAccelerationDevice.String
 	}
-
 	return helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 }
 
@@ -76,13 +75,11 @@ func playbackProfileCatalog() []playbackProfileResponse {
 			VideoMbps: cfg.VideoMbps,
 		})
 	}
-
 	return out
 }
 
 func (app *Application) mapPlaybackSettingsResponse(settings database.Setting) playbackSettingsResponse {
 	device := ffmpeg.ResolveHLSDevice(settings.HardwareAccelerationDevice.String, app.FFmpeg.Capabilities())
-
 	return playbackSettingsResponse{
 		Profiles:                            playbackProfileCatalog(),
 		ServerUploadMbps:                    helpers.Float64PtrFromNull(settings.ServerUploadMbps),
@@ -167,7 +164,6 @@ func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Re
 		if hardwareDevice != nil {
 			params.HardwareAccelerationDevice = helpers.NullString(*hardwareDevice)
 		}
-
 		return app.Queries.UpdatePlaybackServerSettings(r.Context(), params)
 	})
 	if err != nil {

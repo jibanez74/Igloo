@@ -23,6 +23,5 @@ func WriteFileAtomic(path string, src io.Reader) error {
 	if err != nil {
 		_ = os.Remove(tmp.Name())
 	}
-
 	return err
 }

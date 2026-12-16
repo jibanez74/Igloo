@@ -165,10 +165,7 @@ func (app *Application) GetShowSeasonEpisodes(w http.ResponseWriter, r *http.Req
 	_ = tx.Rollback()
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"season":   season,
-			"episodes": episodes,
-		},
+		Data: map[string]any{"season": season, "episodes": episodes},
 	})
 }
 

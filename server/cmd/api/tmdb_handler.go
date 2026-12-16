@@ -117,7 +117,6 @@ func (app *Application) searchTmdbMovies(ctx context.Context, payload tmdbSearch
 		if err != nil {
 			return nil, errors.New("failed to fetch movie from TMDB")
 		}
-
 		return app.mapTmdbSearchResults(ctx, []*tmdb.TmdbMovie{movie}), nil
 	}
 
@@ -147,7 +146,6 @@ func (app *Application) searchTmdbMovies(ctx context.Context, payload tmdbSearch
 	for _, candidate := range ranked {
 		mapped = append(mapped, candidate.Movie)
 	}
-
 	return app.mapTmdbSearchResults(ctx, mapped), nil
 }
 
@@ -265,7 +263,6 @@ func (app *Application) libraryMovieIDsByTmdbID(ctx context.Context, movies []*t
 			existing[row.TmdbID.Int64] = row.ID
 		}
 	}
-
 	return existing
 }
 
@@ -293,6 +290,5 @@ func (app *Application) mapTmdbSearchResults(ctx context.Context, movies []*tmdb
 
 		mapped = append(mapped, result)
 	}
-
 	return mapped
 }

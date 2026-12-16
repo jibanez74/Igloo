@@ -72,7 +72,6 @@ func ReleaseYear(releaseDate string) int {
 	if err != nil {
 		return 0
 	}
-
 	return parsed.Year()
 }
 
@@ -88,7 +87,6 @@ func Rank(results []tmdb.TmdbMovie, targetTitle string, targetYear int) []*Match
 	}
 
 	slices.SortFunc(scoredMatches, Compare)
-
 	return scoredMatches
 }
 
@@ -130,7 +128,6 @@ func scoreCandidate(normalizedTarget, targetSequel string, targetYear int, movie
 
 	score += min(movie.Popularity/25, 8)
 	score += min(movie.VoteAverage/2, 5)
-
 	return score
 }
 
@@ -188,7 +185,6 @@ func isTechnicalToken(token string) bool {
 		}
 		return true
 	}
-
 	return false
 }
 

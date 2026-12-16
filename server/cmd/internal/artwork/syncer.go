@@ -103,7 +103,6 @@ func New(deps Dependencies) *Syncer {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
-
 	return &Syncer{
 		queries:          deps.Queries,
 		logger:           deps.Logger,

@@ -31,7 +31,6 @@ func ParseFrameRate(s string) float64 {
 	if numErr != nil || denErr != nil || den == 0 {
 		return 0
 	}
-
 	return finiteFrameRate(num / den)
 }
 
@@ -39,7 +38,6 @@ func finiteFrameRate(rate float64) float64 {
 	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
 		return 0
 	}
-
 	return rate
 }
 
@@ -52,7 +50,6 @@ func ParseDurationSeconds(s string) (float64, bool) {
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
 		return 0, false
 	}
-
 	return seconds, true
 }
 
@@ -61,7 +58,6 @@ func ParseDurationMs(s string) (int64, error) {
 	if !ok {
 		return 0, fmt.Errorf("invalid duration: %q", s)
 	}
-
 	return int64(seconds * 1000), nil
 }
 
@@ -80,7 +76,6 @@ func ParseSlashNumbers(s string) (number, total int64, err error) {
 	if totalErr != nil {
 		total = 0
 	}
-
 	return number, total, nil
 }
 
@@ -113,6 +108,5 @@ func ParseDate(s string) (time.Time, error) {
 			return t, nil
 		}
 	}
-
 	return time.Time{}, fmt.Errorf("unable to parse date: %s", s)
 }

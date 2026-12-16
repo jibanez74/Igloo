@@ -137,7 +137,6 @@ func (s *Scanner) resolveLocalMovie(ctx context.Context, file scanner.ScanFile, 
 		Duration:  helpers.NullFloat64(durationSec),
 		RunTime:   helpers.NullInt64(int64(math.Round(durationSec / 60))),
 	}
-
 	return &localMovie{
 		baseline: baseline,
 		params:   params,

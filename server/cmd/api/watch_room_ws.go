@@ -99,9 +99,7 @@ type WatchRoomHub struct {
 }
 
 func NewWatchRoomHub() *WatchRoomHub {
-	return &WatchRoomHub{
-		sessions: make(map[int64]*watchRoomSession),
-	}
+	return &WatchRoomHub{sessions: make(map[int64]*watchRoomSession)}
 }
 
 func (state watchRoomPlaybackState) currentPosition(now time.Time) float64 {
@@ -130,10 +128,7 @@ func (hub *WatchRoomHub) getOrCreateSession(roomID int64) *watchRoomSession {
 	session = &watchRoomSession{
 		clients:      make(map[*watchRoomClient]bool),
 		connectedIDs: make(map[int64]bool),
-		state: watchRoomPlaybackState{
-			Paused:    true,
-			UpdatedAt: now,
-		},
+		state:        watchRoomPlaybackState{Paused: true, UpdatedAt: now},
 	}
 	hub.sessions[roomID] = session
 	return session
@@ -375,10 +370,7 @@ func (hub *WatchRoomHub) deleteRoom(roomID int64) {
 		return
 	}
 
-	data, err := json.Marshal(watchRoomServerEvent{
-		Type:   "room_deleted",
-		RoomID: roomID,
-	})
+	data, err := json.Marshal(watchRoomServerEvent{Type: "room_deleted", RoomID: roomID})
 
 	for _, client := range clients {
 		if err == nil {
@@ -537,7 +529,6 @@ func isAllowedWatchRoomDevOrigin(originURL *url.URL) bool {
 	if viteOrigin.Scheme == "" || viteOrigin.Host == "" {
 		return false
 	}
-
 	return sameWatchRoomOrigin(originURL, viteOrigin.Scheme, viteOrigin.Host)
 }
 
@@ -555,7 +546,6 @@ func isAllowedWatchRoomLocalDevOrigin(originURL *url.URL, requestHost string) bo
 	if err == nil {
 		requestHostName = parsedHost
 	}
-
 	return isLocalWatchRoomDevHost(originURL.Hostname()) &&
 		isLocalWatchRoomDevHost(requestHostName) &&
 		strings.EqualFold(originURL.Hostname(), requestHostName)
@@ -579,14 +569,11 @@ func isAllowedWatchRoomOrigin(r *http.Request) bool {
 		sameWatchRoomOrigin(originURL, "http", r.Host) {
 		return true
 	}
-
 	return isAllowedWatchRoomDevOrigin(originURL) ||
 		isAllowedWatchRoomLocalDevOrigin(originURL, r.Host)
 }
 
-var watchRoomUpgrader = websocket.Upgrader{
-	CheckOrigin: isAllowedWatchRoomOrigin,
-}
+var watchRoomUpgrader = websocket.Upgrader{CheckOrigin: isAllowedWatchRoomOrigin}
 
 // The largest valid client event is a few dozen bytes.
 const watchRoomReadLimit = 4 << 10

@@ -47,7 +47,6 @@ func (app *Application) movieStreamFile(ctx context.Context, movieID int64) (str
 		if err != nil {
 			return streamFile{}, err
 		}
-
 		return streamFile{
 			Path:        movie.FilePath,
 			Name:        movie.FileName,
@@ -64,7 +63,6 @@ func (app *Application) episodeStreamFile(ctx context.Context, episodeID int64) 
 		if err != nil {
 			return streamFile{}, err
 		}
-
 		return streamFile{
 			Path:        file.FilePath,
 			Name:        file.FileName,
@@ -108,7 +106,6 @@ func (app *Application) trackStreamFile(ctx context.Context, trackID int64) (str
 		if err != nil {
 			return streamFile{}, err
 		}
-
 		return streamFile{
 			Path:        track.FilePath,
 			Name:        track.FileName,
@@ -148,6 +145,5 @@ func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, name st
 	w.Header().Set("ETag", strongFileETag(stat))
 
 	http.ServeContent(w, r, name, stat.ModTime(), file)
-
 	return nil
 }

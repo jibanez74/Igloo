@@ -60,7 +60,6 @@ func newRotatingWriter(path string, maxBytes int64, flushInterval time.Duration)
 	}
 
 	go w.flushLoop()
-
 	return w, nil
 }
 
@@ -104,7 +103,6 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 	}
 
 	w.size += int64(n)
-
 	return n, nil
 }
 
@@ -136,7 +134,6 @@ func (w *rotatingWriter) rotate() error {
 	w.file = f
 	w.buf = bufio.NewWriter(f)
 	w.size = 0
-
 	return nil
 }
 
@@ -149,7 +146,6 @@ func (w *rotatingWriter) reopenAfterFailedRotate(rotateErr error) error {
 	w.file = f
 	w.buf = bufio.NewWriter(f)
 	w.size = 0
-
 	return rotateErr
 }
 
@@ -160,7 +156,6 @@ func (w *rotatingWriter) Flush() error {
 	if w.closed {
 		return fmt.Errorf("log writer is closed")
 	}
-
 	return w.buf.Flush()
 }
 

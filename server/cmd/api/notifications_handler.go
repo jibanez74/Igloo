@@ -46,7 +46,6 @@ func (app *Application) notificationViewerIsAdmin(w http.ResponseWriter, r *http
 		app.writeNotificationViewerError(w, r, userID, err)
 		return false, false
 	}
-
 	return isAdmin, true
 }
 
@@ -123,10 +122,7 @@ func (app *Application) ListNotifications(w http.ResponseWriter, r *http.Request
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"notifications": rows,
-			"unread_count":  unreadCount,
-		},
+		Data: map[string]any{"notifications": rows, "unread_count": unreadCount},
 	})
 }
 

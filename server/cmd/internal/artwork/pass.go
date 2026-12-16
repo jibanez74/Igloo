@@ -106,7 +106,6 @@ func (s *Syncer) target(img image) (target, bool) {
 	if sourceURL == "" {
 		return target{}, false
 	}
-
 	return target{
 		folder:  img.column.dir + "/" + img.key,
 		url:     sourceURL,
@@ -280,7 +279,6 @@ func (s *Syncer) listImages(ctx context.Context, pending bool) ([]image, error) 
 			afterID = lastID
 		}
 	}
-
 	return images, nil
 }
 
@@ -331,7 +329,6 @@ func (s *Syncer) listChanges(ctx context.Context, skipped map[string]string) (ma
 			}
 		}
 	}
-
 	return folders, images, nil
 }
 
@@ -422,7 +419,6 @@ func (s *Syncer) plan(staticDir string, images []image, skipped map[string]strin
 		jobs[stemPath] = job
 		p.downloads = append(p.downloads, job)
 	}
-
 	return p
 }
 
@@ -464,7 +460,6 @@ func (s *Syncer) apply(ctx context.Context, staticDir string, updates []update, 
 			kept[rel] = true
 		}
 	}
-
 	return applied, nil
 }
 
@@ -556,7 +551,6 @@ func (s *Syncer) downloadAll(ctx context.Context, staticDir string, p plan, libr
 		}
 	}
 	flush(true)
-
 	return downloaded, failed, applyErr
 }
 
@@ -583,7 +577,6 @@ func groupByHost(downloads []*download) []hostGroup {
 		}
 		groups[i].jobs = append(groups[i].jobs, job)
 	}
-
 	return groups
 }
 
@@ -612,7 +605,6 @@ func isPermanentDownloadFailure(err error) bool {
 		isClientSide := statusErr.StatusCode >= http.StatusBadRequest && statusErr.StatusCode < http.StatusInternalServerError
 		return isClientSide && statusErr.StatusCode != http.StatusTooManyRequests
 	}
-
 	return errors.Is(err, helpers.ErrUnsupportedImageType) || errors.Is(err, helpers.ErrImageTooLarge) || errors.Is(err, errLinkedKeyFolder)
 }
 
@@ -664,7 +656,6 @@ func (s *Syncer) prune(ctx context.Context, staticDir string, kept map[string]bo
 			_ = os.Remove(root)
 		}
 	}
-
 	return removed, complete
 }
 
@@ -690,7 +681,6 @@ func keyFolders(root, dir string, folders map[string]bool) ([]fs.DirEntry, error
 		}
 		entries = append(entries, fs.FileInfoToDirEntry(info))
 	}
-
 	return entries, nil
 }
 
@@ -729,7 +719,6 @@ func (s *Syncer) pruneFolder(dir, folder, key string, kept map[string]bool, stop
 	}
 	// Fails while anything is left; never RemoveAll: foreign files stay.
 	_ = os.Remove(folder)
-
 	return removed, complete
 }
 
@@ -750,7 +739,6 @@ func (s *Syncer) overlappingDirs(staticDir string, roots []string) map[string]st
 			overlapping[dir] = library
 		}
 	}
-
 	return overlapping
 }
 

@@ -14,7 +14,6 @@ func HashPassword(password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
 	return string(hashedPassword), nil
 }
 
@@ -31,6 +30,5 @@ func PasswordMatches(plainText, password string) (bool, error) {
 		}
 		return false, err
 	}
-
 	return true, nil
 }

@@ -133,7 +133,6 @@ func ResolveHLSAudioProfile(
 	if downmixed || !IsHLSOutputChannelLayout(layout, channels) {
 		layout = HLSDefaultChannelLayoutName(channels)
 	}
-
 	return HLSResolvedAudioProfile{
 		Codec:         request.Codec,
 		Encoder:       HLSAudioEncoder(request.Codec),

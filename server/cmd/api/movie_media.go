@@ -34,6 +34,5 @@ func primaryVideoStream(streams []database.VideoStream) *database.VideoStream {
 			return &streams[i]
 		}
 	}
-
 	return &streams[0]
 }

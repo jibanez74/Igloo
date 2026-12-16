@@ -54,7 +54,6 @@ func (app *Application) verifyCredentials(w http.ResponseWriter, r *http.Request
 		helpers.ErrorJSON(w, errors.New(invalidCredentialsMessage), http.StatusUnauthorized)
 		return user, false
 	}
-
 	return user, true
 }
 

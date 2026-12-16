@@ -301,10 +301,7 @@ func (app *Application) ToggleLikeMovie(w http.ResponseWriter, r *http.Request) 
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"movie_id": movieID,
-			"is_liked": isLiked,
-		},
+		Data: map[string]any{"movie_id": movieID, "is_liked": isLiked},
 	})
 }
 

@@ -98,6 +98,5 @@ func (t *tokenSource) fetch(ctx context.Context, httpClient *http.Client) (strin
 	if body.AccessToken == "" {
 		return "", 0, errors.New("spotify token response is missing access_token")
 	}
-
 	return body.AccessToken, body.ExpiresIn, nil
 }

@@ -99,7 +99,6 @@ func (t *StreamTags) UnmarshalJSON(data []byte) error {
 	t.Language = firstTagValue(values, "language", "lang")
 	t.Comment = firstTagValue(values, "comment")
 	t.Music = formatTagsFrom(values)
-
 	return nil
 }
 
@@ -147,7 +146,6 @@ func (t *FormatTags) UnmarshalJSON(data []byte) error {
 	}
 
 	*t = formatTagsFrom(values)
-
 	return nil
 }
 
@@ -237,7 +235,6 @@ func decodeTagValues(data []byte) (map[string]string, error) {
 
 		values[key] = text
 	}
-
 	return values, nil
 }
 
@@ -350,6 +347,5 @@ func (f *ffprobe) runMetadata(ctx context.Context, filePath string, args ...stri
 	if len(result.Streams) == 0 {
 		return nil, fmt.Errorf("no streams found in %s", filePath)
 	}
-
 	return &result, nil
 }

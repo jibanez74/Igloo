@@ -325,7 +325,6 @@ func legacyEffectiveHLSAudio(stream *database.AudioStream, copyAudio bool) *help
 			SampleRate:    int(stream.SampleRate.Int64),
 		}
 	}
-
 	return &helpers.HLSResolvedAudioProfile{
 		Codec:         helpers.HLSAudioCodecAAC,
 		Encoder:       helpers.HLS_LEGACY_AUDIO_ENCODER,
@@ -357,7 +356,6 @@ func isBrowserSafeH264RemuxCandidate(stream *database.VideoStream) (bool, string
 	if isInterlacedStream(stream) {
 		return false, fmt.Sprintf("requested remux is not supported for interlaced content (field_order %q)", stream.FieldOrder.String)
 	}
-
 	return true, ""
 }
 
@@ -370,15 +368,9 @@ func isRemuxCandidate(stream *database.VideoStream, videoCodecs helpers.HLSVideo
 }
 
 // 4:2:0 at 8 or 10 bits; Rext and multilayer profiles are left to a transcode.
-var remuxHEVCProfiles = map[string]bool{
-	"main":    true,
-	"main 10": true,
-}
+var remuxHEVCProfiles = map[string]bool{"main": true, "main 10": true}
 
-var remuxHEVCPixelFormats = map[string]bool{
-	"yuv420p":     true,
-	"yuv420p10le": true,
-}
+var remuxHEVCPixelFormats = map[string]bool{"yuv420p": true, "yuv420p10le": true}
 
 // Base-layer ids a copy plays as plain HEVC: HDR10 (1, 6), SDR (2), HLG (4). Id
 // 0 (profile 5) has none; its colors need Dolby Vision reshaping.
@@ -414,19 +406,12 @@ func isHEVCRemuxCandidate(stream *database.VideoStream) (bool, string) {
 	if unplayableBaseLayer {
 		return false, fmt.Sprintf("requested remux is not supported for Dolby Vision profile %d without a compatible base layer", stream.DvProfile.Int64)
 	}
-
 	return true, ""
 }
 
 func isNonBrowserH264Profile(profile string) bool {
 	profile = strings.ToLower(strings.TrimSpace(profile))
-	unsupportedMarkers := []string{
-		"10",
-		"4:2:2",
-		"422",
-		"4:4:4",
-		"444",
-	}
+	unsupportedMarkers := []string{"10", "4:2:2", "422", "4:4:4", "444"}
 	for _, marker := range unsupportedMarkers {
 		if strings.Contains(profile, marker) {
 			return true
@@ -449,6 +434,5 @@ func isNonBrowserH264PixelFormat(pixelFormat string) bool {
 	if pixelFormat == "" {
 		return false
 	}
-
 	return !browserSafeH264PixelFormats[pixelFormat]
 }

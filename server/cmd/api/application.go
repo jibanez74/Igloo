@@ -253,7 +253,6 @@ func InitApp() (initializedApp *Application, err error) {
 	app.initScanners(itunes.New())
 
 	app.InitRouter()
-
 	return &app, nil
 }
 

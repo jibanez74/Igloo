@@ -199,6 +199,5 @@ func envBool(name string, fallback bool) bool {
 		slog.Warn("invalid boolean value for env var, using fallback", "env", name, "value", value, "fallback", fallback)
 		return fallback
 	}
-
 	return parsed
 }

@@ -211,7 +211,6 @@ func (app *Application) openSubtitleStream(ctx context.Context, ref subtitleTrac
 			"track", ref.String(), "error", err)
 		_ = os.Remove(cachePath)
 	}
-
 	return app.startSubtitleStream(ctx, ffmpeg.SubtitleStreamParams{
 		InputPath:       ref.SourcePath,
 		StreamIndex:     ref.StreamIndex,
@@ -236,6 +235,5 @@ func (app *Application) startSubtitleStream(ctx context.Context, params ffmpeg.S
 		waitErr := stream.Wait()
 		return openedSubtitleStream{}, fmt.Errorf("read subtitle stream header: %w (ffmpeg: %v)", err, waitErr)
 	}
-
 	return openedSubtitleStream{stream: stream, src: src, header: header, cancel: cancel}, nil
 }

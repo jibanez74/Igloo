@@ -73,7 +73,6 @@ func (a SimpleAlbum) ReleaseDateTime() time.Time {
 	if placeholderYear {
 		return time.Time{}
 	}
-
 	return date
 }
 
