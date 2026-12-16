@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
@@ -438,7 +439,7 @@ func TestCancellationDuringDeferredWait(t *testing.T) {
 		case entered <- struct{}{}:
 		default:
 		}
-		return waitForMovieRetry(ctx, delay)
+		return helpers.SleepContext(ctx, delay)
 	}
 	done := make(chan struct{})
 	go func() { s.scan(root); close(done) }()

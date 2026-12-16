@@ -334,14 +334,3 @@ func (s *Scanner) retryDeferred(ctx context.Context, scan *movieScanContext, rep
 		s.processLocal(ctx, scan, report, files, indexes, deadline)
 	}
 }
-
-func waitForMovieRetry(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}

@@ -56,7 +56,7 @@ func (r *Reconciliation) MovedFrom(path string) (Move, bool) {
 	var pair []CatalogFile
 	for _, index := range r.moves[key] {
 		file := r.candidates[index]
-		seen := r.saw(file)
+		seen := r.Seen(file.Path)
 		if !seen && !r.moved[file.ID] {
 			pair = append(pair, file)
 		}
@@ -72,7 +72,7 @@ func (r *Reconciliation) MovedFrom(path string) (Move, bool) {
 }
 
 // MoveConfirmed re-keys inside a transaction once the old path is confirmed
-// missing, and confirms again right before commit, as DeleteConfirmed does: a
+// missing, and confirms again right before commit, as WhileMissing does: a
 // file still at its old path was copied or linked, not moved.
 func (r *Reconciliation) MoveConfirmed(
 	ctx context.Context,
@@ -82,7 +82,7 @@ func (r *Reconciliation) MoveConfirmed(
 	rekey func(*database.Queries) (bool, error),
 	committed func(),
 ) (bool, error) {
-	moved, err := r.whileMissing(ctx, tx, move.From, rekey, committed)
+	moved, err := r.WhileMissing(ctx, tx, move.From, rekey, committed)
 	if err != nil || !moved {
 		return false, err
 	}

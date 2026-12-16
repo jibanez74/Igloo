@@ -38,14 +38,12 @@ func (v TmdbVideoResult) ExtraVideoType() string {
 }
 
 func (v TmdbVideoResult) ExtraVideoSite() string {
-	switch strings.ToLower(strings.TrimSpace(v.Site)) {
-	case "youtube":
-		return "youtube"
-	case "vimeo":
-		return "vimeo"
-	default:
+	site := strings.ToLower(strings.TrimSpace(v.Site))
+	known := site == "youtube" || site == "vimeo"
+	if !known {
 		return "other"
 	}
+	return site
 }
 
 type ProductionCompany struct {
@@ -150,17 +148,7 @@ func (t *tmdbClient) GetTmdbMovieByID(ctx context.Context, movie *TmdbMovie) err
 
 	params := url.Values{"append_to_response": {"credits,videos,release_dates"}}
 
-	requestURL := t.requestURL(fmt.Sprintf("/movie/%d", movie.TmdbID), params)
-
-	bodyBytes, statusCode, err := t.getJSON(ctx, requestURL)
-	if err != nil {
-		return err
-	}
-	if statusCode != http.StatusOK {
-		return tmdbStatusError(statusCode, "unable to get movie from tmdb")
-	}
-
-	err = json.Unmarshal(bodyBytes, movie)
+	err := t.getDecoded(ctx, fmt.Sprintf("/movie/%d", movie.TmdbID), params, "unable to get movie from tmdb", movie)
 	if err != nil {
 		return err
 	}
@@ -251,25 +239,26 @@ func (t *tmdbClient) requestURL(path string, params url.Values) string {
 }
 
 func (t *tmdbClient) getMovieList(ctx context.Context, path string, params url.Values, statusFallback string) ([]TmdbMovie, error) {
-	requestURL := t.requestURL(path, params)
-	bodyBytes, statusCode, err := t.getJSON(ctx, requestURL)
-	if err != nil {
-		return nil, err
-	}
-	if statusCode != http.StatusOK {
-		return nil, tmdbStatusError(statusCode, statusFallback)
-	}
-
 	var response struct {
 		Results []TmdbMovie `json:"results"`
 	}
-
-	err = json.Unmarshal(bodyBytes, &response)
+	err := t.getDecoded(ctx, path, params, statusFallback, &response)
 	if err != nil {
 		return nil, err
 	}
-
 	return response.Results, nil
+}
+
+// getDecoded decodes a 200 body into out; any other status is an error.
+func (t *tmdbClient) getDecoded(ctx context.Context, path string, params url.Values, statusFallback string, out any) error {
+	body, statusCode, err := t.getJSON(ctx, t.requestURL(path, params))
+	if err != nil {
+		return err
+	}
+	if statusCode != http.StatusOK {
+		return tmdbStatusError(statusCode, statusFallback)
+	}
+	return json.Unmarshal(body, out)
 }
 
 func (t *tmdbClient) getJSON(ctx context.Context, requestURL string) ([]byte, int, error) {

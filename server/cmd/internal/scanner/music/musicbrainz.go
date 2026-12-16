@@ -114,12 +114,9 @@ func (s *Scanner) musicBrainzStage(ctx context.Context, ids []int64) error {
 	}
 	service := s.MusicBrainz(settings.MusicBrainzURL)
 	runID := now.UnixMilli()
-	albumID := func(row database.GetMusicAlbumMusicBrainzLookupRow) int64 { return row.ID }
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumMusicBrainzLookupRow, musicBrainzMatch]{
-		name: StageMusicBrainz, label: "MusicBrainz album", settings: settings, items: albums, id: albumID,
-		albums: func(_ context.Context, rows []database.GetMusicAlbumMusicBrainzLookupRow) ([]int64, error) {
-			return rowIDs(rows, albumID), nil
-		},
+		name: StageMusicBrainz, label: "MusicBrainz album", settings: settings, items: albums,
+		id: func(row database.GetMusicAlbumMusicBrainzLookupRow) int64 { return row.ID },
 		look: func(ctx context.Context, row database.GetMusicAlbumMusicBrainzLookupRow) (musicBrainzMatch, error) {
 			return s.lookUpMusicBrainz(ctx, service, row)
 		},
@@ -411,13 +408,12 @@ func (s *Scanner) saveMusicBrainz(ctx context.Context, runID int64, row database
 	keepsFixed := row.MatchLocked.Valid && match.release == nil
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumMusicBrainzLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
-		if current.MatchLocked != row.MatchLocked || musicBrainzBasis(current) != musicBrainzBasis(row) {
+		stale := gone || current.MatchLocked != row.MatchLocked || musicBrainzBasis(current) != musicBrainzBasis(row)
+		if stale {
 			return nil
 		}
 		saved = true

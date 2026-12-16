@@ -16,7 +16,7 @@ func (s *Scanner) cleanupMissingMovie(ctx context.Context, scan *movieScanContex
 
 func (s *Scanner) deleteMissingMovie(ctx context.Context, scan *movieScanContext, reconciliation *scanner.Reconciliation, file scanner.CatalogFile) (bool, error) {
 	var roomIDs []int64
-	deleted, err := reconciliation.DeleteConfirmed(ctx, s.tx, file, func(qtx *database.Queries) (bool, error) {
+	deleted, err := reconciliation.WhileMissing(ctx, s.tx, file, func(qtx *database.Queries) (bool, error) {
 		var err error
 		roomIDs, err = qtx.ListWatchRoomIDsByMovieID(ctx, file.ID)
 		if err != nil {

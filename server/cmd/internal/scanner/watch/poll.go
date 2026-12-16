@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -383,21 +384,9 @@ func (p *poller) observe(path string) {
 }
 
 func (p *poller) forget(directory string) {
-	for path := range p.dirs {
-		if scanner.PathWithin(directory, path) {
-			delete(p.dirs, path)
-		}
-	}
-	for path := range p.settling {
-		if scanner.PathWithin(directory, path) {
-			delete(p.settling, path)
-		}
-	}
-	for path := range p.held {
-		if scanner.PathWithin(directory, path) {
-			delete(p.held, path)
-		}
-	}
+	maps.DeleteFunc(p.dirs, func(path string, _ *polledDir) bool { return scanner.PathWithin(directory, path) })
+	maps.DeleteFunc(p.settling, func(path string, _ scanner.FileFingerprint) bool { return scanner.PathWithin(directory, path) })
+	maps.DeleteFunc(p.held, func(path string, _ changeKind) bool { return scanner.PathWithin(directory, path) })
 }
 
 func (p *poller) settle() bool {

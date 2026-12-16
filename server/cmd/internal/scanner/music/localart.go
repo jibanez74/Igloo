@@ -267,33 +267,23 @@ func (s *Scanner) albumArtSources(ctx context.Context, art *localArt, albumID in
 	})
 
 	for _, folder := range folders {
-		owned, err := art.ownsFolder(ctx, s.Queries, albumID, folder)
-		if err != nil {
-			return nil, nil, err
-		}
-		if owned {
-			images, skipped, err := folderImages(folder)
+		discFolders := discs[folder]
+		slices.Sort(discFolders)
+		// The album folder first, then its disc folders.
+		for _, candidate := range append([]string{folder}, discFolders...) {
+			owned, err := art.ownsFolder(ctx, s.Queries, albumID, candidate)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !owned {
+				continue
+			}
+			images, skipped, err := folderImages(candidate)
 			if err != nil {
 				return nil, nil, err
 			}
 			unreadable = errors.Join(unreadable, skipped)
 			sources = append(sources, images...)
-		}
-		discFolders := discs[folder]
-		slices.Sort(discFolders)
-		for _, disc := range discFolders {
-			owned, err := art.ownsFolder(ctx, s.Queries, albumID, disc)
-			if err != nil {
-				return nil, nil, err
-			}
-			if owned {
-				images, skipped, err := folderImages(disc)
-				if err != nil {
-					return nil, nil, err
-				}
-				unreadable = errors.Join(unreadable, skipped)
-				sources = append(sources, images...)
-			}
 		}
 	}
 
@@ -515,15 +505,16 @@ func (s *Scanner) copyAlbumArt(ctx context.Context, art *localArt, albumID int64
 	return localCopy{dir: dir, name: name, url: url}, nil
 }
 
-// Writes through a handle createManagedDir verified, so a folder swapped for a
-// link after its check cannot lead the write elsewhere; the same bytes copied
-// before keep their file, which the column may point at and is never rewritten.
+// Writes through a handle openManagedDir created and verified, so a folder
+// swapped for a link after its check cannot lead the write elsewhere; the same
+// bytes copied before keep their file, which the column may point at and is
+// never rewritten.
 func saveManagedCopy(staticDir, rel, stem string, content []byte) (string, error) {
 	ext, err := helpers.ImageExtension(content[:min(len(content), 512)])
 	if err != nil {
 		return "", err
 	}
-	dir, err := createManagedDir(staticDir, rel)
+	dir, err := openManagedDir(staticDir, rel, true)
 	if err != nil {
 		return "", err
 	}
@@ -556,31 +547,6 @@ func saveManagedCopy(staticDir, rel, stem string, content []byte) (string, error
 		return "", err
 	}
 	return stem + ext, nil
-}
-
-func createManagedDir(staticDir, rel string) (*os.Root, error) {
-	_, err := helpers.GetOrCreateDir(staticDir)
-	if err != nil {
-		return nil, err
-	}
-	current, err := os.OpenRoot(staticDir)
-	if err != nil {
-		return nil, err
-	}
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		err := current.Mkdir(part, 0o755)
-		if err != nil && !errors.Is(err, fs.ErrExist) {
-			_ = current.Close()
-			return nil, err
-		}
-		next, err := openRealDir(current, part)
-		_ = current.Close()
-		if err != nil {
-			return nil, err
-		}
-		current = next
-	}
-	return current, nil
 }
 
 // Opens without blocking: a FIFO put in the file's place would hold a plain
@@ -751,7 +717,7 @@ func localCoverMissing(staticDir, value string) bool {
 // since the check cannot lead the removal out of the managed folders. rel
 // itself, when a link, is removed as one.
 func removeUnder(staticDir, rel string) error {
-	parent, err := openManagedDir(staticDir, filepath.Dir(rel))
+	parent, err := openManagedDir(staticDir, filepath.Dir(rel), false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -763,7 +729,7 @@ func removeUnder(staticDir, rel string) error {
 }
 
 func removeOtherFiles(staticDir, rel, keep string) {
-	dir, err := openManagedDir(staticDir, rel)
+	dir, err := openManagedDir(staticDir, rel, false)
 	if err != nil {
 		return
 	}
@@ -787,8 +753,15 @@ func removeOtherFiles(staticDir, rel, keep string) {
 
 // Each handle must be the very directory its parent names: os.Root alone
 // follows a link that stays inside its root, so a folder swapped for a link to
-// a library elsewhere in the static directory would pass.
-func openManagedDir(staticDir, rel string) (*os.Root, error) {
+// a library elsewhere in the static directory would pass. create makes missing
+// folders on the way.
+func openManagedDir(staticDir, rel string, create bool) (*os.Root, error) {
+	if create {
+		_, err := helpers.GetOrCreateDir(staticDir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	current, err := os.OpenRoot(staticDir)
 	if err != nil {
 		return nil, err
@@ -797,6 +770,14 @@ func openManagedDir(staticDir, rel string) (*os.Root, error) {
 		return current, nil
 	}
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if create {
+			err := current.Mkdir(part, 0o755)
+			failed := err != nil && !errors.Is(err, fs.ErrExist)
+			if failed {
+				_ = current.Close()
+				return nil, err
+			}
+		}
 		next, err := openRealDir(current, part)
 		_ = current.Close()
 		if err != nil {

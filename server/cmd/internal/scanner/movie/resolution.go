@@ -147,16 +147,11 @@ func (s *Scanner) resolveLocalMovie(ctx context.Context, file scanner.ScanFile, 
 }
 
 func movieTitleYear(path string) helpers.TitleYear {
-	titleYear, err := helpers.TitleAndYearFromFileName(filepath.Base(path))
+	baseName := filepath.Base(path)
+	titleYear, err := helpers.TitleAndYearFromFileName(baseName)
 	if err != nil {
-		baseName := filepath.Base(path)
-		ext := filepath.Ext(baseName)
-		titleYear = helpers.TitleYear{
-			Title: strings.TrimSuffix(baseName, ext),
-			Year:  0,
-		}
+		return helpers.TitleYear{Title: strings.TrimSuffix(baseName, filepath.Ext(baseName))}
 	}
-
 	return titleYear
 }
 

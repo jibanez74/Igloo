@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -429,12 +430,7 @@ func tmdbKey(id sql.NullInt64) string {
 func managedDirs() []string {
 	var dirs []string
 	for _, c := range columns {
-		known := false
-		for _, dir := range dirs {
-			if dir == c.dir {
-				known = true
-			}
-		}
+		known := slices.Contains(dirs, c.dir)
 		if !known {
 			dirs = append(dirs, c.dir)
 		}

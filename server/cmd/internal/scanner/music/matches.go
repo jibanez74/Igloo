@@ -106,19 +106,6 @@ func saveAppleAlbum(ctx context.Context, qtx *database.Queries, albumID int64, a
 	return qtx.ReconcileMusicAlbumProviderTotal(ctx, albumID)
 }
 
-func (s *Scanner) noteProviderStop(report *scanReport, breaker *scanner.ProviderBreaker, reported *bool, provider, reason string) bool {
-	if !breaker.Stopped {
-		return false
-	}
-	if !*reported {
-		*reported = true
-		s.Logger.Warn("provider lookups stopped for this scan", "run", report.status.RunID, "provider", provider)
-		report.Issue("", scanner.PhaseEnrichment, reason)
-		s.publish(report)
-	}
-	return true
-}
-
 func (s *Scanner) persistEnrichment(ctx context.Context, scan *musicScanContext, persist func(*database.Queries, *musicScanContext) error) error {
 	txScan := scan.clone()
 	err := s.tx.Run(ctx, func(qtx *database.Queries) error {

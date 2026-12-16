@@ -2,6 +2,7 @@ package watch
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"igloo/cmd/internal/scanner"
@@ -201,15 +202,7 @@ func (p *pending) take(now time.Time, inspect inspectFunc) []batchItem {
 	for _, item := range ready {
 		delete(p.paths, item.rel)
 	}
-	slices.SortFunc(ready, func(a, b batchItem) int {
-		if a.rel < b.rel {
-			return -1
-		}
-		if a.rel > b.rel {
-			return 1
-		}
-		return 0
-	})
+	slices.SortFunc(ready, func(a, b batchItem) int { return strings.Compare(a.rel, b.rel) })
 	return ready
 }
 

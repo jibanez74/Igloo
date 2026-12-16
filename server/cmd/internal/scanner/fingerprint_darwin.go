@@ -6,7 +6,7 @@ import (
 	"syscall"
 )
 
-func fingerprintFromInfo(info os.FileInfo) FileFingerprint {
+func FingerprintOf(info os.FileInfo) FileFingerprint {
 	stat := info.Sys().(*syscall.Stat_t)
 	return FileFingerprint{
 		Size: info.Size(), MtimeNS: info.ModTime().UnixNano(),

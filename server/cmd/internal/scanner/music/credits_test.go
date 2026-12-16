@@ -349,9 +349,10 @@ func TestSplitFeaturedFindsEveryMarker(t *testing.T) {
 		{"(feat. B) C", "(feat. B) C", ""},
 	}
 	for _, tc := range cases {
-		main, featured := splitFeatured(tc.value)
+		main, clauses := featuredClauses(tc.value)
+		featured := strings.Join(clauses, " & ")
 		if main != tc.main || featured != tc.featured {
-			t.Errorf("splitFeatured(%q) = %q, %q, want %q, %q", tc.value, main, featured, tc.main, tc.featured)
+			t.Errorf("featuredClauses(%q) = %q, %q, want %q, %q", tc.value, main, featured, tc.main, tc.featured)
 		}
 	}
 }

@@ -106,9 +106,6 @@ func (s *Scanner) coverArtStage(ctx context.Context, ids []int64) error {
 	return runLookupStage(ctx, s, lookupStage[database.GetMusicAlbumCoverArtLookupRow, coverArtFound]{
 		name: StageCoverArt, label: "cover art", settings: settings, items: albums, art: true,
 		id: func(row database.GetMusicAlbumCoverArtLookupRow) int64 { return row.ID },
-		albums: func(_ context.Context, rows []database.GetMusicAlbumCoverArtLookupRow) ([]int64, error) {
-			return rowIDs(rows, func(row database.GetMusicAlbumCoverArtLookupRow) int64 { return row.ID }), nil
-		},
 		look: func(ctx context.Context, row database.GetMusicAlbumCoverArtLookupRow) (coverArtFound, error) {
 			return s.lookUpCoverArt(ctx, fanart, row, now)
 		},
@@ -160,16 +157,14 @@ func (s *Scanner) saveCoverArt(ctx context.Context, runID int64, row database.Ge
 	status, changed := musicStatusUnmatched, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicAlbumCoverArtLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			status = lookupSkipped
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// A match fixed meanwhile gave the album another release group: what
 		// was found for this one is not its.
-		if current.MusicbrainzReleaseGroupID != row.MusicbrainzReleaseGroupID {
+		stale := gone || current.MusicbrainzReleaseGroupID != row.MusicbrainzReleaseGroupID
+		if stale {
 			status = lookupSkipped
 			return nil
 		}

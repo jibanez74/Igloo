@@ -11,8 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"igloo/cmd/internal/helpers"
 )
 
 // ChangeQuietPeriod replaces FileQuietPeriod for watcher runs: the watcher
@@ -229,7 +227,7 @@ func walkChanges(
 			}
 			continue
 		}
-		err = visitChangedFile(path, entry, validExts, onError, onFile)
+		err = visitMediaFile(path, fs.FileInfoToDirEntry(entry), validExts, onError, onFile)
 		if err != nil {
 			return err
 		}
@@ -274,26 +272,4 @@ func walkChangedDirectory(
 		onError(directory, fmt.Errorf("error walking directory: %w", err))
 	}
 	return nil
-}
-
-func visitChangedFile(path string, entry fs.FileInfo, validExts map[string]bool, onError func(path string, err error), onFile func(ScanFile) error) error {
-	ext := helpers.FileExtension(path)
-	if !validExts[ext] {
-		return nil
-	}
-	info := entry
-	isSymlink := entry.Mode()&fs.ModeSymlink != 0
-	if isSymlink {
-		var err error
-		info, err = os.Stat(path)
-		if err != nil {
-			onError(path, fmt.Errorf("failed to get file info for %s: %w", path, err))
-			return nil
-		}
-	}
-	regular := info.Mode().IsRegular()
-	if !regular {
-		return nil
-	}
-	return onFile(ScanFile{Path: path, Ext: ext, Size: info.Size()})
 }

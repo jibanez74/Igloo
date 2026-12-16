@@ -8,6 +8,7 @@ import (
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/logger"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/tmdb"
@@ -70,7 +71,7 @@ func New(deps Dependencies) *Scanner {
 	}
 	return &Scanner{
 		Dependencies: deps,
-		waitForRetry: waitForMovieRetry,
+		waitForRetry: helpers.SleepContext,
 		launcher:     scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
 		tx:           scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
 		mountPoints:  scanner.MountPoints,

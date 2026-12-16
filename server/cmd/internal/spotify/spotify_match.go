@@ -187,11 +187,6 @@ func normalizeComparisonText(value string) string {
 		case unicode.IsLetter(r) || unicode.IsDigit(r):
 			builder.WriteRune(unicode.ToLower(r))
 			lastWasSpace = false
-		case unicode.IsSpace(r):
-			if !lastWasSpace {
-				builder.WriteByte(' ')
-				lastWasSpace = true
-			}
 		default:
 			if !lastWasSpace {
 				builder.WriteByte(' ')

@@ -53,7 +53,7 @@ func (s *Scanner) spotifyService(settings LookupSettings) SpotifyService {
 	return s.Spotify(settings.SpotifyClientID, settings.SpotifyClientSecret)
 }
 
-func spotifyDue(status sql.NullString, retryAfter sql.NullInt64, now time.Time) bool {
+func retryDue(status sql.NullString, retryAfter sql.NullInt64, now time.Time) bool {
 	switch {
 	case !status.Valid:
 		return true
@@ -81,7 +81,7 @@ func needsSpotifyAlbum(row database.GetMusicAlbumSpotifyLookupRow, now time.Time
 	case row.MbStatus.String == musicStatusMatched || row.MatchedReleaseID.Valid:
 		return false
 	}
-	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
+	return retryDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
 }
 
 func claimedOutcome(spotifyID string) *resolvedMatch {
@@ -178,9 +178,6 @@ func (s *Scanner) spotifyAlbumStage(ctx context.Context, ids []int64) error {
 		name: StageSpotify, label: "Spotify album", settings: settings, items: albums, art: true,
 		classify: spotifyapi.ProviderFailure,
 		id:       func(row database.GetMusicAlbumSpotifyLookupRow) int64 { return row.ID },
-		albums: func(_ context.Context, rows []database.GetMusicAlbumSpotifyLookupRow) ([]int64, error) {
-			return rowIDs(rows, func(row database.GetMusicAlbumSpotifyLookupRow) int64 { return row.ID }), nil
-		},
 		look: func(ctx context.Context, row database.GetMusicAlbumSpotifyLookupRow) (spotifyAlbumFound, error) {
 			return lookUpSpotifyAlbum(ctx, service, row)
 		},
@@ -339,16 +336,15 @@ func (s *Scanner) saveSpotifyAlbum(ctx context.Context, runID int64, now time.Ti
 	var invalidated []int64
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		album, err := q.GetMusicAlbumSpotifyLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// Besides this stage only Fix match sets the id. A fix can run beside
 		// the stage or a scan, so the album as the stage read it must still
 		// be the album as it is.
-		if album.SpotifyID != row.SpotifyID || album.MatchLocked != row.MatchLocked {
+		stale := gone || album.SpotifyID != row.SpotifyID || album.MatchLocked != row.MatchLocked
+		if stale {
 			return nil
 		}
 		status = musicStatusFailed
@@ -547,7 +543,7 @@ func failPendingTracks(ctx context.Context, q *database.Queries, runID, albumID 
 		return err
 	}
 	for _, row := range rows {
-		if !spotifyDue(row.Status, row.RetryAfter, now) {
+		if !retryDue(row.Status, row.RetryAfter, now) {
 			continue
 		}
 		err = saveProviderOutcome(ctx, q, runID, musicProviderSpotify, musicEntityTrack, row.ID, &resolvedMatch{status: musicStatusFailed})
@@ -587,7 +583,7 @@ func pairAlbumTracks(rows []database.MusicAlbumTracksToLinkRow, tracks []spotify
 		// have changed, and the match is judged on what it pairs now.
 		unjudged := !gone && row.Status.String == musicStatusUnmatched
 		switch {
-		case gone && row.Status.String == musicStatusFailed && !spotifyDue(row.Status, row.RetryAfter, now):
+		case gone && row.Status.String == musicStatusFailed && !retryDue(row.Status, row.RetryAfter, now):
 			continue
 		case !row.Status.Valid || row.Status.String == musicStatusFailed || unlisted || unjudged:
 			result.pending = append(result.pending, row)
@@ -705,7 +701,7 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 		return false
 	}
 	if row.SpotifyID.Valid {
-		return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
+		return retryDue(row.SpotifyStatus, row.SpotifyRetryAfter, now)
 	}
 	if musicmatch.IsVariousArtists(row.Name) {
 		return false
@@ -733,7 +729,7 @@ func needsSpotifyArtist(row database.GetMusicianLookupRow, keylessOn, fanartOn b
 			return false
 		}
 	}
-	return spotifyDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
+	return retryDue(row.SpotifyStatus, row.SpotifyRetryAfter, now) || spotifyClaimed(row.SpotifyStatus, row.SpotifyReason)
 }
 
 type spotifyArtistFound struct {
@@ -809,16 +805,14 @@ func (s *Scanner) saveSpotifyArtist(ctx context.Context, runID int64, row databa
 	changed, skipped := false, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			skipped = true
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// An artist that lost its last credit during the search, as a
 		// deleted album takes them, is not looked up.
-		if !current.Credited || current.SpotifyID != row.SpotifyID || current.MatchLocked != row.MatchLocked {
+		stale := gone || !current.Credited || current.SpotifyID != row.SpotifyID || current.MatchLocked != row.MatchLocked
+		if stale {
 			skipped = true
 			return nil
 		}

@@ -211,16 +211,14 @@ func (s *Scanner) saveArtistSearch(ctx context.Context, runID int64, row databas
 	changed, skipped := false, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			skipped = true
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
 		// An id set meanwhile, as by the credits of an album an admin fixed,
 		// is surer than a search by name.
-		if current.MatchLocked.Valid || current.MusicbrainzID.Valid {
+		stale := gone || current.MatchLocked.Valid || current.MusicbrainzID.Valid
+		if stale {
 			skipped = true
 			return nil
 		}
@@ -356,14 +354,12 @@ func (s *Scanner) saveArtistArt(ctx context.Context, runID int64, row database.G
 	status, changed := musicStatusUnmatched, false
 	err := s.tx.Run(ctx, func(q *database.Queries) error {
 		current, err := q.GetMusicianLookup(ctx, row.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			status = lookupSkipped
-			return nil
-		}
-		if err != nil {
+		gone := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !gone {
 			return err
 		}
-		if current.MusicbrainzID != row.MusicbrainzID {
+		stale := gone || current.MusicbrainzID != row.MusicbrainzID
+		if stale {
 			status = lookupSkipped
 			return nil
 		}
