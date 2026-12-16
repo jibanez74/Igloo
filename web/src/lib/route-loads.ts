@@ -1,3 +1,5 @@
+import type { QueryClient, QueryExecuteOptions, QueryKey } from "@tanstack/react-query";
+
 type LoaderCause = "enter" | "stay" | "preload";
 
 /**
@@ -24,4 +26,12 @@ async function settle(load: Promise<unknown>) {
   } catch {
     // Reported by the page's query.
   }
+}
+
+/** A loader's read: cached data of any age, a fetch only when there is none. */
+export function loadStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
+  queryClient: QueryClient,
+  options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
+) {
+  return queryClient.query({ ...options, staleTime: "static" });
 }

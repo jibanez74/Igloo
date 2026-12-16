@@ -13,6 +13,7 @@ import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
 import { playSearchSchema, type PlaySearchParams } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
+import { loadStatic } from "@/lib/route-loads";
 
 const PLAY_MOVIE_FALLBACK_HEAD = routeHead("Playing Movie");
 
@@ -33,10 +34,7 @@ export const Route = createFileRoute("/_auth/movies/$id/play")({
       queryClient: context.queryClient,
       media: movieMediaRef(movieId),
       ensureDetails: () =>
-        context.queryClient.query({
-          ...libraryMovieDetailsQueryOpts(movieId),
-          staleTime: "static",
-        }),
+        loadStatic(context.queryClient, libraryMovieDetailsQueryOpts(movieId)),
       deps,
     });
     if (search) {

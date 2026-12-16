@@ -36,16 +36,14 @@ import type {
   LibraryMovieProductionCompanyType,
   MovieDetailsType,
 } from "@/types/movies";
+import { loadStatic } from "@/lib/route-loads";
 
 export const Route = createFileRoute("/_auth/movies/in-theaters/$id")({
   loader: async ({ context, params }) => {
     const movieId = parseRouteId(params.id);
     if (movieId == null) return { movie: null };
 
-    const res = await context.queryClient.query({
-      ...movieDetailsQueryOpts(movieId),
-      staleTime: "static",
-    });
+    const res = await loadStatic(context.queryClient, movieDetailsQueryOpts(movieId));
     const movie = res.error ? null : res.data.movie;
 
     return {

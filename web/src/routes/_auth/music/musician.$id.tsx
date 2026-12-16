@@ -60,6 +60,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { MusicianAlbumType, MusicianDetailsResponseType } from "@/types/music";
 import type { PlayableTrackData } from "@/types/audio-player";
+import { loadStatic } from "@/lib/route-loads";
 
 type MusicianHeadData = {
   name: string;
@@ -84,10 +85,7 @@ export const Route = createFileRoute("/_auth/music/musician/$id")({
     if (musicianId == null) return { musician: null };
 
     warmLikedTrackIds(context.queryClient);
-    const res = await context.queryClient.query({
-      ...musicianDetailsQueryOpts(musicianId),
-      staleTime: "static",
-    });
+    const res = await loadStatic(context.queryClient, musicianDetailsQueryOpts(musicianId));
     if (res.error || !res.data.musician) return { musician: null };
 
     return {

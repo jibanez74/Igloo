@@ -23,7 +23,6 @@ type ChapterMenuProps = {
   chapters: PlaybackChapterType[];
   currentTimeSec: number;
   onSelectChapter: (startTimeSec: number, title: string) => void;
-  portalContainer?: HTMLElement | null;
 };
 
 // Unmemoized: a scan of a few dozen chapters is cheaper than caching.
@@ -43,7 +42,6 @@ export default function ChapterMenu({
   chapters,
   currentTimeSec,
   onSelectChapter,
-  portalContainer,
 }: ChapterMenuProps) {
   if (chapters.length === 0) return null;
 
@@ -64,7 +62,6 @@ export default function ChapterMenu({
       <DropdownMenuContent
         side="top"
         align="center"
-        container={portalContainer}
         className={cn(MOTION_PLAYER_CHROME_PANEL_CLASS, "max-h-72 overflow-y-auto")}
       >
         {chapters.map((chapter, index) => {

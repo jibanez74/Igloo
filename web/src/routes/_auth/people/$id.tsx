@@ -42,6 +42,7 @@ import { personSearchSchema } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
 import type { PersonData, PersonTitle } from "@/types/people";
+import { loadStatic } from "@/lib/route-loads";
 
 export const Route = createFileRoute("/_auth/people/$id")({
   validateSearch: personSearchSchema,
@@ -59,10 +60,7 @@ export const Route = createFileRoute("/_auth/people/$id")({
   loader: async ({ context, params }) => {
     const id = parseRouteId(params.id);
     if (id == null) return { person: null };
-    const response = await context.queryClient.query({
-      ...personQueryOpts(id),
-      staleTime: "static",
-    });
+    const response = await loadStatic(context.queryClient, personQueryOpts(id));
     return { person: response.error ? null : response.data.person };
   },
   head: ({ loaderData }) =>

@@ -40,7 +40,7 @@ import {
   type MoviesSearchParams,
 } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
-import { loadOnEntry } from "@/lib/route-loads";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import PageHeader from "@/components/shared/PageHeader";
 
 const MOVIES_HEAD = routeHead(
@@ -70,46 +70,26 @@ export const Route = createFileRoute("/_auth/movies/")({
   }) => {
     const { queryClient } = context;
     const promises: Promise<unknown>[] = [
-      queryClient.query({ ...moviesStatsQueryOpts(), staleTime: "static" }),
+      loadStatic(queryClient, moviesStatsQueryOpts()),
     ];
     if (tab === "all") {
       promises.push(
-        queryClient.query({
-          ...moviesLibraryQueryOpts(allPage, MOVIES_PER_PAGE, sort),
-          staleTime: "static",
-        }),
+        loadStatic(queryClient, moviesLibraryQueryOpts(allPage, MOVIES_PER_PAGE, sort)),
       );
     }
     if (tab === "genres") {
-      promises.push(queryClient.query({
-        ...moviesGenresQueryOpts(),
-        staleTime: "static",
-      }));
+      promises.push(loadStatic(queryClient, moviesGenresQueryOpts()));
       if (genreId != null && genreId > 0) {
         promises.push(
-          queryClient.query({
-            ...moviesByGenreQueryOpts(
-              genreId,
-              genresPage,
-              MOVIES_PER_PAGE,
-              sort,
-            ),
-            staleTime: "static",
-          }),
+          loadStatic(queryClient, moviesByGenreQueryOpts(genreId, genresPage, MOVIES_PER_PAGE, sort)),
         );
       }
     }
     if (tab === "playlists") {
       promises.push(
         playlistsView === "liked"
-          ? queryClient.query({
-              ...likedMoviesQueryOpts(playlistsPage, MOVIES_PER_PAGE, sort),
-              staleTime: "static",
-            })
-          : queryClient.query({
-              ...moviePlaylistsQueryOpts(),
-              staleTime: "static",
-            }),
+          ? loadStatic(queryClient, likedMoviesQueryOpts(playlistsPage, MOVIES_PER_PAGE, sort))
+          : loadStatic(queryClient, moviePlaylistsQueryOpts()),
       );
     }
     await loadOnEntry(cause, promises);

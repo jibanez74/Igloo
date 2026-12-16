@@ -37,7 +37,7 @@ import type { TrackListItemType } from "@/types/music";
 import { searchPatcher, searchSearchSchema } from "@/lib/route-search";
 import { nounForCount, pluralize } from "@/lib/format";
 import { routeHead } from "@/lib/route-head";
-import { loadOnEntry } from "@/lib/route-loads";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
 
@@ -88,18 +88,12 @@ export const Route = createFileRoute("/_auth/search/")({
     const { queryClient } = context;
     if (tab === "all") {
       await loadOnEntry(cause, [
-        queryClient.query({
-          ...searchAllQueryOpts(trimmed),
-          staleTime: "static",
-        }),
+        loadStatic(queryClient, searchAllQueryOpts(trimmed)),
       ]);
       return;
     }
 
-    const results = queryClient.query({
-      ...searchCategoryQueryOpts(tab, trimmed, page, SEARCH_PER_PAGE),
-      staleTime: "static",
-    });
+    const results = loadStatic(queryClient, searchCategoryQueryOpts(tab, trimmed, page, SEARCH_PER_PAGE));
     // Only an entered URL can be out of range.
     if (cause === "stay") {
       await loadOnEntry(cause, [results]);

@@ -16,7 +16,7 @@ import { showDetailsSearchSchema } from "@/lib/route-search";
 import { parseRouteId } from "@/lib/route-id";
 import { crewSectionLabels } from "@/lib/crew";
 import { showHead, type MediaHeadData } from "@/lib/route-head";
-import { loadOnEntry } from "@/lib/route-loads";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { prepareYouTubeExtrasForDisplay } from "@/lib/format";
 import {
@@ -53,15 +53,9 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
     // A URL naming its season starts its episodes beside the details; query()
     // below joins the request in flight.
     if (season != null) {
-      void context.queryClient.query({
-        ...showSeasonEpisodesQueryOpts(showId, season),
-        staleTime: "static",
-      });
+      void loadStatic(context.queryClient, showSeasonEpisodesQueryOpts(showId, season));
     }
-    const details = await context.queryClient.query({
-      ...showDetailsQueryOpts(showId),
-      staleTime: "static",
-    });
+    const details = await loadStatic(context.queryClient, showDetailsQueryOpts(showId));
 
     if (details.error) return { show: null };
     const detailsShow = details.data?.show;
@@ -92,10 +86,7 @@ export const Route = createFileRoute("/_auth/tv-shows/$id/")({
     }
 
     await loadOnEntry(cause, [
-      context.queryClient.query({
-        ...showSeasonEpisodesQueryOpts(showId, selected),
-        staleTime: "static",
-      }),
+      loadStatic(context.queryClient, showSeasonEpisodesQueryOpts(showId, selected)),
     ]);
 
     return { show };

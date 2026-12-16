@@ -35,19 +35,17 @@ export async function mockYouTubePlayer(
         playerCreations += 1;
 
         window.setTimeout(() => {
-          const target = this as unknown as YT.Player;
-
           if (failFirstLoad && playerCreations === 1) {
             this.events.onError?.({
               data: window.YT.PlayerError.HTML5_ERROR,
-              target,
+              target: this,
             });
             return;
           }
 
-          this.events.onReady?.({ target });
+          this.events.onReady?.({ target: this });
           if (autoplayBlocked && options.playerVars?.autoplay === 1) {
-            this.events.onAutoplayBlocked?.({ target });
+            this.events.onAutoplayBlocked?.({ target: this });
           }
         }, 0);
       }
@@ -76,7 +74,7 @@ export async function mockYouTubePlayer(
         this.state = window.YT.PlayerState.PLAYING;
         this.events.onStateChange?.({
           data: this.state,
-          target: this as unknown as YT.Player,
+          target: this,
         });
       }
 
@@ -84,7 +82,7 @@ export async function mockYouTubePlayer(
         this.state = window.YT.PlayerState.PAUSED;
         this.events.onStateChange?.({
           data: this.state,
-          target: this as unknown as YT.Player,
+          target: this,
         });
       }
 
@@ -108,7 +106,7 @@ export async function mockYouTubePlayer(
     }
 
     window.YT = {
-      Player: FakePlayer as unknown as typeof YT.Player,
+      Player: FakePlayer,
       PlayerState: {
         UNSTARTED: -1,
         ENDED: 0,

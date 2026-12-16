@@ -29,36 +29,19 @@ declare global {
 
     interface PlayerVars {
       autoplay?: 0 | 1;
-      cc_lang_pref?: string;
-      cc_load_policy?: 0 | 1;
-      color?: "red" | "white";
       controls?: 0 | 1;
-      disablekb?: 0 | 1;
       enablejsapi?: 0 | 1;
-      end?: number;
-      fs?: 0 | 1;
-      hl?: string;
-      iv_load_policy?: 1 | 3;
-      list?: string;
-      listType?: "playlist" | "search" | "user_uploads";
-      loop?: 0 | 1;
       modestbranding?: 0 | 1;
       origin?: string;
-      playlist?: string;
       playsinline?: 0 | 1;
       rel?: 0 | 1;
-      start?: number;
-      widget_referrer?: string;
     }
 
     interface PlayerEvents {
       onReady?: (event: PlayerEvent) => void;
       onStateChange?: (event: OnStateChangeEvent) => void;
-      onPlaybackQualityChange?: (event: OnPlaybackQualityChangeEvent) => void;
-      onPlaybackRateChange?: (event: OnPlaybackRateChangeEvent) => void;
       onError?: (event: OnErrorEvent) => void;
       onAutoplayBlocked?: (event: PlayerEvent) => void;
-      onApiChange?: (event: PlayerEvent) => void;
     }
 
     interface PlayerEvent {
@@ -67,14 +50,6 @@ declare global {
 
     interface OnStateChangeEvent extends PlayerEvent {
       data: PlayerState;
-    }
-
-    interface OnPlaybackQualityChangeEvent extends PlayerEvent {
-      data: string;
-    }
-
-    interface OnPlaybackRateChangeEvent extends PlayerEvent {
-      data: number;
     }
 
     interface OnErrorEvent extends PlayerEvent {
@@ -86,7 +61,6 @@ declare global {
 
       playVideo(): void;
       pauseVideo(): void;
-      stopVideo(): void;
       seekTo(seconds: number, allowSeekAhead?: boolean): void;
 
       mute(): void;
@@ -95,33 +69,11 @@ declare global {
       setVolume(volume: number): void;
       getVolume(): number;
 
-      setSize(width: number, height: number): void;
-
-      getPlaybackRate(): number;
-      setPlaybackRate(suggestedRate: number): void;
-      getAvailablePlaybackRates(): number[];
-
-      nextVideo(): void;
-      previousVideo(): void;
-      playVideoAt(index: number): void;
-
       getDuration(): number;
       getCurrentTime(): number;
-      getVideoLoadedFraction(): number;
       getPlayerState(): PlayerState;
-      getVideoUrl(): string;
-      getVideoEmbedCode(): string;
-
-      getPlaylist(): string[];
-      getPlaylistIndex(): number;
 
       destroy(): void;
-      getIframe(): HTMLIFrameElement;
-
-      cueVideoById(videoId: string, startSeconds?: number): void;
-      loadVideoById(videoId: string, startSeconds?: number): void;
-      cueVideoByUrl(mediaContentUrl: string, startSeconds?: number): void;
-      loadVideoByUrl(mediaContentUrl: string, startSeconds?: number): void;
     }
   }
 

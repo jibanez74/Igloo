@@ -10,6 +10,7 @@ import {
   WatchRoomLoading,
   WatchRoomUnavailable,
 } from "@/components/watch-room/WatchRoomStatus";
+import { loadStatic } from "@/lib/route-loads";
 
 const WATCH_ROOM_FALLBACK_HEAD = routeHead("Watch Room");
 
@@ -27,10 +28,7 @@ export const Route = createFileRoute("/_auth/watch-rooms/$id")({
   loader: async ({ context, params: { id } }) => {
     if (id === null) return { movieTitle: null };
 
-    const res = await context.queryClient.query({
-      ...watchRoomQueryOpts(id),
-      staleTime: "static",
-    });
+    const res = await loadStatic(context.queryClient, watchRoomQueryOpts(id));
     const playbackMode = res.error ? undefined : res.data.room?.playback_mode;
     if (playbackMode && playbackMode !== "direct") preloadHlsLight();
 

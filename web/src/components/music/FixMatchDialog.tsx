@@ -10,8 +10,7 @@ import {
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
 import {
-  fixAlbumMatch,
-  fixMusicianMatch,
+  fixMusicMatch,
   searchAlbumMatches,
   searchMusicianMatches,
 } from "@/lib/api";
@@ -85,10 +84,7 @@ export default function FixMatchDialog({
     const request = {};
     pendingFix.current = request;
     const session = sessionStamp();
-    const response =
-      target.kind === "album"
-        ? await fixAlbumMatch(target.id, body)
-        : await fixMusicianMatch(target.id, body);
+    const response = await fixMusicMatch(target.kind, target.id, body);
     if (sessionEndedSince(session)) return;
 
     if (response.error) {

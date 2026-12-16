@@ -18,7 +18,6 @@ import type { TmdbSearchMoviesRequest, TmdbSearchResultType } from "@/types/movi
 
 type TmdbMoviePickerProps = {
   confirmLabel: string;
-  confirmVariant?: "default" | "accent";
   initialTitle: string;
   initialTmdbId?: string;
   initialYear?: string;
@@ -43,7 +42,6 @@ const selectTitleFromStart = (event: FocusEvent<HTMLInputElement>) => {
 
 export default function TmdbMoviePicker({
   confirmLabel,
-  confirmVariant = "accent",
   initialTitle,
   initialTmdbId = "",
   initialYear = "",
@@ -228,7 +226,7 @@ export default function TmdbMoviePicker({
       <Button
         onClick={handleConfirm}
         disabled={selectedResult == null || confirming || isSelectedBlocked}
-        variant={confirmVariant}
+        variant="accent"
         className="w-full"
       >
         {confirming && <Spinner />}

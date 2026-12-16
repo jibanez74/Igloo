@@ -16,6 +16,7 @@ import { routeHead } from "@/lib/route-head";
 import { playSearchSchema, type PlaySearchParams } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import type { UpNextItem } from "@/types/playback";
+import { loadStatic } from "@/lib/route-loads";
 
 const PLAY_EPISODE_FALLBACK_HEAD = routeHead("Playing Episode");
 
@@ -38,10 +39,7 @@ export const Route = createFileRoute(
       queryClient: context.queryClient,
       media: episodeMediaRef(episodeId),
       ensureDetails: () =>
-        context.queryClient.query({
-          ...showEpisodeQueryOpts(episodeId),
-          staleTime: "static",
-        }),
+        loadStatic(context.queryClient, showEpisodeQueryOpts(episodeId)),
       deps,
     });
     if (search) {
