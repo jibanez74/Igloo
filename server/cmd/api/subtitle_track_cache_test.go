@@ -1092,7 +1092,11 @@ func TestSubtitleWebVTT_JoinsACopyAlreadyBeingMadeForAStream(t *testing.T) {
 	ref := testTrackRef(movieID, sourcePath)
 	cachePath := expectedCachePath(t, app, ref)
 	startCopy(app, ref)
-	<-started
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream's copy never started")
+	}
 
 	served := make(chan *httptest.ResponseRecorder, 1)
 	go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
@@ -1169,6 +1173,105 @@ func TestSubtitleWebVTT_ARequestAfterAnInvalidationDoesNotJoinAnOlderCopy(t *tes
 	if err != nil || string(content) != "copied track" {
 		t.Fatalf("the newer copy was not published: %q, %v", content, err)
 	}
+	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+}
+
+// A request that resolved the file before a rescan can still hold the path it
+// had then, which another file may since have taken; cues read from it must
+// not reach a request for the path the file has now.
+func TestConvertSubtitleThroughTrackCopy_SharesOnlyAReadOfTheSamePathAndPlan(t *testing.T) {
+	tests := []struct {
+		name   string
+		differ func(t *testing.T, ref *subtitleTrackRef)
+	}{
+		{
+			name: "another path",
+			differ: func(t *testing.T, ref *subtitleTrackRef) {
+				ref.SourcePath = filepath.Join(t.TempDir(), "moved source.mkv")
+				err := os.WriteFile(ref.SourcePath, []byte("media bytes"), 0o644)
+				must.NoErr(t, err, "write the moved source")
+			},
+		},
+		{
+			name:   "another plan",
+			differ: func(t *testing.T, ref *subtitleTrackRef) { ref.ConvertToSubRip = true },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			release, open := releaseCopiesAtCleanup(t)
+			started := make(chan ffmpeg.SubtitleExtractParams, 2)
+			app.FFmpeg = &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+				started <- params
+				<-release
+				return copyingTracks(ctx, params)
+			}}
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			earlier := testTrackRef(movieID, sourcePath)
+			current := earlier
+			tt.differ(t, &current)
+			waitStart := func(want subtitleTrackRef) {
+				t.Helper()
+				select {
+				case params := <-started:
+					if params.SourcePath != want.SourcePath || params.ConvertToSubRip != want.ConvertToSubRip {
+						t.Fatalf("copy read %+v, want the read of %+v", params, want)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("no copy of its own started for %+v", want)
+				}
+			}
+
+			app.Wait.Go(func() { _, _ = app.convertSubtitleThroughTrackCopy(earlier) })
+			waitStart(earlier)
+			app.Wait.Go(func() { _, _ = app.convertSubtitleThroughTrackCopy(current) })
+			waitStart(current)
+			open()
+		})
+	}
+}
+
+// Shutdown stops the copy; the request must not answer it by starting a read
+// of the whole media file.
+func TestSubtitleWebVTT_ShutdownDuringItsCopyStartsNoOtherRead(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	started := make(chan struct{}, 1)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		_ = os.WriteFile(params.OutputPath, []byte("half a track"), 0o644)
+		started <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+
+	served := make(chan *httptest.ResponseRecorder, 1)
+	go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy never started")
+	}
+	app.HLS.beginShutdown()
+	var recorder *httptest.ResponseRecorder
+	select {
+	case recorder = <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not end the request")
+	}
+	app.Wait.Wait()
+
+	must.Status(t, recorder, http.StatusInternalServerError)
+	if fake.SubtitleCallCount() != 0 || len(fake.CachedSubtitleCalls()) != 0 {
+		t.Fatalf("media file conversions %d, copy conversions %d, want neither after shutdown began",
+			fake.SubtitleCallCount(), len(fake.CachedSubtitleCalls()))
+	}
+	requireNoFile(t, cachePath)
 	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
 }
 

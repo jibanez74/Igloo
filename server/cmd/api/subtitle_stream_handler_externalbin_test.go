@@ -180,7 +180,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {
 				t.Fatalf("WebVTT differs:\nmedia file:\n%s\nnew copy:\n%s", fromMediaFile, fromNewCopy)
 			}
-			if app.cachedSubtitleTrack(track.ref) == "" {
+			published := app.cachedSubtitleTrack(track.ref)
+			if published == "" {
 				t.Fatal("the request left no copy of the track")
 			}
 

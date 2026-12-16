@@ -390,9 +390,9 @@ Full, unshifted output is cached by media kind, physical file ID, and absolute s
 
 A cache miss converts the track's [cached copy](#subtitle-track-cache) rather than the media file. The command above then takes the copy as input: the server probes the source container's start time, preserves the copy's timestamps with `-copyts`, and subtracts container start using `-output_ts_offset`. Do not assume all containers start at zero.
 
-When the track has no copy, the request makes one, so a single read of the media file answers it and serves every later WebVTT request and Matroska stream of that track. The copy follows the Matroska codec plan and has the track copy's own budget; the extraction budget in the [settings table](#operational-settings-and-budgets) covers only the conversion and the direct read below. This copy skips the cache gate and takes no extraction slot, because a viewer is waiting for the cues. A copy of the same track already being made is joined, not repeated, unless an invalidation came between the two: a request never takes cues from a copy begun before it. The cues are converted from the new copy before it enters the cache, so an invalidation that refuses the copy meanwhile (any file's does) still answers the request from that one read.
+When the track has no copy, the request makes one, so a single read of the media file answers it and serves every later WebVTT request and Matroska stream of that track. The copy follows the Matroska codec plan and has the track copy's own budget; the extraction budget in the [settings table](#operational-settings-and-budgets) covers only the conversion and the direct read below. This copy skips the cache gate and takes no extraction slot, because a viewer is waiting for the cues. A copy already being made of the same track, from the same path and with the same codec plan, is joined, not repeated, unless an invalidation came between the two: cues never come from a copy begun before an invalidation the request follows. The request that makes the copy converts it before it enters the cache, so another file's invalidation, which refuses every copy in progress, still answers that request from the one read.
 
-The command above reads the media file directly when there is no copy to convert: the codec has no Matroska plan, no transcode directory is set or it is nearly full, the copy failed or reached its byte cap, or the start-time probe or the copy's conversion failed. A new copy that would not convert is still cached for streams.
+The command above reads the media file directly when there is no copy to convert: the codec has no Matroska plan, no transcode directory is set or it is nearly full, the copy failed or reached its byte cap, the file's own invalidation removed the copy being made, a joined copy made for a stream was refused publication, or the start-time probe or the copy's conversion failed. A new copy that would not convert is still cached for streams. No read of the media file starts once shutdown has begun.
 
 At serve time, positive `start` subtracts the session offset, drops cues ending before it, and clamps a cue spanning it to zero.
 
@@ -474,7 +474,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | WebVTT cache idle TTL / sweep | 1 h / 10 min | Subtitle cache constants |
 | Subtitle stream slots / acquisition wait / `Retry-After` | 8 / 3 s / 2 s | `subtitle_stream_handler.go` |
 | Subtitle stream silence keepalive | 3 s at element boundaries | `subtitleStreamKeepalive` |
-| Track-copy gate / concurrency / timeout / byte cap | 30 s / 1 large + 1 small (under 8 GiB) / 3 h / 512 MiB | `subtitle_track_cache.go` |
+| Track-copy gate / concurrency (both for scheduled copies only) / timeout / byte cap | 30 s / 1 large + 1 small (under 8 GiB) / 3 h / 512 MiB | `subtitle_track_cache.go` |
 | Track-copy retention / sweep | 30 days since use / startup then daily | Subtitle track cache |
 | Web keepalive | 2 min | `HLS_SESSION_KEEPALIVE_INTERVAL_MS` |
 | Web capacity retries / missing-header fallback delay | 6 / 5 s | `HLS_CAPACITY_RETRY_*` |

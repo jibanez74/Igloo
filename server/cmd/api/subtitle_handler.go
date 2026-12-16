@@ -193,36 +193,38 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 // request and stream. Reads the media file directly when there is no copy to
 // convert. The copy has its own budget; subtitleExtractTimeout starts after it.
 func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
+	var convertErr error
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	if makeCopy {
 		converted, err := app.convertSubtitleThroughTrackCopy(ref)
-		if err != nil {
-			app.Logger.Warn("new subtitle track copy could not be converted; reading the media file",
-				"track", ref.String(), "error", err)
-			return app.readSubtitleAsWebVTT(ref)
-		}
 		if converted != nil {
 			return converted.vtt, nil
 		}
-		// Joined a copy made for a stream, or none could be made.
-		cachePath = app.cachedSubtitleTrack(ref)
+		convertErr = err
+		if err == nil {
+			// Joined a copy made for a stream, or none could be made.
+			cachePath = app.cachedSubtitleTrack(ref)
+		}
 	}
-	if cachePath == "" {
-		return app.readSubtitleAsWebVTT(ref)
+	if cachePath != "" {
+		ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+		out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
+		cancel()
+		if err == nil {
+			return out, nil
+		}
+		convertErr = err
 	}
 
-	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
-	defer cancel()
-	out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
-	if err == nil {
-		return out, nil
+	// A copy stopped by shutdown is no reason to start reading the file again.
+	if app.HLS.shuttingDown() {
+		return nil, errHLSShuttingDown
 	}
-	if ctx.Err() != nil {
-		return nil, err
+	if convertErr != nil {
+		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
+			"track", ref.String(), "error", convertErr)
 	}
-	app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
-		"track", ref.String(), "error", err)
 	return app.readSubtitleAsWebVTT(ref)
 }
 

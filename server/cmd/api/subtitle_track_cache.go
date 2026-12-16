@@ -182,10 +182,13 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 	}
 }
 
-// Keyed on the generation too: a WebVTT request takes its cues from the copy it
-// joins, and one that began before an invalidation may have read the old file.
+// A WebVTT request takes its cues from the copy it joins, so the key holds all
+// the read depends on (a request that resolved the file before a rescan may
+// carry another path or plan) and the generation: a copy begun before an
+// invalidation may have read the old file.
 func (app *Application) subtitleTrackCopyKey(ref subtitleTrackRef) string {
-	return fmt.Sprintf("%s:g%d", ref.String(), app.subtitleTrackCacheGeneration())
+	generation := app.subtitleTrackCacheGeneration()
+	return fmt.Sprintf("%s:%t:g%d:%s", ref.String(), ref.ConvertToSubRip, generation, ref.SourcePath)
 }
 
 // A finished copy not yet in the cache, with what publishing must compare.
