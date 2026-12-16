@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -193,78 +192,31 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 // request and stream. Reads the media file directly when there is no copy to
 // convert. The copy has its own budget; subtitleExtractTimeout starts after it.
 func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
-	var convertErr error
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	if makeCopy {
-		converted, err := app.convertSubtitleThroughTrackCopy(ref)
-		if converted != nil {
-			return converted.vtt, nil
-		}
-		convertErr = err
-		if err == nil {
-			// Joined a copy made for a stream, or none could be made.
-			cachePath = app.cachedSubtitleTrack(ref)
-		}
+		app.copySubtitleTrack(ref)
+		cachePath = app.cachedSubtitleTrack(ref)
 	}
-	if cachePath != "" {
-		ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
-		out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
-		cancel()
-		if err == nil {
-			return out, nil
-		}
-		convertErr = err
-	}
-
 	// A copy stopped by shutdown is no reason to start reading the file again.
 	if app.HLS.shuttingDown() {
 		return nil, errHLSShuttingDown
 	}
-	if convertErr != nil {
-		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
-			"track", ref.String(), "error", convertErr)
-	}
-	return app.readSubtitleAsWebVTT(ref)
-}
 
-func (app *Application) readSubtitleAsWebVTT(ref subtitleTrackRef) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
 	defer cancel()
-	return app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
-}
-
-type convertedSubtitleTrackCopy struct {
-	vtt []byte
-}
-
-// Nil without an error when no copy was made here: another caller's copy was
-// joined, or the cache cannot take one. The cues come from the copy before it is
-// published: any file's invalidation refuses a copy in progress (a scan commits
-// many), and the request must not then read the media file a second time.
-func (app *Application) convertSubtitleThroughTrackCopy(ref subtitleTrackRef) (*convertedSubtitleTrackCopy, error) {
-	val, err, _ := app.SubtitleTrackCopyGroup.Do(app.subtitleTrackCopyKey(ref), func() (any, error) {
-		made, ok := app.makeSubtitleTrackCopy(ref)
-		if !ok {
-			return nil, nil
+	if cachePath != "" {
+		out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
+		if err == nil {
+			return out, nil
 		}
-		defer func() { _ = os.Remove(made.tempPath) }()
-
-		ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
-		defer cancel()
-		vtt, convertErr := app.convertCachedSubtitleToWebVTT(ctx, ref, made.tempPath)
-		// Published even if it would not convert: a stream can still use it.
-		app.publishSubtitleTrackCopy(ref, made)
-		if convertErr != nil {
-			return nil, convertErr
+		if ctx.Err() != nil {
+			return nil, err
 		}
-		return &convertedSubtitleTrackCopy{vtt: vtt}, nil
-	})
-	if err != nil {
-		return nil, err
+		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
+			"track", ref.String(), "error", err)
 	}
-	converted, _ := val.(*convertedSubtitleTrackCopy)
-	return converted, nil
+	return app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.

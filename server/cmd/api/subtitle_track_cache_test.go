@@ -1120,9 +1120,10 @@ func TestSubtitleWebVTT_JoinsACopyAlreadyBeingMadeForAStream(t *testing.T) {
 	}
 }
 
-// The request takes its cues from the copy it joins, and a copy begun before
-// an invalidation may have read the file the scanner has since replaced.
-func TestSubtitleWebVTT_ARequestAfterAnInvalidationDoesNotJoinAnOlderCopy(t *testing.T) {
+// A scan commits many files while people watch. Another file's invalidation
+// starts a new WebVTT generation, but it must neither repeat the read of this
+// file nor cost the copy its place in the cache.
+func TestSubtitleWebVTT_AnotherFilesInvalidationNeitherRepeatsNorRefusesTheCopy(t *testing.T) {
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	release, open := releaseCopiesAtCleanup(t)
@@ -1141,21 +1142,22 @@ func TestSubtitleWebVTT_ARequestAfterAnInvalidationDoesNotJoinAnOlderCopy(t *tes
 		go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
 		return served
 	}
-	waitStart := func(label string) {
-		t.Helper()
-		select {
-		case <-started:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s never started", label)
-		}
-	}
 
 	before := serve()
-	waitStart("the first copy")
-	// Another file's, which stops every copy in progress from being published.
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy never started")
+	}
 	app.invalidateCommittedMovie(movieID + 100)
 	after := serve()
-	waitStart("a copy for the request made after the invalidation")
+	select {
+	case <-started:
+		t.Fatal("the request made after another file's invalidation read the media file again")
+	case recorder := <-after:
+		t.Fatalf("the request was answered before the copy finished: %d %q", recorder.Code, recorder.Body.String())
+	case <-time.After(100 * time.Millisecond):
+	}
 	open()
 	for _, served := range []<-chan *httptest.ResponseRecorder{before, after} {
 		recorder := <-served
@@ -1165,9 +1167,58 @@ func TestSubtitleWebVTT_ARequestAfterAnInvalidationDoesNotJoinAnOlderCopy(t *tes
 	}
 	app.Wait.Wait()
 
-	if len(fake.ExtractTrackCalls()) != 2 || fake.SubtitleCallCount() != 0 {
-		t.Fatalf("copies %d, media file conversions %d, want a copy of its own for each request",
+	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d, want one read of the media file",
 			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+	content, err := os.ReadFile(cachePath)
+	if err != nil || string(content) != "copied track" {
+		t.Fatalf("published copy = %q, %v", content, err)
+	}
+	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+}
+
+// A copy begun before the file's own invalidation may have read the file the
+// scanner has since replaced, and is refused; joining it would only wait for a
+// copy that cannot be used.
+func TestCopySubtitleTrack_DoesNotJoinACopyBegunBeforeTheFilesInvalidation(t *testing.T) {
+	// The removal would race the second copy for its directory.
+	previous := removeSubtitleTrackCacheDir
+	removeSubtitleTrackCacheDir = func(string) error { return nil }
+	t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+	app := setupTestApp(t)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan struct{}, 2)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- struct{}{}
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	cachePath := expectedCachePath(t, app, ref)
+	waitStart := func(label string) {
+		t.Helper()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s never started", label)
+		}
+	}
+
+	var copies sync.WaitGroup
+	copies.Go(func() { app.copySubtitleTrack(ref) })
+	waitStart("the first copy")
+	app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+	app.Wait.Wait()
+	copies.Go(func() { app.copySubtitleTrack(ref) })
+	waitStart("a copy of its own for the caller that came after the invalidation")
+	open()
+	copies.Wait()
+
+	if len(fake.ExtractTrackCalls()) != 2 {
+		t.Fatalf("copies = %d, want two", len(fake.ExtractTrackCalls()))
 	}
 	content, err := os.ReadFile(cachePath)
 	if err != nil || string(content) != "copied track" {
@@ -1177,9 +1228,9 @@ func TestSubtitleWebVTT_ARequestAfterAnInvalidationDoesNotJoinAnOlderCopy(t *tes
 }
 
 // A request that resolved the file before a rescan can still hold the path it
-// had then, which another file may since have taken; cues read from it must
-// not reach a request for the path the file has now.
-func TestConvertSubtitleThroughTrackCopy_SharesOnlyAReadOfTheSamePathAndPlan(t *testing.T) {
+// had then, which another file may since have taken; a request for the path
+// the file has now must not wait on that read.
+func TestCopySubtitleTrack_SharesOnlyAReadOfTheSamePathAndPlan(t *testing.T) {
 	tests := []struct {
 		name   string
 		differ func(t *testing.T, ref *subtitleTrackRef)
@@ -1207,7 +1258,6 @@ func TestConvertSubtitleThroughTrackCopy_SharesOnlyAReadOfTheSamePathAndPlan(t *
 				<-release
 				return copyingTracks(ctx, params)
 			}}
-			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
 			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 			earlier := testTrackRef(movieID, sourcePath)
 			current := earlier
@@ -1224,9 +1274,9 @@ func TestConvertSubtitleThroughTrackCopy_SharesOnlyAReadOfTheSamePathAndPlan(t *
 				}
 			}
 
-			app.Wait.Go(func() { _, _ = app.convertSubtitleThroughTrackCopy(earlier) })
+			app.Wait.Go(func() { app.copySubtitleTrack(earlier) })
 			waitStart(earlier)
-			app.Wait.Go(func() { _, _ = app.convertSubtitleThroughTrackCopy(current) })
+			app.Wait.Go(func() { app.copySubtitleTrack(current) })
 			waitStart(current)
 			open()
 		})
@@ -1270,35 +1320,6 @@ func TestSubtitleWebVTT_ShutdownDuringItsCopyStartsNoOtherRead(t *testing.T) {
 	if fake.SubtitleCallCount() != 0 || len(fake.CachedSubtitleCalls()) != 0 {
 		t.Fatalf("media file conversions %d, copy conversions %d, want neither after shutdown began",
 			fake.SubtitleCallCount(), len(fake.CachedSubtitleCalls()))
-	}
-	requireNoFile(t, cachePath)
-	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
-}
-
-// Any file's invalidation refuses every copy in progress, and a scan commits
-// many. The cues were read before publication, so the request is answered
-// without a second read of the media file; only the copy is lost.
-func TestSubtitleWebVTT_AnInvalidationDuringTheCopyCostsNoSecondRead(t *testing.T) {
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
-		app.invalidateCommittedMovie(movieID + 100)
-		return copyingTracks(ctx, params)
-	}}
-	app.FFmpeg = fake
-	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
-	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
-
-	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
-	app.Wait.Wait()
-
-	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) {
-		t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
-	}
-	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 {
-		t.Fatalf("copies %d, media file conversions %d, want one read of the media file",
-			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
 	}
 	requireNoFile(t, cachePath)
 	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
@@ -1351,7 +1372,7 @@ func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) 
 		},
 		{
 			// Kept all the same: a stream may still be able to use it.
-			name:            "new copy would not convert",
+			name:            "the copy would not convert",
 			codec:           "subrip",
 			fake:            &fakeFFmpeg{extractTrackFunc: copyingTracks, cachedSubtitleErr: errors.New("Invalid data found when processing input")},
 			wantCopies:      1,

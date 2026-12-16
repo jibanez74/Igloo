@@ -135,9 +135,9 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		})
 	}
 
-	// The first request makes the track's copy and converts it before it is
-	// published; the next converts the published copy. Both must match what
-	// the media file itself converts to.
+	// The first request makes the track's copy and converts it; the next,
+	// with the WebVTT cache emptied, converts the copy it finds. Both must
+	// match what the media file itself converts to.
 	webVTTTracks := []struct {
 		name       string
 		movieID    int64

@@ -135,12 +135,14 @@ type Application struct {
 	SubtitleTrackCopyGroup        singleflight.Group
 	SubtitleTrackExtractSlot      chan struct{}
 	SubtitleTrackSmallExtractSlot chan struct{}
-	// Generation counts cache invalidations: a copy begun before one is not
+	// Generation counts invalidations of the whole cache and Invalidations
+	// those of one file's directory: a copy begun before either is not
 	// published. Removing holds directories an invalidation is still removing;
 	// their copies are not served.
-	SubtitleTrackCacheMu         sync.Mutex
-	SubtitleTrackCacheGeneration uint64
-	SubtitleTrackCacheRemoving   map[string]int
+	SubtitleTrackCacheMu            sync.Mutex
+	SubtitleTrackCacheGeneration    uint64
+	SubtitleTrackCacheInvalidations map[string]uint64
+	SubtitleTrackCacheRemoving      map[string]int
 
 	plannerStatsMu      sync.Mutex
 	plannerStatsRunning bool

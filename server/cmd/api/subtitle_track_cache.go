@@ -136,16 +136,22 @@ func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
 		}
 		defer release()
 
-		// A second group: a viewer's WebVTT request copies without waiting for a
-		// slot, and this must join that copy instead of reading the file again.
-		_, _, _ = app.SubtitleTrackCopyGroup.Do(app.subtitleTrackCopyKey(ref), func() (any, error) {
-			made, ok := app.makeSubtitleTrackCopy(ref)
-			if ok {
-				app.publishSubtitleTrackCopy(ref, made)
-				_ = os.Remove(made.tempPath)
-			}
-			return nil, nil
-		})
+		app.copySubtitleTrack(ref)
+		return nil, nil
+	})
+}
+
+// A WebVTT request copies here without the gate or a slot, since a viewer is
+// waiting for its cues; a scheduled copy of the same track joins that read. The
+// key holds the path and plan a request resolved, so one that read the file's
+// rows before a rescan shares nothing, and the file's generation, so no caller
+// waits on a copy its invalidation already refused.
+func (app *Application) copySubtitleTrack(ref subtitleTrackRef) {
+	dir := subtitleTrackCacheDir(app.hlsTranscodeRoot(), ref.Kind, ref.FileID)
+	generation := app.subtitleTrackCacheGeneration(dir)
+	key := fmt.Sprintf("%s:%t:g%d:%s", ref.String(), ref.ConvertToSubRip, generation, ref.SourcePath)
+	_, _, _ = app.SubtitleTrackCopyGroup.Do(key, func() (any, error) {
+		app.extractSubtitleTrackToCache(ref)
 		return nil, nil
 	})
 }
@@ -182,67 +188,43 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 	}
 }
 
-// A WebVTT request takes its cues from the copy it joins, so the key holds all
-// the read depends on (a request that resolved the file before a rescan may
-// carry another path or plan) and the generation: a copy begun before an
-// invalidation may have read the old file.
-func (app *Application) subtitleTrackCopyKey(ref subtitleTrackRef) string {
-	generation := app.subtitleTrackCacheGeneration()
-	return fmt.Sprintf("%s:%t:g%d:%s", ref.String(), ref.ConvertToSubRip, generation, ref.SourcePath)
-}
-
-// A finished copy not yet in the cache, with what publishing must compare.
-type subtitleTrackCopy struct {
-	tempPath      string
-	cachePath     string
-	transcodeRoot string
-	generation    uint64
-	source        fs.FileInfo
-	startedAt     time.Time
-}
-
-// Reads the whole media file. The caller removes tempPath.
-func (app *Application) makeSubtitleTrackCopy(ref subtitleTrackRef) (subtitleTrackCopy, bool) {
+func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef) {
 	transcodeRoot := app.hlsTranscodeRoot()
 	if strings.TrimSpace(transcodeRoot) == "" {
-		return subtitleTrackCopy{}, false
+		return
 	}
 	cached := app.cachedSubtitleTrack(ref)
 	if cached != "" {
-		return subtitleTrackCopy{}, false
+		return
 	}
-	generation := app.subtitleTrackCacheGeneration()
+	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
+	generation := app.subtitleTrackCacheGeneration(dir)
 	before, err := os.Stat(ref.SourcePath)
 	if err != nil {
-		return subtitleTrackCopy{}, false
+		return
 	}
 	freeBytes, err := freeDiskBytes(transcodeRoot)
 	lowOnSpace := err == nil && freeBytes < hlsMinFreeTranscodeBytes
 	if lowOnSpace {
 		app.Logger.Warn("not caching subtitle track: transcode directory is nearly full",
 			"track", ref.String(), "free_bytes", freeBytes)
-		return subtitleTrackCopy{}, false
+		return
 	}
 
 	cachePath := subtitleTrackCachePath(transcodeRoot, ref, before)
 	err = os.MkdirAll(filepath.Dir(cachePath), 0o755)
 	if err != nil {
 		app.Logger.Warn("could not create subtitle track cache directory", "track", ref.String(), "error", err)
-		return subtitleTrackCopy{}, false
+		return
 	}
 	temp, err := os.CreateTemp(filepath.Dir(cachePath), fmt.Sprintf("%d-*%s", ref.StreamIndex, subtitleTrackTempExt))
 	if err != nil {
 		app.Logger.Warn("could not create subtitle track cache file", "track", ref.String(), "error", err)
-		return subtitleTrackCopy{}, false
+		return
 	}
 	tempPath := temp.Name()
 	_ = temp.Close()
-	finished := false
-	defer func() {
-		if !finished {
-			_ = os.Remove(tempPath)
-		}
-	}()
+	defer func() { _ = os.Remove(tempPath) }()
 
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleTrackExtractTimeout)
 	defer cancel()
@@ -259,35 +241,23 @@ func (app *Application) makeSubtitleTrackCopy(ref subtitleTrackRef) (subtitleTra
 		if !shuttingDown {
 			app.Logger.Warn("subtitle track cache extraction failed", "track", ref.String(), "error", err)
 		}
-		return subtitleTrackCopy{}, false
+		return
 	}
 	copied, err := os.Stat(tempPath)
 	if err != nil {
-		return subtitleTrackCopy{}, false
+		return
 	}
 	if copied.Size() >= subtitleTrackCacheMaxBytes {
 		app.Logger.Warn("not caching subtitle track: it is larger than the cache allows",
 			"track", ref.String(), "max_bytes", subtitleTrackCacheMaxBytes)
-		return subtitleTrackCopy{}, false
+		return
 	}
 
-	finished = true
-	return subtitleTrackCopy{
-		tempPath:      tempPath,
-		cachePath:     cachePath,
-		transcodeRoot: transcodeRoot,
-		generation:    generation,
-		source:        before,
-		startedAt:     startedAt,
-	}, true
-}
-
-func (app *Application) publishSubtitleTrackCopy(ref subtitleTrackRef, made subtitleTrackCopy) {
 	// A source rewritten meanwhile, or a moved transcode directory, leaves an
 	// unreachable copy.
 	after, err := os.Stat(ref.SourcePath)
-	sourceUnchanged := err == nil && after.Size() == made.source.Size() && after.ModTime().Equal(made.source.ModTime())
-	rootUnchanged := app.hlsTranscodeRoot() == made.transcodeRoot
+	sourceUnchanged := err == nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime())
+	rootUnchanged := app.hlsTranscodeRoot() == transcodeRoot
 	if !sourceUnchanged || !rootUnchanged {
 		return
 	}
@@ -295,9 +265,9 @@ func (app *Application) publishSubtitleTrackCopy(ref subtitleTrackRef, made subt
 	// and its invalidation may have removed this directory. Holding the lock across
 	// the rename makes an invalidation either stop it or remove what it published.
 	app.SubtitleTrackCacheMu.Lock()
-	invalidated := app.SubtitleTrackCacheGeneration != made.generation
+	invalidated := app.SubtitleTrackCacheGeneration+app.SubtitleTrackCacheInvalidations[dir] != generation
 	if !invalidated {
-		err = os.Rename(made.tempPath, made.cachePath)
+		err = os.Rename(tempPath, cachePath)
 	}
 	app.SubtitleTrackCacheMu.Unlock()
 	if invalidated {
@@ -309,21 +279,24 @@ func (app *Application) publishSubtitleTrackCopy(ref subtitleTrackRef, made subt
 	}
 
 	size := int64(0)
-	published, statErr := os.Stat(made.cachePath)
+	published, statErr := os.Stat(cachePath)
 	if statErr == nil {
 		size = published.Size()
 	}
 	app.Logger.Info("subtitle track cached",
 		"track", ref.String(),
 		"bytes", size,
-		"duration_ms", time.Since(made.startedAt).Milliseconds(),
+		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 }
 
-func (app *Application) subtitleTrackCacheGeneration() uint64 {
+// Changes when the file's copies are invalidated or the whole cache is. Another
+// file's invalidation leaves it alone: a scan commits many, and each would
+// otherwise cost every copy in progress its read of a whole media file.
+func (app *Application) subtitleTrackCacheGeneration(dir string) uint64 {
 	app.SubtitleTrackCacheMu.Lock()
 	defer app.SubtitleTrackCacheMu.Unlock()
-	return app.SubtitleTrackCacheGeneration
+	return app.SubtitleTrackCacheGeneration + app.SubtitleTrackCacheInvalidations[dir]
 }
 
 // Stops every copy being made from being published; call it before scheduling
@@ -351,7 +324,10 @@ func (app *Application) invalidateSubtitleTrackCache(kind mediaKind, fileID int6
 	}
 	dir := subtitleTrackCacheDir(transcodeRoot, kind, fileID)
 	app.SubtitleTrackCacheMu.Lock()
-	app.SubtitleTrackCacheGeneration++
+	if app.SubtitleTrackCacheInvalidations == nil {
+		app.SubtitleTrackCacheInvalidations = make(map[string]uint64)
+	}
+	app.SubtitleTrackCacheInvalidations[dir]++
 	if app.SubtitleTrackCacheRemoving == nil {
 		app.SubtitleTrackCacheRemoving = make(map[string]int)
 	}
