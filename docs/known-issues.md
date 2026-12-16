@@ -37,13 +37,14 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-### WebVTT for a converted text track in Matroska reads the whole file on every miss
+### WebVTT for a converted text track in Matroska can read the whole file on every miss
 
 `GET …/subtitles/{index}/web.vtt` makes a track copy only for `subrip`, `ass` and `ssa`
-(`server/cmd/api/subtitle_handler.go`). Any other text codec uses the direct read, which for
+(`server/cmd/api/subtitle_handler.go`). Any other text codec converts a copy only if a subtitle
+stream of that track already left one. Without it the request uses the direct read, which for
 Matroska and MPEG-TS reads the whole file on every WebVTT cache miss (1 h idle) under the 30 min
-`subtitleExtractTimeout`, and leaves no copy unless a subtitle stream made one. That covers WebVTT
-stored in MKV or WebM (what `yt-dlp --embed-subs` writes) and `hdmv_text_subtitle`. They are not
+`subtitleExtractTimeout` and leaves no copy. That covers WebVTT stored in MKV or WebM (what
+`yt-dlp --embed-subs` writes) and `hdmv_text_subtitle`. They are not
 copied because the copy converts them to SubRip, which loses text for `mov_text`. Measured on
 2026-12-16 with Igloo's FFmpeg: WebVTT in MKV converts through SubRip byte for byte, so that codec
 could be copied. Reopen if a library holds large MKVs with WebVTT tracks.

@@ -917,6 +917,19 @@ func TestSubtitleWebVTT_FallsBackToTheMediaFileWhenTheCachedCopyFails(t *testing
 
 const cachedTrackVTT = "from the cached track"
 
+// awaitSubtitleResponse fails the test rather than hang when a request that
+// should have been answered by now never is.
+func awaitSubtitleResponse(t *testing.T, served <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	t.Helper()
+	select {
+	case recorder := <-served:
+		return recorder
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request was never answered")
+		return nil
+	}
+}
+
 // A web-only viewer has no subtitle stream to leave a copy behind, so the
 // request makes it: one read of the media file, kept for every later request.
 func TestSubtitleWebVTT_FirstRequestCopiesTheTrackAndConvertsTheCopy(t *testing.T) {
@@ -1155,7 +1168,7 @@ func TestSubtitleWebVTT_JoinsACopyAlreadyBeingMadeForAStream(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	open()
-	recorder := <-served
+	recorder := awaitSubtitleResponse(t, served)
 	app.Wait.Wait()
 
 	converted := fake.CachedSubtitleCalls()
@@ -1207,7 +1220,7 @@ func TestSubtitleWebVTT_AnotherFilesInvalidationNeitherRepeatsNorRefusesTheCopy(
 	}
 	open()
 	for _, served := range []<-chan *httptest.ResponseRecorder{before, after} {
-		recorder := <-served
+		recorder := awaitSubtitleResponse(t, served)
 		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) {
 			t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
 		}
@@ -1423,7 +1436,7 @@ func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) 
 			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
 		},
 		{
-			// The SubRip in between drops markup WebVTT keeps.
+			// For mov_text the SubRip in between drops text the direct read keeps.
 			name:  "codec the copy converts to SubRip",
 			codec: "mov_text",
 			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},

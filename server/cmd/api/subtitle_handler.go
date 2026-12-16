@@ -201,7 +201,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		cachePath = app.cachedSubtitleTrack(ref)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
-	if app.HLS.shuttingDown() {
+	shuttingDown := app.HLS.shuttingDown()
+	if shuttingDown {
 		return nil, errHLSShuttingDown
 	}
 
