@@ -17,6 +17,7 @@ type lookupStage[T, R any] struct {
 	items    []T
 	id       func(T) int64
 	// Runs once for all the items a stage leaves, so a pause waits for one query.
+	// Nil when the items are albums: their ids are the albums to retry.
 	albums func(ctx context.Context, items []T) ([]int64, error)
 	// Returns only a provider's errors: each feeds the breaker and the outcome.
 	look     func(ctx context.Context, item T) (R, error)
@@ -47,6 +48,10 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 	lastRequest := started
 	var left []int64
 	leave := func(items ...T) {
+		if stage.albums == nil {
+			left = append(left, rowIDs(items, stage.id)...)
+			return
+		}
 		// The retry is queued even when a pause cancelled ctx.
 		albums, err := stage.albums(context.WithoutCancel(ctx), items)
 		if err != nil {
