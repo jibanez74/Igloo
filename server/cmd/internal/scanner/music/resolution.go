@@ -1,10 +1,12 @@
 package music
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,17 +115,9 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		params.Title = stemTitle
 	}
 
-	if tags.SortName != "" {
-		params.SortTitle = tags.SortName
-	} else {
-		params.SortTitle = params.Title
-	}
-
+	params.SortTitle = cmp.Or(tags.SortName, params.Title)
 	params.Container = file.Ext
-	mimeType, ok := helpers.AudioMimeTypes[file.Ext]
-	if ok {
-		params.MimeType = mimeType
-	}
+	params.MimeType = helpers.AudioMimeTypes[file.Ext]
 
 	if info.Format.Duration != "" {
 		duration, parseErr := helpers.ParseDurationMs(info.Format.Duration)
@@ -203,38 +197,29 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 		}
 	}
 
-	hasAudio := false
-	for _, stream := range info.Streams {
-		if stream.CodecType != "audio" {
-			continue
-		}
-
-		hasAudio = true
-		params.Codec = stream.CodecName
-		params.Profile = stream.Profile
-
-		channels := stream.ChannelLayout
-		if channels == "" {
-			channels = strconv.Itoa(stream.Channels)
-		}
-		params.Channels = channels
-		params.ChannelLayout = channels
-
-		language := strings.TrimSpace(stream.Tags.Language)
-		unknown := language == "" || strings.EqualFold(language, "und")
-		if unknown {
-			language = strings.TrimSpace(tags.Language)
-		}
-		unknown = strings.EqualFold(language, "und")
-		if !unknown {
-			params.Language = helpers.NullString(language)
-		}
-
-		break
-	}
-
-	if !hasAudio {
+	audio := slices.IndexFunc(info.Streams, func(stream ffprobe.Stream) bool { return stream.CodecType == "audio" })
+	if audio < 0 {
 		return nil, fmt.Errorf("ffprobe returned no audio stream")
+	}
+	stream := info.Streams[audio]
+	params.Codec = stream.CodecName
+	params.Profile = stream.Profile
+
+	channels := stream.ChannelLayout
+	if channels == "" {
+		channels = strconv.Itoa(stream.Channels)
+	}
+	params.Channels = channels
+	params.ChannelLayout = channels
+
+	language := strings.TrimSpace(stream.Tags.Language)
+	unknown := language == "" || strings.EqualFold(language, "und")
+	if unknown {
+		language = strings.TrimSpace(tags.Language)
+	}
+	unknown = strings.EqualFold(language, "und")
+	if !unknown {
+		params.Language = helpers.NullString(language)
 	}
 
 	resolved := &resolvedTrack{
@@ -270,10 +255,7 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 
 	albumTag := strings.TrimSpace(tags.Album)
 	if albumTag != "" {
-		sortAlbum := tags.SortAlbum
-		if sortAlbum == "" {
-			sortAlbum = tags.Album
-		}
+		sortAlbum := cmp.Or(tags.SortAlbum, tags.Album)
 
 		// Without an album artist tag a compilation is Various Artists' and any
 		// other album its track artist's, featured artists left off, so a track
