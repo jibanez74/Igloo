@@ -123,12 +123,10 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 			continue
 		}
 		permits <- struct{}{}
-		wait.Add(1)
-		go func(index int, tmdbID int, title string) {
-			defer wait.Done()
+		wait.Go(func() {
 			defer func() { <-permits }()
-			results[index] = p.resolveMovie(ctx, tmdbID, title)
-		}(index, listed.TmdbID, listed.Title)
+			results[index] = p.resolveMovie(ctx, listed.TmdbID, listed.Title)
+		})
 	}
 	wait.Wait()
 
