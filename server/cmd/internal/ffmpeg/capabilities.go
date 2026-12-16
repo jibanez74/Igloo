@@ -192,7 +192,8 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 	}
 
 	if caps.SupportsEncoder("h264_nvenc") {
-		caps.H264NVENCRuntimeUsable, caps.H264NVENCProbeError = probeH264NVENC(bin)
+		err := runEncodeProbe(bin, "", nvidiaProbeSource, "", "h264_nvenc")
+		caps.H264NVENCRuntimeUsable, caps.H264NVENCProbeError = err == nil, compactProbeError(err)
 		if caps.H264NVENCRuntimeUsable &&
 			caps.SupportsHWAccel("cuda") &&
 			caps.SupportsFilter("hwupload") &&
@@ -205,7 +206,8 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 		}
 	}
 	if caps.SupportsEncoder("h264_qsv") {
-		caps.H264QSVRuntimeUsable, caps.H264QSVProbeError = probeH264QSV(bin)
+		err := runEncodeProbe(bin, "", qsvProbeSource, "format=nv12", "h264_qsv")
+		caps.H264QSVRuntimeUsable, caps.H264QSVProbeError = err == nil, compactProbeError(err)
 		if caps.H264QSVRuntimeUsable &&
 			caps.SupportsHWAccel("qsv") &&
 			caps.SupportsFilter("scale_qsv") {
@@ -229,115 +231,51 @@ const (
 	nvidiaProbeHeight = "144"
 )
 
-func probeH264NVENC(bin string) (bool, string) {
-	_, err := runFFmpegProbe(
-		bin,
-		"-v", "error",
-		"-f", "lavfi",
-		"-i", nvidiaProbeSource,
-		"-frames:v", "1",
-		"-c:v", "h264_nvenc",
-		"-f", "null",
-		"-",
-	)
-	if err != nil {
-		return false, compactProbeError(err)
-	}
-	return true, ""
-}
-
 func probeNvidiaCUDAScale(bin string) bool {
-	_, err := runFFmpegProbe(
-		bin,
-		"-v", "error",
-		"-init_hw_device", "cuda="+hlsNvidiaCUDADeviceName,
-		"-filter_hw_device", hlsNvidiaCUDADeviceName,
-		"-f", "lavfi",
-		"-i", nvidiaProbeSource,
-		"-frames:v", "1",
-		"-vf", "format=nv12,hwupload,scale_cuda=w=-2:h="+nvidiaProbeHeight+":format=yuv420p",
-		"-c:v", "h264_nvenc",
-		"-f", "null",
-		"-",
-	)
-	return err == nil
+	filter := "format=nv12,hwupload,scale_cuda=w=-2:h=" + nvidiaProbeHeight + ":format=yuv420p"
+	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc") == nil
 }
 
 // tonemap_cuda refuses a frame with no PQ/HLG transfer, and a lavfi test frame
 // has none, so the probe tags it like an HDR10 source.
 func probeNvidiaCUDATonemap(bin string) bool {
-	_, err := runFFmpegProbe(
-		bin,
-		"-v", "error",
-		"-init_hw_device", "cuda="+hlsNvidiaCUDADeviceName,
-		"-filter_hw_device", hlsNvidiaCUDADeviceName,
-		"-f", "lavfi",
-		"-i", nvidiaProbeSource,
-		"-frames:v", "1",
-		"-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,"+
-			"format=p010le,hwupload,scale_cuda=w=-2:h="+nvidiaProbeHeight+":format=p010,"+
-			"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0",
-		"-c:v", "h264_nvenc",
-		"-f", "null",
-		"-",
-	)
-	return err == nil
+	filter := "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc," +
+		"format=p010le,hwupload,scale_cuda=w=-2:h=" + nvidiaProbeHeight + ":format=p010," +
+		"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0"
+	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc") == nil
 }
 
-func probeH264QSV(bin string) (bool, string) {
-	_, err := runFFmpegProbe(
-		bin,
-		"-v", "error",
-		"-f", "lavfi",
-		"-i", "testsrc2=s=128x72:d=0.1",
-		"-frames:v", "1",
-		"-vf", "format=nv12",
-		"-c:v", "h264_qsv",
-		"-f", "null",
-		"-",
-	)
-	if err != nil {
-		return false, compactProbeError(err)
-	}
-	return true, ""
-}
+const qsvProbeSource = "testsrc2=s=128x72:d=0.1"
 
 func probeQSVScale(bin string) bool {
-	_, err := runFFmpegProbe(
-		bin,
-		"-v", "error",
-		"-init_hw_device", "qsv="+hlsIntelQSVDeviceName,
-		"-filter_hw_device", hlsIntelQSVDeviceName,
-		"-f", "lavfi",
-		"-i", "testsrc2=s=128x72:d=0.1",
-		"-frames:v", "1",
-		"-vf", "format=nv12,hwupload=extra_hw_frames=64,scale_qsv=w=-2:h=72:format=nv12",
-		"-c:v", "h264_qsv",
-		"-f", "null",
-		"-",
-	)
-	return err == nil
+	filter := "format=nv12,hwupload=extra_hw_frames=64,scale_qsv=w=-2:h=72:format=nv12"
+	return runEncodeProbe(bin, "qsv="+hlsIntelQSVDeviceName, qsvProbeSource, filter, "h264_qsv") == nil
 }
 
 const appleProbeHeight = 144
 
 func probeAppleVTTonemap(bin string) bool {
-	_, err := runFFmpegProbe(
-		bin,
-		"-v", "error",
-		"-init_hw_device", "videotoolbox="+hlsAppleVTDeviceName,
-		"-filter_hw_device", hlsAppleVTDeviceName,
-		"-f", "lavfi",
-		"-i", nvidiaProbeSource,
-		"-frames:v", "1",
-		"-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,"+
-			hlsAppleVTTonemapFilter(appleProbeHeight),
-		"-c:v", "h264_videotoolbox",
-		"-profile:v", "high",
-		"-f", "null",
-		"-",
-	)
+	filter := "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc," +
+		hlsAppleVTTonemapFilter(appleProbeHeight)
+	err := runEncodeProbe(bin, "videotoolbox="+hlsAppleVTDeviceName, nvidiaProbeSource, filter, "h264_videotoolbox", "-profile:v", "high")
 	return err == nil
+}
+
+// runEncodeProbe encodes one lavfi frame of source with encoder, through filter
+// when set and on the hardware device ("type=name") when set.
+func runEncodeProbe(bin, hwDevice, source, filter, encoder string, encoderArgs ...string) error {
+	args := []string{"-v", "error"}
+	if hwDevice != "" {
+		_, deviceName, _ := strings.Cut(hwDevice, "=")
+		args = append(args, "-init_hw_device", hwDevice, "-filter_hw_device", deviceName)
+	}
+	args = append(args, "-f", "lavfi", "-i", source, "-frames:v", "1")
+	if filter != "" {
+		args = append(args, "-vf", filter)
+	}
+	args = append(append(append(args, "-c:v", encoder), encoderArgs...), "-f", "null", "-")
+	_, err := runFFmpegProbe(bin, args...)
+	return err
 }
 
 func runFFmpegProbe(bin string, args ...string) (string, error) {
