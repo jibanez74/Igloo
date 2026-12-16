@@ -44,61 +44,31 @@ type updateGeneralSettingsRequest struct {
 	TranscodeDir        *string `json:"transcode_dir"`
 }
 
-type generalSettingsValues struct {
-	tmdbKey, spotifyClientID, spotifyClientSecret, musicBrainzURL, audioDBKey, fanartKey, staticDir, transcodeDir string
-	enableAppleLookups, enableMusicBrainz, enableWatcher, downloadImages                                          bool
-}
-
 func (req *updateGeneralSettingsRequest) missingField() string {
-	stringFields := []struct {
-		name  string
-		value *string
+	fields := []struct {
+		name    string
+		missing bool
 	}{
-		{"tmdb_key", req.TmdbKey},
-		{"spotify_client_id", req.SpotifyClientID},
-		{"spotify_client_secret", req.SpotifyClientSecret},
-		{"musicbrainz_url", req.MusicBrainzURL},
-		{"theaudiodb_key", req.TheAudioDBKey},
-		{"fanarttv_key", req.FanartTVKey},
-		{"static_dir", req.StaticDir},
-		{"transcode_dir", req.TranscodeDir},
+		{"tmdb_key", req.TmdbKey == nil},
+		{"spotify_client_id", req.SpotifyClientID == nil},
+		{"spotify_client_secret", req.SpotifyClientSecret == nil},
+		{"musicbrainz_url", req.MusicBrainzURL == nil},
+		{"theaudiodb_key", req.TheAudioDBKey == nil},
+		{"fanarttv_key", req.FanartTVKey == nil},
+		{"static_dir", req.StaticDir == nil},
+		{"transcode_dir", req.TranscodeDir == nil},
+		{"enable_apple_lookups", req.EnableAppleLookups == nil},
+		{"enable_musicbrainz", req.EnableMusicBrainz == nil},
+		{"enable_watcher", req.EnableWatcher == nil},
+		{"download_images", req.DownloadImages == nil},
 	}
-	for _, field := range stringFields {
-		if field.value == nil {
+	for _, field := range fields {
+		if field.missing {
 			return field.name
 		}
 	}
-	if req.EnableAppleLookups == nil {
-		return "enable_apple_lookups"
-	}
-	if req.EnableMusicBrainz == nil {
-		return "enable_musicbrainz"
-	}
-	if req.EnableWatcher == nil {
-		return "enable_watcher"
-	}
-	if req.DownloadImages == nil {
-		return "download_images"
-	}
 
 	return ""
-}
-
-func (req *updateGeneralSettingsRequest) values() generalSettingsValues {
-	return generalSettingsValues{
-		tmdbKey:             strings.TrimSpace(*req.TmdbKey),
-		spotifyClientID:     strings.TrimSpace(*req.SpotifyClientID),
-		spotifyClientSecret: strings.TrimSpace(*req.SpotifyClientSecret),
-		musicBrainzURL:      strings.TrimSpace(*req.MusicBrainzURL),
-		audioDBKey:          strings.TrimSpace(*req.TheAudioDBKey),
-		fanartKey:           strings.TrimSpace(*req.FanartTVKey),
-		staticDir:           strings.TrimSpace(*req.StaticDir),
-		transcodeDir:        strings.TrimSpace(*req.TranscodeDir),
-		enableAppleLookups:  *req.EnableAppleLookups,
-		enableMusicBrainz:   *req.EnableMusicBrainz,
-		enableWatcher:       *req.EnableWatcher,
-		downloadImages:      *req.DownloadImages,
-	}
 }
 
 type librarySettings struct {
@@ -194,34 +164,41 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	values := req.values()
+	textFields := []*string{
+		req.TmdbKey, req.SpotifyClientID, req.SpotifyClientSecret, req.MusicBrainzURL,
+		req.TheAudioDBKey, req.FanartTVKey, req.StaticDir, req.TranscodeDir,
+	}
+	for _, field := range textFields {
+		*field = strings.TrimSpace(*field)
+	}
+	staticDir, transcodeDir := *req.StaticDir, *req.TranscodeDir
 
-	if values.staticDir == "" {
+	if staticDir == "" {
 		helpers.ErrorJSON(w, errors.New("static directory is required"), http.StatusBadRequest)
 		return
 	}
 
-	if values.transcodeDir == "" {
+	if transcodeDir == "" {
 		helpers.ErrorJSON(w, errors.New("transcode directory is required"), http.StatusBadRequest)
 		return
 	}
 
-	musicBrainzURL, err := musicbrainz.NormalizeBaseURL(values.musicBrainzURL)
+	musicBrainzURL, err := musicbrainz.NormalizeBaseURL(*req.MusicBrainzURL)
 	if err != nil {
 		helpers.ErrorJSON(w, errors.New("MusicBrainz URL must be an http or https address"), http.StatusBadRequest)
 		return
 	}
 
-	_, err = helpers.GetOrCreateDir(values.staticDir)
+	_, err = helpers.GetOrCreateDir(staticDir)
 	if err != nil {
-		app.Logger.Error("failed to validate static directory", "error", err, "path", values.staticDir)
+		app.Logger.Error("failed to validate static directory", "error", err, "path", staticDir)
 		helpers.ErrorJSON(w, errors.New("static directory is not accessible"), http.StatusBadRequest)
 		return
 	}
 
-	_, err = helpers.GetOrCreateDir(values.transcodeDir)
+	_, err = helpers.GetOrCreateDir(transcodeDir)
 	if err != nil {
-		app.Logger.Error("failed to validate transcode directory", "error", err, "path", values.transcodeDir)
+		app.Logger.Error("failed to validate transcode directory", "error", err, "path", transcodeDir)
 		helpers.ErrorJSON(w, errors.New("transcode directory is not accessible"), http.StatusBadRequest)
 		return
 	}
@@ -239,18 +216,18 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		defer tx.Rollback()
 		qtx := app.Queries.WithTx(tx)
 		updated, err := qtx.UpdateGeneralSettings(r.Context(), database.UpdateGeneralSettingsParams{
-			TmdbKey:             helpers.NullString(values.tmdbKey),
-			SpotifyClientID:     helpers.NullString(values.spotifyClientID),
-			SpotifyClientSecret: helpers.NullString(values.spotifyClientSecret),
-			EnableAppleLookups:  values.enableAppleLookups,
-			EnableMusicbrainz:   values.enableMusicBrainz,
+			TmdbKey:             helpers.NullString(*req.TmdbKey),
+			SpotifyClientID:     helpers.NullString(*req.SpotifyClientID),
+			SpotifyClientSecret: helpers.NullString(*req.SpotifyClientSecret),
+			EnableAppleLookups:  *req.EnableAppleLookups,
+			EnableMusicbrainz:   *req.EnableMusicBrainz,
 			MusicbrainzUrl:      musicBrainzURL,
-			TheaudiodbKey:       helpers.NullString(values.audioDBKey),
-			FanarttvKey:         helpers.NullString(values.fanartKey),
-			EnableWatcher:       values.enableWatcher,
-			DownloadImages:      values.downloadImages,
-			StaticDir:           values.staticDir,
-			TranscodeDir:        values.transcodeDir,
+			TheaudiodbKey:       helpers.NullString(*req.TheAudioDBKey),
+			FanarttvKey:         helpers.NullString(*req.FanartTVKey),
+			EnableWatcher:       *req.EnableWatcher,
+			DownloadImages:      *req.DownloadImages,
+			StaticDir:           staticDir,
+			TranscodeDir:        transcodeDir,
 		})
 		if err != nil {
 			return database.Setting{}, err

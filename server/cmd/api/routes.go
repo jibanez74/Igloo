@@ -14,7 +14,7 @@ func (app *Application) InitRouter() {
 	router.Use(app.RequestLogger)
 	router.Use(middleware.Recoverer)
 
-	app.registerWebSocketRoutes(router)
+	router.With(app.DeviceTokenAuth, app.LoadSessionReadOnly, app.IsAuth).Get("/api/watch-rooms/{id}/ws", app.WatchRoomWebSocket)
 
 	// A static document needs no session, so it stays outside the session
 	// group.
@@ -37,10 +37,6 @@ func (app *Application) InitRouter() {
 	router.Head("/*", app.ServeFrontend)
 
 	app.Router = router
-}
-
-func (app *Application) registerWebSocketRoutes(router chi.Router) {
-	router.With(app.DeviceTokenAuth, app.LoadSessionReadOnly, app.IsAuth).Get("/api/watch-rooms/{id}/ws", app.WatchRoomWebSocket)
 }
 
 func (app *Application) registerAPIRoutes(r chi.Router) {

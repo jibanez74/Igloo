@@ -1,8 +1,6 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/musicbrainz"
@@ -59,12 +57,7 @@ func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Reques
 
 	musician, err := app.Queries.GetMusicianByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("musician not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get musician", "failed to fetch musician from server", "id", id)
+		app.lookupFailed(w, err, "musician not found", "failed to get musician", "failed to fetch musician from server", "id", id)
 		return
 	}
 
@@ -101,7 +94,7 @@ func (app *Application) GetMusicianDetails(w http.ResponseWriter, r *http.Reques
 				Musician:       musician,
 				SpotifyURL:     catalogURLField(musician.SpotifyID.String, musician.SpotifyID.Valid, spotify.ArtistURL),
 				MusicBrainzURL: catalogURLField(musician.MusicbrainzID.String, musician.MusicbrainzID.Valid, musicbrainz.ArtistURL),
-				MatchLocked:    matchLockedField(musician.MatchLocked),
+				MatchLocked:    helpers.StringPtrFromNull(musician.MatchLocked),
 			},
 			"albums":         albums,
 			"tracks":         tracks,

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"errors"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/itunes"
@@ -61,13 +60,6 @@ type albumWithCatalogURLs struct {
 	MatchLocked    *string `json:"match_locked"`
 }
 
-func matchLockedField(lock sql.NullString) *string {
-	if !lock.Valid {
-		return nil
-	}
-	return &lock.String
-}
-
 func catalogURLField[ID string | int64](id ID, valid bool, build func(ID) string) *string {
 	var none ID
 	if !valid || id == none {
@@ -97,12 +89,7 @@ func (app *Application) GetAlbumDetails(w http.ResponseWriter, r *http.Request) 
 
 	album, err := qtx.GetAlbumByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("album not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to get album", "failed to fetch album from server", "id", id)
+		app.lookupFailed(w, err, "album not found", "failed to get album", "failed to fetch album from server", "id", id)
 		return
 	}
 
@@ -148,7 +135,7 @@ func (app *Application) GetAlbumDetails(w http.ResponseWriter, r *http.Request) 
 				// The release page is on the official site even when lookups
 				// read a mirror.
 				MusicBrainzURL: catalogURLField(album.MusicbrainzReleaseID.String, album.MusicbrainzReleaseID.Valid, musicbrainz.ReleaseURL),
-				MatchLocked:    matchLockedField(album.MatchLocked),
+				MatchLocked:    helpers.StringPtrFromNull(album.MatchLocked),
 			},
 			"tracks":         tracks,
 			"artists":        artists,
@@ -167,12 +154,7 @@ func (app *Application) DeleteAlbum(w http.ResponseWriter, r *http.Request) {
 
 	title, err := app.Queries.DeleteAlbum(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New("album not found"), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to delete album", "failed to delete album", "id", id)
+		app.lookupFailed(w, err, "album not found", "failed to delete album", "failed to delete album", "id", id)
 		return
 	}
 

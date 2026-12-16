@@ -63,9 +63,9 @@ func TestUserProfileMutations_RejectInvalidInput(t *testing.T) {
 		wantStatus  int
 		wantMessage string
 	}{
-		{"empty name", "/api/user/name", `{"name":""}`, http.StatusBadRequest, nameRequiredMessage},
+		{"empty name", "/api/user/name", `{"name":""}`, http.StatusBadRequest, "name is required"},
 		{"overlong name", "/api/user/name", fmt.Sprintf(`{"name":%q}`, strings.Repeat("é", userNameMaxLength+1)), http.StatusBadRequest, fmt.Sprintf("name must be %d characters or less", userNameMaxLength)},
-		{"empty email", "/api/user/email", `{"email":""}`, http.StatusBadRequest, emailRequiredMessage},
+		{"empty email", "/api/user/email", `{"email":""}`, http.StatusBadRequest, "email is required"},
 		{"overlong email", "/api/user/email", fmt.Sprintf(`{"email":%q}`, strings.Repeat("a", userEmailMaxLength+1)), http.StatusBadRequest, fmt.Sprintf("email must be %d characters or less", userEmailMaxLength)},
 		{"taken email", "/api/user/email", `{"email":"taken@example.com"}`, http.StatusConflict, "that email address is already in use"},
 		{"missing passwords", "/api/user/password", `{"current_password":"","new_password":"replacement pw"}`, http.StatusBadRequest, "current and new password are required"},

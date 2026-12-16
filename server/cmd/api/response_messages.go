@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 )
 
@@ -43,4 +45,30 @@ func (app *Application) serverError(w http.ResponseWriter, err error, logMessage
 		app.Logger.Error(logMessage, args...)
 	}
 	helpers.ErrorJSON(w, errors.New(clientMessage))
+}
+
+// inTx runs fn on a transaction and commits it when fn returns nil.
+func (app *Application) inTx(ctx context.Context, fn func(*database.Queries) error) error {
+	tx, err := app.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	err = fn(app.Queries.WithTx(tx))
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// lookupFailed answers a failed row read: 404 with notFoundMessage when the row
+// is missing, otherwise a logged 500.
+func (app *Application) lookupFailed(w http.ResponseWriter, err error, notFoundMessage, logMessage, clientMessage string, attrs ...any) {
+	missing := errors.Is(err, sql.ErrNoRows)
+	if missing {
+		helpers.ErrorJSON(w, errors.New(notFoundMessage), http.StatusNotFound)
+		return
+	}
+	app.serverError(w, err, logMessage, clientMessage, attrs...)
 }

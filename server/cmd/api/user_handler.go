@@ -70,30 +70,38 @@ const (
 
 const (
 	userNotFoundMessage    = "user not found"
-	nameRequiredMessage    = "name is required"
-	emailRequiredMessage   = "email is required"
 	isAdminRequiredMessage = "is_admin is required"
 
 	// How SQLite words a unique-index collision; detects a taken email.
 	uniqueConstraintErrorFragment = "UNIQUE constraint"
 )
 
-func validateUserName(name string) error {
-	if name == "" {
-		return errors.New(nameRequiredMessage)
+func validateUserField(label, value string, maxLength int) error {
+	if value == "" {
+		return errors.New(label + " is required")
 	}
-	if utf8.RuneCountInString(name) > userNameMaxLength {
-		return fmt.Errorf("name must be %d characters or less", userNameMaxLength)
+	length := utf8.RuneCountInString(value)
+	if length > maxLength {
+		return fmt.Errorf("%s must be %d characters or less", label, maxLength)
 	}
 	return nil
 }
 
-func validateUserEmail(email string) error {
-	if email == "" {
-		return errors.New(emailRequiredMessage)
+// Trims name and email in place. A missing is_admin must not read as false:
+// that would demote another admin.
+func validateAdminUserFields(name, email *string, isAdmin *bool) error {
+	*name = strings.TrimSpace(*name)
+	*email = strings.TrimSpace(*email)
+	err := validateUserField("name", *name, userNameMaxLength)
+	if err != nil {
+		return err
 	}
-	if utf8.RuneCountInString(email) > userEmailMaxLength {
-		return fmt.Errorf("email must be %d characters or less", userEmailMaxLength)
+	err = validateUserField("email", *email, userEmailMaxLength)
+	if err != nil {
+		return err
+	}
+	if isAdmin == nil {
+		return errors.New(isAdminRequiredMessage)
 	}
 	return nil
 }
@@ -111,7 +119,8 @@ func (app *Application) UpdateUserName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateUserName(req.Name); err != nil {
+	err := validateUserField("name", req.Name, userNameMaxLength)
+	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
 	}
@@ -152,7 +161,8 @@ func (app *Application) UpdateUserEmail(w http.ResponseWriter, r *http.Request) 
 
 	req.Email = strings.TrimSpace(req.Email)
 
-	if err := validateUserEmail(req.Email); err != nil {
+	err := validateUserField("email", req.Email, userEmailMaxLength)
+	if err != nil {
 		helpers.ErrorJSON(w, err, http.StatusBadRequest)
 		return
 	}
@@ -383,29 +393,24 @@ func (app *Application) UploadUserAvatar(w http.ResponseWriter, r *http.Request)
 // The single connection serializes transactions, so each concurrent change deletes
 // only the value it replaced; reading first would orphan the first upload.
 func (app *Application) replaceUserAvatar(ctx context.Context, userID int64, avatar sql.NullString) (database.UpdateUserAvatarRow, sql.NullString, error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	current, err := qtx.GetUser(ctx, userID)
-	if err != nil {
-		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
-	}
-	user, err := qtx.UpdateUserAvatar(ctx, database.UpdateUserAvatarParams{
-		Avatar: avatar,
-		ID:     userID,
+	var user database.UpdateUserAvatarRow
+	var previous sql.NullString
+	err := app.inTx(ctx, func(qtx *database.Queries) error {
+		current, err := qtx.GetUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		previous = current.Avatar
+		user, err = qtx.UpdateUserAvatar(ctx, database.UpdateUserAvatarParams{
+			Avatar: avatar,
+			ID:     userID,
+		})
+		return err
 	})
 	if err != nil {
 		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
 	}
-	err = tx.Commit()
-	if err != nil {
-		return database.UpdateUserAvatarRow{}, sql.NullString{}, err
-	}
-	return user, current.Avatar, nil
+	return user, previous, nil
 }
 
 func uploadedAvatarFileName(avatarURL string) string {
@@ -474,14 +479,7 @@ func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	app.endDeletedUserRooms(r.Context(), rooms)
-	app.forgetDeletedSessionUser(userID)
-	app.HLS.stopOwner(userID)
-	app.forgetUserDevices(userID)
-
-	if user.Avatar.Valid {
-		app.deleteUploadedAvatar(userID, user.Avatar.String)
-	}
+	app.cleanupDeletedUser(r.Context(), user, rooms)
 
 	err = app.SessionManager.Destroy(r.Context())
 	if err != nil {
@@ -494,20 +492,14 @@ func (app *Application) DeleteUserAccount(w http.ResponseWriter, r *http.Request
 }
 
 func (app *Application) deleteUserWithRooms(ctx context.Context, userID int64) (deletedUserRooms, error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	rooms, err := listDeletedUserRooms(ctx, qtx, userID)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	err = qtx.DeleteUser(ctx, userID)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	return rooms, tx.Commit()
+	var rooms deletedUserRooms
+	err := app.inTx(ctx, func(qtx *database.Queries) error {
+		var err error
+		rooms, err = listDeletedUserRooms(ctx, qtx, userID)
+		if err != nil {
+			return err
+		}
+		return qtx.DeleteUser(ctx, userID)
+	})
+	return rooms, err
 }

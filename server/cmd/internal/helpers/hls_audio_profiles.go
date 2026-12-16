@@ -50,14 +50,12 @@ func HLSAudioEncoder(codec HLSAudioCodec) string {
 
 // AAC is legacy-only and rejected like any unknown value.
 func ParseHLSAudioCodec(value string) (HLSAudioCodec, bool) {
-	switch strings.TrimSpace(value) {
-	case string(HLSAudioCodecAC3):
-		return HLSAudioCodecAC3, true
-	case string(HLSAudioCodecEAC3):
-		return HLSAudioCodecEAC3, true
-	default:
+	codec := HLSAudioCodec(strings.TrimSpace(value))
+	_, ok := hlsAudioEncoderByCodec[codec]
+	if !ok {
 		return "", false
 	}
+	return codec, true
 }
 
 func IsAllowedHLSAudioMaxChannels(channels int) bool {
@@ -84,21 +82,14 @@ func HLSAudioBitrate(codec HLSAudioCodec, channels int) string {
 	}
 }
 
+var hlsDefaultChannelLayoutNames = []string{"mono", "stereo", "3.0", "4.0", "5.0"}
+
 func HLSDefaultChannelLayoutName(channels int) string {
-	switch channels {
-	case 1:
-		return "mono"
-	case 2:
-		return "stereo"
-	case 3:
-		return "3.0"
-	case 4:
-		return "4.0"
-	case 5:
-		return "5.0"
-	default:
+	named := channels >= 1 && channels <= len(hlsDefaultChannelLayoutNames)
+	if !named {
 		return "5.1"
 	}
+	return hlsDefaultChannelLayoutNames[channels-1]
 }
 
 // The AC-3 and E-AC-3 encoders reject any other layout, and -ac picks one

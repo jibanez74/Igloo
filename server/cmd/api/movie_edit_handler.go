@@ -72,11 +72,7 @@ func (app *Application) IdentifyMovie(w http.ResponseWriter, r *http.Request) {
 
 	movie, err := qtx.GetMovieByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, getMovieLogMessage, "failed to fetch movie", "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, getMovieLogMessage, "failed to fetch movie", "id", id)
 		return
 	}
 
@@ -131,11 +127,7 @@ func (app *Application) UpdateMovieMetadata(w http.ResponseWriter, r *http.Reque
 
 	movie, err := qtx.GetMovieByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, getMovieLogMessage, "failed to fetch movie", "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, getMovieLogMessage, "failed to fetch movie", "id", id)
 		return
 	}
 
@@ -228,11 +220,7 @@ func (app *Application) DeleteMovie(w http.ResponseWriter, r *http.Request) {
 
 	movie, err := app.Queries.GetMovieByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, "failed to get movie for deletion", "failed to fetch movie", "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, "failed to get movie for deletion", "failed to fetch movie", "id", id)
 		return
 	}
 

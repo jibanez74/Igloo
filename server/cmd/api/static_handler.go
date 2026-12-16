@@ -23,13 +23,10 @@ import (
 func embeddedPathLooksLikeStaticAsset(relPath string) bool {
 	ext := strings.ToLower(filepath.Ext(relPath))
 	switch ext {
-	case ".js", ".mjs", ".cjs", ".css", ".map":
-		return true
-	case ".woff", ".woff2", ".ttf", ".otf", ".eot":
-		return true
-	case ".ico", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif":
-		return true
-	case ".webmanifest", ".json":
+	case ".js", ".mjs", ".cjs", ".css", ".map",
+		".woff", ".woff2", ".ttf", ".otf", ".eot",
+		".ico", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif",
+		".webmanifest", ".json":
 		return true
 	default:
 		return false

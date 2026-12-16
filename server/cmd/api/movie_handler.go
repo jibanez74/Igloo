@@ -38,10 +38,6 @@ type moviesLibraryData struct {
 	Sort       string                            `json:"sort"`
 }
 
-type moviesStatsData struct {
-	TotalMovies int64 `json:"total_movies"`
-}
-
 // Each row has exactly GetMoviesLibraryAscRow's fields, so it converts to that
 // type directly.
 type movieLibraryRow interface {
@@ -254,29 +250,21 @@ func (app *Application) toggleLike(
 	unlike func(*database.Queries) (int64, error),
 	like func(*database.Queries) error,
 ) (isLiked bool, err error) {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-	removed, err := unlike(qtx)
-	if err != nil {
-		return false, err
-	}
-	if removed == 0 {
-		err = like(qtx)
+	err = app.inTx(ctx, func(qtx *database.Queries) error {
+		removed, err := unlike(qtx)
 		if err != nil {
-			return false, err
+			return err
 		}
-	}
-
-	err = tx.Commit()
+		isLiked = removed == 0
+		if !isLiked {
+			return nil
+		}
+		return like(qtx)
+	})
 	if err != nil {
 		return false, err
 	}
-	return removed == 0, nil
+	return isLiked, nil
 }
 
 func (app *Application) ToggleLikeMovie(w http.ResponseWriter, r *http.Request) {
@@ -328,9 +316,7 @@ func (app *Application) GetMoviesStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: moviesStatsData{
-			TotalMovies: total,
-		},
+		Data: map[string]any{"total_movies": total},
 	})
 }
 
@@ -363,12 +349,7 @@ func (app *Application) GetMovieDetails(w http.ResponseWriter, r *http.Request) 
 
 	movie, err := qtx.GetMovieDetails(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, getMovieLogMessage, fetchMovieMessage, "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, getMovieLogMessage, fetchMovieMessage, "id", id)
 		return
 	}
 
@@ -437,11 +418,7 @@ func (app *Application) GetMovieTechnicalDetails(w http.ResponseWriter, r *http.
 
 	movie, err := qtx.GetMovieByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(movieNotFoundMessage), http.StatusNotFound)
-			return
-		}
-		app.serverError(w, err, getMovieLogMessage, fetchTechnicalDetailsMessage, "id", id)
+		app.lookupFailed(w, err, movieNotFoundMessage, getMovieLogMessage, fetchTechnicalDetailsMessage, "id", id)
 		return
 	}
 

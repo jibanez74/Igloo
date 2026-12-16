@@ -54,34 +54,22 @@ func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) 
 }
 
 func (app *Application) recordTrackPlay(ctx context.Context, userID int64, req RecordPlayEventRequest) error {
-	tx, err := app.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-
-	err = qtx.RecordPlayEvent(ctx, database.RecordPlayEventParams{
-		UserID:         userID,
-		TrackID:        req.TrackID,
-		DurationPlayed: req.DurationPlayed,
-		Completed:      req.Completed,
+	return app.inTx(ctx, func(qtx *database.Queries) error {
+		err := qtx.RecordPlayEvent(ctx, database.RecordPlayEventParams{
+			UserID:         userID,
+			TrackID:        req.TrackID,
+			DurationPlayed: req.DurationPlayed,
+			Completed:      req.Completed,
+		})
+		if err != nil {
+			return err
+		}
+		return qtx.UpsertUserTrackStats(ctx, database.UpsertUserTrackStatsParams{
+			UserID:          userID,
+			TrackID:         req.TrackID,
+			TotalTimePlayed: req.DurationPlayed,
+		})
 	})
-	if err != nil {
-		return err
-	}
-
-	err = qtx.UpsertUserTrackStats(ctx, database.UpsertUserTrackStatsParams{
-		UserID:          userID,
-		TrackID:         req.TrackID,
-		TotalTimePlayed: req.DurationPlayed,
-	})
-	if err != nil {
-		return err
-	}
-
-	return tx.Commit()
 }
 
 func (app *Application) GetUserListeningStats(w http.ResponseWriter, r *http.Request) {
@@ -104,50 +92,14 @@ func (app *Application) GetUserListeningStats(w http.ResponseWriter, r *http.Req
 }
 
 func (app *Application) GetUserTopTracks(w http.ResponseWriter, r *http.Request) {
-	userID := app.userIDFromRequest(r)
-
-	limit, offset := parseLimitOffsetParams(r, 20, 100)
-
-	tracks, err := app.Queries.GetUserTopTracks(r.Context(), database.GetUserTopTracksParams{
-		UserID: userID,
-		Limit:  limit,
-		Offset: offset,
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to get top tracks", "failed to fetch top tracks")
-		return
-	}
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"tracks": tracks,
-			"limit":  limit,
-			"offset": offset,
-		},
+	app.writeUserStatsPage(w, r, "tracks", "top tracks", 20, 100, func(ctx context.Context, userID, limit, offset int64) (any, error) {
+		return app.Queries.GetUserTopTracks(ctx, database.GetUserTopTracksParams{UserID: userID, Limit: limit, Offset: offset})
 	})
 }
 
 func (app *Application) GetUserTopMusicians(w http.ResponseWriter, r *http.Request) {
-	userID := app.userIDFromRequest(r)
-
-	limit, offset := parseLimitOffsetParams(r, 10, 50)
-
-	musicians, err := app.Queries.GetUserTopMusicians(r.Context(), database.GetUserTopMusiciansParams{
-		UserID: userID,
-		Limit:  limit,
-		Offset: offset,
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to get top musicians", "failed to fetch top musicians")
-		return
-	}
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"musicians": musicians,
-			"limit":     limit,
-			"offset":    offset,
-		},
+	app.writeUserStatsPage(w, r, "musicians", "top musicians", 10, 50, func(ctx context.Context, userID, limit, offset int64) (any, error) {
+		return app.Queries.GetUserTopMusicians(ctx, database.GetUserTopMusiciansParams{UserID: userID, Limit: limit, Offset: offset})
 	})
 }
 
@@ -174,49 +126,27 @@ func (app *Application) GetUserTopGenres(w http.ResponseWriter, r *http.Request)
 }
 
 func (app *Application) GetUserTopAlbums(w http.ResponseWriter, r *http.Request) {
-	userID := app.userIDFromRequest(r)
-
-	limit, offset := parseLimitOffsetParams(r, 10, 50)
-
-	albums, err := app.Queries.GetUserTopAlbums(r.Context(), database.GetUserTopAlbumsParams{
-		UserID: userID,
-		Limit:  limit,
-		Offset: offset,
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to get top albums", "failed to fetch top albums")
-		return
-	}
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"albums": albums,
-			"limit":  limit,
-			"offset": offset,
-		},
+	app.writeUserStatsPage(w, r, "albums", "top albums", 10, 50, func(ctx context.Context, userID, limit, offset int64) (any, error) {
+		return app.Queries.GetUserTopAlbums(ctx, database.GetUserTopAlbumsParams{UserID: userID, Limit: limit, Offset: offset})
 	})
 }
 
 func (app *Application) GetUserRecentlyPlayed(w http.ResponseWriter, r *http.Request) {
-	userID := app.userIDFromRequest(r)
-
-	limit, offset := parseLimitOffsetParams(r, 20, 50)
-
-	tracks, err := app.Queries.GetUserRecentlyPlayed(r.Context(), database.GetUserRecentlyPlayedParams{
-		UserID: userID,
-		Limit:  limit,
-		Offset: offset,
+	app.writeUserStatsPage(w, r, "tracks", "recently played", 20, 50, func(ctx context.Context, userID, limit, offset int64) (any, error) {
+		return app.Queries.GetUserRecentlyPlayed(ctx, database.GetUserRecentlyPlayedParams{UserID: userID, Limit: limit, Offset: offset})
 	})
+}
+
+// writeUserStatsPage answers one of the user's limit/offset listening lists.
+func (app *Application) writeUserStatsPage(w http.ResponseWriter, r *http.Request, key, noun string, defaultLimit, maxLimit int64, fetch func(ctx context.Context, userID, limit, offset int64) (any, error)) {
+	limit, offset := parseLimitOffsetParams(r, defaultLimit, maxLimit)
+	rows, err := fetch(r.Context(), app.userIDFromRequest(r), limit, offset)
 	if err != nil {
-		app.serverError(w, err, "failed to get recently played", "failed to fetch recently played")
+		app.serverError(w, err, "failed to get "+noun, "failed to fetch "+noun)
 		return
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"tracks": tracks,
-			"limit":  limit,
-			"offset": offset,
-		},
+		Data: map[string]any{key: rows, "limit": limit, "offset": offset},
 	})
 }
