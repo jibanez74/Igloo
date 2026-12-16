@@ -57,14 +57,9 @@ type TrackPairing struct {
 	Info  MatchDebugInfo
 }
 
-var artistStopWords = map[string]struct{}{
-	"and": {},
-	"the": {},
-}
+var artistStopWords = map[string]struct{}{"and": {}, "the": {}}
 
-var comparisonTokenAliases = map[string]string{
-	"vol": "volume",
-}
+var comparisonTokenAliases = map[string]string{"vol": "volume"}
 
 var titleNoiseTokens = map[string]struct{}{
 	"album":       {},
@@ -161,10 +156,7 @@ func (e *MatchError) Unwrap() error {
 }
 
 func newMatchError(info MatchDebugInfo, err error) error {
-	return &MatchError{
-		Info: info,
-		Err:  err,
-	}
+	return &MatchError{Info: info, Err: err}
 }
 
 func normalizeComparisonText(value string) string {

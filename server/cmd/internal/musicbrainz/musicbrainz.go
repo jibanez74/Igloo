@@ -44,10 +44,7 @@ type Client struct {
 }
 
 func New() *Client {
-	return &Client{
-		http:   providerhttp.New(),
-		pacers: make(map[string]*providerhttp.Pacer),
-	}
+	return &Client{http: providerhttp.New(), pacers: make(map[string]*providerhttp.Pacer)}
 }
 
 func (c *Client) Service(baseURL string) *Service {

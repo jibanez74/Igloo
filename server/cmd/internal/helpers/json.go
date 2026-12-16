@@ -146,8 +146,5 @@ func ErrorJSON(w http.ResponseWriter, err error, status ...int) error {
 	if len(status) > 0 {
 		statusCode = status[0]
 	}
-	return WriteJSON(w, statusCode, JSONResponse{
-		Error:   true,
-		Message: err.Error(),
-	})
+	return WriteJSON(w, statusCode, JSONResponse{Error: true, Message: err.Error()})
 }

@@ -70,11 +70,7 @@ func ValidateRemuxSafety(outDir string, segmentCount int) (RemuxValidationSummar
 			return summary, fmt.Errorf("read segment %d: %w", i, readErr)
 		}
 
-		syncSamples, inspectErr := validateSegmentVideoTrack(
-			segmentData,
-			videoTrackID,
-			format,
-		)
+		syncSamples, inspectErr := validateSegmentVideoTrack(segmentData, videoTrackID, format)
 		if inspectErr != nil {
 			return summary, fmt.Errorf("validate segment %d: %w", i, inspectErr)
 		}
@@ -445,12 +441,7 @@ func parseTrackFragment(data []byte, moof isobmff.Box, traf isobmff.Box) (trackF
 			fragment = parsed
 			trackIDSet = true
 		case "trun":
-			run, parseErr := parseTRUN(
-				data,
-				child,
-				fragment.DefaultSize,
-				fragment.DefaultFlags,
-			)
+			run, parseErr := parseTRUN(data, child, fragment.DefaultSize, fragment.DefaultFlags)
 			if parseErr != nil {
 				return trackFragment{}, parseErr
 			}
@@ -475,9 +466,7 @@ func parseTFHD(data []byte, moof isobmff.Box, tfhd isobmff.Box) (trackFragment, 
 
 	flags := readFullBoxFlags(payload)
 	offset := 4
-	fragment := trackFragment{
-		TrackID: binary.BigEndian.Uint32(payload[offset : offset+4]),
-	}
+	fragment := trackFragment{TrackID: binary.BigEndian.Uint32(payload[offset : offset+4])}
 	offset += 4
 	defaultBaseIsMoof := flags&0x020000 != 0
 

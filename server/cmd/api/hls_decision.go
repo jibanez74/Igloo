@@ -368,15 +368,9 @@ func isRemuxCandidate(stream *database.VideoStream, videoCodecs helpers.HLSVideo
 }
 
 // 4:2:0 at 8 or 10 bits; Rext and multilayer profiles are left to a transcode.
-var remuxHEVCProfiles = map[string]bool{
-	"main":    true,
-	"main 10": true,
-}
+var remuxHEVCProfiles = map[string]bool{"main": true, "main 10": true}
 
-var remuxHEVCPixelFormats = map[string]bool{
-	"yuv420p":     true,
-	"yuv420p10le": true,
-}
+var remuxHEVCPixelFormats = map[string]bool{"yuv420p": true, "yuv420p10le": true}
 
 // Base-layer ids a copy plays as plain HEVC: HDR10 (1, 6), SDR (2), HLG (4). Id
 // 0 (profile 5) has none; its colors need Dolby Vision reshaping.
@@ -417,13 +411,7 @@ func isHEVCRemuxCandidate(stream *database.VideoStream) (bool, string) {
 
 func isNonBrowserH264Profile(profile string) bool {
 	profile = strings.ToLower(strings.TrimSpace(profile))
-	unsupportedMarkers := []string{
-		"10",
-		"4:2:2",
-		"422",
-		"4:4:4",
-		"444",
-	}
+	unsupportedMarkers := []string{"10", "4:2:2", "422", "4:4:4", "444"}
 	for _, marker := range unsupportedMarkers {
 		if strings.Contains(profile, marker) {
 			return true

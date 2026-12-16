@@ -244,10 +244,7 @@ func (cache *searchVocabCache) set(vocabTable string, generation int64, index *s
 	if cache.indexes == nil {
 		cache.indexes = make(map[string]cachedSearchVocabIndex)
 	}
-	cache.indexes[vocabTable] = cachedSearchVocabIndex{
-		generation: generation,
-		index:      index,
-	}
+	cache.indexes[vocabTable] = cachedSearchVocabIndex{generation: generation, index: index}
 }
 
 func searchVocabSelectSQL(vocabTable string) (string, error) {

@@ -20,9 +20,7 @@ type compoundArtistCredits struct {
 func parseCompoundArtistCredits(artistTag string) compoundArtistCredits {
 	commaParts := commaCredits(artistTag, false)
 
-	credits := compoundArtistCredits{
-		hasComma: strings.Contains(artistTag, ","),
-	}
+	credits := compoundArtistCredits{hasComma: strings.Contains(artistTag, ",")}
 	for i, commaPart := range commaParts {
 		// An Oxford comma leaves the last name its " & " ("A, B, & C"). A first
 		// name that opens with one ("& Juliet Cast") keeps it.

@@ -118,10 +118,7 @@ func (app *Application) GetUserTopGenres(w http.ResponseWriter, r *http.Request)
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"genres": genres,
-			"limit":  limit,
-		},
+		Data: map[string]any{"genres": genres, "limit": limit},
 	})
 }
 

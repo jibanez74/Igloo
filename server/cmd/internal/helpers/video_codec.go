@@ -2,11 +2,7 @@ package helpers
 
 import "maps"
 
-var coverArtVideoCodecs = map[string]bool{
-	"png": true,
-	"gif": true,
-	"bmp": true,
-}
+var coverArtVideoCodecs = map[string]bool{"png": true, "gif": true, "bmp": true}
 
 // Mirrors COVER_ART_CODECS in web/src/lib/playback.ts so client and server never
 // judge different streams to be the feature. MJPEG is playback-only:

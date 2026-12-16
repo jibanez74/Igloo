@@ -49,10 +49,7 @@ type QuickConnectBroker struct {
 }
 
 func NewQuickConnectBroker() *QuickConnectBroker {
-	return &QuickConnectBroker{
-		entries: make(map[string]*quickConnectEntry),
-		now:     time.Now,
-	}
+	return &QuickConnectBroker{entries: make(map[string]*quickConnectEntry), now: time.Now}
 }
 
 func (b *QuickConnectBroker) Initiate(deviceName, platform, appVersion string) (string, string, error) {

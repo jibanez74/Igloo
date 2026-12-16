@@ -79,9 +79,7 @@ func New(cfg *LoggerConfig) (LoggerInterface, func() error, error) {
 }
 
 func newFileHandler(rw *rotatingWriter, level slog.Level) slog.Handler {
-	handler := slog.NewJSONHandler(rw, &slog.HandlerOptions{
-		Level: level,
-	})
+	handler := slog.NewJSONHandler(rw, &slog.HandlerOptions{Level: level})
 	return flushOnSevereHandler{Handler: handler, flush: rw.Flush}
 }
 

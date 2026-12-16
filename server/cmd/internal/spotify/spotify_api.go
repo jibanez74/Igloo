@@ -82,11 +82,7 @@ func classifySpotifyStatus(statusCode int, reason string, fromTokenEndpoint bool
 }
 
 func (c *Client) search(ctx context.Context, query, searchType string, limit int) (*searchResult, error) {
-	params := url.Values{
-		"q":     {query},
-		"type":  {searchType},
-		"limit": {strconv.Itoa(limit)},
-	}
+	params := url.Values{"q": {query}, "type": {searchType}, "limit": {strconv.Itoa(limit)}}
 
 	var result searchResult
 	err := c.getJSON(ctx, spotifyAPIBaseURL+"/search?"+params.Encode(), &result)

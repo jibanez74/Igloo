@@ -306,10 +306,7 @@ func (app *Application) AddMoviesToMoviePlaylist(w http.ResponseWriter, r *http.
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Message: "Movies processed",
-		Data: map[string]any{
-			"added":   added,
-			"skipped": skipped,
-		},
+		Data:    map[string]any{"added": added, "skipped": skipped},
 	})
 }
 

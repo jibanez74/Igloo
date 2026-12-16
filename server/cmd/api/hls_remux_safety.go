@@ -110,10 +110,7 @@ func (app *Application) getRemuxSafetyVerdict(
 	if row.Fingerprint != fingerprint {
 		return remuxSafetyVerdict{}, false
 	}
-	return remuxSafetyVerdict{
-		Safe:   row.Safe,
-		Reason: row.Reason,
-	}, true
+	return remuxSafetyVerdict{Safe: row.Safe, Reason: row.Reason}, true
 }
 
 // Uses context.Background(): the verdict cost a multi-second preflight and must

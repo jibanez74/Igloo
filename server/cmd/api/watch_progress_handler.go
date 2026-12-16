@@ -455,9 +455,6 @@ func (app *Application) setWatched(w http.ResponseWriter, r *http.Request, kind 
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			string(kind) + "_id": media.ID,
-			"watched":            watched,
-		},
+		Data: map[string]any{string(kind) + "_id": media.ID, "watched": watched},
 	})
 }

@@ -693,10 +693,7 @@ func segmentReady(session *HLSSession, filename string) bool {
 		if !fileReady(filepath.Join(dir, filename)) {
 			return false
 		}
-		segmentZero := filepath.Join(
-			dir,
-			hlsSegmentFilename(0),
-		)
+		segmentZero := filepath.Join(dir, hlsSegmentFilename(0))
 		if fileExists(segmentZero) || fileExists(segmentZero+hlsTempFileSuffix) {
 			return true
 		}

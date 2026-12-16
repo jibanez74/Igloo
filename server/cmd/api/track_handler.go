@@ -47,10 +47,7 @@ func (app *Application) ToggleLikeTrack(w http.ResponseWriter, r *http.Request) 
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"track_id": trackID,
-			"is_liked": isLiked,
-		},
+		Data: map[string]any{"track_id": trackID, "is_liked": isLiked},
 	})
 }
 

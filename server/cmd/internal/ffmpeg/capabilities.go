@@ -115,10 +115,7 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 		cfg = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 	}
 
-	decision := HLSDeviceDecision{
-		Configured: cfg,
-		Effective:  cfg,
-	}
+	decision := HLSDeviceDecision{Configured: cfg, Effective: cfg}
 
 	switch cfg {
 	case helpers.HARDWARE_ACCELERATION_DEVICE_CPU:

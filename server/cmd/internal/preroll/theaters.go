@@ -35,11 +35,7 @@ type TheatersPool struct {
 }
 
 func NewTheatersPool(source TheaterSource, log logger.LoggerInterface) *TheatersPool {
-	return &TheatersPool{
-		source: source,
-		logger: log,
-		now:    time.Now,
-	}
+	return &TheatersPool{source: source, logger: log, now: time.Now}
 }
 
 // A refresh runs detached, on its own timeout, so it caches even when the

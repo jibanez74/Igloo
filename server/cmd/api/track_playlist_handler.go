@@ -315,10 +315,7 @@ func (app *Application) AddTracksToPlaylist(w http.ResponseWriter, r *http.Reque
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Message: "Tracks added successfully",
-		Data: map[string]any{
-			"added":   added,
-			"skipped": skipped,
-		},
+		Data:    map[string]any{"added": added, "skipped": skipped},
 	})
 }
 
